@@ -9,6 +9,8 @@ using Avalonia.Threading;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using VPNRouter.UI.Controls;
+using Button = Avalonia.Controls.Button;
+using RadioButton = Avalonia.Controls.RadioButton;
 using Strings = VPNRouter.Core.Localization.Strings;
 
 namespace VPNRouter.Android;

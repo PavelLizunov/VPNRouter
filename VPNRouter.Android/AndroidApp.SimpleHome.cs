@@ -9,6 +9,9 @@ using Avalonia.Media;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using VPNRouter.UI.Controls;
+using Button = Avalonia.Controls.Button;
+using RadioButton = Avalonia.Controls.RadioButton;
+using Orientation = Avalonia.Layout.Orientation;
 using Strings = VPNRouter.Core.Localization.Strings;
 
 namespace VPNRouter.Android;
