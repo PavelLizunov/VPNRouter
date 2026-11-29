@@ -436,8 +436,11 @@ public sealed class AssistantRouteRecipeViewModelTests
             var scroll = panel.FindControl<ScrollViewer>("AssistantBodyScroll")!;
             var original = File.ReadAllText(AppPaths.ConfigYamlPath);
             var notice = panel.FindControl<TextBlock>("AssistantNotice")!;
-            Assert.False(input.IsEffectivelyVisible);
+            Assert.False(page.FindControl<Grid>("AssistantOverlay")!.IsVisible);
+            Assert.False(input.IsAttachedToVisualTree() && input.IsEffectivelyVisible);
+            Assert.False(input.Focus());
             Click(launcher);
+            Assert.True(input.IsAttachedToVisualTree());
             Assert.True(input.IsEffectivelyVisible);
             input.Text = "Как настроить VPN?";
             Assert.Equal(Strings.AssistantDataNotice, notice.Text);

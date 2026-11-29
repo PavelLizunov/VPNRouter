@@ -48,11 +48,21 @@ public partial class AssistantSetupPanel : UserControl
         RefreshLabels();
     }
 
-    internal void FocusForOpen()
+    internal void PrepareForOpen()
     {
         AssistantTabs.SelectedIndex = 0;
         AssistantBodyScroll.Offset = default;
-        CloseAssistant.Focus();
+
+        // On first open, the hidden UserControl's content attaches during layout.
+        CloseAssistant.Loaded -= FocusCloseAfterLoad;
+        if (CloseAssistant.IsAttachedToVisualTree()) CloseAssistant.Focus();
+        else CloseAssistant.Loaded += FocusCloseAfterLoad;
+    }
+
+    private void FocusCloseAfterLoad(object? sender, RoutedEventArgs args)
+    {
+        CloseAssistant.Loaded -= FocusCloseAfterLoad;
+        if (CloseAssistant.IsEffectivelyVisible) CloseAssistant.Focus();
     }
 
     private void CloseAssistant_Click(object? sender, RoutedEventArgs args) => CloseRequested?.Invoke();

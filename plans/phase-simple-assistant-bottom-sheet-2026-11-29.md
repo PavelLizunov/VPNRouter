@@ -29,8 +29,8 @@ The expanded assistant takes space in the primary connection view before users c
 
 ## Verification
 
-1. Build - BLOCKED pending Release solution build at the implementation head in hosted CI.
-2. Tests - BLOCKED pending hosted regression and characterization results. The hosted suites exercise the assistant panel, route recipes, Home interactions, and the synthetic capture fixture. The default CI filters exclude the standalone screenshot and visual-diff classes.
+1. Build - PASS on the first implementation head `622ec898`. Hosted Release solution build is pending for the focus correction.
+2. Tests - FAIL on `622ec898`. Linux reported 4,825 passes and Windows reported 5,037 passes and 41 skips. Both reported the same seven failures. The correction is pending hosted regression and characterization. The default CI filters exclude the standalone screenshot and visual-diff classes.
 3. Docs - PASS. This record captures the implementation, evidence, and remaining gates.
 4. Review - BLOCKED pending independent DeepSeek review coordinated by the lead.
 5. UI - BLOCKED pending the implementation head's Windows CI captures and visual inspection. Exact installed scenario on WINBRAT follows a separately authorized candidate ship.
@@ -41,7 +41,8 @@ The expanded assistant takes space in the primary connection view before users c
 - Status: PARTIAL until hosted CI and the lead's review are available.
 - Implementation: Home now has an eligible, compact Assistant entry above Autostart. The separate sheet keeps the Home layout and scroll extent independent of the assistant. It starts on Settings, preserves the draft, disables Home input, and restores launcher focus when dismissed. Escape cancels an active request or dismisses an idle sheet. An outside click declines a pending confirmation and leaves the sheet open.
 - Tests: Home fixtures exercise pointer and keyboard navigation, modal focus, mode changes, eligibility, layout and narrow scrolling. Route recipes test real confirmation clicks and the outside-decline path. Existing automation IDs are carried forward.
-- Synthetic visuals: the Windows `simple-desktop-windows` artifact includes `simple-home-assistant-{closed,settings,diagnostics}-ru-{380,520}.png` and route preview captures. The fixtures use in-memory or isolated test settings and synthetic subscription data.
+- Synthetic visuals: the Windows `simple-desktop-windows` artifact is configured to collect `simple-home-assistant-{closed,settings,diagnostics}-ru-{380,520}.png` and route preview captures. The failing Windows job skipped upload. The fixtures use in-memory or isolated test settings and synthetic subscription data.
 - Git: [PR #761](https://github.com/PavelLizunov/VPNRouter/pull/761) targets `main`. The brief head `6ee583a89700f4b3885d28f28e6d80b691fd01a9` passed all seven hosted checks before product edits.
 - Checks: static diff, XAML parse, and automation ID preservation checks ran locally. Hosted CI owns compilation and tests.
+- First CI correction: four assertions read effective visibility on controls that the closed overlay had never attached to the visual tree. Closed-state checks now require the overlay hidden and the composer out of the rendered and focusable tree. Three real opening-focus assertions showed the close button was focused before its visual attachment. The sheet now transfers focus after layout, with an attachment and visibility guard.
 - Follow-up: verify exact-head CI, download and inspect the synthetic captures, and record independent review findings. No build, SDK installation, or installed VPN scenario ran on the development workstation.

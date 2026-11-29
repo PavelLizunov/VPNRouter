@@ -150,7 +150,7 @@ public partial class SimplePage : UserControl
         if (!_assistantEntry.IsVisible || _assistantOverlay.IsVisible) return;
         _assistantOverlay.IsVisible = true;
         _hero.IsEnabled = _homeScroll.IsEnabled = false;
-        _assistant.FocusForOpen();
+        _assistant.PrepareForOpen();
     }
 
     private void CloseAssistantSheet(bool restoreFocus)

@@ -67,8 +67,10 @@ public sealed class SimpleConnectStatusTests
             Assert.True(launcher.IsEffectivelyVisible);
             Assert.Equal("Помощник", AutomationProperties.GetName(launcher));
             Assert.InRange(launcher.Bounds.Height, 40, 46);
-            Assert.False(goal.IsEffectivelyVisible);
-            Assert.False(connection.IsEffectivelyVisible);
+            Assert.False(view.Page.FindControl<Grid>("AssistantOverlay")!.IsVisible);
+            Assert.False(Shown(goal));
+            Assert.False(Shown(connection));
+            Assert.False(goal.Focus());
             view.Capture($"simple-home-assistant-closed-ru-{width}");
 
             launcher.BringIntoView();
@@ -76,7 +78,7 @@ public sealed class SimpleConnectStatusTests
             Click(window, launcher);
             window.UpdateLayout();
             Assert.True(close.IsFocused);
-            Assert.True(goal.IsEffectivelyVisible);
+            Assert.True(Shown(goal));
             Assert.False(send.IsEnabled);
             goal.Text = "Хочу, чтобы игры шли мимо VPN";
             Assert.True(send.IsEnabled);
@@ -87,13 +89,13 @@ public sealed class SimpleConnectStatusTests
             Click(window, diagnostics);
             window.UpdateLayout();
             Assert.True(diagnostics.IsSelected);
-            Assert.True(connection.IsEffectivelyVisible);
+            Assert.True(Shown(connection));
             Assert.Equal("Assistant.DiagnoseConnection", AutomationProperties.GetAutomationId(connection));
-            Assert.False(goal.IsEffectivelyVisible);
+            Assert.False(Shown(goal));
             view.Capture($"simple-home-assistant-diagnostics-ru-{width}");
 
             PressKey(window, PhysicalKey.ArrowLeft);
-            Assert.True(goal.IsEffectivelyVisible);
+            Assert.True(Shown(goal));
             Assert.False(diagnostics.IsSelected);
             Assert.Equal("Хочу, чтобы игры шли мимо VPN", goal.Text);
             PressKey(window, PhysicalKey.Escape);
