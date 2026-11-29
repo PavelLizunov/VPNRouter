@@ -1412,7 +1412,7 @@ public final class VpnRouterService extends VpnService {
                     pkg -> addPackage(builder, pkg, true, applied));
         } else {
             Iterable<String> excluded = isExclude ? selected : profileExcludes;
-            AndroidTunnelPolicy.requireExcludedPackages(excluded, pkg -> addPackage(builder, pkg, false, applied));
+            AndroidTunnelPolicy.applyExcludedPackages(mode, excluded, pkg -> addPackage(builder, pkg, false, applied));
             builder.addDisallowedApplication(getPackageName());
         }
 

@@ -23,6 +23,7 @@ public final class AndroidTunnelPolicyTest {
         checkVpnInboundCount();
         checkPrivatePathsAndListeners();
         checkPackageSelection();
+        checkUninstalledPickerApps();
         checkRulesAndDns();
         checkDisabledVlessTls();
         checkRestorePreferences();
@@ -127,8 +128,6 @@ public final class AndroidTunnelPolicyTest {
         rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "include", false,
                 Collections.singletonList("removed.app"), name -> false, FILES));
         rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "off", false, Collections.emptyList(), name -> false, FILES));
-        rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "exclude", false,
-                Arrays.asList("present.app", "removed.app"), "present.app"::equals, FILES));
         rejected(() -> AndroidTunnelPolicy.prepare(PROFILE.replace("include_package", "exclude_package"),
                 "off", false, Collections.emptyList(), name -> false, FILES));
         rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "include", false,
@@ -139,6 +138,34 @@ public final class AndroidTunnelPolicyTest {
             return name.equals("first.app");
         });
         require(visited.equals(Arrays.asList("first.app", "second.app")));
+    }
+
+    private static void checkUninstalledPickerApps() throws Exception {
+        List<String> saved = Collections.unmodifiableList(Arrays.asList("removed.app", "present.app"));
+        AndroidTunnelPolicy.prepare(PROFILE, "exclude", false, saved, "present.app"::equals, FILES);
+        AndroidTunnelPolicy.prepare(PROFILE, "exclude", false, saved, name -> false, FILES);
+        AndroidTunnelPolicy.prepare(PROFILE, "include", false, saved, "present.app"::equals, FILES);
+
+        // Availability can change between checking the saved policy and opening the TUN.
+        AndroidTunnelPolicy.prepare(PROFILE, "exclude", false, saved, name -> true, FILES);
+        List<String> applied = new ArrayList<>();
+        AndroidTunnelPolicy.applyExcludedPackages("exclude", saved, name -> {
+            if ("removed.app".equals(name)) return false;
+            applied.add(name);
+            return true;
+        });
+        require(applied.equals(Collections.singletonList("present.app")));
+        applied.clear();
+        AndroidTunnelPolicy.applyExcludedPackages("exclude", saved, applied::add);
+        require(applied.equals(saved));
+        rejected(() -> AndroidTunnelPolicy.applyExcludedPackages("off", saved, "present.app"::equals));
+        SecurityException denied = new SecurityException("Package lookup denied");
+        try {
+            AndroidTunnelPolicy.applyExcludedPackages("exclude", saved, name -> { throw denied; });
+            throw new AssertionError("Expected the platform error to propagate");
+        } catch (SecurityException actual) {
+            require(actual == denied);
+        }
     }
 
     private static void checkRulesAndDns() throws Exception {

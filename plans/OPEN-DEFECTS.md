@@ -16,7 +16,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
-- [ ] **P2** - Android 2.51.1 reports unavailable app exclusions on connect, opens the manual tab for subscription users, and shows subscription servers without protocol categories. [Android task record](phase-android-subscription-routing-2026-11-29.md).
+- [x] **P2** - A package uninstalled after selection blocked Android VPN startup in exclude mode. PR #756 applies the installed subset and retains the saved selection. [2.51.2 hotfix](phase-android-subscription-routing-2026-11-29.md).
+- [ ] **P2** - Android opens the manual tab for subscription users and shows subscription servers without protocol categories. [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
 
 - [x] **P2** - PR #752's first Steam scan missed nested binaries. Review also found gaps in saved versus active route reporting, scan-error copy, online disclosure, legacy exception previews and exclusion row removal. RESOLVED in source on PR #752. [Verification and disposition](phase-assistant-routing-commands-2026-11-28.md).
 
