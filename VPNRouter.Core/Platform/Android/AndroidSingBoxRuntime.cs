@@ -123,7 +123,7 @@ public sealed class AndroidSingBoxRuntime
         {
             var service = ServiceClassReference;
             var method = JniEnvironment.StaticMethods.GetStaticMethodID(service, "getAlwaysOnStatus", "()I");
-            return JniEnvironment.StaticMethods.CallStaticInt32Method(service, method);
+            return JniEnvironment.StaticMethods.CallStaticIntMethod(service, method);
         }
         catch (Exception)
         {
