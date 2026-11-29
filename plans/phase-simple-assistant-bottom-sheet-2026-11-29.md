@@ -29,15 +29,19 @@ The expanded assistant takes space in the primary connection view before users c
 
 ## Verification
 
-1. Build - BLOCKED pending the implementation and its hosted Release solution build.
-2. Tests - BLOCKED pending the implementation. Run hosted regression and characterization suites, including assistant panel, route recipes, Home interaction, and screenshot fixtures. Record the tested revision, counts, and any platform exclusions.
-3. Docs - PASS for the brief-only block. Update Outcome with implementation and observed results before handoff.
-4. Review - BLOCKED pending the implementation diff and independent DeepSeek review coordinated by the lead.
-5. UI - BLOCKED pending synthetic closed and open captures and headless layout and interaction checks. Exact installed scenario on WINBRAT follows a separately authorized candidate ship.
+1. Build - BLOCKED pending Release solution build at the implementation head in hosted CI.
+2. Tests - BLOCKED pending hosted regression and characterization results. The hosted suites exercise the assistant panel, route recipes, Home interactions, and the synthetic capture fixture. The default CI filters exclude the standalone screenshot and visual-diff classes.
+3. Docs - PASS. This record captures the implementation, evidence, and remaining gates.
+4. Review - BLOCKED pending independent DeepSeek review coordinated by the lead.
+5. UI - BLOCKED pending the implementation head's Windows CI captures and visual inspection. Exact installed scenario on WINBRAT follows a separately authorized candidate ship.
 6. Characterization - N/A for a mechanical split. Check existing automation IDs, generated bindings, action guards, and consumers as part of the integration review and hosted suite.
 
 ## Outcome
 
-- Status: PARTIAL. Brief-only block opens the required PR check gate.
-- Checks: accepted base checks completed without failures. No build or full test run was started on the development workstation.
-- Follow-up: after the brief's exact-head PR checks finish, implement the Home sheet and update the fixtures.
+- Status: PARTIAL until hosted CI and the lead's review are available.
+- Implementation: Home now has an eligible, compact Assistant entry above Autostart. The separate sheet keeps the Home layout and scroll extent independent of the assistant. It starts on Settings, preserves the draft, disables Home input, and restores launcher focus when dismissed. Escape cancels an active request or dismisses an idle sheet. An outside click declines a pending confirmation and leaves the sheet open.
+- Tests: Home fixtures exercise pointer and keyboard navigation, modal focus, mode changes, eligibility, layout and narrow scrolling. Route recipes test real confirmation clicks and the outside-decline path. Existing automation IDs are carried forward.
+- Synthetic visuals: the Windows `simple-desktop-windows` artifact includes `simple-home-assistant-{closed,settings,diagnostics}-ru-{380,520}.png` and route preview captures. The fixtures use in-memory or isolated test settings and synthetic subscription data.
+- Git: [PR #761](https://github.com/PavelLizunov/VPNRouter/pull/761) targets `main`. The brief head `6ee583a89700f4b3885d28f28e6d80b691fd01a9` passed all seven hosted checks before product edits.
+- Checks: static diff, XAML parse, and automation ID preservation checks ran locally. Hosted CI owns compilation and tests.
+- Follow-up: verify exact-head CI, download and inspect the synthetic captures, and record independent review findings. No build, SDK installation, or installed VPN scenario ran on the development workstation.

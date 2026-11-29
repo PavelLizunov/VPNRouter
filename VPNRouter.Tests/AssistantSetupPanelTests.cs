@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using VPNRouter.App.Services;
@@ -471,8 +472,10 @@ public sealed class AssistantSetupPanelTests
         }
     }
 
-    [AvaloniaFact]
-    public void LeavingSimpleModeCancelsThePendingAssistantRequest()
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HomeCancelsThePendingAssistantRequestOnModeChangeOrEscape(bool leaveSimpleMode)
     {
         var dataDir = AppPaths.DataDir;
         var temporary = Path.Combine(Path.GetTempPath(), $"vpnrouter-assistant-{Guid.NewGuid():N}");
@@ -482,6 +485,7 @@ public sealed class AssistantSetupPanelTests
             var settings = new AppSettings();
             settings.App.ConfigMode = "subscribe";
             settings.App.Language = "en";
+            settings.App.UiMode = "simple";
             settings.App.Subscriptions =
             [
                 new() { Url = "https://ninitux.com/sub/synthetic-assistant", Enabled = true }
@@ -501,21 +505,63 @@ public sealed class AssistantSetupPanelTests
                     return pending.Task.WaitAsync(ct);
                 },
             };
-            var panel = new AssistantSetupPanel { DataContext = vm };
-            var window = new Window { Content = panel };
+            var page = new SimplePage { DataContext = vm };
+            var panel = page.FindControl<AssistantSetupPanel>("SetupAssistant")!;
+            var launcher = page.FindControl<Button>("OpenAssistant")!;
+            var window = new Window { Content = page, Width = 380, Height = 500 };
             window.Show();
-            panel.FindControl<TextBox>("AssistantGoal")!.Text = "Connect VPN";
-            panel.FindControl<Button>("RunAssistant")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.True(request.CanBeCanceled);
-            Assert.False(request.IsCancellationRequested);
+            try
+            {
+                launcher.BringIntoView();
+                window.UpdateLayout();
+                var point = launcher.TranslatePoint(new Point(launcher.Bounds.Width / 2, launcher.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                window.UpdateLayout();
+                var goal = panel.FindControl<TextBox>("AssistantGoal")!;
+                var run = panel.FindControl<Button>("RunAssistant")!;
+                var status = panel.FindControl<TextBlock>("AssistantStatus")!;
 
-            vm.ToggleUiModeCommand.Execute(null);
+                Assert.True(goal.Focus());
+                window.KeyTextInput("Connect VPN");
+                Press(PhysicalKey.Enter);
+                Assert.True(request.CanBeCanceled);
+                Assert.False(request.IsCancellationRequested);
 
-            Assert.False(vm.IsSimpleMode);
-            Assert.True(request.IsCancellationRequested);
-            Assert.Equal(revision, File.ReadAllText(AppPaths.ConfigYamlPath));
-            Assert.False(vm.HasAssistantUndo);
-            window.Close();
+                var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                run.PropertyChanged += (_, args) =>
+                {
+                    if (args.Property == InputElement.IsEnabledProperty && run.IsEnabled)
+                        completed.TrySetResult();
+                };
+
+                if (leaveSimpleMode) vm.ToggleUiModeCommand.Execute(null);
+                else Press(PhysicalKey.Escape);
+
+                Assert.Equal(!leaveSimpleMode, vm.IsSimpleMode);
+                Assert.True(request.IsCancellationRequested);
+                Assert.Equal(!leaveSimpleMode, panel.IsEffectivelyVisible);
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                Assert.Equal(Strings.AssistantCancelled, status.Text);
+                Assert.Equal(revision, File.ReadAllText(AppPaths.ConfigYamlPath));
+                Assert.False(vm.HasAssistantUndo);
+
+                if (leaveSimpleMode) vm.ToggleUiModeCommand.Execute(null);
+                else
+                {
+                    Press(PhysicalKey.Escape);
+                    Assert.True(launcher.IsFocused);
+                }
+                Assert.True(launcher.IsEffectivelyEnabled);
+                Assert.False(panel.IsEffectivelyVisible);
+
+                void Press(PhysicalKey key)
+                {
+                    window.KeyPressQwerty(key, RawInputModifiers.None);
+                    window.KeyReleaseQwerty(key, RawInputModifiers.None);
+                }
+            }
+            finally { window.Close(); }
         }
         finally
         {

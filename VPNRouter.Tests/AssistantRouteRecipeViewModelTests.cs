@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -427,13 +428,17 @@ public sealed class AssistantRouteRecipeViewModelTests
         try
         {
             var panel = page.FindControl<AssistantSetupPanel>("SetupAssistant")!;
+            var launcher = page.FindControl<Button>("OpenAssistant")!;
             var input = panel.FindControl<TextBox>("AssistantGoal")!;
             var confirm = panel.FindControl<Button>("ConfirmAssistant")!;
             var status = panel.FindControl<TextBlock>("AssistantStatus")!;
             var undo = panel.FindControl<Button>("UndoAssistant")!;
-            var scroll = page.FindControl<ScrollViewer>("SimpleContentScroll")!;
+            var scroll = panel.FindControl<ScrollViewer>("AssistantBodyScroll")!;
             var original = File.ReadAllText(AppPaths.ConfigYamlPath);
             var notice = panel.FindControl<TextBlock>("AssistantNotice")!;
+            Assert.False(input.IsEffectivelyVisible);
+            Click(launcher);
+            Assert.True(input.IsEffectivelyVisible);
             input.Text = "Как настроить VPN?";
             Assert.Equal(Strings.AssistantDataNotice, notice.Text);
             Assert.Equal(notice.Text, AutomationProperties.GetHelpText(input));
@@ -441,26 +446,32 @@ public sealed class AssistantRouteRecipeViewModelTests
             input.Text = goal;
             Assert.Equal(Strings.AssistantLocalNotice, notice.Text);
             Assert.Equal(notice.Text, AutomationProperties.GetHelpText(input));
+            var send = panel.FindControl<Button>("RunAssistant")!;
+            if (scenario == "games") Click(send);
+            else
+            {
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            }
+            await WaitFor(() => confirm.IsEffectivelyVisible, status);
             if (scenario == "games")
             {
-                var send = panel.FindControl<Button>("RunAssistant")!;
-                send.BringIntoView();
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
-                var point = send.TranslatePoint(new Point(send.Bounds.Width / 2, send.Bounds.Height / 2), window)!.Value;
-                window.MouseDown(point, MouseButton.Left);
-                window.MouseUp(point, MouseButton.Left);
+                // The first click outside a pending preview declines it and leaves the sheet open.
+                Click(page.FindControl<Grid>("HeroRing")!);
+                await WaitFor(() => send.IsEffectivelyEnabled, status);
+                Assert.True(panel.IsEffectivelyVisible);
+                Assert.False(confirm.IsEffectivelyVisible);
+                Assert.Equal(original, File.ReadAllText(AppPaths.ConfigYamlPath));
+                Click(send);
+                await WaitFor(() => confirm.IsEffectivelyVisible, status);
             }
-            else input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-            await WaitFor(() => confirm.IsEffectivelyVisible, status);
             Assert.Equal(original, File.ReadAllText(AppPaths.ConfigYamlPath));
             Assert.Contains(scenario == "games" ? "game.exe" : ".ru, .su, .рф", status.Text);
             Assert.Equal("Применить", confirm.Content);
-            window.UpdateLayout();
-            var y = panel.TranslatePoint(default, scroll)!.Value.Y;
-            scroll.Offset = new Vector(0, Math.Max(0, scroll.Offset.Y + y - 12));
-            window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            confirm.BringIntoView();
+            window.UpdateLayout();
             var bottom = confirm.TranslatePoint(new Point(0, confirm.Bounds.Height), scroll)!.Value.Y;
             Assert.InRange(bottom, confirm.Bounds.Height, scroll.Bounds.Height);
             if (OperatingSystem.IsWindows())
@@ -470,11 +481,22 @@ public sealed class AssistantRouteRecipeViewModelTests
                 image.Save(Path.Combine(ScreenshotHelper.ScreenshotsDir, $"simple-home-assistant-{scenario}-preview-ru-380.png"),
                     PngBitmapEncoderOptions.Default);
             }
-            confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click(confirm);
             await WaitFor(() => undo.IsEffectivelyVisible, status);
             var saved = SettingsLoader.Load(AppPaths.ConfigYamlPath);
             Assert.Equal(scenario == "games" ? "exclude" : "include", saved.App.RoutingAppsMode);
             Assert.Equal(scenario == "russia", saved.App.BypassRussianTraffic);
+
+            void Click(Control control)
+            {
+                control.BringIntoView();
+                window.UpdateLayout();
+                var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
         }
         finally { window.Close(); }
     }

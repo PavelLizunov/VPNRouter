@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
@@ -19,8 +20,16 @@ public partial class SimplePage : UserControl
     private readonly ToggleButton _changeServer;
     private readonly Button _appRules;
     private readonly Button _applyPending;
+    private readonly StackPanel _hero;
+    private readonly ScrollViewer _homeScroll;
+    private readonly Border _assistantEntry;
+    private readonly Button _assistantLauncher;
+    private readonly TextBlock _assistantEntryLabel;
+    private readonly Grid _assistantOverlay;
+    private readonly AssistantSetupPanel _assistant;
     private MainWindowViewModel? _viewModel;
     private bool _refreshQueued;
+    private bool _dismissOnScrimRelease;
 
     public SimplePage()
     {
@@ -29,6 +38,22 @@ public partial class SimplePage : UserControl
         _changeServer = this.FindControl<ToggleButton>("SimpleChangeServer")!;
         _appRules = this.FindControl<Button>("SimpleAppRules")!;
         _applyPending = this.FindControl<Button>("SimpleApplyPending")!;
+        _hero = this.FindControl<StackPanel>("SimpleHero")!;
+        _homeScroll = this.FindControl<ScrollViewer>("SimpleContentScroll")!;
+        _assistantEntry = this.FindControl<Border>("AssistantEntry")!;
+        _assistantLauncher = this.FindControl<Button>("OpenAssistant")!;
+        _assistantEntryLabel = this.FindControl<TextBlock>("AssistantEntryLabel")!;
+        _assistantOverlay = this.FindControl<Grid>("AssistantOverlay")!;
+        _assistant = this.FindControl<AssistantSetupPanel>("SetupAssistant")!;
+        _assistant.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsVisibleProperty) RefreshAssistantEntry();
+        };
+        _assistant.CloseRequested += () =>
+        {
+            _assistant.CancelOperation();
+            CloseAssistantSheet(restoreFocus: true);
+        };
         _picker.CloseRequested += () =>
         {
             if (_viewModel is { } vm) vm.SmpFormExpanded = false;
@@ -67,6 +92,7 @@ public partial class SimplePage : UserControl
 
     private void Bind(MainWindowViewModel? viewModel)
     {
+        if (!ReferenceEquals(_viewModel, viewModel)) CloseAssistantSheet(restoreFocus: false);
         if (_viewModel != null)
             _viewModel.PropertyChanged -= OnSourceChanged;
         _viewModel = viewModel;
@@ -77,6 +103,9 @@ public partial class SimplePage : UserControl
 
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName is nameof(MainWindowViewModel.IsSimpleMode))
+            RefreshAssistantEntry();
+
         if (args.PropertyName is not (null or "" or nameof(MainWindowViewModel.SmpPickerVisible) or
             nameof(MainWindowViewModel.SmpHasSubscriptionServers) or
             nameof(MainWindowViewModel.HasPendingAppChanges) or
@@ -104,7 +133,59 @@ public partial class SimplePage : UserControl
         _applyPending.Content = Strings.SmpApplyServiceNow;
         AutomationProperties.SetName(_applyPending, Strings.SmpApplyServiceNow);
         _applyPending.IsVisible = _viewModel?.CanApplySimplePendingChanges == true;
+
+        _assistantEntryLabel.Text = Strings.AssistantTitle;
+        AutomationProperties.SetName(_assistantLauncher, Strings.AssistantTitle);
+        RefreshAssistantEntry();
     }
+
+    private void RefreshAssistantEntry()
+    {
+        _assistantEntry.IsVisible = _viewModel?.IsSimpleMode == true && _assistant.IsVisible;
+        if (!_assistantEntry.IsVisible) CloseAssistantSheet(restoreFocus: false);
+    }
+
+    private void OpenAssistant_Click(object? sender, RoutedEventArgs args)
+    {
+        if (!_assistantEntry.IsVisible || _assistantOverlay.IsVisible) return;
+        _assistantOverlay.IsVisible = true;
+        _hero.IsEnabled = _homeScroll.IsEnabled = false;
+        _assistant.FocusForOpen();
+    }
+
+    private void CloseAssistantSheet(bool restoreFocus)
+    {
+        if (!_assistantOverlay.IsVisible) return;
+        _dismissOnScrimRelease = false;
+        _assistantOverlay.IsVisible = false;
+        _hero.IsEnabled = _homeScroll.IsEnabled = true;
+        if (restoreFocus && _assistantLauncher.IsEffectivelyVisible) _assistantLauncher.Focus();
+    }
+
+    private void AssistantOverlay_KeyDown(object? sender, KeyEventArgs args)
+    {
+        if (args.Key != Key.Escape) return;
+        args.Handled = true;
+        if (_assistant.IsBusy) _assistant.CancelOperation();
+        else CloseAssistantSheet(restoreFocus: true);
+    }
+
+    private void AssistantScrim_PointerPressed(object? sender, PointerPressedEventArgs args)
+    {
+        // The request's window handler can decline a confirmation on press. Keep the sheet open for that click.
+        _dismissOnScrimRelease = !_assistant.IsBusy && args.GetCurrentPoint(_assistantOverlay).Properties.IsLeftButtonPressed;
+        args.Handled = true;
+    }
+
+    private void AssistantScrim_PointerReleased(object? sender, PointerReleasedEventArgs args)
+    {
+        args.Handled = true;
+        if (_dismissOnScrimRelease && args.InitialPressMouseButton == MouseButton.Left)
+            CloseAssistantSheet(restoreFocus: true);
+        _dismissOnScrimRelease = false;
+    }
+
+    private void AssistantScrim_PointerExited(object? sender, PointerEventArgs args) => _dismissOnScrimRelease = false;
 
     private void OnHeroRingClicked(object? sender, Avalonia.Input.PointerReleasedEventArgs args)
     {

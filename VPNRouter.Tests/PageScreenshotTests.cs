@@ -44,11 +44,12 @@ public class PageScreenshotTests
             Url = "https://ninitux.com/sub/synthetic-viewport",
             Enabled = true
         }));
+        vm.IsSimpleMode = true;
         vm.IsConnected = true;
         var page = new SimplePage { DataContext = vm };
-        var assistant = page.FindControl<AssistantSetupPanel>("SetupAssistant")!;
-        Assert.True(assistant.FindControl<TextBox>("AssistantGoal")!.IsVisible);
-        ScreenshotHelper.CapturePage(page, "simple-connected-with-assistant", width: 520, height: 680);
+        Assert.False(page.FindControl<Grid>("AssistantOverlay")!.IsVisible);
+        ScreenshotHelper.CapturePage(page, "simple-connected-with-assistant", width: 520, height: 680,
+            appBackground: true);
     }
 
     [AvaloniaFact]

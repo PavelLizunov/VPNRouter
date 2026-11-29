@@ -1,10 +1,12 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using VPNRouter.App.Services;
 using VPNRouter.App.ViewModels;
@@ -23,9 +25,17 @@ public partial class AssistantSetupPanel : UserControl
     private Control? _lastTrigger;
     private TaskCompletionSource<bool>? _confirmation;
 
+    internal event Action? CloseRequested;
+    internal bool IsBusy => _request != null;
+
     public AssistantSetupPanel()
     {
         InitializeComponent();
+        AssistantTabs.SelectionChanged += (_, _) =>
+        {
+            RefreshTabContents();
+            AssistantBodyScroll.Offset = default;
+        };
         AssistantGoal.PropertyChanged += (_, args) =>
         {
             if (args.Property != TextBox.TextProperty) return;
@@ -36,6 +46,25 @@ public partial class AssistantSetupPanel : UserControl
         AttachedToVisualTree += (_, _) => BindViewModel(DataContext as MainWindowViewModel);
         DetachedFromVisualTree += (_, _) => BindViewModel(null);
         RefreshLabels();
+    }
+
+    internal void FocusForOpen()
+    {
+        AssistantTabs.SelectedIndex = 0;
+        AssistantBodyScroll.Offset = default;
+        CloseAssistant.Focus();
+    }
+
+    private void CloseAssistant_Click(object? sender, RoutedEventArgs args) => CloseRequested?.Invoke();
+
+    private void AssistantTabs_KeyDown(object? sender, KeyEventArgs args)
+    {
+        if (args.KeyModifiers != KeyModifiers.None || args.Key is not (Key.Left or Key.Right)) return;
+        var tab = args.Key == Key.Left ? AssistantSettingsTab : AssistantDiagnosticsTab;
+        if (!tab.IsEffectivelyEnabled) return;
+        AssistantTabs.SelectedItem = tab;
+        tab.Focus(NavigationMethod.Directional);
+        args.Handled = true;
     }
 
     private void BindViewModel(MainWindowViewModel? vm)
@@ -103,6 +132,12 @@ public partial class AssistantSetupPanel : UserControl
         var canUndo = _viewModel?.HasAssistantUndo == true;
         IsVisible = _request != null || canPlan || canUndo;
         AssistantHeading.Text = Strings.AssistantTitle;
+        AutomationProperties.SetName(CloseAssistant, Strings.AssistantClose);
+        ToolTip.SetTip(CloseAssistant, Strings.AssistantClose);
+        AssistantSettingsTab.Content = Strings.TabSettings;
+        AssistantDiagnosticsTab.Content = Strings.AssistantDiagnostics;
+        AssistantDiagnosticsTab.IsEnabled = canPlan;
+        if (!canPlan) AssistantTabs.SelectedIndex = 0;
         AssistantGoal.Watermark = Strings.AssistantGoalHint;
         AutomationProperties.SetName(AssistantGoal, Strings.AssistantGoalHint);
         AssistantCrashNotice.Text = Strings.AssistantCrashNotice;
@@ -111,19 +146,27 @@ public partial class AssistantSetupPanel : UserControl
             ? (_diagnosingConnection ? Strings.SourceConnectionSend : Strings.SourceDiagnosisSend)
             : Strings.AssistantConfirm;
         DiagnoseCrash.Content = Strings.AssistantDiagnoseCrash;
-        DiagnosticsDetails.Header = Strings.AssistantDiagnostics;
-        DiagnosticsDetails.IsVisible = canPlan;
         SourceDiagnosisNotice.Text = Strings.SourceDiagnosisNotice;
-        DiagnoseSource.Content = Strings.SourceDiagnosisPreview;
-        DiagnoseConnection.Content = Strings.SourceConnectionPreview;
+        DiagnoseSourceLabel.Text = Strings.SourceDiagnosisPreview;
+        AutomationProperties.SetName(DiagnoseSource, Strings.SourceDiagnosisPreview);
+        DiagnoseConnectionLabel.Text = Strings.SourceConnectionPreview;
+        AutomationProperties.SetName(DiagnoseConnection, Strings.SourceConnectionPreview);
         DiagnoseConnection.IsVisible = canPlan && _viewModel?.HasSourceConnection == true;
         RepairVpn.Content = Strings.AssistantRepair;
         CancelAssistant.Content = _confirmation == null ? Strings.AssistantCancel :
             _diagnosingSource ? Strings.SourceDiagnosisDoNotSend : Strings.AssistantDecline;
         UndoAssistant.Content = Strings.AssistantUndo;
-        AssistantFields.IsVisible = canPlan;
         UpdateComposer();
-        UndoAssistant.IsVisible = canUndo;
+        RefreshTabContents();
+    }
+
+    private void RefreshTabContents()
+    {
+        var canPlan = _viewModel?.HasAssistantSubscription == true;
+        var showDiagnostics = AssistantTabs.SelectedIndex == 1;
+        AssistantFields.IsVisible = canPlan && !showDiagnostics;
+        DiagnosticsDetails.IsVisible = canPlan && showDiagnostics;
+        UndoAssistant.IsVisible = _viewModel?.HasAssistantUndo == true && !showDiagnostics;
     }
 
     private void UpdateComposer()
@@ -224,6 +267,7 @@ public partial class AssistantSetupPanel : UserControl
             : Strings.AssistantConfirm;
         ConfirmAssistant.IsVisible = true;
         CancelAssistant.Focus();
+        BringFeedbackIntoView();
         try
         {
             return await choice.Task.WaitAsync(ct);
@@ -253,10 +297,10 @@ public partial class AssistantSetupPanel : UserControl
     {
         if (args is KeyEventArgs keyArgs)
         {
-            if (keyArgs.Key == Key.Escape)
+            if (keyArgs.Key == Key.Escape && IsBusy)
             {
                 keyArgs.Handled = true;
-                DeclineOrCancel();
+                CancelOperation();
             }
             return;
         }
@@ -269,12 +313,12 @@ public partial class AssistantSetupPanel : UserControl
             if (ReferenceEquals(origin, this) || origin.GetVisualAncestors().Contains(this)) return;
             if (origin is ScrollBar || origin.GetVisualAncestors().OfType<ScrollBar>().Any()) return;
         }
-        DeclineOrCancel();
+        CancelOperation();
     }
 
-    private void CancelAssistant_Click(object? sender, RoutedEventArgs args) => DeclineOrCancel();
+    private void CancelAssistant_Click(object? sender, RoutedEventArgs args) => CancelOperation();
 
-    private void DeclineOrCancel()
+    internal void CancelOperation()
     {
         if (_confirmation?.TrySetResult(false) != true) _request?.Cancel();
     }
@@ -285,11 +329,14 @@ public partial class AssistantSetupPanel : UserControl
         using var request = new CancellationTokenSource();
         _request = request;
         UpdateComposer();
+        AssistantTabs.IsEnabled = false;
         DiagnoseConnection.IsEnabled = DiagnoseSource.IsEnabled = RepairVpn.IsEnabled = DiagnoseCrash.IsEnabled
             = UndoAssistant.IsEnabled = AssistantGoal.IsEnabled = false;
         CancelAssistant.IsVisible = true;
         AssistantProgress.IsVisible = true;
         AssistantStatus.Text = progress ?? Strings.AssistantWorking;
+        CancelAssistant.Focus();
+        BringFeedbackIntoView();
         try
         {
             AssistantStatus.Text = await action(request.Token);
@@ -309,11 +356,23 @@ public partial class AssistantSetupPanel : UserControl
             _request = null;
             AssistantProgress.IsVisible = false;
             CancelAssistant.IsVisible = false;
+            AssistantTabs.IsEnabled = true;
             DiagnoseConnection.IsEnabled = DiagnoseSource.IsEnabled = RepairVpn.IsEnabled = DiagnoseCrash.IsEnabled
                 = UndoAssistant.IsEnabled = AssistantGoal.IsEnabled = true;
             RefreshLabels();
-            if (_lastTrigger is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } trigger)
+            if (!CloseAssistant.IsFocused && _lastTrigger is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } trigger)
                 trigger.Focus();
+            BringFeedbackIntoView();
         }
     }
+
+    private void BringFeedbackIntoView() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!AssistantFeedbackArea.IsEffectivelyVisible) return;
+        var bounds = AssistantFeedbackArea.Bounds;
+        if (CancelAssistant.IsFocused && bounds.Height > AssistantBodyScroll.Viewport.Height)
+            CancelAssistant.BringIntoView();
+        else
+            AssistantFeedbackArea.BringIntoView(new Rect(0, 0, bounds.Width, Math.Min(bounds.Height, AssistantBodyScroll.Viewport.Height)));
+    }, DispatcherPriority.Loaded);
 }
