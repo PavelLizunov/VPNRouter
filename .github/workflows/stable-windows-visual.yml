@@ -22,11 +22,19 @@ jobs:
           if ((git rev-parse HEAD) -cne '448ffcc356f082ae3d778cd3ee525e67df46d701' -or (git status --porcelain)) { throw 'Wrong source' }
           Write-Host "Runner: $env:RUNNER_ENVIRONMENT / $env:RUNNER_OS / $env:COMPUTERNAME"
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Wrong runner' }
-          Get-CimInstance Win32_Processor | Select-Object NumberOfLogicalProcessors,LoadPercentage
-          Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory,SizeStoredInPagingFiles,FreeSpaceInPagingFiles
-          Get-PSDrive -PSProvider FileSystem | Select-Object Name,Free
-          Get-Process -Name dotnet,msbuild,VBCSCompiler -ErrorAction SilentlyContinue | Select-Object ProcessName,CPU
-          if ((dotnet --version) -ne (Get-Content global.json -Raw | ConvertFrom-Json).sdk.version) { throw 'Wrong SDK' }
+          $cpu = (Get-CimInstance Win32_Processor).LoadPercentage -join ', '
+          $cpuCount = (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors
+          $ram = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory
+          $swap = (Get-CimInstance Win32_PageFileUsage | Measure-Object CurrentUsage -Sum).Sum
+          $drive = (Get-Location).Drive
+          $free = [math]::Floor($drive.Free / 1MB)
+          $jobs = @(Get-Process -Name dotnet,msbuild,java,VBCSCompiler -ErrorAction SilentlyContinue)
+          $sdk = dotnet --version
+          if ($sdk -cne (Get-Content global.json -Raw | ConvertFrom-Json).sdk.version) { throw 'Wrong SDK' }
+          Write-Host "CPU load $cpu percent, $cpuCount logical CPUs, free RAM $ram KiB, pagefile usage $([int64]$swap) MiB"
+          Write-Host "Workspace disk $($drive.Name): $free MiB free"
+          Write-Host "Active build processes: $($jobs.Count)"
+          Write-Host "Selected .NET SDK: $sdk"
       - name: Render pages and verify the three committed Windows baselines
         run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests|FullyQualifiedName~VisualDiffTests" --logger "trx;LogFileName=stable-visual.trx" --logger "console;verbosity=normal"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
