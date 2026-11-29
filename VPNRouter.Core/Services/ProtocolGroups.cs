@@ -1,4 +1,5 @@
 using VPNRouter.Core.Models;
+using Strings = VPNRouter.Core.Localization.Strings;
 
 namespace VPNRouter.Core.Services;
 
@@ -18,6 +19,8 @@ public enum ProtocolGroup
 
 public static class ProtocolGroups
 {
+    internal const int ExpandedListLimit = 12;
+
     public static ProtocolGroup Of(VlessServerEntry? entry)
     {
         if (entry?.Awg != null) return ProtocolGroup.LowPing;
@@ -56,4 +59,29 @@ public static class ProtocolGroups
     /// <summary>The prefix of the group's colour tokens in Tokens.axaml: "{prefix}FgBrush" for the icon and
     /// "{prefix}BgBrush" for the disc behind it.</summary>
     public static string TokenPrefix(ProtocolGroup group) => "Proto" + group;
+
+    internal static string Name(ProtocolGroup group) => group switch
+    {
+        ProtocolGroup.GamesVoice => Strings.ProtocolUseGamesVoice,
+        ProtocolGroup.WebOnly => Strings.ProtocolUseWebOnly,
+        ProtocolGroup.LowPing => Strings.ProtocolUseLowLatency,
+        ProtocolGroup.Emergency => Strings.ProtocolUseEmergency,
+        ProtocolGroup.Fallback => Strings.ProtocolUseFallback,
+        ProtocolGroup.StealthWeb => Strings.ProtocolUseStealthWeb,
+        ProtocolGroup.WebFallback => Strings.ProtocolUseWebFallback,
+        _ => Strings.SmpDailyCategory,
+    };
+
+    internal static IReadOnlyList<IGrouping<ProtocolGroup, T>> Group<T>(
+        IEnumerable<T> rows, Func<T, VlessServerEntry> entry) =>
+        rows.GroupBy(row => Of(entry(row))).OrderBy(group => group.Key).ToArray();
+
+    internal static string Describe(ProtocolGroup category, IEnumerable<VlessServerEntry> entries) =>
+        string.Join(" · ", entries.Select(entry =>
+        {
+            if (entry.Awg != null) return "awg";
+            if (entry.Dnstt != null) return "dnstt";
+            return category is ProtocolGroup.StealthWeb or ProtocolGroup.WebFallback
+                ? entry.Transport?.Type ?? "vless" : entry.Protocol ?? "vless";
+        }).Select(protocol => protocol.ToLowerInvariant()).Distinct(StringComparer.Ordinal));
 }

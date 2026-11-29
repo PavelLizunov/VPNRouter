@@ -31,14 +31,7 @@ internal sealed partial class SimpleServerGroup : ObservableObject
     }
 
     internal static string DescribeProtocols(ProtocolGroup category, IEnumerable<ServerViewModel> servers) =>
-        string.Join(" · ", servers.Select(row =>
-        {
-            var entry = row.SourceEntry;
-            if (entry.Awg != null) return "awg";
-            if (entry.Dnstt != null) return "dnstt";
-            return category is ProtocolGroup.StealthWeb or ProtocolGroup.WebFallback
-                ? entry.Transport?.Type ?? "vless" : entry.Protocol ?? "vless";
-        }).Select(protocol => protocol.ToLowerInvariant()).Distinct(StringComparer.Ordinal));
+        ProtocolGroups.Describe(category, servers.Select(row => row.SourceEntry));
 
     public ProtocolGroup Category { get; }
     public string Name { get; }

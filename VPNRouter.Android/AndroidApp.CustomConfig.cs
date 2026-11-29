@@ -101,7 +101,7 @@ public partial class AndroidApp
 
     private void OnAdvCardClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        OpenAdvancedShell(AdvancedTab.Servers);
+        OpenAdvancedShell();
     }
 
     private Control BuildAutostartInlineCard(double radiusSm)

@@ -389,17 +389,7 @@ public partial class MainWindowViewModel
             SmpInput = source.Url;
     }
 
-    internal static string SimpleCategoryName(ProtocolGroup group) => group switch
-    {
-        ProtocolGroup.GamesVoice => Strings.ProtocolUseGamesVoice,
-        ProtocolGroup.WebOnly => Strings.ProtocolUseWebOnly,
-        ProtocolGroup.LowPing => Strings.ProtocolUseLowLatency,
-        ProtocolGroup.Emergency => Strings.ProtocolUseEmergency,
-        ProtocolGroup.Fallback => Strings.ProtocolUseFallback,
-        ProtocolGroup.StealthWeb => Strings.ProtocolUseStealthWeb,
-        ProtocolGroup.WebFallback => Strings.ProtocolUseWebFallback,
-        _ => Core.Localization.Strings.SmpDailyCategory,
-    };
+    internal static string SimpleCategoryName(ProtocolGroup group) => ProtocolGroups.Name(group);
 
     internal bool CanPickSimpleSubscriptionServer =>
         string.Equals(_settings.App.ConfigMode, "subscribe", StringComparison.OrdinalIgnoreCase);

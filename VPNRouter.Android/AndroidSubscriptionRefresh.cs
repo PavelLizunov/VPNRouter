@@ -529,8 +529,7 @@ internal static class AndroidSubscriptionRefresh
         var id = read(SelectedFeedId);
         var url = read(SubscriptionUrl);
         var name = read(SelectedName);
-        var rows = subscriptions.Where(f => f is { Enabled: true, Servers: not null })
-            .SelectMany(f => f.Servers.Where(s => s != null && !s.IsTurnRelay).Select(s => new FeedRow(f, s)));
+        var rows = EnabledFeedExits(subscriptions);
         bool Named(FeedRow choice) => !string.IsNullOrEmpty(name) &&
             string.Equals(choice.Row.Name, name, StringComparison.OrdinalIgnoreCase);
         var selectedIdentity = read(SelectedFeedRow);
@@ -550,6 +549,15 @@ internal static class AndroidSubscriptionRefresh
         return rows.FirstOrDefault(Named) ?? rows.FirstOrDefault();
     }
 
+    internal static IEnumerable<FeedRow> EnabledFeedExits(IEnumerable<SubscriptionEntry> subscriptions) =>
+        subscriptions.Where(feed => feed is { Enabled: true, Servers: not null })
+            .SelectMany(feed => feed.Servers.Where(row => row is { IsTurnRelay: false })
+                .Select(row => new FeedRow(feed, row)));
+
+    internal static bool HasSingleHopOnlyFeed(IReadOnlyList<SubscriptionEntry> subscriptions) =>
+        subscriptions is [{ Enabled: true, Servers.Count: > 0 } feed] &&
+        feed.Servers.All(row => row is { IsTurnRelay: true } && !string.IsNullOrWhiteSpace(row.Server));
+
     internal static string SavedServerInput(string mode, Func<string, string?> read, Func<List<SubscriptionEntry>> getFeeds)
     {
         if (mode == "manual") return read(ManualUri) ?? string.Empty;
@@ -566,6 +574,22 @@ internal static class AndroidSubscriptionRefresh
         "manual" => "manual",
         _ => string.IsNullOrEmpty(read(SubscriptionUrl)) ? "manual" : "subscribe"
     };
+
+    internal static bool HasActiveSubscription(Func<string, string?> read, Func<List<SubscriptionEntry>> getFeeds)
+    {
+        if (ReadMode(read) != "subscribe") return false;
+        var name = read(SelectedName);
+        if (ReadRetainedManual(read) is { } manual &&
+            (string.IsNullOrEmpty(name) || string.Equals(name, manual.Name, StringComparison.OrdinalIgnoreCase)))
+            return false;
+
+        var feeds = getFeeds();
+        if (FindFeedRow(feeds, read) != null) return true;
+        var url = read(SubscriptionUrl);
+        var id = read(SelectedFeedId);
+        return !string.IsNullOrWhiteSpace(url) &&
+            feeds.Exists(feed => feed is { Enabled: true } && feed.Url == url && (id == null || feed.Id == id));
+    }
 
     internal static string? SubscriptionToRefresh(string input, string mode, Func<string, string?> read,
         Func<List<SubscriptionEntry>> getFeeds)

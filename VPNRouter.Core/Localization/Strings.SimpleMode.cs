@@ -138,6 +138,13 @@ public static partial class Strings
     public static string SmpMoveLink => Ru ? "Перенести в поле ссылки" : "Move to link field";
     public static string SmpNoMatchingServers       => Ru ? "Серверы не найдены" : "No matching servers";
     public static string SmpDailyCategory => Ru ? "Повседневный" : "Everyday";
+    internal static string ProtocolUseGamesVoice => Ru ? "Игры/звонки" : "Games/voice";
+    internal static string ProtocolUseWebOnly => Ru ? "Только веб" : "Web only";
+    internal static string ProtocolUseLowLatency => Ru ? "Низкий ping" : "Low ping";
+    internal static string ProtocolUseEmergency => Ru ? "Аварийный" : "Emergency";
+    internal static string ProtocolUseFallback => Ru ? "Запасной" : "Fallback";
+    internal static string ProtocolUseStealthWeb => Ru ? "Скрытный веб" : "Stealth web";
+    internal static string ProtocolUseWebFallback => Ru ? "Веб-резерв" : "Web fallback";
     internal static string ServerAllCategories => Ru ? "Все категории" : "All categories";
     internal static string ServerCategoryFilter => Ru ? "Категория серверов" : "Server category";
     public static string SmpAutoInCategory => Ru ? "Авто" : "Auto";

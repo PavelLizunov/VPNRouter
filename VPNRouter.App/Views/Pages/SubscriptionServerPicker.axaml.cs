@@ -17,8 +17,6 @@ namespace VPNRouter.App.Views.Pages;
 
 public partial class SubscriptionServerPicker : UserControl
 {
-    private const int SmallListLimit = 12;
-
     private readonly ToggleButton _searchButton;
     private readonly TextBox _serverSearch;
     private readonly StackPanel _searchLinkHint;
@@ -166,7 +164,7 @@ public partial class SubscriptionServerPicker : UserControl
         {
             _language = Strings.Lang;
             _sourceRows = rows.ToArray();
-            _serverGroups.ItemsSource = _sourceRows.GroupBy(row => row.ProtocolGroup).OrderBy(group => group.Key)
+            _serverGroups.ItemsSource = ProtocolGroups.Group(_sourceRows, row => row.SourceEntry)
                 .Select(group => new SimpleServerGroup(group.Key,
                     group.OrderByDescending(row => ReferenceEquals(row, current)).ToArray()))
                 .ToArray();
@@ -179,7 +177,8 @@ public partial class SubscriptionServerPicker : UserControl
         var currentCategory = category ?? current?.ProtocolGroup;
         var defaultGroup = groups.FirstOrDefault(group => group.Category == currentCategory) ??
             groups.FirstOrDefault(group => group.HasSelectableServers) ?? groups.FirstOrDefault();
-        var expandAll = _expandedByUser == null && _sourceRows.Count(row => row.CanSelectInSimpleMode) <= SmallListLimit;
+        var expandAll = _expandedByUser == null &&
+            _sourceRows.Count(row => row.CanSelectInSimpleMode) <= ProtocolGroups.ExpandedListLimit;
         foreach (var group in groups)
         {
             group.IsExpanded = _expandedByUser?.Contains(group.Category) ?? (expandAll || group == defaultGroup);
