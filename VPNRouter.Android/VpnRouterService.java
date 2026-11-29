@@ -80,6 +80,7 @@ public final class VpnRouterService extends VpnService {
     private String notifText = "Tunnel active";
     private String notifDisconnect = "Disconnect";
     public static final String ACTION_TUNNEL_UP = "com.ninitux.vpnrouter.TUNNEL_UP";
+    public static final String ACTION_TUNNEL_STOPPING = "com.ninitux.vpnrouter.TUNNEL_STOPPING";
     public static final String ACTION_TUNNEL_DOWN = "com.ninitux.vpnrouter.TUNNEL_DOWN";
     public static final String ACTION_TUNNEL_ERROR = "com.ninitux.vpnrouter.TUNNEL_ERROR";
     public static final String ACTION_STATS = "com.ninitux.vpnrouter.STATS";
@@ -122,6 +123,7 @@ public final class VpnRouterService extends VpnService {
     private static final String RESTART_TICKET = "vpn_swipe_restart";
     private static final int RESTART_FLAGS = PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE;
 
+    private static final String STATE_DISCONNECTING = "disconnecting";
     private static final String STATE_DISCONNECTED = "disconnected";
     private static final String STATE_CONNECTING = "connecting";
     private static final String STATE_CONNECTED = "connected";
@@ -218,7 +220,7 @@ public final class VpnRouterService extends VpnService {
         if (!ACTION_STATS.equals(event.getAction())) {
             event.putExtra(UI_COMMAND, executingUiCommand);
             event.putExtra(STATE_EVENT, serviceStateEvent);
-            event.putExtra(ACTIVE_SESSION, tunnelSessionId);
+            event.putExtra(ACTIVE_SESSION, ACTION_TUNNEL_STOPPING.equals(event.getAction()) ? null : tunnelSessionId);
             // Capture the event under its owner, then release the transaction before the Binder call.
             mainHandler.post(() -> sendBroadcast(event, pkg + ".permission.TUNNEL_STATUS"));
             return;
@@ -264,7 +266,6 @@ public final class VpnRouterService extends VpnService {
         super.onCreate();
         installJavaUncaughtHandler();
         initScreenStateReceiver();
-        if (closing.tracking()) closeReporter = this;
     }
 
     private void installJavaUncaughtHandler() {
@@ -1288,7 +1289,7 @@ public final class VpnRouterService extends VpnService {
             String state = prefs.getString(KEY_VPN_STATE, null);
             String reason = prefs.getString(KEY_VPN_STATE_REASON, null);
             if (STATE_ERROR.equals(state) && REASON_TUNNEL_CLOSE_STUCK.equals(reason)) return true;
-            boolean settled = STATE_DISCONNECTED.equals(state)
+            boolean settled = STATE_DISCONNECTING.equals(state)
                     || (STATE_ERROR.equals(state) && REASON_TUNNEL_CLOSING.equals(reason));
             if (!settled) return false;
             if (!java.util.Objects.equals(prefs.getString(STATE_COMMAND, null),
@@ -1306,19 +1307,12 @@ public final class VpnRouterService extends VpnService {
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             String state = prefs.getString(KEY_VPN_STATE, null);
             String reason = prefs.getString(KEY_VPN_STATE_REASON, null);
-            String currentCommand = prefs.getString(UI_COMMAND, null);
-            if (STATE_DISCONNECTED.equals(state)) {
-                // The user stop already showed Off; publish a fresh terminal record when the
-                // native engine and descriptors are really gone so the UI can refresh.
-                if (!java.util.Objects.equals(prefs.getString(STATE_COMMAND, null), currentCommand)) return;
-                executingUiCommand = currentCommand;
-                writeVpnState(STATE_DISCONNECTED, null);
-                broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN));
-                return;
-            }
-            if (!STATE_ERROR.equals(state)
-                    || !(REASON_TUNNEL_CLOSE_STUCK.equals(reason) || REASON_TUNNEL_CLOSING.equals(reason))) return;
-            executingUiCommand = currentCommand;
+            boolean closingError = STATE_ERROR.equals(state)
+                    && (REASON_TUNNEL_CLOSE_STUCK.equals(reason) || REASON_TUNNEL_CLOSING.equals(reason));
+            if (!STATE_DISCONNECTING.equals(state) && !closingError) return;
+            // A new command can already be reserved without publishing its own state yet.
+            // Complete only the retiring record, without claiming that newer UI request.
+            executingUiCommand = prefs.getString(STATE_COMMAND, null);
             writeVpnState(STATE_DISCONNECTED, null);
             broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN));
         }
@@ -1336,14 +1330,17 @@ public final class VpnRouterService extends VpnService {
         String recorded = readVpnState();
         boolean wasActive = STATE_CONNECTING.equals(recorded) || STATE_CONNECTED.equals(recorded);
         setTunnelLive(false);
-        // The user stop owns the visible state only until a bounded close check replaces it.
-        // A late close may clear that bounded error but never a newer command's transition.
-        if (publishState && (wasLive || wasActive || requested)
-                && publishVpnStateIfOwned(serviceStateEvent, STATE_DISCONNECTED, null)) {
+        boolean announce = publishState && (wasLive || wasActive || requested);
+        if (announce && (wasLive || closing.tracking())
+                && publishVpnStateIfOwned(serviceStateEvent, STATE_DISCONNECTING, null)) {
             closing.rearm(SystemClock.elapsedRealtime());
-            broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN));
+            broadcastTunnelEvent(new Intent(ACTION_TUNNEL_STOPPING));
         }
         retireTunnel();
+        if (announce && previousTunnelClosed()
+                && publishVpnStateIfOwned(serviceStateEvent, STATE_DISCONNECTED, null)) {
+            broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN));
+        }
     }
 
     @Override

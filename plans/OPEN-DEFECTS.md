@@ -16,6 +16,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P2** - PR #758 at `607d94a3` announced Disconnected while a retiring Mieru tunnel still owned its Android VPN interface. The follow-up records Disconnecting until retirement and keeps Connect available. [Android stop](phase-android-late-close-state-2026-11-29.md).
+
 - [x] **P2** - Android published a permanent tunnel-closing error for a slow native close, kept it after the engine and descriptors had closed, and rejected a reconnect during late retirement. Sanitized owner evidence shows a real slow Mieru outbound close. RESOLVED in source (PR #758, code head b2334727): one bounded close barrier publishes Disconnected for the user stop, waits for a newer start, reports an actionable restart error only after the deadline, and clears it on late completion. Device retest pending. [Android late close](phase-android-late-close-state-2026-11-29.md).
 
 - [x] **P2** - Android 14 accepted a removed package name in the VPN builder and VPNRouter counted it as active. Confirmed in mixed include and exclude selections on ARM64 at `0564104b`. PR #756 now checks the package manager before registering each entry. Resolved in source, device retest pending. [Android hotfix](phase-android-subscription-routing-2026-11-29.md).

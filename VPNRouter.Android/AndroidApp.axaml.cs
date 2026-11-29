@@ -1757,8 +1757,11 @@ public partial class AndroidApp : Avalonia.Application
         RefreshConfigShareLocalization();
         if (_statusCard is not null)
         {
-            _statusCard.Title = MainActivity.IntendedConnected ? Localization.SimpleStatusTitleOn : Localization.SimpleStatusTitleOff;
-            _statusCard.Subtitle = MainActivity.IntendedConnected ? Localization.SimpleStatusDescOn : Localization.SimpleStatusDescOff;
+            bool disconnecting = IsDisconnecting;
+            _statusCard.Title = disconnecting ? Localization.Disconnecting :
+                MainActivity.IntendedConnected ? Localization.SimpleStatusTitleOn : Localization.SimpleStatusTitleOff;
+            _statusCard.Subtitle = disconnecting ? string.Empty :
+                MainActivity.IntendedConnected ? Localization.SimpleStatusDescOn : Localization.SimpleStatusDescOff;
         }
         ApplyHealthCheckDisplay();
         ApplyErrorOneLinerDisplay();

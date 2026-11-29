@@ -151,3 +151,7 @@ record stays compatible.
   4.5/12.5/26 s, a fresh disconnected record when VPN and TUN are gone, and one new
   session after Connect. Merge, tag and release remain parent-owned.
 - Rollback: revert 1218e048 and b2334727; no data or schema migration.
+
+## Pre-merge follow-up
+
+At 607d94a3 the service wrote Disconnected before even requesting native shutdown. Show Disconnecting in Standard's phone UI and quick settings while resources remain owned. Keep Connect available during retirement and publish the terminal state only on completion. Verify service-state ordering, tile decoding and dead-process recovery, then repeat all three Mieru device cases on the exact APK. The owner approved PR merge, a new 2.51.2-r2 and stable after the combined gates.

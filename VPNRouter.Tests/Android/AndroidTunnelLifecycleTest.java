@@ -127,10 +127,13 @@ public final class AndroidTunnelLifecycleTest {
                 "editor.putBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, pendingProbeManagedDnstt);",
                 "pendingProbeManagedDnstt = prefs.getBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, false);");
 
+        require(source.contains("ACTION_TUNNEL_STOPPING.equals(event.getAction()) ? null : tunnelSessionId"),
+                "the stopping broadcast must match the session-free stopping record");
         String stop = source.substring(source.indexOf("private void stopTunnel("),
                 source.indexOf("public synchronized void onRevoke("));
-        requireOrdered(stop, "publishVpnStateIfOwned(serviceStateEvent, STATE_DISCONNECTED, null)",
-                "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN))", "retireTunnel();");
+        requireOrdered(stop, "STATE_DISCONNECTING", "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_STOPPING))",
+                "retireTunnel();", "previousTunnelClosed()", "STATE_DISCONNECTED",
+                "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN))");
         require(!stop.contains("writeVpnState(STATE_ERROR"), "stop published a permanent error before the close deadline");
         String wait = source.substring(source.indexOf("private AndroidTunnelClose.WaitResult awaitPreviousTunnelClosed("),
                 source.indexOf("private static boolean previousTunnelClosed("));
@@ -142,11 +145,11 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(closeCheck, "closing.closed(LibboxRuntime.isMainIdle())", "publishLateClose()",
                 "closing.expired(now)", "!closing.stuckPublished()", "publishCloseStuck()",
                 "CLOSE_CHECK_AFTER_STUCK_MILLIS");
-        requireOrdered(source, "private boolean publishCloseStuck()", "STATE_DISCONNECTED.equals(state)",
+        requireOrdered(source, "private boolean publishCloseStuck()", "STATE_DISCONNECTING.equals(state)",
                 "writeVpnState(STATE_ERROR, REASON_TUNNEL_CLOSE_STUCK)",
                 "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_ERROR)");
-        requireOrdered(source, "private void publishLateClose()", "STATE_DISCONNECTED.equals(state)",
-                "writeVpnState(STATE_DISCONNECTED, null)", "REASON_TUNNEL_CLOSE_STUCK.equals(reason)",
+        requireOrdered(source, "private void publishLateClose()", "REASON_TUNNEL_CLOSE_STUCK.equals(reason)",
+                "STATE_DISCONNECTING.equals(state)", "prefs.getString(STATE_COMMAND, null)",
                 "writeVpnState(STATE_DISCONNECTED, null)", "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN))");
         requireOrdered(source, "private boolean publishVpnStateIfOwned(", "prefs.getString(UI_COMMAND, null)",
                 "prefs.getString(STATE_EVENT, null)", "writeVpnState(state, reason)");

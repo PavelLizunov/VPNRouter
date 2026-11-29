@@ -90,6 +90,7 @@ internal static class Localization
     public static string NotConnected => global::VPNRouter.Core.Localization.Strings.NotConnected;
     public static string Connected(string mode, string? serverName, string? serverIp) => global::VPNRouter.Core.Localization.Strings.Connected(mode, serverName, serverIp);
     public static string Starting => global::VPNRouter.Core.Localization.Strings.Starting;
+    public static string Disconnecting => Ru ? "Отключение…" : "Disconnecting…";
     public static string Stopping => global::VPNRouter.Core.Localization.Strings.Stopping;
     public static string ColName => global::VPNRouter.Core.Localization.Strings.ColName;
     public static string ColServer => global::VPNRouter.Core.Localization.Strings.ColServer;

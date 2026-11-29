@@ -6,6 +6,7 @@ public enum VpnConnectionState
     Connecting,
     Connected,
     Error,
+    Disconnecting,
 }
 
 /// <summary>
@@ -20,6 +21,7 @@ public sealed record VpnStateSnapshot(
 
 public static class VpnStateCodec
 {
+    public const string Disconnecting = "disconnecting";
     public const string Disconnected = "disconnected";
     public const string Connecting = "connecting";
     public const string Connected = "connected";
@@ -27,6 +29,7 @@ public static class VpnStateCodec
 
     public static string Encode(VpnConnectionState state) => state switch
     {
+        VpnConnectionState.Disconnecting => Disconnecting,
         VpnConnectionState.Connecting => Connecting,
         VpnConnectionState.Connected => Connected,
         VpnConnectionState.Error => Error,
@@ -37,6 +40,7 @@ public static class VpnStateCodec
     {
         VpnConnectionState? parsed = state?.Trim().ToLowerInvariant() switch
         {
+            Disconnecting => VpnConnectionState.Disconnecting,
             Disconnected => VpnConnectionState.Disconnected,
             Connecting => VpnConnectionState.Connecting,
             Connected => VpnConnectionState.Connected,
@@ -68,7 +72,7 @@ public static class VpnStateResolver
         if (stored is null)
             return new VpnStateSnapshot(VpnConnectionState.Disconnected, null, currentPid, now);
 
-        if (stored.State is VpnConnectionState.Connecting or VpnConnectionState.Connected
+        if (stored.State is VpnConnectionState.Connecting or VpnConnectionState.Connected or VpnConnectionState.Disconnecting
             && stored.OwnerPid != currentPid)
         {
             return stored with { State = VpnConnectionState.Disconnected, Reason = ReasonInterrupted };
@@ -157,6 +161,7 @@ public static class TileAppearanceFactory
 
     public static TileAppearance For(VpnStateSnapshot resolved, bool russian) => resolved.State switch
     {
+        VpnConnectionState.Disconnecting => new(TileVisual.Off, russian ? "Отключение…" : "Disconnecting…"),
         VpnConnectionState.Connecting => new(TileVisual.Busy, russian ? "Подключается…" : "Connecting…"),
         VpnConnectionState.Connected => new(TileVisual.On, russian ? "Подключён" : "Connected"),
         VpnConnectionState.Error => new(TileVisual.Error, ReasonText(resolved.Reason, russian)),

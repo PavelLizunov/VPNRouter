@@ -63,6 +63,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     private const string ExtraDnsTunnelPort = "dns_tunnel_port";
     private const string ExtraDnsTunnelUseSystemResolver = "dns_tunnel_use_system_resolver";
     private const string ActionTunnelUp = "com.ninitux.vpnrouter.TUNNEL_UP";
+    private const string ActionTunnelStopping = "com.ninitux.vpnrouter.TUNNEL_STOPPING";
     private const string ActionTunnelDown = "com.ninitux.vpnrouter.TUNNEL_DOWN";
     private const string ActionTunnelError = "com.ninitux.vpnrouter.TUNNEL_ERROR";
     private const string ExtraErrorMessage = "error_message";
@@ -215,6 +216,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         var filter = new IntentFilter();
         filter.AddAction(ActionTunnelUp);
         filter.AddAction(ActionTunnelDown);
+        filter.AddAction(ActionTunnelStopping);
         filter.AddAction(ActionTunnelError);
         filter.AddAction(ActionStats);
         if (Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu)
@@ -496,6 +498,13 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
                 else SetIntent(AndroidStorage.HasConfirmedTunnel(), owner, refresh: true);
                 return;
             }
+            var resolved = AndroidStorage.ResolveVpnState();
+            if (resolved.State == VpnConnectionState.Disconnecting ||
+                (resolved.State == VpnConnectionState.Disconnected && _intentOwner != owner))
+            {
+                SetIntent(false, owner, refresh: true);
+                return;
+            }
             var live = VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel();
             var vpnActive = IsVpnTransportActive();
             if (VPNRouter.Core.Services.TunnelStateResync.TryResolveOnResume(
@@ -595,12 +604,13 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             if (owner.StateEvent == null || (action == ActionStats ? ReadServiceEvent() : ReadTunnelEvent()) != owner) return;
             switch (action)
             {
+                case ActionTunnelStopping:
                 case ActionTunnelUp:
                 case ActionTunnelDown:
                     // An older broadcast may arrive after a newer transition. Read the service's current state.
                     var state = AndroidStorage.ResolveVpnState().State;
                     if (state != VPNRouter.Core.Services.VpnConnectionState.Connecting)
-                        SetIntent(AndroidStorage.HasConfirmedTunnel(), owner, refresh: action == ActionTunnelDown);
+                        SetIntent(AndroidStorage.HasConfirmedTunnel(), owner, refresh: action != ActionTunnelUp);
                     AndroidApp.RefreshPerAppSelection();
                     break;
                 case ActionTunnelError:
