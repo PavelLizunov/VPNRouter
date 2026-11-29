@@ -174,6 +174,8 @@ public sealed class VpnTileLogicTests
     [InlineData("no-permission", false, "Permission needed")]
     [InlineData("no-config", true, "Нет настройки")]
     [InlineData("no-network", false, "No network")]
+    [InlineData("tunnel-close-stuck", true, "Перезапустите")]
+    [InlineData("tunnel-close-stuck", false, "Restart app")]
     public void ReasonText_KnownReasonsAreShortAndLocalised(string reason, bool russian, string expected)
     {
         Assert.Equal(expected, TileAppearanceFactory.ReasonText(reason, russian));

@@ -88,6 +88,13 @@ public final class AndroidTunnelLifecycleTest {
                 source.indexOf("private void reportStartFailure("));
         requireOrdered(start, "start.prepareAndClaim(preflight, () -> {", "select.run();", "detachTunnel();",
                 "if (tunnelConfig == null)", "closeDetachedTunnel(previous, previousServer);", "if (!start.current()) return;",
+                "if (!closing.tracking() && !LibboxRuntime.isMainIdle()) {",
+                "reportFailure(REASON_TUNNEL_CLOSING, false);",
+                "AndroidTunnelClose.WaitResult closeWait = awaitPreviousTunnelClosed(start);",
+                "if (closeWait != AndroidTunnelClose.WaitResult.CLOSED) {",
+                "if (closeWait == AndroidTunnelClose.WaitResult.TIMED_OUT)",
+                "reportFailure(REASON_TUNNEL_CLOSE_STUCK, false);",
+                "return;", "if (!start.current()) return;",
                 "AndroidTunnelSession attempt = new AndroidTunnelSession();", "session = attempt;",
                 "startSlipstreamIfNeeded();", "if (!start.current()) return;",
                 "startLibboxService(tunnelConfig);",
@@ -122,8 +129,35 @@ public final class AndroidTunnelLifecycleTest {
 
         String stop = source.substring(source.indexOf("private void stopTunnel("),
                 source.indexOf("public synchronized void onRevoke("));
-        requireOrdered(stop, "retireTunnel();", "if (!previousTunnelClosed())", "writeVpnState(STATE_DISCONNECTED, null);",
-                "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN))");
+        requireOrdered(stop, "publishVpnStateIfOwned(serviceStateEvent, STATE_DISCONNECTED, null)",
+                "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN))", "retireTunnel();");
+        require(!stop.contains("writeVpnState(STATE_ERROR"), "stop published a permanent error before the close deadline");
+        String wait = source.substring(source.indexOf("private AndroidTunnelClose.WaitResult awaitPreviousTunnelClosed("),
+                source.indexOf("private static boolean previousTunnelClosed("));
+        requireOrdered(wait, "AndroidTunnelClose.await(",
+                "() -> start.current() && !ended && !stopRequested", "closing.deadlineOr(",
+                "AndroidTunnelClose.POLL_MILLIS");
+        String closeCheck = source.substring(source.indexOf("private static void checkClosedTunnel("),
+                source.indexOf("private boolean publishCloseStuck("));
+        requireOrdered(closeCheck, "closing.closed(LibboxRuntime.isMainIdle())", "publishLateClose()",
+                "closing.expired(now)", "!closing.stuckPublished()", "publishCloseStuck()",
+                "CLOSE_CHECK_AFTER_STUCK_MILLIS");
+        requireOrdered(source, "private boolean publishCloseStuck()", "STATE_DISCONNECTED.equals(state)",
+                "writeVpnState(STATE_ERROR, REASON_TUNNEL_CLOSE_STUCK)",
+                "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_ERROR)");
+        requireOrdered(source, "private void publishLateClose()", "STATE_DISCONNECTED.equals(state)",
+                "writeVpnState(STATE_DISCONNECTED, null)", "REASON_TUNNEL_CLOSE_STUCK.equals(reason)",
+                "writeVpnState(STATE_DISCONNECTED, null)", "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN))");
+        requireOrdered(source, "private boolean publishVpnStateIfOwned(", "prefs.getString(UI_COMMAND, null)",
+                "prefs.getString(STATE_EVENT, null)", "writeVpnState(state, reason)");
+        String revoke = source.substring(source.indexOf("public synchronized void onRevoke("),
+                source.indexOf("public synchronized void onDestroy("));
+        require(revoke.contains("stopTunnel(false, false)"), "revoke closure overwrote the permission error");
+        String strings = Files.readString(root.resolve("VPNRouter.Android/Localization.cs"));
+        require(strings.contains("\"tunnel-close-stuck\""), "stuck-close reason is not localized");
+        String closeBarrier = Files.readString(root.resolve("VPNRouter.Android/AndroidTunnelClose.java"));
+        require(closeBarrier.contains("REPORT_STUCK_AFTER_MILLIS = 30_000L"),
+                "slow native close envelope no longer fits the bounded deadline");
         int requestStart = activity.indexOf("public void RequestDisconnect()");
         String request = activity.substring(requestStart, activity.indexOf("protected override", requestStart));
         require(request.contains("StartService(intent);") && !request.contains("SetIntent("),

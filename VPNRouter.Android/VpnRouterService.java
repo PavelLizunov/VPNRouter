@@ -126,6 +126,8 @@ public final class VpnRouterService extends VpnService {
     private static final String STATE_CONNECTING = "connecting";
     private static final String STATE_CONNECTED = "connected";
     private static final String STATE_ERROR = "error";
+    private static final String REASON_TUNNEL_CLOSING = "tunnel-closing";
+    private static final String REASON_TUNNEL_CLOSE_STUCK = "tunnel-close-stuck";
     private static final String KEY_VPN_STATE = "vpn_state";
     private static final String KEY_VPN_STATE_REASON = "vpn_state_reason";
     private static final String KEY_VPN_STATE_PID = "vpn_state_pid";
@@ -150,7 +152,8 @@ public final class VpnRouterService extends VpnService {
     private boolean pendingDnsTunnelUseSystemResolver;
     private volatile CommandServer commandServer;
     private AndroidTunnelSession session;
-    private static AndroidTunnelSession closingSession;
+    private static final AndroidTunnelClose closing = new AndroidTunnelClose();
+    private static volatile VpnRouterService closeReporter;
     private static volatile VpnRouterService liveService;
     private volatile boolean ended;
     private volatile boolean stopRequested;
@@ -169,6 +172,8 @@ public final class VpnRouterService extends VpnService {
 
     // A new Android service instance can arrive while the previous instance is still closing.
     private static final ScheduledThreadPoolExecutor lifecycleExecutor = newLifecycleExecutor();
+    private static final long CLOSE_CHECK_INTERVAL_MILLIS = 500L;
+    private static final long CLOSE_CHECK_AFTER_STUCK_MILLIS = 4_000L;
     private final Handler mainHandler = new Handler(android.os.Looper.getMainLooper());
 
     private static ScheduledThreadPoolExecutor newLifecycleExecutor() {
@@ -259,6 +264,7 @@ public final class VpnRouterService extends VpnService {
         super.onCreate();
         installJavaUncaughtHandler();
         initScreenStateReceiver();
+        if (closing.tracking()) closeReporter = this;
     }
 
     private void installJavaUncaughtHandler() {
@@ -548,6 +554,17 @@ public final class VpnRouterService extends VpnService {
         }
     }
 
+    private boolean publishVpnStateIfOwned(String expectedEvent, String state, String reason) {
+        synchronized (VpnRouterService.class) {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            if (!java.util.Objects.equals(executingUiCommand, prefs.getString(UI_COMMAND, null))) return false;
+            if (expectedEvent != null
+                    && !java.util.Objects.equals(expectedEvent, prefs.getString(STATE_EVENT, null))) return false;
+            writeVpnState(state, reason);
+            return true;
+        }
+    }
+
     private void writeVpnState(String state, String reason) {
         serviceStateEvent = null;
         String stateEvent = java.util.UUID.randomUUID().toString();
@@ -645,10 +662,19 @@ public final class VpnRouterService extends VpnService {
         closeDetachedTunnel(previous, previousServer);
         try {
             if (!start.current()) return;
-            if (!previousTunnelClosed()) {
-                reportFailure("tunnel-closing", false);
+            if (!closing.tracking() && !LibboxRuntime.isMainIdle()) {
+                // Another service instance owns the engine and has not queued its stop yet.
+                // Do not block the single lifecycle executor on a barrier we cannot see.
+                reportFailure(REASON_TUNNEL_CLOSING, false);
                 return;
             }
+            AndroidTunnelClose.WaitResult closeWait = awaitPreviousTunnelClosed(start);
+            if (closeWait != AndroidTunnelClose.WaitResult.CLOSED) {
+                if (closeWait == AndroidTunnelClose.WaitResult.TIMED_OUT)
+                    reportFailure(REASON_TUNNEL_CLOSE_STUCK, false);
+                return;
+            }
+            if (!start.current()) return;
             AndroidTunnelSession attempt = new AndroidTunnelSession();
             session = attempt;
             tunnelSessionId = java.util.UUID.randomUUID().toString();
@@ -1190,7 +1216,6 @@ public final class VpnRouterService extends VpnService {
         if (liveService == this) liveService = null;
         establishedStart = null;
         session.retire();
-        closingSession = session;
         session = null;
         tunnelSessionId = null;
         commandServer = null;
@@ -1199,30 +1224,111 @@ public final class VpnRouterService extends VpnService {
     private void closeDetachedTunnel(AndroidTunnelSession old, CommandServer server) {
         if (old == null) return;
         stopStatsPoller();
+        closeReporter = this;
+        // The barrier stays closed until main is idle and every descriptor and sidecar is gone.
+        closing.add(old, SystemClock.elapsedRealtime());
         // stopMain already bounds the wait and its gate survives a failed/partial start.
         if (server != null && !LibboxRuntime.stopMain(server)) {
             Log.w(LOG_TAG, "Waiting for native tunnel shutdown");
         }
         old.stopSidecar(4000);
-        if (!previousTunnelClosed()) scheduleCloseCheck(old);
+        if (closing.closed(LibboxRuntime.isMainIdle())) {
+            closeReporter = null;
+        } else {
+            scheduleCloseCheck();
+        }
         releaseConnectWakeLock();
     }
 
-    private static boolean previousTunnelClosed() {
-        boolean mainIdle = LibboxRuntime.isMainIdle();
-        if (closingSession == null) return mainIdle;
-        if (!closingSession.releaseIfClosed(mainIdle)) return false;
-        closingSession = null;
-        return true;
+    private AndroidTunnelClose.WaitResult awaitPreviousTunnelClosed(AndroidTunnelStart start) {
+        long now = SystemClock.elapsedRealtime();
+        try {
+            return AndroidTunnelClose.await(
+                    SystemClock::elapsedRealtime,
+                    millis -> Thread.sleep(millis),
+                    VpnRouterService::previousTunnelClosed,
+                    () -> start.current() && !ended && !stopRequested,
+                    closing.deadlineOr(now + AndroidTunnelClose.START_WAIT_MILLIS),
+                    AndroidTunnelClose.POLL_MILLIS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return AndroidTunnelClose.WaitResult.CANCELLED;
+        }
     }
 
-    private static void scheduleCloseCheck(AndroidTunnelSession old) {
-        lifecycleExecutor.schedule(() -> {
-            if (closingSession == old && !previousTunnelClosed()) scheduleCloseCheck(old);
-        }, 4, TimeUnit.SECONDS);
+    private static boolean previousTunnelClosed() {
+        return LibboxRuntime.isMainIdle() && closing.closed(true);
+    }
+
+    private static void scheduleCloseCheck() {
+        lifecycleExecutor.schedule(VpnRouterService::checkClosedTunnel,
+                CLOSE_CHECK_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
+    }
+
+    private static void checkClosedTunnel() {
+        long now = SystemClock.elapsedRealtime();
+        VpnRouterService reporter = closeReporter;
+        if (closing.closed(LibboxRuntime.isMainIdle())) {
+            closeReporter = null;
+            if (reporter != null) reporter.publishLateClose();
+            return;
+        }
+        if (reporter != null && closing.expired(now)
+                && !closing.stuckPublished() && reporter.publishCloseStuck()) {
+            closing.publishedStuck();
+        }
+        lifecycleExecutor.schedule(VpnRouterService::checkClosedTunnel,
+                closing.stuckPublished() ? CLOSE_CHECK_AFTER_STUCK_MILLIS : CLOSE_CHECK_INTERVAL_MILLIS,
+                TimeUnit.MILLISECONDS);
+    }
+
+    private boolean publishCloseStuck() {
+        synchronized (VpnRouterService.class) {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            String state = prefs.getString(KEY_VPN_STATE, null);
+            String reason = prefs.getString(KEY_VPN_STATE_REASON, null);
+            if (STATE_ERROR.equals(state) && REASON_TUNNEL_CLOSE_STUCK.equals(reason)) return true;
+            boolean settled = STATE_DISCONNECTED.equals(state)
+                    || (STATE_ERROR.equals(state) && REASON_TUNNEL_CLOSING.equals(reason));
+            if (!settled) return false;
+            if (!java.util.Objects.equals(prefs.getString(STATE_COMMAND, null),
+                    prefs.getString(UI_COMMAND, null))) return false;
+            executingUiCommand = prefs.getString(UI_COMMAND, null);
+            writeVpnState(STATE_ERROR, REASON_TUNNEL_CLOSE_STUCK);
+            broadcastTunnelEvent(new Intent(ACTION_TUNNEL_ERROR)
+                    .putExtra(EXTRA_ERROR_MESSAGE, REASON_TUNNEL_CLOSE_STUCK));
+            return true;
+        }
+    }
+
+    private void publishLateClose() {
+        synchronized (VpnRouterService.class) {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            String state = prefs.getString(KEY_VPN_STATE, null);
+            String reason = prefs.getString(KEY_VPN_STATE_REASON, null);
+            String currentCommand = prefs.getString(UI_COMMAND, null);
+            if (STATE_DISCONNECTED.equals(state)) {
+                // The user stop already showed Off; publish a fresh terminal record when the
+                // native engine and descriptors are really gone so the UI can refresh.
+                if (!java.util.Objects.equals(prefs.getString(STATE_COMMAND, null), currentCommand)) return;
+                executingUiCommand = currentCommand;
+                writeVpnState(STATE_DISCONNECTED, null);
+                broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN));
+                return;
+            }
+            if (!STATE_ERROR.equals(state)
+                    || !(REASON_TUNNEL_CLOSE_STUCK.equals(reason) || REASON_TUNNEL_CLOSING.equals(reason))) return;
+            executingUiCommand = currentCommand;
+            writeVpnState(STATE_DISCONNECTED, null);
+            broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN));
+        }
     }
 
     private void stopTunnel(boolean requested) {
+        stopTunnel(requested, true);
+    }
+
+    private void stopTunnel(boolean requested, boolean publishState) {
         if (liveService != null && liveService != this && session == null) return;
         if (!requested && session == null && (serviceStateEvent == null ||
                 !serviceStateEvent.equals(getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(STATE_EVENT, null)))) return;
@@ -1230,17 +1336,14 @@ public final class VpnRouterService extends VpnService {
         String recorded = readVpnState();
         boolean wasActive = STATE_CONNECTING.equals(recorded) || STATE_CONNECTED.equals(recorded);
         setTunnelLive(false);
-        retireTunnel();
-        if (wasActive || requested) {
-            if (!previousTunnelClosed()) {
-                writeVpnState(STATE_ERROR, "tunnel-closing");
-                broadcastTunnelEvent(new Intent(ACTION_TUNNEL_ERROR).putExtra(EXTRA_ERROR_MESSAGE, "tunnel-closing"));
-                return;
-            }
-            writeVpnState(STATE_DISCONNECTED, null);
+        // The user stop owns the visible state only until a bounded close check replaces it.
+        // A late close may clear that bounded error but never a newer command's transition.
+        if (publishState && (wasLive || wasActive || requested)
+                && publishVpnStateIfOwned(serviceStateEvent, STATE_DISCONNECTED, null)) {
+            closing.rearm(SystemClock.elapsedRealtime());
+            broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN));
         }
-        // Receivers can now reread the terminal state and the cleared app selection together.
-        if (wasLive || wasActive || requested) broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN));
+        retireTunnel();
     }
 
     @Override
@@ -1253,7 +1356,7 @@ public final class VpnRouterService extends VpnService {
         submitLifecycle(() -> {
             executingUiCommand = revoked;
             writeVpnState(STATE_ERROR, "no-permission");
-            stopTunnel(false);
+            stopTunnel(false, false);
             broadcastTunnelEvent(new Intent(ACTION_TUNNEL_ERROR).putExtra(EXTRA_ERROR_MESSAGE, "no-permission"));
         });
         super.onRevoke();

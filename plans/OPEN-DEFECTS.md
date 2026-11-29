@@ -16,7 +16,7 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
-- [ ] **P2** - Android published a permanent tunnel-closing error for a slow native close, kept it after the engine and descriptors had closed, and rejected a reconnect during late retirement. Track one bounded close barrier, publish Disconnected for the user stop, wait for a newer start, and report an actionable restart error only when the close is genuinely stuck; late completion clears it. [Android late close](phase-android-late-close-state-2026-11-29.md).
+- [ ] **P2** - Android published a permanent tunnel-closing error for a slow native close, kept it after the engine and descriptors had closed, and rejected a reconnect during late retirement. Sanitized owner evidence shows a real slow Mieru outbound close. Track one bounded close barrier, publish Disconnected for the user stop, wait for a newer start, and report an actionable restart error only when the close is genuinely stuck; late completion clears it. [Android late close](phase-android-late-close-state-2026-11-29.md).
 
 - [x] **P2** - Android 14 accepted a removed package name in the VPN builder and VPNRouter counted it as active. Confirmed in mixed include and exclude selections on ARM64 at `0564104b`. PR #756 now checks the package manager before registering each entry. Resolved in source, device retest pending. [Android hotfix](phase-android-subscription-routing-2026-11-29.md).
 

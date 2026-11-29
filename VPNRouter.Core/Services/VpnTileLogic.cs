@@ -153,6 +153,7 @@ public static class TileAppearanceFactory
     public const string ReasonNoPermission = "no-permission";
     public const string ReasonNoConfig = "no-config";
     public const string ReasonNoNetwork = "no-network";
+    public const string ReasonTunnelCloseStuck = "tunnel-close-stuck";
 
     public static TileAppearance For(VpnStateSnapshot resolved, bool russian) => resolved.State switch
     {
@@ -176,6 +177,7 @@ public static class TileAppearanceFactory
         ReasonNoPermission => russian ? "Нужно разрешение" : "Permission needed",
         ReasonNoConfig => russian ? "Нет настройки" : "Not set up",
         ReasonNoNetwork => russian ? "Нет сети" : "No network",
+        ReasonTunnelCloseStuck => russian ? "Перезапустите" : "Restart app",
         _ => russian ? "Ошибка" : "Error",
     };
 }
