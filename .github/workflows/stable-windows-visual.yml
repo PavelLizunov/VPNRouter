@@ -1,7 +1,7 @@
 name: Stable Windows visual verification
 on:
   push:
-    branches: [qa/standard-2.51.2-visual]
+    branches: [qa/standard-2.51.3-r1-visual]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: refs/tags/v2.51.2
+          ref: refs/tags/v2.51.3-r1
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
@@ -19,7 +19,9 @@ jobs:
       - name: Confirm source and worker capacity
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD) -cne '314ca0c7684384feb0c30c37b2579d7007551bce' -or (git status --porcelain)) { throw 'Wrong source' }
+          if ((git rev-parse HEAD) -cne '448ffcc356f082ae3d778cd3ee525e67df46d701' -or (git status --porcelain)) { throw 'Wrong source' }
+          Write-Host "Runner: $env:RUNNER_ENVIRONMENT / $env:RUNNER_OS / $env:COMPUTERNAME"
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Wrong runner' }
           Get-CimInstance Win32_Processor | Select-Object NumberOfLogicalProcessors,LoadPercentage
           Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory,SizeStoredInPagingFiles,FreeSpaceInPagingFiles
           Get-PSDrive -PSProvider FileSystem | Select-Object Name,Free
