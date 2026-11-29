@@ -437,6 +437,10 @@ public static class AndroidStorage
             GetConfigMode(), key => prefs.GetString(key, null),
             persistSelection ? changes => CommitStrings(prefs, changes) : null, JsonOptions));
 
+    internal static AndroidSimpleHomeSources ReadSimpleHomeSources() =>
+        WithCommandPreferences(prefs => AndroidSimpleHomeSources.Read(GetServers(), GetSubscriptions(),
+            key => prefs.GetString(key, null), JsonOptions));
+
     internal static bool HasActiveSubscription() =>
         WithCommandPreferences(prefs =>
             AndroidSubscriptionRefresh.HasActiveSubscription(key => prefs.GetString(key, null), GetSubscriptions));

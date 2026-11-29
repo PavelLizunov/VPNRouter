@@ -1,0 +1,487 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using VPNRouter.Core.Models;
+using VPNRouter.Core.Services;
+using VPNRouter.UI.Controls;
+using Strings = VPNRouter.Core.Localization.Strings;
+
+namespace VPNRouter.Android;
+
+public partial class AndroidApp
+{
+    private const int AutostartSubSection = 5;
+    private Control? _homeAssistantEntry;
+    private Button? _homeAssistantLauncher;
+    private TextBlock? _homeAssistantEntryLabel;
+    private Grid? _homeAssistantOverlay;
+    private Border? _homeAssistantSheet;
+    private Button? _homeAssistantClose;
+    private TextBlock? _homeAssistantHeading;
+    private RadioButton? _homeAssistantSettingsTab;
+    private RadioButton? _homeAssistantDiagnosticsTab;
+    private StackPanel? _homeAssistantSettings;
+    private StackPanel? _homeAssistantDiagnostics;
+    private TextBox? _homeAssistantGoal;
+    private Button? _homeAssistantSend;
+    private TextBlock? _homeAssistantHint;
+    private TextBlock? _homeAssistantState;
+    private TextBlock? _homeAssistantStatus;
+    private TextBlock? _homeAssistantConfirmation;
+    private StackPanel? _homeAssistantDecision;
+    private Button? _homeAssistantAccept;
+    private Button? _homeAssistantDecline;
+    private readonly List<(Button Button, Func<string> Label)> _homeAssistantActions = [];
+    private Action? _homeAssistantApproved;
+    private CancellationTokenSource? _homeAssistantRequest;
+
+    private Control BuildHomeAssistantEntry()
+    {
+        _homeAssistantEntryLabel = HomeText(Strings.AssistantTitle, 11, "TextPrimaryBrush", strong: true);
+        _homeAssistantLauncher = HomeNavigationRow(UiIcons.MessageCircle, _homeAssistantEntryLabel, accent: true);
+        AutomationProperties.SetAutomationId(_homeAssistantLauncher, "Assistant.Open");
+        _homeAssistantLauncher.Click += (_, _) => OpenHomeAssistant();
+        _homeAssistantEntry = HomeCard(_homeAssistantLauncher, "SurfaceBaseBrush");
+        _homeAssistantEntry.IsVisible = false;
+        return _homeAssistantEntry;
+    }
+
+    private Grid BuildHomeAssistantOverlay()
+    {
+        var handle = new Border
+        {
+            Width = 36, Height = 4, CornerRadius = new CornerRadius(2),
+            HorizontalAlignment = HorizontalAlignment.Center,
+        }.BindToken(Border.BackgroundProperty, "BorderStrongBrush");
+
+        _homeAssistantHeading = HomeText(Strings.AssistantTitle, 14, "TextPrimaryBrush", strong: true);
+        _homeAssistantClose = HomeButton(IconContent(UiIcons.X, 18)
+            .BindToken(IconView.ForegroundProperty, "TextSecondaryBrush"));
+        _homeAssistantClose.Width = 48;
+        _homeAssistantClose.HorizontalContentAlignment = HorizontalAlignment.Center;
+        _homeAssistantClose.Click += (_, _) => CloseHomeAssistant();
+        var title = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Children = { _homeAssistantHeading, _homeAssistantClose },
+        };
+        Grid.SetColumn(_homeAssistantClose, 1);
+
+        _homeAssistantSettingsTab = HomeSegment("SimpleAssistantTabs", "Assistant.SettingsTab");
+        _homeAssistantDiagnosticsTab = HomeSegment("SimpleAssistantTabs", "Assistant.DiagnosticsTab");
+        _homeAssistantSettingsTab.Click += (_, _) => ShowHomeAssistantTab(diagnostics: false);
+        _homeAssistantDiagnosticsTab.Click += (_, _) => ShowHomeAssistantTab(diagnostics: true);
+        var tabs = HomeSegments(_homeAssistantSettingsTab, _homeAssistantDiagnosticsTab);
+
+        _homeAssistantGoal = new TextBox
+        {
+            MinHeight = 48, MaxLength = 384, FontSize = UiScale.Fs(11),
+        };
+        AutomationProperties.SetAutomationId(_homeAssistantGoal, "Assistant.Goal");
+        _homeAssistantGoal.TextChanged += (_, _) => RefreshHomeAssistantSend();
+        _homeAssistantGoal.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || _homeAssistantSend?.IsEnabled != true) return;
+            e.Handled = true;
+            PreviewHomeAssistantRequest();
+        };
+        _homeAssistantSend = HomeAssistantAction(() => Strings.AssistantPlan, PreviewHomeAssistantRequest);
+        AutomationProperties.SetAutomationId(_homeAssistantSend, "Assistant.Send");
+        var composer = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 8,
+            Children = { _homeAssistantGoal, _homeAssistantSend },
+        };
+        Grid.SetColumn(_homeAssistantSend, 1);
+
+        _homeAssistantHint = HomeText(string.Empty, 10, "TextSecondaryBrush");
+        _homeAssistantSettings = new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                composer,
+                _homeAssistantHint,
+                BuildHomeAssistantSettingsActions(),
+            },
+        };
+
+        _homeAssistantState = HomeText(string.Empty, 11, "TextSecondaryBrush");
+        var health = HomeAssistantAction(() => Localization.MenuItemHealthCheck, () =>
+        {
+            CloseHomeAssistant();
+            OnMenuHealthCheckClicked(null, new Avalonia.Interactivity.RoutedEventArgs());
+        });
+        var logs = HomeAssistantAction(() => Localization.MenuItemOpenLogs, () =>
+        {
+            CloseHomeAssistant();
+            ShowLogViewer();
+        });
+        var export = HomeAssistantAction(() => Localization.MenuItemExportDiag, () =>
+            ConfirmHomeAssistant(Strings.AndroidAssistantExportNotice, Strings.AndroidAssistantChooseShare, () =>
+            {
+                CloseHomeAssistant();
+                OnMenuExportDiagClicked(null, new Avalonia.Interactivity.RoutedEventArgs());
+            }));
+        _homeAssistantDiagnostics = new StackPanel
+        {
+            Spacing = 6,
+            IsVisible = false,
+            Children = { _homeAssistantState, health, logs, export },
+        };
+
+        _homeAssistantStatus = HomeText(string.Empty, 10, "TextSecondaryBrush");
+        _homeAssistantStatus.IsVisible = false;
+        _homeAssistantConfirmation = HomeText(string.Empty, 11, "TextPrimaryBrush");
+        _homeAssistantAccept = HomeAssistantAction(() => Strings.AssistantConfirm, ApproveHomeAssistant);
+        _homeAssistantDecline = HomeAssistantAction(() => Strings.AssistantCancel, () =>
+        {
+            DismissHomeAssistantDecision();
+            SetHomeAssistantStatus(Strings.AssistantNoChanges);
+        });
+        _homeAssistantDecision = new StackPanel
+        {
+            Spacing = 6,
+            IsVisible = false,
+            Children = { _homeAssistantConfirmation, _homeAssistantAccept, _homeAssistantDecline },
+        };
+
+        var content = new StackPanel
+        {
+            Spacing = 8,
+            Children = { handle, title, tabs, _homeAssistantSettings, _homeAssistantDiagnostics,
+                _homeAssistantStatus, _homeAssistantDecision },
+        };
+        var scroller = new ScrollViewer
+        {
+            Content = content,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        scroller.AddHandler(InputElement.GotFocusEvent, (_, _) =>
+        {
+            if (_homeAssistantGoal?.IsFocused == true) _homeAssistantGoal.BringIntoView();
+        }, Avalonia.Interactivity.RoutingStrategies.Bubble);
+        _homeAssistantSheet = HomeCard(scroller, "SurfaceBaseBrush");
+        _homeAssistantSheet.CornerRadius = new CornerRadius(20, 20, 0, 0);
+        _homeAssistantSheet.MaxWidth = 460;
+        _homeAssistantSheet.VerticalAlignment = VerticalAlignment.Bottom;
+        _homeAssistantSheet.HorizontalAlignment = HorizontalAlignment.Stretch;
+        KeyboardNavigation.SetTabNavigation(_homeAssistantSheet, KeyboardNavigationMode.Cycle);
+
+        var scrim = new Border().BindToken(Border.BackgroundProperty, "ModalScrimBrush");
+        scrim.PointerReleased += (_, e) =>
+        {
+            e.Handled = true;
+            CloseHomeAssistant();
+        };
+        _homeAssistantOverlay = new Grid { IsVisible = false, Children = { scrim, _homeAssistantSheet } };
+        _homeAssistantOverlay.SizeChanged += (_, e) =>
+            SetHomeAssistantMaxHeight(e.NewSize.Height);
+        _homeAssistantOverlay.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            CloseHomeAssistant();
+            e.Handled = true;
+        };
+        return _homeAssistantOverlay;
+    }
+
+    private Control BuildHomeAssistantSettingsActions()
+    {
+        var apps = HomeAssistantAction(() => Strings.AndroidHomeApps, () => PreviewHomeAssistantRouting(split: true));
+        var all = HomeAssistantAction(() => Strings.SmpSegFull, () => PreviewHomeAssistantRouting(split: false));
+        var rules = HomeAssistantAction(() => Strings.SmpApplicationRules, () =>
+        {
+            CloseHomeAssistant();
+            ShowAppPicker();
+        });
+        return new StackPanel { Spacing = 6, Children = { apps, all, rules } };
+    }
+
+    private Button HomeAssistantAction(Func<string> label, Action action)
+    {
+        var button = HomeButton(HomeText(label(), 11, "AccentFgBrush", strong: true), "AccentBgSubtleBrush");
+        _homeAssistantActions.Add((button, label));
+        button.HorizontalContentAlignment = HorizontalAlignment.Center;
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    private void OpenHomeAssistant()
+    {
+        if (_homeAssistantEntry?.IsVisible != true || _homeAssistantOverlay?.IsVisible != false) return;
+        RefreshHomeAssistantStrings();
+        SetHomeAssistantStatus(string.Empty);
+        _homeAssistantGoal!.Text = string.Empty;
+        _homeAssistantOverlay.IsVisible = true;
+        _mainContentGrid!.IsEnabled = false;
+        ShowHomeAssistantTab(diagnostics: false);
+        FocusHomeAssistant(_homeAssistantClose!);
+    }
+
+    private bool CloseHomeAssistant(bool restoreFocus = true)
+    {
+        if (_homeAssistantOverlay?.IsVisible != true) return false;
+        var request = _homeAssistantRequest;
+        _homeAssistantRequest = null;
+        request?.Cancel();
+        DismissHomeAssistantDecision();
+        _homeAssistantOverlay.IsVisible = false;
+        _mainContentGrid!.IsEnabled = true;
+        HideAndroidSoftKeyboard();
+        if (restoreFocus) _homeAssistantLauncher?.Focus();
+        return true;
+    }
+
+    private void ApplyHomeAssistantSafeArea(Thickness insets)
+    {
+        if (_homeAssistantSheet == null) return;
+        _homeAssistantSheet.Padding = new Thickness(16 + insets.Left, 8, 16 + insets.Right, 12 + insets.Bottom);
+        if (_homeAssistantOverlay is { Bounds.Height: > 0 })
+            SetHomeAssistantMaxHeight(_homeAssistantOverlay.Bounds.Height);
+    }
+
+    private void SetHomeAssistantMaxHeight(double height)
+    {
+        if (_homeAssistantSheet == null || height <= 0) return;
+        var available = Math.Max(0, height - _currentSafeArea.Top - 12);
+        _homeAssistantSheet.MaxHeight = _imeVisible ? available : Math.Min(available, height * 0.68);
+    }
+
+    private void RefreshHomeAssistantEligibility(bool eligible)
+    {
+        if (_homeAssistantEntry == null) return;
+        _homeAssistantEntry.IsVisible = eligible;
+        if (!eligible) CloseHomeAssistant(restoreFocus: false);
+        if (_homeAssistantOverlay?.IsVisible == true && _homeAssistantDiagnostics?.IsVisible == true)
+            UpdateHomeAssistantDiagnostics();
+    }
+
+    private void RefreshHomeAssistantStrings()
+    {
+        if (_homeAssistantGoal == null) return;
+        _homeAssistantEntryLabel!.Text = Strings.AssistantTitle;
+        _homeAssistantHeading!.Text = Strings.AssistantTitle;
+        AutomationProperties.SetName(_homeAssistantClose!, Strings.AssistantClose);
+        SetHomeSegmentLabel(_homeAssistantSettingsTab!, Strings.TabSettings);
+        SetHomeSegmentLabel(_homeAssistantDiagnosticsTab!, Strings.AssistantDiagnostics);
+        _homeAssistantGoal.PlaceholderText = Strings.AssistantGoalHint;
+        AutomationProperties.SetName(_homeAssistantGoal, Strings.AssistantGoalHint);
+        _homeAssistantHint!.Text = Strings.AndroidAssistantScope;
+        foreach (var (button, label) in _homeAssistantActions)
+            ((TextBlock)button.Content!).Text = label();
+        RefreshHomeAssistantSend();
+    }
+
+    private void ShowHomeAssistantTab(bool diagnostics)
+    {
+        if (_homeAssistantRequest != null || _homeAssistantApproved != null) return;
+        StyleHomeSegment(_homeAssistantSettingsTab!, !diagnostics);
+        StyleHomeSegment(_homeAssistantDiagnosticsTab!, diagnostics);
+        _homeAssistantSettings!.IsVisible = !diagnostics;
+        _homeAssistantDiagnostics!.IsVisible = diagnostics;
+        SetHomeAssistantStatus(string.Empty);
+        if (diagnostics)
+        {
+            HideAndroidSoftKeyboard();
+            UpdateHomeAssistantDiagnostics();
+        }
+    }
+
+    private void UpdateHomeAssistantDiagnostics()
+    {
+        if (_homeAssistantState == null) return;
+        var state = AndroidStorage.ResolveVpnState();
+        var label = state.State switch
+        {
+            VpnConnectionState.Connected => Strings.AssistantVpnActive,
+            VpnConnectionState.Connecting => Strings.SmpStatusConnecting,
+            VpnConnectionState.Disconnecting => Localization.Disconnecting,
+            VpnConnectionState.Error => Localization.TunnelError(state.Reason),
+            _ => Strings.AssistantVpnStopped,
+        };
+        _homeAssistantState.Text = label + "\n" + Strings.PerAppPolicySummary(AndroidStorage.GetActivePerAppPolicy(),
+            AndroidStorage.GetPerAppMode(), AndroidStorage.GetPerAppPackages());
+    }
+
+    private void PreviewHomeAssistantRouting(bool split)
+    {
+        var current = AndroidStorage.GetPerAppMode();
+        if (PerAppFilterMode.IsSplit(current) == split)
+        {
+            SetHomeAssistantStatus(Strings.AssistantNoChanges);
+            return;
+        }
+
+        ConfirmHomeAssistant(split ? Strings.AndroidAssistantAppsConfirmation : Strings.AndroidAssistantAllConfirmation,
+            Strings.AssistantConfirm, () =>
+            {
+                if (current != AndroidStorage.GetPerAppMode())
+                {
+                    SetHomeAssistantStatus(Strings.AssistantSettingsChanged);
+                    return;
+                }
+                SetHomeAssistantStatus(SetHomeRouting(split) ? Strings.AssistantPreferenceSaved : Strings.AssistantApplyFailed);
+            });
+    }
+
+    private void PreviewHomeAssistantRequest()
+    {
+        var goal = _homeAssistantGoal?.Text?.Trim();
+        if (string.IsNullOrWhiteSpace(goal) || goal.Contains("://", StringComparison.Ordinal) || goal.Any(char.IsControl))
+        {
+            SetHomeAssistantStatus(Strings.AssistantInvalidGoal);
+            return;
+        }
+        if (ReadHomeAssistantFeed() is not { } feed)
+        {
+            SetHomeAssistantStatus(Strings.AssistantSubscription);
+            return;
+        }
+        ConfirmHomeAssistant(Strings.AndroidAssistantSendNotice, Strings.AssistantPlan, () =>
+        {
+            if (_homeAssistantGoal?.Text?.Trim() != goal || ReadHomeAssistantFeed() is not { } current ||
+                current.Id != feed.Id || current.Url != feed.Url)
+            {
+                SetHomeAssistantStatus(Strings.AssistantSettingsChanged);
+                return;
+            }
+            _ = SendHomeAssistantRequestAsync(current, goal);
+        });
+    }
+
+    private static SubscriptionEntry? ReadHomeAssistantFeed() => AndroidStorage.ReadSimpleHomeSources().AssistantSubscription;
+
+    private static readonly AssistantControl[] HomeAssistantControls =
+    [
+        new(1, "OpenServerSettings", "press", null),
+        new(2, "OpenSubscriptions", "press", null),
+        new(3, "OpenNetworkSettings", "press", null),
+        new(4, "OpenApplications", "press", null),
+        new(5, "OpenFreeConfigurations", "press", null),
+    ];
+
+    private async Task SendHomeAssistantRequestAsync(SubscriptionEntry feed, string goal)
+    {
+        using var request = new CancellationTokenSource();
+        _homeAssistantRequest = request;
+        SetHomeAssistantStatus(Strings.AssistantPlanning);
+        RefreshHomeAssistantSend();
+        try
+        {
+            var observation = new AssistantObservation(MainActivity.IntendedConnected,
+                AndroidStorage.ResolveVpnState().State == VpnConnectionState.Connecting, true, HomeAssistantControls, null);
+            var result = await SubscriptionAssistantClient.Shared.StepAsync(feed.Url, goal, Localization.Ru, observation, request.Token);
+            if (_homeAssistantRequest != request || request.IsCancellationRequested) return;
+            if (ReadHomeAssistantFeed() is not { } current || current.Id != feed.Id || current.Url != feed.Url)
+            {
+                SetHomeAssistantStatus(Strings.AssistantSettingsChanged);
+                return;
+            }
+
+            if (result is { Status: AssistantStepStatus.Act, Control: { } control })
+            {
+                Action? open = control.Name switch
+                {
+                    "OpenServerSettings" => () => OpenServersFromHome(),
+                    "OpenSubscriptions" => () => OpenAdvancedShell(AdvancedTab.Subscribe),
+                    "OpenNetworkSettings" => () => OpenAdvancedShell(AdvancedTab.Settings),
+                    "OpenApplications" => ShowAppPicker,
+                    "OpenFreeConfigurations" => () => OpenAdvancedShell(AdvancedTab.Public),
+                    _ => null,
+                };
+                if (open != null)
+                {
+                    SetHomeAssistantStatus(string.Empty);
+                    ConfirmHomeAssistant(Strings.AssistantChangeDescription(control.Name, null, null, false),
+                        Strings.AssistantConfirm, () =>
+                        {
+                            CloseHomeAssistant();
+                            open();
+                        });
+                    return;
+                }
+            }
+            SetHomeAssistantStatus(result.Status switch
+            {
+                AssistantStepStatus.AccessDenied => Strings.AssistantAccessDenied,
+                AssistantStepStatus.RateLimited => Strings.AssistantRateLimited,
+                AssistantStepStatus.InvalidRequest => Strings.AssistantInvalidGoal,
+                AssistantStepStatus.EndpointUnavailable => Strings.AssistantEndpointUnavailable,
+                AssistantStepStatus.Unavailable => Strings.AssistantUnavailable,
+                _ => Strings.AndroidAssistantScope,
+            });
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception)
+        {
+            if (_homeAssistantRequest == request) SetHomeAssistantStatus(Strings.AssistantUnavailable);
+        }
+        finally
+        {
+            if (_homeAssistantRequest == request)
+            {
+                _homeAssistantRequest = null;
+                RefreshHomeAssistantSend();
+            }
+        }
+    }
+
+    private void ConfirmHomeAssistant(string message, string accept, Action approved)
+    {
+        _homeAssistantApproved = approved;
+        _homeAssistantConfirmation!.Text = message;
+        ((TextBlock)_homeAssistantAccept!.Content!).Text = accept;
+        _homeAssistantDecision!.IsVisible = true;
+        RefreshHomeAssistantSend();
+        HideAndroidSoftKeyboard();
+        FocusHomeAssistant(_homeAssistantAccept);
+    }
+
+    private void ApproveHomeAssistant()
+    {
+        var approved = _homeAssistantApproved;
+        DismissHomeAssistantDecision();
+        if (_homeAssistantEntry?.IsVisible == true) approved?.Invoke();
+    }
+
+    private void DismissHomeAssistantDecision()
+    {
+        _homeAssistantApproved = null;
+        _homeAssistantDecision!.IsVisible = false;
+        RefreshHomeAssistantSend();
+    }
+
+    private void RefreshHomeAssistantSend()
+    {
+        if (_homeAssistantSend == null) return;
+        var busy = _homeAssistantRequest != null || _homeAssistantApproved != null;
+        _homeAssistantSend.IsEnabled = !busy && !string.IsNullOrWhiteSpace(_homeAssistantGoal?.Text);
+        _homeAssistantGoal!.IsEnabled = !busy;
+        _homeAssistantSettingsTab!.IsEnabled = _homeAssistantDiagnosticsTab!.IsEnabled = !busy;
+        _homeAssistantSettings!.IsEnabled = !busy;
+        _homeAssistantDiagnostics!.IsEnabled = !busy;
+    }
+
+    private void SetHomeAssistantStatus(string text)
+    {
+        _homeAssistantStatus!.Text = text;
+        _homeAssistantStatus.IsVisible = text.Length != 0;
+    }
+
+    private void FocusHomeAssistant(Control control) => Dispatcher.UIThread.Post(() =>
+    {
+        if (_homeAssistantOverlay?.IsVisible == true && control.IsEffectivelyVisible)
+        {
+            control.Focus();
+            control.BringIntoView();
+        }
+    }, DispatcherPriority.Loaded);
+}

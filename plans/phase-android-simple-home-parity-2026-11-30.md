@@ -17,9 +17,9 @@ Android Simple Home in the accepted baseline hides the selected server and group
 | Brand, VPN status, quick add, menu | Keep Android's working equivalents. Keep Android-specific tools in their existing Advanced and system surfaces. Zapret and TG desktop chips are platform-specific. |
 | Connection hero and primary connect/disconnect | Keep the existing Android lifecycle, state ring and status feedback. Tighten portrait spacing and keep the CTA independent of disclosures. |
 | First-run link field, source icon, subscription count and current server | Keep link and QR onboarding when there is no saved source. Identify the effective source and selection when configured. |
-| Show servers | Expand the current subscription's categorized picker. Reuse #762 grouping and Android selection and persistence. Keep manual and custom source management reachable. |
+| Show servers | Expand the categorized picker across enabled subscriptions, as on Windows. Reuse #762 grouping and Android selection and persistence. Keep manual and custom source management reachable. |
 | Routing, Apps/All help and Configure apps | Show the Android per-app policy inline and open the existing application picker. Preserve include/exclude and engine application semantics. |
-| Eligible Assistant above Autostart | Use the shared eligible-subscription rule. Supply a dismissible Settings/Diagnostics sheet with Android actions and explicit confirmation before Assistant-driven routing changes or sharing. |
+| Eligible Assistant above Autostart | Use the shared eligible-subscription rule. Supply Settings and Diagnostics in a dismissible bottom sheet. Keep routing changes local and confirm them before saving. The shared online assistant can propose navigation after the user approves the request disclosure. Android diagnostics use the existing local report, log viewer and export flow. |
 | Autostart, Videos and Advanced | Open the Android reliability settings, shared video destinations and existing Advanced shell in that order. |
 | Conditional warnings, active source, rollback and repair | Keep Android's live health, error and update paths. Windows drivers, desktop repair and desktop rollback are platform-specific. |
 
@@ -36,4 +36,7 @@ Use themed semantic resources and a bounded scrolling sheet. Preserve the system
 
 ## Outcome
 
-Pending implementation and verification.
+- The documentation-only baseline at `96822500` passed the hosted dotnet and fingerprint workflows. The stacked base filters automatic runs to main, so the same hosted workflows also need explicit dispatch for the implementation head.
+- Home has a fixed hero and connection action, an inline source and categorized picker, a per-app routing segment, the eligible Assistant, and the Autostart, Videos and Advanced rows. The Autostart row opens Android's reliability subsection. The video route uses the same locale-aware destination as desktop.
+- Closing Advanced and reloading an import now read the Android per-app preference without writing it from the independent network routing mode. Source regression tests cover persistent duplicate-name selection, disabled and empty feeds, manual/custom distinction, and Assistant selection.
+- Static XML validation and `git diff --check` passed. The exact-head ARM64 build and test workflows are pending. Independent review and device flows are assigned to the lead.

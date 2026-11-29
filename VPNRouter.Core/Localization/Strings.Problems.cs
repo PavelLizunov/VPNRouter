@@ -46,6 +46,9 @@ public static partial class Strings
         : "Could not fix it. Try again or collect diagnostics.";
 
     public static string ProblemsHowTo => Ru ? "Видео: что нажать" : "Video: what to press";
+    internal const string HelpVideosUrl = "https://vpn.ninitux.com/help/";
+    internal static string HelpVideosLink(string? anchor, bool russian) =>
+        HelpVideosUrl + (russian ? string.Empty : "?lang=en") + (string.IsNullOrEmpty(anchor) ? string.Empty : "#" + anchor);
     public static string HelpVideosTitle => Ru ? "Видео-подсказки" : "Video guides";
     public static string HelpVideosSubtitle => Ru
         ? "Что нажать, если игры лагают, VPN не работает или нужна старая версия"

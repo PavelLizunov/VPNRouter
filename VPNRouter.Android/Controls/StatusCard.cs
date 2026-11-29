@@ -52,7 +52,7 @@ public class StatusCard : UserControl
     /// <summary>Raised when the ring is tapped. The ring is the main connect/disconnect target of the screen.</summary>
     public event System.EventHandler? Clicked;
 
-    private const double RingSize = 136;
+    private const double RingSize = 96;
     private const double Stroke = 4;
     private const double GlyphSize = 52;
     private const double GlyphLift = 1;
@@ -114,9 +114,9 @@ public class StatusCard : UserControl
         _badgeGlyph = new IconView(UiIcons.Power, 16) { StrokeWidth = 2.5, Foreground = Brushes.White };
         _badge = new Border
         {
-            Width = 34,
-            Height = 34,
-            CornerRadius = new CornerRadius(17),
+            Width = 28,
+            Height = 28,
+            CornerRadius = new CornerRadius(14),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Bottom,
             Margin = new Thickness(0, 0, 0, -10),
@@ -150,7 +150,7 @@ public class StatusCard : UserControl
 
         _titleText = new TextBlock
         {
-            FontSize = VPNRouter.Android.UiScale.Fs(20),
+            FontSize = VPNRouter.Android.UiScale.Fs(17),
             FontWeight = FontWeight.Bold,
             TextAlignment = TextAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -168,13 +168,13 @@ public class StatusCard : UserControl
         };
         BindBrush(_subtitleText, TextBlock.ForegroundProperty, "TextSecondaryBrush");
 
-        var stack = new StackPanel { Spacing = 10 };
+        var stack = new StackPanel { Spacing = 4 };
         stack.Children.Add(_ringHost);
         stack.Children.Add(_titleText);
         stack.Children.Add(_subtitleText);
 
         // The hero sits straight on the page (no card around it), like the home screen on the desktop.
-        Content = new Border { Padding = new Thickness(8, 14, 8, 6), Child = stack };
+        Content = new Border { Padding = new Thickness(8, 4, 8, 4), Child = stack };
 
         ApplyState();
         PropertyChanged += (_, e) =>

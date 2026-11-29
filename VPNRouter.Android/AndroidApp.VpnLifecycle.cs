@@ -70,6 +70,16 @@ public partial class AndroidApp
         {
             if (!MainActivity.IsPreparing(owner)) return;
             ClearTunnelError();
+            if (_statusCard is not null)
+            {
+                _statusCard.IsOn = false;
+                _statusCard.IsOff = false;
+                _statusCard.Title = VPNRouter.Core.Localization.Strings.SmpStatusConnecting;
+                _statusCard.Subtitle = VPNRouter.Core.Localization.Strings.SmpStatusConnectingHint;
+            }
+            if (_ctaConnect is not null) _ctaConnect.IsVisible = false;
+            if (_ctaConnecting is not null) _ctaConnecting.IsVisible = true;
+            if (_ctaDisconnect is not null) _ctaDisconnect.IsVisible = false;
             SetVpnChipState(ChipState.Connecting);
             UpdateZapretChipFromState();
         });
@@ -405,7 +415,11 @@ public partial class AndroidApp
                     _lastError = null;
                     if (_statusErrorOneLiner is not null) _statusErrorOneLiner.IsVisible = false;
                     if (_statusCard is not null) _statusCard.IsError = false;
-                    if (_connectionStartedAt is null) StopDiagnosticsTimer();
+                    if (_connectionStartedAt is null)
+                    {
+                        if (!IsDisconnecting) SetHomeIdleStatus(HasSavedSimpleConfig());
+                        StopDiagnosticsTimer();
+                    }
                 }
             }
         }
@@ -465,7 +479,15 @@ public partial class AndroidApp
         }
         _statusErrorOneLiner.Text = string.Format(Localization.DiagErrorOneLiner, _lastError);
         _statusErrorOneLiner.IsVisible = true;
-        if (_statusCard is not null) _statusCard.IsError = true;
+        if (_statusCard is not null)
+        {
+            _statusCard.IsError = true;
+            if (!_statusCard.IsOn && !IsDisconnecting)
+            {
+                _statusCard.Title = VPNRouter.Core.Localization.Strings.SmpHeroErrorTitle;
+                _statusCard.Subtitle = string.Empty;
+            }
+        }
     }
 
     private static string FormatUptime(TimeSpan elapsed)
