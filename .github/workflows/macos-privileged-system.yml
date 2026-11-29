@@ -35,6 +35,7 @@ jobs:
         with:
           ref: ${{ env.TEST_HEAD }}
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Inspect the disposable runner
         run: |
@@ -60,17 +61,22 @@ jobs:
           --filter "FullyQualifiedName~MacStop_NeverSpawnedLauncher|FullyQualifiedName~ReloadConfigJsonWithResult_UnixFailedExactStop|(FullyQualifiedName~ApplyAsync_FailedGenerationOrReload_PreservesActiveTunnel&DisplayName~failover-unix-stop-refused)"
           --logger "console;verbosity=normal"
 
-      - name: Build the macOS package locally
+      - name: Verify the published r2 Mac archive against the accepted tag and checksum
         id: package
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          dotnet --version
-          version="$(sed -nE 's/^[[:space:]]*public static readonly string Version = "([^"]+)";.*/\1/p' VPNRouter.Core/AppVersion.cs)"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-r[1-9][0-9]*)?$ ]]
-          bash build-mac.sh "$version"
-          archive="/tmp/VPNRouter-v$version-mac.zip"
-          shasum -a 256 "$archive"
-          printf 'archive=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+          release=v2.51.2-r2
+          checked=314ca0c7684384feb0c30c37b2579d7007551bce
+          name=VPNRouter-v2.51.2-r2-mac.zip
+          expected=fbeb9605d288a294ab333bba00c4487ddfabfc1b9b66509ead764a30c6447398
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$release" --jq .sha)" = "$checked"
+          git diff --quiet "$checked" HEAD -- VPNRouter.Core VPNRouter.Tests packaging/macos
+          gh release download "$release" --repo "$GITHUB_REPOSITORY" --pattern "$name" --pattern "$name.sha256" --dir "$RUNNER_TEMP"
+          test "$(awk '{print $1}' "$RUNNER_TEMP/$name.sha256")" = "$expected"
+          test "$(shasum -a 256 "$RUNNER_TEMP/$name" | cut -d' ' -f1)" = "$expected"
+          printf 'archive=%s\n' "$RUNNER_TEMP/$name" >> "$GITHUB_OUTPUT"
 
       - name: Migrate the helper and check standard-user TUN start and stop
         env:
@@ -81,23 +87,3 @@ jobs:
           trap 'rm -rf "$extracted"' EXIT
           ditto -x -k "$ARCHIVE" "$extracted"
           bash packaging/macos/tests/system-acceptance.sh "$extracted/VPNRouter.app"
-
-      - name: Record the tested bundle checksum
-        env:
-          ARCHIVE: ${{ steps.package.outputs.archive }}
-        run: |
-          set -euo pipefail
-          cd "$(dirname "$ARCHIVE")"
-          zip="$(basename "$ARCHIVE")"
-          shasum -a 256 "$zip" > "$zip.sha256"
-
-      - name: Retain the tested bundle for desktop acceptance
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: macos-system-acceptance-${{ env.TEST_HEAD }}
-          path: |
-            ${{ steps.package.outputs.archive }}
-            ${{ steps.package.outputs.archive }}.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 3
