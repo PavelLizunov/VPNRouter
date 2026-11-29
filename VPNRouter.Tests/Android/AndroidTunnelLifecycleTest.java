@@ -165,7 +165,8 @@ public final class AndroidTunnelLifecycleTest {
         String request = activity.substring(requestStart, activity.indexOf("protected override", requestStart));
         require(request.contains("StartService(intent);") && !request.contains("SetIntent("),
                 "requesting stop published a result before the service");
-        requireOrdered(activity, "case ActionTunnelUp:", "case ActionTunnelDown:", "SetIntent(AndroidStorage.HasConfirmedTunnel(), owner, refresh: action == ActionTunnelDown);",
+        requireOrdered(activity, "case ActionTunnelStopping:", "case ActionTunnelUp:", "case ActionTunnelDown:",
+                "SetIntent(AndroidStorage.HasConfirmedTunnel(), owner, refresh: action != ActionTunnelUp);",
                 "AndroidApp.RefreshPerAppSelection();", "case ActionTunnelError:");
         requireOrdered(activity, "private void DispatchTunnelStart(", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;",
                 ".PutExtra(AndroidStorage.UiCommandKey, command)", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;",
