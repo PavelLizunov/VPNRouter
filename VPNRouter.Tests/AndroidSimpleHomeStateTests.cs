@@ -1,0 +1,91 @@
+using VPNRouter.Android;
+using VPNRouter.Core.Localization;
+using VPNRouter.Core.Services;
+
+namespace VPNRouter.Tests;
+
+public sealed class AndroidSimpleHomeStateTests
+{
+    [Theory]
+    [InlineData(23, 1, true, "Unsupported")]
+    [InlineData(24, 0, true, "Configured")]
+    [InlineData(30, 0, false, "NotConfigured")]
+    [InlineData(30, 2, true, "NotConfigured")]
+    [InlineData(36, 1, null, "Configured")]
+    [InlineData(36, 2, null, "NotConfigured")]
+    [InlineData(36, 0, null, "Unknown")]
+    public void Autostart_distinguishes_platform_support_configuration_and_unavailable_reads(
+        int sdk, int service, bool? legacy, string expected)
+    {
+        Assert.Equal(expected, AndroidSimpleHomeState.Autostart(sdk, service, legacy).ToString());
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("ru")]
+    public void Hero_uses_the_same_copy_for_disconnect_empty_setup_transition_and_error_expiry(string language)
+    {
+        var previous = Strings.Lang;
+        try
+        {
+            Strings.Lang = language;
+            Assert.Equal((Strings.SimpleStatusTitleOff, Strings.SmpStatusDisconnectedHint),
+                AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnected, true, false));
+            Assert.Equal((Strings.SmpHeroAddConfigTitle, Strings.SmpHeroAddConfigHint),
+                AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnected, false, false));
+            Assert.Equal((Strings.SmpHeroErrorTitle, string.Empty),
+                AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnected, false, true));
+            Assert.Equal((Strings.SmpStatusConnecting, Strings.SmpStatusConnectingHint),
+                AndroidSimpleHomeState.Hero(VpnConnectionState.Connecting, false, false));
+            Assert.Equal((Strings.AndroidHomeDisconnecting, string.Empty),
+                AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnecting, true, false));
+            Assert.Equal(("uptime", "traffic"),
+                AndroidSimpleHomeState.Hero(VpnConnectionState.Connected, true, false, "uptime", "traffic"));
+        }
+        finally
+        {
+            Strings.Lang = previous;
+        }
+    }
+
+    [Theory]
+    [InlineData(VpnConnectionState.Connected, true, false, true, true, true, true, false)]
+    [InlineData(VpnConnectionState.Connected, true, false, false, true, true, false, true)]
+    [InlineData(VpnConnectionState.Connected, true, false, true, false, true, false, true)]
+    [InlineData(VpnConnectionState.Connected, true, false, true, true, false, false, true)]
+    [InlineData(VpnConnectionState.Connected, false, false, true, true, true, false, true)]
+    [InlineData(VpnConnectionState.Connected, true, true, true, true, true, true, true)]
+    [InlineData(VpnConnectionState.Connecting, true, false, false, false, false, false, true)]
+    [InlineData(VpnConnectionState.Disconnecting, true, false, true, true, true, false, true)]
+    [InlineData(VpnConnectionState.Disconnected, true, true, false, false, false, false, true)]
+    [InlineData(VpnConnectionState.Disconnected, true, false, false, false, false, false, false)]
+    public void Observe_requires_current_ownership_and_live_evidence_and_reports_transitions(
+        VpnConnectionState phase, bool current, bool preparing, bool owned, bool service, bool transport,
+        bool expectedConnected, bool expectedBusy)
+    {
+        var state = new VpnStateSnapshot(phase, null, 1, DateTimeOffset.UnixEpoch);
+        Assert.Equal((expectedConnected, expectedBusy),
+            AndroidSimpleHomeState.Observe(state, current, preparing, owned, service, transport));
+    }
+
+    [Theory]
+    [InlineData("Open applications", "OpenPage", "OpenApplications")]
+    [InlineData("Открой подписки", "OpenPage", "OpenSubscriptions")]
+    [InlineData("Connect VPN", "Connect", null)]
+    [InlineData("Отключи VPN", "Disconnect", null)]
+    [InlineData("Use app rules", "UseApps", null)]
+    [InlineData("Весь трафик", "UseAllTraffic", null)]
+    [InlineData("Route only Firefox through the VPN", "ConfigureAppRule", null)]
+    [InlineData("Enable strict DNS", "Unsupported", null)]
+    [InlineData("Enable DNS flushing on startup", "Unsupported", null)]
+    [InlineData("Open tools", "Unsupported", null)]
+    [InlineData("I want all games to go directly", "Unsupported", null)]
+    [InlineData("Where should I look to manage my subscription?", "Online", null)]
+    public void Assistant_resolves_supported_local_intents_before_considering_the_gateway(
+        string goal, string expected, string? expectedControl)
+    {
+        var (action, control) = AndroidSimpleHomeState.AssistantAction(goal);
+        Assert.Equal(expected, action.ToString());
+        Assert.Equal(expectedControl, control);
+    }
+}

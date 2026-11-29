@@ -593,6 +593,7 @@ public partial class AndroidApp
         var alwaysOnRow = new StackPanel
         {
             Spacing = 4,
+            IsVisible = OperatingSystem.IsAndroidVersionAtLeast(24),
             Children = { alwaysOnTitle, alwaysOnHint, alwaysOnBtn },
         };
 

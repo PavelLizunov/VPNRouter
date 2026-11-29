@@ -82,6 +82,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeState.cs" Link="Linked\AndroidSimpleHomeState.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeSources.cs" Link="Linked\AndroidSimpleHomeSources.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSubscriptionRefresh.cs" Link="Linked\AndroidSubscriptionRefresh.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidVerificationSession.cs" Link="Linked\AndroidVerificationSession.cs" />

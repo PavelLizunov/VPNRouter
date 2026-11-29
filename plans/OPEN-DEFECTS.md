@@ -16,9 +16,12 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P2** - Review of PR #763 at 3aea1974 found static Autostart copy, divergent Home status updates, an Assistant observation based on UI intent, and recognized local commands that reached online disclosure. Source fixes and regressions are in PR #763. Android device recheck is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+- [x] **P2** - Synthetic Android screenshots at 3aea1974 showed inverted hero art on a white disc, square segments, and gray disabled chrome behind the Assistant. PR #763 uses the original hero asset, binds the shared CornerRadius token, and preserves Home chrome under the scrim. Both-theme device recheck is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
 - [x] **P2** - Hosted Android CI for PR #763 stopped at a source characterization assertion naming the former Home disclosure. The assertion now checks the rendered routing section's live and pending policy, wrapping, and read-only refresh from Advanced. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 
-- [x] **P2** - Returning to Android Home or importing a profile could overwrite the saved app filter using the independent network routing mode. The former Home radio handlers persisted programmatic changes. Resolved in PR #763 by deriving Home visuals from the saved app filter and writing it only on user action. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+- [x] **P2** - The former Home radio handlers could run on programmatic selection changes after Advanced or import. GetRoutingMode already projected the same per-app preference, so an independent mode overwrite was not established. PR #763 makes programmatic refresh read-only and routes user changes through shared storage. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 
 - [x] **P2** - Android Simple Home omits the current subscription server and its picker, the eligible Assistant and video help. Its routing controls differ from Windows Home. Confirmed at 448ffcc3 against the synthetic acceptance fixture. Resolved in the source of PR #763. Exact-head Android device acceptance is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 

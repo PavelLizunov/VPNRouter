@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using VPNRouter.Core.Models;
+using VPNRouter.Core.Platform.Android;
 using VPNRouter.Core.Services;
 using VPNRouter.UI.Controls;
 using Button = Avalonia.Controls.Button;
@@ -223,7 +224,8 @@ public partial class AndroidApp
         SetHomeAssistantStatus(string.Empty);
         _homeAssistantGoal!.Text = string.Empty;
         _homeAssistantOverlay.IsVisible = true;
-        _mainContentGrid!.IsEnabled = false;
+        _homeLayout!.Classes.Add("assistant-backdrop");
+        _homeLayout.IsEnabled = false;
         ShowHomeAssistantTab(diagnostics: false);
         FocusHomeAssistant(_homeAssistantClose!);
     }
@@ -236,7 +238,8 @@ public partial class AndroidApp
         request?.Cancel();
         DismissHomeAssistantDecision();
         _homeAssistantOverlay.IsVisible = false;
-        _mainContentGrid!.IsEnabled = true;
+        _homeLayout!.IsEnabled = true;
+        _homeLayout.Classes.Remove("assistant-backdrop");
         HideAndroidSoftKeyboard();
         if (restoreFocus) _homeAssistantLauncher?.Focus();
         return true;
@@ -316,6 +319,7 @@ public partial class AndroidApp
     private void PreviewHomeAssistantRouting(bool split)
     {
         var current = AndroidStorage.GetPerAppMode();
+        var lastMode = AndroidStorage.GetPerAppLastMode();
         if (PerAppFilterMode.IsSplit(current) == split)
         {
             SetHomeAssistantStatus(Strings.AssistantNoChanges);
@@ -325,7 +329,7 @@ public partial class AndroidApp
         ConfirmHomeAssistant(split ? Strings.AndroidAssistantAppsConfirmation : Strings.AndroidAssistantAllConfirmation,
             Strings.AssistantConfirm, () =>
             {
-                if (current != AndroidStorage.GetPerAppMode())
+                if (current != AndroidStorage.GetPerAppMode() || (split && lastMode != AndroidStorage.GetPerAppLastMode()))
                 {
                     SetHomeAssistantStatus(Strings.AssistantSettingsChanged);
                     return;
@@ -342,6 +346,27 @@ public partial class AndroidApp
             SetHomeAssistantStatus(Strings.AssistantInvalidGoal);
             return;
         }
+        var (action, control) = AndroidSimpleHomeState.AssistantAction(goal);
+        switch (action)
+        {
+            case AndroidAssistantAction.Unsupported:
+                SetHomeAssistantStatus(Strings.AndroidAssistantUnsupported);
+                return;
+            case AndroidAssistantAction.OpenPage:
+                PreviewHomeAssistantPage(control!);
+                return;
+            case AndroidAssistantAction.Connect:
+            case AndroidAssistantAction.Disconnect:
+                PreviewHomeAssistantVpn(action == AndroidAssistantAction.Connect);
+                return;
+            case AndroidAssistantAction.UseApps:
+            case AndroidAssistantAction.UseAllTraffic:
+                PreviewHomeAssistantRouting(action == AndroidAssistantAction.UseApps);
+                return;
+            case AndroidAssistantAction.ConfigureAppRule:
+                PreviewHomeAssistantPage("OpenApplications", Strings.AndroidAssistantChooseApp);
+                return;
+        }
         if (ReadHomeAssistantFeed() is not { } feed)
         {
             SetHomeAssistantStatus(Strings.AssistantSubscription);
@@ -357,6 +382,77 @@ public partial class AndroidApp
             }
             _ = SendHomeAssistantRequestAsync(current, goal);
         });
+    }
+
+    private bool PreviewHomeAssistantPage(string control, string? message = null)
+    {
+        Action? open = control switch
+        {
+            "OpenServerSettings" => () => OpenServersFromHome(),
+            "OpenSubscriptions" => () => OpenAdvancedShell(AdvancedTab.Subscribe),
+            "OpenNetworkSettings" => () => OpenAdvancedShell(AdvancedTab.Settings),
+            "OpenApplications" => ShowAppPicker,
+            "OpenFreeConfigurations" => () => OpenAdvancedShell(AdvancedTab.Public),
+            _ => null,
+        };
+        if (open == null) return false;
+        SetHomeAssistantStatus(string.Empty);
+        ConfirmHomeAssistant(message ?? Strings.AssistantChangeDescription(control, null, null, false),
+            Strings.AssistantConfirm, () =>
+            {
+                CloseHomeAssistant();
+                open();
+            });
+        return true;
+    }
+
+    private void PreviewHomeAssistantVpn(bool connect)
+    {
+        var before = ReadHomeAssistantTunnel();
+        if (before.Busy)
+        {
+            SetHomeAssistantStatus(Strings.AndroidAssistantVpnBusy);
+            return;
+        }
+        if (connect == before.Connected)
+        {
+            SetHomeAssistantStatus(connect ? Strings.AssistantVpnActive : Strings.AssistantVpnStopped);
+            return;
+        }
+        if (connect && !HasSavedSimpleConfig())
+        {
+            SetHomeAssistantStatus(Strings.AndroidErrorNoServerConfigured);
+            return;
+        }
+
+        SetHomeAssistantStatus(string.Empty);
+        ConfirmHomeAssistant(Strings.AssistantChangeDescription("SetVpnConnected", connect, null, before.Connected),
+            Strings.AssistantConfirm, () =>
+            {
+                if (ReadHomeAssistantTunnel() != before || MainActivity.Instance is not { } activity)
+                {
+                    SetHomeAssistantStatus(Strings.AssistantSettingsChanged);
+                    return;
+                }
+                CloseHomeAssistant();
+                if (connect) activity.RequestConnect();
+                else activity.RequestDisconnect();
+            });
+    }
+
+    private static (AndroidTunnelEvent? Owner, bool Connected, bool Busy) ReadHomeAssistantTunnel()
+    {
+        var owner = MainActivity.ReadTunnelEvent();
+        var state = AndroidStorage.ResolveVpnState();
+        var hasOwnedSession = owner is { StateEvent: not null, Session: not null } active &&
+            MainActivity.ReadServiceEvent() is { } published &&
+            active.StateEvent == published.StateEvent && active.Session == published.Session;
+        var serviceLive = hasOwnedSession && state.State == VpnConnectionState.Connected && AndroidSingBoxRuntime.HasLiveTunnel();
+        var transportActive = serviceLive && MainActivity.IsVpnTransportActive(MainActivity.Instance);
+        var current = owner != null && owner == MainActivity.ReadTunnelEvent();
+        var (connected, busy) = AndroidSimpleHomeState.Observe(state, current,
+            owner is { } value && MainActivity.IsPreparing(value), hasOwnedSession, serviceLive, transportActive);
+        return (owner, connected, busy);
     }
 
     private static SubscriptionEntry? ReadHomeAssistantFeed() => AndroidStorage.ReadSimpleHomeSources().AssistantSubscription;
@@ -378,8 +474,8 @@ public partial class AndroidApp
         RefreshHomeAssistantSend();
         try
         {
-            var observation = new AssistantObservation(MainActivity.IntendedConnected,
-                AndroidStorage.ResolveVpnState().State == VpnConnectionState.Connecting, true, HomeAssistantControls, null);
+            var tunnel = ReadHomeAssistantTunnel();
+            var observation = new AssistantObservation(tunnel.Connected, tunnel.Busy, true, HomeAssistantControls, null);
             var result = await SubscriptionAssistantClient.Shared.StepAsync(feed.Url, goal, Localization.Ru, observation, request.Token);
             if (_homeAssistantRequest != request || request.IsCancellationRequested) return;
             if (ReadHomeAssistantFeed() is not { } current || current.Id != feed.Id || current.Url != feed.Url)
@@ -388,29 +484,9 @@ public partial class AndroidApp
                 return;
             }
 
-            if (result is { Status: AssistantStepStatus.Act, Control: { } control })
-            {
-                Action? open = control.Name switch
-                {
-                    "OpenServerSettings" => () => OpenServersFromHome(),
-                    "OpenSubscriptions" => () => OpenAdvancedShell(AdvancedTab.Subscribe),
-                    "OpenNetworkSettings" => () => OpenAdvancedShell(AdvancedTab.Settings),
-                    "OpenApplications" => ShowAppPicker,
-                    "OpenFreeConfigurations" => () => OpenAdvancedShell(AdvancedTab.Public),
-                    _ => null,
-                };
-                if (open != null)
-                {
-                    SetHomeAssistantStatus(string.Empty);
-                    ConfirmHomeAssistant(Strings.AssistantChangeDescription(control.Name, null, null, false),
-                        Strings.AssistantConfirm, () =>
-                        {
-                            CloseHomeAssistant();
-                            open();
-                        });
-                    return;
-                }
-            }
+            if (result is { Status: AssistantStepStatus.Act, Control: { } control } &&
+                PreviewHomeAssistantPage(control.Name))
+                return;
             SetHomeAssistantStatus(result.Status switch
             {
                 AssistantStepStatus.AccessDenied => Strings.AssistantAccessDenied,

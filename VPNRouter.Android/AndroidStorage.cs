@@ -577,7 +577,7 @@ public static class AndroidStorage
     {
         var newPerAppMode = VPNRouter.Core.Models.PerAppFilterMode.PerAppModeForRoutingChange(
             value, GetPerAppMode(), GetPerAppLastMode());
-        return newPerAppMode is null || SetPerAppMode(newPerAppMode);
+        return newPerAppMode is null || (SetPerAppMode(newPerAppMode) && GetPerAppMode() == newPerAppMode);
     }
 
     public static bool GetBypassRussianTraffic() => GetBool(KeyBypassRussianTraffic, defaultValue: true);

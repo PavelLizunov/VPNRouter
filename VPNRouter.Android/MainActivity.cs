@@ -481,6 +481,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     {
         _isActivityPaused = false;
         base.OnResume();
+        AndroidApp.RefreshHomeAutostartOnResume();
         if (_consentGate.ClaimPending(ReferenceEquals(Instance, this) && !IsFinishing, AndroidStorage.IsCurrentUiCommand) is { } pending)
             RequestConnect(pending);
         AndroidApp.RefreshPerAppSelection();

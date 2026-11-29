@@ -241,10 +241,7 @@ public partial class AndroidApp
 
     private bool SetHomeRouting(bool split)
     {
-        var current = AndroidStorage.GetPerAppMode();
-        var proposed = PerAppFilterMode.PerAppModeForRoutingChange(split ? "split" : "full",
-            current, AndroidStorage.GetPerAppLastMode());
-        var saved = proposed == null || (AndroidStorage.SetPerAppMode(proposed) && AndroidStorage.GetPerAppMode() == proposed);
+        var saved = AndroidStorage.SetRoutingMode(split ? "split" : "full");
         UpdatePerAppSummary();
         return saved;
     }
@@ -314,16 +311,9 @@ public partial class AndroidApp
         RefreshHomeAssistantEligibility(sources.CanUseAssistant);
         UpdatePerAppSummary();
         UpdateInputCardVisibility();
-        if (_statusCard is { IsOn: false, IsWarn: false, IsError: false })
-            SetHomeIdleStatus(hasConfig);
+        RefreshHomeHero();
+        RefreshHomeAutostartStatus();
         RefreshHomeConnectEnabled();
-    }
-
-    private void SetHomeIdleStatus(bool hasConfig)
-    {
-        if (_statusCard == null) return;
-        _statusCard.Title = hasConfig ? Localization.SimpleStatusTitleOff : Strings.SmpHeroAddConfigTitle;
-        _statusCard.Subtitle = hasConfig ? Strings.SmpStatusDisconnectedHint : Strings.SmpHeroAddConfigHint;
     }
 
     private void RefreshHomeConnectEnabled()
@@ -335,7 +325,7 @@ public partial class AndroidApp
     private Control BuildHomeSecondaryRows()
     {
         _autostartCardTitleText = HomeText(Localization.SmpAutostartCardTitle, 11, "TextPrimaryBrush", strong: true);
-        _autostartCardSubText = HomeText(Localization.SmpAutostartCardSubtitle, 9, "TextMutedBrush");
+        _autostartCardSubText = HomeText(Strings.AndroidHomeAutostartUnknown, 9, "TextMutedBrush");
         var startup = HomeNavigationRow(UiIcons.Power, _autostartCardTitleText, _autostartCardSubText);
         startup.Click += (_, _) =>
         {
@@ -392,13 +382,13 @@ public partial class AndroidApp
             GroupName = group,
             MinHeight = 48,
             Padding = new Thickness(6, 4),
-            CornerRadius = new CornerRadius(GetRadius("RadiusPill")),
             FontSize = UiScale.Fs(10),
             FontWeight = FontWeight.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
+        segment.BindToken(RadioButton.CornerRadiusProperty, "RadiusPill");
         segment.Classes.Add("home-segment");
         AutomationProperties.SetAutomationId(segment, automationId);
         return segment;
@@ -409,11 +399,11 @@ public partial class AndroidApp
         Grid.SetColumn(right, 1);
         return new Border
         {
-            CornerRadius = new CornerRadius(GetRadius("RadiusPill")),
             Padding = new Thickness(3),
             Child = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"),
                 ColumnSpacing = 4, Children = { left, right } },
-        }.BindToken(Border.BackgroundProperty, "SurfaceSunkenBrush");
+        }.BindToken(Border.CornerRadiusProperty, "RadiusPill")
+         .BindToken(Border.BackgroundProperty, "SurfaceSunkenBrush");
     }
 
     private static void StyleHomeSegment(RadioButton segment, bool selected) => segment.IsChecked = selected;

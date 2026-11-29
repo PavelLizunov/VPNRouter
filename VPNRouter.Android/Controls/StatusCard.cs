@@ -150,8 +150,8 @@ public class StatusCard : UserControl
 
         _titleText = new TextBlock
         {
-            FontSize = VPNRouter.Android.UiScale.Fs(17),
-            FontWeight = FontWeight.Bold,
+            FontSize = VPNRouter.Android.UiScale.Fs(16),
+            FontWeight = FontWeight.SemiBold,
             TextAlignment = TextAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
@@ -160,7 +160,7 @@ public class StatusCard : UserControl
 
         _subtitleText = new TextBlock
         {
-            FontSize = VPNRouter.Android.UiScale.Fs(11),
+            FontSize = VPNRouter.Android.UiScale.Fs(10),
             LineHeight = VPNRouter.Android.UiScale.Lh(16),
             TextAlignment = TextAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -221,6 +221,8 @@ public class StatusCard : UserControl
             glyphKey = "TextMutedBrush";
         }
 
+        BindBrush(_titleText, TextBlock.ForegroundProperty,
+            IsOn ? "SuccessFgBrush" : IsError ? "DangerFgBrush" : "TextPrimaryBrush");
         BindBrush(_ringTrack, Shape.StrokeProperty, trackKey);
         BindBrush(_ringFill, Shape.FillProperty, fillKey);
         BindBrush(_spinner, Shape.StrokeProperty, "WarningSolidBrush");

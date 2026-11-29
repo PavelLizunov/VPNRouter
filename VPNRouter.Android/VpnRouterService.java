@@ -157,6 +157,7 @@ public final class VpnRouterService extends VpnService {
     private static final AndroidTunnelClose closing = new AndroidTunnelClose();
     private static volatile VpnRouterService closeReporter;
     private static volatile VpnRouterService liveService;
+    private static volatile VpnRouterService attachedService;
     private volatile boolean ended;
     private volatile boolean stopRequested;
     private int executingStartId;
@@ -234,6 +235,19 @@ public final class VpnRouterService extends VpnService {
         return service != null && !service.ended && !service.stopRequested && service.commandServer != null;
     }
 
+    // Unknown, configured, not configured. A stopped tunnel and an attached service are distinct.
+    @androidx.annotation.Keep
+    public static int getAlwaysOnStatus() {
+        VpnRouterService service = attachedService;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || service == null)
+            return 0;
+        try {
+            return service.isAlwaysOn() ? 1 : 2;
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
     @androidx.annotation.Keep
     public static boolean hasRecentTunnelStatus() {
         VpnRouterService service = liveService;
@@ -264,6 +278,7 @@ public final class VpnRouterService extends VpnService {
     @Override
     public void onCreate() {
         super.onCreate();
+        attachedService = this;
         installJavaUncaughtHandler();
         initScreenStateReceiver();
     }
@@ -1361,6 +1376,7 @@ public final class VpnRouterService extends VpnService {
 
     @Override
     public synchronized void onDestroy() {
+        if (attachedService == this) attachedService = null;
         ended = true;
         releaseScreenStateReceiver();
         removeForegroundNotification();

@@ -1,10 +1,47 @@
 using System;
+using Avalonia.Threading;
+using VPNRouter.Core.Platform.Android;
+using Strings = VPNRouter.Core.Localization.Strings;
 using UiIcons = VPNRouter.Core.Services.UiIcons;
 
 namespace VPNRouter.Android;
 
 public partial class AndroidApp
 {
+    internal static void RefreshHomeAutostartOnResume() =>
+        Dispatcher.UIThread.Post(() => (Avalonia.Application.Current as AndroidApp)?.RefreshHomeAutostartStatus());
+
+    private void RefreshHomeAutostartStatus()
+    {
+        if (_autostartCardSubText == null) return;
+        var sdk = (int)global::Android.OS.Build.VERSION.SdkInt;
+        var native = sdk >= 29 ? AndroidSingBoxRuntime.GetAlwaysOnStatus() : 0;
+        var legacy = native == 0 && sdk is >= 24 and <= 30 ? ReadLegacyAlwaysOnSetting() : null;
+        _autostartCardSubText.Text = AndroidSimpleHomeState.Autostart(sdk, native, legacy) switch
+        {
+            AndroidAutostartStatus.Configured => Strings.AndroidHomeAutostartConfigured,
+            AndroidAutostartStatus.NotConfigured => Strings.AndroidHomeAutostartMissing,
+            AndroidAutostartStatus.Unsupported => Strings.AndroidHomeAutostartUnsupported,
+            _ => Strings.AndroidHomeAutostartUnknown,
+        };
+    }
+
+    private static bool? ReadLegacyAlwaysOnSetting()
+    {
+        // Android 12 and later protect this setting from ordinary applications.
+        var activity = MainActivity.Instance;
+        if (activity?.ContentResolver is not { } resolver) return null;
+        try
+        {
+            var package = global::Android.Provider.Settings.Secure.GetString(resolver, "always_on_vpn_app");
+            return string.Equals(package, activity.PackageName, StringComparison.Ordinal);
+        }
+        catch (Java.Lang.RuntimeException)
+        {
+            return null;
+        }
+    }
+
     private void OnReliabilityAlwaysOnClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         try

@@ -117,6 +117,20 @@ public sealed class AndroidSingBoxRuntime
     public static bool HasLiveTunnel() => QueryService("hasLiveTunnel");
     public static bool HasRecentTunnelStatus() => QueryService("hasRecentTunnelStatus");
 
+    internal static int GetAlwaysOnStatus()
+    {
+        try
+        {
+            var service = ServiceClassReference;
+            var method = JniEnvironment.StaticMethods.GetStaticMethodID(service, "getAlwaysOnStatus", "()I");
+            return JniEnvironment.StaticMethods.CallStaticInt32Method(service, method);
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
     private static JniType? _serviceClass;
 
     // JNI owns this global class reference for the process. Both the command monitor and

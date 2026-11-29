@@ -85,7 +85,10 @@ public partial class AndroidApp : Avalonia.Application
     private TextBlock? _brandTitle;
     private TextBlock? _vpnChip;
     private TextBlock? _zapretChip;
-    private Image? _mascotImage;
+    private Border? _homeVpnBadge;
+    private Ellipse? _homeVpnDot;
+    private Border? _homeHeader;
+    private Grid? _homeLayout;
     private Avalonia.Controls.Button? _quickAddButton;
     private Avalonia.Controls.Button? _kebabMenuButton;
     private Popup? _kebabPopup;
@@ -343,11 +346,10 @@ public partial class AndroidApp : Avalonia.Application
     {
         _currentSafeArea = rawInsets;
         var insets = new Thickness(rawInsets.Left, rawInsets.Top, rawInsets.Right, _imeVisible ? 0.0 : rawInsets.Bottom);
-        if (_mainContentGrid is not null)
-        {
-            var top = Math.Max(8.0, insets.Top + 4.0);
-            _mainContentGrid.Margin = new Thickness(16 + insets.Left, top, 16 + insets.Right, insets.Bottom);
-        }
+        if (_homeHeader != null)
+            _homeHeader.Padding = new Thickness(14 + insets.Left, 6 + insets.Top, 14 + insets.Right, 6);
+        if (_mainContentGrid != null)
+            _mainContentGrid.Margin = new Thickness(16 + insets.Left, 6, 16 + insets.Right, insets.Bottom);
 
         if (_updateBannerFloating is not null)
         {
@@ -418,7 +420,11 @@ public partial class AndroidApp : Avalonia.Application
         var radiusSm = GetRadius("RadiusSm");
         var radiusMd = GetRadius("RadiusMd");
 
-        var headerRow = BuildSimpleHeaderRow();
+        _homeHeader = new Border
+        {
+            Padding = new Thickness(14, 6),
+            Child = BuildSimpleHeaderRow(),
+        }.BindToken(Border.BackgroundProperty, "SurfaceBaseBrush");
 
         var statusCard = BuildSimpleStatusCard();
 
@@ -476,14 +482,14 @@ public partial class AndroidApp : Avalonia.Application
         var hero = new StackPanel
         {
             Spacing = 6,
-            Children = { headerRow, statusCard, _ctaConnect, _ctaConnecting, _ctaDisconnect },
+            Children = { statusCard, _ctaConnect, _ctaConnecting, _ctaDisconnect },
         };
         Grid.SetRow(mainScroller, 1);
         _mainContentGrid = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,*"),
-            MaxWidth = 440,
-            Margin = new Thickness(16, 8, 16, 0),
+            MaxWidth = 400,
+            Margin = new Thickness(16, 6, 16, 0),
             Children = { hero, mainScroller },
         };
         // Leave room for the link/search field when the keyboard or a short window takes most of the height.
@@ -526,9 +532,15 @@ public partial class AndroidApp : Avalonia.Application
             Children = { _menuFeedback },
         };
 
+        Grid.SetRow(_mainContentGrid, 1);
+        _homeLayout = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            Children = { _homeHeader, _mainContentGrid },
+        };
         _pageRoot = new Grid
         {
-            Children = { _mainContentGrid, _advShellOverlay, _logOverlay, _aboutOverlay,
+            Children = { _homeLayout, _advShellOverlay, _logOverlay, _aboutOverlay,
                          _cfgExportOverlay, _cfgImportOverlay, _profilesOverlay, _quickAddOverlay,
                          updateBannerFloating, _menuFeedbackFloating, assistantOverlay }
         };
@@ -538,26 +550,17 @@ public partial class AndroidApp : Avalonia.Application
 
     private Grid BuildSimpleHeaderRow()
     {
-        _mascotImage = new Image
-        {
-            Source = LoadMascot(),
-            Stretch = Stretch.Uniform,
-            Width = 26,
-            Height = 26,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        RenderOptions.SetBitmapInterpolationMode(_mascotImage, BitmapInterpolationMode.HighQuality);
+        using var logo = AssetLoader.Open(new Uri("avares://VPNRouter.Android/Assets/penguin_logo.png"));
+        var brandImage = new Image { Source = new Bitmap(logo), Stretch = Stretch.UniformToFill };
+        RenderOptions.SetBitmapInterpolationMode(brandImage, BitmapInterpolationMode.HighQuality);
         var mascot = new Border
         {
-            Width = 28,
-            Height = 28,
-            CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
+            Width = 40,
+            Height = 40,
             VerticalAlignment = VerticalAlignment.Center,
             ClipToBounds = true,
-            Child = _mascotImage,
-        };
-        mascot.BindToken(Border.BackgroundProperty, "AccentBgSubtleBrush");
+            Child = brandImage,
+        }.BindToken(Border.CornerRadiusProperty, "RadiusLg");
 
         _brandTitle = new TextBlock
         {
@@ -570,29 +573,40 @@ public partial class AndroidApp : Avalonia.Application
         _brandTitle.BindToken(TextBlock.ForegroundProperty, "TextPrimaryBrush");
 
         _vpnChip = MakeChip("VPN", "SurfaceSunkenBrush", "TextMutedBrush");
+        _vpnChip.Background = Brushes.Transparent;
+        _vpnChip.Padding = default;
         _zapretChip = MakeChip("Zapret", "SurfaceSunkenBrush", "TextMutedBrush");
-
-        var chipRow = new StackPanel
+        _homeVpnDot = new Ellipse
         {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 4,
+            Width = 5,
+            Height = 5,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _vpnChip }
-        };
+        }.BindToken(Shape.FillProperty, "TextMutedBrush");
+        _homeVpnBadge = new Border
+        {
+            Padding = new Thickness(8, 3),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Child = new StackPanel
+            {
+                Orientation = Avalonia.Layout.Orientation.Horizontal,
+                Spacing = 4,
+                Children = { _homeVpnDot, _vpnChip },
+            },
+        }.BindToken(Border.CornerRadiusProperty, "RadiusPill")
+         .BindToken(Border.BackgroundProperty, "SurfaceSunkenBrush");
 
         var brandStack = new StackPanel
         {
-            Spacing = 2,
+            Spacing = 4,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _brandTitle, chipRow }
+            Children = { _brandTitle, _homeVpnBadge },
         };
 
         _kebabMenuButton = new Avalonia.Controls.Button
         {
-            Content = IconContent(UiIcons.EllipsisVertical, 22),
+            Content = IconContent(UiIcons.Ellipsis, 18),
             Width = 48,
             Height = 48,
-            Margin = new Thickness(0, 0, -8, 0),
             Padding = new Thickness(0),
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
@@ -745,7 +759,7 @@ public partial class AndroidApp : Avalonia.Application
 
         _quickAddButton = new Avalonia.Controls.Button
         {
-            Content = IconContent(UiIcons.Plus, 22),
+            Content = IconContent(UiIcons.Plus, 18),
             Width = 48,
             Height = 48,
             Padding = new Thickness(0),
@@ -765,7 +779,7 @@ public partial class AndroidApp : Avalonia.Application
             ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"),
             ColumnSpacing = 4,
         };
-        mascot.Margin = new Thickness(0, 0, 6, 0);
+        mascot.Margin = new Thickness(0, 0, 8, 0);
         Grid.SetColumn(mascot, 0);
         Grid.SetColumn(brandStack, 1);
         Grid.SetColumn(_quickAddButton, 2);
@@ -786,9 +800,7 @@ public partial class AndroidApp : Avalonia.Application
             IsOff = true,
             IsOn = false,
             IsWarn = false,
-            Title = Localization.SimpleStatusTitleOff,
-            Subtitle = Localization.SimpleStatusDescOff,
-            Emblem = LoadMascot(),
+            Emblem = LoadMascot(onLightGround: true),
         };
         _statusCard.Clicked += (s, e) =>
         {
@@ -913,7 +925,6 @@ public partial class AndroidApp : Avalonia.Application
 
     private void BuildConnectButtons()
     {
-        const double ctaRadius = 24;
         const double ctaMinHeight = 48;
 
         _ctaConnect = new Avalonia.Controls.Button
@@ -924,12 +935,13 @@ public partial class AndroidApp : Avalonia.Application
             VerticalContentAlignment = VerticalAlignment.Center,
             MinHeight = ctaMinHeight,
             Padding = new Thickness(8, 8),
-            FontSize = UiScale.Fs(14),
-            FontWeight = FontWeight.Bold,
+            FontSize = UiScale.Fs(13),
+            FontWeight = FontWeight.SemiBold,
             BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(ctaRadius),
             IsVisible = true,
         };
+        _ctaConnect.Classes.Add("home-cta");
+        _ctaConnect.BindToken(Avalonia.Controls.Button.CornerRadiusProperty, "RadiusPill");
         _ctaConnect.BindToken(Avalonia.Controls.Button.BackgroundProperty, "AccentSolidBrush");
         _ctaConnect.BindToken(Avalonia.Controls.Button.ForegroundProperty, "AccentOnSolidBrush");
         AutomationProperties.SetAutomationId(_ctaConnect, "Simple.Connect");
@@ -943,13 +955,16 @@ public partial class AndroidApp : Avalonia.Application
             VerticalContentAlignment = VerticalAlignment.Center,
             MinHeight = ctaMinHeight,
             Padding = new Thickness(8, 8),
-            FontSize = UiScale.Fs(14),
-            FontWeight = FontWeight.Bold,
+            FontSize = UiScale.Fs(13),
+            FontWeight = FontWeight.SemiBold,
             BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(ctaRadius),
             IsEnabled = false,
+            Focusable = false,
+            IsHitTestVisible = false,
             IsVisible = false,
         };
+        _ctaConnecting.Classes.Add("home-cta");
+        _ctaConnecting.BindToken(Avalonia.Controls.Button.CornerRadiusProperty, "RadiusPill");
         _ctaConnecting.BindToken(Avalonia.Controls.Button.BackgroundProperty, "SurfaceSunkenBrush");
         _ctaConnecting.BindToken(Avalonia.Controls.Button.ForegroundProperty, "TextSecondaryBrush");
 
@@ -961,12 +976,13 @@ public partial class AndroidApp : Avalonia.Application
             VerticalContentAlignment = VerticalAlignment.Center,
             MinHeight = ctaMinHeight,
             Padding = new Thickness(8, 8),
-            FontSize = UiScale.Fs(14),
-            FontWeight = FontWeight.Bold,
-            BorderThickness = new Thickness(1.5),
-            CornerRadius = new CornerRadius(ctaRadius),
+            FontSize = UiScale.Fs(13),
+            FontWeight = FontWeight.SemiBold,
+            BorderThickness = new Thickness(1),
             IsVisible = false,
         };
+        _ctaDisconnect.Classes.Add("home-cta");
+        _ctaDisconnect.BindToken(Avalonia.Controls.Button.CornerRadiusProperty, "RadiusPill");
         _ctaDisconnect.BindToken(Avalonia.Controls.Button.BackgroundProperty, "SurfaceBaseBrush");
         _ctaDisconnect.BindToken(Avalonia.Controls.Button.ForegroundProperty, "TextPrimaryBrush");
         _ctaDisconnect.BindToken(Avalonia.Controls.Button.BorderBrushProperty, "BorderStrongBrush");
@@ -1046,7 +1062,7 @@ public partial class AndroidApp : Avalonia.Application
     private static Bitmap? _mascotLight;
     private static Bitmap? _mascotDark;
 
-    private Bitmap LoadMascot()
+    private Bitmap LoadMascot(bool onLightGround = false)
     {
         if (_mascotLight is null)
         {
@@ -1062,7 +1078,7 @@ public partial class AndroidApp : Avalonia.Application
                 _mascotLight = wb;
             }
         }
-        if (ActualThemeVariant == ThemeVariant.Dark)
+        if (!onLightGround && ActualThemeVariant == ThemeVariant.Dark)
         {
             _mascotDark ??= TryBuildInverted(_mascotLight) ?? _mascotLight;
             return _mascotDark;
@@ -1392,8 +1408,6 @@ public partial class AndroidApp : Avalonia.Application
             UpdateMenuAdvancedToggle();
         if (_autostartCardTitleText is not null)
             _autostartCardTitleText.Text = Localization.SmpAutostartCardTitle;
-        if (_autostartCardSubText is not null)
-            _autostartCardSubText.Text = Localization.SmpAutostartCardSubtitle;
         if (_menuSectionView is not null) _menuSectionView.Text = Localization.MenuSectionView;
         if (_menuSectionDiagnostics is not null) _menuSectionDiagnostics.Text = Localization.MenuSectionDiagnostics;
         if (_menuSectionTroubleshooting is not null) _menuSectionTroubleshooting.Text = Localization.MenuSectionTroubleshooting;
@@ -1406,14 +1420,6 @@ public partial class AndroidApp : Avalonia.Application
         if (_profilesOverlayTitle is not null) _profilesOverlayTitle.Text = Localization.ProfilesOverlayTitle;
         if (_profilesOverlayIntro is not null) _profilesOverlayIntro.Text = Localization.ProfilesIntro;
         RefreshConfigShareLocalization();
-        if (_statusCard is not null)
-        {
-            bool disconnecting = IsDisconnecting;
-            _statusCard.Title = disconnecting ? Localization.Disconnecting :
-                MainActivity.IntendedConnected ? Localization.SimpleStatusTitleOn : Localization.SimpleStatusTitleOff;
-            _statusCard.Subtitle = disconnecting ? string.Empty :
-                MainActivity.IntendedConnected ? Localization.SimpleStatusDescOn : Localization.SimpleStatusDescOff;
-        }
         ApplyHealthCheckDisplay();
         ApplyErrorOneLinerDisplay();
         if (_serverInputLabel is not null) _serverInputLabel.Text = Localization.SmpInputLabel;

@@ -38,5 +38,18 @@ Use themed semantic resources and a bounded scrolling sheet. Preserve the system
 
 - The documentation-only baseline at `96822500` passed the hosted dotnet and fingerprint workflows. The stacked base filters automatic runs to main, so the same hosted workflows also need explicit dispatch for the implementation head.
 - Home has a fixed hero and connection action, an inline source and categorized picker, a per-app routing segment, the eligible Assistant, and the Autostart, Videos and Advanced rows. The Autostart row opens Android's reliability subsection. The video route uses the same locale-aware destination as desktop.
-- Closing Advanced and reloading an import now read the Android per-app preference without writing it from the independent network routing mode. Source regression tests cover persistent duplicate-name selection, disabled and empty feeds, manual/custom distinction, and Assistant selection.
+- Closing Advanced and reloading an import now refresh without programmatically invoking a setter. The existing network routing getter was already a projection of the per-app preference. Source regression tests cover persistent duplicate-name selection, disabled and empty feeds, manual/custom distinction, and Assistant selection.
 - Static XML validation and `git diff --check` passed. The exact-head ARM64 build and test workflows are pending. Independent review and device flows are assigned to the lead. The first ARM64 CI run stopped at the old Home summary assertion in the Java characterization. The updated check follows the new routing card and keeps the active/saved summary, wrapping, and read-only refresh contract.
+
+
+## Review follow-up
+
+- The Windows Autostart getter reports on when the service is both installed and running. On Android use the actual Always-on VPN configuration when observable, with explicit unknown and unsupported states. Refresh after returning from system settings.
+- Converge Home hero copy for lifecycle, source updates, language changes and error expiry. Keep the pending CTA unavailable and preserve command ownership, genuine failure detail, and Android's reconnect during retirement.
+- Favor recognized local Assistant commands, confirm any local VPN or routing change, and advertise only actions the Android gateway can propose. Derive connection data from the resolved, owned tunnel, including stopping and preparation states.
+- Route both Home and Advanced writes through the existing per-app mode mapping, verify readback, and preserve the package list and remembered include/exclude mode.
+- At 3aea1974 the matched synthetic capture verified row order and exposed the inverted art and squared segments. The next device pass rechecks the light-ground hero art, header, rounded segments, and disabled chrome with the Assistant open in both themes.
+- Prior head 3aea1974 passed the hosted Android ARM64, .NET and fingerprint workflows. Repeat the exact-head workflows for the grouped follow-up. Device acceptance of the revised APK remains pending.
+- Source dimensions are in logical pixels. Windows uses a 400-wide Home column, 96-diameter hero ring, 40-square logo and 44-high CTA. Android now caps Home content at 400 dp with 16 dp side insets, a 96 dp hero, a 40 dp shared logo tile, and 48 dp primary/header action targets. Home and the app bar use distinct semantic surfaces with safe-area padding.
+- The Windows header gates Zapret and TG on Windows support. Android shows VPN status and keeps Android DPI and Telegram controls in their existing surfaces. The Windows-specific status chips are omitted.
+- The Assistant still disables Home while open. The backdrop style restores disabled presenter colors from their semantic roles so the modal scrim dims the app without drawing filled gray boxes behind the header icons or source row.

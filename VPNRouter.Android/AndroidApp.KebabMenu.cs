@@ -294,15 +294,10 @@ public partial class AndroidApp
             }
         }, Avalonia.Threading.DispatcherPriority.Background);
 
-        if (_mascotImage is not null)
-        {
-            _mascotImage.Source = LoadMascot();
-        }
         RepaintThemeSegment();
         RepaintLanguageSegment();
         SetVpnChipState(_vpnChipState, force: true);
         SetZapretChipState(_zapretChipState, force: true);
-        UpdateConnectionState(MainActivity.IntendedConnected);
     }
 
     private void RebuildSimplePageView()

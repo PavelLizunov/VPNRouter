@@ -256,8 +256,20 @@ public final class AndroidTunnelLifecycleTest {
         require(close.contains("UpdateConfigSummary();") && !close.contains("GetRoutingMode()"),
                 "leaving Advanced must read the app filter independently of network routing");
         String update = home.substring(home.indexOf("private void UpdateConfigSummary("),
-                home.indexOf("private void SetHomeIdleStatus("));
-        require(update.contains("UpdatePerAppSummary();"), "source changes must also refresh the Home routing summary");
+                home.indexOf("private void RefreshHomeConnectEnabled("));
+        require(update.contains("UpdatePerAppSummary();") && update.contains("RefreshHomeHero();"),
+                "source changes must refresh the Home routing summary and hero");
+        requireOrdered(layout, "private StackPanel BuildSimpleStatusCard()", "Emblem = LoadMascot(onLightGround: true)");
+        requireOrdered(layout, "_ctaConnecting = new Avalonia.Controls.Button", "IsEnabled = false",
+                "Focusable = false", "IsHitTestVisible = false");
+        requireOrdered(home, "private RadioButton HomeSegment(", "RadioButton.CornerRadiusProperty",
+                "private Border HomeSegments(", "Border.CornerRadiusProperty");
+        String assistant = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SimpleAssistant.cs"));
+        requireOrdered(assistant, "private void PreviewHomeAssistantRequest()", "AndroidSimpleHomeState.AssistantAction(goal)",
+                "case AndroidAssistantAction.Unsupported:", "if (ReadHomeAssistantFeed()", "ConfirmHomeAssistant(Strings.AndroidAssistantSendNotice",
+                "SendHomeAssistantRequestAsync(current, goal)");
+        requireOrdered(assistant, "_homeLayout!.Classes.Add", "_homeLayout.IsEnabled = false",
+                "_homeLayout!.IsEnabled = true", "_homeLayout.Classes.Remove");
     }
 
     private static void requireOrdered(String source, String... steps) {

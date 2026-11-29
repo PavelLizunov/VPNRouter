@@ -1,0 +1,85 @@
+using VPNRouter.Core.Services;
+using Strings = VPNRouter.Core.Localization.Strings;
+
+namespace VPNRouter.Android;
+
+internal enum AndroidAutostartStatus
+{
+    Unknown,
+    Configured,
+    NotConfigured,
+    Unsupported,
+}
+
+internal enum AndroidAssistantAction
+{
+    Online,
+    Unsupported,
+    OpenPage,
+    Connect,
+    Disconnect,
+    UseApps,
+    UseAllTraffic,
+    ConfigureAppRule,
+}
+
+internal static class AndroidSimpleHomeState
+{
+    internal static AndroidAutostartStatus Autostart(int sdk, int serviceStatus, bool? legacySetting) =>
+        sdk < 24 ? AndroidAutostartStatus.Unsupported :
+        serviceStatus == 1 ? AndroidAutostartStatus.Configured :
+        serviceStatus == 2 ? AndroidAutostartStatus.NotConfigured :
+        legacySetting switch
+        {
+            true => AndroidAutostartStatus.Configured,
+            false => AndroidAutostartStatus.NotConfigured,
+            null => AndroidAutostartStatus.Unknown,
+        };
+
+    internal static (string Title, string Subtitle) Hero(VpnConnectionState state, bool hasConfig, bool hasError,
+        string? uptime = null, string? stats = null) => state switch
+    {
+        VpnConnectionState.Connecting => (Strings.SmpStatusConnecting, Strings.SmpStatusConnectingHint),
+        VpnConnectionState.Disconnecting => (Strings.AndroidHomeDisconnecting, string.Empty),
+        VpnConnectionState.Connected => (uptime ?? Strings.SimpleStatusTitleOn, stats ?? Strings.SimpleStatusDescOn),
+        _ when hasError => (Strings.SmpHeroErrorTitle, string.Empty),
+        _ when !hasConfig => (Strings.SmpHeroAddConfigTitle, Strings.SmpHeroAddConfigHint),
+        _ => (Strings.SimpleStatusTitleOff, Strings.SmpStatusDisconnectedHint),
+    };
+
+    internal static (bool Connected, bool Busy) Observe(VpnStateSnapshot state, bool current, bool preparing,
+        bool hasOwnedSession, bool serviceLive, bool transportActive)
+    {
+        var connected = current && hasOwnedSession && transportActive &&
+            TunnelStateResync.IsConfirmedConnected(state, serviceLive);
+        var busy = !current || preparing || state.State is VpnConnectionState.Connecting or VpnConnectionState.Disconnecting ||
+            (state.State == VpnConnectionState.Connected && !connected);
+        return (connected, busy);
+    }
+
+    internal static (AndroidAssistantAction Action, string? Control) AssistantAction(string goal)
+    {
+        if (AssistantRouteGoalParser.Parse(goal) != null) return (AndroidAssistantAction.Unsupported, null);
+        var command = AssistantCommand.Parse(goal);
+        if (command != null)
+        {
+            return command.Control switch
+            {
+                "OpenServerSettings" or "OpenSubscriptions" or "OpenNetworkSettings" or "OpenApplications" or
+                    "OpenFreeConfigurations" => (AndroidAssistantAction.OpenPage, command.Control),
+                "SetVpnConnected" => (command.Desired == true ? AndroidAssistantAction.Connect : AndroidAssistantAction.Disconnect, null),
+                "RouteOnlyApplication" or "RouteApplicationDirect" => (AndroidAssistantAction.ConfigureAppRule, null),
+                _ => (AndroidAssistantAction.Unsupported, null),
+            };
+        }
+
+        return goal.TrimEnd('.', '!').TrimEnd().ToLowerInvariant() switch
+        {
+            "apps" or "use app rules" or "приложения" or "используй правила приложений" =>
+                (AndroidAssistantAction.UseApps, null),
+            "all traffic" or "route all traffic" or "весь трафик" or "направь весь трафик" =>
+                (AndroidAssistantAction.UseAllTraffic, null),
+            _ => (AndroidAssistantAction.Online, null),
+        };
+    }
+}
