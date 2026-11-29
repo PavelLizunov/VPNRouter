@@ -26,16 +26,20 @@ internal enum AndroidAssistantAction
 
 internal static class AndroidSimpleHomeState
 {
-    internal static AndroidAutostartStatus Autostart(int sdk, int serviceStatus, bool? legacySetting) =>
-        sdk < 24 ? AndroidAutostartStatus.Unsupported :
-        serviceStatus == 1 ? AndroidAutostartStatus.Configured :
-        serviceStatus == 2 ? AndroidAutostartStatus.NotConfigured :
-        legacySetting switch
+    internal static AndroidAutostartStatus Autostart(int sdk, Func<int> readServiceStatus, Func<bool?> readLegacySetting)
+    {
+        if (sdk < 24) return AndroidAutostartStatus.Unsupported;
+        var serviceStatus = sdk >= 29 ? readServiceStatus() : 0;
+        if (serviceStatus == 1) return AndroidAutostartStatus.Configured;
+        if (serviceStatus == 2) return AndroidAutostartStatus.NotConfigured;
+        if (sdk >= 31) return AndroidAutostartStatus.Unknown;
+        return readLegacySetting() switch
         {
             true => AndroidAutostartStatus.Configured,
             false => AndroidAutostartStatus.NotConfigured,
             null => AndroidAutostartStatus.Unknown,
         };
+    }
 
     internal static (string Title, string Subtitle) Hero(VpnConnectionState state, bool hasConfig, bool hasError,
         string? uptime = null, string? stats = null) => state switch

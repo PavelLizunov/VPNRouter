@@ -15,9 +15,8 @@ public partial class AndroidApp
     {
         if (_autostartCardSubText == null) return;
         var sdk = (int)global::Android.OS.Build.VERSION.SdkInt;
-        var native = sdk >= 29 ? AndroidSingBoxRuntime.GetAlwaysOnStatus() : 0;
-        var legacy = native == 0 && sdk is >= 24 and <= 30 ? ReadLegacyAlwaysOnSetting() : null;
-        _autostartCardSubText.Text = AndroidSimpleHomeState.Autostart(sdk, native, legacy) switch
+        _autostartCardSubText.Text = AndroidSimpleHomeState.Autostart(sdk,
+            AndroidSingBoxRuntime.GetAlwaysOnStatus, ReadLegacyAlwaysOnSetting) switch
         {
             AndroidAutostartStatus.Configured => Strings.AndroidHomeAutostartConfigured,
             AndroidAutostartStatus.NotConfigured => Strings.AndroidHomeAutostartMissing,

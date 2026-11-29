@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class AndroidTunnelLifecycleTest {
     public static void main(String[] args) throws Exception {
         serviceChecksSwitchAndRestoreBeforePublishing();
+        alwaysOnStatusRequiresOwnedNegativeAndRefreshesHome();
         replacementDuringPreflightKeepsEstablishedTunnel(false);
         replacementDuringPreflightKeepsEstablishedTunnel(true);
         lateActivationCannotSaveOrPublish();
@@ -22,6 +23,31 @@ public final class AndroidTunnelLifecycleTest {
         lateTunWaitsForMainClose();
         slowOrFailedSidecarBlocksReplacement();
         statsReconnectOnlyForTheCurrentGeneration();
+    }
+
+    private static void alwaysOnStatusRequiresOwnedNegativeAndRefreshesHome() throws IOException {
+        Path android = Path.of(System.getenv().getOrDefault("GITHUB_WORKSPACE", "."), "VPNRouter.Android");
+        String service = Files.readString(android.resolve("VpnRouterService.java"));
+        String probe = service.substring(service.indexOf("private boolean ownsLiveTunnel()"),
+                service.indexOf("public static boolean hasRecentTunnelStatus()"));
+        requireOrdered(probe, "liveService == this && !ended && !stopRequested && commandServer != null",
+                "VpnRouterService service = attachedService;", "service == null || service.ended)",
+                "CommandServer server = service.commandServer;", "server != null && service.ownsLiveTunnel()",
+                "service.isAlwaysOn();", "if (attachedService != service || service.ended) return 0;",
+                "if (alwaysOn) return 1;", "ownedBeforeRead && service.ownsLiveTunnel() && service.commandServer == server ? 2 : 0");
+
+        String activity = Files.readString(android.resolve("MainActivity.cs"));
+        requireOrdered(activity, "protected override void OnResume()", "base.OnResume();",
+                "AndroidApp.RefreshHomeAutostartOnResume();", "protected override void OnNewIntent(");
+        String lifecycle = Files.readString(android.resolve("AndroidApp.VpnLifecycle.cs"));
+        requireOrdered(lifecycle, "private void OnIntentChanged(", "UpdateConnectionState(connected, owner);",
+                "private void UpdateConnectionState(bool connected, AndroidTunnelEvent owner)", "UpdateConfigSummary();");
+        String home = Files.readString(android.resolve("AndroidApp.SimpleHome.cs"));
+        requireOrdered(home, "private void UpdateConfigSummary()", "RefreshHomeAutostartStatus();");
+        String permissions = Files.readString(android.resolve("AndroidApp.Permissions.cs"));
+        requireOrdered(permissions, "internal static void RefreshHomeAutostartOnResume()", "?.RefreshHomeAutostartStatus()",
+                "private void RefreshHomeAutostartStatus()", "_autostartCardSubText.Text = AndroidSimpleHomeState.Autostart(sdk,",
+                "AndroidSingBoxRuntime.GetAlwaysOnStatus, ReadLegacyAlwaysOnSetting)");
     }
 
     // The policy and descriptor cases run on the host JVM. Also pin where the Android service

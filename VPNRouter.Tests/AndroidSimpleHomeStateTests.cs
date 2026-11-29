@@ -7,17 +7,55 @@ namespace VPNRouter.Tests;
 public sealed class AndroidSimpleHomeStateTests
 {
     [Theory]
-    [InlineData(23, 1, true, "Unsupported")]
-    [InlineData(24, 0, true, "Configured")]
-    [InlineData(30, 0, false, "NotConfigured")]
-    [InlineData(30, 2, true, "NotConfigured")]
-    [InlineData(36, 1, null, "Configured")]
-    [InlineData(36, 2, null, "NotConfigured")]
-    [InlineData(36, 0, null, "Unknown")]
-    public void Autostart_distinguishes_platform_support_configuration_and_unavailable_reads(
-        int sdk, int service, bool? legacy, string expected)
+    [InlineData(23, 1, true, false, false, "Unsupported")]
+    [InlineData(24, 2, true, false, true, "Configured")]
+    [InlineData(28, 0, null, false, true, "Unknown")]
+    [InlineData(29, 0, true, true, true, "Configured")]
+    [InlineData(30, 0, false, true, true, "NotConfigured")]
+    [InlineData(30, 0, null, true, true, "Unknown")]
+    [InlineData(30, 2, true, true, false, "NotConfigured")]
+    [InlineData(31, 0, true, true, false, "Unknown")]
+    [InlineData(36, 1, null, true, false, "Configured")]
+    [InlineData(36, 2, null, true, false, "NotConfigured")]
+    public void Autostart_reads_only_reliable_sources_for_the_platform(
+        int sdk, int service, bool? legacy, bool expectNativeRead, bool expectLegacyRead, string expected)
     {
-        Assert.Equal(expected, AndroidSimpleHomeState.Autostart(sdk, service, legacy).ToString());
+        var nativeReads = 0;
+        var legacyReads = 0;
+        int ReadNative()
+        {
+            nativeReads++;
+            return service;
+        }
+
+        bool? ReadLegacy()
+        {
+            legacyReads++;
+            return legacy;
+        }
+
+        var status = AndroidSimpleHomeState.Autostart(sdk, ReadNative, ReadLegacy);
+        Assert.Equal(expected, status.ToString());
+        Assert.Equal(expectNativeRead ? 1 : 0, nativeReads);
+        Assert.Equal(expectLegacyRead ? 1 : 0, legacyReads);
+    }
+
+    [Theory]
+    [InlineData(29, "Configured", "NotConfigured")]
+    [InlineData(30, "Configured", "NotConfigured")]
+    [InlineData(31, "Unknown", "Unknown")]
+    public void Autostart_refresh_replaces_the_native_negative_when_the_tunnel_is_no_longer_owned(
+        int sdk, string afterStop, string afterSettingChange)
+    {
+        var service = 2;
+        var legacy = true;
+        string Refresh() => AndroidSimpleHomeState.Autostart(sdk, () => service, () => legacy).ToString();
+
+        Assert.Equal("NotConfigured", Refresh());
+        service = 0;
+        Assert.Equal(afterStop, Refresh());
+        legacy = false;
+        Assert.Equal(afterSettingChange, Refresh());
     }
 
     [Theory]

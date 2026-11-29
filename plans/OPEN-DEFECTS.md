@@ -16,6 +16,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [ ] **P2** - Review of PR #763 at c239bf76 found that an attached service without an owned tunnel could report a negative Always-on result as definitive. That bypassed the readable API 29–30 fallback and could label an ambiguous state as off on API 31+. Track the caller fallback and ownership invalidation through the exact-head build and device recheck. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
 - [x] **P2** - Both-theme acceptance captures at ffe2aa14 showed that Android's initial Assistant Settings included a detached Send button and duplicate routing shortcuts. Home also used different visual roles for the protocol disc, app rules link, card strokes and disconnected power badge. At 360 x 640 dp, closing the keyboard left the consent text above the visible area. The composer, Home tokens and consent layout are corrected in source. Exact-head device recheck is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 
 - [x] **P2** - Review of PR #763 at 3aea1974 found static Autostart copy, divergent Home status updates, an Assistant observation based on UI intent, and recognized local commands that reached online disclosure. Source fixes and regressions are in PR #763. Android device recheck is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).

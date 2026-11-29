@@ -232,17 +232,26 @@ public final class VpnRouterService extends VpnService {
     @androidx.annotation.Keep
     public static boolean hasLiveTunnel() {
         VpnRouterService service = liveService;
-        return service != null && !service.ended && !service.stopRequested && service.commandServer != null;
+        return service != null && service.ownsLiveTunnel();
     }
 
-    // Unknown, configured, not configured. A stopped tunnel and an attached service are distinct.
+    private boolean ownsLiveTunnel() {
+        return liveService == this && !ended && !stopRequested && commandServer != null;
+    }
+
+    // Android can return false when this app is not the current VPN owner.
     @androidx.annotation.Keep
     public static int getAlwaysOnStatus() {
         VpnRouterService service = attachedService;
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || service == null)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || service == null || service.ended)
             return 0;
         try {
-            return service.isAlwaysOn() ? 1 : 2;
+            CommandServer server = service.commandServer;
+            boolean ownedBeforeRead = server != null && service.ownsLiveTunnel();
+            boolean alwaysOn = service.isAlwaysOn();
+            if (attachedService != service || service.ended) return 0;
+            if (alwaysOn) return 1;
+            return ownedBeforeRead && service.ownsLiveTunnel() && service.commandServer == server ? 2 : 0;
         } catch (RuntimeException e) {
             return 0;
         }
