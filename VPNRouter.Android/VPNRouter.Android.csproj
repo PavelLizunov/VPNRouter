@@ -197,6 +197,7 @@
        AndroidManifest.xml directly. -->
   <ItemGroup>
     <AndroidJavaSource Include="VpnRouterService.java" />
+    <AndroidJavaSource Include="AndroidTunnelClose.java" />
     <AndroidJavaSource Include="AndroidTunnelSession.java" />
     <AndroidJavaSource Include="AndroidTunnelStart.java" />
     <AndroidJavaSource Include="AndroidStatsSubscription.java" />

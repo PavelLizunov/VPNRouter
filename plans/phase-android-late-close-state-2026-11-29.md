@@ -27,6 +27,9 @@
 - Corrected-build acceptance must show no stale `tunnel-closing` error, a terminal
   disconnected record after the real close, and a newer start that does not overlap
   the retiring engine. The lead owns that device run.
+- Suggested lead check on the same synthetic Mieru peer: sample the state record at
+  4.5 s and after 26 s after Stop; expect no `tunnel-closing` or stuck error, a fresh
+  disconnected record once VPN and TUN are gone, and one new session after Connect.
 
 ## Scope
 
@@ -35,6 +38,7 @@
 - `VPNRouter.Android/AndroidTunnelClose.java`: new close barrier with a deterministic
   wait seam.
 - `VPNRouter.Android/Localization.cs`: actionable stuck-close text.
+- `VPNRouter.Android/AGENTS.md`: map the new lifecycle barrier.
 - `VPNRouter.Core/Services/VpnTileLogic.cs`: short tile text for the same reason.
 - `VPNRouter.Tests/Android/AndroidTunnelCloseTest.java`: deterministic delayed, late,
   cancelled and overlapping close regressions.
