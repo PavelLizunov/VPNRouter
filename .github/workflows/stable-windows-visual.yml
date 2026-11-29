@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: refs/tags/v2.51.2-r1
+          ref: refs/tags/v2.51.2-r2
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
@@ -19,7 +19,7 @@ jobs:
       - name: Confirm source and worker capacity
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD) -cne 'b93af63900137de9be3a7c6d8c5f20fb4e7f41ff' -or (git status --porcelain)) { throw 'Wrong source' }
+          if ((git rev-parse HEAD) -cne '314ca0c7684384feb0c30c37b2579d7007551bce' -or (git status --porcelain)) { throw 'Wrong source' }
           Get-CimInstance Win32_Processor | Select-Object NumberOfLogicalProcessors,LoadPercentage
           Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory,SizeStoredInPagingFiles,FreeSpaceInPagingFiles
           Get-PSDrive -PSProvider FileSystem | Select-Object Name,Free
