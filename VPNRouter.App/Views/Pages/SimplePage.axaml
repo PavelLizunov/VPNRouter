@@ -326,7 +326,7 @@
     </UserControl.Styles>
 
     <Grid RowDefinitions="Auto,*">
-        <StackPanel Grid.Row="0" Spacing="5" Margin="16,10,16,6" MaxWidth="400" HorizontalAlignment="Stretch">
+        <StackPanel Grid.Row="0" Name="SimpleHero" Spacing="5" Margin="16,10,16,6" MaxWidth="400" HorizontalAlignment="Stretch">
             <Grid Name="HeroRing" Classes="hero-ring"
                   Classes.on="{Binding SmpHeroIsOn}"
                   Classes.busy="{Binding SmpHeroIsBusy}"
@@ -570,8 +570,6 @@
                     </StackPanel>
                 </Border>
 
-                <pages:AssistantSetupPanel Name="SetupAssistant"/>
-
                 <Border IsVisible="{Binding UpdateVm.IsRollbackAssistanceVisible}"
                         Margin="0,20,0,0"
                         BorderThickness="1"
@@ -798,6 +796,20 @@
                     </StackPanel>
                 </Border>
 
+                <Border Name="AssistantEntry" Classes="card" Margin="0,12,0,0" IsVisible="False">
+                    <Button Name="OpenAssistant" Classes="row" MinHeight="42" Click="OpenAssistant_Click"
+                            AutomationProperties.AutomationId="Assistant.Open">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                            <icons:Pictogram Id="message-circle" Width="20" Height="20" VerticalAlignment="Center"
+                                             Foreground="{DynamicResource AccentFgBrush}"/>
+                            <TextBlock Grid.Column="1" Name="AssistantEntryLabel" VerticalAlignment="Center"
+                                       FontSize="{StaticResource FsMd}" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <icons:Pictogram Grid.Column="2" Classes="trail" Id="chevron-right"/>
+                        </Grid>
+                    </Button>
+                </Border>
+
                 <!-- Secondary: quiet rows, no fill. -->
                 <Border Classes="quiet" Margin="0,12,0,0">
                     <StackPanel>
@@ -855,5 +867,11 @@
             </StackPanel>
         </ScrollViewer>
 
+        <Grid Name="AssistantOverlay" Grid.RowSpan="2" IsVisible="False" KeyDown="AssistantOverlay_KeyDown">
+            <Border Name="AssistantScrim" Background="{DynamicResource ModalScrimBrush}"
+                    PointerPressed="AssistantScrim_PointerPressed" PointerReleased="AssistantScrim_PointerReleased"
+                    PointerExited="AssistantScrim_PointerExited"/>
+            <pages:AssistantSetupPanel Name="SetupAssistant" Margin="0,40,0,0" VerticalAlignment="Bottom"/>
+        </Grid>
     </Grid>
 </UserControl>

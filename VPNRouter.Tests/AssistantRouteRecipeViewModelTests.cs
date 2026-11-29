@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -413,11 +414,12 @@ public sealed class AssistantRouteRecipeViewModelTests
         settings.App.RoutingAppsExclude = [];
         settings.App.Subscriptions[0].Servers = [new() { Name = "Stockholm", Server = "test.invalid", Port = 443, Security = "none", Uuid = Guid.Empty.ToString() }];
         SettingsLoader.Save(settings, AppPaths.ConfigYamlPath);
+        var games = Enumerable.Range(1, 16).Select(index => $"synthetic-steam-game-{index}.exe").Prepend("game.exe").ToArray();
         using var logger = new Serilog.LoggerConfiguration().CreateLogger();
         using var vm = new MainWindowViewModel(RealSettingsStore.Instance, logger)
         {
             IsAssistantGameDetectionSupported = true,
-            ReadAssistantGameProcesses = _ => ["game.exe"],
+            ReadAssistantGameProcesses = _ => games,
             IsAssistantRuRuleSetAvailable = () => false,
             StepAssistantAsync = (_, _, _, _, _) => throw new InvalidOperationException("Unexpected provider call."),
         };
@@ -427,13 +429,22 @@ public sealed class AssistantRouteRecipeViewModelTests
         try
         {
             var panel = page.FindControl<AssistantSetupPanel>("SetupAssistant")!;
+            var launcher = page.FindControl<Button>("OpenAssistant")!;
             var input = panel.FindControl<TextBox>("AssistantGoal")!;
             var confirm = panel.FindControl<Button>("ConfirmAssistant")!;
+            var cancel = panel.FindControl<Button>("CancelAssistant")!;
             var status = panel.FindControl<TextBlock>("AssistantStatus")!;
             var undo = panel.FindControl<Button>("UndoAssistant")!;
-            var scroll = page.FindControl<ScrollViewer>("SimpleContentScroll")!;
+            var scroll = panel.FindControl<ScrollViewer>("AssistantBodyScroll")!;
             var original = File.ReadAllText(AppPaths.ConfigYamlPath);
             var notice = panel.FindControl<TextBlock>("AssistantNotice")!;
+            Assert.False(page.FindControl<Grid>("AssistantOverlay")!.IsVisible);
+            Assert.False(input.IsAttachedToVisualTree() && input.IsEffectivelyVisible);
+            Assert.False(input.Focus());
+            launcher.BringIntoView();
+            Click(launcher);
+            Assert.True(input.IsAttachedToVisualTree());
+            Assert.True(input.IsEffectivelyVisible);
             input.Text = "Как настроить VPN?";
             Assert.Equal(Strings.AssistantDataNotice, notice.Text);
             Assert.Equal(notice.Text, AutomationProperties.GetHelpText(input));
@@ -441,28 +452,52 @@ public sealed class AssistantRouteRecipeViewModelTests
             input.Text = goal;
             Assert.Equal(Strings.AssistantLocalNotice, notice.Text);
             Assert.Equal(notice.Text, AutomationProperties.GetHelpText(input));
+            var send = panel.FindControl<Button>("RunAssistant")!;
+            if (scenario == "games") Click(send);
+            else
+            {
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            }
+            await WaitFor(() => confirm.IsEffectivelyVisible, status);
             if (scenario == "games")
             {
-                var send = panel.FindControl<Button>("RunAssistant")!;
-                send.BringIntoView();
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
-                var point = send.TranslatePoint(new Point(send.Bounds.Width / 2, send.Bounds.Height / 2), window)!.Value;
-                window.MouseDown(point, MouseButton.Left);
-                window.MouseUp(point, MouseButton.Left);
+                Click(panel.FindControl<TextBlock>("AssistantHeading")!);
+                Assert.True(confirm.IsEffectivelyVisible);
+                Assert.Equal(original, File.ReadAllText(AppPaths.ConfigYamlPath));
+                var scrim = page.FindControl<Border>("AssistantScrim")!;
+                var hero = page.FindControl<Grid>("HeroRing")!;
+                var outside = Center(hero);
+                foreach (var decline in new[] { outside, Center(panel.FindControl<Button>("CloseAssistant")!) })
+                {
+                    if (decline == outside) Assert.Same(scrim, window.InputHitTest(decline));
+                    ClickAt(decline);
+                    await WaitFor(() => send.IsEffectivelyEnabled, status);
+                    Assert.True(panel.IsEffectivelyVisible);
+                    Assert.False(confirm.IsEffectivelyVisible);
+                    Assert.Equal(Strings.AssistantNoChanges, status.Text);
+                    Assert.Equal(original, File.ReadAllText(AppPaths.ConfigYamlPath));
+                    Assert.False(vm.HasAssistantUndo);
+                    send.BringIntoView();
+                    Click(send);
+                    await WaitFor(() => confirm.IsEffectivelyVisible, status);
+                }
             }
-            else input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-            await WaitFor(() => confirm.IsEffectivelyVisible, status);
             Assert.Equal(original, File.ReadAllText(AppPaths.ConfigYamlPath));
             Assert.Contains(scenario == "games" ? "game.exe" : ".ru, .su, .рф", status.Text);
             Assert.Equal("Применить", confirm.Content);
-            window.UpdateLayout();
-            var y = panel.TranslatePoint(default, scroll)!.Value.Y;
-            scroll.Offset = new Vector(0, Math.Max(0, scroll.Offset.Y + y - 12));
-            window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(cancel.IsFocused);
+            if (scenario == "games")
+            {
+                Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+                Assert.True(scroll.Offset.Y > 0);
+            }
             var bottom = confirm.TranslatePoint(new Point(0, confirm.Bounds.Height), scroll)!.Value.Y;
-            Assert.InRange(bottom, confirm.Bounds.Height, scroll.Bounds.Height);
+            Assert.InRange(bottom, confirm.Bounds.Height, scroll.Viewport.Height);
+            var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(Center(confirm)));
+            Assert.True(ReferenceEquals(confirm, hit) || hit.GetVisualAncestors().Contains(confirm));
             if (OperatingSystem.IsWindows())
             {
                 using var image = window.CaptureRenderedFrame();
@@ -470,11 +505,35 @@ public sealed class AssistantRouteRecipeViewModelTests
                 image.Save(Path.Combine(ScreenshotHelper.ScreenshotsDir, $"simple-home-assistant-{scenario}-preview-ru-380.png"),
                     PngBitmapEncoderOptions.Default);
             }
-            confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click(confirm);
             await WaitFor(() => undo.IsEffectivelyVisible, status);
             var saved = SettingsLoader.Load(AppPaths.ConfigYamlPath);
             Assert.Equal(scenario == "games" ? "exclude" : "include", saved.App.RoutingAppsMode);
             Assert.Equal(scenario == "russia", saved.App.BypassRussianTraffic);
+            Click(undo);
+            await WaitFor(() => status.Text == Strings.AssistantUndone, status);
+            Assert.False(undo.IsEffectivelyVisible);
+            var restored = SettingsLoader.Load(AppPaths.ConfigYamlPath);
+            Assert.Equal(settings.App.RoutingAppsMode, restored.App.RoutingAppsMode);
+            Assert.Equal(settings.App.RoutingAppsExclude, restored.App.RoutingAppsExclude);
+            Assert.Equal(settings.App.BypassRussianTraffic, restored.App.BypassRussianTraffic);
+
+            void Click(Control control)
+            {
+                window.UpdateLayout();
+                ClickAt(Center(control));
+            }
+
+            Point Center(Control control) =>
+                control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+
+            void ClickAt(Point point)
+            {
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+            }
         }
         finally { window.Close(); }
     }

@@ -16,6 +16,12 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P2** - PR #761 closed the Assistant when X was clicked during an operation, hiding its cancellation or decline result. X now follows the same active-operation cancellation and idle dismissal paths as Escape. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
+- [x] **P2** - The 380 x 300 Assistant fixture expected a click inside the taller Diagnostics sheet to hit the scrim. The corrected fixture intersects the exposed scrim with the hero and verifies both the hit target and the lack of click-through. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
+- [x] **P2** - The Assistant icon was added as an inline path, bypassing the pinned Lucide pipeline. The desktop now reads the generated path for the pinned source SVG. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
+
+- [x] **P2** - PR #761 at `622ec898` tried to focus the Assistant close button before Avalonia attached the sheet's content on first open. The follow-up schedules focus after layout and tests the attachment and visibility of the closed composer. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
+
 - [x] **P2** - PR #758 at `607d94a3` announced Disconnected while a retiring Mieru tunnel still owned its Android VPN interface. The follow-up records Disconnecting until retirement and keeps Connect available. [Android stop](phase-android-late-close-state-2026-11-29.md).
 
 - [x] **P2** - Android published a permanent tunnel-closing error for a slow native close, kept it after the engine and descriptors had closed, and rejected a reconnect during late retirement. Sanitized owner evidence shows a real slow Mieru outbound close. RESOLVED in source (PR #758, code head b2334727): one bounded close barrier publishes Disconnected for the user stop, waits for a newer start, reports an actionable restart error only after the deadline, and clears it on late completion. Device retest pending. [Android late close](phase-android-late-close-state-2026-11-29.md).

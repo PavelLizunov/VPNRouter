@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -28,57 +29,119 @@ namespace VPNRouter.Tests;
 [Collection(SafeModeStateCollection.Name)]
 public sealed class SimpleConnectStatusTests
 {
-    [AvaloniaFact]
-    public void HomeAssistantAt380ShowsTheRegisteredSubscription()
+    [AvaloniaTheory]
+    [InlineData(380, 660, false)]
+    [InlineData(520, 680, true)]
+    public void HomeAssistantRendersClosedAndBothTabs(int width, int height, bool dark)
     {
-        var language = VPNRouter.App.Localization.Strings.Lang;
+        var language = Strings.Lang;
         try
         {
             var settings = new AppSettings();
             settings.App.Language = "ru";
             settings.App.UiMode = "simple";
             settings.App.ConfigMode = "subscribe";
+            const string subscriptionUrl = "https://ninitux.com/sub/synthetic-layout";
             settings.App.Subscriptions =
             [
-                new() { Enabled = true, Url = "https://ninitux.com/sub/synthetic-layout", Servers = [Entry("Stockholm", "test.invalid")] }
+                new() { Enabled = true, Url = subscriptionUrl, Servers = [Entry("Stockholm", "test.invalid")] }
             ];
             var store = new InMemorySettingsStore();
             store.Save(settings, AppPaths.ConfigYamlPath);
             using var vm = CreateVm(store);
-            using var view = new OpenPage(vm, 380, ThemeVariant.Light, height: 660);
             vm.SetLanguageRussianCommand.Execute(null);
+            vm.IsConnected = true;
+            vm.SetSourceConnectionObservation("phase-b-timeout", subscriptionUrl);
+            using var view = new OpenPage(vm, width, dark ? ThemeVariant.Dark : ThemeVariant.Light, height);
             var panel = view.Page.FindControl<AssistantSetupPanel>("SetupAssistant")!;
-            var scroll = view.Page.FindControl<ScrollViewer>("SimpleContentScroll")!;
+            var launcher = view.Page.FindControl<Button>("OpenAssistant")!;
             var window = Assert.IsType<Window>(TopLevel.GetTopLevel(view.Page));
-            void CaptureAssistant(string name)
-            {
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
-                var offset = panel.TranslatePoint(default, scroll)!.Value.Y;
-                scroll.Offset = new Vector(0, Math.Max(0, scroll.Offset.Y + offset - 12));
-                window.UpdateLayout();
-                Dispatcher.UIThread.RunJobs();
-                view.Capture(name);
-            }
-
-            Assert.True(panel.IsEffectivelyVisible);
-            CaptureAssistant("simple-home-assistant-ru-380");
+            window.Bind(Window.BackgroundProperty, window.GetResourceObservable("SurfaceAppBrush"));
+            window.UpdateLayout();
             var goal = panel.FindControl<TextBox>("AssistantGoal")!;
             var send = panel.FindControl<Button>("RunAssistant")!;
-            Assert.True(goal.IsEffectivelyVisible);
+            var diagnostics = panel.FindControl<ListBoxItem>("AssistantDiagnosticsTab")!;
+            var connection = panel.FindControl<Button>("DiagnoseConnection")!;
+            var close = panel.FindControl<Button>("CloseAssistant")!;
+            var homeScroll = view.Page.FindControl<ScrollViewer>("SimpleContentScroll")!;
+            var routing = view.Page.FindControl<RadioButton>("SplitInput")!;
+            var autostart = Assert.Single(view.Page.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetAutomationId(button) == "AssistantAction.OpenAutostartSettings");
+            var connectionActions = view.Page.FindControl<Panel>("SimpleConnectionActions")!;
+            var disconnect = Assert.Single(connectionActions.Children.OfType<Button>(), Shown);
+
+            Assert.True(launcher.IsEffectivelyVisible);
+            Assert.Equal("Помощник", AutomationProperties.GetName(launcher));
+            Assert.InRange(launcher.Bounds.Height, 40, 46);
+            Assert.False(view.Page.FindControl<Grid>("AssistantOverlay")!.IsVisible);
+            Assert.False(Shown(goal));
+            Assert.False(Shown(connection));
+            Assert.False(goal.Focus());
+            Assert.Equal(default(Vector), homeScroll.Offset);
+            AssertInStartupViewport(disconnect, window, window.ClientSize.Height);
+            AssertInStartupViewport(routing, homeScroll, homeScroll.Viewport.Height);
+            AssertInStartupViewport(launcher, homeScroll, homeScroll.Viewport.Height);
+            AssertInStartupViewport(autostart, homeScroll, homeScroll.Viewport.Height);
+            Assert.True(BoundsIn(routing, homeScroll).Bottom <= BoundsIn(launcher, homeScroll).Top);
+            Assert.True(BoundsIn(launcher, homeScroll).Bottom <= BoundsIn(autostart, homeScroll).Top);
+            view.Capture($"simple-home-assistant-closed-ru-{width}");
+
+            Click(window, launcher);
+            window.UpdateLayout();
+            Assert.True(close.IsFocused);
+            Assert.True(Shown(goal));
             Assert.False(send.IsEnabled);
             goal.Text = "Хочу, чтобы игры шли мимо VPN";
             Assert.True(send.IsEnabled);
             Assert.Equal("Отправить", send.Content);
-            CaptureAssistant("simple-home-assistant-typed-ru-380");
+            Assert.Equal(Strings.AssistantLocalNotice, AutomationProperties.GetHelpText(goal));
+            view.Capture($"simple-home-assistant-settings-ru-{width}");
+
+            Click(window, diagnostics);
+            window.UpdateLayout();
+            Assert.True(diagnostics.IsSelected);
+            Assert.True(Shown(connection));
+            Assert.Equal("Assistant.DiagnoseConnection", AutomationProperties.GetAutomationId(connection));
+            Assert.False(Shown(goal));
+            view.Capture($"simple-home-assistant-diagnostics-ru-{width}");
+
+            PressKey(window, PhysicalKey.ArrowLeft);
+            Assert.True(Shown(goal));
+            Assert.False(diagnostics.IsSelected);
+            Assert.Equal("Хочу, чтобы игры шли мимо VPN", goal.Text);
+            PressKey(window, PhysicalKey.Escape);
+            Assert.False(panel.IsEffectivelyVisible);
+            Assert.True(launcher.IsFocused);
+
+            PressKey(window, PhysicalKey.Enter);
+            window.UpdateLayout();
+            Assert.True(close.IsFocused);
+            Assert.True(Shown(goal));
+            Assert.Equal("Хочу, чтобы игры шли мимо VPN", goal.Text);
+            Click(window, close);
+            Assert.False(panel.IsEffectivelyVisible);
+            Assert.True(launcher.IsFocused);
+            vm.Subscriptions[0].Enabled = false;
+            Assert.False(launcher.IsEffectivelyVisible);
+            vm.Subscriptions[0].Enabled = true;
+            Assert.True(launcher.IsEffectivelyVisible);
+            Assert.False(panel.IsEffectivelyVisible);
         }
-        finally { VPNRouter.App.Localization.Strings.Lang = language; }
+        finally { Strings.Lang = language; }
+
+        static void AssertInStartupViewport(Control control, Visual viewport, double height)
+        {
+            Assert.True(Shown(control));
+            var bounds = BoundsIn(control, viewport);
+            Assert.InRange(bounds.Top, 0, height - bounds.Height);
+        }
     }
 
     [AvaloniaTheory]
     [InlineData(520, 540)]
     [InlineData(380, 400)]
-    public void ConnectionActionStaysInTheViewportWithTheAssistantOpen(int width, int height)
+    [InlineData(380, 300)]
+    public void HomeAssistantKeepsPrimaryLayoutAndTrapsFocus(int width, int height)
     {
         var settings = new AppSettings();
         settings.App.ConfigMode = "subscribe";
@@ -91,34 +154,105 @@ public sealed class SimpleConnectStatusTests
         store.Save(settings, AppPaths.ConfigYamlPath);
         using var vm = CreateVm(store);
         using var view = new OpenPage(vm, width, height: height);
-
-        var assistant = Assert.Single(view.Page.GetVisualDescendants().OfType<AssistantSetupPanel>());
-        Assert.True(assistant.IsEffectivelyVisible);
-        Assert.True(assistant.FindControl<TextBox>("AssistantGoal")!.IsEffectivelyVisible);
-        Assert.True(assistant.FindControl<StackPanel>("AssistantFields")!.IsEffectivelyVisible);
-
+        var window = Assert.IsType<Window>(TopLevel.GetTopLevel(view.Page));
+        var assistant = view.Page.FindControl<AssistantSetupPanel>("SetupAssistant")!;
+        var launcher = view.Page.FindControl<Button>("OpenAssistant")!;
         var scroll = view.Page.FindControl<ScrollViewer>("SimpleContentScroll")!;
         var actions = view.Page.FindControl<Panel>("SimpleConnectionActions")!;
+        var hero = view.Page.FindControl<Grid>("HeroRing")!;
+        var scrim = view.Page.FindControl<Border>("AssistantScrim")!;
         Assert.Contains("go", GetVisibleAction().Classes);
 
         vm.IsConnected = true;
         Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        if (height == 300)
+            Assert.True(BoundsIn(launcher, scroll).Bottom > scroll.Viewport.Height);
+        launcher.BringIntoView();
+        window.UpdateLayout();
         var disconnect = GetVisibleAction();
         Assert.Contains("stop", disconnect.Classes);
         Assert.True(disconnect.IsEffectivelyEnabled);
         Assert.Same(vm.SmpToggleConnectCommand, disconnect.Command);
-        Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
         Assert.True(disconnect.Bounds.Height >= 40);
         Assert.True(disconnect.Bounds.Width > disconnect.Bounds.Height);
         var initial = disconnect.TranslatePoint(default, view.Page)!.Value;
         Assert.InRange(initial.Y, 1, view.Page.Bounds.Height - disconnect.Bounds.Height - 1);
+        var extent = scroll.Extent;
+        var offset = scroll.Offset;
 
-        scroll.Offset = new Vector(0, scroll.Extent.Height - scroll.Viewport.Height);
-        Dispatcher.UIThread.RunJobs();
-        Assert.True(scroll.Offset.Y > 0);
+        Click(window, launcher);
+        window.UpdateLayout();
+        Assert.True(assistant.IsEffectivelyVisible);
+        Assert.Equal(initial, disconnect.TranslatePoint(default, view.Page)!.Value);
+        Assert.Equal(extent, scroll.Extent);
+        Assert.Equal(offset, scroll.Offset);
+        Assert.False(disconnect.IsEffectivelyEnabled);
+        Assert.False(launcher.IsEffectivelyEnabled);
+        Assert.Equal(view.Page.Bounds.Height,
+            assistant.TranslatePoint(new Point(0, assistant.Bounds.Height), view.Page)!.Value.Y, precision: 1);
+
+        var close = assistant.FindControl<Button>("CloseAssistant")!;
+        Assert.True(close.IsFocused);
+        PressKey(window, PhysicalKey.Tab, RawInputModifiers.Shift);
+        Assert.False(close.IsFocused);
+        AssertFocusInSheet();
+        for (int i = 0; i < 6; i++)
+        {
+            PressKey(window, PhysicalKey.Tab);
+            AssertFocusInSheet();
+        }
+
+        if (height == 300)
+        {
+            Click(window, assistant.FindControl<ListBoxItem>("AssistantDiagnosticsTab")!);
+            window.UpdateLayout();
+            var body = assistant.FindControl<ScrollViewer>("AssistantBodyScroll")!;
+            Assert.True(body.Extent.Height > body.Viewport.Height);
+            var center = body.TranslatePoint(new Point(body.Bounds.Width / 2, body.Bounds.Height / 2), window)!.Value;
+            window.MouseWheel(center, new Vector(0, -4));
+            window.UpdateLayout();
+            Assert.True(body.Offset.Y > 0);
+            var repair = assistant.FindControl<Button>("RepairVpn")!;
+            var bottom = repair.TranslatePoint(new Point(0, repair.Bounds.Height), body)!.Value.Y;
+            Assert.InRange(bottom, repair.Bounds.Height, body.Viewport.Height);
+            Assert.Equal(offset, scroll.Offset);
+        }
+
+        var heroArea = BoundsIn(hero, window);
+        var inside = height == 300
+            ? heroArea.Center
+            : BoundsIn(assistant.FindControl<TextBlock>("AssistantHeading")!, window).Center;
+        var insideHit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(inside));
+        Assert.True(ReferenceEquals(assistant, insideHit) || insideHit.GetVisualAncestors().Contains(assistant));
+        Click(window, inside);
+        Assert.True(assistant.IsEffectivelyVisible);
+
+        var scrimArea = BoundsIn(scrim, window);
+        var sheetTop = BoundsIn(assistant, window).Top;
+        var exposedArea = new Rect(scrimArea.X, scrimArea.Y, scrimArea.Width, sheetTop - scrimArea.Y);
+        var overlap = heroArea.Intersect(exposedArea);
+        Assert.True(overlap.Width > 0 && overlap.Height > 0,
+            $"Expected exposed scrim over the hero. Hero {heroArea}, sheet top {sheetTop}, scrim {scrimArea}.");
+        var outside = overlap.Center;
+        Assert.Same(scrim, window.InputHitTest(outside));
+        var previousCommand = vm.SmpToggleConnectCommand.ExecutionTask;
+        Click(window, outside);
+        Assert.False(assistant.IsEffectivelyVisible);
+        var uncoveredHit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(outside));
+        Assert.True(ReferenceEquals(hero, uncoveredHit) || uncoveredHit.GetVisualAncestors().Contains(hero));
+        Assert.Same(previousCommand, vm.SmpToggleConnectCommand.ExecutionTask);
+        Assert.True(vm.IsConnected);
+        Assert.True(disconnect.IsEffectivelyEnabled);
+        Assert.True(launcher.IsFocused);
         Assert.Equal(initial, disconnect.TranslatePoint(default, view.Page)!.Value);
 
         Button GetVisibleAction() => Assert.Single(actions.Children.OfType<Button>().Where(b => b.IsEffectivelyVisible));
+        void AssertFocusInSheet()
+        {
+            var focused = Assert.IsAssignableFrom<Visual>(window.FocusManager?.GetFocusedElement());
+            Assert.Contains(assistant, focused.GetVisualAncestors());
+        }
     }
 
     [AvaloniaTheory]
@@ -1438,9 +1572,24 @@ public sealed class SimpleConnectStatusTests
 
     private static void Click(Window window, Control control)
     {
-        var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(center, MouseButton.Left);
-        window.MouseUp(center, MouseButton.Left);
+        var center = new Point(control.Bounds.Width / 2, control.Bounds.Height / 2);
+        Click(window, control.TranslatePoint(center, window)!.Value);
+    }
+
+    private static Rect BoundsIn(Control control, Visual relativeTo)
+        => new(control.TranslatePoint(default, relativeTo)!.Value, control.Bounds.Size);
+
+    private static void Click(Window window, Point point)
+    {
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static void PressKey(Window window, PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+    {
+        window.KeyPressQwerty(key, modifiers);
+        window.KeyReleaseQwerty(key, modifiers);
         Dispatcher.UIThread.RunJobs();
     }
 

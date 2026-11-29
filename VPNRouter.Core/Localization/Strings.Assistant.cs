@@ -2,8 +2,9 @@ namespace VPNRouter.Core.Localization;
 
 public static partial class Strings
 {
-    public static string AssistantTitle => Ru ? "Помощник VPNRouter" : "VPNRouter Assistant";
-    internal static string AssistantDiagnostics => Ru ? "Диагностика и восстановление" : "Diagnostics and repair";
+    public static string AssistantTitle => Ru ? "Помощник" : "Assistant";
+    internal static string AssistantDiagnostics => Ru ? "Диагностика" : "Diagnostics";
+    internal static string AssistantClose => Ru ? "Закрыть помощник" : "Close assistant";
     public static string AssistantGoalHint => Ru ? "Что сделать с VPN?" : "What would you like to do?";
     public static string AssistantDataNotice => Ru
         ? "Для онлайн-запросов сервис передаёт текст, язык, состояние VPN и список действий поставщику модели."

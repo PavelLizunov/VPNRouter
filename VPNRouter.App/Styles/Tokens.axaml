@@ -341,5 +341,7 @@
     <CornerRadius x:Key="RadiusLg">10</CornerRadius>
     <CornerRadius x:Key="RadiusXl">14</CornerRadius>
     <CornerRadius x:Key="RadiusPill">999</CornerRadius>
+    <CornerRadius x:Key="RadiusSheetTop">20,20,0,0</CornerRadius>
+    <SolidColorBrush x:Key="ModalScrimBrush" Color="#66070A14"/>
 
 </ResourceDictionary>
