@@ -1,0 +1,28 @@
+name: Android selected-app uninstall device acceptance
+on:
+  push:
+    branches: [qa/android-2512-uninstall-device]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run acceptance on a disposable Android emulator
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/qa-android-2512/run.sh
+      - name: Retain structured device results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-emulator-results
+          path: ${{ runner.temp }}/device/results
+          if-no-files-found: warn
+          retention-days: 7
