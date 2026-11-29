@@ -1412,7 +1412,7 @@ public final class VpnRouterService extends VpnService {
                     pkg -> addPackage(builder, pkg, true, applied));
         } else {
             Iterable<String> excluded = isExclude ? selected : profileExcludes;
-            AndroidTunnelPolicy.requireExcludedPackages(excluded, pkg -> addPackage(builder, pkg, false, applied));
+            AndroidTunnelPolicy.applyExcludedPackages(mode, excluded, pkg -> addPackage(builder, pkg, false, applied));
             builder.addDisallowedApplication(getPackageName());
         }
 
@@ -1484,8 +1484,10 @@ public final class VpnRouterService extends VpnService {
         return packages;
     }
 
-    private static boolean addPackage(Builder builder, String pkg, boolean allow, java.util.Set<String> applied) {
+    private boolean addPackage(Builder builder, String pkg, boolean allow, java.util.Set<String> applied) {
         try {
+            // Android 14's VPN builder accepts unknown names. Check again when registering the TUN.
+            getPackageManager().getApplicationInfo(pkg, 0);
             if (allow) builder.addAllowedApplication(pkg);
             else builder.addDisallowedApplication(pkg);
             applied.add(pkg);

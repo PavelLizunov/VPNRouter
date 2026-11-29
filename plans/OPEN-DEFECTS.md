@@ -16,6 +16,11 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P2** - Android 14 accepted a removed package name in the VPN builder and VPNRouter counted it as active. Confirmed in mixed include and exclude selections on ARM64 at `0564104b`. PR #756 now checks the package manager before registering each entry. Resolved in source, device retest pending. [Android hotfix](phase-android-subscription-routing-2026-11-29.md).
+
+- [x] **P2** - A package uninstalled after selection blocked Android VPN startup in exclude mode. PR #756 applies the installed subset and retains the saved selection. [2.51.2 hotfix](phase-android-subscription-routing-2026-11-29.md).
+- [ ] **P2** - Android opens the manual tab for subscription users and shows subscription servers without protocol categories. [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
+
 - [x] **P2** - PR #752's first Steam scan missed nested binaries. Review also found gaps in saved versus active route reporting, scan-error copy, online disclosure, legacy exception previews and exclusion row removal. RESOLVED in source on PR #752. [Verification and disposition](phase-assistant-routing-commands-2026-11-28.md).
 
 - [x] **P2** - The first Standard assistant routing proposal included catalog entries for uninstalled software, missed a natural Russian request and checked live route evidence after saving. RESOLVED in source in PR #752 with installed inventory, a bounded request grammar and commit-time route verification. [Task record](phase-assistant-routing-commands-2026-11-28.md).
