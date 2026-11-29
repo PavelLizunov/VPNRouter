@@ -38,4 +38,12 @@ Use the desktop protocol names, ordering and disclosure defaults for enabled sub
 
 The general Advanced entry points resolve the saved source again on each open. Android renders an expandable section for each nonempty protocol category and keeps its disclosure state during refresh. The grouped rows retain the original feed and server selection callbacks. Synthetic regression fixtures cover source resolution, duplicate names across registrations, protocol ordering and labels, and exclusion of standalone hops from the picker.
 
-Hosted checks, independent review and device verification are pending at submission.
+All eight hosted checks passed at `c02438b0174d9c098e85da6f1e0606d8da4776dd` on PR #762, including the Android Release build and ARM64 device artifact. Independent review identified four follow-ups.
+
+### Review follow-up
+
+Open an explicitly chosen feed in the Servers subtab. Clear its context when a general entry opens the manual or custom source. Verify on the exact-head Android APK by opening Custom JSON, tapping a feed name from the subscription page, returning home, and entering Advanced with the manual source. Check that the saved source and its selection are preserved throughout navigation.
+
+Clear finished aggregate test status on subscription re-entry and preserve progress during active tests. Use the existing neutral empty state for ambiguous aggregates. Pin all eight category names in both languages and cover the single hop-only feed condition with synthetic fixtures. Repeat the hosted checks and record device acceptance separately.
+
+The follow-up separates the explicit feed view from the general source landing, restores the active probe count after a view rebuild and ignores progress callbacks from finished tests. The existing hop-only hint is shown for a single enabled feed whose rows are all valid hops. The bilingual and hop-only fixtures are ready for hosted CI. The device scenario remains pending on the follow-up APK.

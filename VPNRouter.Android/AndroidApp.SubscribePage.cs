@@ -55,6 +55,7 @@ public partial class AndroidApp
         new(StringComparer.OrdinalIgnoreCase);
 
     private CancellationTokenSource? _subsAggTestAllCts;
+    private (int Done, int Total) _subsAggTestAllProgress;
 
     // Coalesces a burst of probe results into one aggregated-list rebuild; Interlocked because up to 4 probes complete concurrently.
     private int _subsAggRebuildScheduled;
@@ -540,8 +541,7 @@ public partial class AndroidApp
             _updatingSubscriptionGroups = false;
         }
         _subsAggEmptyHint.IsVisible = groups.Count == 0;
-        _subsAggEmptyHint.Text = groups.Count == 0 && _subs.Any(feed =>
-            feed is { Enabled: true } && feed.Servers?.Any(row => row?.IsTurnRelay == true) == true)
+        _subsAggEmptyHint.Text = groups.Count == 0 && AndroidSubscriptionRefresh.HasSingleHopOnlyFeed(_subs)
             ? CoreStrings.SmpTurnRelayOnlyHops : Localization.AdvSubscribeAggregatedEmpty;
     }
 
@@ -662,7 +662,11 @@ public partial class AndroidApp
                 {
                     sem.Release();
                     var n = Interlocked.Increment(ref done);
-                    Dispatcher.UIThread.Post(() => UpdateAggregatedProgressText(n, total));
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_subsAggTestAllCts?.Token == ct)
+                            UpdateAggregatedProgressText(n, total);
+                    });
                 }
             });
             await Task.WhenAll(tasks);
@@ -742,6 +746,7 @@ public partial class AndroidApp
 
     private void UpdateAggregatedProgressText(int done, int total)
     {
+        _subsAggTestAllProgress = (done, total);
         if (_subsAggStatusText is null) return;
         _subsAggStatusText.Text = string.Format(Localization.SrvProgressFmt, done, total);
     }
@@ -753,8 +758,15 @@ public partial class AndroidApp
         _editingId = null;
         if (_subsAggTestingKeys.Count == 0)
             _subsAggResults = AndroidStorage.GetServerTestResults();
-        if (_subsAggTestAllCts is not null && _subsAggTestAllBtn is not null)
-            _subsAggTestAllBtn.Content = Localization.SrvTesting;
+        if (_subsAggTestAllCts is not null)
+        {
+            if (_subsAggTestAllBtn is not null) _subsAggTestAllBtn.Content = Localization.SrvTesting;
+            UpdateAggregatedProgressText(_subsAggTestAllProgress.Done, _subsAggTestAllProgress.Total);
+        }
+        else if (_subsAggStatusText is not null)
+        {
+            _subsAggStatusText.Text = string.Empty;
+        }
         if (_subsAutoSelectChk is not null)
             _subsAutoSelectChk.IsChecked = AndroidStorage.GetAutoSelectBestServer();
         RebuildSubsList();

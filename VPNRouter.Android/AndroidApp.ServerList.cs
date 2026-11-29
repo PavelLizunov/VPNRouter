@@ -624,8 +624,7 @@ public partial class AndroidApp
         var sub = _srvCurrentSub;
         if (sub is null)
         {
-            sub = subs.FirstOrDefault(s =>
-                string.Equals(s.Name, "Manual", StringComparison.OrdinalIgnoreCase));
+            sub = subs.Find(IsManualServerList);
             if (sub is null)
             {
                 sub = new SubscriptionEntry { Name = "Manual", Url = string.Empty, Enabled = true };
@@ -651,6 +650,7 @@ public partial class AndroidApp
     public void OpenServerListOverlay(SubscriptionEntry sub)
     {
         _srvCurrentSub = sub;
+        SetServersSubTab("servers");
         _srvResults = AndroidStorage.GetServerTestResults();
         _srvTestingKeys.Clear();
         _srvSortByLatency = false;
@@ -662,8 +662,7 @@ public partial class AndroidApp
         if (_srvCurrentSub is null)
         {
             var subs = AndroidStorage.GetSubscriptions();
-            _srvCurrentSub = subs.FirstOrDefault(s =>
-                string.Equals(s.Name, "Manual", StringComparison.OrdinalIgnoreCase))
+            _srvCurrentSub = subs.Find(IsManualServerList)
                 ?? new SubscriptionEntry
                 {
                     Name = "Manual",
@@ -1251,8 +1250,12 @@ public partial class AndroidApp
     private static string SubscriptionDisplayName(SubscriptionEntry sub)
     {
         if (string.IsNullOrWhiteSpace(sub.Name)) return Localization.Ru ? "(без имени)" : "(no name)";
-        return string.Equals(sub.Name, "Manual", StringComparison.OrdinalIgnoreCase) ? Localization.ModeManual : sub.Name;
+        return IsManualServerList(sub) ? Localization.ModeManual : sub.Name;
     }
+
+    private static bool IsManualServerList(SubscriptionEntry? sub) =>
+        sub is not null && string.IsNullOrEmpty(sub.Url) &&
+        string.Equals(sub.Name, "Manual", StringComparison.OrdinalIgnoreCase);
 
     private void RefreshServerListLocalizedStrings()
     {

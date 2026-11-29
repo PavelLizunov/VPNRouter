@@ -375,7 +375,10 @@ public partial class AndroidApp
         {
             tab = AndroidStorage.HasActiveSubscription() ? AdvancedTab.Subscribe : AdvancedTab.Servers;
             if (tab == AdvancedTab.Servers)
+            {
+                _srvCurrentSub = null;
                 SetServersSubTab(AndroidStorage.GetConfigMode() == "custom" ? "custom" : "servers");
+            }
         }
         SelectAdvancedTab(tab.Value);
         _advShellOverlay.IsVisible = true;

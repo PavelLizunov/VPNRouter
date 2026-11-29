@@ -94,18 +94,23 @@ public class ProtocolGroupsTests
     }
 
     [Theory]
-    [InlineData("ru", "Повседневный", "Запасной")]
-    [InlineData("en", "Everyday", "Fallback")]
-    public void CategoryNames_MatchDesktopInBothLanguages(string language, string daily, string fallback)
+    [InlineData(ProtocolGroup.Daily, "Повседневный", "Everyday")]
+    [InlineData(ProtocolGroup.StealthWeb, "Скрытный веб", "Stealth web")]
+    [InlineData(ProtocolGroup.WebFallback, "Веб-резерв", "Web fallback")]
+    [InlineData(ProtocolGroup.GamesVoice, "Игры/звонки", "Games/voice")]
+    [InlineData(ProtocolGroup.LowPing, "Низкий ping", "Low ping")]
+    [InlineData(ProtocolGroup.WebOnly, "Только веб", "Web only")]
+    [InlineData(ProtocolGroup.Fallback, "Запасной", "Fallback")]
+    [InlineData(ProtocolGroup.Emergency, "Аварийный", "Emergency")]
+    public void CategoryNames_MatchExpectedLabelsInBothLanguages(ProtocolGroup category, string russian, string english)
     {
         var previous = Core.Localization.Strings.Lang;
         try
         {
-            Core.Localization.Strings.Lang = language;
-            Assert.Equal(daily, ProtocolGroups.Name(ProtocolGroup.Daily));
-            Assert.Equal(fallback, ProtocolGroups.Name(ProtocolGroup.Fallback));
-            foreach (var category in Enum.GetValues<ProtocolGroup>())
-                Assert.Equal(MainWindowViewModel.SimpleCategoryName(category), ProtocolGroups.Name(category));
+            Core.Localization.Strings.Lang = "ru";
+            Assert.Equal(russian, ProtocolGroups.Name(category));
+            Core.Localization.Strings.Lang = "en";
+            Assert.Equal(english, ProtocolGroups.Name(category));
         }
         finally
         {

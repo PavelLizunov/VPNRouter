@@ -30,6 +30,10 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 - [x] **P2** - A package uninstalled after selection blocked Android VPN startup in exclude mode. PR #756 applies the installed subset and retains the saved selection. [2.51.2 hotfix](phase-android-subscription-routing-2026-11-29.md).
 - [x] **P2** - Android opens the manual tab for subscription users and shows subscription servers without protocol categories. Fixed in source with source-aware Advanced entry and shared protocol grouping. Exact-head APK device verification is tracked in the [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
+- [x] **P2** - PR #762 at `c02438b0` could open a feed shortcut in the custom JSON subtab and reuse that feed on manual entry. Fixed in source by explicitly setting the subtab and resetting the feed context on general entry. Device retest pending. [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
+- [x] **P3** - PR #762 at `c02438b0` retained obsolete aggregate probe status on subscription re-entry. Fixed in source by clearing idle status and restoring active progress. [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
+- [x] **P3** - PR #762 at `c02438b0` covered two of eight category names with independent bilingual assertions. The regression now pins all eight. [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
+- [x] **P3** - PR #762 at `c02438b0` could attribute an empty aggregate to a single hop-only subscription when other feeds were involved. The neutral empty state covers ambiguous aggregates. [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
 
 - [x] **P2** - PR #752's first Steam scan missed nested binaries. Review also found gaps in saved versus active route reporting, scan-error copy, online disclosure, legacy exception previews and exclusion row removal. RESOLVED in source on PR #752. [Verification and disposition](phase-assistant-routing-commands-2026-11-28.md).
 

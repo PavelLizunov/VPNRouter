@@ -79,6 +79,27 @@ public class AndroidSubscriptionRefreshTests
         Assert.Same(preferred, choice.In(second));
     }
 
+    [Fact]
+    public void HopOnlyHint_AppliesOnlyToOneEnabledFeedContainingValidHops()
+    {
+        var hop = new VlessServerEntry { Server = "hop.invalid", Protocol = "turnrelay" };
+        var missingEndpoint = new VlessServerEntry { Protocol = "turnrelay" };
+        var exit = new VlessServerEntry { Server = "exit.invalid", Protocol = "vless" };
+        var hopOnly = new SubscriptionEntry { Servers = [hop] };
+        var disabled = new SubscriptionEntry { Enabled = false, Servers = [hop] };
+        var empty = new SubscriptionEntry();
+        var mixed = new SubscriptionEntry { Servers = [hop, exit] };
+        var malformed = new SubscriptionEntry { Servers = [hop, missingEndpoint] };
+
+        Assert.True(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([hopOnly]));
+        Assert.False(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([disabled]));
+        Assert.False(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([empty]));
+        Assert.False(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([mixed]));
+        Assert.False(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([malformed]));
+        Assert.False(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([hopOnly, disabled]));
+        Assert.False(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([hopOnly, empty]));
+    }
+
     [Theory]
     [InlineData(200, false)]
     [InlineData(200, true)]

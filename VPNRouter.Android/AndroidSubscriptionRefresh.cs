@@ -554,6 +554,10 @@ internal static class AndroidSubscriptionRefresh
             .SelectMany(feed => feed.Servers.Where(row => row is { IsTurnRelay: false })
                 .Select(row => new FeedRow(feed, row)));
 
+    internal static bool HasSingleHopOnlyFeed(IReadOnlyList<SubscriptionEntry> subscriptions) =>
+        subscriptions is [{ Enabled: true, Servers.Count: > 0 } feed] &&
+        feed.Servers.All(row => row is { IsTurnRelay: true } && !string.IsNullOrWhiteSpace(row.Server));
+
     internal static string SavedServerInput(string mode, Func<string, string?> read, Func<List<SubscriptionEntry>> getFeeds)
     {
         if (mode == "manual") return read(ManualUri) ?? string.Empty;
