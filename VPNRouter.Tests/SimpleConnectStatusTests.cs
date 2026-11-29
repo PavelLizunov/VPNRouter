@@ -63,6 +63,12 @@ public sealed class SimpleConnectStatusTests
             var diagnostics = panel.FindControl<ListBoxItem>("AssistantDiagnosticsTab")!;
             var connection = panel.FindControl<Button>("DiagnoseConnection")!;
             var close = panel.FindControl<Button>("CloseAssistant")!;
+            var homeScroll = view.Page.FindControl<ScrollViewer>("SimpleContentScroll")!;
+            var routing = view.Page.FindControl<RadioButton>("SplitInput")!;
+            var autostart = Assert.Single(view.Page.GetVisualDescendants().OfType<Button>(),
+                button => AutomationProperties.GetAutomationId(button) == "AssistantAction.OpenAutostartSettings");
+            var connectionActions = view.Page.FindControl<Panel>("SimpleConnectionActions")!;
+            var disconnect = Assert.Single(connectionActions.Children.OfType<Button>(), Shown);
 
             Assert.True(launcher.IsEffectivelyVisible);
             Assert.Equal("Помощник", AutomationProperties.GetName(launcher));
@@ -71,10 +77,15 @@ public sealed class SimpleConnectStatusTests
             Assert.False(Shown(goal));
             Assert.False(Shown(connection));
             Assert.False(goal.Focus());
+            Assert.Equal(default(Vector), homeScroll.Offset);
+            AssertInStartupViewport(disconnect, window, window.ClientSize.Height);
+            AssertInStartupViewport(routing, homeScroll, homeScroll.Viewport.Height);
+            AssertInStartupViewport(launcher, homeScroll, homeScroll.Viewport.Height);
+            AssertInStartupViewport(autostart, homeScroll, homeScroll.Viewport.Height);
+            Assert.True(BoundsIn(routing, homeScroll).Bottom <= BoundsIn(launcher, homeScroll).Top);
+            Assert.True(BoundsIn(launcher, homeScroll).Bottom <= BoundsIn(autostart, homeScroll).Top);
             view.Capture($"simple-home-assistant-closed-ru-{width}");
 
-            launcher.BringIntoView();
-            window.UpdateLayout();
             Click(window, launcher);
             window.UpdateLayout();
             Assert.True(close.IsFocused);
@@ -105,6 +116,8 @@ public sealed class SimpleConnectStatusTests
             PressKey(window, PhysicalKey.Enter);
             window.UpdateLayout();
             Assert.True(close.IsFocused);
+            Assert.True(Shown(goal));
+            Assert.Equal("Хочу, чтобы игры шли мимо VPN", goal.Text);
             Click(window, close);
             Assert.False(panel.IsEffectivelyVisible);
             Assert.True(launcher.IsFocused);
@@ -115,6 +128,13 @@ public sealed class SimpleConnectStatusTests
             Assert.False(panel.IsEffectivelyVisible);
         }
         finally { Strings.Lang = language; }
+
+        static void AssertInStartupViewport(Control control, Visual viewport, double height)
+        {
+            Assert.True(Shown(control));
+            var bounds = BoundsIn(control, viewport);
+            Assert.InRange(bounds.Top, 0, height - bounds.Height);
+        }
     }
 
     [AvaloniaTheory]
@@ -140,10 +160,14 @@ public sealed class SimpleConnectStatusTests
         var scroll = view.Page.FindControl<ScrollViewer>("SimpleContentScroll")!;
         var actions = view.Page.FindControl<Panel>("SimpleConnectionActions")!;
         var hero = view.Page.FindControl<Grid>("HeroRing")!;
+        var scrim = view.Page.FindControl<Border>("AssistantScrim")!;
         Assert.Contains("go", GetVisibleAction().Classes);
 
         vm.IsConnected = true;
         Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        if (height == 300)
+            Assert.True(BoundsIn(launcher, scroll).Bottom > scroll.Viewport.Height);
         launcher.BringIntoView();
         window.UpdateLayout();
         var disconnect = GetVisibleAction();
@@ -195,9 +219,29 @@ public sealed class SimpleConnectStatusTests
             Assert.Equal(offset, scroll.Offset);
         }
 
-        // Releasing a click on the dimmed hero must not trigger its connection action.
-        Click(window, hero);
+        var heroArea = BoundsIn(hero, window);
+        var inside = height == 300
+            ? heroArea.Center
+            : BoundsIn(assistant.FindControl<TextBlock>("AssistantHeading")!, window).Center;
+        var insideHit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(inside));
+        Assert.True(ReferenceEquals(assistant, insideHit) || insideHit.GetVisualAncestors().Contains(assistant));
+        Click(window, inside);
+        Assert.True(assistant.IsEffectivelyVisible);
+
+        var scrimArea = BoundsIn(scrim, window);
+        var sheetTop = BoundsIn(assistant, window).Top;
+        var exposedArea = new Rect(scrimArea.X, scrimArea.Y, scrimArea.Width, sheetTop - scrimArea.Y);
+        var overlap = heroArea.Intersect(exposedArea);
+        Assert.True(overlap.Width > 0 && overlap.Height > 0,
+            $"Expected exposed scrim over the hero. Hero {heroArea}, sheet top {sheetTop}, scrim {scrimArea}.");
+        var outside = overlap.Center;
+        Assert.Same(scrim, window.InputHitTest(outside));
+        var previousCommand = vm.SmpToggleConnectCommand.ExecutionTask;
+        Click(window, outside);
         Assert.False(assistant.IsEffectivelyVisible);
+        var uncoveredHit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(outside));
+        Assert.True(ReferenceEquals(hero, uncoveredHit) || uncoveredHit.GetVisualAncestors().Contains(hero));
+        Assert.Same(previousCommand, vm.SmpToggleConnectCommand.ExecutionTask);
         Assert.True(vm.IsConnected);
         Assert.True(disconnect.IsEffectivelyEnabled);
         Assert.True(launcher.IsFocused);
@@ -1528,9 +1572,17 @@ public sealed class SimpleConnectStatusTests
 
     private static void Click(Window window, Control control)
     {
-        var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(center, MouseButton.Left);
-        window.MouseUp(center, MouseButton.Left);
+        var center = new Point(control.Bounds.Width / 2, control.Bounds.Height / 2);
+        Click(window, control.TranslatePoint(center, window)!.Value);
+    }
+
+    private static Rect BoundsIn(Control control, Visual relativeTo)
+        => new(control.TranslatePoint(default, relativeTo)!.Value, control.Bounds.Size);
+
+    private static void Click(Window window, Point point)
+    {
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
     }
 

@@ -473,11 +473,14 @@ public sealed class AssistantSetupPanelTests
     }
 
     [AvaloniaTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task HomeCancelsThePendingAssistantRequestOnModeChangeOrEscape(bool leaveSimpleMode)
+    [InlineData("shell")]
+    [InlineData("escape")]
+    [InlineData("close")]
+    public async Task HomeCancelsThePendingAssistantRequest(string dismissal)
     {
+        var leaveSimpleMode = dismissal == "shell";
         var dataDir = AppPaths.DataDir;
+        var language = Strings.Lang;
         var temporary = Path.Combine(Path.GetTempPath(), $"vpnrouter-assistant-{Guid.NewGuid():N}");
         try
         {
@@ -508,19 +511,19 @@ public sealed class AssistantSetupPanelTests
             var page = new SimplePage { DataContext = vm };
             var panel = page.FindControl<AssistantSetupPanel>("SetupAssistant")!;
             var launcher = page.FindControl<Button>("OpenAssistant")!;
-            var window = new Window { Content = page, Width = 380, Height = 500 };
+            var shell = new Button { Content = "Switch mode", Command = vm.ToggleUiModeCommand };
+            var host = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { shell, page } };
+            Grid.SetRow(page, 1);
+            var window = new Window { Content = host, Width = 380, Height = 500 };
             window.Show();
             try
             {
                 launcher.BringIntoView();
-                window.UpdateLayout();
-                var point = launcher.TranslatePoint(new Point(launcher.Bounds.Width / 2, launcher.Bounds.Height / 2), window)!.Value;
-                window.MouseDown(point, MouseButton.Left);
-                window.MouseUp(point, MouseButton.Left);
-                window.UpdateLayout();
+                Click(launcher);
                 var goal = panel.FindControl<TextBox>("AssistantGoal")!;
                 var run = panel.FindControl<Button>("RunAssistant")!;
                 var status = panel.FindControl<TextBlock>("AssistantStatus")!;
+                var close = panel.FindControl<Button>("CloseAssistant")!;
 
                 Assert.True(goal.Focus());
                 window.KeyTextInput("Connect VPN");
@@ -535,7 +538,9 @@ public sealed class AssistantSetupPanelTests
                         completed.TrySetResult();
                 };
 
-                if (leaveSimpleMode) vm.ToggleUiModeCommand.Execute(null);
+                Assert.True(shell.IsEffectivelyEnabled);
+                if (leaveSimpleMode) Click(shell);
+                else if (dismissal == "close") Click(close);
                 else Press(PhysicalKey.Escape);
 
                 Assert.Equal(!leaveSimpleMode, vm.IsSimpleMode);
@@ -546,10 +551,12 @@ public sealed class AssistantSetupPanelTests
                 Assert.Equal(revision, File.ReadAllText(AppPaths.ConfigYamlPath));
                 Assert.False(vm.HasAssistantUndo);
 
-                if (leaveSimpleMode) vm.ToggleUiModeCommand.Execute(null);
+                if (leaveSimpleMode) Click(shell);
                 else
                 {
-                    Press(PhysicalKey.Escape);
+                    Assert.True(status.IsEffectivelyVisible);
+                    if (dismissal == "close") Click(close);
+                    else Press(PhysicalKey.Escape);
                     Assert.True(launcher.IsFocused);
                 }
                 Assert.True(launcher.IsEffectivelyEnabled);
@@ -560,12 +567,23 @@ public sealed class AssistantSetupPanelTests
                     window.KeyPressQwerty(key, RawInputModifiers.None);
                     window.KeyReleaseQwerty(key, RawInputModifiers.None);
                 }
+
+                void Click(Control control)
+                {
+                    window.UpdateLayout();
+                    var center = new Point(control.Bounds.Width / 2, control.Bounds.Height / 2);
+                    var position = control.TranslatePoint(center, window)!.Value;
+                    window.MouseDown(position, MouseButton.Left);
+                    window.MouseUp(position, MouseButton.Left);
+                    window.UpdateLayout();
+                }
             }
             finally { window.Close(); }
         }
         finally
         {
             AppPaths.OverrideDataDir(dataDir);
+            Strings.Lang = language;
             if (Directory.Exists(temporary)) Directory.Delete(temporary, recursive: true);
         }
     }

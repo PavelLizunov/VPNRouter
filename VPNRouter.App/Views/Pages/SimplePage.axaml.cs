@@ -49,11 +49,7 @@ public partial class SimplePage : UserControl
         {
             if (args.Property == IsVisibleProperty) RefreshAssistantEntry();
         };
-        _assistant.CloseRequested += () =>
-        {
-            _assistant.CancelOperation();
-            CloseAssistantSheet(restoreFocus: true);
-        };
+        _assistant.CloseRequested += DismissAssistant;
         _picker.CloseRequested += () =>
         {
             if (_viewModel is { } vm) vm.SmpFormExpanded = false;
@@ -166,6 +162,11 @@ public partial class SimplePage : UserControl
     {
         if (args.Key != Key.Escape) return;
         args.Handled = true;
+        DismissAssistant();
+    }
+
+    private void DismissAssistant()
+    {
         if (_assistant.IsBusy) _assistant.CancelOperation();
         else CloseAssistantSheet(restoreFocus: true);
     }

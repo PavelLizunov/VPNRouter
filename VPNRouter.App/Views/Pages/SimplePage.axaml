@@ -868,7 +868,7 @@
         </ScrollViewer>
 
         <Grid Name="AssistantOverlay" Grid.RowSpan="2" IsVisible="False" KeyDown="AssistantOverlay_KeyDown">
-            <Border Background="{DynamicResource ModalScrimBrush}"
+            <Border Name="AssistantScrim" Background="{DynamicResource ModalScrimBrush}"
                     PointerPressed="AssistantScrim_PointerPressed" PointerReleased="AssistantScrim_PointerReleased"
                     PointerExited="AssistantScrim_PointerExited"/>
             <pages:AssistantSetupPanel Name="SetupAssistant" Margin="0,40,0,0" VerticalAlignment="Bottom"/>
