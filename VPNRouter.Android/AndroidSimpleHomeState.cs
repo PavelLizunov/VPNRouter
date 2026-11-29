@@ -1,3 +1,4 @@
+using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using Strings = VPNRouter.Core.Localization.Strings;
 
@@ -55,6 +56,29 @@ internal static class AndroidSimpleHomeState
         var busy = !current || preparing || state.State is VpnConnectionState.Connecting or VpnConnectionState.Disconnecting ||
             (state.State == VpnConnectionState.Connected && !connected);
         return (connected, busy);
+    }
+
+    internal static string RoutingHint(string mode, int packageCount) => mode switch
+    {
+        PerAppFilterMode.Include when packageCount == 0 => Strings.AndroidHomeChooseAppsHint,
+        PerAppFilterMode.Include => Strings.SmpTipSplit,
+        PerAppFilterMode.Exclude => Strings.PerAppHintExclude,
+        _ => Strings.AndroidHomeAllTrafficHint,
+    };
+
+    internal static bool IsValidAssistantGoal(string goal) =>
+        !string.IsNullOrWhiteSpace(goal) && goal.Length <= 384 &&
+        !goal.Contains("://", StringComparison.Ordinal) && !goal.Any(char.IsControl);
+
+    internal static string? AssistantComposerNotice(string goal)
+    {
+        if (!IsValidAssistantGoal(goal)) return null;
+        return AssistantAction(goal).Action switch
+        {
+            AndroidAssistantAction.Online => Strings.AssistantDataNotice,
+            AndroidAssistantAction.Unsupported => null,
+            _ => Strings.AssistantLocalNotice,
+        };
     }
 
     internal static (AndroidAssistantAction Action, string? Control) AssistantAction(string goal)

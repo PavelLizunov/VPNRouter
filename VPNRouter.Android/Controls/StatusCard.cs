@@ -53,7 +53,7 @@ public class StatusCard : UserControl
     public event System.EventHandler? Clicked;
 
     private const double RingSize = 96;
-    private const double Stroke = 4;
+    private const double Stroke = 3.5;
     private const double GlyphSize = 52;
     private const double GlyphLift = 1;
     private const double SpinnerSweep = 100;
@@ -102,8 +102,9 @@ public class StatusCard : UserControl
         RenderOptions.SetBitmapInterpolationMode(_emblemImage, BitmapInterpolationMode.HighQuality);
         _emblemDisc = new Border
         {
-            Margin = new Thickness(Stroke + 8),
-            CornerRadius = new CornerRadius(RingSize),
+            Margin = new Thickness(11),
+            CornerRadius = new CornerRadius(37),
+            BorderThickness = new Thickness(1),
             ClipToBounds = true,
             Background = Brushes.White,
             IsVisible = false,
@@ -111,7 +112,9 @@ public class StatusCard : UserControl
             Child = _emblemImage,
         };
 
-        _badgeGlyph = new IconView(UiIcons.Power, 16) { StrokeWidth = 2.5, Foreground = Brushes.White };
+        BindBrush(_emblemDisc, Border.BorderBrushProperty, "BorderSubtleBrush");
+
+        _badgeGlyph = new IconView(UiIcons.Power, 13) { StrokeWidth = 1.2 };
         _badge = new Border
         {
             Width = 28,
@@ -119,11 +122,14 @@ public class StatusCard : UserControl
             CornerRadius = new CornerRadius(14),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(0, 0, 0, -10),
+            Margin = new Thickness(0, 0, 0, -6),
+            BorderThickness = new Thickness(2.5),
             IsVisible = false,
             IsHitTestVisible = false,
             Child = _badgeGlyph,
         };
+
+        BindBrush(_badge, Border.BorderBrushProperty, "SurfaceAppBrush");
 
         _ringHost = new Grid
         {
@@ -131,7 +137,7 @@ public class StatusCard : UserControl
             Height = RingSize,
             HorizontalAlignment = HorizontalAlignment.Center,
             Background = Brushes.Transparent,
-            Margin = new Thickness(0, 0, 0, 10),
+            Margin = new Thickness(0, 0, 0, 6),
             RenderTransformOrigin = RelativePoint.Center,
             RenderTransform = new ScaleTransform(1, 1),
             Children = { _ringFill, _ringTrack, _spinner, _glyph, _emblemDisc, _badge },
@@ -227,7 +233,11 @@ public class StatusCard : UserControl
         BindBrush(_ringFill, Shape.FillProperty, fillKey);
         BindBrush(_spinner, Shape.StrokeProperty, "WarningSolidBrush");
         BindBrush(_glyph, IconView.ForegroundProperty, glyphKey);
-        BindBrush(_badge, Border.BackgroundProperty, connecting ? "WarningSolidBrush" : trackKey);
+        BindBrush(_badge, Border.BackgroundProperty, IsOn ? "SuccessSolidBrush" :
+            IsWarn ? "WarningActionSolidBrush" : IsError ? "DangerSolidBrush" : "SurfaceOverlayBrush");
+        if (!IsOn && !IsWarn && IsError) _badgeGlyph.Foreground = Brushes.White;
+        else BindBrush(_badgeGlyph, IconView.ForegroundProperty, IsOn ? "SuccessOnSolidBrush" :
+            IsWarn ? "WarningActionOnSolidBrush" : "TextSecondaryBrush");
         AutomationProperties.SetName(_ringHost, IsOn ? VPNRouter.Android.Localization.ButtonDisconnect : VPNRouter.Android.Localization.ButtonConnect);
 
         _spinner.IsVisible = connecting;

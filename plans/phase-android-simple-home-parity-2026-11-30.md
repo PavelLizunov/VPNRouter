@@ -53,3 +53,10 @@ Use themed semantic resources and a bounded scrolling sheet. Preserve the system
 - Source dimensions are in logical pixels. Windows uses a 400-wide Home column, 96-diameter hero ring, 40-square logo and 44-high CTA. Android now caps Home content at 400 dp with 16 dp side insets, a 96 dp hero, a 40 dp shared logo tile, and 48 dp primary/header action targets. Home and the app bar use distinct semantic surfaces with safe-area padding.
 - The Windows header gates Zapret and TG on Windows support. Android shows VPN status and keeps Android DPI and Telegram controls in their existing surfaces. The Windows-specific status chips are omitted.
 - The Assistant still disables Home while open. The backdrop style restores disabled presenter colors from their semantic roles so the modal scrim dims the app without drawing filled gray boxes behind the header icons or source row.
+
+## Final visual corrections
+
+- Exact head ffe2aa14 passed the hosted Android ARM64, .NET and fingerprint workflows. Its matched Pixel captures in both themes verified the header, hero artwork, Home proportions and inert backdrop.
+- Match the Windows Settings sheet at first open: one outlined composer with embedded Send, a notice only after relevant text, and no duplicated Home routing shortcuts. Keep local app routing through recognized requests, consent before changes or remote sharing, and dismissal and keyboard navigation. Give consent its own sheet content, restore its top after IME dismissal, and preserve the draft on Cancel or Back.
+- Match remaining desktop Home roles at equal logical content width: round selected protocol disc, app rules ghost link, muted routing hint, 14 dp cards, inset quiet-row separator and 28 dp power badge with a 13 dp Lucide glyph. Use shared routing copy for a populated include list and retain explicit Android empty, exclude and all-traffic semantics.
+- Verify the new Release ARM64 APK against the ffe2aa14 before captures in both themes on the same synthetic profile. Repeat the focused routing, compose, confirmation, dismissal and keyboard scenarios on the device. Keep capture artifacts private.

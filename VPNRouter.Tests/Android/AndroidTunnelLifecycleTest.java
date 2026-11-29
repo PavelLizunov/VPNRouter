@@ -237,7 +237,7 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(layout, "var connection = BuildHomeConnectionCard();",
                 "Children = { inputCard, connection, assistant, secondary }");
         String home = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SimpleHome.cs"));
-        requireOrdered(home, "Children = { _homeSourceButton, _homePicker, divider, BuildHomeRouting() }",
+        requireOrdered(home, "Children = { _homeSourceButton, pickerDivider, _homePicker, divider, BuildHomeRouting() }",
                 "private Control BuildHomeRouting()", "_homeRoutingSummary = HomeText(",
                 "_homeRoutingHint, _homeRoutingSummary, _homeAppRules");
         requireOrdered(home, "private static TextBlock HomeText", "TextWrapping = TextWrapping.Wrap");
@@ -270,6 +270,18 @@ public final class AndroidTunnelLifecycleTest {
                 "SendHomeAssistantRequestAsync(current, goal)");
         requireOrdered(assistant, "_homeLayout!.Classes.Add", "_homeLayout.IsEnabled = false",
                 "_homeLayout!.IsEnabled = true", "_homeLayout.Classes.Remove");
+        requireOrdered(assistant, "_homeAssistantSend = HomeGhostButton(Strings.AssistantPlan)",
+                "InnerRightContent = _homeAssistantSend", "_homeAssistantNotice.IsVisible = false",
+                "Children = { _homeAssistantGoal, _homeAssistantNotice }");
+        requireOrdered(assistant, "private bool HandleHomeAssistantBack()", "if (_imeVisible)",
+                "HideAndroidSoftKeyboard();", "else if (_homeAssistantApproved != null)", "CancelHomeAssistantDecision();");
+        requireOrdered(assistant, "private void ConfirmHomeAssistant", "_homeAssistantApproved = approved;",
+                "HideAndroidSoftKeyboard();", "RevealHomeAssistantDecision();",
+                "private void RevealHomeAssistantDecision()", "_homeAssistantConfirmation!.Focus();",
+                "_homeAssistantScroller!.Offset = default;");
+        requireOrdered(assistant, "private void RefreshHomeAssistantSend()", "_homeAssistantNotice.IsVisible = notice != null;",
+                "_homeAssistantSettings!.IsVisible = !deciding && !diagnostics;");
+
     }
 
     private static void requireOrdered(String source, String... steps) {

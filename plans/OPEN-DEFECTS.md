@@ -16,6 +16,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P2** - Both-theme acceptance captures at ffe2aa14 showed that Android's initial Assistant Settings included a detached Send button and duplicate routing shortcuts. Home also used different visual roles for the protocol disc, app rules link, card strokes and disconnected power badge. At 360 x 640 dp, closing the keyboard left the consent text above the visible area. The composer, Home tokens and consent layout are corrected in source. Exact-head device recheck is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
 - [x] **P2** - Review of PR #763 at 3aea1974 found static Autostart copy, divergent Home status updates, an Assistant observation based on UI intent, and recognized local commands that reached online disclosure. Source fixes and regressions are in PR #763. Android device recheck is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 - [x] **P2** - Synthetic Android screenshots at 3aea1974 showed inverted hero art on a white disc, square segments, and gray disabled chrome behind the Assistant. PR #763 uses the original hero asset, binds the shared CornerRadius token, and preserves Home chrome under the scrim. Both-theme device recheck is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 

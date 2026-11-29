@@ -41,7 +41,7 @@ public partial class AndroidApp
 
     private Border BuildHomeConnectionCard()
     {
-        _homeSourceKind = HomeText(string.Empty, 9, "TextMutedBrush");
+        _homeSourceKind = HomeText(string.Empty, 8, "TextMutedBrush");
         _homeSourceName = HomeText(string.Empty, 11, "TextPrimaryBrush", strong: true);
         _homeSourceName.MaxLines = 2;
         _homeSourceName.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -50,7 +50,6 @@ public partial class AndroidApp
         {
             Width = 30,
             Height = 30,
-            CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
             VerticalAlignment = VerticalAlignment.Center,
             Child = _homeSourceGlyph,
         };
@@ -73,7 +72,12 @@ public partial class AndroidApp
             Children = { _homeSourceAction, _homeSourceChevron },
         };
         var header = HomeRowGrid(_homeSourceIcon, labels, action);
+        header.ColumnSpacing = 10;
         _homeSourceButton = HomeButton(header);
+        _homeSourceButton.Classes.Add("home-row");
+        _homeSourceButton.Margin = new Thickness(4, 2);
+        _homeSourceButton.Padding = new Thickness(8, 6);
+        _homeSourceButton.BindToken(Button.CornerRadiusProperty, "RadiusLg");
         AutomationProperties.SetAutomationId(_homeSourceButton, "Simple.ShowServers");
         _homeSourceButton.Click += OnHomeSourceClicked;
 
@@ -94,11 +98,13 @@ public partial class AndroidApp
             Spacing = 6,
             Children = { _homeServerSearch, _homeServerCount, _homeServerGroups, _homeManageSubscriptions },
         };
+        var pickerDivider = HomeDivider();
+        pickerDivider.Bind(Visual.IsVisibleProperty, _homePicker.GetObservable(Visual.IsVisibleProperty));
         var divider = HomeDivider();
         divider.Bind(Visual.IsVisibleProperty, _homeSourceButton.GetObservable(Visual.IsVisibleProperty));
         return HomeCard(new StackPanel
         {
-            Children = { _homeSourceButton, _homePicker, divider, BuildHomeRouting() },
+            Children = { _homeSourceButton, pickerDivider, _homePicker, divider, BuildHomeRouting() },
         }, "SurfaceBaseBrush");
     }
 
@@ -214,21 +220,22 @@ public partial class AndroidApp
 
     private Control BuildHomeRouting()
     {
-        _homeRoutingLabel = HomeText(Strings.SmpTunnelModeLabel, 10, "TextSecondaryBrush", strong: true);
-        _homeRoutingHint = HomeText(string.Empty, 10, "TextSecondaryBrush");
+        _homeRoutingLabel = HomeText(Strings.SmpTunnelModeLabel, 9, "TextSecondaryBrush", strong: true);
+        _homeRoutingHint = HomeText(string.Empty, 9, "TextMutedBrush");
+        _homeRoutingHint.LineHeight = UiScale.Lh(14);
         _homeRoutingSummary = HomeText(string.Empty, 9, "TextMutedBrush");
         _homeApps = HomeSegment("SimpleRouting", "Simple.RouteApps");
         _homeAll = HomeSegment("SimpleRouting", "Simple.RouteAll");
         _homeApps.Click += (_, _) => SelectHomeRouting(split: true);
         _homeAll.Click += (_, _) => SelectHomeRouting(split: false);
-        _homeAppRules = HomeButton(HomeText(Strings.SmpApplicationRules, 10, "AccentFgBrush", strong: true));
+        _homeAppRules = HomeGhostButton(Strings.SmpApplicationRules);
+        _homeAppRules.HorizontalAlignment = HorizontalAlignment.Left;
         AutomationProperties.SetAutomationId(_homeAppRules, "Simple.ConfigureApps");
-        _homeAppRules.Padding = new Thickness(0, 4);
         _homeAppRules.Click += (_, _) => ShowAppPicker();
         return new StackPanel
         {
-            Margin = new Thickness(12, 10, 12, 4),
-            Spacing = 6,
+            Margin = new Thickness(16, 14, 16, 8),
+            Spacing = 8,
             Children = { _homeRoutingLabel, HomeSegments(_homeApps, _homeAll),
                 _homeRoutingHint, _homeRoutingSummary, _homeAppRules },
         };
@@ -260,13 +267,7 @@ public partial class AndroidApp
         StyleHomeSegment(_homeApps, split);
         StyleHomeSegment(_homeAll, !split);
         _homeAppRules!.IsVisible = split;
-        _homeRoutingHint!.Text = savedMode switch
-        {
-            PerAppFilterMode.Include when packages.Count == 0 => Strings.AndroidHomeChooseAppsHint,
-            PerAppFilterMode.Include => Strings.PerAppHintInclude,
-            PerAppFilterMode.Exclude => Strings.PerAppHintExclude,
-            _ => Strings.AndroidHomeAllTrafficHint,
-        };
+        _homeRoutingHint!.Text = AndroidSimpleHomeState.RoutingHint(savedMode, packages.Count);
         _homeRoutingSummary!.Text = policy;
         _homeRoutingSummary.IsVisible = active is not null;
     }
@@ -294,14 +295,16 @@ public partial class AndroidApp
             var prefix = ProtocolGroups.TokenPrefix(group);
             _homeSourceGlyph!.Icon = ProtocolGroups.Icon(group);
             _homeSourceGlyph.BindToken(IconView.ForegroundProperty, prefix + "FgBrush");
-            _homeSourceIcon!.BindToken(Border.BackgroundProperty, prefix + "BgBrush");
+            _homeSourceIcon!.BindToken(Border.CornerRadiusProperty, "RadiusPill");
+            _homeSourceIcon.BindToken(Border.BackgroundProperty, prefix + "BgBrush");
         }
         else
         {
             var dnstt = custom && CustomConfigInjector.HasDnsttSshRoute(AndroidStorage.GetCustomConfigJson());
             _homeSourceGlyph!.Icon = dnstt ? UiIcons.Link : UiIcons.Flag;
             _homeSourceGlyph.BindToken(IconView.ForegroundProperty, "AccentFgBrush");
-            _homeSourceIcon!.BindToken(Border.BackgroundProperty, "AccentBgSubtleBrush");
+            _homeSourceIcon!.BindToken(Border.CornerRadiusProperty, "RadiusSm");
+            _homeSourceIcon.BindToken(Border.BackgroundProperty, "AccentBgSubtleBrush");
         }
 
         if (!hasConfig || (sources.Rows.Count == 0 && !sources.HasRefreshableSubscriptions))
@@ -338,7 +341,11 @@ public partial class AndroidApp
         _advCardTitle = HomeText(Strings.SmpAdvCardTitle, 11, "TextPrimaryBrush", strong: true);
         var advanced = HomeNavigationRow(UiIcons.SlidersHorizontal, _advCardTitle);
         advanced.Click += (_, _) => OpenAdvancedShell();
-        return HomeCard(new StackPanel { Children = { startup, HomeDivider(), videos, advanced } });
+        var divider = HomeDivider();
+        divider.Margin = new Thickness(42, 2, 12, 2);
+        var card = HomeCard(new StackPanel { Children = { startup, divider, videos, advanced } });
+        card.Padding = new Thickness(4);
+        return card;
     }
 
     private TextBlock? _homeVideosLabel;
@@ -367,7 +374,7 @@ public partial class AndroidApp
         _homeAll!.Content = HomeSegmentLabel(UiIcons.Globe, Strings.SmpSegFull);
         AutomationProperties.SetName(_homeApps, Strings.AndroidHomeApps);
         AutomationProperties.SetName(_homeAll, Strings.SmpSegFull);
-        ((TextBlock)_homeAppRules!.Content!).Text = Strings.SmpApplicationRules;
+        _homeAppRules!.Content = Strings.SmpApplicationRules;
         _homeServerSearch!.PlaceholderText = Strings.SmpSearchHint;
         AutomationProperties.SetName(_homeServerSearch, Strings.SmpSearchLabel);
         ((TextBlock)_homeManageSubscriptions!.Content!).Text = Strings.AndroidHomeManageSubscriptions;
@@ -450,13 +457,36 @@ public partial class AndroidApp
         return button;
     }
 
+    private static Button HomeGhostButton(string label)
+    {
+        var button = new Button
+        {
+            Content = label,
+            MinWidth = 48,
+            MinHeight = 48,
+            Padding = new Thickness(10, 6),
+            FontSize = UiScale.Fs(9),
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        button.Classes.Add("home-ghost");
+        return button;
+    }
+
     private Button HomeNavigationRow(string icon, TextBlock title, TextBlock? subtitle = null, bool accent = false)
     {
         var glyph = IconContent(icon, 18).BindToken(IconView.ForegroundProperty, accent ? "AccentFgBrush" : "TextSecondaryBrush");
-        var arrow = IconContent(UiIcons.ChevronRight, 16).BindToken(IconView.ForegroundProperty, "TextSecondaryBrush");
+        var arrow = IconContent(UiIcons.ChevronRight, 16).BindToken(IconView.ForegroundProperty, "TextMutedBrush");
         var labels = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { title } };
         if (subtitle != null) labels.Children.Add(subtitle);
-        var button = HomeButton(HomeRowGrid(glyph, labels, arrow));
+        var content = HomeRowGrid(glyph, labels, arrow);
+        content.ColumnSpacing = 12;
+        var button = HomeButton(content);
+        button.Classes.Add("home-row");
+        button.Padding = new Thickness(12, 8);
+        button.BindToken(Button.CornerRadiusProperty, "RadiusLg");
         button.Bind(AutomationProperties.NameProperty, title.GetObservable(TextBlock.TextProperty));
         return button;
     }
@@ -477,10 +507,10 @@ public partial class AndroidApp
     {
         var card = new Border
         {
-            CornerRadius = new CornerRadius(GetRadius("RadiusMd")),
             BorderThickness = new Thickness(1),
             Child = content,
-        }.BindToken(Border.BorderBrushProperty, "BorderSubtleBrush");
+        }.BindToken(Border.CornerRadiusProperty, "RadiusXl")
+         .BindToken(Border.BorderBrushProperty, "BorderDefaultBrush");
         if (background != null) card.BindToken(Border.BackgroundProperty, background);
         return card;
     }

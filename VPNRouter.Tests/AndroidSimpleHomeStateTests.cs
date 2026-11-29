@@ -69,6 +69,39 @@ public sealed class AndroidSimpleHomeStateTests
     }
 
     [Theory]
+    [InlineData("en")]
+    [InlineData("ru")]
+    public void Routing_hint_reuses_desktop_copy_only_for_configured_include_rules(string language)
+    {
+        var previous = Strings.Lang;
+        try
+        {
+            Strings.Lang = language;
+            Assert.Equal(Strings.SmpTipSplit, AndroidSimpleHomeState.RoutingHint("include", 1));
+            Assert.Equal(Strings.AndroidHomeChooseAppsHint, AndroidSimpleHomeState.RoutingHint("include", 0));
+            Assert.Equal(Strings.PerAppHintExclude, AndroidSimpleHomeState.RoutingHint("exclude", 1));
+            Assert.Equal(Strings.AndroidHomeAllTrafficHint, AndroidSimpleHomeState.RoutingHint("off", 1));
+        }
+        finally
+        {
+            Strings.Lang = previous;
+        }
+    }
+
+    [Fact]
+    public void Composer_notice_is_absent_when_empty_and_matches_the_actual_submission_path()
+    {
+        Assert.Null(AndroidSimpleHomeState.AssistantComposerNotice(string.Empty));
+        Assert.Null(AndroidSimpleHomeState.AssistantComposerNotice("  "));
+        Assert.Null(AndroidSimpleHomeState.AssistantComposerNotice("Enable strict DNS"));
+        Assert.Null(AndroidSimpleHomeState.AssistantComposerNotice("https://fixture.invalid/key"));
+        Assert.Equal(Strings.AssistantLocalNotice, AndroidSimpleHomeState.AssistantComposerNotice("Use app rules"));
+        Assert.Equal(Strings.AssistantDataNotice, AndroidSimpleHomeState.AssistantComposerNotice("Where can I change settings?"));
+        Assert.False(AndroidSimpleHomeState.IsValidAssistantGoal("open\nsettings"));
+        Assert.False(AndroidSimpleHomeState.IsValidAssistantGoal(new string('a', 385)));
+    }
+
+    [Theory]
     [InlineData("Open applications", "OpenPage", "OpenApplications")]
     [InlineData("Открой подписки", "OpenPage", "OpenSubscriptions")]
     [InlineData("Connect VPN", "Connect", null)]

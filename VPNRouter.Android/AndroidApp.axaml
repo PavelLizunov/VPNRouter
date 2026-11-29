@@ -1,5 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:VPNRouter.UI.Controls"
              x:Class="VPNRouter.Android.AndroidApp"
              RequestedThemeVariant="Dark">
 
@@ -32,6 +33,9 @@
             <Setter Property="Background" Value="{DynamicResource SurfaceOverlayBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
         </Style>
+        <Style Selector="RadioButton.home-segment:checked ui|IconView">
+            <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}"/>
+        </Style>
         <Style Selector="RadioButton.home-segment:disabled">
             <Setter Property="Opacity" Value="0.6"/>
         </Style>
@@ -41,6 +45,27 @@
                 <ColorPaletteResources x:Key="Dark" Accent="#FF38BDF8"/>
             </FluentTheme.Palettes>
         </FluentTheme>
+        <Style Selector="Button.home-ghost">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="CornerRadius" Value="{DynamicResource RadiusPill}"/>
+        </Style>
+        <Style Selector="Button.home-ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                         Button.home-ghost:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        </Style>
+        <Style Selector="Button.home-ghost:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+        </Style>
+        <Style Selector="Button.home-row:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentBgSubtleBrush}"/>
+        </Style>
+        <Style Selector="Button.home-row:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentBgMutedBrush}"/>
+        </Style>
         <Style Selector="Grid.assistant-backdrop Button:disabled /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}"/>
             <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
