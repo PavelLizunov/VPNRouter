@@ -20,3 +20,7 @@ The owner prioritized selected applications for 2.51.2. PR #756 handles picker e
 JVM regression cases cover mixed and entirely unavailable selections, package removal between validation and TUN creation, restoration after reinstall, and propagation of a platform permission error. The exact-head Android build and tests run in PR CI. Navigation and subscription categories remain separate follow-up work.
 
 The Android 14 ARM64 emulator reproduced the stable failure. At `0564104b` the surviving app and control UID were routed correctly, but the active snapshot still included the uninstalled package in both picker modes. Verify installation in the service before registering a package with the Android VPN builder, which can silently accept an unknown package. Repeat the baseline, both exclusions, mixed exclusions, reinstall, mixed inclusions, and empty effective inclusions against the new APK.
+
+## Release outcome
+
+PR #756 merged as `b93af639`. The signed r2 APK passed the six scenarios above on an Android 14 ARM64 emulator, including the system UID ranges and the saved and active package sets (78 assertions). Reinstalling a selected app restored its exclusion on reconnect. It shipped in [Standard v2.51.2](phase-stable-2.51.2-2026-11-29.md).
