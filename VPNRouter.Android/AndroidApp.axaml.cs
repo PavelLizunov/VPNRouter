@@ -764,7 +764,7 @@ public partial class AndroidApp : Avalonia.Application
         {
             if (_kebabPopup is not null) _kebabPopup.IsOpen = false;
             if (_advShellOverlay is { IsVisible: true }) CloseAdvancedShell();
-            else OpenAdvancedShell(AdvancedTab.Servers);
+            else OpenAdvancedShell();
         };
         _menuAdvancedToggleBtn = advancedToggleBtn;
         menuStack.Children.Add(advancedToggleBtn);
@@ -1502,7 +1502,7 @@ public partial class AndroidApp : Avalonia.Application
         var usesDnstt = configMode == "custom" && CustomConfigInjector.HasDnsttSshRoute(AndroidStorage.GetCustomConfigJson());
         if (_configRowIcon is not null && _configRowIconGlyph is not null)
         {
-            var server = configMode != "custom" ? AndroidStorage.GetActiveServer() : null;
+            var server = configMode != "custom" ? AndroidStorage.GetActiveServer(persistSelection: false) : null;
             if (server is not null)
             {
                 var group = ProtocolGroups.Of(server);

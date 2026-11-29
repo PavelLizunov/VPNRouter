@@ -21,6 +21,65 @@ public class AndroidSubscriptionRefreshTests
         """;
 
     [Theory]
+    [InlineData(null, true, true, true)]
+    [InlineData(null, false, true, false)]
+    [InlineData("subscribe", true, true, true)]
+    [InlineData("subscribe", true, false, false)]
+    [InlineData("subscribe", false, true, false)]
+    [InlineData("manual", true, true, false)]
+    [InlineData("custom", true, true, false)]
+    public void AdvancedLanding_UsesTheEnabledSavedSourceWithoutRebinding(
+        string? mode, bool enabled, bool saved, bool expected)
+    {
+        var feed = new SubscriptionEntry { Id = "feed", Url = Feed, Enabled = enabled };
+        var initial = new Dictionary<string, string>
+        {
+            [AndroidSubscriptionRefresh.SelectedFeedId] = feed.Id,
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed }),
+        };
+        if (mode != null) initial[AndroidSubscriptionRefresh.ConfigMode] = mode;
+        if (saved) initial[AndroidSubscriptionRefresh.SubscriptionUrl] = feed.Url;
+        using var prefs = new PreferenceFile(initial);
+        var original = prefs.Contents;
+
+        Assert.Equal(expected, AndroidSubscriptionRefresh.HasActiveSubscription(prefs.Read, () => prefs.Feeds));
+        Assert.Equal(original, prefs.Contents);
+        Assert.Equal(0, prefs.CommitCount);
+    }
+
+    [Fact]
+    public void GroupedSubscriptionExits_RetainProviderAndRowIdentityAndLeaveHopsInCache()
+    {
+        var everyday = new VlessServerEntry { Name = "same", Server = "first.invalid", Protocol = "vless" };
+        var preferred = new VlessServerEntry { Name = "same", Server = "second.invalid", Protocol = "vless" };
+        var fallback = new VlessServerEntry { Name = "same", Server = "third.invalid", Protocol = "shadowsocks" };
+        var hop = new VlessServerEntry { Name = "same", Server = "hop.invalid", Protocol = "turnrelay", OutboundId = "hop" };
+        preferred.DetourVia = hop.OutboundId;
+        var first = new SubscriptionEntry { Id = "a", Url = Feed, Servers = [fallback, everyday] };
+        var second = new SubscriptionEntry { Id = "b", Url = Feed, Servers = [hop, preferred] };
+        var hidden = new SubscriptionEntry { Id = "c", Enabled = false, Servers = [new() { Protocol = "tuic" }] };
+        var feeds = new List<SubscriptionEntry> { first, second, hidden };
+        var prefs = new Dictionary<string, string?>
+        {
+            [AndroidSubscriptionRefresh.SubscriptionUrl] = second.Url,
+            [AndroidSubscriptionRefresh.SelectedFeedId] = second.Id,
+            [AndroidSubscriptionRefresh.SelectedFeedRow] = AndroidSubscriptionRefresh.RowIdentity(preferred),
+        };
+
+        var groups = ProtocolGroups.Group(AndroidSubscriptionRefresh.EnabledFeedExits(feeds), row => row.Row);
+        Assert.Equal(new[] { ProtocolGroup.Daily, ProtocolGroup.Fallback }, groups.Select(group => group.Key));
+        Assert.Equal(new[] { everyday, preferred }, groups[0].Select(row => row.Row));
+        Assert.Equal(new[] { first, second }, groups[0].Select(row => row.Feed));
+        Assert.Same(fallback, Assert.Single(groups[1]).Row);
+        Assert.Contains(hop, second.Servers);
+
+        var choice = Assert.IsType<AndroidSubscriptionRefresh.FeedRow>(
+            AndroidSubscriptionRefresh.FindFeedRow(feeds, key => prefs.GetValueOrDefault(key)));
+        Assert.Null(choice.In(first));
+        Assert.Same(preferred, choice.In(second));
+    }
+
+    [Theory]
     [InlineData(200, false)]
     [InlineData(200, true)]
     [InlineData(503, false)]

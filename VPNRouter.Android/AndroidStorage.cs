@@ -432,9 +432,14 @@ public static class AndroidStorage
             return true;
         });
 
-    public static VlessServerEntry? GetActiveServer() =>
+    public static VlessServerEntry? GetActiveServer(bool persistSelection = true) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.ResolveActiveServer(GetServers(), GetSubscriptions(),
-            GetConfigMode(), key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
+            GetConfigMode(), key => prefs.GetString(key, null),
+            persistSelection ? changes => CommitStrings(prefs, changes) : null, JsonOptions));
+
+    internal static bool HasActiveSubscription() =>
+        WithCommandPreferences(prefs =>
+            AndroidSubscriptionRefresh.HasActiveSubscription(key => prefs.GetString(key, null), GetSubscriptions));
 
     internal static VlessServerEntry? GetActiveServer(string command) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.ResolveForConnect(command, GetServers(), GetSubscriptions(),

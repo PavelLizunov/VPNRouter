@@ -368,10 +368,16 @@ public partial class AndroidApp
         _kebabPopup.IsOpen = true;
     }
 
-    private void OpenAdvancedShell(AdvancedTab tab)
+    private void OpenAdvancedShell(AdvancedTab? tab = null)
     {
         if (_advShellOverlay is null) return;
-        SelectAdvancedTab(tab);
+        if (tab is null)
+        {
+            tab = AndroidStorage.HasActiveSubscription() ? AdvancedTab.Subscribe : AdvancedTab.Servers;
+            if (tab == AdvancedTab.Servers)
+                SetServersSubTab(AndroidStorage.GetConfigMode() == "custom" ? "custom" : "servers");
+        }
+        SelectAdvancedTab(tab.Value);
         _advShellOverlay.IsVisible = true;
         if (_advFooterStatusText is not null && _connectionStartedAt is DateTime startUtc)
         {

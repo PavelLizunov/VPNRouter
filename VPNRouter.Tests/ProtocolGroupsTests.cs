@@ -93,6 +93,26 @@ public class ProtocolGroupsTests
         Assert.Equal(ProtocolGroup.Daily, ProtocolGroups.Of(null));
     }
 
+    [Theory]
+    [InlineData("ru", "Повседневный", "Запасной")]
+    [InlineData("en", "Everyday", "Fallback")]
+    public void CategoryNames_MatchDesktopInBothLanguages(string language, string daily, string fallback)
+    {
+        var previous = Core.Localization.Strings.Lang;
+        try
+        {
+            Core.Localization.Strings.Lang = language;
+            Assert.Equal(daily, ProtocolGroups.Name(ProtocolGroup.Daily));
+            Assert.Equal(fallback, ProtocolGroups.Name(ProtocolGroup.Fallback));
+            foreach (var category in Enum.GetValues<ProtocolGroup>())
+                Assert.Equal(MainWindowViewModel.SimpleCategoryName(category), ProtocolGroups.Name(category));
+        }
+        finally
+        {
+            Core.Localization.Strings.Lang = previous;
+        }
+    }
+
     [Fact]
     public void EveryGroup_HasItsOwnIcon_KnownToBothUis()
     {
