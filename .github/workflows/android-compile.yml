@@ -74,8 +74,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/tunnel-lifecycle"
           javac -d "$RUNNER_TEMP/tunnel-lifecycle" \
-            VPNRouter.Android/AndroidTunnelSession.java VPNRouter.Android/AndroidTunnelStart.java VPNRouter.Android/AndroidStatsSubscription.java \
+            VPNRouter.Android/AndroidTunnelClose.java VPNRouter.Android/AndroidTunnelSession.java \
+            VPNRouter.Android/AndroidTunnelStart.java VPNRouter.Android/AndroidStatsSubscription.java \
+            VPNRouter.Tests/Android/AndroidTunnelCloseTest.java \
             VPNRouter.Tests/Android/AndroidTunnelLifecycleTest.java
+          java -cp "$RUNNER_TEMP/tunnel-lifecycle" com.ninitux.vpnrouter.AndroidTunnelCloseTest
           java -cp "$RUNNER_TEMP/tunnel-lifecycle" com.ninitux.vpnrouter.AndroidTunnelLifecycleTest
 
       - name: Setup Android SDK

@@ -614,16 +614,17 @@ public partial class AndroidApp
 
     private void ApplyAdvancedFooterConnectionState(bool connected)
     {
+        bool disconnecting = IsDisconnecting;
         if (_advFooterStatusDot is not null)
         {
             _advFooterStatusDot.Bind(
                 Ellipse.FillProperty,
                 new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(
-                    connected ? "SuccessSolidBrush" : "TextMutedBrush"));
+                    disconnecting ? "WarningSolidBrush" : connected ? "SuccessSolidBrush" : "TextMutedBrush"));
         }
         if (_advFooterStatusText is not null)
         {
-            _advFooterStatusText.Text = connected
+            _advFooterStatusText.Text = disconnecting ? Localization.Disconnecting : connected
                 ? Localization.SimpleStatusTitleOn
                 : Localization.SimpleStatusTitleOff;
         }

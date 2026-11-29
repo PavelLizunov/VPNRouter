@@ -90,6 +90,7 @@ internal static class Localization
     public static string NotConnected => global::VPNRouter.Core.Localization.Strings.NotConnected;
     public static string Connected(string mode, string? serverName, string? serverIp) => global::VPNRouter.Core.Localization.Strings.Connected(mode, serverName, serverIp);
     public static string Starting => global::VPNRouter.Core.Localization.Strings.Starting;
+    public static string Disconnecting => Ru ? "Отключение…" : "Disconnecting…";
     public static string Stopping => global::VPNRouter.Core.Localization.Strings.Stopping;
     public static string ColName => global::VPNRouter.Core.Localization.Strings.ColName;
     public static string ColServer => global::VPNRouter.Core.Localization.Strings.ColServer;
@@ -141,6 +142,7 @@ internal static class Localization
         "config-invalid" => Ru ? "Проверьте профиль VPN и настройки выбора приложений." : "Check the VPN profile and app selection settings.",
         "command-unavailable" => Ru ? "Не удалось отправить команду подключения. Попробуйте ещё раз." : "Could not submit the connection request. Try again.",
         "tunnel-closing" => Ru ? "Прежний туннель ещё закрывается. Попробуйте подключиться позже." : "The previous tunnel is still closing. Try connecting again shortly.",
+        "tunnel-close-stuck" => Ru ? "Предыдущий VPN-движок не остановился. Перезапустите VPNRouter и подключитесь снова." : "The previous VPN engine did not stop. Restart VPNRouter, then connect again.",
         "foreground-start-blocked" => Ru ? "Откройте приложение, чтобы запустить VPN." : "Open the app to start the VPN.",
         "no-permission" => Ru ? "Разрешите приложению создать VPN-соединение." : "Allow the app to create a VPN connection.",
         _ => Ru ? "Не удалось запустить VPN." : "The VPN could not start."

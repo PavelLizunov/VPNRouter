@@ -113,6 +113,8 @@ public partial class AndroidApp
             });
     }
 
+    private static bool IsDisconnecting => AndroidStorage.ResolveVpnState().State == VpnConnectionState.Disconnecting;
+
     private void UpdateConnectionState(bool connected, AndroidTunnelEvent owner)
     {
         if (_statusCard is null) return;
@@ -149,18 +151,19 @@ public partial class AndroidApp
         }
         else
         {
+            bool disconnecting = IsDisconnecting;
             _statusCard.IsOn = false;
-            _statusCard.IsWarn = false;
-            _statusCard.IsOff = true;
+            _statusCard.IsWarn = disconnecting;
+            _statusCard.IsOff = !disconnecting;
             if (_lastErrorOwner != owner || owner.SelectionSuperseded ||
                 AndroidStorage.ResolveVpnState().State == VPNRouter.Core.Services.VpnConnectionState.Disconnected)
                 ClearTunnelError();
-            _statusCard.Title = Localization.SimpleStatusTitleOff;
-            _statusCard.Subtitle = Localization.SimpleStatusDescOff;
+            _statusCard.Title = disconnecting ? Localization.Disconnecting : Localization.SimpleStatusTitleOff;
+            _statusCard.Subtitle = disconnecting ? string.Empty : Localization.SimpleStatusDescOff;
             if (_ctaConnect is not null) _ctaConnect.IsVisible = true;
             if (_ctaConnecting is not null) _ctaConnecting.IsVisible = false;
             if (_ctaDisconnect is not null) _ctaDisconnect.IsVisible = false;
-            SetVpnChipState(ChipState.Off);
+            SetVpnChipState(disconnecting ? ChipState.Connecting : ChipState.Off);
 
             _connectionStartedAt = null;
             if (_statusHealthCheck is not null) _statusHealthCheck.IsVisible = false;
