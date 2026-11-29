@@ -16,6 +16,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P2** - Hosted Android CI for PR #763 stopped at a source characterization assertion naming the former Home disclosure. The assertion now checks the rendered routing section's live and pending policy, wrapping, and read-only refresh from Advanced. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
 - [x] **P2** - Returning to Android Home or importing a profile could overwrite the saved app filter using the independent network routing mode. The former Home radio handlers persisted programmatic changes. Resolved in PR #763 by deriving Home visuals from the saved app filter and writing it only on user action. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 
 - [x] **P2** - Android Simple Home omits the current subscription server and its picker, the eligible Assistant and video help. Its routing controls differ from Windows Home. Confirmed at 448ffcc3 against the synthetic acceptance fixture. Resolved in the source of PR #763. Exact-head Android device acceptance is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).

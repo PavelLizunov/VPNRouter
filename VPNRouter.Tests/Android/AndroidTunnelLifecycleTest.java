@@ -227,12 +227,37 @@ public final class AndroidTunnelLifecycleTest {
         String qr = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.QrScanApply.cs"));
         requireOrdered(qr, "var command = reserved ?? ReserveConnectCommand();", "if (command == null || !AndroidStorage.IsCurrentUiCommand(command)) return;", "await RefreshStoredSubscriptionAsync(",
                 "if (!AndroidStorage.IsCurrentUiCommand(command)) return;", "RequestConnect(command);");
-        String app = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.axaml.cs"));
-        requireOrdered(app, "_configRowValue = new TextBlock", "TextWrapping = TextWrapping.Wrap",
-                "Children = { header, _configRowValue }");
-        String summary = app.substring(app.indexOf("private void UpdatePerAppSummary("),
-                app.indexOf("private bool TrySaveServerInput("));
-        requireOrdered(summary, "PerAppPolicySummary(AndroidStorage.GetActivePerAppPolicy()", "_appPickerModeHint.Text =", "_configRowValue.Text = policy;");
+        simpleHomeShowsActiveAndSavedPerAppPolicy(root);
+    }
+
+    private static void simpleHomeShowsActiveAndSavedPerAppPolicy(Path root) throws IOException {
+        String appPicker = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.PerAppFilter.cs"));
+        requireOrdered(appPicker, "internal static void RefreshPerAppSelection", "UpdatePerAppSummary()");
+        String layout = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.axaml.cs"));
+        requireOrdered(layout, "var connection = BuildHomeConnectionCard();",
+                "Children = { inputCard, connection, assistant, secondary }");
+        String home = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SimpleHome.cs"));
+        requireOrdered(home, "Children = { _homeSourceButton, _homePicker, divider, BuildHomeRouting() }",
+                "private Control BuildHomeRouting()", "_homeRoutingSummary = HomeText(",
+                "_homeRoutingHint, _homeRoutingSummary, _homeAppRules");
+        requireOrdered(home, "private static TextBlock HomeText", "TextWrapping = TextWrapping.Wrap");
+
+        String summary = home.substring(home.indexOf("private void UpdatePerAppSummary("),
+                home.indexOf("private void UpdateConfigSummary("));
+        requireOrdered(summary, "AndroidStorage.GetPerAppMode()", "AndroidStorage.GetActivePerAppPolicy()",
+                "AndroidStorage.GetPerAppPackages()", "Strings.PerAppPolicySummary(active, savedMode, packages)",
+                "_appPickerModeHint.Text =", "PerAppFilterMode.IsSplit(savedMode)",
+                "_homeRoutingSummary!.Text = policy;", "_homeRoutingSummary.IsVisible = active is not null;");
+        require(!summary.contains("AndroidStorage.SetPerApp"), "rendering Home must not change the saved app filter");
+
+        String advanced = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.AdvancedShell.cs"));
+        String close = advanced.substring(advanced.indexOf("private void CloseAdvancedShell("),
+                advanced.indexOf("private void SelectAdvancedTab("));
+        require(close.contains("UpdateConfigSummary();") && !close.contains("GetRoutingMode()"),
+                "leaving Advanced must read the app filter independently of network routing");
+        String update = home.substring(home.indexOf("private void UpdateConfigSummary("),
+                home.indexOf("private void SetHomeIdleStatus("));
+        require(update.contains("UpdatePerAppSummary();"), "source changes must also refresh the Home routing summary");
     }
 
     private static void requireOrdered(String source, String... steps) {

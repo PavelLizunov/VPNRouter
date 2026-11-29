@@ -16,8 +16,8 @@ public static partial class Strings
         ? "Попросите открыть серверы, подписки, настройки сети или приложения."
         : "Ask to open servers, subscriptions, network settings or applications.";
     internal static string AndroidAssistantSendNotice => Ru
-        ? "Передать текст запроса, язык, состояние VPN и список доступных действий онлайн-помощнику ninitux.com? Сервис подтверждает подписку по учётным данным. Уберите из запроса личные данные и ключи."
-        : "Send your request, language, VPN status and available actions to the ninitux.com online assistant? The service uses your subscription credential for authentication. Remove personal data and keys from your request.";
+        ? "Передать текст запроса, язык, состояние VPN и список доступных действий онлайн-помощнику ninitux.com? Сервис может передать эти данные поставщику модели. Для проверки подписки используются её учётные данные. Уберите из запроса личные данные и ключи."
+        : "Send your request, language, VPN status and available actions to the ninitux.com online assistant? The service may forward those details to its model provider. It uses your subscription credential for authentication. Remove personal data and keys from your request.";
     internal static string AndroidAssistantAppsConfirmation => Ru
         ? "Включить сохранённые правила приложений при следующем подключении?"
         : "Use your saved app rules on the next connection?";
