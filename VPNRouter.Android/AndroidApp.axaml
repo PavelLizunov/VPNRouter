@@ -45,6 +45,9 @@
                 <ColorPaletteResources x:Key="Dark" Accent="#FF38BDF8"/>
             </FluentTheme.Palettes>
         </FluentTheme>
+        <Style Selector="TextBox.assistant-goal /template/ TextBlock#PART_Placeholder">
+            <Setter Property="Opacity" Value="1"/>
+        </Style>
         <Style Selector="Button.home-ghost">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>

@@ -43,6 +43,7 @@ public partial class AndroidApp
     private readonly List<(Button Button, Func<string> Label)> _homeAssistantActions = [];
     private Action? _homeAssistantApproved;
     private CancellationTokenSource? _homeAssistantRequest;
+    private (string Id, string Url)? _homeAssistantDraftOwner;
 
     private Control BuildHomeAssistantEntry()
     {
@@ -98,7 +99,8 @@ public partial class AndroidApp
             VerticalContentAlignment = VerticalAlignment.Center,
             InnerRightContent = _homeAssistantSend,
         }.BindToken(TextBox.CornerRadiusProperty, "RadiusMd")
-         .BindToken(TextBox.PlaceholderForegroundProperty, "TextMutedBrush");
+         .BindToken(TextBox.PlaceholderForegroundProperty, "TextSecondaryBrush");
+        _homeAssistantGoal.Classes.Add("assistant-goal");
         AutomationProperties.SetAutomationId(_homeAssistantGoal, "Assistant.Goal");
         _homeAssistantGoal.TextChanged += (_, _) => RefreshHomeAssistantSend();
         _homeAssistantGoal.KeyDown += (_, e) =>
@@ -224,10 +226,11 @@ public partial class AndroidApp
 
     private void OpenHomeAssistant()
     {
-        if (_homeAssistantEntry?.IsVisible != true || _homeAssistantOverlay?.IsVisible != false) return;
+        if (_homeAssistantOverlay?.IsVisible != false) return;
+        RefreshHomeAssistantEligibility(AndroidStorage.ReadSimpleHomeSources());
+        if (_homeAssistantEntry?.IsVisible != true) return;
         RefreshHomeAssistantStrings();
         SetHomeAssistantStatus(string.Empty);
-        _homeAssistantGoal!.Text = string.Empty;
         _homeAssistantOverlay.IsVisible = true;
         _homeLayout!.Classes.Add("assistant-backdrop");
         _homeLayout.IsEnabled = false;
@@ -255,6 +258,7 @@ public partial class AndroidApp
         request?.Cancel();
         DismissHomeAssistantDecision();
         _homeAssistantOverlay.IsVisible = false;
+        if (_homeAssistantDraftOwner == null) ClearHomeAssistantDraft();
         _homeLayout!.IsEnabled = true;
         _homeLayout.Classes.Remove("assistant-backdrop");
         HideAndroidSoftKeyboard();
@@ -277,13 +281,28 @@ public partial class AndroidApp
         _homeAssistantSheet.MaxHeight = _imeVisible ? available : Math.Min(available, height * 0.68);
     }
 
-    private void RefreshHomeAssistantEligibility(bool eligible)
+    private void RefreshHomeAssistantEligibility(AndroidSimpleHomeSources sources)
     {
         if (_homeAssistantEntry == null) return;
-        _homeAssistantEntry.IsVisible = eligible;
-        if (!eligible) CloseHomeAssistant(restoreFocus: false);
+        _homeAssistantEntry.IsVisible = sources.CanUseAssistant;
+        var owner = sources.AssistantDraftOwner;
+        if (!sources.CanUseAssistant || owner != _homeAssistantDraftOwner)
+        {
+            CloseHomeAssistant(restoreFocus: false);
+            _homeAssistantDraftOwner = owner;
+            ClearHomeAssistantDraft();
+        }
         if (_homeAssistantOverlay?.IsVisible == true && _homeAssistantDiagnostics?.IsVisible == true)
             UpdateHomeAssistantDiagnostics();
+    }
+
+    private void ClearHomeAssistantDraft()
+    {
+        if (_homeAssistantGoal is not { } composer) return;
+        // Disabling undo clears Avalonia's history before the composer changes accounts.
+        composer.IsUndoEnabled = false;
+        composer.Text = string.Empty;
+        composer.IsUndoEnabled = true;
     }
 
     private void RefreshHomeAssistantStrings()
@@ -356,6 +375,9 @@ public partial class AndroidApp
 
     private void PreviewHomeAssistantRequest()
     {
+        var sources = AndroidStorage.ReadSimpleHomeSources();
+        RefreshHomeAssistantEligibility(sources);
+        if (_homeAssistantOverlay?.IsVisible != true) return;
         var goal = _homeAssistantGoal?.Text?.Trim() ?? string.Empty;
         if (!AndroidSimpleHomeState.IsValidAssistantGoal(goal))
         {
@@ -383,7 +405,7 @@ public partial class AndroidApp
                 PreviewHomeAssistantPage("OpenApplications", Strings.AndroidAssistantChooseApp);
                 return;
         }
-        if (ReadHomeAssistantFeed() is not { } feed)
+        if (sources.AssistantSubscription is not { } feed)
         {
             SetHomeAssistantStatus(Strings.AssistantSubscription);
             return;
@@ -412,7 +434,6 @@ public partial class AndroidApp
             _ => null,
         };
         if (open == null) return false;
-        SetHomeAssistantStatus(string.Empty);
         ConfirmHomeAssistant(message ?? Strings.AssistantChangeDescription(control, null, null, false),
             Strings.AssistantConfirm, () =>
             {
@@ -441,7 +462,6 @@ public partial class AndroidApp
             return;
         }
 
-        SetHomeAssistantStatus(string.Empty);
         ConfirmHomeAssistant(Strings.AssistantChangeDescription("SetVpnConnected", connect, null, before.Connected),
             Strings.AssistantConfirm, () =>
             {
@@ -530,6 +550,7 @@ public partial class AndroidApp
 
     private void ConfirmHomeAssistant(string message, string accept, Action approved)
     {
+        SetHomeAssistantStatus(string.Empty);
         _homeAssistantApproved = approved;
         _homeAssistantConfirmation!.Text = message;
         ((TextBlock)_homeAssistantAccept!.Content!).Text = accept;

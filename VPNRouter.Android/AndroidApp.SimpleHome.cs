@@ -311,7 +311,7 @@ public partial class AndroidApp
             CloseHomeServerPicker();
         RefreshHomeSourceAction();
         RebuildHomeServerGroups();
-        RefreshHomeAssistantEligibility(sources.CanUseAssistant);
+        RefreshHomeAssistantEligibility(sources);
         UpdatePerAppSummary();
         UpdateInputCardVisibility();
         RefreshHomeHero();

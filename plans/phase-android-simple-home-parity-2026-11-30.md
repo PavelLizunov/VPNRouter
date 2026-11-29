@@ -65,4 +65,11 @@ Use themed semantic resources and a bounded scrolling sheet. Preserve the system
 ## Autostart ownership follow-up
 
 - At c239bf76, an attached service returned a definitive negative whenever Android's native Always-on query returned false. Android can return false when VPNRouter no longer owns the VPN. Require the same live tunnel across a native negative read. Retain the affirmative native result and resolve ambiguity through the readable API 24–30 setting or the API 31+ unknown state.
-- Tests exercise API 23, API 24–28 fallback only, API 29–30 fallback after ownership loss, and native status or unknown on API 31+. The Java characterization pins the negative ownership guard and the Home caller's fresh reads on resume and tunnel updates. Final device acceptance is pending.
+- At afd607c4, all 13 Autostart cases passed in the [hosted .NET run](https://github.com/PavelLizunov/VPNRouter/actions/runs/46322409994). The Java characterization and [Release ARM64 build](https://github.com/PavelLizunov/VPNRouter/actions/runs/46322397235) passed. Pixel 6 on API 34 confirmed the neutral state after resume while idle, the live off and on states after changing Android settings, and a return to neutral after losing the VPN. API 29–30 fallback has hosted regression coverage.
+- The same APK passed the private light and dark Home and Assistant comparison at native Pixel 6 and 360 x 640 dp. The narrow consent step remained readable after keyboard dismissal and retained the draft after Cancel or Back.
+
+## Assistant draft and contrast follow-up
+
+- Keep an idle draft in the existing composer for the same resolved eligible subscription. Scope it to registration ID and URL, revalidate on open and submit, and clear text and undo history on context loss. Clear prior transient status whenever a new confirmation opens.
+- Use the shared secondary text brush at full opacity for the Assistant placeholder. The expected contrast on the backgrounds sampled at afd607c4 is 8.04:1 in light and 8.47:1 in dark. Confirm the rendered result on the next exact APK.
+- Verify same-subscription close/reopen through X, Android Back and Escape, context changes, cancel and retry, and placeholder contrast in the private device scenario. No release or publication is in scope.

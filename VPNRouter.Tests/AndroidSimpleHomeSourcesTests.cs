@@ -120,6 +120,27 @@ public sealed class AndroidSimpleHomeSourcesTests
 
         Assert.True(home.CanUseAssistant);
         Assert.Null(home.AssistantSubscription);
+        Assert.Null(home.AssistantDraftOwner);
+    }
+
+    [Theory]
+    [InlineData("original", "original", true, true)]
+    [InlineData("other", "original", true, false)]
+    [InlineData("original", "other", true, false)]
+    [InlineData("original", "original", false, false)]
+    public void Assistant_draft_owner_tracks_registration_and_url_across_feed_changes(
+        string nextId, string nextPath, bool enabled, bool sameOwner)
+    {
+        var original = Feed("original", "https://ninitux.com/sub/original", Server("Old cache", "old.example"));
+        var next = Feed(nextId, $"https://ninitux.com/sub/{nextPath}", Server("New cache", "new.example"));
+        next.Enabled = enabled;
+        var before = AndroidSimpleHomeSources.Read([], [original], _ => null, JsonSerializerOptions.Default);
+        var after = AndroidSimpleHomeSources.Read([], [next], _ => null, JsonSerializerOptions.Default);
+
+        Assert.Equal(original.Id, before.AssistantDraftOwner?.Id);
+        Assert.Equal(original.Url, before.AssistantDraftOwner?.Url);
+        Assert.Equal(sameOwner, before.AssistantDraftOwner == after.AssistantDraftOwner);
+        if (!enabled) Assert.Null(after.AssistantDraftOwner);
     }
 
     private static VlessServerEntry Server(string name, string host, string? transport = null) => new()

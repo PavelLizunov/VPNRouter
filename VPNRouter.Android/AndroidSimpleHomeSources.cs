@@ -15,6 +15,9 @@ internal sealed record AndroidSimpleHomeSources(
     bool CanUseAssistant,
     SubscriptionEntry? AssistantSubscription)
 {
+    internal (string Id, string Url)? AssistantDraftOwner =>
+        AssistantSubscription is { } feed ? (feed.Id, feed.Url) : null;
+
     internal static AndroidSimpleHomeSources Read(
         List<VlessServerEntry> standalone, List<SubscriptionEntry> feeds,
         Func<string, string?> read, JsonSerializerOptions options)

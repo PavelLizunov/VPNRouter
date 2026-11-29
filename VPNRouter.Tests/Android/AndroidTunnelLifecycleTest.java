@@ -291,8 +291,9 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(home, "private RadioButton HomeSegment(", "RadioButton.CornerRadiusProperty",
                 "private Border HomeSegments(", "Border.CornerRadiusProperty");
         String assistant = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SimpleAssistant.cs"));
-        requireOrdered(assistant, "private void PreviewHomeAssistantRequest()", "AndroidSimpleHomeState.AssistantAction(goal)",
-                "case AndroidAssistantAction.Unsupported:", "if (ReadHomeAssistantFeed()", "ConfirmHomeAssistant(Strings.AndroidAssistantSendNotice",
+        requireOrdered(assistant, "private void PreviewHomeAssistantRequest()", "RefreshHomeAssistantEligibility(sources);",
+                "if (_homeAssistantOverlay?.IsVisible != true) return;", "AndroidSimpleHomeState.AssistantAction(goal)",
+                "case AndroidAssistantAction.Unsupported:", "if (sources.AssistantSubscription", "ConfirmHomeAssistant(Strings.AndroidAssistantSendNotice",
                 "SendHomeAssistantRequestAsync(current, goal)");
         requireOrdered(assistant, "_homeLayout!.Classes.Add", "_homeLayout.IsEnabled = false",
                 "_homeLayout!.IsEnabled = true", "_homeLayout.Classes.Remove");
@@ -301,13 +302,36 @@ public final class AndroidTunnelLifecycleTest {
                 "Children = { _homeAssistantGoal, _homeAssistantNotice }");
         requireOrdered(assistant, "private bool HandleHomeAssistantBack()", "if (_imeVisible)",
                 "HideAndroidSoftKeyboard();", "else if (_homeAssistantApproved != null)", "CancelHomeAssistantDecision();");
-        requireOrdered(assistant, "private void ConfirmHomeAssistant", "_homeAssistantApproved = approved;",
+        requireOrdered(assistant, "private void ConfirmHomeAssistant", "SetHomeAssistantStatus(string.Empty);",
+                "_homeAssistantApproved = approved;",
                 "HideAndroidSoftKeyboard();", "RevealHomeAssistantDecision();",
                 "private void RevealHomeAssistantDecision()", "_homeAssistantConfirmation!.Focus();",
                 "_homeAssistantScroller!.Offset = default;");
         requireOrdered(assistant, "private void RefreshHomeAssistantSend()", "_homeAssistantNotice.IsVisible = notice != null;",
                 "_homeAssistantSettings!.IsVisible = !deciding && !diagnostics;");
+        assistantDraftStaysWithTheOwningFeed(root, assistant);
+    }
 
+    private static void assistantDraftStaysWithTheOwningFeed(Path root, String assistant) throws IOException {
+        requireOrdered(assistant, "_homeAssistantClose.Click += (_, _) => CloseHomeAssistant();",
+                "e.Key != Key.Escape || !HandleHomeAssistantBack()");
+        String open = assistant.substring(assistant.indexOf("private void OpenHomeAssistant()"),
+                assistant.indexOf("private bool HandleHomeAssistantBack()"));
+        requireOrdered(open, "RefreshHomeAssistantEligibility(AndroidStorage.ReadSimpleHomeSources());",
+                "if (_homeAssistantEntry?.IsVisible != true) return;", "_homeAssistantOverlay.IsVisible = true;");
+        require(!open.contains(".Text =") && !open.contains("ClearHomeAssistantDraft()"),
+                "Opening the same subscription must preserve the draft");
+        requireOrdered(assistant, "private bool HandleHomeAssistantBack()", "else\n            CloseHomeAssistant();",
+                "private bool CloseHomeAssistant(", "if (_homeAssistantDraftOwner == null) ClearHomeAssistantDraft();",
+                "private void RefreshHomeAssistantEligibility(", "owner != _homeAssistantDraftOwner",
+                "CloseHomeAssistant(restoreFocus: false);", "_homeAssistantDraftOwner = owner;", "ClearHomeAssistantDraft();",
+                "private void ClearHomeAssistantDraft()", "composer.IsUndoEnabled = false;", "composer.Text = string.Empty;",
+                "composer.IsUndoEnabled = true;");
+        requireOrdered(assistant, "BindToken(TextBox.PlaceholderForegroundProperty, \"TextSecondaryBrush\")",
+                "_homeAssistantGoal.Classes.Add(\"assistant-goal\");");
+        String styles = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.axaml"));
+        requireOrdered(styles, "TextBox.assistant-goal /template/ TextBlock#PART_Placeholder",
+                "<Setter Property=\"Opacity\" Value=\"1\"/>");
     }
 
     private static void requireOrdered(String source, String... steps) {
