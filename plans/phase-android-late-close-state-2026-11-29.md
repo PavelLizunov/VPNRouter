@@ -102,14 +102,20 @@ record stays compatible.
 
 ## Verification gates
 
-1. Build: PR Android compile check builds the Release arm64 APK. No local SDK build.
-2. Tests: new JVM close test, updated lifecycle test, PR .NET suite and Android workflow.
-3. Documentation: this record, Outcome and the defect ledger entry.
-4. Review: source review of ownership and supersession; independent review only when a
-   permitted route is available.
-5. UI/device: not run here (no AVD or Windows guest). The lead owns device follow-up.
-6. Characterization: no mechanical split; the existing service order pins are updated
-   deliberately for the new bounded behavior.
+1. Build - PASS: PR #758 `compile` at b2334727 built the Release arm64 APK,
+   including the new `AndroidJavaSource`; no local SDK build.
+2. Tests - PASS: `compile` ran `AndroidTunnelCloseTest` and
+   `AndroidTunnelLifecycleTest`; `test` ran the full .NET suite. The host-JVM cases
+   cover the measured 12.5 s close, the 30 s deadline, late release, descriptor and
+   sidecar ownership, overlap, supersession and cancellation.
+3. Documentation - PASS: this record, Outcome, zone map and OPEN-DEFECTS entry.
+4. Review - PARTIAL: self-review of correctness, concurrency/lifetime, fail-closed
+   behavior and test coverage; no independent second-model review in this sub-agent.
+   No confirmed blocker remains.
+5. UI/device - N/A in this sub-agent: no AVD or Windows guest. The lead owns the
+   synthetic Mieru device run and UI observation.
+6. Characterization - PASS: no mechanical split; the service-order pins were updated
+   deliberately for the new bounded behavior and pass in `compile`.
 
 ## Unknowns
 
@@ -120,4 +126,28 @@ record stays compatible.
 
 ## Outcome
 
-Pending implementation.
+- Source: `VpnRouterService` now uses one static `AndroidTunnelClose` barrier. The user
+  stop publishes Disconnected, the barrier keeps the native engine, descriptors and
+  sidecar owned until Libbox main is idle, and scheduled checks republish the terminal
+  record on late completion. A newer start waits up to 30 s on the same barrier and
+  aborts on stop, selection or revoke supersession. A genuine stuck close publishes
+  `tunnel-close-stuck` after the deadline; late completion clears it. Revoke keeps
+  `no-permission`; old service writes are guarded by the owning UI command and state
+  event.
+- Files: `VpnRouterService.java`, new `AndroidTunnelClose.java`, `Localization.cs`,
+  `VpnTileLogic.cs`, `VPNRouter.Android.csproj`, JVM tests, lifecycle pins, workflow,
+  zone map, plan and ledger.
+- Checks: PR #758 at code head b2334727: `compile`, `test`, `characterization-windows`,
+  `go-test-windows`, `grep`, `headless-contract`, `headless-publish` and
+  `packaging-arch` passed. No local SDK build, AVD or WINBRAT run.
+- Review: self-review found and fixed three issues before CI: a start wait could block
+  the only lifecycle executor while another service instance still owned the engine;
+  an old destroy could overwrite a newer state; a revoke's `no-permission` could be
+  replaced by the stop path. Independent review was not run in this sub-agent.
+- Surprises: the measured synthetic close was 12.5 s, not the 4 s stop attempt, and
+  the old error survived 26 s. The first implementation omitted the Android Java source
+  registration; fixed in b2334727 before the green run.
+- Follow-up: lead device run on the synthetic Mieru peer; check no stale error at
+  4.5/12.5/26 s, a fresh disconnected record when VPN and TUN are gone, and one new
+  session after Connect. Merge, tag and release remain parent-owned.
+- Rollback: revert 1218e048 and b2334727; no data or schema migration.
