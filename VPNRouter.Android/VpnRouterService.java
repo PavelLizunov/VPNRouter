@@ -157,6 +157,7 @@ public final class VpnRouterService extends VpnService {
     private static final AndroidTunnelClose closing = new AndroidTunnelClose();
     private static volatile VpnRouterService closeReporter;
     private static volatile VpnRouterService liveService;
+    private static volatile VpnRouterService attachedService;
     private volatile boolean ended;
     private volatile boolean stopRequested;
     private int executingStartId;
@@ -231,7 +232,29 @@ public final class VpnRouterService extends VpnService {
     @androidx.annotation.Keep
     public static boolean hasLiveTunnel() {
         VpnRouterService service = liveService;
-        return service != null && !service.ended && !service.stopRequested && service.commandServer != null;
+        return service != null && service.ownsLiveTunnel();
+    }
+
+    private boolean ownsLiveTunnel() {
+        return liveService == this && !ended && !stopRequested && commandServer != null;
+    }
+
+    // Android can return false when this app is not the current VPN owner.
+    @androidx.annotation.Keep
+    public static int getAlwaysOnStatus() {
+        VpnRouterService service = attachedService;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || service == null || service.ended)
+            return 0;
+        try {
+            CommandServer server = service.commandServer;
+            boolean ownedBeforeRead = server != null && service.ownsLiveTunnel();
+            boolean alwaysOn = service.isAlwaysOn();
+            if (attachedService != service || service.ended) return 0;
+            if (alwaysOn) return 1;
+            return ownedBeforeRead && service.ownsLiveTunnel() && service.commandServer == server ? 2 : 0;
+        } catch (RuntimeException e) {
+            return 0;
+        }
     }
 
     @androidx.annotation.Keep
@@ -264,6 +287,7 @@ public final class VpnRouterService extends VpnService {
     @Override
     public void onCreate() {
         super.onCreate();
+        attachedService = this;
         installJavaUncaughtHandler();
         initScreenStateReceiver();
     }
@@ -1361,6 +1385,7 @@ public final class VpnRouterService extends VpnService {
 
     @Override
     public synchronized void onDestroy() {
+        if (attachedService == this) attachedService = null;
         ended = true;
         releaseScreenStateReceiver();
         removeForegroundNotification();

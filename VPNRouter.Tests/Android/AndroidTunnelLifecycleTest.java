@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class AndroidTunnelLifecycleTest {
     public static void main(String[] args) throws Exception {
         serviceChecksSwitchAndRestoreBeforePublishing();
+        alwaysOnStatusRequiresOwnedNegativeAndRefreshesHome();
         replacementDuringPreflightKeepsEstablishedTunnel(false);
         replacementDuringPreflightKeepsEstablishedTunnel(true);
         lateActivationCannotSaveOrPublish();
@@ -22,6 +23,31 @@ public final class AndroidTunnelLifecycleTest {
         lateTunWaitsForMainClose();
         slowOrFailedSidecarBlocksReplacement();
         statsReconnectOnlyForTheCurrentGeneration();
+    }
+
+    private static void alwaysOnStatusRequiresOwnedNegativeAndRefreshesHome() throws IOException {
+        Path android = Path.of(System.getenv().getOrDefault("GITHUB_WORKSPACE", "."), "VPNRouter.Android");
+        String service = Files.readString(android.resolve("VpnRouterService.java"));
+        String probe = service.substring(service.indexOf("private boolean ownsLiveTunnel()"),
+                service.indexOf("public static boolean hasRecentTunnelStatus()"));
+        requireOrdered(probe, "liveService == this && !ended && !stopRequested && commandServer != null",
+                "VpnRouterService service = attachedService;", "service == null || service.ended)",
+                "CommandServer server = service.commandServer;", "server != null && service.ownsLiveTunnel()",
+                "service.isAlwaysOn();", "if (attachedService != service || service.ended) return 0;",
+                "if (alwaysOn) return 1;", "ownedBeforeRead && service.ownsLiveTunnel() && service.commandServer == server ? 2 : 0");
+
+        String activity = Files.readString(android.resolve("MainActivity.cs"));
+        requireOrdered(activity, "protected override void OnResume()", "base.OnResume();",
+                "AndroidApp.RefreshHomeAutostartOnResume();", "protected override void OnNewIntent(");
+        String lifecycle = Files.readString(android.resolve("AndroidApp.VpnLifecycle.cs"));
+        requireOrdered(lifecycle, "private void OnIntentChanged(", "UpdateConnectionState(connected, owner);",
+                "private void UpdateConnectionState(bool connected, AndroidTunnelEvent owner)", "UpdateConfigSummary();");
+        String home = Files.readString(android.resolve("AndroidApp.SimpleHome.cs"));
+        requireOrdered(home, "private void UpdateConfigSummary()", "RefreshHomeAutostartStatus();");
+        String permissions = Files.readString(android.resolve("AndroidApp.Permissions.cs"));
+        requireOrdered(permissions, "internal static void RefreshHomeAutostartOnResume()", "?.RefreshHomeAutostartStatus()",
+                "private void RefreshHomeAutostartStatus()", "_autostartCardSubText.Text = AndroidSimpleHomeState.Autostart(sdk,",
+                "AndroidSingBoxRuntime.GetAlwaysOnStatus, ReadLegacyAlwaysOnSetting)");
     }
 
     // The policy and descriptor cases run on the host JVM. Also pin where the Android service
@@ -227,12 +253,85 @@ public final class AndroidTunnelLifecycleTest {
         String qr = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.QrScanApply.cs"));
         requireOrdered(qr, "var command = reserved ?? ReserveConnectCommand();", "if (command == null || !AndroidStorage.IsCurrentUiCommand(command)) return;", "await RefreshStoredSubscriptionAsync(",
                 "if (!AndroidStorage.IsCurrentUiCommand(command)) return;", "RequestConnect(command);");
-        String app = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.axaml.cs"));
-        requireOrdered(app, "_configRowValue = new TextBlock", "TextWrapping = TextWrapping.Wrap",
-                "Children = { header, _configRowValue }");
-        String summary = app.substring(app.indexOf("private void UpdatePerAppSummary("),
-                app.indexOf("private bool TrySaveServerInput("));
-        requireOrdered(summary, "PerAppPolicySummary(AndroidStorage.GetActivePerAppPolicy()", "_appPickerModeHint.Text =", "_configRowValue.Text = policy;");
+        simpleHomeShowsActiveAndSavedPerAppPolicy(root);
+    }
+
+    private static void simpleHomeShowsActiveAndSavedPerAppPolicy(Path root) throws IOException {
+        String appPicker = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.PerAppFilter.cs"));
+        requireOrdered(appPicker, "internal static void RefreshPerAppSelection", "UpdatePerAppSummary()");
+        String layout = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.axaml.cs"));
+        requireOrdered(layout, "var connection = BuildHomeConnectionCard();",
+                "Children = { inputCard, connection, assistant, secondary }");
+        String home = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SimpleHome.cs"));
+        requireOrdered(home, "Children = { _homeSourceButton, pickerDivider, _homePicker, divider, BuildHomeRouting() }",
+                "private Control BuildHomeRouting()", "_homeRoutingSummary = HomeText(",
+                "_homeRoutingHint, _homeRoutingSummary, _homeAppRules");
+        requireOrdered(home, "private static TextBlock HomeText", "TextWrapping = TextWrapping.Wrap");
+
+        String summary = home.substring(home.indexOf("private void UpdatePerAppSummary("),
+                home.indexOf("private void UpdateConfigSummary("));
+        requireOrdered(summary, "AndroidStorage.GetPerAppMode()", "AndroidStorage.GetActivePerAppPolicy()",
+                "AndroidStorage.GetPerAppPackages()", "Strings.PerAppPolicySummary(active, savedMode, packages)",
+                "_appPickerModeHint.Text =", "PerAppFilterMode.IsSplit(savedMode)",
+                "_homeRoutingSummary!.Text = policy;", "_homeRoutingSummary.IsVisible = active is not null;");
+        require(!summary.contains("AndroidStorage.SetPerApp"), "rendering Home must not change the saved app filter");
+
+        String advanced = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.AdvancedShell.cs"));
+        String close = advanced.substring(advanced.indexOf("private void CloseAdvancedShell("),
+                advanced.indexOf("private void SelectAdvancedTab("));
+        require(close.contains("UpdateConfigSummary();") && !close.contains("GetRoutingMode()"),
+                "leaving Advanced must read the app filter independently of network routing");
+        String update = home.substring(home.indexOf("private void UpdateConfigSummary("),
+                home.indexOf("private void RefreshHomeConnectEnabled("));
+        require(update.contains("UpdatePerAppSummary();") && update.contains("RefreshHomeHero();"),
+                "source changes must refresh the Home routing summary and hero");
+        requireOrdered(layout, "private StackPanel BuildSimpleStatusCard()", "Emblem = LoadMascot(onLightGround: true)");
+        requireOrdered(layout, "_ctaConnecting = new Avalonia.Controls.Button", "IsEnabled = false",
+                "Focusable = false", "IsHitTestVisible = false");
+        requireOrdered(home, "private RadioButton HomeSegment(", "RadioButton.CornerRadiusProperty",
+                "private Border HomeSegments(", "Border.CornerRadiusProperty");
+        String assistant = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SimpleAssistant.cs"));
+        requireOrdered(assistant, "private void PreviewHomeAssistantRequest()", "RefreshHomeAssistantEligibility(sources);",
+                "if (_homeAssistantOverlay?.IsVisible != true) return;", "AndroidSimpleHomeState.AssistantAction(goal)",
+                "case AndroidAssistantAction.Unsupported:", "if (sources.AssistantSubscription", "ConfirmHomeAssistant(Strings.AndroidAssistantSendNotice",
+                "SendHomeAssistantRequestAsync(current, goal)");
+        requireOrdered(assistant, "_homeLayout!.Classes.Add", "_homeLayout.IsEnabled = false",
+                "_homeLayout!.IsEnabled = true", "_homeLayout.Classes.Remove");
+        requireOrdered(assistant, "_homeAssistantSend = HomeGhostButton(Strings.AssistantPlan)",
+                "InnerRightContent = _homeAssistantSend", "_homeAssistantNotice.IsVisible = false",
+                "Children = { _homeAssistantGoal, _homeAssistantNotice }");
+        requireOrdered(assistant, "private bool HandleHomeAssistantBack()", "if (_imeVisible)",
+                "HideAndroidSoftKeyboard();", "else if (_homeAssistantApproved != null)", "CancelHomeAssistantDecision();");
+        requireOrdered(assistant, "private void ConfirmHomeAssistant", "SetHomeAssistantStatus(string.Empty);",
+                "_homeAssistantApproved = approved;",
+                "HideAndroidSoftKeyboard();", "RevealHomeAssistantDecision();",
+                "private void RevealHomeAssistantDecision()", "_homeAssistantConfirmation!.Focus();",
+                "_homeAssistantScroller!.Offset = default;");
+        requireOrdered(assistant, "private void RefreshHomeAssistantSend()", "_homeAssistantNotice.IsVisible = notice != null;",
+                "_homeAssistantSettings!.IsVisible = !deciding && !diagnostics;");
+        assistantDraftStaysWithTheOwningFeed(root, assistant);
+    }
+
+    private static void assistantDraftStaysWithTheOwningFeed(Path root, String assistant) throws IOException {
+        requireOrdered(assistant, "_homeAssistantClose.Click += (_, _) => CloseHomeAssistant();",
+                "e.Key != Key.Escape || !HandleHomeAssistantBack()");
+        String open = assistant.substring(assistant.indexOf("private void OpenHomeAssistant()"),
+                assistant.indexOf("private bool HandleHomeAssistantBack()"));
+        requireOrdered(open, "RefreshHomeAssistantEligibility(AndroidStorage.ReadSimpleHomeSources());",
+                "if (_homeAssistantEntry?.IsVisible != true) return;", "_homeAssistantOverlay.IsVisible = true;");
+        require(!open.contains(".Text =") && !open.contains("ClearHomeAssistantDraft()"),
+                "Opening the same subscription must preserve the draft");
+        requireOrdered(assistant, "private bool HandleHomeAssistantBack()", "else\n            CloseHomeAssistant();",
+                "private bool CloseHomeAssistant(", "if (_homeAssistantDraftOwner == null) ClearHomeAssistantDraft();",
+                "private void RefreshHomeAssistantEligibility(", "owner != _homeAssistantDraftOwner",
+                "CloseHomeAssistant(restoreFocus: false);", "_homeAssistantDraftOwner = owner;", "ClearHomeAssistantDraft();",
+                "private void ClearHomeAssistantDraft()", "composer.IsUndoEnabled = false;", "composer.Text = string.Empty;",
+                "composer.IsUndoEnabled = true;");
+        requireOrdered(assistant, "BindToken(TextBox.PlaceholderForegroundProperty, \"TextSecondaryBrush\")",
+                "_homeAssistantGoal.Classes.Add(\"assistant-goal\");");
+        String styles = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.axaml"));
+        requireOrdered(styles, "TextBox.assistant-goal /template/ TextBlock#PART_Placeholder",
+                "<Setter Property=\"Opacity\" Value=\"1\"/>");
     }
 
     private static void requireOrdered(String source, String... steps) {

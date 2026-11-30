@@ -1057,31 +1057,31 @@ public partial class AndroidApp
         };
     }
 
-    private void ApplyServerSelection(SubscriptionEntry source, VlessServerEntry srv)
+    private bool ApplyServerSelection(SubscriptionEntry source, VlessServerEntry srv)
     {
         if (srv.IsTurnRelay)
         {
             ShowMenuFeedback(VPNRouter.Core.Localization.Strings.SmpTurnRelayChainRequired);
-            return;
+            return false;
         }
 
         var activity = MainActivity.Instance;
         bool reconnect = activity != null && MainActivity.IntendedConnected;
         var command = reconnect ? ReserveConnectCommand() : null;
-        if (reconnect && command == null) return;
+        if (reconnect && command == null) return false;
         try
         {
             if (!AndroidStorage.SelectSubscriptionServer(source, srv, command))
             {
                 if (command == null || AndroidStorage.IsCurrentUiCommand(command))
                     ShowMenuFeedback(Localization.TunnelError("config-invalid"));
-                return;
+                return false;
             }
         }
         catch (Exception)
         {
             ShowMenuFeedback(Localization.TunnelError("config-invalid"));
-            return;
+            return false;
         }
         RefreshConfigModeUiFromStorage();
 
@@ -1098,6 +1098,7 @@ public partial class AndroidApp
         try { RebuildServerList(); } catch { }
         try { ScheduleAggregatedServerListRebuild(); } catch { }
         UpdateConfigSummary();
+        return true;
     }
 
     private async Task OnSrvTestAllClicked()

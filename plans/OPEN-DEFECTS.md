@@ -16,6 +16,22 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [ ] **P2** - Review of PR #763 at afd607c4 found that reopening the Assistant from Home clears the draft for the same subscription and that a canceled or failed request can leave stale status above the next confirmation. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+- [ ] **P3** - Pixel 6 captures at afd607c4 measured the empty Assistant composer hint near 2.1:1 in light and 2.4:1 in dark. The Android Fluent template attenuates the placeholder brush. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
+- [x] **P2** - Review of PR #763 at c239bf76 found that an attached service without an owned tunnel could report a negative Always-on result as definitive. Fixed at afd607c4. Hosted regressions cover API 29–30 fallback and API 31+ ambiguity. The API 34 Pixel 6 verified status on resume, live Always-on on and off, and unknown after ownership loss. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
+- [x] **P2** - Both-theme acceptance captures at ffe2aa14 showed a detached Send button, duplicate routing shortcuts, and differences in Home visual roles. At 360 x 640 dp closing the keyboard could hide the consent text. Pixel 6 acceptance at afd607c4 verified both themes, the compact composer, the Home power badge and app rules link, and readable consent with Cancel and Back at the narrow viewport. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
+- [x] **P2** - Review of PR #763 at 3aea1974 found static Autostart copy, divergent Home status updates, an Assistant observation based on UI intent, and recognized local commands that reached online disclosure. Source fixes and regressions are in PR #763. Android device recheck is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+- [x] **P2** - Synthetic Android screenshots at 3aea1974 showed inverted hero art on a white disc, square segments, and gray disabled chrome behind the Assistant. PR #763 uses the original hero asset, binds the shared CornerRadius token, and preserves Home chrome under the scrim. Both-theme device recheck is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
+- [x] **P2** - Hosted Android CI for PR #763 stopped at a source characterization assertion naming the former Home disclosure. The assertion now checks the rendered routing section's live and pending policy, wrapping, and read-only refresh from Advanced. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
+- [x] **P2** - The former Home radio handlers could run on programmatic selection changes after Advanced or import. GetRoutingMode already projected the same per-app preference, so an independent mode overwrite was not established. PR #763 makes programmatic refresh read-only and routes user changes through shared storage. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
+- [x] **P2** - Android Simple Home omits the current subscription server and its picker, the eligible Assistant and video help. Its routing controls differ from Windows Home. Confirmed at 448ffcc3 against the synthetic acceptance fixture. Resolved in the source of PR #763. Exact-head Android device acceptance is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
 - [x] **P2** - PR #761 closed the Assistant when X was clicked during an operation, hiding its cancellation or decline result. X now follows the same active-operation cancellation and idle dismissal paths as Escape. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 - [x] **P2** - The 380 x 300 Assistant fixture expected a click inside the taller Diagnostics sheet to hit the scrim. The corrected fixture intersects the exposed scrim with the hero and verifies both the hit target and the lack of click-through. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 - [x] **P2** - The Assistant icon was added as an inline path, bypassing the pinned Lucide pipeline. The desktop now reads the generated path for the pinned source SVG. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).

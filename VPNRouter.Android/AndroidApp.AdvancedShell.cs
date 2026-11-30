@@ -402,9 +402,6 @@ public partial class AndroidApp
         ReloadServerList();
         BindSimpleInput(preserveEdit: true);
 
-        var routing = AndroidStorage.GetRoutingMode();
-        if (_splitRadio is not null) _splitRadio.IsChecked = routing == "split";
-        if (_fullRadio is not null) _fullRadio.IsChecked = routing == "full";
         UpdateConfigSummary();
     }
 
