@@ -1,7 +1,7 @@
 name: Stable Windows visual verification
 on:
   push:
-    branches: [qa/standard-2.51.3-r1-visual]
+    branches: [qa/standard-2.51.3-r2-visual]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: refs/tags/v2.51.3-r1
+          ref: refs/tags/v2.51.3-r2
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
@@ -19,7 +19,7 @@ jobs:
       - name: Confirm source and worker capacity
         shell: pwsh
         run: |
-          if ((git rev-parse HEAD) -cne '448ffcc356f082ae3d778cd3ee525e67df46d701' -or (git status --porcelain)) { throw 'Wrong source' }
+          if ((git rev-parse HEAD) -cne '5ebc42e7959e0ef154976ac8412242c9328b6a6e' -or (git status --porcelain)) { throw 'Wrong source' }
           Write-Host "Runner: $env:RUNNER_ENVIRONMENT / $env:RUNNER_OS / $env:COMPUTERNAME"
           if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -cne 'Windows') { throw 'Wrong runner' }
           $cpu = (Get-CimInstance Win32_Processor).LoadPercentage -join ', '
