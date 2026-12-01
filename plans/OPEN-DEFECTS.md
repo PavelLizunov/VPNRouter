@@ -306,6 +306,8 @@ Historical source-verified findings, not live reproductions; full evidence, boun
 
 ## Resolved (history)
 
+- [x] **P2** - Dependabot #754 at 704a694d failed the hosted Linux and Windows compile gates with CS0507 after Spectre.Console.Cli 0.57.2 made command execution overrides public. Updated all 14 affected overrides in #754. Runtime verification is tracked by the PR checks.
+
 - [x] **P1** - PR #740 updates the stale SignPath workflow assertion to require shared stamping, tag identity and exact HEAD.
 - [x] **P2** - PR #740 selects the hosted Windows package run by its title and covers resume after a successful updater-only run.
 - [x] **P2** - PR #740 checks the candidate tree supports exact-tag stamping before creating the stable tag.
