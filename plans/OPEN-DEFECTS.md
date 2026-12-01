@@ -40,6 +40,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 - [x] **P2** - PR #761 at `622ec898` tried to focus the Assistant close button before Avalonia attached the sheet's content on first open. The follow-up schedules focus after layout and tests the attachment and visibility of the closed composer. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 
+- [ ] **P2** - A successful Pages deployment at the same source commit can leave the public APT index on the previous stable. On the 2.51.2 cut, two successful runs left the new package URL at 404. A deployment from a different workflow revision restored the signed 2.51.2 feed. [Publication evidence](phase-stable-2.51.2-2026-11-29.md#distribution).
+
 - [x] **P2** - PR #758 at `607d94a3` announced Disconnected while a retiring Mieru tunnel still owned its Android VPN interface. The follow-up records Disconnecting until retirement and keeps Connect available. [Android stop](phase-android-late-close-state-2026-11-29.md).
 
 - [x] **P2** - Android published a permanent tunnel-closing error for a slow native close, kept it after the engine and descriptors had closed, and rejected a reconnect during late retirement. Sanitized owner evidence shows a real slow Mieru outbound close. RESOLVED v2.51.2 (PR #758). The app shows Disconnecting until the VPN closes and queues a new connection. The published r2 passed the Android 14 ARM64 slow-stop, reconnect, cancellation and Home-button scenarios. [Android late close](phase-android-late-close-state-2026-11-29.md).
