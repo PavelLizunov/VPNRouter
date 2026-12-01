@@ -38,3 +38,22 @@ hosting to 11.0.0, and #718 updates the companion Serilog hosting integration.
 
 #719 merged. #718 is running CI on a refreshed head. The older Avalonia group
 in #717 is superseded by the package set in #754 and the remaining update.
+
+#754 has the Spectre fix and desktop Avalonia 12.2.1. The follow-up updates
+Android Avalonia and AndroidX Core, Serilog and its File sink, TraceEvent,
+System.Management, SystemEvents, MaxMind.GeoIP2, the xUnit framework with its
+VSTest-compatible package, and the launcher toolchain. The Go, NuGet and
+GitHub release metadata identify these as stable. The existing GitHub
+Actions pins are current.
+
+The latest native VPNRouter core release is already pinned for desktop and
+Android. Upstream sing-box 1.14.7 is newer than the desktop fallback and
+Flowseal tg-ws-proxy 1.12.0 and PyPI pycparser 3.12 are newer than their
+Windows runtime pins. Those pins require the packaging and live Windows
+gates documented in tools/native-deps.md. The SDK pins match the current
+.NET 10 LTS SDK (10.0.404). SkiaSharp 4.158.0 ships different native assets
+from the Avalonia.Skia 12.2.1 graph, which uses 3.119.4. The follow-up keeps
+3.119.4 for the desktop managed/native pair.
+
+Source and XML checks are complete. Hosted checks on the follow-up head and
+combined compatibility with #718 and #754 are pending.

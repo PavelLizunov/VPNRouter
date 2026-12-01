@@ -109,7 +109,7 @@
        Phase 4 (2026-05-18): Newtonsoft.Json dropped — AndroidUpdater
        migrated to STJ; Core no longer references Newtonsoft. -->
   <ItemGroup>
-    <PackageReference Include="Serilog" Version="3.1.1" />
+    <PackageReference Include="Serilog" Version="4.4.1" />
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
     <!-- Phase 6 Wave 31a (commit b446f3d) added Vecc.YamlDotNet.Analyzers.StaticGenerator
          to Core.csproj for the StaticDeserializerBuilder swap in
@@ -135,10 +135,10 @@
     <!-- Wave 23 (Phase 5, 2026-05-18) — Avalonia 12.0.3 bump on the
          net10.0-android36.0 TFM. The Wave 12 11.3.12 pin block is removed
          now that .NET 10 + Android 36 toolchain is available locally. -->
-    <PackageReference Include="Avalonia" Version="12.0.3" />
-    <PackageReference Include="Avalonia.Android" Version="12.0.3" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.0.3" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.0.3" />
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Android" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <!-- v2.32.0 (2026-05-07) — FileProvider for auto-update APK
          hand-off (Android 7+ requires content:// URIs in cross-app
@@ -146,7 +146,7 @@
          transitively, but Core.Content.FileProvider isn't in the
          transitive set, so we add it explicitly. ~50 KB on top of
          the existing AndroidX surface. -->
-    <PackageReference Include="Xamarin.AndroidX.Core" Version="1.17.0.2" />
+    <PackageReference Include="Xamarin.AndroidX.Core" Version="1.19.1" />
   </ItemGroup>
 
   <!-- libbox.aar — sing-box gomobile binding. Built locally via:
