@@ -34,17 +34,21 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 - [x] **P2** - Android Simple Home omits the current subscription server and its picker, the eligible Assistant and video help. Its routing controls differ from Windows Home. Confirmed at 448ffcc3 against the synthetic acceptance fixture. Resolved in the source of PR #763. Exact-head Android device acceptance is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 
+- [x] **P3** - Standard v2.51.1-r8 could show a tilted diagnostics chevron while the inline Assistant expander first rendered. PR #761 superseded the expander with a Diagnostics tab. The narrow desktop tests exercise the tab and capture the diagnostics panel. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
+
 - [x] **P2** - PR #761 closed the Assistant when X was clicked during an operation, hiding its cancellation or decline result. X now follows the same active-operation cancellation and idle dismissal paths as Escape. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 - [x] **P2** - The 380 x 300 Assistant fixture expected a click inside the taller Diagnostics sheet to hit the scrim. The corrected fixture intersects the exposed scrim with the hero and verifies both the hit target and the lack of click-through. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 - [x] **P2** - The Assistant icon was added as an inline path, bypassing the pinned Lucide pipeline. The desktop now reads the generated path for the pinned source SVG. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 
 - [x] **P2** - PR #761 at `622ec898` tried to focus the Assistant close button before Avalonia attached the sheet's content on first open. The follow-up schedules focus after layout and tests the attachment and visibility of the closed composer. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 
+- [ ] **P2** - A successful Pages deployment at the same source commit can leave the public APT index on the previous stable. On the 2.51.2 cut, two successful runs left the new package URL at 404. A deployment from a different workflow revision restored the signed 2.51.2 feed. [Publication evidence](phase-stable-2.51.2-2026-11-29.md#distribution).
+
 - [x] **P2** - PR #758 at `607d94a3` announced Disconnected while a retiring Mieru tunnel still owned its Android VPN interface. The follow-up records Disconnecting until retirement and keeps Connect available. [Android stop](phase-android-late-close-state-2026-11-29.md).
 
-- [x] **P2** - Android published a permanent tunnel-closing error for a slow native close, kept it after the engine and descriptors had closed, and rejected a reconnect during late retirement. Sanitized owner evidence shows a real slow Mieru outbound close. RESOLVED in source (PR #758, code head b2334727): one bounded close barrier publishes Disconnected for the user stop, waits for a newer start, reports an actionable restart error only after the deadline, and clears it on late completion. Device retest pending. [Android late close](phase-android-late-close-state-2026-11-29.md).
+- [x] **P2** - Android published a permanent tunnel-closing error for a slow native close, kept it after the engine and descriptors had closed, and rejected a reconnect during late retirement. Sanitized owner evidence shows a real slow Mieru outbound close. RESOLVED v2.51.2 (PR #758). The app shows Disconnecting until the VPN closes and queues a new connection. The published r2 passed the Android 14 ARM64 slow-stop, reconnect, cancellation and Home-button scenarios. [Android late close](phase-android-late-close-state-2026-11-29.md).
 
-- [x] **P2** - Android 14 accepted a removed package name in the VPN builder and VPNRouter counted it as active. Confirmed in mixed include and exclude selections on ARM64 at `0564104b`. PR #756 now checks the package manager before registering each entry. Resolved in source, device retest pending. [Android hotfix](phase-android-subscription-routing-2026-11-29.md).
+- [x] **P2** - Android 14 accepted a removed package name in the VPN builder and VPNRouter counted it as active. Confirmed in mixed include and exclude selections on ARM64 at `0564104b`. PR #756 now checks the package manager before registering each entry. RESOLVED v2.51.2. The published r2 passed all six per-app scenarios on Android 14 ARM64. [Android hotfix](phase-android-subscription-routing-2026-11-29.md).
 
 - [x] **P2** - A package uninstalled after selection blocked Android VPN startup in exclude mode. PR #756 applies the installed subset and retains the saved selection. [2.51.2 hotfix](phase-android-subscription-routing-2026-11-29.md).
 - [x] **P2** - Android opens the manual tab for subscription users and shows subscription servers without protocol categories. Fixed in source with source-aware Advanced entry and shared protocol grouping. Exact-head APK device verification is tracked in the [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
@@ -303,6 +307,8 @@ Historical source-verified findings, not live reproductions; full evidence, boun
 - [ ] **P2 RESEARCH ONLY** — NIGHT-MEASURE: profile owner-record monitor enumeration/read/parse work before optimizing; CPU regression, physical disk bottleneck and handle leak NOT established — `VPNRouter.Core/Services/TunOwnershipLock.cs:174–240`; `VPNRouter.Core/Services/ProcessOwnership.cs:477–547`; morning report section 3 — TBD
 
 ## Resolved (history)
+
+- [x] **P2** - Dependabot #754 at 704a694d failed the hosted Linux and Windows compile gates with CS0507 after Spectre.Console.Cli 0.57.2 made command execution overrides public. Updated all 14 affected overrides in #754. Runtime verification is tracked by the PR checks.
 
 - [x] **P1** - PR #740 updates the stale SignPath workflow assertion to require shared stamping, tag identity and exact HEAD.
 - [x] **P2** - PR #740 selects the hosted Windows package run by its title and covers resume after a successful updater-only run.
