@@ -55,8 +55,8 @@ the owner session are not.
 
 - Only one native engine slot exists. A retired session stays owned until Libbox main
   is idle, its descriptors are closed and its sidecar future completed successfully.
-- A user stop publishes Disconnected promptly and never a permanent error before the
-  bounded deadline. The real close republishes the terminal record and broadcast.
+- A user stop publishes Disconnecting while the engine still owns the tunnel.
+  Confirmed retirement publishes Disconnected and broadcasts the terminal state.
 - A newer start waits for the same retirement up to the deadline, aborts immediately
   on stop, selection or revoke supersession, and reports one actionable error only if
   the close is genuinely stuck.
@@ -72,7 +72,7 @@ the owner session are not.
 1. Add `AndroidTunnelClose` with a session barrier, 30 s stuck deadline, 20 s fallback
    start wait and a clock/pause/condition seam for host-JVM tests. The 30 s bound
    covers the observed slow Mieru close envelope without changing the core.
-2. `stopTunnel` publishes Disconnected before retirement when it owns the state, always
+2. `stopTunnel` publishes Disconnecting before retirement when it owns the state, always
    retires, schedules checks while unconfirmed and writes conditionally.
 3. `startTunnel` replaces the immediate `previousTunnelClosed` rejection with the
    bounded wait; a timeout publishes `tunnel-close-stuck`.
@@ -92,15 +92,17 @@ the owner session are not.
   clears the report. Core protocol behavior is unchanged.
 - A session can outlive its service instance. Completion uses the newest service as
   reporter when one exists and writes preferences under the shared class monitor.
-- No device reproduction is available. The delayed branch is deterministic in JVM
-  tests; the owner device check remains separate.
+- The delayed branch reproduced on a native Android 14 ARM64 emulator. The owner's
+  Android 17 device supplied diagnostics for the original failure.
 
 ## Rollback
 
-Revert the implementation commit. There is no data or schema migration and the state
-record stays compatible.
+To roll back the combined Android lifecycle change on a new branch, revert
+merge commit `314ca0c7` relative to its first parent. This includes the final
+Disconnecting-state and test changes from `cbfc32de` and `cc23554a`. The
+per-app fix predates that merge. No data migration is required.
 
-## Verification gates
+## Initial implementation checks at b2334727
 
 1. Build - PASS: PR #758 `compile` at b2334727 built the Release arm64 APK,
    including the new `AndroidJavaSource`; no local SDK build.
@@ -124,7 +126,7 @@ record stays compatible.
 - The real native close duration varies with outbound state. Thirty seconds is a bound
   above the observed envelope, not a diagnosis.
 
-## Outcome
+## Initial outcome at b2334727
 
 - Source: `VpnRouterService` now uses one static `AndroidTunnelClose` barrier. The user
   stop publishes Disconnected, the barrier keeps the native engine, descriptors and
@@ -150,8 +152,12 @@ record stays compatible.
 - Follow-up: lead device run on the synthetic Mieru peer; check no stale error at
   4.5/12.5/26 s, a fresh disconnected record when VPN and TUN are gone, and one new
   session after Connect. Merge, tag and release remain parent-owned.
-- Rollback: revert 1218e048 and b2334727; no data or schema migration.
+- This initial implementation was superseded before merge. See Rollback for the released change.
 
 ## Pre-merge follow-up
 
 At 607d94a3 the service wrote Disconnected before even requesting native shutdown. Show Disconnecting in Standard's phone UI and quick settings while resources remain owned. Keep Connect available during retirement and publish the terminal state only on completion. Verify service-state ordering, tile decoding and dead-process recovery, then repeat all three Mieru device cases on the exact APK. The owner approved PR merge, a new 2.51.2-r2 and stable after the combined gates.
+
+## Released behavior
+
+PR #758 merged at `314ca0c7` after an independent review of `cc23554a` and all eight CI checks. The published r2 app displayed Disconnecting while the old VPN retired. On Android 14 ARM64, Home accepted Connect 2.49 seconds after Stop and established one fresh session at 9.04 seconds. The stop, queued reconnect and cancelled reconnect cases also passed. The exact owner-device cleanup time remains unknown. See the [v2.51.2 release record](phase-stable-2.51.2-2026-11-29.md).
