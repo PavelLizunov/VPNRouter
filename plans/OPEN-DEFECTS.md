@@ -16,6 +16,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P3** - Standard v2.51.1-r8 could show a tilted diagnostics chevron while the inline Assistant expander first rendered. PR #761 superseded the expander with a Diagnostics tab. The narrow desktop tests exercise the tab and capture the diagnostics panel. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
+
 - [ ] **P2** - Review of PR #763 at afd607c4 found that reopening the Assistant from Home clears the draft for the same subscription and that a canceled or failed request can leave stale status above the next confirmation. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 - [ ] **P3** - Pixel 6 captures at afd607c4 measured the empty Assistant composer hint near 2.1:1 in light and 2.4:1 in dark. The Android Fluent template attenuates the placeholder brush. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 

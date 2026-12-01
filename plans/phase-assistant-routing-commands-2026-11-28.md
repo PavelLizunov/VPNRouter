@@ -13,6 +13,8 @@ Expose the assistant input on Simple Home and let a subscriber request that game
 
 ## Verification
 
+PR #755 tested two fixed chevron directions for the former inline diagnostics expander. The shipped Assistant sheet in PR #761 uses Settings and Diagnostics tabs. Its narrow desktop fixtures verify tab navigation and capture the Diagnostics tab at 380 px.
+
 1. Build the changed client in hosted CI.
 2. Test parsing, both route changes, empty results, cancellation and undo.
 3. Check both languages and align the user-visible descriptions with the generated rules.
