@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -13,6 +14,7 @@ using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using Orientation = Avalonia.Layout.Orientation;
 using IconLabel = VPNRouter.UI.Controls.IconLabel;
+using CoreStrings = VPNRouter.Core.Localization.Strings;
 
 namespace VPNRouter.Android;
 
@@ -42,12 +44,18 @@ public partial class AndroidApp
     private TextBlock? _subsAggStatusText;
     private TextBlock? _subsAggSectionHeaderLabel;
 
+    private sealed record SubscriptionGroupControls(Expander Expander, TextBlock Protocols, StackPanel Rows);
+    private readonly Dictionary<ProtocolGroup, SubscriptionGroupControls> _subsAggGroups = new();
+    private HashSet<ProtocolGroup>? _subsAggExpandedByUser;
+    private bool _updatingSubscriptionGroups;
+
     private readonly HashSet<string> _subsAggTestingKeys = new(StringComparer.OrdinalIgnoreCase);
 
     private Dictionary<string, AndroidStorage.ServerTestResultDto> _subsAggResults =
         new(StringComparer.OrdinalIgnoreCase);
 
     private CancellationTokenSource? _subsAggTestAllCts;
+    private (int Done, int Total) _subsAggTestAllProgress;
 
     // Coalesces a burst of probe results into one aggregated-list rebuild; Interlocked because up to 4 probes complete concurrently.
     private int _subsAggRebuildScheduled;
@@ -219,7 +227,11 @@ public partial class AndroidApp
         };
         ToolTip.SetTip(_subsAutoSelectChk, Localization.AutoSelectBestServerTip);
         _subsAutoSelectChk.IsCheckedChanged += (_, _) =>
-            AndroidStorage.SetAutoSelectBestServer(_subsAutoSelectChk.IsChecked == true);
+        {
+            var enabled = _subsAutoSelectChk.IsChecked == true;
+            if (AndroidStorage.GetAutoSelectBestServer() != enabled)
+                AndroidStorage.SetAutoSelectBestServer(enabled);
+        };
         var autoSelectBorder = new Border
         {
             BorderBrush = GetBrush("BorderDefaultBrush"),
@@ -356,7 +368,8 @@ public partial class AndroidApp
             Child = headerGrid,
         };
 
-        _subsAggListStack = new StackPanel { Spacing = 0 };
+        _subsAggListStack = new StackPanel { Spacing = 4, Margin = new Thickness(4) };
+        _subsAggGroups.Clear();
         _subsAggEmptyHint = new TextBlock
         {
             Text = Localization.AdvSubscribeAggregatedEmpty,
@@ -479,19 +492,122 @@ public partial class AndroidApp
         };
     }
 
+    private IEnumerable<AndroidSubscriptionRefresh.FeedRow> AggregatedSubscriptionExits() =>
+        AndroidSubscriptionRefresh.EnabledFeedExits(_subs).Where(row => !string.IsNullOrWhiteSpace(row.Row.Server));
+
     private void RebuildAggregatedServerList()
     {
         if (_subsAggListStack is null || _subsAggEmptyHint is null) return;
-        _subsAggListStack.Children.Clear();
+
+        var groups = ProtocolGroups.Group(AggregatedSubscriptionExits(), row => row.Row);
+        var categories = groups.Select(group => group.Key).ToHashSet();
+        foreach (var key in _subsAggGroups.Keys.Where(key => !categories.Contains(key)).ToArray())
+        {
+            _subsAggListStack.Children.Remove(_subsAggGroups[key].Expander);
+            _subsAggGroups.Remove(key);
+        }
+        if (_subsAggExpandedByUser is { Count: > 0 } expanded && !expanded.Overlaps(categories))
+            _subsAggExpandedByUser = null;
 
         var choice = AndroidStorage.SelectedSubscriptionRow();
-        foreach (var feed in _subs.Where(s => s is { Enabled: true, Servers: not null }))
+        var selected = choice == null ? null : choice.In(_subs.Find(feed =>
+            feed is { Enabled: true } && feed.Id == choice.Feed.Id && feed.Url == choice.Feed.Url));
+        var defaultCategory = selected == null ? groups.FirstOrDefault()?.Key : ProtocolGroups.Of(selected);
+        var expandAll = groups.Sum(group => group.Count()) <= ProtocolGroups.ExpandedListLimit;
+
+        _updatingSubscriptionGroups = true;
+        try
         {
-            var selected = choice?.In(feed);
-            foreach (var server in feed.Servers.Where(s => !string.IsNullOrWhiteSpace(s?.Server)))
-                _subsAggListStack.Children.Add(BuildAggregatedServerRow(feed, server, selected));
+            for (var index = 0; index < groups.Count; index++)
+            {
+                var group = groups[index];
+                if (!_subsAggGroups.TryGetValue(group.Key, out var controls))
+                {
+                    controls = BuildSubscriptionGroup(group.Key);
+                    _subsAggGroups.Add(group.Key, controls);
+                    _subsAggListStack.Children.Insert(index, controls.Expander);
+                }
+                var rows = group.OrderByDescending(row => ReferenceEquals(row.Row, selected)).ToArray();
+                controls.Protocols.Text = ProtocolGroups.Describe(group.Key, rows.Select(row => row.Row));
+                controls.Expander.IsExpanded = _subsAggExpandedByUser?.Contains(group.Key) ??
+                    (expandAll || group.Key == defaultCategory);
+                controls.Rows.Children.Clear();
+                foreach (var row in rows)
+                    controls.Rows.Children.Add(BuildAggregatedServerRow(row.Feed, row.Row, selected));
+            }
         }
-        _subsAggEmptyHint.IsVisible = _subsAggListStack.Children.Count == 0;
+        finally
+        {
+            _updatingSubscriptionGroups = false;
+        }
+        _subsAggEmptyHint.IsVisible = groups.Count == 0;
+        _subsAggEmptyHint.Text = groups.Count == 0 && AndroidSubscriptionRefresh.HasSingleHopOnlyFeed(_subs)
+            ? CoreStrings.SmpTurnRelayOnlyHops : Localization.AdvSubscribeAggregatedEmpty;
+    }
+
+    private SubscriptionGroupControls BuildSubscriptionGroup(ProtocolGroup category)
+    {
+        var name = ProtocolGroups.Name(category);
+        var title = new TextBlock
+        {
+            Text = name,
+            FontSize = UiScale.Fs(12),
+            FontWeight = FontWeight.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        title.BindToken(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        var protocols = new TextBlock
+        {
+            FontSize = UiScale.Fs(10),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        protocols.BindToken(TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        var labels = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { title, protocols },
+        };
+        Grid.SetColumn(labels, 1);
+        var rows = new StackPanel();
+        var expander = new Expander
+        {
+            Header = new Grid
+            {
+                MinHeight = 48,
+                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                ColumnSpacing = 8,
+                Children = { BuildProtocolDisc(category), labels },
+            },
+            Content = rows,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Padding = new Thickness(0),
+        };
+        AutomationProperties.SetName(expander, name);
+        expander.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != Expander.IsExpandedProperty || _updatingSubscriptionGroups) return;
+            if (expander.IsExpanded)
+            {
+                _subsAggExpandedByUser = [category];
+                _updatingSubscriptionGroups = true;
+                try
+                {
+                    foreach (var other in _subsAggGroups.Values)
+                        if (other.Expander != expander) other.Expander.IsExpanded = false;
+                }
+                finally
+                {
+                    _updatingSubscriptionGroups = false;
+                }
+            }
+            else
+            {
+                _subsAggExpandedByUser = _subsAggGroups
+                    .Where(group => group.Value.Expander.IsExpanded).Select(group => group.Key).ToHashSet();
+            }
+        };
+        return new SubscriptionGroupControls(expander, protocols, rows);
     }
 
     private Control BuildAggregatedServerRow(SubscriptionEntry source, VlessServerEntry srv, VlessServerEntry? selected)
@@ -504,17 +620,13 @@ public partial class AndroidApp
 
     private async Task OnSubsAggTestAllClicked()
     {
-        var aggregated = _subs
-            .Where(s => s != null && s.Enabled && s.Servers != null)
-            .SelectMany(s => s.Servers)
-            .Where(s => !string.IsNullOrWhiteSpace(s?.Server))
-            .ToList();
-        if (aggregated.Count == 0) return;
         if (_subsAggTestAllCts is not null)
         {
             try { _subsAggTestAllCts.Cancel(); } catch { }
             return;
         }
+        var aggregated = AggregatedSubscriptionExits().Select(row => row.Row).ToList();
+        if (aggregated.Count == 0) return;
 
         _subsAggTestAllCts = new CancellationTokenSource();
         var ct = _subsAggTestAllCts.Token;
@@ -550,7 +662,11 @@ public partial class AndroidApp
                 {
                     sem.Release();
                     var n = Interlocked.Increment(ref done);
-                    Dispatcher.UIThread.Post(() => UpdateAggregatedProgressText(n, total));
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_subsAggTestAllCts?.Token == ct)
+                            UpdateAggregatedProgressText(n, total);
+                    });
                 }
             });
             await Task.WhenAll(tasks);
@@ -564,6 +680,7 @@ public partial class AndroidApp
             if (_subsAggStatusText is not null)
                 _subsAggStatusText.Text = string.Format(Localization.SrvProgressDoneFmt, reachable, total);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         finally
         {
             _subsAggTestingKeys.Clear();
@@ -629,6 +746,7 @@ public partial class AndroidApp
 
     private void UpdateAggregatedProgressText(int done, int total)
     {
+        _subsAggTestAllProgress = (done, total);
         if (_subsAggStatusText is null) return;
         _subsAggStatusText.Text = string.Format(Localization.SrvProgressFmt, done, total);
     }
@@ -636,12 +754,19 @@ public partial class AndroidApp
     private void ReseedSubscribeTabState()
     {
         _subs = AndroidStorage.GetSubscriptions();
-        _refreshingIds.Clear();
         _pendingDeleteId = null;
         _editingId = null;
-        _subsAggTestingKeys.Clear();
-        _subsAggResults = AndroidStorage.GetServerTestResults();
-        if (_subsAggStatusText is not null) _subsAggStatusText.Text = string.Empty;
+        if (_subsAggTestingKeys.Count == 0)
+            _subsAggResults = AndroidStorage.GetServerTestResults();
+        if (_subsAggTestAllCts is not null)
+        {
+            if (_subsAggTestAllBtn is not null) _subsAggTestAllBtn.Content = Localization.SrvTesting;
+            UpdateAggregatedProgressText(_subsAggTestAllProgress.Done, _subsAggTestAllProgress.Total);
+        }
+        else if (_subsAggStatusText is not null)
+        {
+            _subsAggStatusText.Text = string.Empty;
+        }
         if (_subsAutoSelectChk is not null)
             _subsAutoSelectChk.IsChecked = AndroidStorage.GetAutoSelectBestServer();
         RebuildSubsList();

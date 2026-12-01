@@ -2,8 +2,10 @@ using System.ComponentModel;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using VPNRouter.App.Services;
@@ -15,20 +17,39 @@ namespace VPNRouter.App.Views.Pages;
 public partial class SimplePage : UserControl
 {
     private readonly SubscriptionServerPicker _picker;
-    private readonly StackPanel _checksPanel;
     private readonly ToggleButton _changeServer;
     private readonly Button _appRules;
+    private readonly Button _applyPending;
+    private readonly StackPanel _hero;
+    private readonly ScrollViewer _homeScroll;
+    private readonly Border _assistantEntry;
+    private readonly Button _assistantLauncher;
+    private readonly TextBlock _assistantEntryLabel;
+    private readonly Grid _assistantOverlay;
+    private readonly AssistantSetupPanel _assistant;
     private MainWindowViewModel? _viewModel;
     private bool _refreshQueued;
+    private bool _dismissOnScrimRelease;
 
     public SimplePage()
     {
         InitializeComponent();
         _picker = this.FindControl<SubscriptionServerPicker>("SimplePicker")!;
-        _checksPanel = this.FindControl<StackPanel>("SimpleChecks")!;
         _changeServer = this.FindControl<ToggleButton>("SimpleChangeServer")!;
         _appRules = this.FindControl<Button>("SimpleAppRules")!;
-        _picker.LinkTransferred += this.FindControl<SubscriptionLinkEditor>("SimpleLink")!.SetDraft;
+        _applyPending = this.FindControl<Button>("SimpleApplyPending")!;
+        _hero = this.FindControl<StackPanel>("SimpleHero")!;
+        _homeScroll = this.FindControl<ScrollViewer>("SimpleContentScroll")!;
+        _assistantEntry = this.FindControl<Border>("AssistantEntry")!;
+        _assistantLauncher = this.FindControl<Button>("OpenAssistant")!;
+        _assistantEntryLabel = this.FindControl<TextBlock>("AssistantEntryLabel")!;
+        _assistantOverlay = this.FindControl<Grid>("AssistantOverlay")!;
+        _assistant = this.FindControl<AssistantSetupPanel>("SetupAssistant")!;
+        _assistant.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsVisibleProperty) RefreshAssistantEntry();
+        };
+        _assistant.CloseRequested += DismissAssistant;
         _picker.CloseRequested += () =>
         {
             if (_viewModel is { } vm) vm.SmpFormExpanded = false;
@@ -38,31 +59,55 @@ public partial class SimplePage : UserControl
         {
             if (_viewModel?.SmpPickerVisible == false) _changeServer.Focus();
         };
-        AttachedToVisualTree += (_, _) => Bind(DataContext as MainWindowViewModel);
+        AttachedToVisualTree += (_, _) =>
+        {
+            Bind(DataContext as MainWindowViewModel);
+            SyncThemeLogo();
+        };
+        ActualThemeVariantChanged += (_, _) => SyncThemeLogo();
         DetachedFromVisualTree += (_, _) => Bind(null);
         DataContextChanged += (_, _) =>
         {
-            if (this.IsAttachedToVisualTree()) Bind(DataContext as MainWindowViewModel);
+            if (this.IsAttachedToVisualTree())
+            {
+                Bind(DataContext as MainWindowViewModel);
+                SyncThemeLogo();
+            }
         };
-        // The connecting arc of the status emblem spins only when the system allows animations; with reduced motion
-        // it stays a still accent arc and the state word carries the meaning.
+        // With reduced motion the connection ring stays still and the status text carries the meaning.
         Classes.Set("calm", !UiMotion.Allowed());
     }
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
 
+    private void SyncThemeLogo()
+    {
+        if (_viewModel is { } vm)
+            vm.IsDarkTheme = ActualThemeVariant == ThemeVariant.Dark;
+    }
+
     private void Bind(MainWindowViewModel? viewModel)
     {
-        if (_viewModel != null) _viewModel.PropertyChanged -= OnSourceChanged;
+        if (!ReferenceEquals(_viewModel, viewModel)) CloseAssistantSheet(restoreFocus: false);
+        if (_viewModel != null)
+            _viewModel.PropertyChanged -= OnSourceChanged;
         _viewModel = viewModel;
-        if (_viewModel != null) _viewModel.PropertyChanged += OnSourceChanged;
+        if (_viewModel != null)
+            _viewModel.PropertyChanged += OnSourceChanged;
         Refresh();
     }
 
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName is nameof(MainWindowViewModel.IsSimpleMode))
+            RefreshAssistantEntry();
+
         if (args.PropertyName is not (null or "" or nameof(MainWindowViewModel.SmpPickerVisible) or
-            nameof(MainWindowViewModel.SmpHasRefreshableSubscriptions) or nameof(MainWindowViewModel.IsRussian)) || _refreshQueued)
+            nameof(MainWindowViewModel.SmpHasSubscriptionServers) or
+            nameof(MainWindowViewModel.HasPendingAppChanges) or
+            nameof(MainWindowViewModel.CanApplyAppChanges) or
+            nameof(MainWindowViewModel.IsConnected) or
+            nameof(MainWindowViewModel.IsRussian)) || _refreshQueued)
             return;
 
         _refreshQueued = true;
@@ -79,19 +124,76 @@ public partial class SimplePage : UserControl
         var open = _changeServer.IsEnabled && _viewModel?.SmpPickerVisible == true;
         if (!open && _picker.IsVisible) _picker.Close();
         _picker.IsVisible = open;
-        _checksPanel.IsVisible = _viewModel is { SmpHasConfig: true } vm &&
-            (vm.SmpHasSubscriptionServers || vm.SmpHasRefreshableSubscriptions);
-        var checkButton = this.FindControl<ToggleButton>("SimpleCheckServers")!;
-        this.FindControl<TextBlock>("SimpleCheckServersLabel")!.Text = Strings.SmpCheckServers;
-        AutomationProperties.SetName(checkButton, Strings.SmpCheckServers);
         _appRules.Content = Strings.SmpApplicationRules;
+
+        _applyPending.Content = Strings.SmpApplyServiceNow;
+        AutomationProperties.SetName(_applyPending, Strings.SmpApplyServiceNow);
+        _applyPending.IsVisible = _viewModel?.CanApplySimplePendingChanges == true;
+
+        _assistantEntryLabel.Text = Strings.AssistantTitle;
+        AutomationProperties.SetName(_assistantLauncher, Strings.AssistantTitle);
+        RefreshAssistantEntry();
     }
 
-    private void ToggleServerChecks(object? sender, RoutedEventArgs args)
+    private void RefreshAssistantEntry()
     {
-        if (sender is not ToggleButton { IsChecked: true } || _viewModel is not { SmpHasSubscriptionServers: true } vm ||
-            vm.IsTestingServers || vm.IsDeepTestingServers || vm.SmpSubscriptionsRefreshing) return;
-        if (vm.TestAllSubscriptionServersCommand.CanExecute(null)) vm.TestAllSubscriptionServersCommand.Execute(null);
+        _assistantEntry.IsVisible = _viewModel?.IsSimpleMode == true && _assistant.IsVisible;
+        if (!_assistantEntry.IsVisible) CloseAssistantSheet(restoreFocus: false);
+    }
+
+    private void OpenAssistant_Click(object? sender, RoutedEventArgs args)
+    {
+        if (!_assistantEntry.IsVisible || _assistantOverlay.IsVisible) return;
+        _assistantOverlay.IsVisible = true;
+        _hero.IsEnabled = _homeScroll.IsEnabled = false;
+        _assistant.PrepareForOpen();
+    }
+
+    private void CloseAssistantSheet(bool restoreFocus)
+    {
+        if (!_assistantOverlay.IsVisible) return;
+        _dismissOnScrimRelease = false;
+        _assistantOverlay.IsVisible = false;
+        _hero.IsEnabled = _homeScroll.IsEnabled = true;
+        if (restoreFocus && _assistantLauncher.IsEffectivelyVisible) _assistantLauncher.Focus();
+    }
+
+    private void AssistantOverlay_KeyDown(object? sender, KeyEventArgs args)
+    {
+        if (args.Key != Key.Escape) return;
+        args.Handled = true;
+        DismissAssistant();
+    }
+
+    private void DismissAssistant()
+    {
+        if (_assistant.IsBusy) _assistant.CancelOperation();
+        else CloseAssistantSheet(restoreFocus: true);
+    }
+
+    private void AssistantScrim_PointerPressed(object? sender, PointerPressedEventArgs args)
+    {
+        // The request's window handler can decline a confirmation on press. Keep the sheet open for that click.
+        _dismissOnScrimRelease = !_assistant.IsBusy && args.GetCurrentPoint(_assistantOverlay).Properties.IsLeftButtonPressed;
+        args.Handled = true;
+    }
+
+    private void AssistantScrim_PointerReleased(object? sender, PointerReleasedEventArgs args)
+    {
+        args.Handled = true;
+        if (_dismissOnScrimRelease && args.InitialPressMouseButton == MouseButton.Left)
+            CloseAssistantSheet(restoreFocus: true);
+        _dismissOnScrimRelease = false;
+    }
+
+    private void AssistantScrim_PointerExited(object? sender, PointerEventArgs args) => _dismissOnScrimRelease = false;
+
+    private void OnHeroRingClicked(object? sender, Avalonia.Input.PointerReleasedEventArgs args)
+    {
+        if (_viewModel is not { } vm || vm.SimpleCtaIsConnecting) return;
+        if (!vm.IsConnected && !vm.SmpCanConnect) return;
+        if (vm.SmpToggleConnectCommand.CanExecute(null))
+            vm.SmpToggleConnectCommand.Execute(null);
     }
 
     private void OpenAppRules(object? sender, RoutedEventArgs args) => _viewModel?.OpenSimpleApplicationRules();

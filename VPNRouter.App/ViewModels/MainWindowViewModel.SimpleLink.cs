@@ -29,15 +29,21 @@ public partial class MainWindowViewModel
         }
     }
 
+    internal readonly record struct SimpleLinkSaveResult(string? Error, string? Notice);
+
     // The editor owns the draft. The view supplies its lifetime so a cancelled or edited submission
     // cannot publish a late network result to the settings or to a different view.
-    internal async Task<string?> SaveSimpleLinkAsync(string input, Func<bool> isCurrent)
+    internal async Task<string?> SaveSimpleLinkAsync(string input, Func<bool> isCurrent) =>
+        (await SaveSimpleLinkDetailedAsync(input, isCurrent)).Error;
+
+    internal async Task<SimpleLinkSaveResult> SaveSimpleLinkDetailedAsync(string input, Func<bool> isCurrent)
     {
-        if (SafeMode.Enabled) return Strings.ApplyFailed;
-        if (_savingSimpleLink || !CanSaveSimpleLink()) return Strings.SmpLinkSaveBusy;
+        if (SafeMode.Enabled) return new(Strings.ApplyFailed, null);
+        if (_savingSimpleLink || !CanSaveSimpleLink()) return new(Strings.SmpLinkSaveBusy, null);
         input = input.Trim();
         var kind = SimpleInputDetector.Classify(input);
-        if (kind == SmpInputKind.Invalid || input.Any(char.IsControl)) return Strings.SmpLinkInputInvalid;
+        if (kind == SmpInputKind.Invalid || (kind == SmpInputKind.SubscriptionUrl && input.Any(char.IsControl)))
+            return new(Strings.SmpLinkInputInvalid, null);
 
         var choiceUnchanged = CaptureSimpleChoice(out _);
         var generation = _connectionGeneration;
@@ -49,22 +55,33 @@ public partial class MainWindowViewModel
         try
         {
             VlessServerEntry? server = null;
+            VlessServerEntry[]? pair = null;
             SubscriptionEntry? feed = null;
             var refreshFailed = false;
             SubscriptionInputAction action = default;
             if (kind == SmpInputKind.ServerUri)
             {
-                server = ParseSimpleServerLink(input, out var error);
-                if (server == null) return error;
+                if (input.IndexOfAny(['\r', '\n']) >= 0)
+                {
+                    pair = ServerUriParser.ParseTurnRelayPair(input, out _);
+                    if (pair == null) return new(Strings.SmpTurnRelayChainRequired, null);
+                    server = pair[^1];
+                }
+                else
+                {
+                    if (input.Any(char.IsControl)) return new(Strings.SmpLinkInputInvalid, null);
+                    server = ParseSimpleServerLink(input, out var error);
+                    if (server == null) return new(error, null);
+                }
             }
             else
             {
                 if (!Uri.TryCreate(input, UriKind.Absolute, out var uri) || string.IsNullOrWhiteSpace(uri.Host))
-                    return Strings.SmpLinkInputInvalid;
+                    return new(Strings.SmpLinkInputInvalid, null);
 
                 var registered = Subscriptions.Select(row => row.ToEntry()).ToList();
                 action = SimpleConnectPolicy.DecideSubscriptionInput(input, registered);
-                if (action == SubscriptionInputAction.Disabled) return SubscriptionDisabledMessage;
+                if (action == SubscriptionInputAction.Disabled) return new(SubscriptionDisabledMessage, null);
                 feed = registered.FirstOrDefault(entry => entry.Enabled && SimpleConnectPolicy.SameUrl(entry.Url, input))
                     ?? new SubscriptionEntry { Name = "simple", Url = input, Enabled = true };
                 if (action != SubscriptionInputAction.KeepCached)
@@ -79,18 +96,18 @@ public partial class MainWindowViewModel
             if (!isCurrent() || !CanSaveSimpleLink() || generation != _connectionGeneration || IsConnected != wasConnected ||
                 applyGeneration != _subscriptionRefreshApplyGeneration ||
                 revision != _routingSettingsRevision || !ReferenceEquals(settings, _settings) || !choiceUnchanged())
-                return Strings.SmpLinkSaveStale;
-            if (refreshFailed) return Strings.SyncEmpty;
+                return new(Strings.SmpLinkSaveStale, null);
+            if (refreshFailed) return new(Strings.SyncEmpty, null);
             if (server != null && input == SimpleSavedLink ||
                 feed != null && action == SubscriptionInputAction.KeepCached && SimpleConnectPolicy.SameUrl(input, SimpleSavedLink))
-                return null;
+                return new(null, Strings.SmpLinkAlreadySaved);
 
             var candidate = SnapshotDesktopSettings();
             var rememberConsumedLink = false;
             if (server != null)
             {
                 var dnsttError = CheckSimpleDnsttLink(server, out var existingRow, out rememberConsumedLink);
-                if (dnsttError != null) return dnsttError;
+                if (dnsttError != null) return new(dnsttError, null);
 
                 candidate.App.ConfigMode = "generated";
                 candidate.App.SubscriptionPreference = null;
@@ -104,10 +121,10 @@ public partial class MainWindowViewModel
                 else if (rememberConsumedLink)
                     candidate.Vless.Servers.Add(server);
                 else
-                    candidate.Vless.Servers = [server];
+                    candidate.Vless.Servers = pair?.ToList() ?? [server];
                 candidate.Vless.ActiveServer = server.Name ?? string.Empty;
                 SetLegacyManualServer(candidate.Vless, server);
-                RememberSimpleDirectLink(candidate.App, server, input);
+                RememberSimpleDirectLink(candidate.App, server, input, pair != null);
             }
             else
             {
@@ -117,22 +134,27 @@ public partial class MainWindowViewModel
             BackupConfigFile();
             _settingsStore.Save(candidate, AppPaths.ConfigYamlPath);
             PublishSavedSimpleLink(candidate, input, server != null);
-            if (rememberConsumedLink)
+            if (rememberConsumedLink || pair != null)
             {
                 _consumedServerInput = input;
                 _consumedServerEntry = SelectedServer?.SourceEntry;
             }
-            return null;
+            var loadedCount = server != null ? 1 : (feed?.Servers.Count(s => !s.IsTurnRelay) ?? SmpSelectableServerCount);
+            var countLabel = Strings.SmpKindServers(loadedCount);
+            var notice = wasConnected
+                ? Strings.SmpLinkSavedConnected(countLabel)
+                : Strings.SmpLinkSavedLoaded(countLabel);
+            return new(null, notice);
         }
         catch (Exception ex)
         {
             _logger.Warning("[Simple] Link save failed ({ErrorType})", ex.GetType().Name);
-            return Strings.ApplyFailed;
+            return new(Strings.ApplyFailed, null);
         }
         finally { _savingSimpleLink = false; }
     }
 
-    private bool CanSaveSimpleLink() => !_disposed && (IsSimpleMode || IsSubscribeMode) && SmpHasConfig &&
+    private bool CanSaveSimpleLink() => !_disposed && (IsSimpleMode || IsSubscribeMode) &&
         !SimpleCtaIsConnecting && !_isReconnecting && !SmpSubscriptionsRefreshing;
 
     private static void SelectSavedSimpleFeed(AppConfig app, SubscriptionEntry feed, SubscriptionInputAction action)
@@ -140,7 +162,8 @@ public partial class MainWindowViewModel
         var keepSelection = string.Equals(app.ConfigMode, "subscribe", StringComparison.OrdinalIgnoreCase) &&
             app.ActiveSubscriptionId == feed.Id;
         var selected = keepSelection ? feed.FindExactRow(app.ActiveSubscriptionServer, app.ActiveSubscriptionRow) : null;
-        selected ??= feed.Servers[0];
+        if (selected?.IsTurnRelay != false)
+            selected = feed.Servers.FirstOrDefault(row => !row.IsTurnRelay);
 
         if (action == SubscriptionInputAction.Replace) app.Subscriptions.Add(feed);
         else if (action == SubscriptionInputAction.KeepAndRefresh)
@@ -149,14 +172,14 @@ public partial class MainWindowViewModel
 
         app.ConfigMode = "subscribe";
         app.ActiveSubscriptionId = feed.Id;
-        app.ActiveSubscriptionServer = selected.Name;
-        app.ActiveSubscriptionRow = SubscriptionEntry.RowKey(selected);
+        app.ActiveSubscriptionServer = selected?.Name ?? string.Empty;
+        app.ActiveSubscriptionRow = selected == null ? null : SubscriptionEntry.RowKey(selected);
     }
 
-    private static void RememberSimpleDirectLink(AppConfig app, VlessServerEntry server, string input)
+    private static void RememberSimpleDirectLink(AppConfig app, VlessServerEntry server, string input, bool isPair = false)
     {
         // A legacy/manual edit of the row invalidates its original link without changing the usable server.
-        app.SimpleServerLink = input.Any(char.IsControl) ? null : input;
+        app.SimpleServerLink = !isPair && input.Any(char.IsControl) ? null : input;
         app.SimpleServerLinkRow = app.SimpleServerLink == null ? null : SubscriptionEntry.RowKey(server);
     }
 

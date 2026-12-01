@@ -1,10 +1,14 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using VPNRouter.App.Services;
 using VPNRouter.App.ViewModels;
 using Strings = VPNRouter.Core.Localization.Strings;
 
@@ -16,15 +20,61 @@ public partial class AssistantSetupPanel : UserControl
     private readonly List<SubscriptionViewModel> _subscriptions = [];
     private CancellationTokenSource? _request;
     private bool _diagnosingSource;
+    private bool _diagnosingConnection;
+    private bool _sourceSentToProvider;
+    private Control? _lastTrigger;
     private TaskCompletionSource<bool>? _confirmation;
+
+    internal event Action? CloseRequested;
+    internal bool IsBusy => _request != null;
 
     public AssistantSetupPanel()
     {
         InitializeComponent();
+        AssistantTabs.SelectionChanged += (_, _) =>
+        {
+            RefreshTabContents();
+            AssistantBodyScroll.Offset = default;
+        };
+        AssistantGoal.PropertyChanged += (_, args) =>
+        {
+            if (args.Property != TextBox.TextProperty) return;
+            UpdateComposer();
+            if (_request == null) AssistantStatus.Text = string.Empty;
+        };
         DataContextChanged += (_, _) => BindViewModel(DataContext as MainWindowViewModel);
         AttachedToVisualTree += (_, _) => BindViewModel(DataContext as MainWindowViewModel);
         DetachedFromVisualTree += (_, _) => BindViewModel(null);
         RefreshLabels();
+    }
+
+    internal void PrepareForOpen()
+    {
+        AssistantTabs.SelectedIndex = 0;
+        AssistantBodyScroll.Offset = default;
+
+        // On first open, the hidden UserControl's content attaches during layout.
+        CloseAssistant.Loaded -= FocusCloseAfterLoad;
+        if (CloseAssistant.IsAttachedToVisualTree()) CloseAssistant.Focus();
+        else CloseAssistant.Loaded += FocusCloseAfterLoad;
+    }
+
+    private void FocusCloseAfterLoad(object? sender, RoutedEventArgs args)
+    {
+        CloseAssistant.Loaded -= FocusCloseAfterLoad;
+        if (CloseAssistant.IsEffectivelyVisible) CloseAssistant.Focus();
+    }
+
+    private void CloseAssistant_Click(object? sender, RoutedEventArgs args) => CloseRequested?.Invoke();
+
+    private void AssistantTabs_KeyDown(object? sender, KeyEventArgs args)
+    {
+        if (args.KeyModifiers != KeyModifiers.None || args.Key is not (Key.Left or Key.Right)) return;
+        var tab = args.Key == Key.Left ? AssistantSettingsTab : AssistantDiagnosticsTab;
+        if (!tab.IsEffectivelyEnabled) return;
+        AssistantTabs.SelectedItem = tab;
+        tab.Focus(NavigationMethod.Directional);
+        args.Handled = true;
     }
 
     private void BindViewModel(MainWindowViewModel? vm)
@@ -51,6 +101,8 @@ public partial class AssistantSetupPanel : UserControl
     {
         if (args.PropertyName == nameof(MainWindowViewModel.IsSimpleMode) && _viewModel is { IsSimpleMode: false, IsInvokingAssistantControl: false })
             _request?.Cancel();
+        if (args.PropertyName == nameof(MainWindowViewModel.HasSourceConnection) && _request == null && _confirmation == null)
+            AssistantStatus.Text = string.Empty;
         if (args.PropertyName is nameof(MainWindowViewModel.IsRussian) or nameof(MainWindowViewModel.HasSourceConnection))
             RefreshLabels();
     }
@@ -58,6 +110,7 @@ public partial class AssistantSetupPanel : UserControl
     private void SubscriptionsChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {
         if (_confirmation != null || _diagnosingSource) _request?.Cancel();
+        else if (_request == null) AssistantStatus.Text = string.Empty;
         TrackSubscriptions();
         RefreshLabels();
     }
@@ -78,6 +131,7 @@ public partial class AssistantSetupPanel : UserControl
         if (args.PropertyName is nameof(SubscriptionViewModel.Url) or nameof(SubscriptionViewModel.Enabled))
         {
             if (_confirmation != null || _diagnosingSource) _request?.Cancel();
+            else if (_request == null) AssistantStatus.Text = string.Empty;
             RefreshLabels();
         }
     }
@@ -87,42 +141,69 @@ public partial class AssistantSetupPanel : UserControl
         var canPlan = _viewModel?.HasAssistantSubscription == true;
         var canUndo = _viewModel?.HasAssistantUndo == true;
         IsVisible = _request != null || canPlan || canUndo;
-        OpenAssistant.Content = Strings.AssistantTitle;
+        AssistantHeading.Text = Strings.AssistantTitle;
+        AutomationProperties.SetName(CloseAssistant, Strings.AssistantClose);
+        ToolTip.SetTip(CloseAssistant, Strings.AssistantClose);
+        AssistantSettingsTab.Content = Strings.TabSettings;
+        AssistantDiagnosticsTab.Content = Strings.AssistantDiagnostics;
+        AssistantDiagnosticsTab.IsEnabled = canPlan;
+        if (!canPlan) AssistantTabs.SelectedIndex = 0;
         AssistantGoal.Watermark = Strings.AssistantGoalHint;
         AutomationProperties.SetName(AssistantGoal, Strings.AssistantGoalHint);
-        AssistantNotice.Text = Strings.AssistantDataNotice;
+        AssistantCrashNotice.Text = Strings.AssistantCrashNotice;
         RunAssistant.Content = Strings.AssistantPlan;
-        ConfirmAssistant.Content = _diagnosingSource ? Strings.SourceDiagnosisSend : Strings.AssistantConfirm;
+        ConfirmAssistant.Content = _diagnosingSource
+            ? (_diagnosingConnection ? Strings.SourceConnectionSend : Strings.SourceDiagnosisSend)
+            : Strings.AssistantConfirm;
         DiagnoseCrash.Content = Strings.AssistantDiagnoseCrash;
-        SourceDiagnosisDetails.Header = Strings.SourceDiagnosisTitle;
-        SourceDiagnosisDetails.IsVisible = canPlan;
         SourceDiagnosisNotice.Text = Strings.SourceDiagnosisNotice;
-        DiagnoseSource.Content = Strings.SourceDiagnosisPreview;
-        DiagnoseConnection.Content = Strings.SourceConnectionPreview;
+        DiagnoseSourceLabel.Text = Strings.SourceDiagnosisPreview;
+        AutomationProperties.SetName(DiagnoseSource, Strings.SourceDiagnosisPreview);
+        DiagnoseConnectionLabel.Text = Strings.SourceConnectionPreview;
+        AutomationProperties.SetName(DiagnoseConnection, Strings.SourceConnectionPreview);
         DiagnoseConnection.IsVisible = canPlan && _viewModel?.HasSourceConnection == true;
         RepairVpn.Content = Strings.AssistantRepair;
         CancelAssistant.Content = _confirmation == null ? Strings.AssistantCancel :
             _diagnosingSource ? Strings.SourceDiagnosisDoNotSend : Strings.AssistantDecline;
         UndoAssistant.Content = Strings.AssistantUndo;
-        AssistantGoal.IsVisible = canPlan;
-        AssistantNotice.IsVisible = canPlan;
-        RunAssistant.IsVisible = canPlan;
-        DiagnoseCrash.IsVisible = canPlan;
-        RepairVpn.IsVisible = canPlan;
-        UndoAssistant.IsVisible = canUndo;
+        UpdateComposer();
+        RefreshTabContents();
     }
 
-    private void OpenAssistant_Click(object? sender, RoutedEventArgs args)
+    private void RefreshTabContents()
     {
-        AssistantFields.IsVisible = !AssistantFields.IsVisible;
-        if (AssistantFields.IsVisible) AssistantGoal.Focus();
+        var canPlan = _viewModel?.HasAssistantSubscription == true;
+        var showDiagnostics = AssistantTabs.SelectedIndex == 1;
+        AssistantFields.IsVisible = canPlan && !showDiagnostics;
+        DiagnosticsDetails.IsVisible = canPlan && showDiagnostics;
+        UndoAssistant.IsVisible = _viewModel?.HasAssistantUndo == true && !showDiagnostics;
+    }
+
+    private void UpdateComposer()
+    {
+        var hasText = !string.IsNullOrWhiteSpace(AssistantGoal.Text);
+        var notice = hasText && AssistantRouteRecipe.Parse(AssistantGoal.Text!) != null
+            ? Strings.AssistantLocalNotice : Strings.AssistantDataNotice;
+        AssistantNotice.Text = notice;
+        AutomationProperties.SetHelpText(AssistantGoal, notice);
+        RunAssistant.IsEnabled = _request == null && hasText;
+        AssistantNotice.IsVisible = _request == null && hasText;
+    }
+
+    private void AssistantGoal_KeyDown(object? sender, KeyEventArgs args)
+    {
+        if (args.Key != Key.Enter || args.KeyModifiers != KeyModifiers.None ||
+            !AssistantGoal.IsFocused || !RunAssistant.IsEffectivelyEnabled) return;
+        args.Handled = true;
+        RunAssistant.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
     private async void RunAssistant_Click(object? sender, RoutedEventArgs args)
     {
         var goal = AssistantGoal.Text;
-        if (_viewModel is not { } vm || string.IsNullOrWhiteSpace(goal)
+        if (_request != null || _viewModel is not { } vm || string.IsNullOrWhiteSpace(goal)
             || TopLevel.GetTopLevel(this) is not Window window) return;
+        _lastTrigger = RunAssistant;
         window.AddHandler(InputElement.KeyDownEvent, CancelFromWindow, RoutingStrategies.Tunnel);
         window.AddHandler(InputElement.PointerPressedEvent, CancelFromWindow, RoutingStrategies.Tunnel);
         try
@@ -139,11 +220,13 @@ public partial class AssistantSetupPanel : UserControl
 
     private async void UndoAssistant_Click(object? sender, RoutedEventArgs args)
     {
-        if (_viewModel is { } vm) await RunAsync(vm.UndoAssistantGoalAsync);
+        _lastTrigger = UndoAssistant;
+        if (_viewModel is { } vm) await RunAsync(vm.UndoAssistantGoalAsync, Strings.AssistantUndoWorking);
     }
 
     private async void DiagnoseCrash_Click(object? sender, RoutedEventArgs args)
     {
+        _lastTrigger = DiagnoseCrash;
         if (_viewModel is { } vm)
             await RunAsync(vm.DiagnoseAssistantCrashAsync, Strings.AssistantDiagnosingCrash, Strings.AssistantUnavailable);
     }
@@ -151,24 +234,32 @@ public partial class AssistantSetupPanel : UserControl
     private async void DiagnoseSource_Click(object? sender, RoutedEventArgs args)
     {
         if (_viewModel is not { } vm || _request != null || TopLevel.GetTopLevel(this) is not Window window) return;
+        var connection = ReferenceEquals(sender, DiagnoseConnection);
+        _lastTrigger = connection ? DiagnoseConnection : DiagnoseSource;
         _diagnosingSource = true;
+        _diagnosingConnection = connection;
+        _sourceSentToProvider = false;
         window.AddHandler(InputElement.KeyDownEvent, CancelFromWindow, RoutingStrategies.Tunnel);
         window.AddHandler(InputElement.PointerPressedEvent, CancelFromWindow, RoutingStrategies.Tunnel);
         try
         {
-            await RunAsync(ct => vm.DiagnoseAssistantSourceAsync(ReferenceEquals(sender, DiagnoseConnection), ConfirmChangeAsync, ct), Strings.SourceDiagnosisWorking, Strings.AssistantUnavailable);
+            var workingText = connection ? Strings.SourceConnectionWorking : Strings.SourceDiagnosisWorking;
+            await RunAsync(ct => vm.DiagnoseAssistantSourceAsync(connection, ConfirmChangeAsync, ct), workingText, Strings.AssistantUnavailable);
         }
         finally
         {
             window.RemoveHandler(InputElement.KeyDownEvent, CancelFromWindow);
             window.RemoveHandler(InputElement.PointerPressedEvent, CancelFromWindow);
             _diagnosingSource = false;
+            _diagnosingConnection = false;
+            _sourceSentToProvider = false;
             RefreshLabels();
         }
     }
 
     private async void RepairVpn_Click(object? sender, RoutedEventArgs args)
     {
+        _lastTrigger = RepairVpn;
         if (_viewModel is { } vm)
             await RunAsync(vm.RepairAssistantVpnAsync, Strings.AssistantRepairWorking, Strings.AssistantRepairFailed);
     }
@@ -178,11 +269,15 @@ public partial class AssistantSetupPanel : UserControl
         ct.ThrowIfCancellationRequested();
         var choice = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _confirmation = choice;
+        AssistantProgress.IsVisible = false;
         AssistantStatus.Text = description;
         CancelAssistant.Content = _diagnosingSource ? Strings.SourceDiagnosisDoNotSend : Strings.AssistantDecline;
-        ConfirmAssistant.Content = _diagnosingSource ? Strings.SourceDiagnosisSend : Strings.AssistantConfirm;
+        ConfirmAssistant.Content = _diagnosingSource
+            ? (_diagnosingConnection ? Strings.SourceConnectionSend : Strings.SourceDiagnosisSend)
+            : Strings.AssistantConfirm;
         ConfirmAssistant.IsVisible = true;
         CancelAssistant.Focus();
+        BringFeedbackIntoView();
         try
         {
             return await choice.Task.WaitAsync(ct);
@@ -199,22 +294,41 @@ public partial class AssistantSetupPanel : UserControl
     {
         if (_confirmation?.TrySetResult(true) == true)
         {
+            if (_diagnosingSource) _sourceSentToProvider = true;
             ConfirmAssistant.IsVisible = false;
-            AssistantStatus.Text = _diagnosingSource ? Strings.SourceDiagnosisWorking : Strings.AssistantWorking;
+            AssistantProgress.IsVisible = true;
+            AssistantStatus.Text = _diagnosingSource
+                ? (_diagnosingConnection ? Strings.SourceConnectionWorking : Strings.SourceDiagnosisWorking)
+                : Strings.AssistantWorking;
         }
     }
 
     private void CancelFromWindow(object? sender, RoutedEventArgs args)
     {
-        if (_confirmation != null && args.Source is Avalonia.Visual origin
-            && (ReferenceEquals(origin, this) || origin.GetVisualAncestors().Contains(this))
-            && args is not KeyEventArgs { Key: Key.Escape }) return;
-        DeclineOrCancel();
+        if (args is KeyEventArgs keyArgs)
+        {
+            if (keyArgs.Key == Key.Escape && IsBusy)
+            {
+                keyArgs.Handled = true;
+                CancelOperation();
+            }
+            return;
+        }
+
+        // Only decline an open confirmation on outside pointer press, never an in-flight request,
+        // and never while dragging/clicking a scrollbar on narrow windows.
+        if (_confirmation == null) return;
+        if (args.Source is Avalonia.Visual origin)
+        {
+            if (ReferenceEquals(origin, this) || origin.GetVisualAncestors().Contains(this)) return;
+            if (origin is ScrollBar || origin.GetVisualAncestors().OfType<ScrollBar>().Any()) return;
+        }
+        CancelOperation();
     }
 
-    private void CancelAssistant_Click(object? sender, RoutedEventArgs args) => DeclineOrCancel();
+    private void CancelAssistant_Click(object? sender, RoutedEventArgs args) => CancelOperation();
 
-    private void DeclineOrCancel()
+    internal void CancelOperation()
     {
         if (_confirmation?.TrySetResult(false) != true) _request?.Cancel();
     }
@@ -224,17 +338,24 @@ public partial class AssistantSetupPanel : UserControl
         if (_request != null) return;
         using var request = new CancellationTokenSource();
         _request = request;
-        DiagnoseConnection.IsEnabled = DiagnoseSource.IsEnabled = RepairVpn.IsEnabled = DiagnoseCrash.IsEnabled = RunAssistant.IsEnabled
-            = UndoAssistant.IsEnabled = OpenAssistant.IsEnabled = AssistantGoal.IsEnabled = false;
+        UpdateComposer();
+        AssistantTabs.IsEnabled = false;
+        DiagnoseConnection.IsEnabled = DiagnoseSource.IsEnabled = RepairVpn.IsEnabled = DiagnoseCrash.IsEnabled
+            = UndoAssistant.IsEnabled = AssistantGoal.IsEnabled = false;
         CancelAssistant.IsVisible = true;
+        AssistantProgress.IsVisible = true;
         AssistantStatus.Text = progress ?? Strings.AssistantWorking;
+        CancelAssistant.Focus();
+        BringFeedbackIntoView();
         try
         {
             AssistantStatus.Text = await action(request.Token);
         }
         catch (OperationCanceledException)
         {
-            AssistantStatus.Text = Strings.AssistantCancelled;
+            AssistantStatus.Text = _sourceSentToProvider
+                ? Strings.SourceDiagnosisCancelledAfterSend
+                : Strings.AssistantCancelled;
         }
         catch (Exception)
         {
@@ -243,10 +364,25 @@ public partial class AssistantSetupPanel : UserControl
         finally
         {
             _request = null;
+            AssistantProgress.IsVisible = false;
             CancelAssistant.IsVisible = false;
-            DiagnoseConnection.IsEnabled = DiagnoseSource.IsEnabled = RepairVpn.IsEnabled = DiagnoseCrash.IsEnabled = RunAssistant.IsEnabled
-                = UndoAssistant.IsEnabled = OpenAssistant.IsEnabled = AssistantGoal.IsEnabled = true;
+            AssistantTabs.IsEnabled = true;
+            DiagnoseConnection.IsEnabled = DiagnoseSource.IsEnabled = RepairVpn.IsEnabled = DiagnoseCrash.IsEnabled
+                = UndoAssistant.IsEnabled = AssistantGoal.IsEnabled = true;
             RefreshLabels();
+            if (!CloseAssistant.IsFocused && _lastTrigger is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } trigger)
+                trigger.Focus();
+            BringFeedbackIntoView();
         }
     }
+
+    private void BringFeedbackIntoView() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!AssistantFeedbackArea.IsEffectivelyVisible) return;
+        var bounds = AssistantFeedbackArea.Bounds;
+        if (CancelAssistant.IsFocused && bounds.Height > AssistantBodyScroll.Viewport.Height)
+            CancelAssistant.BringIntoView();
+        else
+            AssistantFeedbackArea.BringIntoView(new Rect(0, 0, bounds.Width, Math.Min(bounds.Height, AssistantBodyScroll.Viewport.Height)));
+    }, DispatcherPriority.Loaded);
 }

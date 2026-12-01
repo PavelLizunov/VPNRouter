@@ -67,6 +67,7 @@ public class ProtocolGroupsTests
     [InlineData("dns-tunnel", null, ProtocolGroup.Emergency)]
     [InlineData("dnstt", null, ProtocolGroup.Emergency)]
     [InlineData("DNSTT", "ws", ProtocolGroup.Emergency)]
+    [InlineData("turnrelay", null, ProtocolGroup.Emergency)]
     [InlineData("VLESS", "XHTTP", ProtocolGroup.StealthWeb)]
     public void Of_MapsProtocolAndTransport(string protocol, string? transport, ProtocolGroup expected)
     {
@@ -90,6 +91,31 @@ public class ProtocolGroupsTests
         Assert.False(SubscriptionServerPreference.CanAutoSelect(managedDnstt));
 
         Assert.Equal(ProtocolGroup.Daily, ProtocolGroups.Of(null));
+    }
+
+    [Theory]
+    [InlineData(ProtocolGroup.Daily, "Повседневный", "Everyday")]
+    [InlineData(ProtocolGroup.StealthWeb, "Скрытный веб", "Stealth web")]
+    [InlineData(ProtocolGroup.WebFallback, "Веб-резерв", "Web fallback")]
+    [InlineData(ProtocolGroup.GamesVoice, "Игры/звонки", "Games/voice")]
+    [InlineData(ProtocolGroup.LowPing, "Низкий ping", "Low ping")]
+    [InlineData(ProtocolGroup.WebOnly, "Только веб", "Web only")]
+    [InlineData(ProtocolGroup.Fallback, "Запасной", "Fallback")]
+    [InlineData(ProtocolGroup.Emergency, "Аварийный", "Emergency")]
+    public void CategoryNames_MatchExpectedLabelsInBothLanguages(ProtocolGroup category, string russian, string english)
+    {
+        var previous = Core.Localization.Strings.Lang;
+        try
+        {
+            Core.Localization.Strings.Lang = "ru";
+            Assert.Equal(russian, ProtocolGroups.Name(category));
+            Core.Localization.Strings.Lang = "en";
+            Assert.Equal(english, ProtocolGroups.Name(category));
+        }
+        finally
+        {
+            Core.Localization.Strings.Lang = previous;
+        }
     }
 
     [Fact]

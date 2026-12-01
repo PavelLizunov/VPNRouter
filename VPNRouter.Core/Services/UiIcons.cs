@@ -42,6 +42,7 @@ public static partial class UiIcons
     public const string LifeBuoy = "life-buoy";
     public const string Link = "link";
     public const string List = "list";
+    public const string MessageCircle = "message-circle";
     public const string Minus = "minus";
     public const string Pencil = "pencil";
     public const string Play = "play";
@@ -108,6 +109,7 @@ public static partial class UiIcons
         [LifeBuoy] = "M2,12 A10,10 0 1 0 22,12 A10,10 0 1 0 2,12 Z M4.93,4.93 L9.17,9.17 M14.83,9.17 L19.07,4.93 M14.83,14.83 L19.07,19.07 M9.17,14.83 L4.93,19.07 M8,12 A4,4 0 1 0 16,12 A4,4 0 1 0 8,12 Z",
         [Link] = "M10,13 A5,5 0 0 0 17.54,13.54 L20.54,10.54 A5,5 0 0 0 13.47,3.47 L11.75,5.18 M14,11 A5,5 0 0 0 6.46,10.46 L3.46,13.46 A5,5 0 0 0 10.53,20.53 L12.24,18.82",
         [List] = "M3,5 L3.01,5 M3,12 L3.01,12 M3,19 L3.01,19 M8,5 L21,5 M8,12 L21,12 M8,19 L21,19",
+        [MessageCircle] = "M2.992,16.342 A2,2 0 0 1 3.086,17.509 L2.021,20.799 A1,1 0 0 0 3.257,21.967 L6.67,20.969 A2,2 0 0 1 7.769,21.061 A10,10 0 1 0 2.992,16.342",
         [Minus] = "M5,12 L19,12",
         [Pencil] = "M21.174,6.812 A1,1 0 0 0 17.188,2.825 L3.842,16.174 A2,2 0 0 0 3.342,17.004 L2.021,21.356 A0.5,0.5 0 0 0 2.644,21.978 L6.997,20.658 A2,2 0 0 0 7.827,20.161 Z M15,5 L19,9",
         [Play] = "M5,5 A2,2 0 0 1 8.008,3.272 L20.005,10.27 A2,2 0 0 1 20.008,13.728 L8.008,20.728 A2,2 0 0 1 5,19 Z",

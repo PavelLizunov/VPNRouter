@@ -9,24 +9,27 @@ public static partial class Strings
         : "Switch between Simple and Advanced UI";
 
     public static string SmpPlaceholderTitle => Ru
-        ? "Упрощённый интерфейс скоро появится"
-        : "Simple mode is on the way";
+        ? "Упрощённый интерфейс"
+        : "Simple mode";
     public static string SmpPlaceholderBody => Ru
-        ? "В v2.17 будет одностраничный онбординг: вставил конфиг или ссылку, нажал Start — готово. А пока переключайся в полный интерфейс."
-        : "v2.17 will bring a one-page onboarding: paste a config or subscription URL, hit Start, done. Switch to the full Advanced UI for now.";
+        ? "Вставьте ссылку на сервер или подписку и нажмите «Подключить», либо перейдите в расширенный интерфейс."
+        : "Paste a server or subscription link and press Connect, or switch to the full Advanced UI.";
     public static string SmpPlaceholderSwitchToAdvanced => Ru
         ? "Переключить на Advanced"
         : "Switch to Advanced";
 
     public static string SmpInputLabel => Ru ? "Ссылка подписки или сервера" : "Subscription or server link";
     public static string SmpInputWatermark => Ru
-        ? "vless:// / naive://... или https://..."
-        : "vless:// / naive://... or https://...";
+        ? "vless:// / trusttunnel:// / mieru:// или https://..."
+        : "vless:// / trusttunnel:// / mieru:// or https://...";
     public static string SmpInputHint => Ru
         ? "Вставьте ссылку, которую получили от провайдера."
         : "Paste the link provided by your VPN provider.";
     public static string SmpInvalidServerLink => Ru ? "Некорректная ссылка на сервер. Проверьте её формат." : "Invalid server link. Check its format.";
     public static string SmpDnsttCoreRequired => Ru ? "Для DNSTT нужна совместимая версия ядра sing-box-vpnctl." : "DNSTT requires a compatible sing-box-vpnctl core.";
+    public static string SmpTurnRelayChainRequired => Ru
+        ? "TurnRelay — это промежуточное звено. Вставьте его вместе со ссылкой VLESS-выхода (две строки)."
+        : "TurnRelay is a chain entry. Paste it together with its VLESS exit link (two lines).";
     public static string SmpTunnelModeLabel => Ru ? "Что направлять через VPN" : "Route through VPN";
     public static string SmpSplitOption => Ru
         ? "Выбранные приложения"
@@ -99,24 +102,24 @@ public static partial class Strings
         ? "Не удалось загрузить подписку"
         : "Failed to fetch subscription";
     public static string SmpQrUnsupportedScheme => Ru
-        ? "QR не содержит vless:// или подписку"
-        : "QR doesn't contain vless:// or a subscription URL";
+        ? "QR не содержит ссылку на сервер или подписку"
+        : "QR doesn't contain a server link or subscription URL";
     public static string SmpQrNaiveUnsupportedAndroid => Ru
-        ? "NaiveProxy не поддерживается на Android"
-        : "NaiveProxy is not supported on Android";
+        ? "NaiveProxy больше не поддерживается в этой сборке"
+        : "NaiveProxy is no longer supported in this build";
 
     public static string PlaceholderCredentialRejected => Ru
-        ? "Эта ссылка содержит шаблонные ключи Reality — настоящего VPN-сервера в ней нет. Получи рабочий vless:// у своего провайдера."
-        : "This link contains placeholder Reality credentials — no real VPN server behind it. Get a working vless:// from your provider.";
+        ? "Эта ссылка содержит шаблонные ключи Reality — настоящего VPN-сервера в ней нет. Получите рабочую ссылку у вашего провайдера."
+        : "This link contains placeholder Reality credentials — no real VPN server behind it. Get a working server link from your provider.";
     public static string PlaceholderSubscriptionDropped => Ru
-        ? "Подписка вернула {0} шаблонных серверов — они пропущены. Если повторится — пожалуйся провайдеру."
+        ? "Подписка вернула {0} шаблонных серверов — они пропущены. Если повторится — сообщите провайдеру."
         : "Subscription returned {0} placeholder servers — skipped. Report to your provider if this keeps happening.";
     public static string PlaceholderPruneBanner => Ru
-        ? "Обновление v2.32.3: убрано {0} небезопасных серверов из конфига (шаблонные ключи Reality, с которыми VPN не работает)."
-        : "v2.32.3 upgrade: removed {0} unsafe servers from your config (placeholder Reality keys — VPN couldn't work with them).";
+        ? "Убрано {0} небезопасных серверов из конфига (шаблонные ключи Reality, с которыми VPN не работает)."
+        : "Removed {0} unsafe servers from your config (placeholder Reality keys — VPN couldn't work with them).";
     public static string PlaceholderPruneBannerAllGone => Ru
-        ? "Обновление v2.32.3: все сохранённые серверы оказались шаблонными. Добавь настоящий vless:// или подписку, чтобы продолжить."
-        : "v2.32.3 upgrade: all saved servers were placeholders. Add a real vless:// or a subscription to continue.";
+        ? "Все сохранённые серверы оказались шаблонными. Добавьте рабочий сервер или подписку, чтобы продолжить."
+        : "All saved servers were placeholders. Add a working server or subscription to continue.";
 
     public static string SmpStatusProtected    => Ru ? "Подключено"     : "Connected";
     public static string SmpStatusConnecting   => Ru ? "Подключение…"   : "Connecting…";
@@ -135,6 +138,13 @@ public static partial class Strings
     public static string SmpMoveLink => Ru ? "Перенести в поле ссылки" : "Move to link field";
     public static string SmpNoMatchingServers       => Ru ? "Серверы не найдены" : "No matching servers";
     public static string SmpDailyCategory => Ru ? "Повседневный" : "Everyday";
+    internal static string ProtocolUseGamesVoice => Ru ? "Игры/звонки" : "Games/voice";
+    internal static string ProtocolUseWebOnly => Ru ? "Только веб" : "Web only";
+    internal static string ProtocolUseLowLatency => Ru ? "Низкий ping" : "Low ping";
+    internal static string ProtocolUseEmergency => Ru ? "Аварийный" : "Emergency";
+    internal static string ProtocolUseFallback => Ru ? "Запасной" : "Fallback";
+    internal static string ProtocolUseStealthWeb => Ru ? "Скрытный веб" : "Stealth web";
+    internal static string ProtocolUseWebFallback => Ru ? "Веб-резерв" : "Web fallback";
     internal static string ServerAllCategories => Ru ? "Все категории" : "All categories";
     internal static string ServerCategoryFilter => Ru ? "Категория серверов" : "Server category";
     public static string SmpAutoInCategory => Ru ? "Авто" : "Auto";
@@ -145,7 +155,9 @@ public static partial class Strings
     public static string SmpPinnedServerUnreachable => Ru
         ? "Закреплённый сервер не отвечает. Можно повторить подключение или выбрать другой."
         : "The pinned server is not responding. Retry the connection or choose another server.";
-    public static string SmpManualOnlyCategory => Ru ? "Выберите сервер вручную" : "Choose a server manually";
+    public static string SmpManualOnlyCategory => Ru
+        ? "Автоподбор недоступен — нажмите, чтобы выбрать сервер вручную"
+        : "Auto-select unavailable — click to pick a server manually";
     public static string SmpServerCountryByIp(string code) => Ru
         ? $"{code} · Страна по IP (DB-IP)"
         : $"{code} · Country by IP (DB-IP)";
@@ -161,21 +173,82 @@ public static partial class Strings
         ? "Выбранный сервер или категория недоступны. Выберите другой вариант."
         : "The selected server or category is unavailable. Choose another option.";
     public static string SmpCurrentServer           => Ru ? "Активен" : "Active";
-    public static string SmpSubscriptionLink => Ru ? "Ссылка подписки" : "Subscription link";
-    public static string SmpDirectLink => Ru ? "Ссылка сервера" : "Server link";
+    public static string SmpSubscriptionLink => Ru ? "Изменить ссылку" : "Change link";
+    public static string SmpDirectLink => Ru ? "Изменить ссылку" : "Change link";
     public static string SmpSaveLink => Ru ? "Сохранить ссылку" : "Save link";
     public static string SmpLinkInputInvalid => Ru ? "Вставьте действительную ссылку подписки или сервера." : "Enter a valid subscription or server link.";
     public static string SmpLinkSaved => Ru ? "Ссылка сохранена для следующего подключения." : "Link saved for the next connection.";
-    public static string SmpLinkSaving => Ru ? "Сохраняем ссылку…" : "Saving link…";
+    public static string SmpLinkSaving => Ru ? "Сохраняем и загружаем список…" : "Saving and loading list…";
     public static string SmpLinkSaveBusy => Ru ? "Дождитесь завершения подключения или применения настроек." : "Wait for the connection or settings change to finish.";
     public static string SmpLinkSaveStale => Ru ? "Состояние VPN изменилось. Повторите сохранение." : "The VPN state changed. Save the link again.";
-    public static string SmpCheckServers => Ru ? "Проверить серверы" : "Check servers";
+    public static string SmpCheckServers => Ru ? "Проверить серверы" : "Test servers";
     public static string SmpApplicationRules        => Ru ? "Настроить приложения" : "Configure app rules";
     public static string SmpPickServerHint          => Ru
         ? "Подключение берёт последний выбранный сервер, если он отвечает, иначе самый быстрый из рабочих."
         : "Connect uses the server you picked last if it answers, otherwise the fastest working one.";
     public static string SmpCheckPing => Ru ? "Проверить пинг" : "Check ping";
-    public static string SmpRefreshSubscriptions => Ru ? "Обновить подписки" : "Refresh subscriptions";
+    public static string SmpRefreshSubscriptions => Ru ? "Обновить список серверов" : "Refresh server list";
+    internal static string SmpRefreshUpdated(string count, string time) => Ru
+        ? $"Список обновлён · {count} · {time}"
+        : $"List updated · {count} · {time}";
+    internal static string SmpRefreshUpdatedConnectedUnchanged(string count) => Ru
+        ? $"Список обновлён ({count}). Текущее подключение не изменилось."
+        : $"List updated ({count}). Your active connection stayed unchanged.";
+    internal static string SmpRefreshUpdatedConnectedReconnecting => Ru
+        ? "Список обновлён. Переподключаем активный сервер…"
+        : "List updated. Reconnecting the active server…";
+    internal static string SmpRefreshUpdatedConnectedService => Ru
+        ? "Список обновлён. Изменения активного сервера вступят в силу после «Применить» или переподключения."
+        : "List updated. Active server changes take effect after Apply or reconnect.";
+    internal static string SmpRefreshPartialFailure(int ok, int total, string failedNames) => Ru
+        ? $"Обновлено {ok} из {total}. Не удалось обновить «{failedNames}» — сохранённый список доступен."
+        : $"Updated {ok} of {total}. Couldn't refresh “{failedNames}” — saved servers are still available.";
+    internal static string SmpRefreshFailedCached(string count) => Ru
+        ? $"Не удалось обновить список. Сохранённые серверы ({count}) по-прежнему доступны."
+        : $"Couldn't refresh the list. Saved servers ({count}) are still available.";
+    internal static string SmpRefreshFailedEmpty => Ru
+        ? "Не удалось загрузить серверы. Проверьте сеть или ссылку и повторите."
+        : "Couldn't load servers. Check your network or link and try again.";
+    internal static string SmpRefreshChainPreserved => Ru
+        ? "Прежний список сохранён: активная цепочка отсутствует в обновлённой подписке."
+        : "Kept the previous list: the active server chain is missing in the updated subscription.";
+    internal static string SmpRefreshBlockedConnecting => Ru
+        ? "Обновление недоступно, пока идёт подбор сервера. Дождитесь завершения или нажмите «Отмена»."
+        : "Refresh is unavailable while selecting a server. Wait for it to finish or press Cancel.";
+    internal static string SmpRefreshBlockedApplying => Ru
+        ? "Обновление недоступно, пока применяются настройки."
+        : "Refresh is unavailable while settings are being applied.";
+    internal static string SmpRefreshBlockedTesting => Ru
+        ? "Обновление недоступно во время проверки серверов. Дождитесь завершения или остановите проверку."
+        : "Refresh is unavailable while testing servers. Wait for it to finish or stop the test.";
+    internal static string SmpEmptySubTitle => Ru ? "Подписка без серверов" : "Subscription has no servers";
+    internal static string SmpEmptySubHint => Ru ? "Нажмите «Обновить список серверов»" : "Press “Refresh server list”";
+    internal static string SmpLinkSavedLoaded(string count) => Ru
+        ? $"Ссылка сохранена · загружено: {count}."
+        : $"Link saved · loaded: {count}.";
+    internal static string SmpLinkSavedConnected(string count) => Ru
+        ? $"Ссылка сохранена ({count}). Вступит в силу при следующем подключении."
+        : $"Link saved ({count}). Takes effect on the next connection.";
+    internal static string SmpLinkAlreadySaved => Ru
+        ? "Эта ссылка уже сохранена. Чтобы загрузить изменения, нажмите «Обновить список серверов»."
+        : "This link is already saved. Press “Refresh server list” to fetch changes.";
+    internal static string SmpTurnRelayBadge => Ru ? "Через TurnRelay" : "Via TurnRelay";
+    internal static string SmpTurnRelayTooltip => Ru
+        ? "Подключение идёт через промежуточный узел TurnRelay. Выбирается вручную; быстрый пинг и автоподбор недоступны."
+        : "Connects through a TurnRelay hop. Select manually; quick ping and auto-selection are not supported.";
+    internal static string SmpTurnRelayOnlyHopsTitle => Ru ? "Нет выходных серверов" : "No selectable exit servers";
+    internal static string SmpTurnRelayOnlyHops => Ru
+        ? "В подписке нет выходных серверов — получены только служебные узлы TurnRelay. Обновите подписку или обратитесь к провайдеру."
+        : "No selectable exit servers in this subscription — only TurnRelay hops were received. Refresh or contact your provider.";
+    internal static string SmpTurnRelayMissingHop => Ru
+        ? "Нет связанного узла TurnRelay — выберите другой сервер или обновите подписку."
+        : "Linked TurnRelay hop is missing — choose another server or refresh the subscription.";
+    internal static string SmpTurnRelayCoreRequired => Ru
+        ? "Для TurnRelay нужна совместимая версия ядра sing-box."
+        : "TurnRelay requires a compatible sing-box core.";
+    internal static string SmpApplyServiceNow => Ru ? "Применить" : "Apply";
+    internal static string SmpMenuAppSection => Ru ? "Приложение" : "App";
+    internal static string SmpMenuVersionHistory => Ru ? "История версий и откат…" : "Version history & rollback…";
     public static string SmpSetupCheckTitle         => Ru ? "Проверка настроек" : "Check my setup";
     public static string SmpSetupCheckSubtitle      => Ru
         ? "Маршрутизация, MTU и аварийное отключение, шаг за шагом"

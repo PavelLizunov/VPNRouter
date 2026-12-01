@@ -2,10 +2,13 @@ using VPNRouter.Core.Models;
 
 namespace VPNRouter.Core.Services;
 
-// The selected exit is meaningful only within its registration. Opaque hop IDs can change
-// on refresh, but an automatic replacement must still take an unambiguous, usable detour.
+// A refresh may update a selected profile only within its registration.
+// Detour targets must retain a usable hop. Direct native profiles can rotate credentials.
 internal sealed record SubscriptionChainSelection(string FeedId, string Url, VlessServerEntry Target, string? Route)
 {
+    internal static bool RequiresMatchingSuccessor(VlessServerEntry? row) =>
+        row != null && (row.IsNativeTransport || row.Dnstt != null || !string.IsNullOrEmpty(row.DetourVia));
+
     internal static SubscriptionChainSelection? Capture(AppConfig app,
         IReadOnlyList<SubscriptionEntry>? registeredFeeds = null)
     {
@@ -24,10 +27,11 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
             // A legacy name-only setting has the same first-match semantics as GetActiveServers.
             var pool = source != null ? source.Servers.AsEnumerable() : feeds.SelectMany(s => s.Servers);
             row = pool.FirstOrDefault(s => !string.IsNullOrEmpty(app.ActiveSubscriptionServer) &&
-                string.Equals(s.Name, app.ActiveSubscriptionServer, StringComparison.OrdinalIgnoreCase)) ?? pool.FirstOrDefault();
+                string.Equals(s.Name, app.ActiveSubscriptionServer, StringComparison.OrdinalIgnoreCase))
+                ?? pool.FirstOrDefault(s => !s.IsTurnRelay);
             if (row != null) source ??= feeds.First(s => s.Servers.Contains(row));
         }
-        return source == null || row == null || (row.Dnstt == null && string.IsNullOrEmpty(row.DetourVia)) ? null :
+        return source == null || row == null || !RequiresMatchingSuccessor(row) ? null :
             new(source.Id, source.Url, row, SubscriptionEntry.RouteKey(row, source.Servers));
     }
 
@@ -37,13 +41,23 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
             pin.FeedId != FeedId || pin.RowKey != SubscriptionEntry.RowKey(Target)) return;
 
         var feed = feeds.FirstOrDefault(s => s.Enabled && s.Id == FeedId && s.Url == Url);
-        if (feed != null && SubscriptionEntry.RouteKey(successor, feed.Servers) == Route)
+        if (feed != null && (Target.IsNativeTransport || SubscriptionEntry.RouteKey(successor, feed.Servers) == Route))
             app.SubscriptionPreference = pin with { RowKey = SubscriptionEntry.RowKey(successor) };
     }
 
     internal VlessServerEntry? Match(SubscriptionEntry? feed, IEnumerable<VlessServerEntry> enabledRows)
     {
         if (feed == null || !feed.Enabled || feed.Id != FeedId || feed.Url != Url) return null;
+        if (Target.IsNativeTransport)
+        {
+            var exactRow = feed.FindExactRow(Target.Name, SubscriptionEntry.RowKey(Target));
+            if (exactRow is { } && ConfigGenerator.IsServerRuntimeAvailable(exactRow)) return exactRow;
+            var sameProfile = feed.Servers.Where(row =>
+                string.IsNullOrEmpty(row.DetourVia) && row.Protocol == Target.Protocol &&
+                row.Name == Target.Name && row.Server == Target.Server && row.Port == Target.Port &&
+                ConfigGenerator.IsServerRuntimeAvailable(row)).Take(2).ToList();
+            return sameProfile.Count == 1 ? sameProfile[0] : null;
+        }
         if (Target.Dnstt is { } authority)
         {
             var matches = feed.Servers.Where(row => row.Dnstt is { } next
@@ -76,15 +90,25 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
         return exact.Length == 1 ? exact[0] : null;
     }
 
-    // One direct VLESS entry is the only accepted upstream. A VMess exit is a valid
-    // target when the app feed marks it as chained; it never becomes an entry.
+    // A direct VLESS entry or a complete TurnRelay hop is a valid upstream. A
+    // VMess/VLESS exit is a valid target when the app feed marks it as chained;
+    // neither TurnRelay nor VMess ever becomes a standalone target.
     internal static bool IsUsableChainTarget(VlessServerEntry row) =>
-        IsUsableChainUpstream(row) || IsUsableVmessTarget(row);
+        !row.IsTurnRelay && (IsUsableVlessUpstream(row) || IsUsableVmessTarget(row));
 
     internal static bool IsUsableChainUpstream(VlessServerEntry row) =>
+        row.IsTurnRelay ? IsUsableTurnRelayUpstream(row) : IsUsableVlessUpstream(row);
+
+    internal static bool IsUsableTurnRelayUpstream(VlessServerEntry row) =>
+        SingBoxFeatures.TurnRelayAvailable && row.TurnRelay is { } profile && profile.IsComplete() &&
+        TurnRelayConfig.IsLiteralIp(row.Server) && row.Port is > 0 and <= 65535 &&
+        TurnRelayUriParser.IsValidId(row.OutboundId) &&
+        !VlessServersResolver.IsPlaceholderEntry(row);
+
+    private static bool IsUsableVlessUpstream(VlessServerEntry row) =>
         string.Equals(row.Protocol ?? "vless", "vless", StringComparison.OrdinalIgnoreCase) &&
         !string.Equals(row.Transport?.Type, "xhttp", StringComparison.OrdinalIgnoreCase) &&
-        row.Awg == null && !row.IsDnsTunnel && !string.IsNullOrWhiteSpace(row.Server) &&
+        row.Awg == null && !row.IsDnsTunnel && !row.IsTurnRelay && !string.IsNullOrWhiteSpace(row.Server) &&
         row.Server != "your.server.com" && row.Port is > 0 and <= 65535 && !string.IsNullOrWhiteSpace(row.Uuid) &&
         !VlessServersResolver.IsPlaceholderEntry(row) &&
         (!string.Equals(row.Security, "reality", StringComparison.OrdinalIgnoreCase) ||

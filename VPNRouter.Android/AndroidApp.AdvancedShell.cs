@@ -368,10 +368,19 @@ public partial class AndroidApp
         _kebabPopup.IsOpen = true;
     }
 
-    private void OpenAdvancedShell(AdvancedTab tab)
+    private void OpenAdvancedShell(AdvancedTab? tab = null)
     {
         if (_advShellOverlay is null) return;
-        SelectAdvancedTab(tab);
+        if (tab is null)
+        {
+            tab = AndroidStorage.HasActiveSubscription() ? AdvancedTab.Subscribe : AdvancedTab.Servers;
+            if (tab == AdvancedTab.Servers)
+            {
+                _srvCurrentSub = null;
+                SetServersSubTab(AndroidStorage.GetConfigMode() == "custom" ? "custom" : "servers");
+            }
+        }
+        SelectAdvancedTab(tab.Value);
         _advShellOverlay.IsVisible = true;
         if (_advFooterStatusText is not null && _connectionStartedAt is DateTime startUtc)
         {
@@ -393,9 +402,6 @@ public partial class AndroidApp
         ReloadServerList();
         BindSimpleInput(preserveEdit: true);
 
-        var routing = AndroidStorage.GetRoutingMode();
-        if (_splitRadio is not null) _splitRadio.IsChecked = routing == "split";
-        if (_fullRadio is not null) _fullRadio.IsChecked = routing == "full";
         UpdateConfigSummary();
     }
 
@@ -614,16 +620,17 @@ public partial class AndroidApp
 
     private void ApplyAdvancedFooterConnectionState(bool connected)
     {
+        bool disconnecting = IsDisconnecting;
         if (_advFooterStatusDot is not null)
         {
             _advFooterStatusDot.Bind(
                 Ellipse.FillProperty,
                 new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(
-                    connected ? "SuccessSolidBrush" : "TextMutedBrush"));
+                    disconnecting ? "WarningSolidBrush" : connected ? "SuccessSolidBrush" : "TextMutedBrush"));
         }
         if (_advFooterStatusText is not null)
         {
-            _advFooterStatusText.Text = connected
+            _advFooterStatusText.Text = disconnecting ? Localization.Disconnecting : connected
                 ? Localization.SimpleStatusTitleOn
                 : Localization.SimpleStatusTitleOff;
         }
