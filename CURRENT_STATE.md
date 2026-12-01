@@ -13,9 +13,11 @@ When release or platform facts change, update this file.
   configuration source. Desktop Simple Home opens Assistant in a bottom sheet
   with Settings and Diagnostics tabs.
   [Release and assets](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.51.3).
-- **Previous stable:** v2.51.2 (2026-11-29), which fixed Android startup after
-  removal of an excluded app and reconnecting while the previous tunnel stopped.
-  [Published v2.51.2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.51.2).
+- **Previous stable:** v2.51.2 (2026-11-29), published from `314ca0c7`, the
+  same commit as the accepted v2.51.2-r2 candidate. It fixed Android startup
+  after removal of an excluded app and reconnecting while the previous tunnel
+  stopped. All 18 assets were published. Homebrew and APT served v2.51.2
+  after publication. [Release verification](plans/phase-stable-2.51.2-2026-11-29.md).
 - **Earlier stable:** v2.51.1 (2026-11-29), cut from verified v2.51.1-r8
   (commit `d0bb6283`), published as Latest at 10:20:42 UTC. All 18 assets, both
   True Split bundles, canonical platform/update/test workflows, integrity, APT
