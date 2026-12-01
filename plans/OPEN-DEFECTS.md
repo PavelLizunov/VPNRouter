@@ -37,6 +37,7 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 - [x] **P3** - Standard v2.51.1-r8 could show a tilted diagnostics chevron while the inline Assistant expander first rendered. PR #761 superseded the expander with a Diagnostics tab. The narrow desktop tests exercise the tab and capture the diagnostics panel. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 
 - [x] **P2** - PR #761 closed the Assistant when X was clicked during an operation, hiding its cancellation or decline result. X now follows the same active-operation cancellation and idle dismissal paths as Escape. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
+- [x] **P2** - Desktop Analyze crash sends classified crash data as soon as the diagnostic action is selected. PR #733 adds a separate send confirmation on the current Diagnostics tab and rechecks the selected subscription. [Assistant follow-up](phase-standard-picker-assistant-2026-11-25.md).
 - [x] **P2** - The 380 x 300 Assistant fixture expected a click inside the taller Diagnostics sheet to hit the scrim. The corrected fixture intersects the exposed scrim with the hero and verifies both the hit target and the lack of click-through. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 - [x] **P2** - The Assistant icon was added as an inline path, bypassing the pinned Lucide pipeline. The desktop now reads the generated path for the pinned source SVG. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 
