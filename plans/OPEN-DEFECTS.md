@@ -16,7 +16,7 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
-- [ ] **P2** - A successful Pages deployment at the same source commit can leave the public APT index on the previous stable. On the 2.51.2 cut, two successful runs left the new package URL at 404. A deployment from a different workflow revision restored the signed 2.51.2 feed. [Publication evidence](phase-stable-2.51.2-2026-11-29.md#distribution).
+- [x] **P2** - Android manual Check for Updates reports up to date when a newer release has the canonical ARM64 APK. `SideloadSource` rejected the asset published in v2.51.2, v2.51.3-r2 and v2.51.3. RESOLVED in source in PR #764. [Android ARM64 update discovery](phase-android-arm64-updater-2026-12-01.md).
 
 - [ ] **P2** - Review of PR #763 at afd607c4 found that reopening the Assistant from Home clears the draft for the same subscription and that a canceled or failed request can leave stale status above the next confirmation. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 - [ ] **P3** - Pixel 6 captures at afd607c4 measured the empty Assistant composer hint near 2.1:1 in light and 2.4:1 in dark. The Android Fluent template attenuates the placeholder brush. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
