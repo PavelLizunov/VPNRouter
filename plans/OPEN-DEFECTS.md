@@ -16,8 +16,6 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
-- [x] **P2** - Dependabot #754 at 704a694d failed the hosted Linux and Windows compile gates with CS0507 after Spectre.Console.Cli 0.57.2 made command execution overrides public. Updated all 14 affected overrides in #754. Runtime verification is tracked by the PR checks.
-
 - [ ] **P2** - Review of PR #763 at afd607c4 found that reopening the Assistant from Home clears the draft for the same subscription and that a canceled or failed request can leave stale status above the next confirmation. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 - [ ] **P3** - Pixel 6 captures at afd607c4 measured the empty Assistant composer hint near 2.1:1 in light and 2.4:1 in dark. The Android Fluent template attenuates the placeholder brush. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 
@@ -303,6 +301,8 @@ Historical source-verified findings, not live reproductions; full evidence, boun
 - [ ] **P2 RESEARCH ONLY** — NIGHT-MEASURE: profile owner-record monitor enumeration/read/parse work before optimizing; CPU regression, physical disk bottleneck and handle leak NOT established — `VPNRouter.Core/Services/TunOwnershipLock.cs:174–240`; `VPNRouter.Core/Services/ProcessOwnership.cs:477–547`; morning report section 3 — TBD
 
 ## Resolved (history)
+
+- [x] **P2** - Dependabot #754 at 704a694d failed the hosted Linux and Windows compile gates with CS0507 after Spectre.Console.Cli 0.57.2 made command execution overrides public. Updated all 14 affected overrides in #754. Runtime verification is tracked by the PR checks.
 
 - [x] **P1** - PR #740 updates the stale SignPath workflow assertion to require shared stamping, tag identity and exact HEAD.
 - [x] **P2** - PR #740 selects the hosted Windows package run by its title and covers resume after a successful updater-only run.
