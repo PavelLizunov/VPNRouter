@@ -57,3 +57,9 @@ from the Avalonia.Skia 12.2.1 graph, which uses 3.119.4. The follow-up keeps
 
 Source and XML checks are complete. Hosted checks on the follow-up head and
 combined compatibility with #718 and #754 are pending.
+
+Hosted Android CI at e80b1629 failed at D8 because the newer Core AAR
+overlapped the transitive Core.Ktx AAR. NuGet's Core.Ktx 1.19.1 manifest
+requires Core 1.19.1 for net10.0-android36.0. Comparing the published AARs
+found 127 duplicate classes with Core.Ktx 1.17.0.2 and zero with Core.Ktx
+1.19.1. Pin both AndroidX Core packages to 1.19.1 and rerun hosted checks.

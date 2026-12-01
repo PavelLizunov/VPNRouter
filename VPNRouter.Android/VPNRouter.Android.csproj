@@ -147,6 +147,8 @@
          transitive set, so we add it explicitly. ~50 KB on top of
          the existing AndroidX surface. -->
     <PackageReference Include="Xamarin.AndroidX.Core" Version="1.19.1" />
+    <!-- Keep this aligned with Core, which now contains the Kotlin extensions. -->
+    <PackageReference Include="Xamarin.AndroidX.Core.Core.Ktx" Version="1.19.1" />
   </ItemGroup>
 
   <!-- libbox.aar — sing-box gomobile binding. Built locally via:
