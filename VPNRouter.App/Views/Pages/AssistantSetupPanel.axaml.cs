@@ -16,17 +16,32 @@ namespace VPNRouter.App.Views.Pages;
 
 public partial class AssistantSetupPanel : UserControl
 {
+    private enum Diagnosis { None, Crash, Source, Connection }
+
     private MainWindowViewModel? _viewModel;
     private readonly List<SubscriptionViewModel> _subscriptions = [];
     private CancellationTokenSource? _request;
-    private bool _diagnosingSource;
-    private bool _diagnosingConnection;
-    private bool _sourceSentToProvider;
+    private Diagnosis _diagnosis;
+    private bool _diagnosticDispatched;
     private Control? _lastTrigger;
     private TaskCompletionSource<bool>? _confirmation;
 
     internal event Action? CloseRequested;
     internal bool IsBusy => _request != null;
+    private bool IsDiagnosing => _diagnosis != Diagnosis.None;
+    private string ConfirmLabel => _diagnosis switch
+    {
+        Diagnosis.Connection => Strings.SourceConnectionSend,
+        Diagnosis.Crash or Diagnosis.Source => Strings.SourceDiagnosisSend,
+        _ => Strings.AssistantConfirm,
+    };
+    private string DeclineLabel => IsDiagnosing ? Strings.SourceDiagnosisDoNotSend : Strings.AssistantDecline;
+    private string WorkingLabel => _diagnosis switch
+    {
+        Diagnosis.Connection => Strings.SourceConnectionWorking,
+        Diagnosis.Source => Strings.SourceDiagnosisWorking,
+        _ => Strings.AssistantWorking,
+    };
 
     public AssistantSetupPanel()
     {
@@ -109,7 +124,7 @@ public partial class AssistantSetupPanel : UserControl
 
     private void SubscriptionsChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {
-        if (_confirmation != null || _diagnosingSource) _request?.Cancel();
+        if (_confirmation != null || IsDiagnosing) _request?.Cancel();
         else if (_request == null) AssistantStatus.Text = string.Empty;
         TrackSubscriptions();
         RefreshLabels();
@@ -130,7 +145,7 @@ public partial class AssistantSetupPanel : UserControl
     {
         if (args.PropertyName is nameof(SubscriptionViewModel.Url) or nameof(SubscriptionViewModel.Enabled))
         {
-            if (_confirmation != null || _diagnosingSource) _request?.Cancel();
+            if (_confirmation != null || IsDiagnosing) _request?.Cancel();
             else if (_request == null) AssistantStatus.Text = string.Empty;
             RefreshLabels();
         }
@@ -152,9 +167,7 @@ public partial class AssistantSetupPanel : UserControl
         AutomationProperties.SetName(AssistantGoal, Strings.AssistantGoalHint);
         AssistantCrashNotice.Text = Strings.AssistantCrashNotice;
         RunAssistant.Content = Strings.AssistantPlan;
-        ConfirmAssistant.Content = _diagnosingSource
-            ? (_diagnosingConnection ? Strings.SourceConnectionSend : Strings.SourceDiagnosisSend)
-            : Strings.AssistantConfirm;
+        ConfirmAssistant.Content = ConfirmLabel;
         DiagnoseCrash.Content = Strings.AssistantDiagnoseCrash;
         SourceDiagnosisNotice.Text = Strings.SourceDiagnosisNotice;
         DiagnoseSourceLabel.Text = Strings.SourceDiagnosisPreview;
@@ -163,8 +176,7 @@ public partial class AssistantSetupPanel : UserControl
         AutomationProperties.SetName(DiagnoseConnection, Strings.SourceConnectionPreview);
         DiagnoseConnection.IsVisible = canPlan && _viewModel?.HasSourceConnection == true;
         RepairVpn.Content = Strings.AssistantRepair;
-        CancelAssistant.Content = _confirmation == null ? Strings.AssistantCancel :
-            _diagnosingSource ? Strings.SourceDiagnosisDoNotSend : Strings.AssistantDecline;
+        CancelAssistant.Content = _confirmation == null ? Strings.AssistantCancel : DeclineLabel;
         UndoAssistant.Content = Strings.AssistantUndo;
         UpdateComposer();
         RefreshTabContents();
@@ -224,38 +236,37 @@ public partial class AssistantSetupPanel : UserControl
         if (_viewModel is { } vm) await RunAsync(vm.UndoAssistantGoalAsync, Strings.AssistantUndoWorking);
     }
 
-    private async void DiagnoseCrash_Click(object? sender, RoutedEventArgs args)
+    private async void Diagnose_Click(object? sender, RoutedEventArgs args)
     {
-        _lastTrigger = DiagnoseCrash;
-        if (_viewModel is { } vm)
-            await RunAsync(vm.DiagnoseAssistantCrashAsync, Strings.AssistantDiagnosingCrash, Strings.AssistantUnavailable);
-    }
-
-    private async void DiagnoseSource_Click(object? sender, RoutedEventArgs args)
-    {
-        if (_viewModel is not { } vm || _request != null || TopLevel.GetTopLevel(this) is not Window window) return;
-        var connection = ReferenceEquals(sender, DiagnoseConnection);
-        _lastTrigger = connection ? DiagnoseConnection : DiagnoseSource;
-        _diagnosingSource = true;
-        _diagnosingConnection = connection;
-        _sourceSentToProvider = false;
+        if (_viewModel is not { } vm || _request != null || sender is not Button trigger
+            || TopLevel.GetTopLevel(this) is not Window window) return;
+        _lastTrigger = trigger;
+        bool crash = ReferenceEquals(trigger, DiagnoseCrash);
+        bool connection = ReferenceEquals(trigger, DiagnoseConnection);
+        _diagnosis = crash ? Diagnosis.Crash : connection ? Diagnosis.Connection : Diagnosis.Source;
+        _diagnosticDispatched = false;
         window.AddHandler(InputElement.KeyDownEvent, CancelFromWindow, RoutingStrategies.Tunnel);
         window.AddHandler(InputElement.PointerPressedEvent, CancelFromWindow, RoutingStrategies.Tunnel);
         try
         {
-            var workingText = connection ? Strings.SourceConnectionWorking : Strings.SourceDiagnosisWorking;
-            await RunAsync(ct => vm.DiagnoseAssistantSourceAsync(connection, ConfirmChangeAsync, ct), workingText, Strings.AssistantUnavailable);
+            if (crash)
+                await RunAsync(ct => vm.DiagnoseAssistantCrashAsync(ConfirmChangeAsync, ct, MarkDiagnosticDispatch),
+                    Strings.AssistantDiagnosingCrash, Strings.AssistantUnavailable);
+            else
+                await RunAsync(ct => vm.DiagnoseAssistantSourceAsync(connection, ConfirmChangeAsync, ct, MarkDiagnosticDispatch),
+                    WorkingLabel, Strings.AssistantUnavailable);
         }
         finally
         {
             window.RemoveHandler(InputElement.KeyDownEvent, CancelFromWindow);
             window.RemoveHandler(InputElement.PointerPressedEvent, CancelFromWindow);
-            _diagnosingSource = false;
-            _diagnosingConnection = false;
-            _sourceSentToProvider = false;
+            _diagnosis = Diagnosis.None;
+            _diagnosticDispatched = false;
             RefreshLabels();
         }
     }
+
+    private void MarkDiagnosticDispatch() => _diagnosticDispatched = true;
 
     private async void RepairVpn_Click(object? sender, RoutedEventArgs args)
     {
@@ -271,10 +282,8 @@ public partial class AssistantSetupPanel : UserControl
         _confirmation = choice;
         AssistantProgress.IsVisible = false;
         AssistantStatus.Text = description;
-        CancelAssistant.Content = _diagnosingSource ? Strings.SourceDiagnosisDoNotSend : Strings.AssistantDecline;
-        ConfirmAssistant.Content = _diagnosingSource
-            ? (_diagnosingConnection ? Strings.SourceConnectionSend : Strings.SourceDiagnosisSend)
-            : Strings.AssistantConfirm;
+        CancelAssistant.Content = DeclineLabel;
+        ConfirmAssistant.Content = ConfirmLabel;
         ConfirmAssistant.IsVisible = true;
         CancelAssistant.Focus();
         BringFeedbackIntoView();
@@ -294,12 +303,9 @@ public partial class AssistantSetupPanel : UserControl
     {
         if (_confirmation?.TrySetResult(true) == true)
         {
-            if (_diagnosingSource) _sourceSentToProvider = true;
             ConfirmAssistant.IsVisible = false;
             AssistantProgress.IsVisible = true;
-            AssistantStatus.Text = _diagnosingSource
-                ? (_diagnosingConnection ? Strings.SourceConnectionWorking : Strings.SourceDiagnosisWorking)
-                : Strings.AssistantWorking;
+            AssistantStatus.Text = WorkingLabel;
         }
     }
 
@@ -353,7 +359,7 @@ public partial class AssistantSetupPanel : UserControl
         }
         catch (OperationCanceledException)
         {
-            AssistantStatus.Text = _sourceSentToProvider
+            AssistantStatus.Text = _diagnosticDispatched
                 ? Strings.SourceDiagnosisCancelledAfterSend
                 : Strings.AssistantCancelled;
         }

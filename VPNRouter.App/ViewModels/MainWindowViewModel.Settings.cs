@@ -1076,14 +1076,15 @@ public partial class MainWindowViewModel
         _settings.App.ActiveCustomConfig = active?.Name ?? "";
     }
 
+    private string EditorActiveProfile() => _appsLoaded
+        ? string.Join(",", AppGroups.Where(g => g.IsChecked && g.Name != "Custom Apps").Select(g => g.Name))
+        : _settings.ActiveProfile;
+
     private void ApplyAppSelectionToSettings()
     {
         if (_appsLoaded)
         {
-            var activeProfileNames = AppGroups
-                .Where(g => g.IsChecked && g.Name != "Custom Apps")
-                .Select(g => g.Name);
-            _settings.ActiveProfile = string.Join(",", activeProfileNames);
+            _settings.ActiveProfile = EditorActiveProfile();
 
             var customGroup = AppGroups.FirstOrDefault(g => g.Name == "Custom Apps");
             _settings.CustomApps = customGroup?.Apps
