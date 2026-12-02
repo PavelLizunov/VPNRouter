@@ -78,3 +78,9 @@ adapter. Recheck the 51 headless resource, platform and initialization
 failures after restoring discovery. Two download timeouts and one consent
 assertion in UpdateNotificationViewModelRollbackAssistanceTests also need
 a rerun before attribution.
+
+Integrated main 031ef0d, including #754 and #744. The test project uses
+Avalonia.Headless.XUnit 12.2.1, xunit.v3 3.2.2, and VSTest adapter 4.0.1.
+AndroidX Core and Core.Ktx stay paired at 1.19.1. The owner authorized
+skipping the local build hook for these commits and running checks in
+GitHub Actions before merge.

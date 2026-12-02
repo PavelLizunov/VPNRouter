@@ -439,22 +439,78 @@ public sealed class IUpdateSourceContractTests
         Assert.Empty(result);
     }
 
-    [Fact]
-    public async Task SideloadSource_CheckAsync_PicksApkAsset_NotZip()
+    [Theory]
+    [InlineData("2.51.2", "stable", false)]
+    [InlineData("2.51.3-r2", "experimental", false)]
+    [InlineData("2.51.3-r2", "experimental", true)]
+    public async Task SideloadSource_CheckAsync_SelectsPublishedArm64ApkAndChecksum(
+        string currentVersion, string channel, bool includeLegacyApks)
     {
-        var apkName = "VPNRouter-v2.32.1-android.apk";
-        var apkUrl = $"https://example.com/{apkName}";
-        var zipName = "VPNRouter-v2.32.1-win.zip";
+        const string tag = "v2.51.3";
+        const string apkName = "VPNRouter-v2.51.3-android-arm64.apk";
+        const string downloadBase = "https://github.com/" + TestRepo + "/releases/download/" + tag;
+        const string apkUrl = downloadBase + "/" + apkName;
+        var expectedSha = new string('a', 64);
+        var checksum = $"{expectedSha}  {apkName}\n";
+        var assets = new List<AssetStub>();
+        if (includeLegacyApks)
+        {
+            const string legacyApk = "VPNRouter-v2.51.3-android.apk";
+            assets.Add(new AssetStub(legacyApk, $"{downloadBase}/{legacyApk}", 40_000_000));
+            assets.Add(new AssetStub($"{legacyApk}.sha256", $"{downloadBase}/{legacyApk}.sha256", 92));
+            assets.Add(new AssetStub("com.ninitux.vpnrouter-Signed.apk",
+                $"{downloadBase}/com.ninitux.vpnrouter-Signed.apk", 40_000_000));
+        }
+        assets.Add(new AssetStub($"{apkName}.sha256", $"{apkUrl}.sha256", checksum.Length));
+        assets.Add(new AssetStub(apkName, apkUrl, 41_000_000));
+
+        var releasesJson = BuildReleasesJson(new[]
+        {
+            new ReleaseStub(tag, Prerelease: false, Body: "Stable release", Assets: assets.ToArray()),
+        });
+        var fake = new FakeHttpClient()
+            .Setup(ReleasesApi, releasesJson)
+            .Setup($"{apkUrl}.sha256", checksum);
+        var source = new SideloadSource(
+            new UpdateSettings { GitHubRepo = TestRepo, Channel = channel },
+            currentVersion,
+            fake,
+            new FakeAndroidInstaller());
+
+        var info = await source.CheckAsync(TestContext.Current.CancellationToken);
+
+        Assert.NotNull(info);
+        Assert.Equal("2.51.3", info.Version);
+        Assert.Equal(apkName, info.AssetName);
+        Assert.Equal(apkUrl, info.DownloadUrl);
+        Assert.Equal(41_000_000, info.AssetSize);
+        Assert.Equal(expectedSha, info.AssetSha256);
+        Assert.False(info.IsPrerelease);
+    }
+
+    [Theory]
+    [InlineData("VPNRouter-v2.32.1-android.apk")]
+    [InlineData("com.ninitux.vpnrouter-Signed.apk")]
+    [InlineData(null)]
+    public async Task SideloadSource_CheckAsync_UsesLegacyApkWhenPresent(string? apkName)
+    {
+        var assets = new List<AssetStub>
+        {
+            new("VPNRouter-v2.32.1-win.zip", "https://example.com/update.zip", 12_000),
+            new("VPNRouter-v2.32.1-android-x64.apk", "https://example.com/update-x64.apk", 41_000_000),
+            new("VPNRouter-v2.32.0-android-arm64.apk", "https://example.com/old-update-arm64.apk", 41_000_000),
+            new("VPNRouter-v2.32.1-android-arm64.apk.sha256", "https://example.com/update.apk.sha256", 99),
+        };
+        if (apkName != null)
+            assets.Add(new AssetStub(apkName, $"https://example.com/{apkName}", 41_000_000));
+
         var releasesJson = BuildReleasesJson(new[]
         {
             new ReleaseStub(
                 Tag: "v2.32.1",
                 Prerelease: false,
                 Body: string.Empty,
-                Assets: new[] {
-                    new AssetStub(zipName, $"https://example.com/{zipName}", 12_000),
-                    new AssetStub(apkName, apkUrl, 41_000_000),
-                }),
+                Assets: assets.ToArray()),
         });
 
         var fake = new FakeHttpClient().Setup(ReleasesApi, releasesJson);
@@ -466,11 +522,18 @@ public sealed class IUpdateSourceContractTests
 
         var info = await source.CheckAsync(TestContext.Current.CancellationToken);
 
-        Assert.NotNull(info);
-        Assert.Equal(apkName, info!.AssetName);
-        Assert.Equal(apkUrl, info.DownloadUrl);
-        Assert.Equal(41_000_000, info.AssetSize);
         Assert.Equal("sideload", source.SourceId);
+        if (apkName == null)
+        {
+            Assert.Null(info);
+            return;
+        }
+
+        Assert.NotNull(info);
+        Assert.Equal(apkName, info.AssetName);
+        Assert.Equal($"https://example.com/{apkName}", info.DownloadUrl);
+        Assert.Equal(41_000_000, info.AssetSize);
+        Assert.Null(info.AssetSha256);
     }
 
     [Fact]

@@ -16,9 +16,7 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
-- [x] **P2** - PR #766 at f6b6423 failed 164 test discoveries because xUnit 4 removed the overload used by AvaloniaFactDiscoverer. Restored xUnit 3.2.2 in the prepared fix. Hosted confirmation and attribution of additional failures are pending. [Dependency update](phase-update-dependencies-2026-12-01.md).
-
-- [x] **P2** - PR #766 at e80b1629 failed Android Release dexing because newer AndroidX Core and older Core.Ktx both supplied the same Java classes. Aligned both NuGet references at 1.19.1 in #766 and confirmed the published AARs have no duplicate classes. Hosted validation is pending.
+- [x] **P2** - Android manual Check for Updates reports up to date when a newer release has the canonical ARM64 APK. `SideloadSource` rejected the asset published in v2.51.2, v2.51.3-r2 and v2.51.3. RESOLVED in source in PR #764. [Android ARM64 update discovery](phase-android-arm64-updater-2026-12-01.md).
 
 - [ ] **P2** - Review of PR #763 at afd607c4 found that reopening the Assistant from Home clears the draft for the same subscription and that a canceled or failed request can leave stale status above the next confirmation. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 - [ ] **P3** - Pixel 6 captures at afd607c4 measured the empty Assistant composer hint near 2.1:1 in light and 2.4:1 in dark. The Android Fluent template attenuates the placeholder brush. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
@@ -36,17 +34,21 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 - [x] **P2** - Android Simple Home omits the current subscription server and its picker, the eligible Assistant and video help. Its routing controls differ from Windows Home. Confirmed at 448ffcc3 against the synthetic acceptance fixture. Resolved in the source of PR #763. Exact-head Android device acceptance is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
 
+- [x] **P3** - Standard v2.51.1-r8 could show a tilted diagnostics chevron while the inline Assistant expander first rendered. PR #761 superseded the expander with a Diagnostics tab. The narrow desktop tests exercise the tab and capture the diagnostics panel. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
+
 - [x] **P2** - PR #761 closed the Assistant when X was clicked during an operation, hiding its cancellation or decline result. X now follows the same active-operation cancellation and idle dismissal paths as Escape. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 - [x] **P2** - The 380 x 300 Assistant fixture expected a click inside the taller Diagnostics sheet to hit the scrim. The corrected fixture intersects the exposed scrim with the hero and verifies both the hit target and the lack of click-through. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 - [x] **P2** - The Assistant icon was added as an inline path, bypassing the pinned Lucide pipeline. The desktop now reads the generated path for the pinned source SVG. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 
 - [x] **P2** - PR #761 at `622ec898` tried to focus the Assistant close button before Avalonia attached the sheet's content on first open. The follow-up schedules focus after layout and tests the attachment and visibility of the closed composer. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
 
+- [ ] **P2** - A successful Pages deployment at the same source commit can leave the public APT index on the previous stable. On the 2.51.2 cut, two successful runs left the new package URL at 404. A deployment from a different workflow revision restored the signed 2.51.2 feed. [Publication evidence](phase-stable-2.51.2-2026-11-29.md#distribution).
+
 - [x] **P2** - PR #758 at `607d94a3` announced Disconnected while a retiring Mieru tunnel still owned its Android VPN interface. The follow-up records Disconnecting until retirement and keeps Connect available. [Android stop](phase-android-late-close-state-2026-11-29.md).
 
-- [x] **P2** - Android published a permanent tunnel-closing error for a slow native close, kept it after the engine and descriptors had closed, and rejected a reconnect during late retirement. Sanitized owner evidence shows a real slow Mieru outbound close. RESOLVED in source (PR #758, code head b2334727): one bounded close barrier publishes Disconnected for the user stop, waits for a newer start, reports an actionable restart error only after the deadline, and clears it on late completion. Device retest pending. [Android late close](phase-android-late-close-state-2026-11-29.md).
+- [x] **P2** - Android published a permanent tunnel-closing error for a slow native close, kept it after the engine and descriptors had closed, and rejected a reconnect during late retirement. Sanitized owner evidence shows a real slow Mieru outbound close. RESOLVED v2.51.2 (PR #758). The app shows Disconnecting until the VPN closes and queues a new connection. The published r2 passed the Android 14 ARM64 slow-stop, reconnect, cancellation and Home-button scenarios. [Android late close](phase-android-late-close-state-2026-11-29.md).
 
-- [x] **P2** - Android 14 accepted a removed package name in the VPN builder and VPNRouter counted it as active. Confirmed in mixed include and exclude selections on ARM64 at `0564104b`. PR #756 now checks the package manager before registering each entry. Resolved in source, device retest pending. [Android hotfix](phase-android-subscription-routing-2026-11-29.md).
+- [x] **P2** - Android 14 accepted a removed package name in the VPN builder and VPNRouter counted it as active. Confirmed in mixed include and exclude selections on ARM64 at `0564104b`. PR #756 now checks the package manager before registering each entry. RESOLVED v2.51.2. The published r2 passed all six per-app scenarios on Android 14 ARM64. [Android hotfix](phase-android-subscription-routing-2026-11-29.md).
 
 - [x] **P2** - A package uninstalled after selection blocked Android VPN startup in exclude mode. PR #756 applies the installed subset and retains the saved selection. [2.51.2 hotfix](phase-android-subscription-routing-2026-11-29.md).
 - [x] **P2** - Android opens the manual tab for subscription users and shows subscription servers without protocol categories. Fixed in source with source-aware Advanced entry and shared protocol grouping. Exact-head APK device verification is tracked in the [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
@@ -306,6 +308,12 @@ Historical source-verified findings, not live reproductions; full evidence, boun
 
 ## Resolved (history)
 
+- [x] **P2** - PR #766 at f6b6423 failed 164 test discoveries because xUnit 4 removed the overload used by AvaloniaFactDiscoverer. Restored xUnit 3.2.2 in the prepared fix. Hosted confirmation and attribution of additional failures are pending. [Dependency update](phase-update-dependencies-2026-12-01.md).
+
+- [x] **P2** - PR #766 at e80b1629 failed Android Release dexing because newer AndroidX Core and older Core.Ktx both supplied the same Java classes. Aligned both NuGet references at 1.19.1 in #766 and confirmed the published AARs have no duplicate classes. Hosted validation is pending.
+
+- [x] **P2** - Dependabot #754 at 704a694d failed the hosted Linux and Windows compile gates with CS0507 after Spectre.Console.Cli 0.57.2 made command execution overrides public. Updated all 14 affected overrides in #754. Runtime verification is tracked by the PR checks.
+
 - [x] **P1** - PR #740 updates the stale SignPath workflow assertion to require shared stamping, tag identity and exact HEAD.
 - [x] **P2** - PR #740 selects the hosted Windows package run by its title and covers resume after a successful updater-only run.
 - [x] **P2** - PR #740 checks the candidate tree supports exact-tag stamping before creating the stable tag.
@@ -316,6 +324,15 @@ Historical source-verified findings, not live reproductions; full evidence, boun
 - [x] **P0 RESOLVED IN PR #720** - The macOS helper and managed config deny both Shadowsocks plugin keys and case variants in `747100f0`. Plain Shadowsocks passes the contract. Exact-head CI and independent review passed. Live migration remains tracked under the open F-01 P1. See `plans/phase-f01-macos-durable-2026-11-21.md`.
 
 ### Resolved entries moved from Open (2026-10 to 2026-11)
+
+- [x] **P1** - PR #744 review found that placing `env` between pkexec and sing-box changes the polkit authorization target and treats executable paths containing `=` as environment assignments. RESOLVED in source with direct authorization and the pinned core's memory configuration. See [memory follow-up](phase-standard-memory-retention-2026-11-26.md).
+- [x] **P3** - PR #744 review found that duplicate persisted health keys and repeated `Records` properties collapse in memory without marking the file for compaction. RESOLVED in source with regression coverage for both forms. See `VPNRouter.Core/Services/ServerHealthStore.cs`.
+- [x] **P1** - Windows ETW can enable the kernel provider after a concurrent Stop has cleared the worker and attempted to stop the still-unstarted session. RESOLVED in source on [PR #744](https://github.com/PavelLizunov/VPNRouter/pull/744). Provider setup must finish before publication, and replacement monitors wait for the previous in-process ETW owner.
+- [x] **P2** - The macOS privileged helper omits the Go memory target from its fixed core environment, and Linux pkexec drops the target supplied to its own environment. RESOLVED in source on [PR #744](https://github.com/PavelLizunov/VPNRouter/pull/744) using the macOS helper environment and the Linux core configuration.
+- [x] **P2** - The Unix process monitor can capture a cleared or replacement cancellation source when a worker starts late, and sweeps all processes even with no subscribers. RESOLVED in source on [PR #744](https://github.com/PavelLizunov/VPNRouter/pull/744). An interruptible worker owns its cancellation source until exit.
+- [x] **P2** - Existing health records persist beyond their TTL, and scanner regex caches and ruleset file locks retain each distinct key. RESOLVED in source on [PR #744](https://github.com/PavelLizunov/VPNRouter/pull/744). History is compacted on load and write, matching uses a shared bounded cache, and ruleset downloads use fixed lock stripes.
+- [x] **P3** - Clash statistics buffer the whole connections response. Opt-in Clash logs retain the largest message buffer and have no count cap in their rolling event queue. RESOLVED in source on [PR #744](https://github.com/PavelLizunov/VPNRouter/pull/744). The connections parser streams with byte and token limits, and the log stream bounds both message bytes and event count.
+- [x] **P3** - Simple Mode keeps the selected Advanced content active for tray trimming, and bundled country-table decompression temporarily duplicates large buffers. Some manual Free Configs commands retain their cancellation sources. RESOLVED in source on [PR #744](https://github.com/PavelLizunov/VPNRouter/pull/744).
 
 - [x] **P0** - Desktop memory growth to 1+ GB in long-running sessions: `PictogramText.Update` discarded foreground binding subscriptions on every `TextBlock` update (retaining abandoned `Pictogram` controls and causing O(N^2) `MulticastDelegate` LOH churn on 2s stats/status updates), `DiagnosticsExporter.TailLines` read up to 12 MiB into LOH strings every 3 minutes, and `sing-box` ran without `GOMEMLIMIT`. Also fixed Windows ETW 64 MiB buffer cap / Stop-Dispose race / Full-Tunnel skip, WMI COM wrapper leaks, `TunOwnershipLock` 200ms forever polling, Skia resource cache cap, and `VpnEngine` / `ConfigSanityCheck` / `MainWindowViewModel` / `FreeConfigs` disposal gaps. RESOLVED in source on `dsh/fix-memory-leaks-20261125`; see [memory leaks phase](phase-memory-leaks-2026-11-25.md).
 - [x] **P1** - A retained Simple-page DNSTT link, a changed Advanced selection and overlapping refreshes could reuse old credentials. Review at `40362d8b` found that clearing and re-pasting a rotated link could also replace every saved row. Verify preservation of manual rows, refusal after removal and recovery of two rotated profiles across reloads. [DNSTT acceptance](phase-standard-prerelease-r3-2026-11-24.md). RESOLVED for 2.51.1-r1. On WINBRAT, the installed c2f14631 build preserved the second saved row after rotation, original-link paste and restart. Immediate Advanced selection connected to the selected row. The hosted suite covered removed and ambiguous grants.

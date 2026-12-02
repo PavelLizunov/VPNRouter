@@ -6,26 +6,49 @@ When release or platform facts change, update this file.
 
 ## Releases
 
-- **Current stable:** v2.50.5 (2026-10-20), cut from verified v2.50.5-r3
-  after explicit owner approval; tag `097393a7`, published as Latest.
+- **Current stable:** v2.51.3 (2026-11-30), published as Latest at 10:15:56 UTC
+  from `5ebc42e7`, the same commit as the v2.51.3-r2 candidate. GitHub lists
+  all 18 release assets. Android Simple Home adds the grouped server picker,
+  routing controls, and an Assistant sheet. Android Advanced opens to the saved
+  configuration source. Desktop Simple Home opens Assistant in a bottom sheet
+  with Settings and Diagnostics tabs.
+  [Release and assets](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.51.3).
+- **Previous stable:** v2.51.2 (2026-11-29), published from `314ca0c7`, the
+  same commit as the accepted v2.51.2-r2 candidate. It fixed Android startup
+  after removal of an excluded app and reconnecting while the previous tunnel
+  stopped. All 18 assets were published. Homebrew and APT served v2.51.2
+  after publication. [Release verification](plans/phase-stable-2.51.2-2026-11-29.md).
+- **Earlier stable:** v2.51.1 (2026-11-29), cut from verified v2.51.1-r8
+  (commit `d0bb6283`), published as Latest at 10:20:42 UTC. All 18 assets, both
+  True Split bundles, canonical platform/update/test workflows, integrity, APT
+  and strict checks passed; Homebrew and APT served 2.51.1 at the cut. Linux suite:
+  4,822 passed, 0 failed; Windows visual slice 28/28. Windows transport tests
+  passed TrustTunnel HTTP/2 and HTTP/3, Mieru TCP and UDP, and both
+  generated-config checks using local loopback endpoints. Installed update
+  checks on the Omarchy Windows 11 guest passed for 2.50.5 -> r8 and r8 ->
+  2.51.1. Accepted two-cycle gates passed HTTPS and all five UDP sizes with
+  zero lifecycle errors and clean bounded log scans. Some subscription
+  endpoints timed out at the upstream VLESS layer; accepted cycles used a
+  reachable entry without relaxed assertions. No candidate was in flight at
+  that cut.
+  Evidence: `plans/phase-stable-2.51.1-2026-11-29.md`.
+- **v2.51.1 candidate provenance:** v2.51.1-r8 (2026-11-28, tag `af019f84`), the exact
+  commit promoted to stable `d0bb6283`. It ships sing-box-vpnctl
+  1.14.5-vpnctl.1 with TrustTunnel HTTP/2 and HTTP/3, Mieru TCP and UDP, and
+  TurnRelay chain selection from subscriptions; NaiveProxy and Cronet are
+  excluded. Candidate CI, the 18-asset inventory, integrity and APT checks
+  passed. Evidence is recorded in the stable receipt above.
+  Not verified on real macOS, Linux or Android devices.
+- **Earlier stable:** v2.50.5 (2026-10-20), cut from verified v2.50.5-r3
+  after explicit owner approval; tag `097393a7`, was Latest until v2.51.1.
   All 18 assets and True Split bundles, canonical platform/update/test workflows,
-  integrity, APT and strict checks passed. Homebrew cask and APT serve 2.50.5.
+  integrity, APT and strict checks passed. Homebrew cask and APT served 2.50.5.
   Exact-tag Windows suite: 3459 passed, 19 skipped; visual/protocol slice 26/26.
   Previous-stable 2.50.4 -> r3 updater and stable post-ship each passed two cold
-  connection cycles with zero lifecycle errors. No in-flight candidate.
+  connection cycles with zero lifecycle errors. No candidate was in flight at
+  that cut.
   Evidence: `plans/phase-stable-2.50.5-2026-10-20.md`.
-- **Candidate provenance:** v2.50.5-r3 (2026-10-19, tag `6b1304ec`).
-  The enabled Russian bypass now routes Russian IPs directly as documented, not
-  only Russian domains: generated routing includes the already-downloaded geoip
-  rule set. The protocol icons from r1/r2 remain. All 18 assets, tag-bound CI,
-  integrity, APT and strict checks passed; WINBRAT passed two cold connection
-  cycles with zero lifecycle errors and its current.json includes both geo tags.
-  Evidence: `plans/phase-release-2.50.5-r3-2026-10-19.md`.
-  Not verified on real macOS/Linux/Android devices or the owner's exact site.
-  Website help at ninitux.com now shows the three-dot menu and populated example
-  public-server results (site commit `b3ad554`, 27 CI checks and 30 live RU/EN
-  frame checks); the vpn.ninitux.com root remains the separate install page.
-- **Previous stable:** v2.50.4 (2026-10-19), cut from the candidate v2.50.4-r2
+- **Earlier stable:** v2.50.4 (2026-10-19), cut from the candidate v2.50.4-r2
   (same tree; `AppVersion` only loses the suffix) after the owner tested r2 and
   approved the release (tag on main `8ccffed4`). The tray icon is registered again: since v2.50.0 (Avalonia
   12.1.3 creates the icon only for a `TrayIcon.Icons` entry) there was no tray icon and a
@@ -37,7 +60,7 @@ When release or platform facts change, update this file.
   `plans/phase-home-problems-fix-2026-10-17.md`; the cut:
   `plans/phase-stable-2.50.4-2026-10-19.md`.
   Not verified anywhere: the tray on Linux, macOS and Windows 11.
-- **Earlier stable:** v2.50.3 (2026-10-11), cut from the candidate v2.50.3-r1
+- **Before that:** v2.50.3 (2026-10-11), cut from the candidate v2.50.3-r1
   (same tree; `AppVersion` only loses the suffix) on the owner's order for a quick
   fix release. One fix after v2.50.2: a geo rule-set file that is damaged on disk
   but keeps its size (`geosite-ru.srs`, `geoip-ru.srs`; used by "Russian traffic
