@@ -74,6 +74,16 @@
                       Link="Assets\penguin_mascot.png" />
     <AvaloniaResource Include="..\VPNRouter.App\Assets\penguin_logo.png"
                       Link="Assets\penguin_logo.png" />
+    <AvaloniaResource Include="..\VPNRouter.App\Assets\Flags\ISO\*.png"
+                      Link="Assets\Flags\ISO\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\VPNRouter.App\Assets\CountryData\*.ranges.gz"
+                      Link="Assets\CountryData\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="..\VPNRouter.App\Assets\CountryData\SOURCE.txt"
+                      Link="Assets\CountryData\SOURCE.txt" />
+    <Compile Include="..\VPNRouter.App\ViewModels\Internals\ServerCountryFlags.cs"
+             Link="Shared\ServerCountryFlags.cs" />
+    <Compile Include="..\VPNRouter.App\ViewModels\Internals\BundledServerIpCountry.cs"
+             Link="Shared\BundledServerIpCountry.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using VPNRouter.App.ViewModels.Internals;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using VPNRouter.UI.Controls;
@@ -26,10 +27,6 @@ public partial class AndroidApp
     private TextBlock? _homeSourceName;
     private TextBlock? _homeSourceAction;
     private StackPanel? _homePicker;
-    private StackPanel? _homeServerGroups;
-    private TextBox? _homeServerSearch;
-    private TextBlock? _homeServerCount;
-    private Button? _homeManageSubscriptions;
     private AndroidSimpleHomeSources? _homeSources;
     private bool _homePickerOpen;
     private RadioButton? _homeApps;
@@ -43,7 +40,7 @@ public partial class AndroidApp
     {
         _homeSourceKind = HomeText(string.Empty, 8, "TextMutedBrush");
         _homeSourceName = HomeText(string.Empty, 11, "TextPrimaryBrush", strong: true);
-        _homeSourceName.MaxLines = 2;
+        _homeSourceName.TextWrapping = TextWrapping.NoWrap;
         _homeSourceName.TextTrimming = TextTrimming.CharacterEllipsis;
         _homeSourceGlyph = IconContent(UiIcons.Flag, 16);
         _homeSourceIcon = new Border
@@ -75,29 +72,13 @@ public partial class AndroidApp
         header.ColumnSpacing = 10;
         _homeSourceButton = HomeButton(header);
         _homeSourceButton.Classes.Add("home-row");
-        _homeSourceButton.Margin = new Thickness(4, 2);
+        _homeSourceButton.Margin = new Thickness(4);
         _homeSourceButton.Padding = new Thickness(8, 6);
         _homeSourceButton.BindToken(Button.CornerRadiusProperty, "RadiusLg");
         AutomationProperties.SetAutomationId(_homeSourceButton, "Simple.ShowServers");
         _homeSourceButton.Click += OnHomeSourceClicked;
 
-        _homeServerSearch = new TextBox { MinHeight = 48, FontSize = UiScale.Fs(11) };
-        _homeServerSearch.TextChanged += (_, _) => RebuildHomeServerGroups();
-        _homeServerCount = HomeText(string.Empty, 10, "TextSecondaryBrush");
-        _homeServerGroups = new StackPanel { Spacing = 4 };
-        _homeManageSubscriptions = HomeButton(HomeText(string.Empty, 10, "AccentFgBrush", strong: true));
-        _homeManageSubscriptions.Click += (_, _) =>
-        {
-            CloseHomeServerPicker();
-            OpenAdvancedShell(AdvancedTab.Subscribe);
-        };
-        _homePicker = new StackPanel
-        {
-            IsVisible = false,
-            Margin = new Thickness(12, 2, 12, 8),
-            Spacing = 6,
-            Children = { _homeServerSearch, _homeServerCount, _homeServerGroups, _homeManageSubscriptions },
-        };
+        _homePicker = BuildHomeServerPicker();
         var pickerDivider = HomeDivider();
         pickerDivider.Bind(Visual.IsVisibleProperty, _homePicker.GetObservable(Visual.IsVisibleProperty));
         var divider = HomeDivider();
@@ -120,6 +101,7 @@ public partial class AndroidApp
         if (CloseHomeServerPicker()) return;
         _homePickerOpen = true;
         _homePicker!.IsVisible = true;
+        _homeProbeResults = AndroidStorage.GetServerTestResults();
         RebuildHomeServerGroups();
         RefreshHomeSourceAction();
     }
@@ -136,7 +118,10 @@ public partial class AndroidApp
         if (!_homePickerOpen) return false;
         _homePickerOpen = false;
         _homePicker!.IsVisible = false;
+        _homeSearchToggle!.IsChecked = false;
+        _homeSearchPanel!.IsVisible = false;
         _homeServerSearch!.Text = string.Empty;
+        _homeGroupExpansion.Clear();
         _homeServerGroups!.Children.Clear();
         RefreshHomeSourceAction();
         return true;
@@ -150,73 +135,13 @@ public partial class AndroidApp
             _homePickerOpen ? Strings.SmpCollapseCategory : Strings.SmpExpandCategory;
         _homeSourceChevron!.Icon = showsPicker ? UiIcons.ChevronDown : UiIcons.ChevronRight;
         SetDisclosureChevron(_homeSourceChevron, showsPicker && _homePickerOpen);
+        _homeSourceButton!.Classes.Set("home-source-open", _homePickerOpen);
         AutomationProperties.SetName(_homeSourceButton!, string.Join(" · ",
             _homeSourceKind!.Text, _homeSourceName!.Text, _homeSourceAction.Text));
     }
 
-    private void RebuildHomeServerGroups()
-    {
-        if (!_homePickerOpen || _homeSources is not { } sources) return;
-        var query = _homeServerSearch!.Text?.Trim() ?? string.Empty;
-        var rows = sources.Rows.Where(row => query.Length == 0 ||
-            ServerDisplayName(row.Row).Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
-        _homeServerSearch.IsVisible = sources.Rows.Count > 0;
-        _homeServerCount!.Text = rows.Length > 0 ? Strings.SmpKindServers(rows.Length) :
-            query.Length != 0 ? Strings.SmpNoMatchingServers :
-            sources.HasOnlyHops ? Strings.SmpTurnRelayOnlyHops : Strings.SmpEmptySubTitle;
-        _homeServerCount.IsVisible = query.Length != 0 || rows.Length == 0;
-        _homeServerGroups!.Children.Clear();
-        var groups = ProtocolGroups.Group(rows, row => row.Row);
-        var selected = sources.Selected?.Row;
-        var defaultGroup = selected == null ? groups.FirstOrDefault()?.Key : ProtocolGroups.Of(selected);
-
-        foreach (var group in groups)
-        {
-            var items = new StackPanel();
-            foreach (var choice in group.OrderByDescending(choice => ReferenceEquals(choice.Row, selected)))
-            {
-                var active = ReferenceEquals(choice.Row, selected);
-                var name = HomeText(ServerDisplayName(choice.Row), 11, active ? "AccentFgBrush" : "TextPrimaryBrush", active);
-                var source = HomeText(SubscriptionDisplayName(choice.Feed), 9, "TextMutedBrush");
-                var check = IconContent(UiIcons.Check, 16);
-                check.IsVisible = active;
-                check.BindToken(IconView.ForegroundProperty, "AccentFgBrush");
-                var content = HomeRowGrid(BuildProtocolDisc(group.Key),
-                    new StackPanel { Spacing = 2, Children = { name, source } }, check);
-                var button = HomeButton(content, active ? "AccentBgSubtleBrush" : null);
-                AutomationProperties.SetName(button, active ?
-                    $"{name.Text} · {source.Text} · {Strings.SmpCurrentServer}" : $"{name.Text} · {source.Text}");
-                button.Click += (_, _) =>
-                {
-                    if (ApplyServerSelection(choice.Feed, choice.Row))
-                    {
-                        CloseHomeServerPicker();
-                        _homeSourceButton?.Focus();
-                    }
-                };
-                items.Children.Add(button);
-            }
-
-            var expanded = rows.Length <= ProtocolGroups.ExpandedListLimit || group.Key == defaultGroup || query.Length > 0;
-            var groupName = ProtocolGroups.Name(group.Key);
-            var expander = new Expander
-            {
-                Header = HomeText($"{groupName} · {ProtocolGroups.Describe(group.Key, group.Select(choice => choice.Row))}",
-                    11, "TextPrimaryBrush", strong: true),
-                Content = items,
-                IsExpanded = expanded,
-                MinHeight = 48,
-                Padding = new Thickness(0),
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            };
-            AutomationProperties.SetName(expander, groupName);
-            _homeServerGroups.Children.Add(expander);
-        }
-    }
-
     private static string ServerDisplayName(VlessServerEntry row) =>
-        string.IsNullOrWhiteSpace(row.Name) ? row.Server ?? string.Empty : row.Name;
+        ServerCountryFlags.DisplayName(string.IsNullOrWhiteSpace(row.Name) ? row.Server ?? string.Empty : row.Name);
 
     private Control BuildHomeRouting()
     {
@@ -234,8 +159,8 @@ public partial class AndroidApp
         _homeAppRules.Click += (_, _) => ShowAppPicker();
         return new StackPanel
         {
-            Margin = new Thickness(16, 14, 16, 8),
-            Spacing = 8,
+            Margin = new Thickness(16, 14, 16, 16),
+            Spacing = 10,
             Children = { _homeRoutingLabel, HomeSegments(_homeApps, _homeAll),
                 _homeRoutingHint, _homeRoutingSummary, _homeAppRules },
         };
@@ -375,9 +300,7 @@ public partial class AndroidApp
         AutomationProperties.SetName(_homeApps, Strings.AndroidHomeApps);
         AutomationProperties.SetName(_homeAll, Strings.SmpSegFull);
         _homeAppRules!.Content = Strings.SmpApplicationRules;
-        _homeServerSearch!.PlaceholderText = Strings.SmpSearchHint;
-        AutomationProperties.SetName(_homeServerSearch, Strings.SmpSearchLabel);
-        ((TextBlock)_homeManageSubscriptions!.Content!).Text = Strings.AndroidHomeManageSubscriptions;
+        RefreshHomePickerStrings();
         _homeVideosLabel!.Text = Strings.HelpVideosTitle;
         RefreshHomeAssistantStrings();
     }
@@ -510,7 +433,8 @@ public partial class AndroidApp
             BorderThickness = new Thickness(1),
             Child = content,
         }.BindToken(Border.CornerRadiusProperty, "RadiusXl")
-         .BindToken(Border.BorderBrushProperty, "BorderDefaultBrush");
+         .BindToken(Border.BorderBrushProperty, "BorderDefaultBrush")
+         .BindToken(Border.BoxShadowProperty, "ShadowXs");
         if (background != null) card.BindToken(Border.BackgroundProperty, background);
         return card;
     }
