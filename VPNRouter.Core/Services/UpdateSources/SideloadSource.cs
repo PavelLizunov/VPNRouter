@@ -67,7 +67,7 @@ public sealed class SideloadSource : IUpdateSource
             return null;
 
         var latest = newer[0];
-        var apk = FindApkAsset(latest.Release.Assets);
+        var apk = FindApkAsset(latest.Release.Assets, latest.Tag);
         if (apk == null ||
             !Uri.TryCreate(apk.BrowserDownloadUrl, UriKind.Absolute, out var apkUri) ||
             (apkUri.Scheme != Uri.UriSchemeHttp && apkUri.Scheme != Uri.UriSchemeHttps))
@@ -149,17 +149,22 @@ public sealed class SideloadSource : IUpdateSource
         return _installer.BeginInstallAsync(stagedPath, ct);
     }
 
-    private static GitHubAsset? FindApkAsset(GitHubAsset[]? assets)
+    private static GitHubAsset? FindApkAsset(GitHubAsset[]? assets, string version)
     {
         if (assets == null) return null;
 
-        var canonical = assets.FirstOrDefault(a =>
+        var arm64Name = $"VPNRouter-v{version}-android-arm64.apk";
+        var arm64 = assets.FirstOrDefault(a =>
+            string.Equals(a.Name, arm64Name, StringComparison.OrdinalIgnoreCase));
+        if (arm64 != null) return arm64;
+
+        var legacy = assets.FirstOrDefault(a =>
         {
             var name = a.Name ?? string.Empty;
             return name.StartsWith("VPNRouter-v", StringComparison.OrdinalIgnoreCase) &&
                    name.EndsWith("-android.apk", StringComparison.OrdinalIgnoreCase);
         });
-        if (canonical != null) return canonical;
+        if (legacy != null) return legacy;
 
         return assets.FirstOrDefault(a =>
         {

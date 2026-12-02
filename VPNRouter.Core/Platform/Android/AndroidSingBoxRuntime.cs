@@ -1,8 +1,6 @@
 #if PLATFORM_ANDROID
 using System;
 using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
 using Android.OS;
@@ -112,15 +110,26 @@ public sealed class AndroidSingBoxRuntime
         return VpnStateResolver.Resolve(stored, global::Android.OS.Process.MyPid(), DateTimeOffset.UtcNow);
     }
 
-    public Task<bool> IsRunningAsync(CancellationToken ct = default) =>
-        Task.FromResult(!ct.IsCancellationRequested && IsRunning());
-
     public bool IsRunning() => HasLiveTunnel();
 
     public bool IsHealthy() => HasRecentTunnelStatus();
 
     public static bool HasLiveTunnel() => QueryService("hasLiveTunnel");
     public static bool HasRecentTunnelStatus() => QueryService("hasRecentTunnelStatus");
+
+    internal static int GetAlwaysOnStatus()
+    {
+        try
+        {
+            var service = ServiceClassReference;
+            var method = JniEnvironment.StaticMethods.GetStaticMethodID(service, "getAlwaysOnStatus", "()I");
+            return JniEnvironment.StaticMethods.CallStaticIntMethod(service, method);
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
 
     private static JniType? _serviceClass;
 

@@ -13,6 +13,13 @@ public class VlessServerEntry
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool UseAsSingleOutbound { get; set; }
 
+    // Repair must select one row without changing the stored row fingerprint.
+    private bool _singleOutboundForRepair;
+
+    internal void PinForRepair() => _singleOutboundForRepair = true;
+
+    internal bool RequiresSingleOutbound() => UseAsSingleOutbound || _singleOutboundForRepair;
+
     [YamlMember(Alias = "protocol")]
     public string Protocol { get; set; } = "vless";
 
@@ -27,6 +34,40 @@ public class VlessServerEntry
     [YamlMember(Alias = "dnstt", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DnsttProfile? Dnstt { get; set; }
+
+    [YamlIgnore]
+    [JsonIgnore]
+    public bool IsTurnRelay =>
+        TurnRelay != null
+        || string.Equals(Protocol, "turnrelay", System.StringComparison.OrdinalIgnoreCase);
+
+    [YamlMember(Alias = "turnrelay", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TurnRelayConfig? TurnRelay { get; set; }
+
+    [YamlMember(Alias = "trusttunnel", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TrustTunnelProfile? TrustTunnel { get; set; }
+
+    [YamlMember(Alias = "mieru", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MieruProfile? Mieru { get; set; }
+
+    [YamlIgnore]
+    [JsonIgnore]
+    internal bool IsNativeTransport =>
+        string.Equals(Protocol, "trusttunnel", System.StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(Protocol, "mieru", System.StringComparison.OrdinalIgnoreCase);
+
+    // A previously matched generated grant needs fresh confirmation from its owning feed.
+    [JsonIgnore]
+    [YamlMember(Alias = "dnstt_refresh_binding", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    public string? DnsttRefreshBinding { get; set; }
+
+    // A pasted copy of the original grant can select this row after its credentials rotate.
+    [JsonIgnore]
+    [YamlMember(Alias = "dnstt_original_binding", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    public string? DnsttOriginalBinding { get; set; }
 
     [YamlMember(Alias = "server")]
     public string Server { get; set; } = string.Empty;

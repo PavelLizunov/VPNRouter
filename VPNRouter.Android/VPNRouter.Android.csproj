@@ -72,6 +72,8 @@
          🐧 emoji which doesn't match desktop's branded penguin. -->
     <AvaloniaResource Include="..\VPNRouter.App\Assets\penguin_mascot.png"
                       Link="Assets\penguin_mascot.png" />
+    <AvaloniaResource Include="..\VPNRouter.App\Assets\penguin_logo.png"
+                      Link="Assets\penguin_logo.png" />
   </ItemGroup>
 
   <ItemGroup>
@@ -197,6 +199,7 @@
        AndroidManifest.xml directly. -->
   <ItemGroup>
     <AndroidJavaSource Include="VpnRouterService.java" />
+    <AndroidJavaSource Include="AndroidTunnelClose.java" />
     <AndroidJavaSource Include="AndroidTunnelSession.java" />
     <AndroidJavaSource Include="AndroidTunnelStart.java" />
     <AndroidJavaSource Include="AndroidStatsSubscription.java" />

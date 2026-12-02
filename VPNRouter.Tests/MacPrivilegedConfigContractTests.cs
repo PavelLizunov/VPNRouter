@@ -163,9 +163,9 @@ public class MacPrivilegedConfigContractTests : IDisposable
             {
               "inbounds": [{"type":"tun"}],
               "outbounds": [
-                {"type":"dnstt"},{"type":"ssh"},{"type":"direct"},{"type":"urltest"},
-                {"type":"vless"},{"type":"hysteria2"},{"type":"tuic"},
-                {"type":"shadowsocks"},{"type":"naive"},{"type":"selector"}
+                {"type":"turnrelay"},{"type":"dnstt"},{"type":"ssh"},{"type":"direct"},{"type":"urltest"},
+                {"type":"vless"},{"type":"vmess"},{"type":"hysteria2"},{"type":"tuic"},
+                {"type":"shadowsocks"},{"type":"trusttunnel"},{"type":"mieru"},{"type":"selector"}
               ],
               "endpoints": [{"type":"wireguard"}],
               "dns": {"servers":[{"type":"https"},{"type":"local"}]}

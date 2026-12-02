@@ -151,12 +151,12 @@ from the manifest, so a release that changes either artifact costs one
 administrator prompt. The app version is recorded but is not a security
 boundary.
 
-## Core provenance and controller verification (2026-11-21)
+## Core provenance and controller verification
 
 The macOS bundle pin is `PavelLizunov/sing-box-vpnctl` tag
-`v1.14.4-vpnctl.2`. The GitHub release asset
-`sing-box-1.14.4-vpnctl.2-darwin-universal.zip` has
-`sha256:c3f7efa244d376017fb346c0bb8ffcfc77be36cdba170efc42dc9cd84d57a6f0`,
+`v1.14.5-vpnctl.1`. The GitHub release asset
+`sing-box-1.14.5-vpnctl.1-darwin-universal.zip` has
+`sha256:2f79f9dc9a630abbcbb218cfcb1cea7c1f1c75e792cbc73d0c46c9900345c54f`,
 which matches `SB_DARWIN_SHA256` in `build-mac.sh`. The source at that tag was
 read for this contract:
 

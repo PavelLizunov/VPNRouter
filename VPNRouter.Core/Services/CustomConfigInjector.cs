@@ -78,13 +78,13 @@ public static partial class CustomConfigInjector
             InjectGeoBypassRules(config, isActionBased, proxyTag);
         }
 
-        StripUnsupportedFeatures(config, settings.Tun.GetEffectiveRouteExcludeAddress(), settings.App.ForceIpv4Only, settings.App.StrictDns, settings.Tun.Ipv6Enabled);
+        StripUnsupportedFeatures(config, settings.Tun.GetEffectiveRouteExcludeAddress(), settings.App.ForceIpv4Only, settings.App.StrictDns, settings.Tun.Ipv6Enabled, settings.Dns.LocalDns);
 
         SetRouteFinal(config, isFullTunnel, isExcludeMode, proxyTag);
 
         SetDnsFinal(config, settings, isFullTunnel, isExcludeMode, proxyTag);
 
-        EnsureDefaultDomainResolver(config);
+        EnsureDefaultDomainResolver(config, settings.Dns.LocalDns);
         EnsureClashApi(config, settings.SingBox.ClashApi, settings.SingBox.ClashApiSecret);
         EnsureUrltest(config);
         if (settings.App.BlockAds) InjectAdBlock(config, adBlockPath);
@@ -288,10 +288,11 @@ public static partial class CustomConfigInjector
         return (errors.Count == 0, errors);
     }
 
-    internal static (bool NeedsAwg, bool NeedsXhttp) DetectForkOnlyFeatures(JsonObject config)
+    internal static (bool NeedsAwg, bool NeedsXhttp, bool NeedsTurnRelay) DetectForkOnlyFeatures(JsonObject config)
     {
         var needsAwg = false;
         var needsXhttp = false;
+        var needsTurnRelay = false;
 
         if (config["endpoints"] is JsonArray endpoints)
             foreach (var ep in endpoints.OfType<JsonObject>())
@@ -300,10 +301,14 @@ public static partial class CustomConfigInjector
 
         if (config["outbounds"] is JsonArray outbounds)
             foreach (var ob in outbounds.OfType<JsonObject>())
+            {
                 if (StjNodeHelpers.AsString(ob["transport"]?["type"]) == "xhttp")
                     needsXhttp = true;
+                if (string.Equals(StjNodeHelpers.AsString(ob["type"]), "turnrelay", StringComparison.OrdinalIgnoreCase))
+                    needsTurnRelay = true;
+            }
 
-        return (needsAwg, needsXhttp);
+        return (needsAwg, needsXhttp, needsTurnRelay);
     }
 
     public static (string protocols, string server) ParseConfigInfo(string rawJson)

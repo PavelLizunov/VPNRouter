@@ -81,7 +81,7 @@ final class AndroidTunnelPolicy {
                 }
             }
             if ("include".equalsIgnoreCase(mode)) requireAllowedPackage(selected, installed);
-            else requireExcludedPackages(selected, installed);
+            else applyExcludedPackages(mode, selected, installed);
         }
         JSONArray inbounds = root.optJSONArray("inbounds");
         if (inbounds == null) inbounds = new JSONArray();
@@ -104,7 +104,7 @@ final class AndroidTunnelPolicy {
                 if (inbound.has("include_package")) {
                     requireAllowedPackage(strings(inbound, "include_package"), installed);
                 } else {
-                    requireExcludedPackages(strings(inbound, "exclude_package"), installed);
+                    applyExcludedPackages(mode, strings(inbound, "exclude_package"), installed);
                 }
             }
         }
@@ -139,7 +139,20 @@ final class AndroidTunnelPolicy {
         }
         JSONObject dns = root.optJSONObject("dns");
         if (dns != null) checkRules(dns.optJSONArray("rules"), false);
+        omitDisabledVlessTls(root.optJSONArray("outbounds"));
         return root.toString();
+    }
+
+    private static void omitDisabledVlessTls(JSONArray outbounds) throws JSONException {
+        for (int i = 0; outbounds != null && i < outbounds.length(); i++) {
+            JSONObject outbound = outbounds.getJSONObject(i);
+            if (!"vless".equals(outbound.optString("type"))) continue;
+            JSONObject tls = outbound.optJSONObject("tls");
+            // libbox's canonical JSON can omit the false enabled flag.
+            if (tls != null && (!tls.has("enabled") || Boolean.FALSE.equals(tls.opt("enabled")))) {
+                outbound.remove("tls");
+            }
+        }
     }
 
     private static void checkSplitListeners(JSONObject root) throws JSONException {
@@ -300,9 +313,16 @@ final class AndroidTunnelPolicy {
         boolean apply(String name);
     }
 
-    static void requireExcludedPackages(Iterable<String> packages, PackageOperation target) {
+    static void applyExcludedPackages(String mode, Iterable<String> packages, PackageOperation target) {
+        // Picker choices survive uninstall and can apply again on the next connection after reinstall.
+        // An explicit exclude_package in a profile still requires every named package.
+        boolean pickerSelection = "exclude".equalsIgnoreCase(mode);
         for (String name : packages) {
-            if (name == null || name.isEmpty() || !target.apply(name)) {
+            if (name == null || name.trim().isEmpty()) {
+                throw new IllegalArgumentException("Cannot enforce an Android package exclusion");
+            }
+            boolean installed = target.apply(name);
+            if (!installed && !pickerSelection) {
                 throw new IllegalArgumentException("Cannot enforce an Android package exclusion");
             }
         }

@@ -29,41 +29,6 @@ public partial class AndroidApp
     internal static void RefreshPerAppSelection() =>
         Dispatcher.UIThread.Post(() => (Current as AndroidApp)?.UpdatePerAppSummary());
 
-    private void OnTunnelModeRadioChanged(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (sender is not Avalonia.Controls.RadioButton { IsChecked: true } radio) return;
-        var splitOn = ReferenceEquals(radio, _splitRadio);
-
-        if (splitOn)
-        {
-            var current = AndroidStorage.GetPerAppMode();
-            if (current == "off")
-            {
-                var restored = AndroidStorage.GetPerAppLastMode();
-                AndroidStorage.SetPerAppMode(restored);
-            }
-        }
-        else
-        {
-            if (AndroidStorage.GetPerAppMode() != "off")
-            {
-                AndroidStorage.SetPerAppMode("off");
-            }
-        }
-
-        if (_splitRadio?.Tag is StackPanel perAppStack)
-        {
-            perAppStack.IsVisible = splitOn;
-        }
-
-        UpdatePerAppSummary();
-    }
-
-    private void OnPerAppPickButtonClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        ShowAppPicker();
-    }
-
     private void ShowAppPicker()
     {
         OpenAdvancedShell(AdvancedTab.Applications);
@@ -214,7 +179,15 @@ public partial class AndroidApp
         if (_appPickerList is null) return;
         var search = _appPickerSearch?.Text?.Trim() ?? string.Empty;
 
-        IEnumerable<AppListLoader.AppEntry> scoped = ScopeAppsToActiveCategory(_appPickerCache);
+        var savedOutsideScan = _appPickerSelected
+            .Except(_appPickerCache.Select(app => app.PackageName), StringComparer.OrdinalIgnoreCase)
+            .Where(package => !string.IsNullOrWhiteSpace(package))
+            .Select(package => new AppListLoader.AppEntry
+            {
+                PackageName = package,
+                Label = Localization.PerAppSavedPackage,
+            });
+        var scoped = ScopeAppsToActiveCategory(_appPickerCache).Concat(savedOutsideScan);
 
         var filtered = string.IsNullOrEmpty(search)
             ? scoped
@@ -352,6 +325,10 @@ public partial class AndroidApp
 
             UpdateAppPickerCount();
             UpdateAllCategoryCounts();
+
+            if (checkbox.IsChecked != true && !_appPickerCache.Any(
+                    entry => StringComparer.OrdinalIgnoreCase.Equals(entry.PackageName, app.PackageName)))
+                ApplyAppPickerFilter();
         };
 
         var iconImage = new Image

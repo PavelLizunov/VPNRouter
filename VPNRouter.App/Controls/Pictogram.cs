@@ -77,6 +77,7 @@ public sealed class Pictogram : Control
         ["info"] = [L(UiIcons.Info)],
         ["life-buoy"] = [L(UiIcons.LifeBuoy)],
         ["link"] = [L(UiIcons.Link)],
+        ["message-circle"] = [L(UiIcons.MessageCircle)],
         ["activity"] = [L(UiIcons.Activity)],
         ["running"] = [L(UiIcons.Activity)],
         ["more-horizontal"] = [L(UiIcons.Ellipsis)],

@@ -35,6 +35,24 @@ public class PageScreenshotTests
     [AvaloniaFact] public void SimplePage() => Capture(new SimplePage(), "page-simple");
 
     [AvaloniaFact]
+    public void SimplePage_ConnectedWithAssistantAt520x680()
+    {
+        using var vm = GetVm();
+        vm.Subscriptions.Add(new SubscriptionViewModel(new SubscriptionEntry
+        {
+            Name = "Fixture subscription",
+            Url = "https://ninitux.com/sub/synthetic-viewport",
+            Enabled = true
+        }));
+        vm.IsSimpleMode = true;
+        vm.IsConnected = true;
+        var page = new SimplePage { DataContext = vm };
+        Assert.False(page.FindControl<Grid>("AssistantOverlay")!.IsVisible);
+        ScreenshotHelper.CapturePage(page, "simple-connected-with-assistant", width: 520, height: 680,
+            appBackground: true);
+    }
+
+    [AvaloniaFact]
     public void Assistant_panel_follows_subscription_eligibility()
     {
         using var vm = GetVm();
@@ -51,8 +69,7 @@ public class PageScreenshotTests
         subscription.Enabled = true;
         Assert.True(panel.IsVisible);
 
-        var open = panel.FindControl<Button>("OpenAssistant")!;
-        open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(panel.FindControl<TextBox>("AssistantGoal")!.IsVisible);
         Assert.True(panel.FindControl<StackPanel>("AssistantFields")!.IsVisible);
 
         var eligibleUrl = subscription.Url;

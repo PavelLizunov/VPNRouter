@@ -7,6 +7,11 @@ using VPNRouter.Core.Platform.macOS;
 
 namespace VPNRouter.Core.Services;
 
+internal sealed class TunnelExitedDuringStartupException() :
+    InvalidOperationException("The tunnel exited before its startup settings could be accepted.")
+{
+}
+
 public sealed record StartupContext(
     AppSettings Settings,
     StartupMode Mode,
@@ -244,7 +249,7 @@ internal sealed class StartupPipeline
 
         ct.ThrowIfCancellationRequested();
 
-        var activeForTransport = settings.Vless?.GetActiveServers() ?? new List<VlessServerEntry>();
+        var activeForTransport = VlessServersResolver.GetActiveServers(settings);
         if (activeForTransport.Count > 0 &&
             string.Equals(activeForTransport[0].Protocol, "dns-tunnel", StringComparison.OrdinalIgnoreCase))
         {
@@ -272,7 +277,7 @@ internal sealed class StartupPipeline
         {
             ct.ThrowIfCancellationRequested();
             if (!_host.IsCurrentStart(pid))
-                throw new InvalidOperationException("The tunnel exited before its startup settings could be accepted.");
+                throw new TunnelExitedDuringStartupException();
             publishAcceptedImport?.Invoke();
             _host.CommitTunnelInfo(tunnelInfo);
         }
@@ -439,7 +444,7 @@ internal sealed class StartupPipeline
                 throw new InvalidOperationException(why);
             }
 
-            var activeServers = settings.Vless.GetActiveServers();
+            var activeServers = VlessServersResolver.GetActiveServers(settings);
             serverAddress = activeServers.Count > 0 ? activeServers[0].Server : allServers[0].Server;
         }
 
@@ -663,7 +668,7 @@ internal sealed class StartupPipeline
     {
         try
         {
-            var active = settings.Vless.GetActiveServers();
+            var active = VlessServersResolver.GetActiveServers(settings);
             if (active == null || !active.Any(NaivePairing.IsNaive))
                 return null;
 
@@ -844,7 +849,7 @@ internal sealed class StartupPipeline
         if (isCustomConfig) return ScheduleWarmupProbe(pid, settings, null, token);
 
         _host.EnsureSanityCheckScaffolding(settings, out var sanityCheck);
-        var active = settings.Vless.GetActiveServers().FirstOrDefault();
+        var active = VlessServersResolver.GetActiveServers(settings).FirstOrDefault();
         bool dnstt = active?.Dnstt != null;
         Task<ProbeResult> ProbeProxy(CancellationToken probeToken) =>
             sanityCheck.ProbeAsync(controller.Endpoint, controller.Secret, probeToken, dnstt);
@@ -966,18 +971,21 @@ internal sealed class StartupPipeline
             clashApiSecret: controller.Secret) { AcceptedImportJson = importJson };
         _host.SetHealthMonitor(healthMonitor);
 
-        etw.ProcessStarted += (_, e) =>
+        if (profile.Processes.Count > 0)
         {
-            var isTargeted = profile.Processes
-                .Any(r => r.ScanPatterns
-                    .Any(p => ProcessScanner.MatchesPattern(e.ProcessName + ".exe", p)));
-
-            if (isTargeted)
+            etw.ProcessStarted += (_, e) =>
             {
-                _host.OnProcessDetected(e.ProcessName, e.ProcessId);
-                healthMonitor.OnNewProcessDetected(e.ProcessName);
-            }
-        };
+                var isTargeted = profile.Processes
+                    .Any(r => r.ScanPatterns
+                        .Any(p => ProcessScanner.MatchesPattern(e.ProcessName + ".exe", p)));
+
+                if (isTargeted)
+                {
+                    _host.OnProcessDetected(e.ProcessName, e.ProcessId);
+                    healthMonitor.OnNewProcessDetected(e.ProcessName);
+                }
+            };
+        }
 
         healthMonitor.RestartAttempted += (_, attempt) =>
             _host.OnRestartAttempted(attempt, settings.Monitoring.MaxRestartAttempts);
