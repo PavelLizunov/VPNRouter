@@ -16,6 +16,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P2** - PR #766 at f6b6423 failed 164 test discoveries because xUnit 4 removed the overload used by AvaloniaFactDiscoverer. Restored xUnit 3.2.2 in the prepared fix. Hosted confirmation and attribution of additional failures are pending. [Dependency update](phase-update-dependencies-2026-12-01.md).
+
 - [x] **P2** - PR #766 at e80b1629 failed Android Release dexing because newer AndroidX Core and older Core.Ktx both supplied the same Java classes. Aligned both NuGet references at 1.19.1 in #766 and confirmed the published AARs have no duplicate classes. Hosted validation is pending.
 
 - [ ] **P2** - Review of PR #763 at afd607c4 found that reopening the Assistant from Home clears the draft for the same subscription and that a canceled or failed request can leave stale status above the next confirmation. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).

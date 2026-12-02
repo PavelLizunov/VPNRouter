@@ -63,3 +63,18 @@ overlapped the transitive Core.Ktx AAR. NuGet's Core.Ktx 1.19.1 manifest
 requires Core 1.19.1 for net10.0-android36.0. Comparing the published AARs
 found 127 duplicate classes with Core.Ktx 1.17.0.2 and zero with Core.Ktx
 1.19.1. Pin both AndroidX Core packages to 1.19.1 and rerun hosted checks.
+
+Merge reconciliation against main 11e6e99 keeps Serilog.Extensions.Hosting
+11.0.0 from #718 and Serilog 4.4.1 plus its File sink 7.0.0 from #766.
+The AndroidX pair stays at 1.19.1. Verify the merged index against both inputs
+before committing and rerun hosted checks on the resulting head.
+
+The Linux test job on f6b6423 reported 218 failures out of 4,992. Of these,
+164 were discovery failures in AvaloniaFactDiscoverer. xUnit 4 removed the
+GetTestCaseDetails overload that the Avalonia adapter calls. Restore xunit.v3
+3.2.2, the last stable 3.x release and the version that Avalonia.Headless.XUnit
+12.2.1 in #754 was built against. Keep the existing test selection and VSTest
+adapter. Recheck the 51 headless resource, platform and initialization
+failures after restoring discovery. Two download timeouts and one consent
+assertion in UpdateNotificationViewModelRollbackAssistanceTests also need
+a rerun before attribution.
