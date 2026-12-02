@@ -21,3 +21,17 @@ state so disabling the last eligible feed does not prevent Undo.
 6. Preserve the current picker, Assistant sheet and public ViewModel surface.
 
 Revert the integration commit to roll back. The change needs no data migration.
+
+## Review follow-up
+
+Crash consent rechecks the selected feed in memory and on disk before provider
+dispatch and again before showing the response. The panel distinguishes an
+approved prompt from invocation of the provider. Undo recognizes the profile
+order actually written by the editor and still preserves later routing edits.
+Headless cases cover consent, decline, immediate cancellation, saved feed
+changes, and restored routing with the macOS profile order simulated on any
+host. Hosted checks on the integration revision are pending.
+
+The saved-feed check also accepts a legacy `subscription_url` and a modern
+entry without an `id`. It compares the saved URL and representation across
+reads and still rejects a replacement or removal during confirmation.

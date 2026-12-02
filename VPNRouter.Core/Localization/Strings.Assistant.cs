@@ -14,6 +14,9 @@ public static partial class Strings
         : "Sends only 4 classified crash codes and VPN state (no configs or raw logs).";
     public static string AssistantDiagnoseCrash => Ru ? "Разобрать сбой" : "Analyze crash";
     public static string AssistantDiagnosingCrash => Ru ? "Проверяю отчёт о последнем сбое…" : "Checking the last crash report…";
+    internal static string AssistantCrashConsent => Ru
+        ? "Отправить четыре признака последнего сбоя и состояние VPN поставщику модели для разбора?"
+        : "Send four classified crash indicators and VPN state to the model provider for analysis?";
     public static string AssistantNoCrash => Ru ? "Сохранённый отчёт о сбое не найден." : "No saved crash report was found.";
     public static string AssistantPlan => Ru ? "Отправить" : "Send";
     public static string AssistantPlanning => Ru ? "Готовлю ответ…" : "Preparing a response…";

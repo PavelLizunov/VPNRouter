@@ -19,7 +19,7 @@ public partial class MainWindowViewModel
     internal bool IsInvokingAssistantControl { get; private set; }
 
     private sealed record AssistantUndo(RoutingSelection Previous, RoutingSelection Applied, string Revision,
-        bool WasConnected, AcceptedTunnelInfo? Session);
+        bool WasConnected, AcceptedTunnelInfo? Session, RoutingSelection? EditorApplied = null);
     private sealed record AssistantSnapshot(AppSettings Settings, string Revision, int RoutingRevision,
         AcceptedTunnelInfo? Session, int? NormalizedMtu = null);
     private sealed record AssistantChangeResult(string? Error, bool SettingsChangedAfterCommit = false,
@@ -62,19 +62,51 @@ public partial class MainWindowViewModel
             ?? (eligible.Length == 1 ? eligible[0] : null);
     }
 
-    internal async Task<string> DiagnoseAssistantCrashAsync(CancellationToken ct)
+    private (string Url, string? Id, bool Legacy)? ReadSavedAssistantFeed()
     {
-        var evidence = await Task.Run(() => AssistantCrashEvidence.ReadLatest(AppPaths.DataDir), ct);
-        if (evidence == null) return Strings.AssistantNoCrash;
+        if (ReadAssistantSnapshot()?.Settings.App is not { } settings) return null;
+        if (SelectAssistantSubscription(settings) is { } feed)
+            return (feed.Url, feed.HasExplicitId ? feed.Id : null, false);
+
+        return settings.Subscriptions.Count == 0 && SubscriptionAssistantClient.IsEligible(settings.SubscriptionUrl)
+            ? (settings.SubscriptionUrl, null, true)
+            : null;
+    }
+
+    internal async Task<string> DiagnoseAssistantCrashAsync(
+        Func<string, CancellationToken, Task<bool>> consent, CancellationToken ct, Action? onDispatch = null)
+    {
+        ct.ThrowIfCancellationRequested();
         var subscription = SelectAssistantSubscription(_settings.App);
         if (subscription == null) return Strings.AssistantSubscription;
+        var (subscriptionId, url) = (subscription.Id, subscription.Url);
+        var savedFeed = ReadSavedAssistantFeed();
+        if (savedFeed is not { } persisted || persisted.Url != url ||
+            (persisted.Id is { } id ? id != subscriptionId : subscription.HasExplicitId) ||
+            (persisted.Legacy && (_settings.App.Subscriptions.Count != 1 || _settings.App.SubscriptionUrl != url)))
+            return Strings.AssistantSubscription;
 
-        var result = await StepAssistantAsync(subscription.Url, "Analyze the last VPNRouter crash", IsRussian,
+        var evidence = await Task.Run(() => AssistantCrashEvidence.ReadLatest(AppPaths.DataDir), ct);
+        ct.ThrowIfCancellationRequested();
+        if (evidence == null) return Strings.AssistantNoCrash;
+        if (!SameSubscription()) return Strings.AssistantSubscription;
+        if (!await consent(Strings.AssistantCrashConsent, ct)) return Strings.SourceDiagnosisDeclined;
+        ct.ThrowIfCancellationRequested();
+        if (!SameSubscription()) return Strings.AssistantSubscription;
+        ct.ThrowIfCancellationRequested();
+
+        onDispatch?.Invoke();
+        var result = await StepAssistantAsync(url, "Analyze the last VPNRouter crash", IsRussian,
             new AssistantObservation(IsConnected, IsConnecting, IsSimpleMode, [], null, evidence), ct);
         ct.ThrowIfCancellationRequested();
+        if (!SameSubscription()) return Strings.AssistantSubscription;
         return result is { Status: AssistantStepStatus.Diagnosis, Text: { } summary }
             ? summary
             : AssistantStepMessage(result.Status);
+
+        bool SameSubscription() => SelectAssistantSubscription(_settings.App) is { } current
+            && current.Id == subscriptionId && current.Url == url
+            && ReadSavedAssistantFeed() == savedFeed;
     }
 
     internal async Task<string> RunAssistantGoalAsync(string goal, Window window, Control source,
@@ -303,7 +335,8 @@ public partial class MainWindowViewModel
         }
 
         bool hasNewerSettings = snapshot.Revision != undo.Revision || HasPendingAppChanges;
-        bool keepLaterRouting = hasNewerSettings && !undo.Applied.Matches(snapshot.Settings);
+        bool keepLaterRouting = hasNewerSettings && !undo.Applied.Matches(snapshot.Settings)
+            && undo.EditorApplied?.Matches(snapshot.Settings) != true;
         if (keepLaterRouting && snapshot.Session == null)
         {
             _assistantUndo = null;
@@ -423,6 +456,12 @@ public partial class MainWindowViewModel
                 else if (preference == "SetStrictDns") StrictDns = candidate.App.StrictDns;
                 else LoadSettingsIntoUI();
                 HasPendingAppChanges = false;
+                // A later save can normalize editor fields and profile order without a routing edit.
+                if (_assistantUndo is { } undo && undo.Revision == savedRevision)
+                    _assistantUndo = undo with
+                    {
+                        EditorApplied = RoutingSelection.Capture(_settings) with { Profile = EditorActiveProfile() },
+                    };
             }
             else if (!_disposed && appliedSession != null)
             {

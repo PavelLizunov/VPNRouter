@@ -29,7 +29,8 @@ public partial class MainWindowViewModel
         OnPropertyChanged(nameof(HasSourceConnection));
     }
 
-    internal async Task<string> DiagnoseAssistantSourceAsync(bool connection, Func<string, CancellationToken, Task<bool>> consent, CancellationToken ct)
+    internal async Task<string> DiagnoseAssistantSourceAsync(bool connection,
+        Func<string, CancellationToken, Task<bool>> consent, CancellationToken ct, Action onDispatch)
     {
         var url = SelectAssistantSubscription(_settings.App)?.Url;
         if (url == null) return Strings.AssistantSubscription;
@@ -60,6 +61,7 @@ public partial class MainWindowViewModel
         if (SelectAssistantSubscription(_settings.App)?.Url != url) return Strings.AssistantSubscription;
         if (connection && !ReferenceEquals(_sourceConnection, observed)) return Strings.SourceConnectionExpired;
 
+        onDispatch();
         var reply = await SubscriptionAssistantClient.Shared.DiagnoseSourceAsync(url, build, crash, IsRussian, ct, observed?.Failure);
         ct.ThrowIfCancellationRequested();
         if (SelectAssistantSubscription(_settings.App)?.Url != url) return Strings.AssistantSubscription;

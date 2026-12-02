@@ -68,7 +68,7 @@
                                 CornerRadius="{StaticResource RadiusLg}" Padding="3">
                             <StackPanel>
                                 <Button x:Name="DiagnoseConnection" Classes="ghost assistant-diagnostic"
-                                        AutomationProperties.AutomationId="Assistant.DiagnoseConnection" Click="DiagnoseSource_Click">
+                                        AutomationProperties.AutomationId="Assistant.DiagnoseConnection" Click="Diagnose_Click">
                                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                                         <icons:Pictogram Id="timer"/>
                                         <TextBlock Grid.Column="1" x:Name="DiagnoseConnectionLabel" TextWrapping="Wrap"/>
@@ -76,7 +76,7 @@
                                     </Grid>
                                 </Button>
                                 <Button x:Name="DiagnoseSource" Classes="ghost assistant-diagnostic"
-                                        AutomationProperties.AutomationId="Assistant.DiagnoseSource" Click="DiagnoseSource_Click">
+                                        AutomationProperties.AutomationId="Assistant.DiagnoseSource" Click="Diagnose_Click">
                                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                                         <icons:Pictogram Id="warning"/>
                                         <TextBlock Grid.Column="1" x:Name="DiagnoseSourceLabel" TextWrapping="Wrap"/>
@@ -91,7 +91,7 @@
                                    Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                         <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
                             <Button x:Name="DiagnoseCrash" Classes="ghost"
-                                    AutomationProperties.AutomationId="Assistant.DiagnoseCrash" Click="DiagnoseCrash_Click"/>
+                                    AutomationProperties.AutomationId="Assistant.DiagnoseCrash" Click="Diagnose_Click"/>
                             <Button x:Name="RepairVpn" Classes="outline"
                                     AutomationProperties.AutomationId="Assistant.Repair" Click="RepairVpn_Click"/>
                         </WrapPanel>
