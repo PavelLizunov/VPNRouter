@@ -159,6 +159,308 @@ public sealed class AssistantSetupPanelTests
         }
     }
 
+    private static void WriteCrashReport(string dataDir)
+    {
+        var crashes = Directory.CreateDirectory(Path.Combine(dataDir, "crashes"));
+        File.WriteAllText(Path.Combine(crashes.FullName, "crash-001.txt"), """
+            VPNRouter crash report
+            Version:   2.51.1-r1
+            Fatal:     True
+
+            ──── Exception ────
+            System.InvalidOperationException: synthetic crash
+            """);
+    }
+
+    [AvaloniaFact]
+    public async Task Undo_stays_reachable_when_the_last_eligible_feed_disappears()
+    {
+        var previous = AppPaths.DataDir;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            AppPaths.OverrideDataDir(directory.FullName);
+            var settings = new AppSettings();
+            settings.App.ConfigMode = "subscribe";
+            settings.App.Language = "en";
+            settings.App.RoutingMode = "full";
+            settings.App.Subscriptions =
+            [
+                new() { Url = "https://ninitux.com/sub/synthetic-undo", Enabled = true }
+            ];
+            SettingsLoader.Save(settings, AppPaths.ConfigYamlPath);
+            using var logger = new Serilog.LoggerConfiguration().CreateLogger();
+            using var vm = new MainWindowViewModel(RealSettingsStore.Instance, logger)
+            {
+                ResolveAssistantApplication = app => app == "synthetic-target.exe" ? app : null,
+                StepAssistantAsync = (_, _, _, observation, _) =>
+                    Task.FromResult(new AssistantStep(AssistantStepStatus.Act,
+                        Assert.Single(observation.Controls))),
+            };
+            // Simulate the macOS catalog order on any host as the editor rebuilds its groups.
+            vm.PropertyChanged += (_, args) =>
+            {
+                if (!vm.IsApplying || args.PropertyName != string.Empty) return;
+                var work = vm.AppGroups.IndexOf(vm.AppGroups.Single(group => group.Name == "Work_Suite"));
+                var gaming = vm.AppGroups.IndexOf(vm.AppGroups.Single(group => group.Name == "Gaming"));
+                if (work < gaming) vm.AppGroups.Move(work, gaming);
+            };
+            var panel = new AssistantSetupPanel { DataContext = vm };
+            var window = new Window { Width = 360, Height = 560, Content = panel };
+            window.Show();
+            try
+            {
+                var original = SettingsLoader.Load(AppPaths.ConfigYamlPath);
+                Assert.Equal(Strings.AssistantPreferenceSaved,
+                    await vm.RunAssistantGoalAsync("Route synthetic-target.exe directly", window, panel,
+                        (_, _) => Task.FromResult(true), TestContext.Current.CancellationToken));
+                Assert.True(vm.HasAssistantUndo);
+                var applied = SettingsLoader.Load(AppPaths.ConfigYamlPath);
+                Assert.Equal("split", applied.App.RoutingMode);
+                Assert.Contains("synthetic-target.exe", applied.App.RoutingAppsExclude);
+
+                vm.Subscriptions.Single().Enabled = false;
+                window.UpdateLayout();
+                var editorProfile = SettingsLoader.Load(AppPaths.ConfigYamlPath).ActiveProfile;
+                Assert.NotEqual(applied.ActiveProfile, editorProfile);
+                Assert.Contains("Streaming,Gaming,Work_Suite", editorProfile);
+
+                var goal = panel.FindControl<TextBox>("AssistantGoal")!;
+                var undo = panel.FindControl<Button>("UndoAssistant")!;
+                var status = panel.FindControl<TextBlock>("AssistantStatus")!;
+                Assert.True(panel.IsVisible);
+                Assert.False(goal.IsEffectivelyVisible);
+                Assert.True(undo.IsEffectivelyVisible);
+                Assert.True(undo.IsEnabled);
+
+                var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                undo.PropertyChanged += (_, e) =>
+                {
+                    if (e.Property == InputElement.IsEnabledProperty && undo.IsEnabled)
+                        completed.TrySetResult(true);
+                };
+                undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+                Assert.Equal(Strings.AssistantUndone, status.Text);
+                Assert.False(vm.HasAssistantUndo);
+                var restored = SettingsLoader.Load(AppPaths.ConfigYamlPath);
+                Assert.Equal(original.App.RoutingMode, restored.App.RoutingMode);
+                Assert.Equal(original.ActiveProfile, restored.ActiveProfile);
+                Assert.Equal(original.App.RoutingAppsMode, restored.App.RoutingAppsMode);
+                Assert.True(original.App.RoutingAppsExclude.SequenceEqual(restored.App.RoutingAppsExclude));
+                Assert.False(Assert.Single(restored.App.Subscriptions).Enabled);
+            }
+            finally { window.Close(); }
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previous);
+            directory.Delete(true);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Crash_analysis_dispatches_only_after_uninterrupted_consent(bool accept, bool cancelImmediately)
+    {
+        var previous = AppPaths.DataDir;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            AppPaths.OverrideDataDir(directory.FullName);
+            WriteCrashReport(directory.FullName);
+            var settings = new AppSettings();
+            settings.App.ConfigMode = "subscribe";
+            settings.App.Language = "en";
+            settings.App.Subscriptions =
+            [
+                new() { Url = "https://ninitux.com/sub/synthetic-crash", Enabled = true }
+            ];
+            SettingsLoader.Save(settings, AppPaths.ConfigYamlPath);
+            using var logger = new Serilog.LoggerConfiguration().CreateLogger();
+            int providerCalls = 0;
+            using var vm = new MainWindowViewModel(RealSettingsStore.Instance, logger)
+            {
+                StepAssistantAsync = (_, _, _, _, _) =>
+                {
+                    providerCalls++;
+                    return Task.FromResult(new AssistantStep(AssistantStepStatus.Diagnosis, Text: "Synthetic diagnosis"));
+                },
+            };
+            var panel = new AssistantSetupPanel { DataContext = vm };
+            var window = new Window { Width = 360, Height = 400, Content = panel };
+            window.Show();
+            try
+            {
+                var confirm = panel.FindControl<Button>("ConfirmAssistant")!;
+                var decline = panel.FindControl<Button>("CancelAssistant")!;
+                var crash = panel.FindControl<Button>("DiagnoseCrash")!;
+                var status = panel.FindControl<TextBlock>("AssistantStatus")!;
+                var shown = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                confirm.PropertyChanged += (_, e) =>
+                {
+                    if (e.Property == Visual.IsVisibleProperty && confirm.IsVisible)
+                        shown.TrySetResult(true);
+                };
+                crash.PropertyChanged += (_, e) =>
+                {
+                    if (e.Property == InputElement.IsEnabledProperty && crash.IsEnabled)
+                        completed.TrySetResult(true);
+                };
+
+                panel.FindControl<ListBox>("AssistantTabs")!.SelectedIndex = 1;
+                window.UpdateLayout();
+                Assert.True(crash.IsEffectivelyVisible);
+                crash.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await shown.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+                Assert.True(confirm.IsEffectivelyVisible);
+                Assert.Equal(Strings.AssistantCrashConsent, status.Text);
+                Assert.Equal(Strings.SourceDiagnosisSend, confirm.Content);
+                Assert.Equal(0, providerCalls);
+                Assert.Equal(Strings.SourceDiagnosisDoNotSend, decline.Content);
+
+                (accept ? confirm : decline).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (cancelImmediately) panel.CancelOperation();
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+                Assert.Equal(accept && !cancelImmediately ? 1 : 0, providerCalls);
+                Assert.Equal(cancelImmediately ? Strings.AssistantCancelled :
+                    accept ? "Synthetic diagnosis" : Strings.SourceDiagnosisDeclined, status.Text);
+            }
+            finally { window.Close(); }
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previous);
+            directory.Delete(true);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Crash_analysis_rechecks_the_active_and_saved_feed(bool externalUpdate, bool afterDispatch)
+    {
+        var previous = AppPaths.DataDir;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            AppPaths.OverrideDataDir(directory.FullName);
+            WriteCrashReport(directory.FullName);
+            var settings = new AppSettings();
+            settings.App.ConfigMode = "subscribe";
+            settings.App.Subscriptions =
+            [
+                new() { Url = "https://ninitux.com/sub/synthetic-crash-after", Enabled = true }
+            ];
+            settings.App.Language = "en";
+            SettingsLoader.Save(settings, AppPaths.ConfigYamlPath);
+            using var logger = new Serilog.LoggerConfiguration().CreateLogger();
+            int providerCalls = 0;
+            using var vm = new MainWindowViewModel(RealSettingsStore.Instance, logger)
+            {
+                StepAssistantAsync = (_, _, _, _, _) =>
+                {
+                    providerCalls++;
+                    if (afterDispatch) ChangeSavedFeed();
+                    return Task.FromResult(new AssistantStep(AssistantStepStatus.Diagnosis, Text: "Stale diagnosis"));
+                },
+            };
+
+            var result = await vm.DiagnoseAssistantCrashAsync((question, _) =>
+            {
+                Assert.Equal(Strings.AssistantCrashConsent, question);
+                if (!externalUpdate) vm.Subscriptions.Single().Enabled = false;
+                else if (!afterDispatch) ChangeSavedFeed();
+                return Task.FromResult(true);
+            }, TestContext.Current.CancellationToken);
+
+            Assert.Equal(Strings.AssistantSubscription, result);
+            Assert.Equal(afterDispatch ? 1 : 0, providerCalls);
+
+            static void ChangeSavedFeed()
+            {
+                var saved = SettingsLoader.Load(AppPaths.ConfigYamlPath);
+                saved.App.Subscriptions.Single().Url = "https://ninitux.com/sub/synthetic-replacement";
+                SettingsLoader.Save(saved, AppPaths.ConfigYamlPath);
+            }
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previous);
+            directory.Delete(true);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, "unchanged")]
+    [InlineData(true, "removed")]
+    [InlineData(true, "replaced")]
+    [InlineData(false, "unchanged")]
+    [InlineData(false, "removed")]
+    [InlineData(false, "replaced")]
+    public async Task Crash_analysis_accepts_saved_feeds_without_ids_and_rechecks_edits(bool legacy, string edit)
+    {
+        const string originalUrl = "https://ninitux.com/sub/synthetic-original";
+        const string replacementUrl = "https://ninitux.com/sub/synthetic-replacement";
+        var previous = AppPaths.DataDir;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            AppPaths.OverrideDataDir(directory.FullName);
+            WriteCrashReport(directory.FullName);
+            WriteFeed(originalUrl);
+            var originalYaml = File.ReadAllText(AppPaths.ConfigYamlPath);
+            using var logger = new Serilog.LoggerConfiguration().CreateLogger();
+            int confirmations = 0;
+            int providerCalls = 0;
+            using var vm = new MainWindowViewModel(RealSettingsStore.Instance, logger)
+            {
+                StepAssistantAsync = (url, _, _, _, _) =>
+                {
+                    Assert.Equal(originalUrl, url);
+                    providerCalls++;
+                    return Task.FromResult(new AssistantStep(AssistantStepStatus.Diagnosis, Text: "Synthetic diagnosis"));
+                },
+            };
+
+            Assert.Equal(originalYaml, File.ReadAllText(AppPaths.ConfigYamlPath));
+            var result = await vm.DiagnoseAssistantCrashAsync((question, _) =>
+            {
+                Assert.Equal(Strings.AssistantCrashConsent, question);
+                confirmations++;
+                if (edit == "removed") WriteFeed(null);
+                if (edit == "replaced") WriteFeed(replacementUrl);
+                return Task.FromResult(true);
+            }, TestContext.Current.CancellationToken);
+
+            Assert.Equal(1, confirmations);
+            Assert.Equal(edit == "unchanged" ? 1 : 0, providerCalls);
+            Assert.Equal(edit == "unchanged" ? "Synthetic diagnosis" : Strings.AssistantSubscription, result);
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previous);
+            directory.Delete(true);
+        }
+
+        void WriteFeed(string? url)
+        {
+            const string app = "app:\n  config_mode: subscribe\n  language: en\n";
+            string feed = url == null ? "  subscriptions: []\n"
+                : legacy ? $"  subscription_url: {url}\n"
+                : $"  subscriptions:\n    - url: {url}\n      enabled: true\n";
+            var singBox = $"singbox:\n  clash_api_secret: {AppSettingsSane.GenerateClashApiSecret()}\n";
+            File.WriteAllText(AppPaths.ConfigYamlPath, app + feed + singBox);
+        }
+    }
+
     private static Task<bool> UnexpectedConfirmation(string text, CancellationToken ct) =>
         throw new InvalidOperationException("This request cannot authorize a change.");
 

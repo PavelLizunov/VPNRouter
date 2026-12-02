@@ -57,8 +57,22 @@ public class SubscriptionEntry
     internal VlessServerEntry? FindExactRow(string? name, string? key) => key == null ? null :
         Servers.FirstOrDefault(row => row.Name == name && RowKey(row) == key);
 
+    private string _id = Guid.NewGuid().ToString("N");
+
+    private bool _hasExplicitId;
+
+    internal bool HasExplicitId() => _hasExplicitId;
+
     [YamlMember(Alias = "id")]
-    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Id
+    {
+        get => _id;
+        set
+        {
+            _id = value;
+            _hasExplicitId = true;
+        }
+    }
 
     [YamlMember(Alias = "name")]
     public string Name { get; set; } = string.Empty;

@@ -32,8 +32,8 @@ public static partial class Strings
     internal static string SourceDiagnosisDeclined => Ru ? "Признаки сбоя остались на устройстве." : "Crash indicators stayed on this device.";
     internal static string SourceConnectionDeclined => Ru ? "Сведения о подключении остались на устройстве." : "Connection indicators stayed on this device.";
     internal static string SourceDiagnosisCancelledAfterSend => Ru
-        ? "Ожидание ответа остановлено. Уже отправленные данные не могут быть отозваны."
-        : "Stopped waiting for a reply. Data already sent cannot be recalled.";
+        ? "Ожидание ответа остановлено. Если данные уже отправлены, отозвать их нельзя."
+        : "Stopped waiting for a reply. If data has already been sent, it cannot be recalled.";
     internal static string SourceDiagnosisDoNotSend => Ru ? "Не отправлять" : "Keep on device";
     internal static string SourceDiagnosisConsent(AssistantCrashReport report)
     {
