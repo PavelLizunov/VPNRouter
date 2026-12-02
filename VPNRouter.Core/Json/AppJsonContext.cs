@@ -23,6 +23,7 @@ namespace VPNRouter.Core.Json;
 [JsonSerializable(typeof(ClashSingBoxApi.VersionDto))]
 [JsonSerializable(typeof(ConfigShareDocument))]
 [JsonSerializable(typeof(CustomRule))]
+[JsonSerializable(typeof(DnsServer))]
 [JsonSerializable(typeof(FreeConfigCache.CacheFile))]
 [JsonSerializable(typeof(GitHubAsset))]
 [JsonSerializable(typeof(GitHubRelease))]
@@ -40,9 +41,11 @@ namespace VPNRouter.Core.Json;
 [JsonSerializable(typeof(ProfileCollection))]
 [JsonSerializable(typeof(List<Services.CanaryTarget>))]
 [JsonSerializable(typeof(Services.ServerHealthFileDto))]
+[JsonSerializable(typeof(Services.ServerHealthRecordDto))]
 [JsonSerializable(typeof(SingBoxConfig))]
 [JsonSerializable(typeof(SingBoxOutbound))]
 [JsonSerializable(typeof(SubscriptionEntry))]
+[JsonSerializable(typeof(TurnRelayConfig))]
 [JsonSerializable(typeof(VlessServerEntry))]
 internal sealed partial class AppJsonContext : JsonSerializerContext
 {

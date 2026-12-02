@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using VPNRouter.App.Services;
@@ -286,6 +287,7 @@ public sealed class AssistantSetupPanelTests
 
     [AvaloniaTheory]
     [InlineData("confirm")]
+    [InlineData("enter")]
     [InlineData("decline")]
     [InlineData("escape")]
     [InlineData("outside")]
@@ -321,21 +323,29 @@ public sealed class AssistantSetupPanelTests
                 var run = panel.FindControl<Button>("RunAssistant")!;
                 var confirm = panel.FindControl<Button>("ConfirmAssistant")!;
                 var status = panel.FindControl<TextBlock>("AssistantStatus")!;
+                var input = panel.FindControl<TextBox>("AssistantGoal")!;
+                Assert.True(input.IsEffectivelyVisible);
+                Assert.False(run.IsEnabled);
+                input.Text = "Enable DNS flushing on startup";
                 var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 run.PropertyChanged += (_, args) =>
                 {
                     if (args.Property == Avalonia.Input.InputElement.IsEnabledProperty && run.IsEnabled)
                         completed.TrySetResult(true);
                 };
-                panel.FindControl<Button>("OpenAssistant")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                panel.FindControl<TextBox>("AssistantGoal")!.Text = "Enable DNS flushing on startup";
                 Assert.False(confirm.IsVisible);
-                run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (response == "enter")
+                {
+                    input.Focus();
+                    input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                }
+                else run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.True(confirm.IsVisible);
                 Assert.Equal(Strings.AssistantChangeDescription("SetFlushDnsOnStart", true, null, false), status.Text);
                 Assert.False(SettingsLoader.Load(AppPaths.ConfigYamlPath).App.FlushDnsOnStart);
                 switch (response)
                 {
+                    case "enter":
                     case "confirm":
                         confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -362,12 +372,12 @@ public sealed class AssistantSetupPanelTests
                 Assert.False(confirm.IsVisible);
                 var expected = response switch
                 {
-                    "confirm" => Strings.AssistantPreferenceSaved,
+                    "enter" or "confirm" => Strings.AssistantPreferenceSaved,
                     "subscription" => Strings.AssistantCancelled,
                     _ => Strings.AssistantNoChanges,
                 };
                 Assert.Equal(expected, status.Text);
-                Assert.Equal(response == "confirm", SettingsLoader.Load(AppPaths.ConfigYamlPath).App.FlushDnsOnStart);
+                Assert.Equal(response is "confirm" or "enter", SettingsLoader.Load(AppPaths.ConfigYamlPath).App.FlushDnsOnStart);
                 Assert.Equal(1, requests);
                 Assert.False(vm.IsConnected);
             }
@@ -462,10 +472,15 @@ public sealed class AssistantSetupPanelTests
         }
     }
 
-    [AvaloniaFact]
-    public void LeavingSimpleModeCancelsThePendingAssistantRequest()
+    [AvaloniaTheory]
+    [InlineData("shell")]
+    [InlineData("escape")]
+    [InlineData("close")]
+    public async Task HomeCancelsThePendingAssistantRequest(string dismissal)
     {
+        var leaveSimpleMode = dismissal == "shell";
         var dataDir = AppPaths.DataDir;
+        var language = Strings.Lang;
         var temporary = Path.Combine(Path.GetTempPath(), $"vpnrouter-assistant-{Guid.NewGuid():N}");
         try
         {
@@ -473,6 +488,7 @@ public sealed class AssistantSetupPanelTests
             var settings = new AppSettings();
             settings.App.ConfigMode = "subscribe";
             settings.App.Language = "en";
+            settings.App.UiMode = "simple";
             settings.App.Subscriptions =
             [
                 new() { Url = "https://ninitux.com/sub/synthetic-assistant", Enabled = true }
@@ -492,26 +508,171 @@ public sealed class AssistantSetupPanelTests
                     return pending.Task.WaitAsync(ct);
                 },
             };
-            var panel = new AssistantSetupPanel { DataContext = vm };
-            var window = new Window { Content = panel };
+            var page = new SimplePage { DataContext = vm };
+            var panel = page.FindControl<AssistantSetupPanel>("SetupAssistant")!;
+            var launcher = page.FindControl<Button>("OpenAssistant")!;
+            var shell = new Button { Content = "Switch mode", Command = vm.ToggleUiModeCommand };
+            var host = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { shell, page } };
+            Grid.SetRow(page, 1);
+            var window = new Window { Content = host, Width = 380, Height = 500 };
             window.Show();
-            panel.FindControl<Button>("OpenAssistant")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            panel.FindControl<TextBox>("AssistantGoal")!.Text = "Connect VPN";
-            panel.FindControl<Button>("RunAssistant")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.True(request.CanBeCanceled);
-            Assert.False(request.IsCancellationRequested);
+            try
+            {
+                launcher.BringIntoView();
+                Click(launcher);
+                var goal = panel.FindControl<TextBox>("AssistantGoal")!;
+                var run = panel.FindControl<Button>("RunAssistant")!;
+                var status = panel.FindControl<TextBlock>("AssistantStatus")!;
+                var close = panel.FindControl<Button>("CloseAssistant")!;
 
-            vm.ToggleUiModeCommand.Execute(null);
+                Assert.True(goal.Focus());
+                window.KeyTextInput("Connect VPN");
+                Press(PhysicalKey.Enter);
+                Assert.True(request.CanBeCanceled);
+                Assert.False(request.IsCancellationRequested);
 
-            Assert.False(vm.IsSimpleMode);
-            Assert.True(request.IsCancellationRequested);
-            Assert.Equal(revision, File.ReadAllText(AppPaths.ConfigYamlPath));
-            Assert.False(vm.HasAssistantUndo);
-            window.Close();
+                var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                run.PropertyChanged += (_, args) =>
+                {
+                    if (args.Property == InputElement.IsEnabledProperty && run.IsEnabled)
+                        completed.TrySetResult();
+                };
+
+                Assert.True(shell.IsEffectivelyEnabled);
+                if (leaveSimpleMode) Click(shell);
+                else if (dismissal == "close") Click(close);
+                else Press(PhysicalKey.Escape);
+
+                Assert.Equal(!leaveSimpleMode, vm.IsSimpleMode);
+                Assert.True(request.IsCancellationRequested);
+                Assert.Equal(!leaveSimpleMode, panel.IsEffectivelyVisible);
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                Assert.Equal(Strings.AssistantCancelled, status.Text);
+                Assert.Equal(revision, File.ReadAllText(AppPaths.ConfigYamlPath));
+                Assert.False(vm.HasAssistantUndo);
+
+                if (leaveSimpleMode) Click(shell);
+                else
+                {
+                    Assert.True(status.IsEffectivelyVisible);
+                    if (dismissal == "close") Click(close);
+                    else Press(PhysicalKey.Escape);
+                    Assert.True(launcher.IsFocused);
+                }
+                Assert.True(launcher.IsEffectivelyEnabled);
+                Assert.False(panel.IsEffectivelyVisible);
+
+                void Press(PhysicalKey key)
+                {
+                    window.KeyPressQwerty(key, RawInputModifiers.None);
+                    window.KeyReleaseQwerty(key, RawInputModifiers.None);
+                }
+
+                void Click(Control control)
+                {
+                    window.UpdateLayout();
+                    var center = new Point(control.Bounds.Width / 2, control.Bounds.Height / 2);
+                    var position = control.TranslatePoint(center, window)!.Value;
+                    window.MouseDown(position, MouseButton.Left);
+                    window.MouseUp(position, MouseButton.Left);
+                    window.UpdateLayout();
+                }
+            }
+            finally { window.Close(); }
         }
         finally
         {
             AppPaths.OverrideDataDir(dataDir);
+            Strings.Lang = language;
+            if (Directory.Exists(temporary)) Directory.Delete(temporary, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task InFlightRequestAndConfirmation_IgnoreScrollTabAndInsideClicks()
+    {
+        var previousDir = AppPaths.DataDir;
+        var temporary = Path.Combine(Path.GetTempPath(), $"assistant-focus-guard-{Guid.NewGuid():N}");
+        try
+        {
+            AppPaths.OverrideDataDir(temporary);
+            var settings = new AppSettings();
+            settings.App.ConfigMode = "subscribe";
+            settings.App.Language = "en";
+            settings.App.FlushDnsOnStart = false;
+            settings.App.Subscriptions = [new() { Url = "https://ninitux.com/sub/synthetic-guard", Enabled = true }];
+            SettingsLoader.Save(settings, AppPaths.ConfigYamlPath);
+            var store = new InMemorySettingsStore();
+            store.Save(settings, AppPaths.ConfigYamlPath);
+            var release = new TaskCompletionSource<AssistantStep>(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken requestToken = default;
+            AssistantControl? capturedControl = null;
+            using var logger = new Serilog.LoggerConfiguration().CreateLogger();
+            using var vm = new MainWindowViewModel(store, logger)
+            {
+                StepAssistantAsync = (_, _, _, obs, ct) =>
+                {
+                    requestToken = ct;
+                    capturedControl = Assert.Single(obs.Controls);
+                    return release.Task.WaitAsync(ct);
+                },
+            };
+            var panel = new AssistantSetupPanel { DataContext = vm };
+            var outside = new Button { Content = "Outside" };
+            var window = new Window { Width = 520, Height = 640, Content = new StackPanel { Children = { panel, outside } } };
+            window.Show();
+            try
+            {
+                var run = panel.FindControl<Button>("RunAssistant")!;
+                var confirm = panel.FindControl<Button>("ConfirmAssistant")!;
+                var progress = panel.FindControl<ProgressBar>("AssistantProgress")!;
+                var status = panel.FindControl<TextBlock>("AssistantStatus")!;
+                panel.FindControl<TextBox>("AssistantGoal")!.Text = "Enable DNS flushing on startup";
+                var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                run.PropertyChanged += (_, args) =>
+                {
+                    if (args.Property == InputElement.IsEnabledProperty && run.IsEnabled)
+                        completed.TrySetResult(true);
+                };
+
+                run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.True(progress.IsVisible);
+                Assert.False(requestToken.IsCancellationRequested);
+
+                // During in-flight request, clicking outside or pressing Tab must not cancel.
+                window.UpdateLayout();
+                var outsidePoint = outside.TranslatePoint(new Point(outside.Bounds.Width / 2, outside.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(outsidePoint, MouseButton.Left);
+                window.MouseUp(outsidePoint, MouseButton.Left);
+                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+                Assert.False(requestToken.IsCancellationRequested);
+
+                // Resolve the step into the confirmation phase.
+                Assert.NotNull(capturedControl);
+                release.SetResult(new AssistantStep(AssistantStepStatus.Act, capturedControl, Toggle: true));
+                await Task.Delay(50, TestContext.Current.CancellationToken);
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                Assert.True(confirm.IsVisible);
+                Assert.False(progress.IsVisible);
+
+                // Pressing Tab or clicking inside the status card must keep the confirmation open.
+                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+                var statusPoint = status.TranslatePoint(new Point(4, 4), window)!.Value;
+                window.MouseDown(statusPoint, MouseButton.Left);
+                window.MouseUp(statusPoint, MouseButton.Left);
+                Assert.True(confirm.IsVisible);
+
+                // Escape declines cleanly.
+                window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                Assert.False(confirm.IsVisible);
+                Assert.Equal(Strings.AssistantNoChanges, status.Text);
+            }
+            finally { window.Close(); }
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previousDir);
             if (Directory.Exists(temporary)) Directory.Delete(temporary, recursive: true);
         }
     }

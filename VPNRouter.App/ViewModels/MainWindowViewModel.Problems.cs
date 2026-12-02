@@ -302,7 +302,7 @@ public partial class MainWindowViewModel
         }
     }
 
-    public const string HelpVideosUrl = "https://vpn.ninitux.com/help/";
+    public const string HelpVideosUrl = CoreStrings.HelpVideosUrl;
 
     public string L_ProblemsHowTo => CoreStrings.ProblemsHowTo;
     public string L_HelpVideosTitle => CoreStrings.HelpVideosTitle;
@@ -310,7 +310,7 @@ public partial class MainWindowViewModel
 
     /// <summary>The help page opens in the app's language, scrolled to the guide of the given case.</summary>
     internal static string HelpVideoUrl(string? anchor, bool russian)
-        => HelpVideosUrl + (russian ? string.Empty : "?lang=en") + (string.IsNullOrEmpty(anchor) ? string.Empty : "#" + anchor);
+        => CoreStrings.HelpVideosLink(anchor, russian);
 
     internal static string HelpAnchor(DetectedProblemKind kind) => kind switch
     {

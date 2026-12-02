@@ -16,10 +16,124 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P2** - Android manual Check for Updates reports up to date when a newer release has the canonical ARM64 APK. `SideloadSource` rejected the asset published in v2.51.2, v2.51.3-r2 and v2.51.3. RESOLVED in source in PR #764. [Android ARM64 update discovery](phase-android-arm64-updater-2026-12-01.md).
+
+- [ ] **P2** - Review of PR #763 at afd607c4 found that reopening the Assistant from Home clears the draft for the same subscription and that a canceled or failed request can leave stale status above the next confirmation. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+- [ ] **P3** - Pixel 6 captures at afd607c4 measured the empty Assistant composer hint near 2.1:1 in light and 2.4:1 in dark. The Android Fluent template attenuates the placeholder brush. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
+- [x] **P2** - Review of PR #763 at c239bf76 found that an attached service without an owned tunnel could report a negative Always-on result as definitive. Fixed at afd607c4. Hosted regressions cover API 29–30 fallback and API 31+ ambiguity. The API 34 Pixel 6 verified status on resume, live Always-on on and off, and unknown after ownership loss. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
+- [x] **P2** - Both-theme acceptance captures at ffe2aa14 showed a detached Send button, duplicate routing shortcuts, and differences in Home visual roles. At 360 x 640 dp closing the keyboard could hide the consent text. Pixel 6 acceptance at afd607c4 verified both themes, the compact composer, the Home power badge and app rules link, and readable consent with Cancel and Back at the narrow viewport. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
+- [x] **P2** - Review of PR #763 at 3aea1974 found static Autostart copy, divergent Home status updates, an Assistant observation based on UI intent, and recognized local commands that reached online disclosure. Source fixes and regressions are in PR #763. Android device recheck is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+- [x] **P2** - Synthetic Android screenshots at 3aea1974 showed inverted hero art on a white disc, square segments, and gray disabled chrome behind the Assistant. PR #763 uses the original hero asset, binds the shared CornerRadius token, and preserves Home chrome under the scrim. Both-theme device recheck is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
+- [x] **P2** - Hosted Android CI for PR #763 stopped at a source characterization assertion naming the former Home disclosure. The assertion now checks the rendered routing section's live and pending policy, wrapping, and read-only refresh from Advanced. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
+- [x] **P2** - The former Home radio handlers could run on programmatic selection changes after Advanced or import. GetRoutingMode already projected the same per-app preference, so an independent mode overwrite was not established. PR #763 makes programmatic refresh read-only and routes user changes through shared storage. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
+- [x] **P2** - Android Simple Home omits the current subscription server and its picker, the eligible Assistant and video help. Its routing controls differ from Windows Home. Confirmed at 448ffcc3 against the synthetic acceptance fixture. Resolved in the source of PR #763. Exact-head Android device acceptance is pending. [Android Simple Home parity](phase-android-simple-home-parity-2026-11-30.md).
+
+- [x] **P3** - Standard v2.51.1-r8 could show a tilted diagnostics chevron while the inline Assistant expander first rendered. PR #761 superseded the expander with a Diagnostics tab. The narrow desktop tests exercise the tab and capture the diagnostics panel. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
+
+- [x] **P2** - PR #761 closed the Assistant when X was clicked during an operation, hiding its cancellation or decline result. X now follows the same active-operation cancellation and idle dismissal paths as Escape. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
+- [x] **P2** - The 380 x 300 Assistant fixture expected a click inside the taller Diagnostics sheet to hit the scrim. The corrected fixture intersects the exposed scrim with the hero and verifies both the hit target and the lack of click-through. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
+- [x] **P2** - The Assistant icon was added as an inline path, bypassing the pinned Lucide pipeline. The desktop now reads the generated path for the pinned source SVG. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
+
+- [x] **P2** - PR #761 at `622ec898` tried to focus the Assistant close button before Avalonia attached the sheet's content on first open. The follow-up schedules focus after layout and tests the attachment and visibility of the closed composer. [Assistant sheet](phase-simple-assistant-bottom-sheet-2026-11-29.md).
+
+- [ ] **P2** - A successful Pages deployment at the same source commit can leave the public APT index on the previous stable. On the 2.51.2 cut, two successful runs left the new package URL at 404. A deployment from a different workflow revision restored the signed 2.51.2 feed. [Publication evidence](phase-stable-2.51.2-2026-11-29.md#distribution).
+
+- [x] **P2** - PR #758 at `607d94a3` announced Disconnected while a retiring Mieru tunnel still owned its Android VPN interface. The follow-up records Disconnecting until retirement and keeps Connect available. [Android stop](phase-android-late-close-state-2026-11-29.md).
+
+- [x] **P2** - Android published a permanent tunnel-closing error for a slow native close, kept it after the engine and descriptors had closed, and rejected a reconnect during late retirement. Sanitized owner evidence shows a real slow Mieru outbound close. RESOLVED v2.51.2 (PR #758). The app shows Disconnecting until the VPN closes and queues a new connection. The published r2 passed the Android 14 ARM64 slow-stop, reconnect, cancellation and Home-button scenarios. [Android late close](phase-android-late-close-state-2026-11-29.md).
+
+- [x] **P2** - Android 14 accepted a removed package name in the VPN builder and VPNRouter counted it as active. Confirmed in mixed include and exclude selections on ARM64 at `0564104b`. PR #756 now checks the package manager before registering each entry. RESOLVED v2.51.2. The published r2 passed all six per-app scenarios on Android 14 ARM64. [Android hotfix](phase-android-subscription-routing-2026-11-29.md).
+
+- [x] **P2** - A package uninstalled after selection blocked Android VPN startup in exclude mode. PR #756 applies the installed subset and retains the saved selection. [2.51.2 hotfix](phase-android-subscription-routing-2026-11-29.md).
+- [x] **P2** - Android opens the manual tab for subscription users and shows subscription servers without protocol categories. Fixed in source with source-aware Advanced entry and shared protocol grouping. Exact-head APK device verification is tracked in the [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
+- [x] **P2** - PR #762 at `c02438b0` could open a feed shortcut in the custom JSON subtab and reuse that feed on manual entry. Fixed in source by explicitly setting the subtab and resetting the feed context on general entry. Device retest pending. [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
+- [x] **P3** - PR #762 at `c02438b0` retained obsolete aggregate probe status on subscription re-entry. Fixed in source by clearing idle status and restoring active progress. [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
+- [x] **P3** - PR #762 at `c02438b0` covered two of eight category names with independent bilingual assertions. The regression now pins all eight. [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
+- [x] **P3** - PR #762 at `c02438b0` could attribute an empty aggregate to a single hop-only subscription when other feeds were involved. The neutral empty state covers ambiguous aggregates. [Android follow-up](phase-android-subscription-routing-2026-11-29.md).
+
+- [x] **P2** - PR #752's first Steam scan missed nested binaries. Review also found gaps in saved versus active route reporting, scan-error copy, online disclosure, legacy exception previews and exclusion row removal. RESOLVED in source on PR #752. [Verification and disposition](phase-assistant-routing-commands-2026-11-28.md).
+
+- [x] **P2** - The first Standard assistant routing proposal included catalog entries for uninstalled software, missed a natural Russian request and checked live route evidence after saving. RESOLVED in source in PR #752 with installed inventory, a bounded request grammar and commit-time route verification. [Task record](phase-assistant-routing-commands-2026-11-28.md).
+
+- [x] **P0** - In Standard v2.51.1-r5, background process rescans in `HealthMonitor.RescanProcesses()` restarted a live `sing-box` runtime and held the kill switch armed until the next 30s health tick, kicking active realtime sessions such as VALORANT (`ConnectionTimeout`). Background rescans now update `_lastScan` monotonically without restarting a healthy tunnel, skip non-profile routing modes, match Windows `.exe` names in `OnNewProcessDetected`, and lift the kill switch immediately on `Confirmed` recovery/failover restarts. RESOLVED in source on `fix/no-process-rescan-restart-20261127`. [Task record](phase-no-process-rescan-restart-2026-11-27.md).
+
+- [x] **P1** - Native subscription profiles could lose their selected row after credential rotation. Rebind only an exact or unique same-protocol endpoint in the same feed. RESOLVED in source with a refresh regression test. [Task record](phase-trusttunnel-mieru-subscriptions-2026-11-27.md).
+
+- [x] **P1** - Deep verification rendered native subscription profiles as VLESS, and restart confirmation omitted their outbound tags. Both use the native outbound types. RESOLVED in source. [Task record](phase-trusttunnel-mieru-subscriptions-2026-11-27.md).
+
+- [x] **P1** - Crash-report scrubbing omitted credentials in TrustTunnel and Mieru share links. Extend the existing URI guard and scrubber contract tests. RESOLVED in source. [Task record](phase-trusttunnel-mieru-subscriptions-2026-11-27.md).
+
+- [ ] **P3** - In Standard r5 the Simple home hides subscription refresh under server checks. Simple and Advanced subscription pickers also show TurnRelay hops as unsupported selectable rows. Move the refresh feedback to the home card and keep hop rows in the resolver pool while omitting them from the picker. [Task record](phase-simple-subscription-refresh-2026-11-27.md).
+
+- [x] **P0** - macOS health restarts could rotate the Clash secret and leave existing clients unauthorized. A started runtime could time out before scheduling kill-switch release. RESOLVED in source on PR #746 with session-secret retention and deferred reconciliation. Final CI and installed checks are recorded in the [task record](phase-standard-turnrelay-adoption-2026-11-26.md).
+
+- [x] **P1** - HealthMonitor config restarts skipped the configured kill switch. Desktop Apply could leave a rejected runtime presented as the accepted tunnel. RESOLVED in source on PR #746 with restart protection, a quiesced rollback snapshot, and accepted-tunnel invalidation when rollback is unconfirmed. See the [task record](phase-standard-turnrelay-adoption-2026-11-26.md).
+
+- [x] **P1** - TurnRelay needed the actual TURN address under the Unix kill switch, HTTPS enforcement for remote imports, and exit-only default selection and two-link import in Standard. RESOLVED at `193fffd9` with all 11 checks passing. See the [task record](phase-standard-turnrelay-adoption-2026-11-26.md).
+
+- [x] **P2** - Review found gaps in TurnRelay standalone probes, placeholder validation, rollback compatibility, version gating, JSON serialization, and diagnostic redaction. RESOLVED at `193fffd9` with all 11 checks passing. See the [task record](phase-standard-turnrelay-adoption-2026-11-26.md).
+
+- [x] **P0** - A legacy `PUT /configs` answers HTTP 204 on sing-box 1.14.4 without applying the document, so `SingBoxManager`/`HealthMonitor` reported a successful hot reload, skipped the restart and lifted the kill switch over the old config. `ReloadConfigJsonWithResult` now always restarts and confirms the applied outbound tags on `/proxies` within a bounded budget; `HealthMonitor` keeps the previous scan and block rules unless the restart is confirmed. RESOLVED in source on `feat/turnrelay-integration`. See [TurnRelay integration](phase-turnrelay-integration-2026-11-25.md).
+
+- [x] **P2** - Choosing an automatic category during an active Standard connection passed an unchecked first eligible row to reconnect or service Apply. The desktop now requires current traffic proof for category selections. RESOLVED in source, CI pending. See [connected category selection](phase-standard-connected-category-autoselect-2026-11-25.md).
+
+- [x] **P1** - The first deep category-probe draft reused `IsConnecting`. A disconnect increments the connection generation and leaves the CTA busy. The same flag blocks Stop during verification. The probe now has its own cancellation scope and Stop cancels it. RESOLVED in source, CI pending. [PR #743](https://github.com/PavelLizunov/VPNRouter/pull/743).
+
+- [ ] **P2** - Category preflight does not prove the installed application TUN path. Confirm the chosen outbound with real installed traffic on WINBRAT. Desktop service Apply re-verifies the current pool. Unattended service startup, subscription refresh, and failover remain separate runtime entry points. [PR #743](https://github.com/PavelLizunov/VPNRouter/pull/743).
+
+- [x] **P3** - The first deep category-probe draft ran the HTTPS controls in series under one deadline, and Games and Voice required a single STUN datagram on a TCP-selected port. The controls now run in parallel and STUN retries on a UDP-selected port. RESOLVED in source, CI pending. [PR #743](https://github.com/PavelLizunov/VPNRouter/pull/743).
+
+- [ ] **P2** - On WINBRAT, v2.51.1-r3 (`ac85310f`) passed package integrity and launched the core but timed out during the first TUN warm-up. The Windows verifier ended with no core process or TUN. HTTPS and UDP probes were not reached. The same stage failed on r2. The failure mechanism is unconfirmed.
+
+- [x] **P2** - Standard v2.51.1-r2 was cut before PR #728 reached main, so the release lacks the reviewed desktop server categories and country flags. Restored on the integration branch. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P2** - Windows preview `b85fc444` shows DNSTT under Everyday and multiple nested scroll regions in the shared server list. The DNSTT protocol falls through the classifier and the tree and group lists both limit their height inside the host viewport. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P2** - The Simple header could label the active server with the next selection's manual/auto setting. Separate the accepted connection caption from the pending choice and keep the header chevron aligned with its action. Confirmed with the Windows headless capture at `fc9ac716`, resolved in source. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P2** - Reviewing the shared picker exposed two policy losses in desktop settings. An Advanced preferences save can use stale server-tab flags, and an enabled feed that loses its pinned row can be mistaken for a new link at the next Simple Connect. Preserve the scoped policy in both cases. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P2** - Hosted macOS PF acceptance assumed the kernel could not reuse a released token value. Both runs at `b4c21893` confirmed the release then failed the host record digest comparison. The fixture now verifies a kernel reference owned by a new pfctl PID. RESOLVED in source. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P3** - At 360 px the Advanced Subscriptions intent controls narrowed the auto-select checkbox to a few letters per line. Stacked controls keep the checkbox label readable. RESOLVED in source. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P2** - Saving a new link in Simple used the first-run feed replacement semantics and removed other registered subscriptions. Keep their entries and caches while choosing the new feed. RESOLVED in source. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P3** - The initial Simple editor could lose keyboard focus while saving, lacked progress feedback, and failed to load stored links for mixed-case modes or after a direct-link restart. Keep focus and show progress, compare modes case-insensitively, and associate saved direct links with the exact row. RESOLVED in source. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P3** - The Simple link save button had 2.77:1 light and 2.14:1 dark text contrast in Windows captures at `67987fae`. Use the existing solid-action brushes for 4.94:1 light and 9.23:1 dark. RESOLVED in source. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P2** - The grouped picker could display another subscription server after the exact choice disappeared, and duplicate names could resolve the wrong protocol icon. Use the actual editor selection and label unavailable preferences. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P2** - The grouped picker offered manual selection for unsupported runtime protocols and reported unavailable groups as empty subscriptions. Distinguish unsupported rows, manually selectable routes and unavailable categories. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [ ] **P2** - Grouped picker runtime capability checks can wait for a cold sing-box probe on macOS or Linux. Source risk from synchronous feature lookup; no cold-start duration measured. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P1** - The first grouped picker draft allowed auto selection of exact-only routes and could keep a preference after an explicit source change. Restricted category candidates, kept exact pins through unavailable states and clear the scope at explicit selection boundaries. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P1** - A future category name in the grouped picker draft could make YAML unreadable. Store a string and reject unknown categories at selection time. Hosted Linux run 45014407551 found that the generated YAML serializer also wrote the computed IsCategory property. Removed computed properties from the persisted model and retained round-trip coverage. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P2** - Simple-page picker labels could retain the previous language. Fixed in source by refreshing the labels after localization notifications have finished. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P2** - Opening application rules from Simple mode could replace the saved subscription mode with a stale Advanced tab's mode. The shortcut now restores the current mode flags and saves the view preference without recomputing the connection mode. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P2** - Simple desktop routing summary presented fixed example apps as the current policy in Windows 2.51.0-r1. Fixed in source with a route-mode description, a link to the actual application rules and a separate applied-mode line. See [Simple desktop home](phase-simple-home-server-picker-2026-11-22.md).
+
+- [x] **P2** - Desktop manual server selection left auto-select enabled, so the cross-host `urltest` group could choose another host every three minutes. Confirmed in Standard 2.51.0-r1 and fixed in source by saving explicit row activations with auto-select off. Review caught keyboard navigation disabling auto-select before confirmation. The follow-up uses Avalonia's row activation path and covers navigation, an active row and the service Apply path. See [manual server selection](phase-manual-server-selection-2026-11-22.md).
+
+- [ ] **P2** - SignPath currently stages two signed Windows ZIPs and their sidecars. Signed Standard draft preparation stops until an approved installer signing and provenance path exists. [PR #740](https://github.com/PavelLizunov/VPNRouter/pull/740).
+- [ ] **P2** - Standard release staging can start before its draft because the macOS, Linux and Android uploaders run on tag push. Unsigned Windows staging also relies on a separate maintainer-side build. The exact-tag dispatch and hosted Windows work are tracked in [faster Standard release preparation](phase-release-fast-flow-2026-11-25.md).
+
 - [ ] **P3** - At `40362d8b`, a saved DNSTT refresh marker could reset the failure count for rollback assistance even though the connection parameters stayed the same. Verify that the fingerprint ignores local DNSTT grant metadata. [Rollback fingerprint](phase-standard-prerelease-r3-2026-11-24.md).
 - [ ] **P2** - Windows recovery review found misleading post-restart copy for the 2.50.5 target, stale claims about revocations and success history, and missing coverage for asynchronous release listing. The candidate now reports the observed version, documents the available provenance checks and rechecks the selected profile and runtime after asynchronous listing. Hosted and installed verification are pending. [Windows recovery](phase-standard-rollback-assistance-2026-11-24.md).
 - [ ] **P2** - The initial recovery fingerprint only counts custom rules, skips DNS and per-app rule content, and identifies a custom configuration by path. Compare effective connection inputs before combining failed attempts. [Windows recovery](phase-standard-rollback-assistance-2026-11-24.md).
-- [ ] **P1** - The Windows and Linux NaiveProxy libraries use Chromium 154.0.8037.49. The .2 and .3 cores use the same libraries and bindings. No published matched SagerNet update covers the later network fix CVE-2026-76029. The owner accepted this risk on 2026-11-24 solely for Standard 2.51.1-r1 Windows and Linux prerelease. Keep NaiveProxy enabled. This P1 remains open for stable and subsequent candidates. [Standard prerelease](phase-standard-prerelease-r3-2026-11-24.md).
+- [x] **P1** - The Windows and Linux NaiveProxy libraries use Chromium 154.0.8037.49. The .2 and .3 cores use the same libraries and bindings. No published matched SagerNet update covers the later network fix CVE-2026-76029. RESOLVED v2.51.1-r6 (PR #749): sing-box-vpnctl 1.14.5-vpnctl.1 excludes NaiveProxy outbound and Cronet across all platforms. [TrustTunnel and Mieru subscriptions](phase-trusttunnel-mieru-subscriptions-2026-11-27.md).
 - [ ] **P2** - Avalonia pins SkiaSharp 3.119.4 and the associated native text and image libraries. The audit found older parser versions. Verify packaged versions and whether external fonts or images reach desktop rendering before choosing a compatible remediation. [Standard prerelease](phase-standard-prerelease-r3-2026-11-24.md).
 - [ ] **P2** - The setup assistant can finish without verifying the requested state, and the evaluation measured 16 false finishes. See [harness reliability](phase-deepseek-harness-reliability-2026-11-23.md).
 - [ ] **P2** - Switching a Full tunnel with a separate UDP outbound to per-app exclusion would send unrelated UDP through the primary outbound. At `495b3cf3`, `ConfigGenerator.Route.AddPerAppRoutingRules` emits the UDP default only for Full. Preserve it after explicit exclusions. See [harness reliability](phase-deepseek-harness-reliability-2026-11-23.md).
@@ -195,9 +309,27 @@ Historical source-verified findings, not live reproductions; full evidence, boun
 
 ## Resolved (history)
 
+- [x] **P2** - Dependabot #754 at 704a694d failed the hosted Linux and Windows compile gates with CS0507 after Spectre.Console.Cli 0.57.2 made command execution overrides public. Updated all 14 affected overrides in #754. Runtime verification is tracked by the PR checks.
+
+- [x] **P1** - PR #740 updates the stale SignPath workflow assertion to require shared stamping, tag identity and exact HEAD.
+- [x] **P2** - PR #740 selects the hosted Windows package run by its title and covers resume after a successful updater-only run.
+- [x] **P2** - PR #740 checks the candidate tree supports exact-tag stamping before creating the stable tag.
+- [x] **P2** - PR #740 separates the workflow wait and Windows transfer budgets and covers healthy workflow reuse after timeout.
+
+- [x] **P2 RESOLVED IN PR #740** - Download counts could make the in-development draft command report an inventory race. The command compares asset identity and bytes. The regression fixture covers an incremented count and changed bytes.
+
 - [x] **P0 RESOLVED IN PR #720** - The macOS helper and managed config deny both Shadowsocks plugin keys and case variants in `747100f0`. Plain Shadowsocks passes the contract. Exact-head CI and independent review passed. Live migration remains tracked under the open F-01 P1. See `plans/phase-f01-macos-durable-2026-11-21.md`.
 
 ### Resolved entries moved from Open (2026-10 to 2026-11)
+
+- [x] **P1** - PR #744 review found that placing `env` between pkexec and sing-box changes the polkit authorization target and treats executable paths containing `=` as environment assignments. RESOLVED in source with direct authorization and the pinned core's memory configuration. See [memory follow-up](phase-standard-memory-retention-2026-11-26.md).
+- [x] **P3** - PR #744 review found that duplicate persisted health keys and repeated `Records` properties collapse in memory without marking the file for compaction. RESOLVED in source with regression coverage for both forms. See `VPNRouter.Core/Services/ServerHealthStore.cs`.
+- [x] **P1** - Windows ETW can enable the kernel provider after a concurrent Stop has cleared the worker and attempted to stop the still-unstarted session. RESOLVED in source on [PR #744](https://github.com/PavelLizunov/VPNRouter/pull/744). Provider setup must finish before publication, and replacement monitors wait for the previous in-process ETW owner.
+- [x] **P2** - The macOS privileged helper omits the Go memory target from its fixed core environment, and Linux pkexec drops the target supplied to its own environment. RESOLVED in source on [PR #744](https://github.com/PavelLizunov/VPNRouter/pull/744) using the macOS helper environment and the Linux core configuration.
+- [x] **P2** - The Unix process monitor can capture a cleared or replacement cancellation source when a worker starts late, and sweeps all processes even with no subscribers. RESOLVED in source on [PR #744](https://github.com/PavelLizunov/VPNRouter/pull/744). An interruptible worker owns its cancellation source until exit.
+- [x] **P2** - Existing health records persist beyond their TTL, and scanner regex caches and ruleset file locks retain each distinct key. RESOLVED in source on [PR #744](https://github.com/PavelLizunov/VPNRouter/pull/744). History is compacted on load and write, matching uses a shared bounded cache, and ruleset downloads use fixed lock stripes.
+- [x] **P3** - Clash statistics buffer the whole connections response. Opt-in Clash logs retain the largest message buffer and have no count cap in their rolling event queue. RESOLVED in source on [PR #744](https://github.com/PavelLizunov/VPNRouter/pull/744). The connections parser streams with byte and token limits, and the log stream bounds both message bytes and event count.
+- [x] **P3** - Simple Mode keeps the selected Advanced content active for tray trimming, and bundled country-table decompression temporarily duplicates large buffers. Some manual Free Configs commands retain their cancellation sources. RESOLVED in source on [PR #744](https://github.com/PavelLizunov/VPNRouter/pull/744).
 
 - [x] **P0** - Desktop memory growth to 1+ GB in long-running sessions: `PictogramText.Update` discarded foreground binding subscriptions on every `TextBlock` update (retaining abandoned `Pictogram` controls and causing O(N^2) `MulticastDelegate` LOH churn on 2s stats/status updates), `DiagnosticsExporter.TailLines` read up to 12 MiB into LOH strings every 3 minutes, and `sing-box` ran without `GOMEMLIMIT`. Also fixed Windows ETW 64 MiB buffer cap / Stop-Dispose race / Full-Tunnel skip, WMI COM wrapper leaks, `TunOwnershipLock` 200ms forever polling, Skia resource cache cap, and `VpnEngine` / `ConfigSanityCheck` / `MainWindowViewModel` / `FreeConfigs` disposal gaps. RESOLVED in source on `dsh/fix-memory-leaks-20261125`; see [memory leaks phase](phase-memory-leaks-2026-11-25.md).
 - [x] **P1** - A retained Simple-page DNSTT link, a changed Advanced selection and overlapping refreshes could reuse old credentials. Review at `40362d8b` found that clearing and re-pasting a rotated link could also replace every saved row. Verify preservation of manual rows, refusal after removal and recovery of two rotated profiles across reloads. [DNSTT acceptance](phase-standard-prerelease-r3-2026-11-24.md). RESOLVED for 2.51.1-r1. On WINBRAT, the installed c2f14631 build preserved the second saved row after rotation, original-link paste and restart. Immediate Advanced selection connected to the selected row. The hosted suite covered removed and ambiguous grants.

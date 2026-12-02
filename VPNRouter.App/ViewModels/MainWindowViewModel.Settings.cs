@@ -456,7 +456,7 @@ public partial class MainWindowViewModel
     {
         IsSimpleMode = !IsSimpleMode;
         _settings.App.UiMode = IsSimpleMode ? "simple" : "advanced";
-        SaveSettings();
+        SaveSettingsFromControls(preserveConfigMode: true);
     }
 
     [RelayCommand]
@@ -606,7 +606,7 @@ public partial class MainWindowViewModel
 
         var configMode = _settings.App.ConfigMode ?? "generated";
         IsSubscribeMode = configMode.Equals("subscribe", StringComparison.OrdinalIgnoreCase);
-        SmpInput = IsSubscribeMode
+        SmpInput = IsSubscribeMode && SimpleServerPreference == null
             ? _settings.App.Subscriptions.FirstOrDefault(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url))?.Url ?? string.Empty
             : string.Empty;
         IsVlessMode = !configMode.Equals("custom", StringComparison.OrdinalIgnoreCase) && !IsSubscribeMode;
@@ -643,7 +643,7 @@ public partial class MainWindowViewModel
         FlushDnsOnStart = _settings.App.FlushDnsOnStart;
         StrictDns = _settings.App.StrictDns;
         BlockAds = _settings.App.BlockAds;
-        AutoSelectBestServer = _settings.Vless.AutoSelectBestServer;
+        AutoSelectBestServer = SimpleServerPreference == null && _settings.Vless.AutoSelectBestServer;
         ConnectionIntentIndex = IntentToIndex(_settings.App.ConnectionIntent);
         IsDnsLeakLockdownEnabled = _settings.App.DnsLeakLockdown;
 
@@ -726,7 +726,7 @@ public partial class MainWindowViewModel
         }
         ServerViewModel.RefreshUdpSiblingFlags(Servers);
         ServerViewModel.RefreshProviderRiskFlags(Servers);
-        SelectedServer = activeServer ?? Servers.FirstOrDefault();
+        SelectedServer = activeServer ?? Servers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
 
         MarkOrphanServers();
     }
@@ -801,6 +801,7 @@ public partial class MainWindowViewModel
     private async Task<bool> ApplyPendingChangesInternalAsync(bool forceRestart)
     {
         if (!CanApplyAppChanges) return false;
+        CancelCategoryVerification();
         IsApplying = true;
         var appliedRevision = Volatile.Read(ref _routingSettingsRevision);
         try
@@ -811,7 +812,10 @@ public partial class MainWindowViewModel
                 var service = await Task.Run(Services.WindowsServiceHelper.GetState);
                 var serviceName = Services.WindowsServiceHelper.ServiceName;
                 var previous = ServiceSettingsReceipt.Read(serviceName)?.FirstOrDefault();
+#endif
+                if (!await VerifyServiceCategoryBeforeApplyAsync(appliedRevision)) return false;
                 SaveSettings();
+#if PLATFORM_WINDOWS
                 var revision = SettingsLoader.GetSubmittedRevision(_settings);
                 if (service.Running && service.Pid is int managerPid)
                 {
@@ -837,8 +841,6 @@ public partial class MainWindowViewModel
                         return true;
                     }
                 }
-#else
-                SaveSettings();
 #endif
                 StatusText = IsRussian
                     ? "Настройки сохранены. Служба не подтвердила их применение."
@@ -861,6 +863,7 @@ public partial class MainWindowViewModel
             }
             return ok;
         }
+        catch (OperationCanceledException) { return false; }
         catch (Exception ex)
         {
             _logger.Error("[VM] ApplyPendingChanges failed ({ErrorType})", ex.GetType().Name);
@@ -870,18 +873,42 @@ public partial class MainWindowViewModel
         finally { IsApplying = false; }
     }
 
-    private void SaveSettings()
+    private async Task<bool> VerifyServiceCategoryBeforeApplyAsync(int appliedRevision)
+    {
+        if (_disposed || !IsServiceManagedVpn || appliedRevision != _routingSettingsRevision) return false;
+        if (SimpleServerPreference?.GetCategory() is not { } category) return true;
+
+        var generation = _connectionGeneration;
+        var choiceUnchanged = CaptureSimpleChoice(out _, includePresentation: false);
+        var winner = await VerifyCategoryRowsAsync(GetCategoryRows(category));
+        if (_disposed || !IsServiceManagedVpn || generation != _connectionGeneration ||
+            appliedRevision != _routingSettingsRevision || !choiceUnchanged()) return false;
+        if (winner == null || !SubscriptionServers.Contains(winner))
+        {
+            ShowCategoryVerificationFailure();
+            return false;
+        }
+
+        ClearCategoryVerificationFailure();
+        SetSubscriptionPickerRow(winner);
+        return true;
+    }
+
+    private void SaveSettings() => SaveSettingsFromControls();
+
+    private void SaveSettingsFromControls(bool preserveConfigMode = false)
     {
         if (_isLoadingUI) return;
 
         BackupConfigFile();
-        ReadSettingsFromControls();
+        ReadSettingsFromControls(preserveConfigMode);
         _settingsStore.Save(_settings, AppPaths.ConfigYamlPath);
     }
 
-    private void ReadSettingsFromControls()
+    private void ReadSettingsFromControls(bool preserveConfigMode = false)
     {
-        ApplyConfigModeToSettings();
+        if (!preserveConfigMode) ApplyConfigModeToSettings();
+        if (!CanPickSimpleSubscriptionServer) _settings.App.SubscriptionPreference = null;
         ApplySubscriptionsToSettings();
         ApplyRoutingToSettings();
         ApplyOptionsToSettings();
@@ -906,7 +933,8 @@ public partial class MainWindowViewModel
         // On the home screen IsVlessMode/IsSubscribeMode are leftovers of the last Advanced tab, not a choice: saving a routing change
         // from there turned a subscription into "server link" (tester log 01:03:31). The home screen changes the mode only by
         // setting it itself (TryApplyVless / ApplySimpleSubscriptionInput).
-        if (IsSimpleMode && !string.IsNullOrWhiteSpace(_settings.App.ConfigMode))
+        if ((IsSimpleMode || (SimpleServerPreference != null && SelectedTabIndex is not (0 or 1))) &&
+            !string.IsNullOrWhiteSpace(_settings.App.ConfigMode))
             return;
 
         var wantsCustomMode = !IsSubscribeMode && !IsVlessMode;
@@ -939,10 +967,17 @@ public partial class MainWindowViewModel
     {
         _settings.App.Subscriptions = Subscriptions.Select(sv => sv.ToEntry()).ToList();
 
-        var activeSub = SelectedSubscriptionServer ?? SubscriptionServers.FirstOrDefault();
-        _settings.App.ActiveSubscriptionServer = activeSub?.Name ?? "";
-        _settings.App.ActiveSubscriptionId = activeSub?.SubscriptionId;
-        _settings.App.ActiveSubscriptionRow = activeSub?.SubscriptionId != null ? SubscriptionEntry.RowKey(activeSub.SourceEntry) : null;
+        var activeSub = SelectedSubscriptionServer;
+        if (activeSub == null && SimpleServerPreference == null)
+            activeSub = SubscriptionServers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
+        // A missing scoped row is still the user's choice. Keep its registration identity
+        // so a saved link cannot be interpreted as an explicit source switch on Connect.
+        if (activeSub != null || SimpleServerPreference == null)
+        {
+            _settings.App.ActiveSubscriptionServer = activeSub?.Name ?? "";
+            _settings.App.ActiveSubscriptionId = activeSub?.SubscriptionId;
+            _settings.App.ActiveSubscriptionRow = activeSub?.SubscriptionId != null ? SubscriptionEntry.RowKey(activeSub.SourceEntry) : null;
+        }
 
         _settings.App.SubscriptionUrl = string.Empty;
         _settings.App.SubscriptionServers = new();
@@ -1018,18 +1053,20 @@ public partial class MainWindowViewModel
     private void ApplyServersToSettings()
     {
         _settings.Vless.Servers = Servers.Select(s => s.ToEntry()).ToList();
-        var activeVless = SelectedServer ?? Servers.FirstOrDefault();
+        var activeVless = SelectedServer ?? Servers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
         _settings.Vless.ActiveServer = activeVless?.Name ?? "";
-        if (_settings.Vless.Servers.Count > 0)
-        {
-            var entry = activeVless?.ToEntry() ?? _settings.Vless.Servers[0];
-            _settings.Vless.Server = entry.Server;
-            _settings.Vless.Port = entry.Port;
-            _settings.Vless.Uuid = entry.Uuid;
-            _settings.Vless.Flow = entry.Flow;
-            _settings.Vless.Security = entry.Security;
-            _settings.Vless.Reality = entry.Reality;
-        }
+        if (activeVless != null)
+            SetLegacyManualServer(_settings.Vless, activeVless.ToEntry());
+    }
+
+    private static void SetLegacyManualServer(VlessConfig config, VlessServerEntry entry)
+    {
+        config.Server = entry.Server;
+        config.Port = entry.Port;
+        config.Uuid = entry.Uuid;
+        config.Flow = entry.Flow;
+        config.Security = entry.Security;
+        config.Reality = entry.Reality;
     }
 
     private void ApplyCustomConfigsToSettings()

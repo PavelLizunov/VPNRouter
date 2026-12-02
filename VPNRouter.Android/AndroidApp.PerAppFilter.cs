@@ -29,41 +29,6 @@ public partial class AndroidApp
     internal static void RefreshPerAppSelection() =>
         Dispatcher.UIThread.Post(() => (Current as AndroidApp)?.UpdatePerAppSummary());
 
-    private void OnTunnelModeRadioChanged(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (sender is not Avalonia.Controls.RadioButton { IsChecked: true } radio) return;
-        var splitOn = ReferenceEquals(radio, _splitRadio);
-
-        if (splitOn)
-        {
-            var current = AndroidStorage.GetPerAppMode();
-            if (current == "off")
-            {
-                var restored = AndroidStorage.GetPerAppLastMode();
-                AndroidStorage.SetPerAppMode(restored);
-            }
-        }
-        else
-        {
-            if (AndroidStorage.GetPerAppMode() != "off")
-            {
-                AndroidStorage.SetPerAppMode("off");
-            }
-        }
-
-        if (_splitRadio?.Tag is StackPanel perAppStack)
-        {
-            perAppStack.IsVisible = splitOn;
-        }
-
-        UpdatePerAppSummary();
-    }
-
-    private void OnPerAppPickButtonClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        ShowAppPicker();
-    }
-
     private void ShowAppPicker()
     {
         OpenAdvancedShell(AdvancedTab.Applications);

@@ -318,10 +318,10 @@ static void test_runtime_components(void)
 {
     expect(config_is_valid(
                "{\"inbounds\":[{\"type\":\"tun\"}],"
-               "\"outbounds\":[{\"type\":\"dnstt\"},{\"type\":\"ssh\"},"
+               "\"outbounds\":[{\"type\":\"turnrelay\"},{\"type\":\"dnstt\"},{\"type\":\"ssh\"},"
                "{\"type\":\"direct\"},{\"type\":\"urltest\"},"
-               "{\"type\":\"vless\"},{\"type\":\"hysteria2\"},{\"type\":\"tuic\"},"
-               "{\"type\":\"shadowsocks\"},{\"type\":\"naive\"},{\"type\":\"selector\"}],"
+               "{\"type\":\"vless\"},{\"type\":\"vmess\"},{\"type\":\"hysteria2\"},{\"type\":\"tuic\"},"
+               "{\"type\":\"shadowsocks\"},{\"type\":\"trusttunnel\"},{\"type\":\"mieru\"},{\"type\":\"selector\"}],"
                "\"endpoints\":[{\"type\":\"wireguard\"}],"
                "\"dns\":{\"servers\":[{\"type\":\"https\"},{\"type\":\"local\"}]}}"),
            "generated VPN, WireGuard and DNS components are accepted");

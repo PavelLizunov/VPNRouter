@@ -408,6 +408,10 @@ public static class AndroidStorage
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.SaveSingleServer(server, uri, command,
             key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
 
+    internal static bool SelectServerLinks(IReadOnlyList<VlessServerEntry> entries, string targetUri, string command) =>
+        WithCommandPreferences(prefs => AndroidSubscriptionRefresh.SaveServerLinks(entries, targetUri, command,
+            key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
+
     internal static bool SelectSubscriptionServer(SubscriptionEntry source, VlessServerEntry row, string? command) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.SaveFeedSelection(source, row, command, GetSubscriptions(),
             key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
@@ -428,9 +432,18 @@ public static class AndroidStorage
             return true;
         });
 
-    public static VlessServerEntry? GetActiveServer() =>
+    public static VlessServerEntry? GetActiveServer(bool persistSelection = true) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.ResolveActiveServer(GetServers(), GetSubscriptions(),
-            GetConfigMode(), key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
+            GetConfigMode(), key => prefs.GetString(key, null),
+            persistSelection ? changes => CommitStrings(prefs, changes) : null, JsonOptions));
+
+    internal static AndroidSimpleHomeSources ReadSimpleHomeSources() =>
+        WithCommandPreferences(prefs => AndroidSimpleHomeSources.Read(GetServers(), GetSubscriptions(),
+            key => prefs.GetString(key, null), JsonOptions));
+
+    internal static bool HasActiveSubscription() =>
+        WithCommandPreferences(prefs =>
+            AndroidSubscriptionRefresh.HasActiveSubscription(key => prefs.GetString(key, null), GetSubscriptions));
 
     internal static VlessServerEntry? GetActiveServer(string command) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.ResolveForConnect(command, GetServers(), GetSubscriptions(),
@@ -564,7 +577,7 @@ public static class AndroidStorage
     {
         var newPerAppMode = VPNRouter.Core.Models.PerAppFilterMode.PerAppModeForRoutingChange(
             value, GetPerAppMode(), GetPerAppLastMode());
-        return newPerAppMode is null || SetPerAppMode(newPerAppMode);
+        return newPerAppMode is null || (SetPerAppMode(newPerAppMode) && GetPerAppMode() == newPerAppMode);
     }
 
     public static bool GetBypassRussianTraffic() => GetBool(KeyBypassRussianTraffic, defaultValue: true);

@@ -51,6 +51,7 @@ Output artifact: `bin\Release\net10.0-android36.0\com.ninitux.vpnrouter-Signed.a
 ## AndroidApp partial-class architecture
 
 - `AndroidApp : Avalonia.Application` is the cross-platform application entry point split across partial files. `AndroidApp.axaml.cs` manages constructor, framework initialization, shared fields, and cross-concern orchestration; partial sibling files own specific feature surfaces.
+- Simple Home layout and actions live in `AndroidApp.SimpleHome.cs`, `AndroidApp.SimpleAssistant.cs`, `AndroidApp.VpnLifecycle.cs`, and the main view builder. `AndroidSimpleHomeSources` projects the saved source and `AndroidSimpleHomeState` owns the UI state mapping.
 - The former AndroidApp source-hash characterization test is absent from the current suite. Before a mechanical split, establish an applicable characterization baseline; shared Core unit tests do not prove preservation of the Android UI/member surface. The September 16 test-prune entry in `plans/OPEN-DEFECTS.md` tracks the missing coverage.
 
 ## Java Sources & SingBox Native Runtime
@@ -61,6 +62,7 @@ Output artifact: `bin\Release\net10.0-android36.0\com.ninitux.vpnrouter-Signed.a
   - Holds a fail-safe connect `WakeLock` for the active tunnel lifetime.
   - Implements `onTaskRemoved` swipe-away recovery: schedules self-restart via `AlarmManager` when battery optimization exemption is granted and tunnel was running (no-ops if `boxService` is already live).
   - Wraps `startForeground` in try/catch to broadcast `foreground-start-blocked` safely on background start restrictions.
+- `AndroidTunnelClose.java`: one process-wide retirement barrier. Keeps a retired engine, its descriptors and sidecar owned until Libbox main is idle, bounds a newer start wait and settles the late-close state.
 - `AndroidDeepVerifyBox.java`: Embedded Java helper spinning transient sing-box service instances for Free Configs deep verification.
 - `QrScanLauncher.java`: Java bridge to ZXing embedded scanner for live QR scan detection.
 - `SlipstreamNative.java`: JNI binding for DNS-tunnel sidecar (`libslipstream_jni.so`).

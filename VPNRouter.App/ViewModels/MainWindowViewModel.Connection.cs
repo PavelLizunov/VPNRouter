@@ -172,7 +172,10 @@ public partial class MainWindowViewModel
     }
 
     [RelayCommand]
-    private Task ToggleConnectionAsync() => ToggleConnectionCoreAsync(null, manual: true);
+    private Task ToggleConnectionAsync() =>
+        !IsConnected && SimpleServerPreference != null && (IsSubscribeMode || SelectedTabIndex is not (0 or 1))
+            ? PrepareSubscriptionConnectionAsync(useSimpleInput: false)
+            : ToggleConnectionCoreAsync(null, manual: true);
 
     private void ShowUnconfirmedStop()
     {
@@ -210,6 +213,7 @@ public partial class MainWindowViewModel
         if (toggle == ToggleAction.Stop)
         {
             if (submitted != null) return;
+            CancelCategoryVerification();
             SmpErrorText = string.Empty;
             IsConnecting = true;
             StatusText = Strings.Stopping;

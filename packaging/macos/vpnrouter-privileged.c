@@ -1137,8 +1137,8 @@ static int validate_runtime_components(const struct doc *doc, int root)
         "$schema", "log", "dns", "inbounds", "outbounds", "endpoints", "route", "experimental", NULL
     };
     static const char *const outbounds[] = {
-        "direct", "vless", "vmess", "hysteria2", "tuic", "shadowsocks", "naive",
-        "dnstt", "ssh", "urltest", "selector", NULL
+        "direct", "vless", "vmess", "hysteria2", "tuic", "shadowsocks",
+        "turnrelay", "dnstt", "trusttunnel", "mieru", "ssh", "urltest", "selector", NULL
     };
     static const char *const endpoints[] = { "wireguard", NULL };
     static const char *const dns_servers[] = {
@@ -1973,7 +1973,8 @@ static int command_start(const char *request_json, size_t request_length,
     char tmp_environment[sizeof(working_dir) + sizeof("TMPDIR=")];
     snprintf(tmp_environment, sizeof(tmp_environment), "TMPDIR=%s", working_dir);
     char *const envp[] = {
-        "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=/var/root", tmp_environment, NULL
+        "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=/var/root", tmp_environment,
+        "GOMEMLIMIT=256MiB", NULL
     };
     int devnull = open("/dev/null", O_RDONLY);
     if (devnull >= 0) {

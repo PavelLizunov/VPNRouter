@@ -133,10 +133,6 @@ public static partial class Strings
         ? "Не удалось остановить (проверьте права)"
         : "Couldn't stop (check permissions)";
 
-    public static string RuleParserMissingValue => Ru ? "нет value" : "missing value";
-    public static string RuleParserUnknownType(string type) => Ru
-        ? $"неизвестный тип «{type}»"
-        : $"unknown type «{type}»";
     public static string RulesAllDeleted => Ru ? "✓ Удалено все правила" : "✓ All rules deleted";
     public static string RulesAlreadySorted => Ru ? "Уже отсортировано" : "Already sorted";
     public static string RulesEmptyValue => Ru ? "Пустое значение" : "Empty value";
@@ -302,9 +298,6 @@ public static partial class Strings
     public static string RulesImported(int count, string format) => Ru
         ? $"Импортировано правил: {count} [{format}]"
         : $"Imported {count} rule(s) [{format}]";
-    public static string RulesImportWithWarnings(int count) => Ru
-        ? $" — {count} предупреждение(й) (см. лог)"
-        : $" — {count} warning(s) (see app log)";
     public static string RulesImportError(string err) => Ru
         ? $"Ошибка импорта: {err}"
         : $"Import error: {err}";
@@ -426,8 +419,8 @@ public static partial class Strings
         : "\u25CB Stopped";
 
     public static string AndroidErrorNoServerConfigured => Ru
-        ? "Сервер не настроен. Добавьте подписку или вставьте vless://-URI."
-        : "No server configured. Add a subscription or paste a vless:// URI.";
+        ? "Сервер не настроен. Добавьте подписку или вставьте ссылку на сервер."
+        : "No server configured. Add a subscription or paste a server link.";
 
     public static string AndroidDeleteCategoryConfirm => Ru
         ? "Удалить?"
@@ -581,14 +574,23 @@ public static partial class Strings
         ? "Пока недоступно на Linux"
         : "Not available on Linux yet";
 
-    public static string CheckForUpdates => Ru ? "Проверить обновления" : "Check for updates";
+    public static string CheckForUpdates => Ru ? "Проверить обновления приложения" : "Check app updates";
     public static string Checking => Ru ? "Проверка..." : "Checking...";
     public static string UpToDate => Ru ? "Актуальная версия" : "Up to date";
-    public static string CheckFailed => Ru ? "Ошибка проверки" : "Check failed";
-    public static string UpdateAvailableShort => Ru ? "Обновление доступно" : "Update available";
+    internal static string UpToDateWithVersion(string version) => Ru
+        ? $"Приложение актуально (v{version})"
+        : $"App is up to date (v{version})";
+    public static string CheckFailed => Ru ? "Не удалось проверить обновления" : "Couldn't check app updates";
+    public static string UpdateAvailableShort => Ru ? "Доступно обновление приложения" : "App update available";
+    internal static string UpdateAvailableWithVersion(string version) => Ru
+        ? $"Доступно обновление приложения v{version}"
+        : $"App update available: v{version}";
     public static string UpdateAvailableMessage => Ru
-        ? "Доступно обновление v{0} ({1:F1} МБ)"
-        : "Update available: v{0} ({1:F1} MB)";
+        ? "Доступно обновление приложения v{0} ({1:F1} МБ)"
+        : "App update available: v{0} ({1:F1} MB)";
+    internal static string UpdateBannerDetails(string currentVersion) => Ru
+        ? $"Текущая: v{currentVersion}. VPN остановится на время обновления."
+        : $"Current: v{currentVersion}. VPN will stop during the update.";
     public static string UpdateButton => Ru ? "Обновить" : "Update";
     public static string UpdateDownloading => Ru ? "Загрузка обновления: {0}%" : "Downloading update: {0}%";
     public static string UpdateApplying => Ru ? "Применение обновления..." : "Applying update...";
@@ -611,6 +613,9 @@ public static partial class Strings
     public static string RollbackConfirmation => Ru
         ? "Установить v{0}? VPN остановится, приложение перезапустится. Перед откатом будет сохранена резервная копия настроек."
         : "Install v{0}? VPN will stop and the app will restart. A settings backup will be saved before rollback.";
+    internal static string RollbackConfirmationWithCurrent(string targetVersion, string currentVersion) => Ru
+        ? $"Установить v{targetVersion} вместо v{currentVersion}? VPN остановится, приложение перезапустится. Перед откатом сохранится копия настроек."
+        : $"Install v{targetVersion} in place of v{currentVersion}? VPN will stop and the app will restart. A settings backup will be saved first.";
     public static string ConfirmRollback => Ru ? "Установить старую версию" : "Install older version";
     public static string Cancel => Ru ? "Отмена" : "Cancel";
     public static string DowngradeNoConfigBackup => Ru
@@ -633,8 +638,8 @@ public static partial class Strings
         ? "↻ Применить"
         : "↻ Apply";
     public static string ApplyNowHint => Ru
-        ? "Переприменить настройки к работающему VPN без переподключения (hot-reload через Clash API)"
-        : "Re-apply settings to the running VPN without a reconnect (hot-reload via Clash API)";
+        ? "Переприменить настройки к работающему VPN (sing-box перезапустится)"
+        : "Re-apply settings to the running VPN (sing-box restarts)";
 
     public static string ChannelStable => Ru ? "● Стабильная" : "● Stable";
     public static string ChannelExperimental => Ru ? "Эксперимент." : "Experimental";
@@ -993,7 +998,7 @@ public static partial class Strings
     public static string LblCustomBadge => Ru ? "свой" : "custom";
 
     public static string WmZapretCustomArgs => "--wf-tcp=443 --dpi-desync=…";
-    public static string WmVlessUri         => "vless:// / hy2:// / tuic:// / ss://...#name";
+    public static string WmVlessUri         => "vless:// / trusttunnel:// / mieru:// / hy2:// / awg://...";
     public static string WmTgProxyPort      => "1443";
     public static string WmTgProxySecret    => Ru ? "автоген" : "auto-generated";
 
@@ -1090,20 +1095,20 @@ public static partial class Strings
     public static string ServerHeader => Ru ? "Сервер" : "Server";
 
     public static string ServerInputWatermark => Ru
-        ? "vless://… или https://…/sub"
-        : "vless://… or https://…/sub";
+        ? "vless:// / trusttunnel:// / mieru:// или https://..."
+        : "vless:// / trusttunnel:// / mieru:// or https://...";
 
     public static string ButtonSave => Ru ? "Сохранить" : "Save";
 
     public static string ButtonRefresh => Ru ? "Обновить" : "Refresh";
 
     public static string ServerInputHintInitial => Ru
-        ? "Введите vless://-ссылку или подписочный URL и нажмите «Сохранить». Для подписки нажмите «Обновить»."
-        : "Paste a vless:// share-link or a subscription URL, then tap Save. For a subscription URL, tap Refresh after.";
+        ? "Введите ссылку на сервер или подписочный URL и нажмите «Сохранить». Для подписки нажмите «Обновить»."
+        : "Paste a server share-link or a subscription URL, then tap Save. For a subscription URL, tap Refresh after.";
 
     public static string SaveStatusCleared => Ru
-        ? "Сервер очищен. Будет использован встроенный placeholder."
-        : "Server cleared. The built-in placeholder will be used.";
+        ? "Сервер очищен. Добавьте сервер или подписку для подключения."
+        : "Server cleared. Add a server or subscription to connect.";
 
     public static string SaveStatusUriBadHost => Ru
         ? "URI разобран, но не указан хост или порт. Проверьте адрес."
@@ -1114,16 +1119,16 @@ public static partial class Strings
         : "Saved. Server: {0}:{1}. Tap Connect.";
 
     public static string SaveStatusUriInvalid => Ru
-        ? "Невалидный VLESS URI: {0}"
-        : "Invalid VLESS URI: {0}";
+        ? "Невалидная ссылка сервера: {0}"
+        : "Invalid server URI: {0}";
 
     public static string SaveStatusSubStored => Ru
         ? "URL подписки сохранён. Нажмите «Обновить» для загрузки списка серверов."
         : "Subscription URL saved. Tap Refresh to fetch the server list.";
 
     public static string SaveStatusUnknown => Ru
-        ? "Не распознано как vless:// или http(s):// — проверьте ввод."
-        : "Doesn't look like vless:// or http(s):// — check the input.";
+        ? "Не распознано как ссылка на сервер или подписку — проверьте ввод."
+        : "Doesn't look like a server link or subscription URL — check the input.";
 
     public static string RefreshNeedsUrl => Ru
         ? "Сначала сохраните URL подписки (https://…)."
@@ -1516,8 +1521,8 @@ public static partial class Strings
 
     public static string SrvEmptyTitle => Ru ? "Серверов пока нет" : "No servers yet";
     public static string SrvEmptyBody => Ru
-        ? "Вставьте ссылку на сервер (vless://, hy2://, tuic://, ss://) в поле ниже и нажмите «Добавить сервер(ы)»."
-        : "Paste a server link (vless://, hy2://, tuic://, ss://) into the field below and press Add Server(s).";
+        ? "Вставьте ссылку на сервер (vless://, trusttunnel://, mieru://, hy2://, awg://) в поле ниже и нажмите «Добавить сервер(ы)»."
+        : "Paste a server link (vless://, trusttunnel://, mieru://, hy2://, awg://) into the field below and press Add Server(s).";
     public static string SubsEmptyTitle => Ru ? "Подписок пока нет" : "No subscriptions yet";
     public static string SubsEmptyBody => Ru
         ? "Подписка — это ссылка от VPN-провайдера со списком серверов. Вставьте её ниже и нажмите «Добавить»."

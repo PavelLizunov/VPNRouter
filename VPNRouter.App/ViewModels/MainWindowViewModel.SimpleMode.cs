@@ -25,7 +25,9 @@ public partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(L_SmpConfigRowToggle))]
     private bool _smpFormExpanded;
 
-    public string L_SmpConfigRowToggle => SmpFormExpanded ? Strings.SmpConfigRowHide : Strings.SmpConfigRowChange;
+    public string L_SmpConfigRowToggle => SmpFormExpanded
+        ? Core.Localization.Strings.SmpCollapseCategory
+        : Core.Localization.Strings.SmpExpandCategory;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(L_FcSettingsToggle))]
@@ -152,7 +154,9 @@ public partial class MainWindowViewModel
     {
         get
         {
-            if (IsConnecting) return Strings.SmpStatusConnectingHint;
+            if (IsConnecting) return SmpSubscriptionsRefreshing
+                ? (IsRussian ? "Обновляем список серверов…" : "Updating server list…")
+                : Strings.SmpStatusConnectingHint;
             if (IsApplying) return Strings.SmpStatusApplyingHint;
             if (HasConnectionAlert) return _lastConnectionAlert!;
             if (IsConnected)
@@ -281,10 +285,131 @@ public partial class MainWindowViewModel
         SmpFormExpanded = !SmpFormExpanded;
     }
 
+    internal SubscriptionServerPreference? SimpleServerPreference =>
+        SubscriptionServerPreference.For(_settings.App);
+
+    internal void ConfirmSimpleServer(ServerViewModel row)
+    {
+        if (row.SubscriptionId is not { } feedId || !SubscriptionServers.Contains(row)) return;
+        if (!row.CanSelectInSimpleMode)
+        {
+            SmpErrorText = row.UnavailableReasonText;
+            return;
+        }
+        ConfirmSimplePreference(new() { FeedId = feedId, RowKey = SubscriptionEntry.RowKey(row.SourceEntry) }, row);
+    }
+
+    internal async Task ConfirmSimpleCategoryAsync(ProtocolGroup category)
+    {
+        if (!CanConfirmSimplePreference() || _categoryProbeCts != null) return;
+        var rows = GetCategoryRows(category);
+        if (rows.Count == 0) return;
+
+        var row = SelectedSubscriptionServer is { } selected && rows.Contains(selected) ? selected : rows[0];
+        if (IsConnected)
+        {
+            var choiceUnchanged = CaptureSimpleChoice(out _, includePresentation: false);
+            var revision = _routingSettingsRevision;
+            var generation = _connectionGeneration;
+            try
+            {
+                var winner = await VerifyCategoryRowsAsync(rows);
+                if (_disposed || !IsConnected || generation != _connectionGeneration ||
+                    revision != _routingSettingsRevision || !choiceUnchanged()) return;
+                if (winner == null)
+                {
+                    ShowCategoryVerificationFailure();
+                    return;
+                }
+                ClearCategoryVerificationFailure();
+                row = winner;
+            }
+            catch (OperationCanceledException) { return; }
+        }
+
+        ConfirmSimplePreference(SubscriptionServerPreference.InCategory(category), row);
+    }
+
+    private bool CanConfirmSimplePreference() =>
+        !_disposed && !_isLoadingUI && !SimpleCtaIsConnecting && !_isReconnecting &&
+        (IsSimpleMode ? CanPickSimpleSubscriptionServer : IsSubscribeMode);
+
+    private List<ServerViewModel> GetCategoryRows(ProtocolGroup category) =>
+        SubscriptionServers.Where(row => row.ProtocolGroup == category &&
+            SubscriptionServerPreference.CanAutoSelect(row.SourceEntry)).ToList();
+
+    private async Task<ServerViewModel?> VerifyCategoryRowsAsync(List<ServerViewModel> rows)
+    {
+        var winner = await PickCategoryServerAsync(rows.Select(row => row.SourceEntry).ToList(), _settings.Dns.LocalDns);
+        return rows.FirstOrDefault(row => ReferenceEquals(row.SourceEntry, winner));
+    }
+
+    private void ConfirmSimplePreference(SubscriptionServerPreference preference, ServerViewModel row)
+    {
+        if (!CanConfirmSimplePreference() || !SubscriptionServers.Contains(row)) return;
+        CancelCategoryVerification();
+
+        if (IsSimpleMode) SmpFormExpanded = false;
+        if (SimpleServerPreference == preference && ReferenceEquals(SelectedSubscriptionServer, row)) return;
+
+        IsSubscribeMode = true;
+        IsVlessMode = false;
+        AutoSelectBestServer = false;
+        _settings.App.ConfigMode = "subscribe";
+        _settings.App.SubscriptionPreference = preference;
+        SetSubscriptionPickerRow(row);
+
+        ClearCategoryVerificationFailure();
+        MarkRoutingSettingsChanged();
+        RaiseSimpleHomeProps();
+
+        if (IsConnected)
+        {
+            var label = preference.GetCategory() is { } category ? SimpleCategoryName(category) : row.DisplayName;
+            if (IsServiceManagedVpn) WarnServiceManagedReconnect(label);
+            else _ = ReconnectAsync(label, ReconnectIntent.Subscription);
+            return;
+        }
+
+        try { SaveSettings(); }
+        catch (Exception ex)
+        {
+            _logger.Warning("[Simple] Server selection save failed ({ErrorType})", ex.GetType().Name);
+            SmpErrorText = Strings.ApplyFailed;
+        }
+    }
+
+    private void SetSubscriptionPickerRow(ServerViewModel row)
+    {
+        _updatingServerPickerSelection = true;
+        try { SelectedSubscriptionServer = row; }
+        finally { _updatingServerPickerSelection = false; }
+
+        if (Subscriptions.FirstOrDefault(feed => feed.Id == row.SubscriptionId) is { } source)
+            SmpInput = source.Url;
+    }
+
+    internal static string SimpleCategoryName(ProtocolGroup group) => ProtocolGroups.Name(group);
+
+    internal bool CanPickSimpleSubscriptionServer =>
+        string.Equals(_settings.App.ConfigMode, "subscribe", StringComparison.OrdinalIgnoreCase);
+
+    internal void OpenSimpleApplicationRules()
+    {
+        if (!IsSimpleMode) return;
+        IsSubscribeMode = CanPickSimpleSubscriptionServer;
+        IsVlessMode = string.Equals(_settings.App.ConfigMode, "generated", StringComparison.OrdinalIgnoreCase);
+        SelectedTabIndex = 3;
+        ToggleUiMode();
+    }
+
     // Only the command that raised IsConnecting may release it after pre-flight.
     private int? _simplePreparationGeneration;
+    private CancellationTokenSource? _categoryProbeCts;
+    private static readonly TimeSpan PreConnectRefreshTimeout = TimeSpan.FromSeconds(4);
 
     internal Func<IReadOnlyList<VlessServerEntry>, TimeSpan, Task<List<ServerLiveness>>>? SimpleProbe { get; set; }
+    internal Func<VlessServerEntry, string?, CancellationToken, Task<DeepVerifyResult>>? CategoryProbe { get; set; }
     internal Func<AppSettings, CancellationToken, bool,
         Task<(Task StartTask, Internals.TwoPhaseStartOutcome Outcome)>>? SimpleTunnelStart { get; set; }
 
@@ -293,7 +418,9 @@ public partial class MainWindowViewModel
         && generation == _connectionGeneration;
 
     [RelayCommand]
-    private async Task SmpToggleConnectAsync()
+    private Task SmpToggleConnectAsync() => PrepareSubscriptionConnectionAsync(useSimpleInput: true);
+
+    private async Task PrepareSubscriptionConnectionAsync(bool useSimpleInput)
     {
         if (SimpleCtaIsConnecting || _isReconnecting) return;
         SmpErrorText = string.Empty;
@@ -322,7 +449,7 @@ public partial class MainWindowViewModel
         bool Preparing() => IsCurrentConnectionPreparation(generation);
         try
         {
-            var kind = SimpleInputDetector.Classify(input);
+            var kind = useSimpleInput ? SimpleInputDetector.Classify(input) : SmpInputKind.Invalid;
             var refresh = false;
             if (kind == SmpInputKind.ServerUri)
             {
@@ -341,9 +468,14 @@ public partial class MainWindowViewModel
             else if (_settings.Vless.Servers is not { Count: > 0 } &&
                 _settings.App.Subscriptions?.Any(s => s.Enabled && s.Servers.Count > 0) != true)
             {
+                if (SimpleServerPreference != null)
+                {
+                    SmpErrorText = Core.Localization.Strings.SmpSelectionUnavailable;
+                    return;
+                }
                 SmpErrorText = IsRussian
-                    ? "Вставь ссылку (vless:// / vmess:// / hysteria2:// / tuic:// / ss:// / naive://) или URL подписки (http:// / https://)."
-                    : "Paste a server link (vless:// / vmess:// / hysteria2:// / tuic:// / ss:// / naive://) or a subscription URL (http:// / https://).";
+                    ? "Вставь ссылку (vless:// / vmess:// / trusttunnel:// / mieru://) или URL подписки (http:// / https://)."
+                    : "Paste a server link (vless:// / vmess:// / trusttunnel:// / mieru://) or a subscription URL (http:// / https://).";
                 return;
             }
 
@@ -359,11 +491,12 @@ public partial class MainWindowViewModel
                 return;
             }
 
-            if (IsSplitTunnel) _settings.ActiveProfile = SimpleSplitProfile;
-            SaveSettings();
+            if (useSimpleInput && IsSplitTunnel) _settings.ActiveProfile = SimpleSplitProfile;
+            var scoped = SimpleServerPreference != null;
+            SaveSettingsFromControls(preserveConfigMode: scoped);
             var submitted = CaptureConnectionSettings();
             revision = _routingSettingsRevision;
-            choiceUnchanged = CaptureSimpleChoice(out editorInput);
+            choiceUnchanged = CaptureSimpleChoice(out editorInput, includePresentation: !scoped);
             var selectedSource = submitted.App.Subscriptions.FirstOrDefault(s => s.Enabled && s.Id == submitted.App.ActiveSubscriptionId);
             if (kind == SmpInputKind.SubscriptionUrl && !SimpleConnectPolicy.SameUrl(selectedSource?.Url, input))
                 selectedSource = submitted.App.Subscriptions.FirstOrDefault(s => s.Enabled && SimpleConnectPolicy.SameUrl(s.Url, input));
@@ -373,21 +506,47 @@ public partial class MainWindowViewModel
             var previous = selectedSource?.FindExactRow(selectedName, selectedKey);
             var previousRoute = previous == null ? null : SubscriptionEntry.RouteKey(previous, selectedSource!.Servers);
 
-            if (refresh)
+            var isSubscribe = string.Equals(submitted.App.ConfigMode, "subscribe", StringComparison.OrdinalIgnoreCase);
+            var liveRows = Subscriptions.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url)).ToList();
+            var rows = submitted.App.Subscriptions.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url))
+                .Select(s => new SubscriptionViewModel(s)).ToList();
+            var bestEffortRefresh = !refresh && useSimpleInput && isSubscribe && rows.Count > 0 && !liveRows.Any(r => r.IsRefreshing);
+            if (refresh || bestEffortRefresh)
             {
-                var liveRows = Subscriptions.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url)).ToList();
-                var rows = submitted.App.Subscriptions.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url))
-                    .Select(s => new SubscriptionViewModel(s)).ToList();
+                StatusText = Strings.Syncing;
                 foreach (var row in liveRows) row.IsRefreshing = true;
                 NotifySubscriptionRefreshState();
+                var published = false;
                 try
                 {
-                    var updates = await FetchSubscriptionRowsAsync(rows, CancellationToken.None);
-                    if (!Preparing()) return;
-                    if (!PublishSubscriptionRows(rows, updates, submitted).Accepted)
+                    using var refreshCts = bestEffortRefresh ? new CancellationTokenSource(PreConnectRefreshTimeout) : null;
+                    SubscriptionCacheUpdate[]? updates = null;
+                    try
                     {
-                        SmpErrorText = Strings.SyncEmpty;
-                        return;
+                        updates = await FetchSubscriptionRowsAsync(rows, refreshCts?.Token ?? CancellationToken.None);
+                    }
+                    catch (OperationCanceledException) when (refreshCts?.IsCancellationRequested == true)
+                    {
+                        updates = null;
+                    }
+                    if (!Preparing()) return;
+                    if (refresh)
+                    {
+                        if (updates == null || !PublishSubscriptionRows(rows, updates, submitted).Accepted)
+                        {
+                            SmpErrorText = Strings.SyncEmpty;
+                            return;
+                        }
+                        published = true;
+                    }
+                    else if (updates != null && updates.Any(u => !u.Failed) &&
+                             PublishSubscriptionRows(rows, updates, submitted).Accepted)
+                    {
+                        published = true;
+                    }
+                    else
+                    {
+                        _logger.Information("[SmartConnect] Pre-connect subscription refresh unavailable; continuing with cached servers");
                     }
                 }
                 finally
@@ -396,38 +555,56 @@ public partial class MainWindowViewModel
                     NotifySubscriptionRefreshState();
                 }
                 if (!Preparing()) return;
-                if (choiceUnchanged())
+                if (published && choiceUnchanged())
                 {
                     PublishSimpleRefresh(submitted, liveRows, rows);
-                    choiceUnchanged = CaptureSimpleChoice(out editorInput);
+                    choiceUnchanged = CaptureSimpleChoice(out editorInput, includePresentation: !scoped);
                 }
             }
 
             if (string.Equals(submitted.App.ConfigMode, "subscribe", StringComparison.OrdinalIgnoreCase))
             {
-                var candidates = submitted.App.Subscriptions.Where(s => s.Enabled).SelectMany(s => s.Servers).ToList();
+                var preference = SubscriptionServerPreference.For(submitted.App);
+                var candidates = preference != null
+                    ? preference.Candidates(submitted.App.Subscriptions).Select(row => row.Server).ToList()
+                    : submitted.App.Subscriptions.Where(s => s.Enabled).SelectMany(s => s.Servers).ToList();
                 if (candidates.Count == 0)
                 {
-                    SmpErrorText = Strings.SyncEmpty;
+                    SmpErrorText = preference == null ? Strings.SyncEmpty : Core.Localization.Strings.SmpSelectionUnavailable;
                     return;
                 }
 
-                var preferred = SubscriptionRefreshDiff.FindRegisteredServer(selectedSource, candidates,
-                    selectedName, selectedKey, previous, previousRoute);
-                if (preferred == null && previous != null && (previous.Dnstt != null || !string.IsNullOrEmpty(previous.DetourVia)))
+                var preferred = preference != null
+                    ? preference.Preferred(submitted.App)?.Server
+                    : SubscriptionRefreshDiff.FindRegisteredServer(selectedSource, candidates,
+                        selectedName, selectedKey, previous, previousRoute);
+                if (preference == null && preferred == null && SubscriptionChainSelection.RequiresMatchingSuccessor(previous))
                 {
                     SmpErrorText = Strings.SyncEmpty;
                     return;
                 }
-                preferred ??= candidates[0];
+                if (preferred?.IsTurnRelay != false)
+                    preferred = candidates.FirstOrDefault(row => !row.IsTurnRelay);
+                if (preferred == null)
+                {
+                    SmpErrorText = Strings.SmpTurnRelayChainRequired;
+                    return;
+                }
                 StatusText = IsRussian ? "Подбираем рабочий сервер…" : "Finding a working server…";
                 // A direct probe of an exit cannot judge the selected route through its required hop.
-                var chosen = preferred.Dnstt != null || !string.IsNullOrEmpty(preferred.DetourVia) ? preferred :
-                    await PickSimpleServerAsync(candidates.Where(server => server.Dnstt == null).ToList(), preferred, submitted.App.ConnectionIntent, Preparing);
-                if (!Preparing()) return;
+                var chosen = preference?.CategoryName != null
+                    ? await PickCategoryServerAsync(candidates, submitted.Dns.LocalDns)
+                    : preference != null || SubscriptionChainSelection.RequiresMatchingSuccessor(preferred)
+                        ? preferred
+                        : await PickSimpleServerAsync(
+                            candidates.Where(server => server.Dnstt == null && !server.IsTurnRelay).ToList(),
+                            preferred, submitted.App.ConnectionIntent, Preparing);
+                if (!Preparing() || preference != SimpleServerPreference ||
+                    (preference != null && (revision != _routingSettingsRevision || !choiceUnchanged()))) return;
                 if (chosen == null)
                 {
-                    SmpErrorText = IsRussian
+                    if (preference?.CategoryName != null) ShowCategoryVerificationFailure();
+                    else SmpErrorText = IsRussian
                         ? "Все серверы недоступны — проверь подписку или интернет."
                         : "All servers are unreachable — check your subscription or internet.";
                     return;
@@ -440,9 +617,14 @@ public partial class MainWindowViewModel
                     SmpErrorText = SubscriptionDisabledMessage;
                     return;
                 }
+                if (chosen.IsTurnRelay)
+                {
+                    SmpErrorText = Strings.SmpTurnRelayChainRequired;
+                    return;
+                }
                 if ((chosen.Dnstt != null || !string.IsNullOrEmpty(chosen.DetourVia)) &&
                     new SubscriptionChainSelection(source.Id, source.Url, chosen, SubscriptionEntry.RouteKey(chosen, source.Servers))
-                        .Match(source, candidates) != chosen)
+                        .Match(source, submitted.App.Subscriptions.Where(feed => feed.Enabled).SelectMany(feed => feed.Servers)) != chosen)
                 {
                     SmpErrorText = Strings.SyncEmpty;
                     return;
@@ -459,7 +641,7 @@ public partial class MainWindowViewModel
                     if (winner != null) ApplySmartConnectSelection(chosen, winner);
                     if (ConnectionIntent.Normalize(submitted.App.ConnectionIntent) != ConnectionIntent.General)
                         StatusText = $"{ConnectionIntentStatusText} -> {chosen.Name}";
-                    choiceUnchanged = CaptureSimpleChoice(out editorInput);
+                    choiceUnchanged = CaptureSimpleChoice(out editorInput, includePresentation: !scoped);
                 }
             }
 
@@ -467,16 +649,17 @@ public partial class MainWindowViewModel
             IsConnecting = false;
             await ToggleConnectionCoreAsync(submitted, manual: true);
         }
+        catch (OperationCanceledException) when (!Preparing()) { }
         finally
         {
             if (_simplePreparationGeneration == generation) IsConnecting = false;
             if (!_disposed && choiceUnchanged != null && (revision != _routingSettingsRevision || !choiceUnchanged()))
             {
-                if (SmpInput != editorInput && (IsSimpleMode ||
+                if (useSimpleInput && SmpInput != editorInput && (IsSimpleMode ||
                     (IsSubscribeMode && SimpleInputDetector.Classify(SmpInput) == SmpInputKind.SubscriptionUrl) ||
                     (IsVlessMode && SimpleInputDetector.Classify(SmpInput) == SmpInputKind.ServerUri)))
                     ApplyPendingSimpleInput();
-                SaveSettings();
+                SaveSettingsFromControls(preserveConfigMode: SimpleServerPreference != null);
                 HasPendingAppChanges = true;
             }
         }
@@ -486,6 +669,7 @@ public partial class MainWindowViewModel
         List<SubscriptionViewModel> rows)
     {
         // The editor and the engine must not share mutable servers after publishing the cache.
+        _settings.App.SubscriptionPreference = submitted.App.SubscriptionPreference;
         var caches = VpnEngine.CopySessionSettings(submitted).App.Subscriptions
             .Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url));
         foreach (var live in liveRows)
@@ -499,7 +683,80 @@ public partial class MainWindowViewModel
             live.LastRefreshFailed = refreshed.LastRefreshFailed;
         }
         RebuildSubscriptionPool();
-        SaveSettings();
+        SaveSettingsFromControls(preserveConfigMode: SimpleServerPreference != null);
+    }
+
+    private async Task<VlessServerEntry?> PickCategoryServerAsync(List<VlessServerEntry> candidates, string? localDns)
+    {
+        const int concurrency = 2;
+        var probe = CategoryProbe;
+        if (probe == null)
+        {
+            var tunName = OperatingSystem.IsMacOS() ? "utun99" : _settings.Tun.InterfaceName;
+            var outboundInterface = IsConnected ? NetworkInterfaceDetector.GetInternetInterfaceName(tunName, _logger) : null;
+            if (IsConnected && outboundInterface == null) return null;
+            var verifier = new VlessDeepVerifier(_logger) { MaxConcurrency = concurrency };
+            probe = (entry, dns, token) => verifier.VerifyForSelectionAsync(entry, dns, outboundInterface, token);
+        }
+
+        using var request = new CancellationTokenSource();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(request.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        var results = new DeepVerifyResult?[candidates.Count];
+        CancelCategoryVerification();
+        _categoryProbeCts = request;
+        try
+        {
+            await Parallel.ForEachAsync(Enumerable.Range(0, candidates.Count), new ParallelOptions
+            {
+                CancellationToken = deadline.Token,
+                MaxDegreeOfParallelism = concurrency
+            }, async (index, token) =>
+            {
+                results[index] = await probe(candidates[index], localDns, token);
+            });
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            _logger.Warning("[SmartConnect] Category verification failed ({ErrorType})", ex.GetType().Name);
+        }
+        finally
+        {
+            if (ReferenceEquals(_categoryProbeCts, request)) _categoryProbeCts = null;
+        }
+
+        request.Token.ThrowIfCancellationRequested();
+        return Enumerable.Range(0, candidates.Count)
+            .Where(index => results[index]?.Ok == true)
+            .OrderBy(index => results[index]!.HttpLatencyMs)
+            .Select(index => candidates[index])
+            .FirstOrDefault();
+    }
+
+    private void CancelCategoryVerification()
+    {
+        try { _categoryProbeCts?.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private void ShowCategoryVerificationFailure()
+    {
+        SmpErrorText = Core.Localization.Strings.SmpNoVerifiedServerInCategory;
+        StatusText = SmpErrorText;
+        if (!IsConnected) return;
+        _lastConnectionAlert = SmpErrorText;
+        RaiseSimpleAlertProps();
+    }
+
+    private void ClearCategoryVerificationFailure()
+    {
+        if (HasConnectionAlert && _lastConnectionAlert == SmpErrorText)
+        {
+            _lastConnectionAlert = null;
+            RaiseSimpleAlertProps();
+        }
+        SmpErrorText = string.Empty;
     }
 
     private async Task<VlessServerEntry?> PickSimpleServerAsync(List<VlessServerEntry> candidates,
@@ -530,6 +787,8 @@ public partial class MainWindowViewModel
     {
         var action = SimpleConnectPolicy.DecideSubscriptionInput(input, _settings.App.Subscriptions);
         if (action == SubscriptionInputAction.Disabled) return action;
+        var currentFeed = SelectedSubscriptionServer?.SubscriptionId ??
+            (SimpleServerPreference is { } preference ? preference.FeedId ?? _settings.App.ActiveSubscriptionId : null);
         if (action == SubscriptionInputAction.Replace)
         {
             var entry = new SubscriptionEntry
@@ -539,18 +798,21 @@ public partial class MainWindowViewModel
                 Enabled = true,
                 Servers = new List<VlessServerEntry>(),
             };
+            _settings.App.SubscriptionPreference = null;
             _settings.App.Subscriptions = new List<SubscriptionEntry> { entry };
 
             Subscriptions.Clear();
             Subscriptions.Add(CreateSubscriptionView(entry));
             RebuildSubscriptionPool();
         }
-        else if (SelectedSubscriptionServer?.SubscriptionId is not { } id ||
-                 !Subscriptions.Any(s => s.Id == id && SimpleConnectPolicy.SameUrl(s.Url, input)))
+        else if (!Subscriptions.Any(s => s.Id == currentFeed && SimpleConnectPolicy.SameUrl(s.Url, input)))
         {
             var source = Subscriptions.FirstOrDefault(s => s.Enabled && SimpleConnectPolicy.SameUrl(s.Url, input));
             if (source != null)
+            {
+                _settings.App.SubscriptionPreference = null;
                 SelectedSubscriptionServer = SubscriptionServers.FirstOrDefault(row => row.SubscriptionId == source.Id);
+            }
         }
         _settings.App.ConfigMode = "subscribe";
         IsSubscribeMode = true;
@@ -578,17 +840,20 @@ public partial class MainWindowViewModel
         finally { _isLoadingUI = loading; }
     }
 
-    private Func<bool> CaptureSimpleChoice(out string editorInput)
+    private Func<bool> CaptureSimpleChoice(out string editorInput, bool includePresentation = true)
     {
         var input = editorInput = SmpInput;
         var mode = _settings.App.ConfigMode;
         var intent = ConnectionIntentIndex;
+        var preference = SimpleServerPreference;
         var tabs = (IsSimpleMode, SelectedTabIndex, SelectedServerModeIndex, IsSubscribeMode, IsVlessMode, SelectedCustomConfig);
         var selected = SelectedSubscriptionServer;
         var manual = SelectedServer;
         var feeds = Subscriptions.Select(s => (s, s.Url, s.Enabled, s.UnderlyingEntry.Servers)).ToArray();
         return () => SmpInput == input && _settings.App.ConfigMode == mode && ConnectionIntentIndex == intent &&
-            tabs == (IsSimpleMode, SelectedTabIndex, SelectedServerModeIndex, IsSubscribeMode, IsVlessMode, SelectedCustomConfig) &&
+            preference == SimpleServerPreference &&
+            (!includePresentation || tabs == (IsSimpleMode, SelectedTabIndex, SelectedServerModeIndex,
+                IsSubscribeMode, IsVlessMode, SelectedCustomConfig)) &&
             ReferenceEquals(selected, SelectedSubscriptionServer) && ReferenceEquals(manual, SelectedServer) &&
             feeds.SequenceEqual(Subscriptions.Select(s => (s, s.Url, s.Enabled, s.UnderlyingEntry.Servers)));
     }
@@ -602,11 +867,11 @@ public partial class MainWindowViewModel
             ReferenceEquals(SelectedSubscriptionServer, winnerVm)) return;
 
         _logger.Information("[SmartConnect] Switching to a reachable server");
-        if (!string.IsNullOrWhiteSpace(previousServer))
+        if (SimpleServerPreference == null && !string.IsNullOrWhiteSpace(previousServer))
             _smpChoiceNote = Strings.SmpServerSwitchedNote(previousServer);
         _settings.App.ActiveSubscriptionServer = chosen.Name ?? previousServer;
         SelectedSubscriptionServer = winnerVm;
-        SaveSettings();
+        SaveSettingsFromControls(preserveConfigMode: SimpleServerPreference != null);
     }
 
     private string? _consumedServerInput;
@@ -636,86 +901,99 @@ public partial class MainWindowViewModel
 
     private bool TryApplyVless(string uri)
     {
+        if (IsConsumedServerUri(uri)) return true;
+
+        var pair = uri.IndexOfAny(['\r', '\n']) >= 0 ? ServerUriParser.ParseTurnRelayPair(uri, out _) : null;
+        var error = Strings.SmpTurnRelayChainRequired;
+        var entry = pair?[^1] ?? (uri.Any(char.IsControl) ? null : ParseSimpleServerLink(uri, out error));
+        if (entry == null)
+        {
+            SmpErrorText = error;
+            return false;
+        }
+
+        var dnsttError = CheckSimpleDnsttLink(entry, out var existingRow, out var retainRows);
+        if (dnsttError != null)
+        {
+            SmpErrorText = dnsttError;
+            return false;
+        }
+
+        if (!retainRows) Servers.Clear();
+        if (pair != null) Servers.Add(new ServerViewModel(pair[0]));
+        var row = existingRow ?? new ServerViewModel(entry);
+        if (existingRow == null) Servers.Add(row);
+        if (string.IsNullOrWhiteSpace(row.Name) && !string.IsNullOrWhiteSpace(entry.Name))
+            row.Name = entry.Name;
+        SelectedServer = row;
+
+        _settings.App.SubscriptionPreference = null;
+        _settings.App.ConfigMode = "generated";
+        _settings.App.ActiveSubscriptionServer = string.Empty;
+        IsSubscribeMode = false;
+        IsVlessMode = true;
+        ApplyServersToSettings();
+        RememberSimpleDirectLink(_settings.App, row.SourceEntry, uri, pair != null);
+        _consumedServerInput = retainRows || pair != null ? uri : null;
+        _consumedServerEntry = retainRows || pair != null ? row.SourceEntry : null;
+        return true;
+    }
+
+    private string? CheckSimpleDnsttLink(VlessServerEntry entry, out ServerViewModel? existingRow,
+        out bool retainRows)
+    {
+        existingRow = null;
+        retainRows = false;
+        if (entry.Dnstt == null) return null;
+
+        existingRow = Servers.FirstOrDefault(vm =>
+            string.Equals(vm.SourceEntry.OutboundId, entry.OutboundId, StringComparison.OrdinalIgnoreCase));
+        if (existingRow != null && !DnsttSelectionRefresh.SameGrant(existingRow.SourceEntry, entry) &&
+            !DnsttSelectionRefresh.MatchesOriginalGrant(_settings, existingRow.SourceEntry, entry))
+        {
+            return IsRussian
+                ? "Ссылка содержит другие параметры для сохранённого идентификатора DNSTT. Сверьте профиль с подпиской."
+                : "This link has different settings for a saved DNSTT ID. Check the profile against its subscription.";
+        }
+
+        retainRows = existingRow != null || DnsttSelectionRefresh.MatchesRegisteredGrant(_settings, entry);
+        return retainRows && HasConflictingDnsttRow(existingRow, entry) ? GeneratedDnsttRowConflict : null;
+    }
+
+    private VlessServerEntry? ParseSimpleServerLink(string uri, out string error)
+    {
         try
         {
             if (uri.StartsWith("naive", StringComparison.OrdinalIgnoreCase) &&
                 !ServerUriParser.NaiveRuntimeAvailable)
             {
-                SmpErrorText = IsRussian
-                    ? "NaiveProxy работает только на Windows и Linux (нужен libcronet)."
-                    : "NaiveProxy works only on Windows and Linux (needs libcronet).";
-                return false;
+                error = IsRussian
+                    ? "Для NaiveProxy требуется ядро с поддержкой NaiveProxy и Cronet."
+                    : "NaiveProxy requires a core with NaiveProxy and Cronet support.";
+                return null;
             }
 
             if (uri.StartsWith("dnstt://", StringComparison.OrdinalIgnoreCase) && !SingBoxFeatures.DnsttAvailable)
             {
-                SmpErrorText = Strings.SmpDnsttCoreRequired;
-                return false;
+                error = Strings.SmpDnsttCoreRequired;
+                return null;
             }
 
-            if (IsConsumedServerUri(uri)) return true;
-
-            var entry = ServerUriParser.Parse(uri);
-
-            var row = entry.Dnstt == null ? null : Servers.FirstOrDefault(vm =>
-                string.Equals(vm.SourceEntry.OutboundId, entry.OutboundId, StringComparison.OrdinalIgnoreCase));
-            if (row != null && !DnsttSelectionRefresh.SameGrant(row.SourceEntry, entry) &&
-                !DnsttSelectionRefresh.MatchesOriginalGrant(_settings, row.SourceEntry, entry))
+            var parsed = ServerUriParser.Parse(uri);
+            if (parsed.IsTurnRelay)
             {
-                SmpErrorText = IsRussian
-                    ? "Ссылка содержит другие параметры для сохранённого идентификатора DNSTT. Сверьте профиль с подпиской."
-                    : "This link has different settings for a saved DNSTT ID. Check the profile against its subscription.";
-                return false;
+                error = Strings.SmpTurnRelayChainRequired;
+                return null;
             }
 
-            if (entry.Dnstt != null &&
-                (row != null || DnsttSelectionRefresh.MatchesRegisteredGrant(_settings, entry)))
-            {
-                if (HasConflictingDnsttRow(row, entry))
-                {
-                    SmpErrorText = GeneratedDnsttRowConflict;
-                    return false;
-                }
-                if (row == null)
-                {
-                    row = new ServerViewModel(entry);
-                    Servers.Add(row);
-                }
-                if (string.IsNullOrWhiteSpace(row.Name) && !string.IsNullOrWhiteSpace(entry.Name))
-                    row.Name = entry.Name;
-                SelectedServer = row;
-                _settings.Vless.ActiveServer = row.Name ?? string.Empty;
-                _settings.App.ConfigMode = "generated";
-                _settings.App.ActiveSubscriptionServer = string.Empty;
-                IsSubscribeMode = false;
-                IsVlessMode = true;
-                ApplyServersToSettings();
-                _consumedServerInput = uri.Trim();
-                _consumedServerEntry = row.SourceEntry;
-                return true;
-            }
-
-            _settings.Vless.Servers = new List<VlessServerEntry> { entry };
-            _settings.Vless.ActiveServer = entry.Name ?? string.Empty;
-
-            Servers.Clear();
-            var vm = new ServerViewModel(entry);
-            Servers.Add(vm);
-            SelectedServer = vm;
-
-            _settings.App.ConfigMode = "generated";
-            _settings.App.ActiveSubscriptionServer = string.Empty;
-            IsSubscribeMode = false;
-            IsVlessMode = true;
-            _consumedServerInput = null;
-            _consumedServerEntry = null;
-            return true;
+            error = string.Empty;
+            return parsed;
         }
         catch (Exception)
         {
             _logger.Warning("[Simple] Server URI parse failed");
-            SmpErrorText = Strings.SmpInvalidServerLink;
-            return false;
+            error = Strings.SmpInvalidServerLink;
+            return null;
         }
     }
 
@@ -768,7 +1046,9 @@ public partial class MainWindowViewModel
         {
             if (SmpHeroIsError) return SmpErrorText;
             if (SmpStopUnconfirmed) return Strings.TunnelStopUnconfirmed;
-            if (IsConnecting) return Strings.SmpStatusConnectingHint;
+            if (IsConnecting) return SmpSubscriptionsRefreshing
+                ? (IsRussian ? "Обновляем список серверов…" : "Updating server list…")
+                : Strings.SmpStatusConnectingHint;
             if (IsApplying) return Strings.SmpStatusApplyingHint;
             if (HasConnectionAlert) return _lastConnectionAlert!.TrimStart('\u26A0', '\uFE0F', ' ').Trim();
             if (SmpNeedsConfig) return Strings.SmpHeroAddConfigHint;
@@ -781,6 +1061,13 @@ public partial class MainWindowViewModel
         get
         {
             if (IsConnected && DisplayedTunnel == null) return Strings.SmpStatusConnectedNoDetails;
+            if (!IsConnected && SimpleServerPreference != null && SelectedSubscriptionServer == null)
+                return Core.Localization.Strings.SmpSelectionUnavailableTitle;
+            if (!IsConnected && string.Equals(_settings?.App.ConfigMode, "subscribe", StringComparison.OrdinalIgnoreCase) &&
+                !SmpHasSelectableSubscriptionServers && Subscriptions.Any(s => s.Enabled))
+                return SmpHasOnlyTurnRelayHops
+                    ? Core.Localization.Strings.SmpTurnRelayOnlyHopsTitle
+                    : Core.Localization.Strings.SmpEmptySubTitle;
             var (name, address) = DeriveConnectedServerLabel();
             if (!string.IsNullOrWhiteSpace(name)) return name;
             return string.IsNullOrWhiteSpace(address) ? SmpConfigKind : address;
@@ -800,13 +1087,7 @@ public partial class MainWindowViewModel
                     string.Equals(s.Server, row.Address, StringComparison.OrdinalIgnoreCase) &&
                     s.SubscriptionId == row.FeedId && SubscriptionEntry.RowKey(s.SourceEntry) == row.RowKey);
             }
-            if (IsConnected) return null;
-            var (name, _) = DeriveConnectedServerLabel();
-            if (string.IsNullOrWhiteSpace(name)) return null;
-            return SubscriptionServers.FirstOrDefault(s =>
-                       string.Equals(s.DisplayName, name, StringComparison.Ordinal))
-                   ?? Servers.FirstOrDefault(s =>
-                       string.Equals(s.DisplayName, name, StringComparison.Ordinal));
+            return IsConnected ? null : EditorServerRow(_settings?.App.ConfigMode ?? "generated");
         }
     }
 
@@ -817,17 +1098,57 @@ public partial class MainWindowViewModel
         get
         {
             var tunnel = DisplayedTunnel;
-            var mode = tunnel?.ConfigMode ?? _settings?.App.ConfigMode ?? "generated";
+            var app = _settings?.App;
+            var mode = tunnel?.ConfigMode ?? app?.ConfigMode ?? "generated";
             if (IsConnected && tunnel == null) return string.Empty;
             if (mode.Equals("subscribe", StringComparison.OrdinalIgnoreCase))
             {
-                var count = tunnel?.SubscriptionServerCount ?? SubscriptionServers.Count;
-                return count > 0 ? $"{Strings.SmpKindSubscription} · {Strings.SmpKindServers(count)}" : Strings.SmpKindSubscription;
+                if (tunnel != null) return $"{Strings.SmpCurrentServer} · {Strings.SmpKindSubscription}";
+                if (app != null && SubscriptionServerPreference.For(app) is { } preference)
+                {
+                    if (preference.Preferred(app) != null)
+                        return preference.GetCategory() is { } category
+                            ? $"{SimpleCategoryName(category)} · {Core.Localization.Strings.SmpAutoInCategory}"
+                            : Core.Localization.Strings.SmpPinnedServer;
+                }
+                var count = SmpSelectableServerCount;
+                if (count > 0) return $"{Strings.SmpKindSubscription} · {Strings.SmpKindServers(count)}";
+                if (SmpHasOnlyTurnRelayHops) return $"{Strings.SmpKindSubscription} · {Strings.SmpKindServers(0)}";
+                if (Subscriptions.Any(s => s.Enabled)) return $"{Strings.SmpKindSubscription} · {Core.Localization.Strings.SmpEmptySubHint}";
+                return Strings.SmpKindSubscription;
             }
             return mode.Equals("generated", StringComparison.OrdinalIgnoreCase)
                 ? Strings.SmpKindServer
                 : Strings.SmpKindCustom;
         }
+    }
+
+    internal int SmpSelectableServerCount => SubscriptionServers.Count(row => !row.SourceEntry.IsTurnRelay);
+    internal bool SmpHasSelectableSubscriptionServers => SubscriptionServers.Any(row => !row.SourceEntry.IsTurnRelay);
+    internal bool SmpHasOnlyTurnRelayHops => SubscriptionServers.Count > 0 && !SmpHasSelectableSubscriptionServers;
+    internal bool CanApplySimplePendingChanges => IsServiceManagedVpn && HasPendingAppChanges && CanApplyAppChanges;
+
+    internal string SmpRefreshBlockedReason
+    {
+        get
+        {
+            if (SmpCanRefreshSubscriptions || SmpSubscriptionsRefreshing) return string.Empty;
+            if (IsApplying) return Core.Localization.Strings.SmpRefreshBlockedApplying;
+            if (IsTestingServers || IsDeepTestingServers) return Core.Localization.Strings.SmpRefreshBlockedTesting;
+            if (SimpleCtaIsConnecting) return Core.Localization.Strings.SmpRefreshBlockedConnecting;
+            return string.Empty;
+        }
+    }
+
+    internal void OpenVersionHistoryFromMenu()
+    {
+        IsSimpleMode = false;
+        _settings.App.UiMode = "advanced";
+        SelectedTabIndex = 2;
+        SelectedSettingsIndex = 4;
+        SaveSettings();
+        if (!UpdateVm.IsVersionHistoryVisible && UpdateVm.ToggleVersionHistoryCommand.CanExecute(null))
+            UpdateVm.ToggleVersionHistoryCommand.Execute(null);
     }
 
     public string L_SmpHeroChange => Strings.SmpConfigRowChange;
@@ -840,7 +1161,7 @@ public partial class MainWindowViewModel
     private static readonly string[] SmpHomeProps =
     {
         nameof(SmpHasConfig), nameof(SmpNeedsConfig), nameof(SmpConfigEditorVisible), nameof(SmpCanConnect),
-        nameof(SmpFirstRunEditorVisible), nameof(SmpPickerVisible), nameof(SmpHasSubscriptionServers),
+        nameof(SmpFirstRunEditorVisible), nameof(SmpPickerVisible), nameof(SmpHasSubscriptionServers), nameof(L_SmpConfigRowToggle),
         nameof(SmpHasRefreshableSubscriptions), nameof(SmpSubscriptionsRefreshing), nameof(SmpCanRefreshSubscriptions),
         nameof(SmpHeroIsError), nameof(SmpHeroIsWarn), nameof(SmpHeroIsOn), nameof(SmpHeroIsBusy), nameof(SmpHeroIsIdle),
         nameof(SmpHomeTitle), nameof(SmpHomeSubline), nameof(SmpConfigName), nameof(SmpConfigKind),

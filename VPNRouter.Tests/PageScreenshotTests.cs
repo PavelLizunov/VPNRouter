@@ -44,11 +44,12 @@ public class PageScreenshotTests
             Url = "https://ninitux.com/sub/synthetic-viewport",
             Enabled = true
         }));
+        vm.IsSimpleMode = true;
         vm.IsConnected = true;
         var page = new SimplePage { DataContext = vm };
-        var assistant = page.FindControl<AssistantSetupPanel>("SetupAssistant")!;
-        assistant.FindControl<Button>("OpenAssistant")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        ScreenshotHelper.CapturePage(page, "simple-connected-with-assistant", width: 520, height: 680);
+        Assert.False(page.FindControl<Grid>("AssistantOverlay")!.IsVisible);
+        ScreenshotHelper.CapturePage(page, "simple-connected-with-assistant", width: 520, height: 680,
+            appBackground: true);
     }
 
     [AvaloniaFact]
@@ -68,8 +69,7 @@ public class PageScreenshotTests
         subscription.Enabled = true;
         Assert.True(panel.IsVisible);
 
-        var open = panel.FindControl<Button>("OpenAssistant")!;
-        open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(panel.FindControl<TextBox>("AssistantGoal")!.IsVisible);
         Assert.True(panel.FindControl<StackPanel>("AssistantFields")!.IsVisible);
 
         var eligibleUrl = subscription.Url;
