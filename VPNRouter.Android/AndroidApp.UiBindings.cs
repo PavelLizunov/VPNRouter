@@ -99,7 +99,7 @@ public partial class AndroidApp
         2 => Localization.SettingsSectionLeak,
         3 => Localization.SettingsSectionContent,
         4 => Localization.SettingsSectionUpdates,
-        5 => Localization.SettingsSectionAutostart,
+        AutostartSubSection => Localization.SettingsSectionAutostart,
         _ => string.Empty,
     };
 
@@ -132,7 +132,7 @@ public partial class AndroidApp
         _settingsSubSectionPanels[3] = WrapSubSectionScroller(BuildSettingsContentSection());
         _settingsSubSectionPanels[4] = WrapSubSectionScroller(BuildSettingsUpdatesSection());
 
-        _settingsSubSectionPanels[5] = WrapSubSectionScroller(BuildSettingsAutostartSection());
+        _settingsSubSectionPanels[AutostartSubSection] = WrapSubSectionScroller(BuildSettingsAutostartSection());
 
         for (int i = 0; i < _settingsSubSectionPanels.Length; i++)
         {
@@ -594,6 +594,7 @@ public partial class AndroidApp
         var alwaysOnRow = new StackPanel
         {
             Spacing = 4,
+            IsVisible = OperatingSystem.IsAndroidVersionAtLeast(24),
             Children = { alwaysOnTitle, alwaysOnHint, alwaysOnBtn },
         };
 

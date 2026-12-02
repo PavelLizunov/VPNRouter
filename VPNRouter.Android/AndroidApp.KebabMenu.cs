@@ -249,6 +249,7 @@ public partial class AndroidApp
 
     private void OnKebabMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        HideQuickAddOverlay();
         if (_kebabPopup is null) return;
         if (_kebabPopup.IsOpen)
         {
@@ -315,15 +316,10 @@ public partial class AndroidApp
             }
         }, Avalonia.Threading.DispatcherPriority.Background);
 
-        if (_mascotImage is not null)
-        {
-            _mascotImage.Source = LoadMascot();
-        }
         RepaintThemeSegment();
         RepaintLanguageSegment();
         SetVpnChipState(_vpnChipState, force: true);
         SetZapretChipState(_zapretChipState, force: true);
-        UpdateConnectionState(MainActivity.IntendedConnected);
     }
 
     private void RebuildSimplePageView()

@@ -49,19 +49,29 @@ public sealed class DnsttSubscriptionTests
         const string url = "https://provider.example/api/v1/app/config/pilot";
         var fake = new FakeHttpClient().Setup(url, string.Join('\n', Link("one"), Link("two"), Link("invalid", "https://resolver.example")));
         var previousCapability = SingBoxFeatures.OverrideDnstt;
+        var previousTurnRelay = SingBoxFeatures.OverrideTurnRelay;
+        var previousTrustTunnel = SingBoxFeatures.OverrideTrustTunnel;
+        var previousMieru = SingBoxFeatures.OverrideMieru;
         var previousHttp = SubscriptionFetcher.Http;
         SingBoxFeatures.OverrideDnstt = supported;
+        SingBoxFeatures.OverrideTurnRelay = false;
+        SingBoxFeatures.OverrideTrustTunnel = false;
+        SingBoxFeatures.OverrideMieru = false;
         SubscriptionFetcher.Http = fake;
         try
         {
             var entries = await SubscriptionFetcher.FetchAsync(url, ct: TestContext.Current.CancellationToken);
             var request = Assert.Single(fake.SentRequests);
-            Assert.Equal(supported ? "detour-v1, dnstt-v1" : "detour-v1", request.Headers!["X-VPNRouter-Capabilities"]);
+            Assert.Equal(supported ? "detour-v1, dnstt-v1, vmess-v1" : "detour-v1, vmess-v1",
+                request.Headers!["X-VPNRouter-Capabilities"]);
             Assert.Equal(supported ? 2 : 0, entries.Count);
         }
         finally
         {
             SingBoxFeatures.OverrideDnstt = previousCapability;
+            SingBoxFeatures.OverrideTurnRelay = previousTurnRelay;
+            SingBoxFeatures.OverrideTrustTunnel = previousTrustTunnel;
+            SingBoxFeatures.OverrideMieru = previousMieru;
             SubscriptionFetcher.Http = previousHttp;
         }
     }
@@ -88,8 +98,8 @@ public sealed class DnsttSubscriptionTests
     }
 
     [Theory]
-    [InlineData("http", "http", "detour-v1")]
-    [InlineData("https", "http", "detour-v1, dnstt-v1")]
+    [InlineData("http", "http", "detour-v1, vmess-v1")]
+    [InlineData("https", "http", "detour-v1, dnstt-v1, vmess-v1")]
     public async Task CleartextResponseDoesNotImportDnstt(string sourceScheme, string responseScheme, string capability)
     {
         var url = $"{sourceScheme}://provider.example/api/v1/app/config/pilot";
@@ -99,8 +109,14 @@ public sealed class DnsttSubscriptionTests
         };
         var fake = new FakeHttpClient().Setup(url, response);
         var previousCapability = SingBoxFeatures.OverrideDnstt;
+        var previousTurnRelay = SingBoxFeatures.OverrideTurnRelay;
+        var previousTrustTunnel = SingBoxFeatures.OverrideTrustTunnel;
+        var previousMieru = SingBoxFeatures.OverrideMieru;
         var previousHttp = SubscriptionFetcher.Http;
         SingBoxFeatures.OverrideDnstt = true;
+        SingBoxFeatures.OverrideTurnRelay = false;
+        SingBoxFeatures.OverrideTrustTunnel = false;
+        SingBoxFeatures.OverrideMieru = false;
         SubscriptionFetcher.Http = fake;
         try
         {
@@ -110,6 +126,9 @@ public sealed class DnsttSubscriptionTests
         finally
         {
             SingBoxFeatures.OverrideDnstt = previousCapability;
+            SingBoxFeatures.OverrideTurnRelay = previousTurnRelay;
+            SingBoxFeatures.OverrideTrustTunnel = previousTrustTunnel;
+            SingBoxFeatures.OverrideMieru = previousMieru;
             SubscriptionFetcher.Http = previousHttp;
         }
     }

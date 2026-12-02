@@ -9,7 +9,6 @@ public sealed class AutoFailoverEngine
     public const int MaxAttempts = 3;
 
     private readonly AppSettings _settings;
-    private readonly ConfigSanityCheck _sanity;
     private readonly ILogger? _logger;
     private readonly Func<CancellationToken, Task<bool>>? _restart;
     private readonly ISettingsStore _store;
@@ -36,7 +35,7 @@ public sealed class AutoFailoverEngine
         ISettingsStore? store = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        _sanity = sanity ?? throw new ArgumentNullException(nameof(sanity));
+        ArgumentNullException.ThrowIfNull(sanity);
         _restart = restart;
         _logger = logger;
         _store = store ?? RealSettingsStore.Instance;
@@ -110,7 +109,7 @@ public sealed class AutoFailoverEngine
                 if (addedOld) _tried.Remove(oldActive);
             }
             else if (!ct.IsCancellationRequested && !string.IsNullOrWhiteSpace(newName))
-                _tried.Add(newName);
+                _tried.Add(AttemptKey(candidate));
             previous.Apply(_settings);
             _logger?.Information(
                 "[AutoFailover] Replacement start not confirmed, restored previous selection");
@@ -144,8 +143,14 @@ public sealed class AutoFailoverEngine
                 UserFacingMessage: Strings.FailoverCustomConfigUnusable);
         }
 
-        var active = _settings.Vless.GetActiveServers().FirstOrDefault();
-        if (active?.Dnstt != null ||
+        var preference = SubscriptionServerPreference.For(_settings.App);
+        if (preference is { CategoryName: null })
+            return new FailoverOutcome(false, null, Strings.SmpPinnedServerUnreachable);
+
+        var active = VlessServersResolver.GetActiveServers(_settings).FirstOrDefault();
+        if (preference != null && active == null)
+            return new FailoverOutcome(false, null, Strings.SmpSelectionUnavailable);
+        if (active?.Dnstt != null || active?.IsTurnRelay == true ||
             (configMode == "generated" && IsSelectionConfirmed?.Invoke() != true && active?.UseAsSingleOutbound == true))
             return new FailoverOutcome(false, null, null);
 
@@ -185,9 +190,8 @@ public sealed class AutoFailoverEngine
             return new FailoverOutcome(
                 Switched: false,
                 NewActiveServer: null,
-                UserFacingMessage: poolSource == "subscriptions"
-                    ? Strings.FailoverNoOtherInSubscription
-                    : Strings.FailoverNoOtherInList);
+                UserFacingMessage: preference != null ? Strings.SmpNoOtherInCategory :
+                    poolSource == "subscriptions" ? Strings.FailoverNoOtherInSubscription : Strings.FailoverNoOtherInList);
         }
 
         return null;
@@ -217,6 +221,8 @@ public sealed class AutoFailoverEngine
         try
         {
             var onDisk = _store.Load();
+            if (SubscriptionServerPreference.For(onDisk.App) != SubscriptionServerPreference.For(_settings.App))
+                return;
             replacement.Apply(onDisk);
             _store.Save(onDisk);
             _logger?.Information("[AutoFailover] Persisted replacement server selection");
@@ -236,7 +242,7 @@ public sealed class AutoFailoverEngine
         var entry = (_settings.Vless?.Servers ?? new())
             .FirstOrDefault(s => !string.IsNullOrEmpty(s?.Name)
                 && s.Name.Equals(active, StringComparison.OrdinalIgnoreCase));
-        if (entry == null || entry.Dnstt != null) return false;
+        if (entry == null || entry.Dnstt != null || entry.IsTurnRelay) return false;
 
         return !VlessServersResolver.IsPlaceholderEntry(entry);
     }
@@ -244,6 +250,15 @@ public sealed class AutoFailoverEngine
     private List<VlessServerEntry> PickCandidates(out string poolSource)
     {
         var oldActive = ActiveAttemptName();
+
+        if (SubscriptionServerPreference.For(_settings.App) is { } preference)
+        {
+            poolSource = "subscriptions";
+            return preference.Candidates(_settings.App.Subscriptions).Select(row => row.Server)
+                .Where(IsCandidateUsable)
+                .Where(server => !IsAlreadyTried(server, oldActive))
+                .ToList();
+        }
 
         var subs = _settings.App.Subscriptions ?? new List<SubscriptionEntry>();
         var subscriptionPool = subs
@@ -321,7 +336,7 @@ public sealed class AutoFailoverEngine
         return pool[0];
     }
 
-    private static bool IsCandidateUsable(VlessServerEntry? entry)
+    private bool IsCandidateUsable(VlessServerEntry? entry)
     {
         if (entry == null) return false;
         if (string.IsNullOrWhiteSpace(entry.Server)) return false;
@@ -331,11 +346,39 @@ public sealed class AutoFailoverEngine
         if (PlaceholderDefense.Inspect(entry) is not null)
             return false;
 
+        // A TurnRelay row is a hop, never a replacement exit.
+        if (entry.IsTurnRelay)
+            return false;
+
+        if (!string.IsNullOrEmpty(entry.DetourVia))
+        {
+            var hops = AllRows().Where(hop => string.IsNullOrEmpty(hop.DetourVia) &&
+                string.Equals(hop.OutboundId, entry.DetourVia, StringComparison.OrdinalIgnoreCase))
+                .Take(2).ToList();
+            if (hops.Count != 1 || !SubscriptionChainSelection.IsUsableChainUpstream(hops[0]))
+                return false;
+        }
+
         return true;
+    }
+
+    private IEnumerable<VlessServerEntry> AllRows()
+    {
+        foreach (var row in _settings.Vless?.Servers ?? new List<VlessServerEntry>())
+            yield return row;
+        foreach (var feed in _settings.App.Subscriptions ?? new List<SubscriptionEntry>())
+        {
+            if (feed is not { Enabled: true, Servers: { } rows }) continue;
+            foreach (var row in rows)
+                yield return row;
+        }
     }
 
     private string ActiveAttemptName()
     {
+        if (SubscriptionServerPreference.For(_settings.App) is { } preference)
+            return preference.Preferred(_settings.App) is { } chosen ? AttemptKey(chosen.Server) : string.Empty;
+
         if (!string.IsNullOrWhiteSpace(_settings.Vless.ActiveServer)) return _settings.Vless.ActiveServer;
         var app = _settings.App;
         var source = app.Subscriptions?.FirstOrDefault(s => s != null && s.Id == app.ActiveSubscriptionId);
@@ -345,15 +388,19 @@ public sealed class AutoFailoverEngine
 
     private bool IsAlreadyTried(VlessServerEntry entry, string oldActive)
     {
-        var nameKey = string.IsNullOrWhiteSpace(entry.Name)
-            ? $"{entry.Server}:{entry.Port}"
-            : entry.Name;
+        var nameKey = AttemptKey(entry);
 
         if (string.Equals(nameKey, oldActive, StringComparison.OrdinalIgnoreCase))
             return true;
         if (_tried.Contains(nameKey))
             return true;
         return false;
+    }
+
+    private string AttemptKey(VlessServerEntry entry)
+    {
+        if (SubscriptionServerPreference.For(_settings.App) != null) return SubscriptionEntry.RowKey(entry);
+        return string.IsNullOrWhiteSpace(entry.Name) ? $"{entry.Server}:{entry.Port}" : entry.Name;
     }
 
     public void ResetCycle()

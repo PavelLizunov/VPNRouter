@@ -74,36 +74,41 @@ public class VlessConfig
             active = all.FirstOrDefault(s =>
                 s.Name?.Equals(ActiveServer, StringComparison.OrdinalIgnoreCase) == true);
 
-        active ??= all[0];
+        // Never auto-select a TurnRelay hop: it is only meaningful through its target.
+        active ??= all.FirstOrDefault(s => !s.IsTurnRelay) ?? all[0];
 
         if (!string.IsNullOrEmpty(active.DetourVia))
-        {
-            var upstreams = all.Where(s =>
-                string.IsNullOrEmpty(s.DetourVia) &&
-                !string.IsNullOrEmpty(s.OutboundId) &&
-                string.Equals(s.OutboundId, active.DetourVia, StringComparison.OrdinalIgnoreCase)).ToList();
+            return WithRequiredHop(active, all);
 
-            if (upstreams.Count == 1)
-                return new List<VlessServerEntry> { active, upstreams[0] };
-
+        if (active.Dnstt != null || active.IsTurnRelay || active.RequiresSingleOutbound() ||
+            (!AutoSelectBestServer && (active.IsNativeTransport ||
+                string.Equals(active.Protocol, "vmess", StringComparison.OrdinalIgnoreCase))))
             return new List<VlessServerEntry> { active };
-        }
-
-        if (active.Dnstt != null || active.UseAsSingleOutbound) return new List<VlessServerEntry> { active };
         if (all.Count <= 1) return all;
 
         if (AutoSelectBestServer)
             return BuildAutoSelectPool(all, active);
 
         var activeIp = active.Server;
-        return all.Where(s => s.Server == activeIp && s.Dnstt == null && string.IsNullOrEmpty(s.DetourVia)).ToList();
+        return all.Where(s => s.Server == activeIp && s.Dnstt == null && !s.IsTurnRelay && !s.IsNativeTransport &&
+            string.IsNullOrEmpty(s.DetourVia)).ToList();
+    }
+
+    internal static List<VlessServerEntry> WithRequiredHop(VlessServerEntry active, IEnumerable<VlessServerEntry> servers)
+    {
+        if (string.IsNullOrEmpty(active.DetourVia)) return [active];
+
+        var upstreams = servers.Where(server =>
+            string.IsNullOrEmpty(server.DetourVia) &&
+            string.Equals(server.OutboundId, active.DetourVia, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
+        return upstreams.Count == 1 ? [active, upstreams[0]] : [active];
     }
 
     private List<VlessServerEntry> BuildAutoSelectPool(List<VlessServerEntry> all, VlessServerEntry active)
     {
         var proto = active.Protocol ?? "vless";
         var pool = all.Where(s =>
-            string.IsNullOrEmpty(s.DetourVia) &&
+            string.IsNullOrEmpty(s.DetourVia) && !s.IsTurnRelay &&
             string.Equals(s.Protocol ?? "vless", proto, StringComparison.OrdinalIgnoreCase)).ToList();
 
         if (!string.IsNullOrEmpty(active.Flow))

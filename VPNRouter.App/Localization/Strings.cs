@@ -121,8 +121,6 @@ public static class Strings
     public static string TgProxyStatsActive => global::VPNRouter.Core.Localization.Strings.TgProxyStatsActive;
     public static string TgProxyStatsTotal => global::VPNRouter.Core.Localization.Strings.TgProxyStatsTotal;
 
-    public static string RuleParserMissingValue => global::VPNRouter.Core.Localization.Strings.RuleParserMissingValue;
-    public static string RuleParserUnknownType(string type) => global::VPNRouter.Core.Localization.Strings.RuleParserUnknownType(type);
     public static string RulesAllDeleted => global::VPNRouter.Core.Localization.Strings.RulesAllDeleted;
     public static string RulesAlreadySorted => global::VPNRouter.Core.Localization.Strings.RulesAlreadySorted;
     public static string RulesEmptyValue => global::VPNRouter.Core.Localization.Strings.RulesEmptyValue;
@@ -177,7 +175,6 @@ public static class Strings
     public static string RulesImportFailed(string warning) => global::VPNRouter.Core.Localization.Strings.RulesImportFailed(warning);
     public static string RulesImportNoRules => global::VPNRouter.Core.Localization.Strings.RulesImportNoRules;
     public static string RulesImported(int count, string format) => global::VPNRouter.Core.Localization.Strings.RulesImported(count, format);
-    public static string RulesImportWithWarnings(int count) => global::VPNRouter.Core.Localization.Strings.RulesImportWithWarnings(count);
     public static string RulesImportError(string err) => global::VPNRouter.Core.Localization.Strings.RulesImportError(err);
     public static string RulesExportNothing => global::VPNRouter.Core.Localization.Strings.RulesExportNothing;
     public static string RulesExported(int count, string filename) => global::VPNRouter.Core.Localization.Strings.RulesExported(count, filename);
@@ -198,11 +195,11 @@ public static class Strings
     public static string ProtocolUseDailyTip => Ru
         ? "Обычный выбор для браузера, приложений и стабильного TCP-трафика."
         : "Default choice for browsing, apps, and stable TCP traffic.";
-    public static string ProtocolUseGamesVoice => Ru ? "Игры/звонки" : "Games/voice";
+    public static string ProtocolUseGamesVoice => global::VPNRouter.Core.Localization.Strings.ProtocolUseGamesVoice;
     public static string ProtocolUseGamesVoiceTip => Ru
         ? "UDP-friendly транспорт. Пробуйте для игр, Discord и голосовых звонков."
         : "UDP-friendly transport. Try it for games, Discord, and voice calls.";
-    public static string ProtocolUseWebOnly => Ru ? "Только веб" : "Web only";
+    public static string ProtocolUseWebOnly => global::VPNRouter.Core.Localization.Strings.ProtocolUseWebOnly;
     public static string ProtocolUseWebOnlyTip => Ru
         ? "Хорош для web/TCP. Для игр и звонков нужен UDP-парный сервер."
         : "Good for web/TCP. Games and calls need a paired UDP server.";
@@ -210,23 +207,23 @@ public static class Strings
     public static string ProtocolUseWebUdpPairTip => Ru
         ? "Naive ведёт web/TCP, а парный HY2/TUIC сервер забирает UDP."
         : "Naive handles web/TCP while a paired HY2/TUIC server carries UDP.";
-    public static string ProtocolUseLowLatency => Ru ? "Низкий ping" : "Low ping";
+    public static string ProtocolUseLowLatency => global::VPNRouter.Core.Localization.Strings.ProtocolUseLowLatency;
     public static string ProtocolUseLowLatencyTip => Ru
         ? "WireGuard/AWG-подобный транспорт. Быстрый, но проверяйте стабильность сети."
         : "WireGuard/AWG-like transport. Fast, but check network stability.";
-    public static string ProtocolUseEmergency => Ru ? "Аварийный" : "Emergency";
+    public static string ProtocolUseEmergency => global::VPNRouter.Core.Localization.Strings.ProtocolUseEmergency;
     public static string ProtocolUseEmergencyTip => Ru
         ? "Последний шанс через DNS-туннель. Обычно медленнее обычных серверов."
         : "Last-resort DNS tunnel. Usually slower than normal servers.";
-    public static string ProtocolUseFallback => Ru ? "Запасной" : "Fallback";
+    public static string ProtocolUseFallback => global::VPNRouter.Core.Localization.Strings.ProtocolUseFallback;
     public static string ProtocolUseFallbackTip => Ru
         ? "Совместимый запасной вариант, если основные протоколы не проходят."
         : "Compatibility fallback when primary protocols do not pass.";
-    public static string ProtocolUseStealthWeb => Ru ? "Скрытный веб" : "Stealth web";
+    public static string ProtocolUseStealthWeb => global::VPNRouter.Core.Localization.Strings.ProtocolUseStealthWeb;
     public static string ProtocolUseStealthWebTip => Ru
         ? "XHTTP для жёстких сетей и web-трафика. Для игр проверяйте отдельно."
         : "XHTTP for restrictive networks and web traffic. Test games separately.";
-    public static string ProtocolUseWebFallback => Ru ? "Веб-резерв" : "Web fallback";
+    public static string ProtocolUseWebFallback => global::VPNRouter.Core.Localization.Strings.ProtocolUseWebFallback;
     public static string ProtocolUseWebFallbackTip => Ru
         ? "WebSocket/gRPC вариант для сетей, где обычный TCP хуже проходит."
         : "WebSocket/gRPC fallback for networks where plain TCP works poorly.";
@@ -272,6 +269,8 @@ public static class Strings
     public static string SmpAutostartCardOff => global::VPNRouter.Core.Localization.Strings.SmpAutostartCardOff;
 
     public static string FailedStartVpn => global::VPNRouter.Core.Localization.Strings.FailedStartVpn;
+    public static string MacPrivilegeSetupRunning => global::VPNRouter.Core.Localization.Strings.MacPrivilegeSetupRunning;
+    public static string MacPrivilegeSetupRequired => global::VPNRouter.Core.Localization.Strings.MacPrivilegeSetupRequired;
     public static string AddServerFirst => global::VPNRouter.Core.Localization.Strings.AddServerFirst;
     public static string SelectSingBoxConfig => global::VPNRouter.Core.Localization.Strings.SelectSingBoxConfig;
     public static string InvalidConfig => global::VPNRouter.Core.Localization.Strings.InvalidConfig;
@@ -380,9 +379,6 @@ public static class Strings
     public static string TgProxyExitedImmediately => global::VPNRouter.Core.Localization.Strings.TgProxyExitedImmediately;
     public static string TgProxyTelegramNotInstalled => global::VPNRouter.Core.Localization.Strings.TgProxyTelegramNotInstalled;
     public static string TgProxySchemeMissingWarning => global::VPNRouter.Core.Localization.Strings.TgProxySchemeMissingWarning;
-    public static string TgProxyDownloadStep1Python => global::VPNRouter.Core.Localization.Strings.TgProxyDownloadStep1Python;
-    public static string TgProxyDownloadStep2Wheels => global::VPNRouter.Core.Localization.Strings.TgProxyDownloadStep2Wheels;
-    public static string TgProxyDownloadStep3Source => global::VPNRouter.Core.Localization.Strings.TgProxyDownloadStep3Source;
 
     public static string TgProxyOneTapTitleStopped => global::VPNRouter.Core.Localization.Strings.TgProxyOneTapTitleStopped;
     public static string TgProxyOneTapTitleRunning => global::VPNRouter.Core.Localization.Strings.TgProxyOneTapTitleRunning;
@@ -418,7 +414,6 @@ public static class Strings
     public static string ZapretOneTapDownloading => global::VPNRouter.Core.Localization.Strings.ZapretOneTapDownloading;
     public static string ZapretOneTapInstallingHosts => global::VPNRouter.Core.Localization.Strings.ZapretOneTapInstallingHosts;
     public static string ZapretOneTapAllFailedToast => global::VPNRouter.Core.Localization.Strings.ZapretOneTapAllFailedToast;
-    public static string ZapretOneTapNoSignalToast => global::VPNRouter.Core.Localization.Strings.ZapretOneTapNoSignalToast;
 
     public static string OpenFolder => global::VPNRouter.Core.Localization.Strings.OpenFolder;
     public static string OpenGitHub => global::VPNRouter.Core.Localization.Strings.OpenGitHub;
@@ -828,7 +823,10 @@ public static class Strings
     public static string SmpInputHint => global::VPNRouter.Core.Localization.Strings.SmpInputHint;
     public static string SmpInvalidServerLink => global::VPNRouter.Core.Localization.Strings.SmpInvalidServerLink;
     public static string SmpDnsttCoreRequired => global::VPNRouter.Core.Localization.Strings.SmpDnsttCoreRequired;
+    public static string SmpTurnRelayChainRequired => global::VPNRouter.Core.Localization.Strings.SmpTurnRelayChainRequired;
     public static string SmpTunnelModeLabel => global::VPNRouter.Core.Localization.Strings.SmpTunnelModeLabel;
+    public static string SmpCurrentServer => global::VPNRouter.Core.Localization.Strings.SmpCurrentServer;
+    public static string SmpServerUnsupported => global::VPNRouter.Core.Localization.Strings.SmpServerUnsupported;
     public static string SmpSplitOption => global::VPNRouter.Core.Localization.Strings.SmpSplitOption;
     public static string SmpSplitHint => global::VPNRouter.Core.Localization.Strings.SmpSplitHint;
     public static string SmpFullOption => global::VPNRouter.Core.Localization.Strings.SmpFullOption;

@@ -14,13 +14,40 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class AndroidTunnelLifecycleTest {
     public static void main(String[] args) throws Exception {
         serviceChecksSwitchAndRestoreBeforePublishing();
+        alwaysOnStatusRequiresOwnedNegativeAndRefreshesHome();
         replacementDuringPreflightKeepsEstablishedTunnel(false);
         replacementDuringPreflightKeepsEstablishedTunnel(true);
         lateActivationCannotSaveOrPublish();
+        managedDnsttReadinessWaitsForTheNativeResult();
         onlyTheSessionWithAnOpenDescriptorIsReady();
         lateTunWaitsForMainClose();
         slowOrFailedSidecarBlocksReplacement();
         statsReconnectOnlyForTheCurrentGeneration();
+    }
+
+    private static void alwaysOnStatusRequiresOwnedNegativeAndRefreshesHome() throws IOException {
+        Path android = Path.of(System.getenv().getOrDefault("GITHUB_WORKSPACE", "."), "VPNRouter.Android");
+        String service = Files.readString(android.resolve("VpnRouterService.java"));
+        String probe = service.substring(service.indexOf("private boolean ownsLiveTunnel()"),
+                service.indexOf("public static boolean hasRecentTunnelStatus()"));
+        requireOrdered(probe, "liveService == this && !ended && !stopRequested && commandServer != null",
+                "VpnRouterService service = attachedService;", "service == null || service.ended)",
+                "CommandServer server = service.commandServer;", "server != null && service.ownsLiveTunnel()",
+                "service.isAlwaysOn();", "if (attachedService != service || service.ended) return 0;",
+                "if (alwaysOn) return 1;", "ownedBeforeRead && service.ownsLiveTunnel() && service.commandServer == server ? 2 : 0");
+
+        String activity = Files.readString(android.resolve("MainActivity.cs"));
+        requireOrdered(activity, "protected override void OnResume()", "base.OnResume();",
+                "AndroidApp.RefreshHomeAutostartOnResume();", "protected override void OnNewIntent(");
+        String lifecycle = Files.readString(android.resolve("AndroidApp.VpnLifecycle.cs"));
+        requireOrdered(lifecycle, "private void OnIntentChanged(", "UpdateConnectionState(connected, owner);",
+                "private void UpdateConnectionState(bool connected, AndroidTunnelEvent owner)", "UpdateConfigSummary();");
+        String home = Files.readString(android.resolve("AndroidApp.SimpleHome.cs"));
+        requireOrdered(home, "private void UpdateConfigSummary()", "RefreshHomeAutostartStatus();");
+        String permissions = Files.readString(android.resolve("AndroidApp.Permissions.cs"));
+        requireOrdered(permissions, "internal static void RefreshHomeAutostartOnResume()", "?.RefreshHomeAutostartStatus()",
+                "private void RefreshHomeAutostartStatus()", "_autostartCardSubText.Text = AndroidSimpleHomeState.Autostart(sdk,",
+                "AndroidSingBoxRuntime.GetAlwaysOnStatus, ReadLegacyAlwaysOnSetting)");
     }
 
     // The policy and descriptor cases run on the host JVM. Also pin where the Android service
@@ -44,6 +71,11 @@ public final class AndroidTunnelLifecycleTest {
         String picker = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.ServerList.cs"));
         requireOrdered(picker, "var selected = AndroidStorage.SelectedSubscriptionRow()?.In(source);",
                 "BuildServerRow(source, srv, selected)", "_srvRemoveBtn.IsEnabled = selected != null");
+        String appPicker = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.PerAppFilter.cs"));
+        requireOrdered(appPicker, "var savedOutsideScan = _appPickerSelected", ".Except(_appPickerCache.Select",
+                ".Concat(savedOutsideScan)", "selectedRows.Add(app)", "BuildAppRow(app)");
+        requireOrdered(appPicker, "private Control BuildAppRow(", "_appPickerSelected.Remove(app.PackageName);",
+                "AndroidStorage.SetPerAppPackages(_appPickerSelected);");
         requireOrdered(activity, "var resolved = AndroidStorage.GetActiveServer(command);",
                 "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet)", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;");
         String builder = Files.readString(root.resolve("VPNRouter.Android/AndroidConfigBuilder.cs"));
@@ -56,8 +88,10 @@ public final class AndroidTunnelLifecycleTest {
                 "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, entry))",
                 ".PutExtra(ExtraColdStartOnly, coldStartOnly)");
         String imported = builder.substring(builder.indexOf("internal static string BuildConfigJsonFromCustom("));
-        requireOrdered(imported, "settings.App.BlockAds = AndroidStorage.GetBlockAds();",
+        requireOrdered(imported, "CreateAndroidSettings(\"custom\")",
                 "CustomConfigInjector.Inject(rawJson, processNames, settings, onMissingRuleSet)");
+        requireOrdered(builder, "private static AppSettings CreateAndroidSettings(",
+                "settings.App.BlockAds = AndroidStorage.GetBlockAds();");
         require(builder.contains("resolveRuleSet: null, onMissingRuleSet: onMissingRuleSet)")
                 && builder.contains("CustomConfigInjector.Inject(rawJson, processNames, settings, onMissingRuleSet)"),
                 "Android builder did not propagate rule-set availability");
@@ -80,13 +114,36 @@ public final class AndroidTunnelLifecycleTest {
                 source.indexOf("private void reportStartFailure("));
         requireOrdered(start, "start.prepareAndClaim(preflight, () -> {", "select.run();", "detachTunnel();",
                 "if (tunnelConfig == null)", "closeDetachedTunnel(previous, previousServer);", "if (!start.current()) return;",
-                "session = new AndroidTunnelSession();", "startSlipstreamIfNeeded();", "if (!start.current()) return;",
-                "pendingProbeManagedDnstt ? DnsttReadyProbe.attach(tunnelConfig) : null;",
-                "startLibboxService(probe == null ? tunnelConfig : probe.config);",
-                "session.requireEstablishedTun();", "if (probe != null && (!start.current() || !probe.ready())) {",
+                "if (!closing.tracking() && !LibboxRuntime.isMainIdle()) {",
+                "reportFailure(REASON_TUNNEL_CLOSING, false);",
+                "AndroidTunnelClose.WaitResult closeWait = awaitPreviousTunnelClosed(start);",
+                "if (closeWait != AndroidTunnelClose.WaitResult.CLOSED) {",
+                "if (closeWait == AndroidTunnelClose.WaitResult.TIMED_OUT)",
+                "reportFailure(REASON_TUNNEL_CLOSE_STUCK, false);",
+                "return;", "if (!start.current()) return;",
+                "AndroidTunnelSession attempt = new AndroidTunnelSession();", "session = attempt;",
+                "startSlipstreamIfNeeded();", "if (!start.current()) return;",
+                "startLibboxService(tunnelConfig);",
+                "attempt.requireEstablishedTun();", "if (pendingProbeManagedDnstt && !DnsttReadyProbe.ready(start)) {",
                 "retireTunnel();", "reportFailure(\"proxy-unreachable\", false);", "start.commit(() -> {",
+                "if (session != attempt)", "attempt.requireEstablishedTun();",
                 "persistLastGoodConfig();", "liveService = this;",
                 "writeVpnState(STATE_CONNECTED,", "setTunnelLive(true);", "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_UP))");
+        String probe = start.substring(start.indexOf("class DnsttReadyProbe"));
+        requireOrdered(probe, "new Thread(() -> probe.run(start)", "long startedAt = SystemClock.elapsedRealtime()",
+                "worker.start();", "start.awaitDnsttReadiness(startedAt, SystemClock::elapsedRealtime,",
+                "probe.finished.await(timeout, TimeUnit.MILLISECONDS)", "() -> probe.passed",
+                "finally", "probe.complete(false);");
+        requireOrdered(probe, "private void run(AndroidTunnelStart start)", "if (finished.getCount() == 0 || !start.current()) return;",
+                "Libbox.CommandOutbounds", "Libbox.newCommandClient(", "client.connect();",
+                "if (finished.getCount() == 0 || !start.current()) return;", "client.urlTest(\"proxy\");",
+                "finished.await();", "finally", "complete(false);", "client.disconnect()");
+        requireOrdered(probe, "\"proxy\".equals(item.getTag())", "\"ssh\".equals(item.getType())",
+                "item.getURLTestDelay() > 0", "complete(true)");
+        require(!probe.contains("external_controller") && !probe.contains("new Socket(")
+                && !probe.contains("ServerSocket"), "DNSTT readiness must use the private command server");
+        String libbox = Files.readString(root.resolve("VPNRouter.Android/LibboxRuntime.java"));
+        require(libbox.contains("options.setCommandServerListenPort(0);"), "Native status socket must remain private");
 
         requireOrdered(activity, "if (configMode == \"custom\")", "DispatchTunnelStart(command, configJson, coldStartOnly)",
                 "DispatchTunnelStart(command, configJson, coldStartOnly, entry)",
@@ -96,15 +153,46 @@ public final class AndroidTunnelLifecycleTest {
                 "editor.putBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, pendingProbeManagedDnstt);",
                 "pendingProbeManagedDnstt = prefs.getBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, false);");
 
+        require(source.contains("ACTION_TUNNEL_STOPPING.equals(event.getAction()) ? null : tunnelSessionId"),
+                "the stopping broadcast must match the session-free stopping record");
         String stop = source.substring(source.indexOf("private void stopTunnel("),
                 source.indexOf("public synchronized void onRevoke("));
-        requireOrdered(stop, "retireTunnel();", "if (!previousTunnelClosed())", "writeVpnState(STATE_DISCONNECTED, null);",
+        requireOrdered(stop, "STATE_DISCONNECTING", "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_STOPPING))",
+                "retireTunnel();", "previousTunnelClosed()", "STATE_DISCONNECTED",
                 "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN))");
+        require(!stop.contains("writeVpnState(STATE_ERROR"), "stop published a permanent error before the close deadline");
+        String wait = source.substring(source.indexOf("private AndroidTunnelClose.WaitResult awaitPreviousTunnelClosed("),
+                source.indexOf("private static boolean previousTunnelClosed("));
+        requireOrdered(wait, "AndroidTunnelClose.await(",
+                "() -> start.current() && !ended && !stopRequested", "closing.deadlineOr(",
+                "AndroidTunnelClose.POLL_MILLIS");
+        String closeCheck = source.substring(source.indexOf("private static void checkClosedTunnel("),
+                source.indexOf("private boolean publishCloseStuck("));
+        requireOrdered(closeCheck, "closing.closed(LibboxRuntime.isMainIdle())", "publishLateClose()",
+                "closing.expired(now)", "!closing.stuckPublished()", "publishCloseStuck()",
+                "CLOSE_CHECK_AFTER_STUCK_MILLIS");
+        requireOrdered(source, "private boolean publishCloseStuck()", "STATE_DISCONNECTING.equals(state)",
+                "writeVpnState(STATE_ERROR, REASON_TUNNEL_CLOSE_STUCK)",
+                "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_ERROR)");
+        requireOrdered(source, "private void publishLateClose()", "REASON_TUNNEL_CLOSE_STUCK.equals(reason)",
+                "STATE_DISCONNECTING.equals(state)", "prefs.getString(STATE_COMMAND, null)",
+                "writeVpnState(STATE_DISCONNECTED, null)", "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN))");
+        requireOrdered(source, "private boolean publishVpnStateIfOwned(", "prefs.getString(UI_COMMAND, null)",
+                "prefs.getString(STATE_EVENT, null)", "writeVpnState(state, reason)");
+        String revoke = source.substring(source.indexOf("public synchronized void onRevoke("),
+                source.indexOf("public synchronized void onDestroy("));
+        require(revoke.contains("stopTunnel(false, false)"), "revoke closure overwrote the permission error");
+        String strings = Files.readString(root.resolve("VPNRouter.Android/Localization.cs"));
+        require(strings.contains("\"tunnel-close-stuck\""), "stuck-close reason is not localized");
+        String closeBarrier = Files.readString(root.resolve("VPNRouter.Android/AndroidTunnelClose.java"));
+        require(closeBarrier.contains("REPORT_STUCK_AFTER_MILLIS = 30_000L"),
+                "slow native close envelope no longer fits the bounded deadline");
         int requestStart = activity.indexOf("public void RequestDisconnect()");
         String request = activity.substring(requestStart, activity.indexOf("protected override", requestStart));
         require(request.contains("StartService(intent);") && !request.contains("SetIntent("),
                 "requesting stop published a result before the service");
-        requireOrdered(activity, "case ActionTunnelUp:", "case ActionTunnelDown:", "SetIntent(AndroidStorage.HasConfirmedTunnel(), owner, refresh: action == ActionTunnelDown);",
+        requireOrdered(activity, "case ActionTunnelStopping:", "case ActionTunnelUp:", "case ActionTunnelDown:",
+                "SetIntent(AndroidStorage.HasConfirmedTunnel(), owner, refresh: action != ActionTunnelUp);",
                 "AndroidApp.RefreshPerAppSelection();", "case ActionTunnelError:");
         requireOrdered(activity, "private void DispatchTunnelStart(", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;",
                 ".PutExtra(AndroidStorage.UiCommandKey, command)", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;",
@@ -165,12 +253,85 @@ public final class AndroidTunnelLifecycleTest {
         String qr = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.QrScanApply.cs"));
         requireOrdered(qr, "var command = reserved ?? ReserveConnectCommand();", "if (command == null || !AndroidStorage.IsCurrentUiCommand(command)) return;", "await RefreshStoredSubscriptionAsync(",
                 "if (!AndroidStorage.IsCurrentUiCommand(command)) return;", "RequestConnect(command);");
-        String app = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.axaml.cs"));
-        requireOrdered(app, "_configRowValue = new TextBlock", "TextWrapping = TextWrapping.Wrap",
-                "Children = { header, _configRowValue }");
-        String summary = app.substring(app.indexOf("private void UpdatePerAppSummary("),
-                app.indexOf("private bool TrySaveServerInput("));
-        requireOrdered(summary, "PerAppPolicySummary(AndroidStorage.GetActivePerAppPolicy()", "_appPickerModeHint.Text =", "_configRowValue.Text = policy;");
+        simpleHomeShowsActiveAndSavedPerAppPolicy(root);
+    }
+
+    private static void simpleHomeShowsActiveAndSavedPerAppPolicy(Path root) throws IOException {
+        String appPicker = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.PerAppFilter.cs"));
+        requireOrdered(appPicker, "internal static void RefreshPerAppSelection", "UpdatePerAppSummary()");
+        String layout = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.axaml.cs"));
+        requireOrdered(layout, "var connection = BuildHomeConnectionCard();",
+                "Children = { inputCard, connection, assistant, secondary }");
+        String home = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SimpleHome.cs"));
+        requireOrdered(home, "Children = { _homeSourceButton, pickerDivider, _homePicker, divider, BuildHomeRouting() }",
+                "private Control BuildHomeRouting()", "_homeRoutingSummary = HomeText(",
+                "_homeRoutingHint, _homeRoutingSummary, _homeAppRules");
+        requireOrdered(home, "private static TextBlock HomeText", "TextWrapping = TextWrapping.Wrap");
+
+        String summary = home.substring(home.indexOf("private void UpdatePerAppSummary("),
+                home.indexOf("private void UpdateConfigSummary("));
+        requireOrdered(summary, "AndroidStorage.GetPerAppMode()", "AndroidStorage.GetActivePerAppPolicy()",
+                "AndroidStorage.GetPerAppPackages()", "Strings.PerAppPolicySummary(active, savedMode, packages)",
+                "_appPickerModeHint.Text =", "PerAppFilterMode.IsSplit(savedMode)",
+                "_homeRoutingSummary!.Text = policy;", "_homeRoutingSummary.IsVisible = active is not null;");
+        require(!summary.contains("AndroidStorage.SetPerApp"), "rendering Home must not change the saved app filter");
+
+        String advanced = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.AdvancedShell.cs"));
+        String close = advanced.substring(advanced.indexOf("private void CloseAdvancedShell("),
+                advanced.indexOf("private void SelectAdvancedTab("));
+        require(close.contains("UpdateConfigSummary();") && !close.contains("GetRoutingMode()"),
+                "leaving Advanced must read the app filter independently of network routing");
+        String update = home.substring(home.indexOf("private void UpdateConfigSummary("),
+                home.indexOf("private void RefreshHomeConnectEnabled("));
+        require(update.contains("UpdatePerAppSummary();") && update.contains("RefreshHomeHero();"),
+                "source changes must refresh the Home routing summary and hero");
+        requireOrdered(layout, "private StackPanel BuildSimpleStatusCard()", "Emblem = LoadMascot(onLightGround: true)");
+        requireOrdered(layout, "_ctaConnecting = new Avalonia.Controls.Button", "IsEnabled = false",
+                "Focusable = false", "IsHitTestVisible = false");
+        requireOrdered(home, "private RadioButton HomeSegment(", "RadioButton.CornerRadiusProperty",
+                "private Border HomeSegments(", "Border.CornerRadiusProperty");
+        String assistant = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SimpleAssistant.cs"));
+        requireOrdered(assistant, "private void PreviewHomeAssistantRequest()", "RefreshHomeAssistantEligibility(sources);",
+                "if (_homeAssistantOverlay?.IsVisible != true) return;", "AndroidSimpleHomeState.AssistantAction(goal)",
+                "case AndroidAssistantAction.Unsupported:", "if (sources.AssistantSubscription", "ConfirmHomeAssistant(Strings.AndroidAssistantSendNotice",
+                "SendHomeAssistantRequestAsync(current, goal)");
+        requireOrdered(assistant, "_homeLayout!.Classes.Add", "_homeLayout.IsEnabled = false",
+                "_homeLayout!.IsEnabled = true", "_homeLayout.Classes.Remove");
+        requireOrdered(assistant, "_homeAssistantSend = HomeGhostButton(Strings.AssistantPlan)",
+                "InnerRightContent = _homeAssistantSend", "_homeAssistantNotice.IsVisible = false",
+                "Children = { _homeAssistantGoal, _homeAssistantNotice }");
+        requireOrdered(assistant, "private bool HandleHomeAssistantBack()", "if (_imeVisible)",
+                "HideAndroidSoftKeyboard();", "else if (_homeAssistantApproved != null)", "CancelHomeAssistantDecision();");
+        requireOrdered(assistant, "private void ConfirmHomeAssistant", "SetHomeAssistantStatus(string.Empty);",
+                "_homeAssistantApproved = approved;",
+                "HideAndroidSoftKeyboard();", "RevealHomeAssistantDecision();",
+                "private void RevealHomeAssistantDecision()", "_homeAssistantConfirmation!.Focus();",
+                "_homeAssistantScroller!.Offset = default;");
+        requireOrdered(assistant, "private void RefreshHomeAssistantSend()", "_homeAssistantNotice.IsVisible = notice != null;",
+                "_homeAssistantSettings!.IsVisible = !deciding && !diagnostics;");
+        assistantDraftStaysWithTheOwningFeed(root, assistant);
+    }
+
+    private static void assistantDraftStaysWithTheOwningFeed(Path root, String assistant) throws IOException {
+        requireOrdered(assistant, "_homeAssistantClose.Click += (_, _) => CloseHomeAssistant();",
+                "e.Key != Key.Escape || !HandleHomeAssistantBack()");
+        String open = assistant.substring(assistant.indexOf("private void OpenHomeAssistant()"),
+                assistant.indexOf("private bool HandleHomeAssistantBack()"));
+        requireOrdered(open, "RefreshHomeAssistantEligibility(AndroidStorage.ReadSimpleHomeSources());",
+                "if (_homeAssistantEntry?.IsVisible != true) return;", "_homeAssistantOverlay.IsVisible = true;");
+        require(!open.contains(".Text =") && !open.contains("ClearHomeAssistantDraft()"),
+                "Opening the same subscription must preserve the draft");
+        requireOrdered(assistant, "private bool HandleHomeAssistantBack()", "else\n            CloseHomeAssistant();",
+                "private bool CloseHomeAssistant(", "if (_homeAssistantDraftOwner == null) ClearHomeAssistantDraft();",
+                "private void RefreshHomeAssistantEligibility(", "owner != _homeAssistantDraftOwner",
+                "CloseHomeAssistant(restoreFocus: false);", "_homeAssistantDraftOwner = owner;", "ClearHomeAssistantDraft();",
+                "private void ClearHomeAssistantDraft()", "composer.IsUndoEnabled = false;", "composer.Text = string.Empty;",
+                "composer.IsUndoEnabled = true;");
+        requireOrdered(assistant, "BindToken(TextBox.PlaceholderForegroundProperty, \"TextSecondaryBrush\")",
+                "_homeAssistantGoal.Classes.Add(\"assistant-goal\");");
+        String styles = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.axaml"));
+        requireOrdered(styles, "TextBox.assistant-goal /template/ TextBlock#PART_Placeholder",
+                "<Setter Property=\"Opacity\" Value=\"1\"/>");
     }
 
     private static void requireOrdered(String source, String... steps) {
@@ -180,6 +341,35 @@ public final class AndroidTunnelLifecycleTest {
             require(found >= offset, "Missing or misplaced service step: " + step);
             offset = found + step.length();
         }
+    }
+
+    private static void managedDnsttReadinessWaitsForTheNativeResult() throws InterruptedException {
+        Object monitor = new Object();
+        java.util.Map<String, String> prefs = new java.util.HashMap<>();
+        prefs.put(AndroidTunnelStart.COMMAND, "A");
+        AndroidTunnelStart start = new AndroidTunnelStart(monitor, prefs::get, () -> true, "A", true);
+        long[] now = {0L};
+
+        require(start.awaitDnsttReadiness(0L, () -> now[0], timeout -> {
+            now[0] += timeout;
+            return now[0] >= 13_000L;
+        }, () -> true), "native success beyond the old 12-second limit must be accepted");
+        require(now[0] == 13_000L, "test must deliver the result at 13 seconds");
+
+        now[0] = 0L;
+        require(!start.awaitDnsttReadiness(0L, () -> now[0], timeout -> {
+            now[0] += timeout;
+            return false;
+        }, () -> true), "a probe with no result must time out");
+        require(now[0] == 25_000L, "readiness must retain a bounded deadline");
+
+        now[0] = 0L;
+        require(!start.awaitDnsttReadiness(0L, () -> now[0], timeout -> {
+            now[0] += timeout;
+            synchronized (monitor) { prefs.put(AndroidTunnelStart.SUPERSEDED, "A"); }
+            return true;
+        }, () -> true), "superseded launch must reject a simultaneous successful probe");
+        require(now[0] <= 100L, "cancellation must be observed within one poll");
     }
 
     private static void lateActivationCannotSaveOrPublish() throws Exception {

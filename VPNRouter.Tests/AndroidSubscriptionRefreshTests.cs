@@ -21,6 +21,86 @@ public class AndroidSubscriptionRefreshTests
         """;
 
     [Theory]
+    [InlineData(null, true, true, true)]
+    [InlineData(null, false, true, false)]
+    [InlineData("subscribe", true, true, true)]
+    [InlineData("subscribe", true, false, false)]
+    [InlineData("subscribe", false, true, false)]
+    [InlineData("manual", true, true, false)]
+    [InlineData("custom", true, true, false)]
+    public void AdvancedLanding_UsesTheEnabledSavedSourceWithoutRebinding(
+        string? mode, bool enabled, bool saved, bool expected)
+    {
+        var feed = new SubscriptionEntry { Id = "feed", Url = Feed, Enabled = enabled };
+        var initial = new Dictionary<string, string>
+        {
+            [AndroidSubscriptionRefresh.SelectedFeedId] = feed.Id,
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed }),
+        };
+        if (mode != null) initial[AndroidSubscriptionRefresh.ConfigMode] = mode;
+        if (saved) initial[AndroidSubscriptionRefresh.SubscriptionUrl] = feed.Url;
+        using var prefs = new PreferenceFile(initial);
+        var original = prefs.Contents;
+
+        Assert.Equal(expected, AndroidSubscriptionRefresh.HasActiveSubscription(prefs.Read, () => prefs.Feeds));
+        Assert.Equal(original, prefs.Contents);
+        Assert.Equal(0, prefs.CommitCount);
+    }
+
+    [Fact]
+    public void GroupedSubscriptionExits_RetainProviderAndRowIdentityAndLeaveHopsInCache()
+    {
+        var everyday = new VlessServerEntry { Name = "same", Server = "first.invalid", Protocol = "vless" };
+        var preferred = new VlessServerEntry { Name = "same", Server = "second.invalid", Protocol = "vless" };
+        var fallback = new VlessServerEntry { Name = "same", Server = "third.invalid", Protocol = "shadowsocks" };
+        var hop = new VlessServerEntry { Name = "same", Server = "hop.invalid", Protocol = "turnrelay", OutboundId = "hop" };
+        preferred.DetourVia = hop.OutboundId;
+        var first = new SubscriptionEntry { Id = "a", Url = Feed, Servers = [fallback, everyday] };
+        var second = new SubscriptionEntry { Id = "b", Url = Feed, Servers = [hop, preferred] };
+        var hidden = new SubscriptionEntry { Id = "c", Enabled = false, Servers = [new() { Protocol = "tuic" }] };
+        var feeds = new List<SubscriptionEntry> { first, second, hidden };
+        var prefs = new Dictionary<string, string?>
+        {
+            [AndroidSubscriptionRefresh.SubscriptionUrl] = second.Url,
+            [AndroidSubscriptionRefresh.SelectedFeedId] = second.Id,
+            [AndroidSubscriptionRefresh.SelectedFeedRow] = AndroidSubscriptionRefresh.RowIdentity(preferred),
+        };
+
+        var groups = ProtocolGroups.Group(AndroidSubscriptionRefresh.EnabledFeedExits(feeds), row => row.Row);
+        Assert.Equal(new[] { ProtocolGroup.Daily, ProtocolGroup.Fallback }, groups.Select(group => group.Key));
+        Assert.Equal(new[] { everyday, preferred }, groups[0].Select(row => row.Row));
+        Assert.Equal(new[] { first, second }, groups[0].Select(row => row.Feed));
+        Assert.Same(fallback, Assert.Single(groups[1]).Row);
+        Assert.Contains(hop, second.Servers);
+
+        var choice = Assert.IsType<AndroidSubscriptionRefresh.FeedRow>(
+            AndroidSubscriptionRefresh.FindFeedRow(feeds, key => prefs.GetValueOrDefault(key)));
+        Assert.Null(choice.In(first));
+        Assert.Same(preferred, choice.In(second));
+    }
+
+    [Fact]
+    public void HopOnlyHint_AppliesOnlyToOneEnabledFeedContainingValidHops()
+    {
+        var hop = new VlessServerEntry { Server = "hop.invalid", Protocol = "turnrelay" };
+        var missingEndpoint = new VlessServerEntry { Protocol = "turnrelay" };
+        var exit = new VlessServerEntry { Server = "exit.invalid", Protocol = "vless" };
+        var hopOnly = new SubscriptionEntry { Servers = [hop] };
+        var disabled = new SubscriptionEntry { Enabled = false, Servers = [hop] };
+        var empty = new SubscriptionEntry();
+        var mixed = new SubscriptionEntry { Servers = [hop, exit] };
+        var malformed = new SubscriptionEntry { Servers = [hop, missingEndpoint] };
+
+        Assert.True(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([hopOnly]));
+        Assert.False(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([disabled]));
+        Assert.False(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([empty]));
+        Assert.False(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([mixed]));
+        Assert.False(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([malformed]));
+        Assert.False(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([hopOnly, disabled]));
+        Assert.False(AndroidSubscriptionRefresh.HasSingleHopOnlyFeed([hopOnly, empty]));
+    }
+
+    [Theory]
     [InlineData(200, false)]
     [InlineData(200, true)]
     [InlineData(503, false)]
@@ -92,6 +172,60 @@ public class AndroidSubscriptionRefreshTests
             Assert.NotEqual(oldTarget.Name, saved.GetValueOrDefault("selected_server_name"));
             Assert.Equal(Feed, saved["subscription_url"]);
         }
+    }
+
+    [Fact]
+    public void SaveServerLinks_KeepsTheHopAndSelectsTheChainedTarget()
+    {
+        var hop = new VlessServerEntry
+        {
+            Name = "relay",
+            Protocol = "turnrelay",
+            Server = "203.0.113.20",
+            Port = 53492,
+            OutboundId = "turnrelay-hop-1",
+            TurnRelay = new TurnRelayConfig
+            {
+                TurnServer = "192.0.2.10:3478",
+                TurnUsername = "user",
+                TurnPassword = "secret",
+                Password = "exit-secret",
+                ServerFingerprint = new string('a', 64),
+                Connections = 2,
+                Mode = "dtls",
+            },
+        };
+        const string targetUri =
+            "vless://00000000-0000-4000-8000-000000000001@exit.invalid:443?security=none" +
+            "&outbound=target-1&detour=turnrelay-hop-1#exit";
+        var target = VlessUriParser.Parse(targetUri);
+
+        using var prefs = new PreferenceFile(new()
+        {
+            ["subscriptions_json"] = JsonSerializer.Serialize(new[]
+            {
+                new SubscriptionEntry { Url = Feed, Servers = [VlessUriParser.Parse(targetUri)] }
+            })
+        });
+        var saved = AndroidSubscriptionRefresh.SaveServerLinks(
+            new[] { hop, target }, targetUri, "qr-command",
+            prefs.Read, prefs.Commit, JsonSerializerOptions.Default);
+
+        Assert.True(saved);
+        Assert.Equal(2, prefs.Standalone.Count);
+        Assert.Equal("exit", prefs.Read(AndroidSubscriptionRefresh.SelectedName));
+        Assert.Equal(targetUri, prefs.Read(AndroidSubscriptionRefresh.ManualUri));
+        Assert.Equal("manual", prefs.Read(AndroidSubscriptionRefresh.ConfigMode));
+
+        var resolved = Assert.IsType<VlessServerEntry>(prefs.Resolve("qr-command"));
+        var config = prefs.Prepare(resolved);
+        Assert.Contains(config.Servers, row => row.IsTurnRelay && row.OutboundId == "turnrelay-hop-1");
+
+        prefs.Commit(new Dictionary<string, string?>
+        {
+            ["servers_json"] = JsonSerializer.Serialize(new[] { hop })
+        });
+        Assert.Null(prefs.Resolve("qr-command"));
     }
 
     [Fact]

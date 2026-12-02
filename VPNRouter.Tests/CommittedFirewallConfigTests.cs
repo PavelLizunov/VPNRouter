@@ -54,7 +54,6 @@ public sealed class CommittedFirewallConfigTests
             logger: null,
             runner: fake,
             currentConfigPath: nonExistentPath,
-            markerPath: Path.Combine(Path.GetTempPath(), $"marker-{Guid.NewGuid():N}.marker"),
             hostResolver: null,
             pfConfPath: Path.Combine(Path.GetTempPath(), $"pf-{Guid.NewGuid():N}.conf"),
             rulesPath: Path.Combine(Path.GetTempPath(), $"rules-{Guid.NewGuid():N}.conf"),
@@ -105,5 +104,23 @@ public sealed class CommittedFirewallConfigTests
 
         Assert.Equal(expected, linuxIps);
         Assert.Equal(expected, macIps);
+    }
+
+    [Fact]
+    public void ParseServerIps_AllowsTurnDestinationForTurnRelay()
+    {
+        const string configJson = """
+        {
+          "outbounds": [
+            { "type": "turnrelay", "server": "198.51.100.30", "turn_server": "192.0.2.10:3478" },
+            { "type": "turnrelay", "server": "198.51.100.31", "turn_server": "[2001:db8::10]:3478" }
+          ]
+        }
+        """;
+        var fake = new FakeProcessRunner();
+        var expected = new[] { "192.0.2.10", "2001:db8::10" };
+
+        Assert.Equal(expected, new LinuxFirewallManager(runner: fake).ParseServerIps(configJson));
+        Assert.Equal(expected, new MacFirewallManager(runner: fake).ParseServerIps(configJson));
     }
 }

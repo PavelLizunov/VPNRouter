@@ -13,12 +13,15 @@ demand or bundled with the installer, not statically linked into the managed cod
 |---|---|---|---|
 | sing-box | Core VPN/proxy engine (TUN, VLESS+Reality, DNS) | https://github.com/SagerNet/sing-box | GPL-3.0 |
 | sing-box-vpnctl | sing-box fork bundled with desktop builds (pinned release in `build.ps1`) | https://github.com/PavelLizunov/sing-box-vpnctl | GPL-3.0 (sing-box derivative) |
-| libcronet.dll | naive outbound transport on Windows, from the sing-box release | https://github.com/SagerNet/sing-box/releases | see upstream release (Chromium components) |
+| sing-trusttunnel | TrustTunnel transport linked into the sing-box-vpnctl core | https://github.com/xchacha20-poly1305/sing-trusttunnel | GPL-3.0-or-later |
+| Mieru | Mieru transport linked into the sing-box-vpnctl core | https://github.com/enfein/mieru | GPL-3.0 |
 | Mullvad win-split-tunnel driver | Windows per-app split tunneling (exclude mode) | https://github.com/mullvad/win-split-tunnel | GPL-3.0-or-later / MPL-2.0 (see `LICENSE.split-tunnel`) |
 | slipstream-client | DNS-tunnel transport bundled on Windows | https://github.com/Mygod/slipstream-rust | see upstream repository |
 | libbox.aar | sing-box gomobile binding (Android) | https://github.com/SagerNet/sing-box (experimental/libbox) | GPL-3.0 |
 | Zapret / winws | DPI bypass (Discord / YouTube) | https://github.com/Flowseal/zapret-discord-youtube , https://github.com/bol-van/zapret | see upstream repositories |
 | Telegram proxy (tg-ws-proxy) | Telegram proxy | fetched on demand from its upstream GitHub release (see `TgProxyUpdater`) | see upstream repository |
+| Country flags | Simple subscription picker | https://github.com/lipis/flag-icons/tree/v7.5.0 | MIT |
+| DB-IP IP to Country Lite (November 2026) | Local approximate country for literal server IP addresses | https://db-ip.com/db/download/ip-to-country-lite | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | GeoIP / geosite rule-sets | RU-bypass / routing | sing-box rule-sets + MaxMind GeoLite2 | respective upstream terms (e.g. MaxMind GeoLite2 EULA) |
 
 ## .NET / NuGet libraries

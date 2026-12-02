@@ -27,11 +27,6 @@ namespace VPNRouter.Android;
 public partial class AndroidApp
 {
 
-    private void ShowSettings()
-    {
-        OpenAdvancedShell(AdvancedTab.Settings);
-    }
-
     private void ReseedNetworkTabState()
     {
         _settingsLoading = true;

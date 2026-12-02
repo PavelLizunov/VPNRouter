@@ -75,6 +75,8 @@ public sealed class VpnEngineApplyStructuralChangeTests
     [InlineData("failover-linux-exit-unknown")]
     [InlineData("verified-free-missing-rule-set")]
     [InlineData("verified-free-invalid-native")]
+    [InlineData("verified-assistant-invalid-native")]
+    [InlineData("verified-assistant-missing-route")]
     [InlineData("damaged-built-in")]
     [InlineData("missing-custom-config")]
     [InlineData("imported-unreadable-srs")]
@@ -226,6 +228,12 @@ public sealed class VpnEngineApplyStructuralChangeTests
                 {
                     initialHandle.ExitQueryUnavailable = true;
                 }
+                else if (OperatingSystem.IsMacOS())
+                {
+                    SetField(singBox, "_macLaunchPending", true);
+                    SetField(singBox, "_macPrivilegeLaunchId", Guid.NewGuid().ToString("N"));
+                    runner.OnRun(_ => true, new ProcessResult(66, "", "", TimeSpan.Zero, false));
+                }
                 else
                 {
                     // An absent recorded child refuses escalation before any signal.
@@ -343,17 +351,59 @@ public sealed class VpnEngineApplyStructuralChangeTests
                     Assert.True(Assert.IsType<bool>(GetField(health!, "_shouldBeRunning")));
                 }
             }
-            else if (scenario.StartsWith("verified-free-", StringComparison.Ordinal))
+            else if (scenario.StartsWith("verified-free-", StringComparison.Ordinal)
+                || scenario.StartsWith("verified-assistant-", StringComparison.Ordinal))
             {
+                bool missingRoute = scenario == "verified-assistant-missing-route";
                 runner.OnRun(r => r.Arguments.SequenceEqual(["check", "-c", "stdin"]),
-                    new ProcessResult(1, "", "", TimeSpan.Zero, false));
+                    new ProcessResult(missingRoute ? 0 : 1, "", "", TimeSpan.Zero, false));
                 var previous = SettingsLoader.Copy(settings);
                 previous.Vless.ActiveServer = "previous selection";
                 SetField(engine, "_failoverSettingsContext", previous);
-                settings.Vless.Servers[0].UseAsSingleOutbound = true;
                 bool saved = false;
-                result = await engine.ConnectVerifiedFreeConfigAsync(settings, () => saved = true,
-                    skipVpnConflictCheck: false, TestContext.Current.CancellationToken);
+                if (scenario.StartsWith("verified-assistant-", StringComparison.Ordinal))
+                {
+                    var accepted = new AcceptedTunnelInfo(previous, originalJson, "", null,
+                        new Dictionary<string, VlessServerEntry>());
+                    engine.CommitTunnelInfo(accepted);
+                    bool staleSaveCalled = false;
+                    var obsolete = new AcceptedTunnelInfo(previous, originalJson, "", null,
+                        new Dictionary<string, VlessServerEntry>());
+                    Action saveStaleSelection = () => staleSaveCalled = true;
+                    Action unexpectedRestore = () => throw new InvalidOperationException("Unexpected settings restore.");
+                    Assert.False(await engine.RestoreAssistantSettingsAsync(obsolete, saveStaleSelection,
+                        unexpectedRestore, TestContext.Current.CancellationToken));
+                    Assert.False(await engine.RestoreAssistantSettingsAsync(null, saveStaleSelection,
+                        unexpectedRestore, TestContext.Current.CancellationToken));
+                    Assert.False(staleSaveCalled);
+                    await Assert.ThrowsAsync<IOException>(() => engine.RestoreAssistantSettingsAsync(accepted,
+                        () => throw new IOException("Synthetic save failure"),
+                        unexpectedRestore, TestContext.Current.CancellationToken));
+                    Assert.False(initialHandle.HasExited);
+                    Assert.Same(accepted, engine.AcceptedTunnel);
+                    settings.App.RoutingMode = "split";
+                    settings.App.RoutingAppsMode = "include";
+                    settings.App.RoutingAppsInclude = ["chrome.exe"];
+                    settings.App.RoutingAppsIncludeInitialized = true;
+                    bool routeInspected = false;
+                    bool CheckRegionalRoute(AcceptedTunnelInfo generated)
+                    {
+                        routeInspected = true;
+                        return generated.RoutesRussianTrafficDirect();
+                    }
+                    result = await engine.ConnectVerifiedAppRoutingAsync(settings,
+                        new AssistantRouteIntent(accepted, "chrome.exe", VerifyRoute: missingRoute ? CheckRegionalRoute : null),
+                        () => saved = true, skipVpnConflictCheck: false, TestContext.Current.CancellationToken);
+                    Assert.Equal(missingRoute, routeInspected);
+                    Assert.Same(accepted, engine.AcceptedTunnel);
+                    Assert.Same(initialHandle, singBox.OwnedProcessHandle);
+                }
+                else
+                {
+                    settings.Vless.Servers[0].UseAsSingleOutbound = true;
+                    result = await engine.ConnectVerifiedFreeConfigAsync(settings, () => saved = true,
+                        skipVpnConflictCheck: false, TestContext.Current.CancellationToken);
+                }
                 Assert.False(saved);
                 Assert.Equal("previous selection", previous.Vless.ActiveServer);
                 Assert.DoesNotContain("Stopping...", statuses);
@@ -391,7 +441,7 @@ public sealed class VpnEngineApplyStructuralChangeTests
                 Assert.DoesNotContain(fakeHttp.SentRequests, r => r.Method != HttpMethod.Get);
             }
             Assert.Empty(runner.StartCalls);
-            if (importedSet || scenario == "verified-free-invalid-native")
+            if (importedSet || scenario is "verified-free-invalid-native" or "verified-assistant-invalid-native" or "verified-assistant-missing-route")
             {
                 var check = Assert.Single(runner.RunCalls);
                 Assert.Equal(new[] { "check", "-c", "stdin" }, check.Arguments);
@@ -411,6 +461,11 @@ public sealed class VpnEngineApplyStructuralChangeTests
                 Assert.Equal(Path.GetFullPath(deployed), check.ExecutablePath);
                 var json = System.Text.Json.Nodes.JsonNode.Parse(check.StdinInput!)!;
                 Assert.Equal(VPNRouter.Core.AppPaths.GeoIpRuPath, (string?)json["route"]!["rule_set"]![0]!["path"]);
+            }
+            else if (refusedStop && OperatingSystem.IsMacOS())
+            {
+                var stop = Assert.Single(runner.RunCalls);
+                Assert.Contains("\"op\":\"stop_launch\"", stop.StdinInput, StringComparison.Ordinal);
             }
             else
             {
@@ -439,6 +494,21 @@ public sealed class VpnEngineApplyStructuralChangeTests
             }
 
             Assert.DoesNotContain(statuses, s => s.StartsWith("Apply failed:") && s != expectedFailure);
+
+            if (scenario.StartsWith("verified-assistant-", StringComparison.Ordinal))
+            {
+                initialHandle.SignalExit(0);
+                engine.Stop();
+                Assert.Null(engine.AcceptedTunnel);
+                statuses.Clear();
+                bool settingsRestored = false;
+                Assert.True(await engine.RestoreAssistantSettingsAsync(null, () => settingsRestored = true,
+                    () => throw new InvalidOperationException("Unexpected rollback after Stop."),
+                    TestContext.Current.CancellationToken));
+                Assert.True(settingsRestored);
+                Assert.Empty(statuses);
+                Assert.Empty(runner.StartCalls);
+            }
         }
         finally
         {
@@ -588,6 +658,7 @@ public sealed class VpnEngineApplyStructuralChangeTests
         var tempDir = Path.Combine(Path.GetTempPath(), $"vpnrouter-apply-exactfail-{Guid.NewGuid():N}");
         VPNRouter.Core.AppPaths.OverrideDataDir(tempDir);
         Directory.CreateDirectory(VPNRouter.Core.AppPaths.ConfigDir);
+        File.WriteAllText(VPNRouter.Core.AppPaths.CurrentConfigPath, "{}");
 
         var profilesDir = VPNRouter.Core.AppPaths.ProfilesDir;
         Directory.CreateDirectory(profilesDir);

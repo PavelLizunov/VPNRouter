@@ -315,6 +315,14 @@ public class SingBoxOutbound
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Flow { get; set; }
 
+    [JsonPropertyName("security")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? VmessSecurity { get; set; }
+
+    [JsonPropertyName("alter_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? AlterId { get; set; }
+
     [JsonPropertyName("detour")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Detour { get; set; }
@@ -427,6 +435,66 @@ public class SingBoxOutbound
     [JsonPropertyName("plugin_opts")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PluginOpts { get; set; }
+
+    [JsonPropertyName("provider")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TurnRelayProvider { get; set; }
+
+    [JsonPropertyName("server_type")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TurnRelayServerType { get; set; }
+
+    [JsonPropertyName("turn_server")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TurnServer { get; set; }
+
+    [JsonPropertyName("turn_username")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TurnUsername { get; set; }
+
+    [JsonPropertyName("turn_password")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TurnPassword { get; set; }
+
+    [JsonPropertyName("server_fingerprint")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TurnRelayServerFingerprint { get; set; }
+
+    [JsonPropertyName("connections")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TurnRelayConnections { get; set; }
+
+    [JsonPropertyName("mode")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TurnRelayMode { get; set; }
+
+    [JsonPropertyName("udp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Udp { get; set; }
+
+    [JsonIgnore]
+    public bool? TurnRelayUdp { get => Udp; set => Udp = value; }
+
+    [JsonPropertyName("port_bindings")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<MieruPortBinding>? MieruPortBindings { get; set; }
+
+    [JsonPropertyName("multiplexing")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MieruMultiplexing { get; set; }
+
+    [JsonPropertyName("handshake_mode")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MieruHandshakeMode { get; set; }
+}
+
+public class MieruPortBinding
+{
+    [JsonPropertyName("port")]
+    public int Port { get; set; }
+
+    [JsonPropertyName("transport")]
+    public string Transport { get; set; } = string.Empty;
 }
 
 public class Hysteria2Obfs
@@ -448,6 +516,10 @@ public class TlsConfig
 
     [JsonPropertyName("insecure")]
     public bool Insecure { get; set; } = false;
+
+    [JsonPropertyName("certificate_public_key_sha256")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? CertificatePublicKeySha256 { get; set; }
 
     [JsonPropertyName("reality")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

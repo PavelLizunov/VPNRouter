@@ -23,13 +23,24 @@ public static class SubscriptionFetcher
     private static readonly IReadOnlyDictionary<string, string> SubscriptionHeaders =
         new Dictionary<string, string>
         {
-            ["X-VPNRouter-Capabilities"] = "detour-v1"
+            ["X-VPNRouter-Capabilities"] = "detour-v1, vmess-v1"
         };
 
-    private static IReadOnlyDictionary<string, string> GetSubscriptionHeaders(bool secure) =>
-        secure && SingBoxFeatures.DnsttAvailable
-            ? new Dictionary<string, string> { ["X-VPNRouter-Capabilities"] = "detour-v1, dnstt-v1" }
-            : SubscriptionHeaders;
+    private static IReadOnlyDictionary<string, string> GetSubscriptionHeaders(bool secure)
+    {
+        if (!secure) return SubscriptionHeaders;
+
+        var capabilities = new List<string> { "detour-v1" };
+        if (SingBoxFeatures.DnsttAvailable) capabilities.Add("dnstt-v1");
+        if (SingBoxFeatures.TurnRelayAvailable) capabilities.Add("turnrelay-v1");
+        capabilities.Add("vmess-v1");
+        if (SingBoxFeatures.TrustTunnelAvailable) capabilities.Add("trusttunnel-v1");
+        if (SingBoxFeatures.MieruAvailable) capabilities.Add("mieru-v1");
+        return new Dictionary<string, string>
+        {
+            ["X-VPNRouter-Capabilities"] = string.Join(", ", capabilities),
+        };
+    }
 
     public static async Task<List<VlessServerEntry>> FetchAsync(string url, ILogger? logger = null, CancellationToken ct = default)
     {
@@ -86,8 +97,8 @@ public static class SubscriptionFetcher
                 return (result, 0, userInfo, false);
             }
 
-            var allowDnstt = secure && (httpResp.FinalUri ?? parsedUri).Scheme == Uri.UriSchemeHttps;
-            result = ParseBody(response, out droppedPlaceholders, out skippedChains, logger, allowDnstt);
+            var allowSecureTransports = secure && (httpResp.FinalUri ?? parsedUri).Scheme == Uri.UriSchemeHttps;
+            result = ParseBody(response, out droppedPlaceholders, out skippedChains, logger, allowSecureTransports);
 
             if (droppedPlaceholders > 0)
             {
@@ -114,12 +125,12 @@ public static class SubscriptionFetcher
         ParseBody(responseBody, out droppedPlaceholders, out _, logger);
 
     private static List<VlessServerEntry> ParseBody(
-        string responseBody, out int droppedPlaceholders, out bool skippedChains, ILogger? logger, bool allowDnstt = true)
+        string responseBody, out int droppedPlaceholders, out bool skippedChains, ILogger? logger, bool allowSecureTransports = true)
     {
         var lines = DecodeToShareUris(responseBody, logger, out skippedChains);
         if (skippedChains)
             logger?.Warning("[Subscription] Skipped entries with an unsupported proxy chain");
-        var result = DeduplicateServers(ParseShareUris(lines, logger, out droppedPlaceholders, allowDnstt), logger);
+        var result = DeduplicateServers(ParseShareUris(lines, logger, out droppedPlaceholders, allowSecureTransports), logger);
 
         if (result.Count >= 500)
             logger?.Warning("[Subscription] Large subscription: {Count} servers — may impact performance", result.Count);
@@ -186,15 +197,18 @@ public static class SubscriptionFetcher
     }
 
     private static List<VlessServerEntry> ParseShareUris(
-        IEnumerable<string> lines, ILogger? logger, out int droppedPlaceholders, bool allowDnstt)
+        IEnumerable<string> lines, ILogger? logger, out int droppedPlaceholders, bool allowSecureTransports)
     {
         droppedPlaceholders = 0;
         var result = new List<VlessServerEntry>();
 
         foreach (var line in lines)
         {
-            if ((!allowDnstt && line.StartsWith(DnsttUriParser.Prefix, StringComparison.OrdinalIgnoreCase))
-                || !ServerUriParser.IsSupportedScheme(line))
+            if (!allowSecureTransports && (line.StartsWith(DnsttUriParser.Prefix, StringComparison.OrdinalIgnoreCase)
+                || line.StartsWith(TurnRelayUriParser.Prefix, StringComparison.OrdinalIgnoreCase)
+                || NativeTransportUriParser.HasScheme(line)))
+                continue;
+            if (!ServerUriParser.IsSupportedScheme(line))
                 continue;
 
             try
@@ -224,13 +238,91 @@ public static class SubscriptionFetcher
 
     private static List<VlessServerEntry> DeduplicateServers(List<VlessServerEntry> result, ILogger? logger)
     {
-        var deduped = result.DistinctBy(e =>
-            (e.Server, e.Port, e.Uuid, e.Flow, e.Username, e.Password, e.OutboundId, e.DetourVia,
-                e.Dnstt?.Domain, e.Dnstt?.NoiseKey, e.Dnstt?.SshHostKey, e.Dnstt?.SshPrivateKey)).ToList();
+        var deduped = result.DistinctBy(DedupeKey).ToList();
         if (deduped.Count < result.Count)
             logger?.Information("[Subscription] Deduplicated {Before}→{After} servers",
                 result.Count, deduped.Count);
         return deduped;
+    }
+
+    private readonly record struct ServerDedupKey(
+        string Protocol,
+        string Server,
+        int Port,
+        string Uuid,
+        string Flow,
+        string Username,
+        string Password,
+        string OutboundId,
+        string DetourVia,
+        string? VmessSecurity,
+        int? AlterId,
+        bool? TlsEnabled,
+        string? TlsServerName,
+        bool? TlsInsecure,
+        string? TlsFingerprint,
+        string? TlsAlpn,
+        string? TransportType,
+        string? TransportPath,
+        string? TransportHost,
+        string? DnsttDomain,
+        string? DnsttNoiseKey,
+        string? DnsttSshHostKey,
+        string? DnsttSshPrivateKey,
+        string? TurnRelayProvider,
+        string? TurnRelayServerType,
+        string? TurnRelayServer,
+        string? TurnRelayUsername,
+        string? TurnRelayPassword,
+        string? TurnRelayTargetPassword,
+        string? TurnRelayFingerprint,
+        int? TurnRelayConnections,
+        string? TurnRelayMode,
+        bool? TurnRelayUdp,
+        TrustTunnelProfile? TrustTunnel,
+        MieruProfile? Mieru);
+
+    private static ServerDedupKey DedupeKey(VlessServerEntry entry)
+    {
+        var protocol = (entry.Protocol ?? "vless").Trim().ToLowerInvariant();
+        var isVmess = protocol == "vmess";
+        var isTrustTunnel = protocol == "trusttunnel";
+        return new ServerDedupKey(
+            Protocol: isVmess || isTrustTunnel || protocol == "mieru" ? protocol : string.Empty,
+            Server: entry.Server,
+            Port: entry.Port,
+            Uuid: entry.Uuid,
+            Flow: entry.Flow,
+            Username: entry.Username,
+            Password: entry.Password,
+            OutboundId: entry.OutboundId,
+            DetourVia: entry.DetourVia,
+            VmessSecurity: isVmess ? entry.VmessSecurity : null,
+            AlterId: isVmess ? entry.AlterId : null,
+            TlsEnabled: isVmess ? entry.Tls?.Enabled : null,
+            TlsServerName: isVmess || isTrustTunnel ? entry.Tls?.ServerName : null,
+            TlsInsecure: isVmess ? entry.Tls?.Insecure : null,
+            TlsFingerprint: isVmess ? entry.Tls?.Fingerprint : null,
+            TlsAlpn: isVmess ? entry.Tls?.Alpn : null,
+            TransportType: isVmess ? entry.Transport?.Type : null,
+            TransportPath: isVmess ? entry.Transport?.Path : null,
+            TransportHost: isVmess ? VmessUriParser.HostHeader(entry) : null,
+            DnsttDomain: entry.Dnstt?.Domain,
+            DnsttNoiseKey: entry.Dnstt?.NoiseKey,
+            DnsttSshHostKey: entry.Dnstt?.SshHostKey,
+            DnsttSshPrivateKey: entry.Dnstt?.SshPrivateKey,
+            TurnRelayProvider: entry.TurnRelay?.Provider,
+            TurnRelayServerType: entry.TurnRelay?.ServerType,
+            TurnRelayServer: entry.TurnRelay?.TurnServer,
+            TurnRelayUsername: entry.TurnRelay?.TurnUsername,
+            TurnRelayPassword: entry.TurnRelay?.TurnPassword,
+            TurnRelayTargetPassword: entry.TurnRelay?.Password,
+            TurnRelayFingerprint: entry.TurnRelay?.ServerFingerprint,
+            TurnRelayConnections: entry.TurnRelay?.Connections,
+            TurnRelayMode: entry.TurnRelay?.Mode,
+            TurnRelayUdp: entry.TurnRelay?.Udp,
+            TrustTunnel: entry.TrustTunnel,
+            Mieru: entry.Mieru);
     }
 
     public static async Task<int> RefreshEntryAsync(
@@ -278,12 +370,20 @@ internal sealed class NativeSubscriptionRows
         public string? Via { get; } = via;
         public string? ShareUri { get; } = uri;
         public string? DisplayName => ShareUri is null ? null :
-            Uri.UnescapeDataString(ShareUri[(ShareUri.LastIndexOf('#') + 1)..]);
+            ShareUri.StartsWith(VmessUriParser.Prefix, StringComparison.OrdinalIgnoreCase)
+                ? VmessUriParser.TryParse(ShareUri)?.Name
+                : Uri.UnescapeDataString(ShareUri[(ShareUri.LastIndexOf('#') + 1)..]);
         public string? OutboundId { get; set; }
         public string? DetourId { get; set; }
 
-        private bool? _usable;
-        public bool IsUsableHop => _usable ??= canChain && ShareUri is not null && VlessUriParser.TryParse(ShareUri) is not null;
+        private VlessServerEntry? _parsed;
+        private bool? _usableUpstream;
+        private bool? _usableTarget;
+        internal VlessServerEntry? Parsed => _parsed ??= ShareUri is null ? null : ServerUriParser.TryParse(ShareUri);
+        public bool IsUsableUpstream => _usableUpstream ??=
+            canChain && Parsed is { } upstream && SubscriptionChainSelection.IsUsableChainUpstream(upstream);
+        public bool IsUsableTarget => _usableTarget ??=
+            canChain && Parsed is { } target && SubscriptionChainSelection.IsUsableChainTarget(target);
     }
 
     private readonly List<Row> _rows = new();
@@ -307,16 +407,27 @@ internal sealed class NativeSubscriptionRows
         foreach (var target in _rows.Where(row => row.Via is not null))
         {
             var matches = byName[target.Via];
-            if (!allowChains || string.IsNullOrEmpty(target.Via) || !target.IsUsableHop ||
+            if (!allowChains || string.IsNullOrEmpty(target.Via) || !target.IsUsableTarget ||
                 string.IsNullOrEmpty(target.DisplayName) || byDisplayName[target.DisplayName].Count() != 1 ||
-                matches.Count() != 1 || matches.First() is not { Via: null, IsUsableHop: true } upstream)
+                matches.Count() != 1 || matches.First() is not { Via: null, IsUsableUpstream: true } upstream)
             {
                 skippedChains = true;
                 continue;
             }
 
-            upstream.OutboundId ??= Guid.NewGuid().ToString("N");
-            target.DetourId = upstream.OutboundId;
+            if (upstream.Parsed is { IsTurnRelay: true } relay)
+            {
+                // The TurnRelay payload already carries its own `id`; the target must
+                // reference that exact opaque id and the payload must never gain a
+                // query string, which would corrupt its base64url document.
+                upstream.OutboundId = relay.OutboundId;
+                target.DetourId = relay.OutboundId;
+            }
+            else
+            {
+                upstream.OutboundId ??= Guid.NewGuid().ToString("N");
+                target.DetourId = upstream.OutboundId;
+            }
             target.OutboundId = Guid.NewGuid().ToString("N");
         }
 
@@ -325,12 +436,20 @@ internal sealed class NativeSubscriptionRows
         {
             if (row.ShareUri is null || (row.Via is not null && row.DetourId is null)) continue;
             var uri = row.ShareUri;
-            if (row.OutboundId is not null)
+            if (row.OutboundId is not null &&
+                !uri.StartsWith(TurnRelayUriParser.Prefix, StringComparison.OrdinalIgnoreCase))
             {
-                // Both native VLESS mappers emit a query followed by an escaped name fragment.
-                var metadata = "&outbound=" + row.OutboundId;
-                if (row.DetourId is not null) metadata += "&detour=" + row.DetourId;
-                uri = uri.Insert(uri.IndexOf('#'), metadata);
+                if (uri.StartsWith(VmessUriParser.Prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    uri = VmessUriParser.AddChainMetadata(uri, row.OutboundId, row.DetourId);
+                }
+                else
+                {
+                    // Both native VLESS mappers emit a query followed by an escaped name fragment.
+                    var metadata = "&outbound=" + row.OutboundId;
+                    if (row.DetourId is not null) metadata += "&detour=" + row.DetourId;
+                    uri = uri.Insert(uri.IndexOf('#'), metadata);
+                }
             }
             uris.Add(uri);
         }

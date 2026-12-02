@@ -192,6 +192,7 @@ public sealed class ServerFeature
         var serverName = string.IsNullOrWhiteSpace(server.Name) ? $"{server.Server}:{server.Port}" : server.Name;
 
         settings.Vless ??= new VlessConfig();
+        settings.App.SubscriptionPreference = null;
 
         if (match.IsSubscription)
         {
@@ -262,7 +263,12 @@ public sealed class ServerFeature
         if (match.Server == null)
             throw new RouterException("not_found", "Server not found");
 
+        ct.ThrowIfCancellationRequested();
         var server = match.Server;
+        if (!string.IsNullOrEmpty(server.DetourVia) || server.IsTurnRelay || server.Dnstt != null ||
+            string.Equals(server.Protocol, "dnstt", StringComparison.OrdinalIgnoreCase))
+            return new { id, reachable = false, latencyMs = (int?)null, requiresTunnel = true };
+
         var probe = await TcpTlsProbe.ProbeServerAsync(server, ct);
         var reachable = probe.Status is ServerProbeStatus.Ok
                                       or ServerProbeStatus.Slow
@@ -296,7 +302,7 @@ public sealed class ServerFeature
         var server = match.Server;
         // This verifier has no server pool and cannot resolve an upstream detour.
         // Do not silently verify the target over a direct connection instead.
-        if (!string.IsNullOrEmpty(server.DetourVia))
+        if (!string.IsNullOrEmpty(server.DetourVia) || server.IsTurnRelay)
             return new { id, ok = false, latencyMs = (int?)null, error = "UnsupportedByVerifier" };
 
         progress?.Invoke(new { id, stage = "verify_start", completed = 0, total = 1 });

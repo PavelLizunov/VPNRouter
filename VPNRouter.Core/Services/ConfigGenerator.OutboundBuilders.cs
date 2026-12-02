@@ -52,7 +52,7 @@ public static partial class ConfigGenerator
         }
     }
 
-    private static SingBoxOutbound BuildVlessOutbound(VlessServerEntry entry, string tag)
+    internal static SingBoxOutbound BuildVlessOutbound(VlessServerEntry entry, string tag)
     {
         var protocol = (entry.Protocol ?? "vless").ToLowerInvariant();
         var outbound = protocol switch
@@ -63,11 +63,87 @@ public static partial class ConfigGenerator
             "shadowsocks" => BuildShadowsocksOutbound(entry, tag),
             "ss"          => BuildShadowsocksOutbound(entry, tag),
             "naive"       => BuildNaiveOutbound(entry, tag),
+            "vmess"       => BuildVmessOutbound(entry, tag),
+            "trusttunnel" => BuildTrustTunnelOutbound(entry, tag),
+            "mieru"       => BuildMieruOutbound(entry, tag),
             "dns-tunnel"  => BuildDnsTunnelOutbound(entry, tag),
+            "turnrelay"   => throw new InvalidOperationException(
+                "ConfigGenerator: a TurnRelay row is a chain entry only; it cannot be built as a standalone proxy outbound."),
             _             => BuildVlessOutboundCore(entry, tag),
         };
         outbound.SourceServer = entry;
         return outbound;
+    }
+
+    internal static SingBoxOutbound BuildTurnRelayOutbound(VlessServerEntry entry, string tag)
+    {
+        if (!SingBoxFeatures.TurnRelayAvailable || entry.TurnRelay is not { } profile ||
+            !profile.IsComplete() || !TurnRelayConfig.IsLiteralIp(entry.Server) ||
+            entry.Port is < 1 or > 65535 || !TurnRelayUriParser.IsValidId(entry.OutboundId))
+            throw new InvalidOperationException(
+                "ConfigGenerator: TurnRelay requires a compatible core and a complete chain entry.");
+
+        return new SingBoxOutbound
+        {
+            Type = "turnrelay",
+            Tag = tag,
+            Server = entry.Server,
+            ServerPort = entry.Port,
+            Password = profile.Password,
+            TurnRelayProvider = string.IsNullOrEmpty(profile.Provider)
+                ? TurnRelayConfig.DefaultProvider : profile.Provider,
+            TurnRelayServerType = string.IsNullOrEmpty(profile.ServerType)
+                ? TurnRelayConfig.DefaultServerType : profile.ServerType,
+            TurnServer = profile.TurnServer,
+            TurnUsername = profile.TurnUsername,
+            TurnPassword = profile.TurnPassword,
+            TurnRelayServerFingerprint = profile.ServerFingerprint,
+            TurnRelayConnections = profile.Connections,
+            TurnRelayMode = profile.Mode,
+            Udp = profile.Udp,
+            DomainResolver = new DomainResolverValue("local-dns", "prefer_ipv4"),
+            SourceServer = entry,
+        };
+    }
+
+    private static SingBoxOutbound BuildTrustTunnelOutbound(VlessServerEntry entry, string tag)
+    {
+        if (!SingBoxFeatures.TrustTunnelAvailable || entry.TrustTunnel is not { } profile)
+            throw new InvalidOperationException("TrustTunnel requires a compatible core and a complete profile.");
+        return new SingBoxOutbound
+        {
+            Type = "trusttunnel",
+            Tag = tag,
+            Server = entry.Server,
+            ServerPort = entry.Port,
+            Username = entry.Username,
+            Password = entry.Password,
+            Quic = profile.Quic,
+            Udp = profile.Udp,
+            Tls = new TlsConfig
+            {
+                Enabled = true,
+                ServerName = entry.Tls?.ServerName ?? entry.Server,
+                CertificatePublicKeySha256 = profile.CertificatePublicKeySha256 is { } pin ? [pin] : null,
+            },
+        };
+    }
+
+    private static SingBoxOutbound BuildMieruOutbound(VlessServerEntry entry, string tag)
+    {
+        if (!SingBoxFeatures.MieruAvailable || entry.Mieru is not { } profile || !profile.IsValid())
+            throw new InvalidOperationException("Mieru requires a compatible core and a complete profile.");
+        return new SingBoxOutbound
+        {
+            Type = "mieru",
+            Tag = tag,
+            Server = entry.Server,
+            Username = entry.Username,
+            Password = entry.Password,
+            MieruPortBindings = [new MieruPortBinding { Port = entry.Port, Transport = profile.Transport }],
+            MieruMultiplexing = profile.Multiplexing,
+            MieruHandshakeMode = profile.HandshakeMode,
+        };
     }
 
     private static SingBoxOutbound BuildDnsTunnelOutbound(VlessServerEntry entry, string tag)
@@ -115,6 +191,7 @@ public static partial class ConfigGenerator
     {
         var transport = entry.Transport ?? new VlessTransportConfig();
         var transportType = transport.Type ?? "tcp";
+        var tls = BuildTlsConfig(entry);
 
         return new SingBoxOutbound
         {
@@ -126,10 +203,71 @@ public static partial class ConfigGenerator
             Flow       = (string.IsNullOrEmpty(entry.Flow)
                           || transportType.Equals("xhttp", StringComparison.OrdinalIgnoreCase))
                 ? null : entry.Flow,
-            Tls        = BuildTlsConfig(entry),
+            // libbox constructs a TLS dialer whenever VLESS has a TLS object.
+            Tls        = tls.Enabled ? tls : null,
             Transport  = transportType.Equals("tcp", StringComparison.OrdinalIgnoreCase)
                 ? null
                 : BuildTransportConfig(transportType, transport),
+            DomainResolver = "local-dns",
+            TcpKeepAlive         = "30s",
+            TcpKeepAliveInterval = "30s",
+        };
+    }
+
+    internal static SingBoxOutbound BuildVmessOutbound(VlessServerEntry entry, string tag)
+    {
+        if (entry.AlterId != 0)
+            throw new InvalidOperationException(
+                "ConfigGenerator: VMess requires AEAD alter_id 0; legacy alter_id is unsupported.");
+
+        if (!VmessUriParser.TryNormalizeAeadSecurity(entry.VmessSecurity, out var security))
+            throw new InvalidOperationException(
+                "ConfigGenerator: VMess requires an AEAD cipher (aes-128-gcm or chacha20-poly1305).");
+
+        var transportType = (entry.Transport?.Type ?? "tcp").Trim().ToLowerInvariant();
+        if (transportType.Length == 0) transportType = "tcp";
+        if (transportType != "tcp" && transportType != "ws")
+            throw new InvalidOperationException(
+                "ConfigGenerator: VMess supports tcp and ws transports only.");
+
+        var tlsEnabled = entry.Tls?.Enabled == true
+            || string.Equals(entry.Security, "tls", StringComparison.OrdinalIgnoreCase);
+        TlsConfig? tls = tlsEnabled ? BuildTlsConfig(entry) : null;
+        if (tls != null)
+        {
+            tls.Enabled = true;
+            if (string.IsNullOrWhiteSpace(tls.ServerName))
+                tls.ServerName = entry.Server;
+        }
+
+        TransportConfig? transport = null;
+        if (transportType == "ws")
+        {
+            var host = VmessUriParser.HostHeader(entry);
+            if (string.IsNullOrWhiteSpace(host) && tlsEnabled)
+                host = tls?.ServerName;
+            var path = entry.Transport?.Path;
+            transport = new TransportConfig
+            {
+                Type = "ws",
+                Path = string.IsNullOrEmpty(path) ? "/" : path,
+                Headers = string.IsNullOrWhiteSpace(host)
+                    ? null
+                    : new Dictionary<string, string> { ["Host"] = host },
+            };
+        }
+
+        return new SingBoxOutbound
+        {
+            Type       = "vmess",
+            Tag        = tag,
+            Server     = entry.Server,
+            ServerPort = entry.Port,
+            Uuid       = entry.Uuid,
+            VmessSecurity = security,
+            AlterId    = 0,
+            Tls        = tls,
+            Transport  = transport,
             DomainResolver = "local-dns",
             TcpKeepAlive         = "30s",
             TcpKeepAliveInterval = "30s",

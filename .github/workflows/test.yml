@@ -4,7 +4,6 @@ name: dotnet test
 on:
   push:
     branches: [main, v3.0-prep]
-    tags: ['v*']
   pull_request:
     branches: [main, v3.0-prep]
   workflow_dispatch:
@@ -25,6 +24,8 @@ jobs:
 
       - name: Record selected SDK and bundled VSTest
         run: python .github/scripts/report-test-sdk.py
+      - name: Release preparation unit tests
+        run: python3 -B -m unittest discover -s .github/scripts/tests
       - name: Restore
         run: dotnet restore VPNRouter.sln
 
@@ -108,7 +109,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Setup Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version: "1.21"
       - name: Go test (VPNRouter.GUI repair stub)
@@ -132,18 +133,7 @@ jobs:
       - name: Compile Windows installer scripts with a test payload
         shell: pwsh
         run: |
-          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
-          if (!(Test-Path -LiteralPath $compiler -PathType Leaf)) {
-            $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.4.exe'
-            Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe' -OutFile $setup
-            if ((Get-FileHash -Algorithm SHA256 $setup).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
-              throw 'Inno Setup installer checksum mismatch'
-            }
-            $toolsDir = Join-Path $env:RUNNER_TEMP 'inno-test-compiler'
-            $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOICONS /DIR=`"$toolsDir`"" -Wait -PassThru
-            if ($install.ExitCode -ne 0) { throw "Inno Setup installation failed with $($install.ExitCode)" }
-            $compiler = Join-Path $toolsDir 'ISCC.exe'
-          }
+          $compiler = & ./.github/scripts/setup-inno.ps1
           $payload = Join-Path $env:RUNNER_TEMP 'installer-test-payload'
           $output = Join-Path $env:RUNNER_TEMP 'installer-test-output'
           New-Item -ItemType Directory -Path "$payload\app", $output | Out-Null
@@ -159,3 +149,13 @@ jobs:
           }
       - name: Characterization and release-gate contracts (Windows)
         run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "(FullyQualifiedName~Characterization|FullyQualifiedName~PostShipVerifierContractTests|FullyQualifiedName~BratVerifierContractTests|FullyQualifiedName~ReleaseDefectGateTests|FullyQualifiedName~ReleaseToolingContractTests|FullyQualifiedName~PlatformReleaseWorkflowTests|FullyQualifiedName~ReleaseSafetyBehaviorTests|FullyQualifiedName~ReleaseIntegrityWorkflowTests|FullyQualifiedName~AptReleaseWorkflowTests|FullyQualifiedName~PerformanceShareLinkTests|FullyQualifiedName~UrlValidationSecurityTests|FullyQualifiedName~Night|FullyQualifiedName~CommittedFirewallConfigTests|FullyQualifiedName~SingBoxManagerRestartTunLockTests|FullyQualifiedName~SingBoxManagerSuppressExitedEventTests|FullyQualifiedName~MvmTwoPhaseStartTimerTests|FullyQualifiedName~FreeConfigFetcherTests|FullyQualifiedName~ZapretAutoStrategyR4Tests|FullyQualifiedName~VPNRouter.Tests)&FullyQualifiedName!~PageScreenshot&FullyQualifiedName!~VisualDiff&FullyQualifiedName!~HeadlessGui" --logger "console;verbosity=normal" --blame-hang-timeout 4m --blame-hang-dump-type none
+
+      - name: Retain Simple desktop screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: simple-desktop-windows
+          path: |
+            VPNRouter.Tests/screenshots/simple-home-*.png
+            VPNRouter.Tests/screenshots/simple-picker-*.png
+          if-no-files-found: error
+          retention-days: 14

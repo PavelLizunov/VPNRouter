@@ -44,7 +44,7 @@ jobs:
             nuget-${{ runner.os }}-
 
       - name: Setup JDK 17 (Temurin)
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78  # v6.2.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
@@ -74,8 +74,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/tunnel-lifecycle"
           javac -d "$RUNNER_TEMP/tunnel-lifecycle" \
-            VPNRouter.Android/AndroidTunnelSession.java VPNRouter.Android/AndroidTunnelStart.java VPNRouter.Android/AndroidStatsSubscription.java \
+            VPNRouter.Android/AndroidTunnelClose.java VPNRouter.Android/AndroidTunnelSession.java \
+            VPNRouter.Android/AndroidTunnelStart.java VPNRouter.Android/AndroidStatsSubscription.java \
+            VPNRouter.Tests/Android/AndroidTunnelCloseTest.java \
             VPNRouter.Tests/Android/AndroidTunnelLifecycleTest.java
+          java -cp "$RUNNER_TEMP/tunnel-lifecycle" com.ninitux.vpnrouter.AndroidTunnelCloseTest
           java -cp "$RUNNER_TEMP/tunnel-lifecycle" com.ninitux.vpnrouter.AndroidTunnelLifecycleTest
 
       - name: Setup Android SDK
@@ -94,9 +97,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           LIBBOX_SOURCE_REPO: "PavelLizunov/sing-box-vpnctl"
-          LIBBOX_RELEASE_TAG: "v1.14.4-vpnctl.2"
-          LIBBOX_ASSET: "libbox-legacy-1.14.4-vpnctl.2.aar"
-          LIBBOX_AAR_SHA256: "4a058525f0235f4b3791ff636773911dc86b9069fa1fc898772f97392e0378a4"
+          LIBBOX_RELEASE_TAG: "v1.14.5-vpnctl.1"
+          LIBBOX_ASSET: "libbox-legacy-1.14.5-vpnctl.1.aar"
+          LIBBOX_AAR_SHA256: "0db1d467356c67df353b5826e48c09a0ca669576135e605b7dfe5ff4cb9cbf99"
         run: |
           set -euo pipefail
           mkdir -p VPNRouter.Android/Lib
@@ -119,7 +122,7 @@ jobs:
             -p:RuntimeIdentifier=android-arm64 \
             -nologo
 
-      - name: Verify the APK is arm64-only and its core keeps AWG and XHTTP
+      - name: Verify the arm64 APK core transport profile
         run: |
           set -euo pipefail
           mapfile -t APKS < <(find VPNRouter.Android/bin/Release -name '*.apk' -type f)
@@ -138,12 +141,18 @@ jobs:
             unzip -q -o "$APK" lib/arm64-v8a/libbox.so -d "$WORK"
             TAGS="$(grep -a -o -m1 -- '-tags=with_[A-Za-z0-9_,]*' "$WORK/lib/arm64-v8a/libbox.so" || true)"
             echo "libbox build tags: $TAGS"
-            for NEED in with_awg with_xhttp; do
+            for NEED in with_awg with_xhttp with_turnrelay with_trusttunnel with_mieru; do
               case ",${TAGS#-tags=}," in
                 *",$NEED,"*) ;;
                 *) echo "::error::libbox.so was built without $NEED"; exit 1 ;;
               esac
             done
+            if grep -Eq '(^|,)(with_naive_outbound|with_purego)(,|$)' <<< "${TAGS#-tags=}" ||
+               grep -aq 'github.com/sagernet/cronet-go' "$WORK/lib/arm64-v8a/libbox.so" ||
+               grep -qi 'libcronet' <<< "$(unzip -Z1 "$APK")"; then
+              echo "::error::unexpected NaiveProxy or Cronet in $APK"
+              exit 1
+            fi
             rm -rf "$WORK"
           done
 

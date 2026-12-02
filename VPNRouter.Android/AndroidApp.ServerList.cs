@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
@@ -613,25 +614,17 @@ public partial class AndroidApp
         if (_srvVlessUriInput is null) return;
         var raw = (_srvVlessUriInput.Text ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(raw)) return;
-        if (!ServerUriParser.IsSupportedScheme(raw)) return;
-
-        VlessServerEntry parsed;
-        try
-        {
-            parsed = ServerUriParser.Parse(raw);
-        }
-        catch
-        {
-            return;
-        }
-        if (string.IsNullOrEmpty(parsed.Server) || parsed.Port <= 0) return;
+        // Accept one link or a newline-separated hop + target pair.
+        var parsedRows = ServerUriParser.ParseMultiple(raw)
+            .Where(row => !string.IsNullOrEmpty(row.Server) && row.Port > 0)
+            .ToList();
+        if (parsedRows.Count == 0) return;
 
         var subs = AndroidStorage.GetSubscriptions();
         var sub = _srvCurrentSub;
         if (sub is null)
         {
-            sub = subs.FirstOrDefault(s =>
-                string.Equals(s.Name, "Manual", StringComparison.OrdinalIgnoreCase));
+            sub = subs.Find(IsManualServerList);
             if (sub is null)
             {
                 sub = new SubscriptionEntry { Name = "Manual", Url = string.Empty, Enabled = true };
@@ -640,7 +633,7 @@ public partial class AndroidApp
             _srvCurrentSub = sub;
         }
         sub.Servers ??= new List<VlessServerEntry>();
-        sub.Servers.Add(parsed);
+        sub.Servers.AddRange(parsedRows);
 
         var idx = subs.FindIndex(s =>
             string.Equals(s.Id, sub.Id, StringComparison.OrdinalIgnoreCase));
@@ -657,6 +650,7 @@ public partial class AndroidApp
     public void OpenServerListOverlay(SubscriptionEntry sub)
     {
         _srvCurrentSub = sub;
+        SetServersSubTab("servers");
         _srvResults = AndroidStorage.GetServerTestResults();
         _srvTestingKeys.Clear();
         _srvSortByLatency = false;
@@ -668,8 +662,7 @@ public partial class AndroidApp
         if (_srvCurrentSub is null)
         {
             var subs = AndroidStorage.GetSubscriptions();
-            _srvCurrentSub = subs.FirstOrDefault(s =>
-                string.Equals(s.Name, "Manual", StringComparison.OrdinalIgnoreCase))
+            _srvCurrentSub = subs.Find(IsManualServerList)
                 ?? new SubscriptionEntry
                 {
                     Name = "Manual",
@@ -790,7 +783,6 @@ public partial class AndroidApp
             Background = isActive ? GetBrush("SuccessSolidBrush") : Brushes.Transparent,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        radioOuter.PointerReleased += (s, e) => ApplyServerSelection(source, srv);
         if (isActive)
         {
             radioOuter.Child = new Ellipse
@@ -803,24 +795,7 @@ public partial class AndroidApp
             };
         }
 
-        // The protocol group's icon on a tint of its colour, the same as on the desktop lists.
-        var group = ProtocolGroups.Of(srv);
-        var discSize = UiScale.Ic(24);
-        var protocolDisc = new Border
-        {
-            Width = discSize,
-            Height = discSize,
-            CornerRadius = new CornerRadius(discSize / 2),
-            Background = GetBrush(ProtocolGroups.TokenPrefix(group) + "BgBrush"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new IconView(ProtocolGroups.Icon(group), UiScale.Ic(14))
-            {
-                Foreground = GetBrush(ProtocolGroups.TokenPrefix(group) + "FgBrush"),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            },
-        };
-        protocolDisc.PointerReleased += (s, e) => ApplyServerSelection(source, srv);
+        var protocolDisc = BuildProtocolDisc(ProtocolGroups.Of(srv));
 
         var displayName = string.IsNullOrWhiteSpace(srv.Name) ? srv.Server : srv.Name;
 
@@ -858,8 +833,6 @@ public partial class AndroidApp
                 Children = { nameText, hostText },
             },
         };
-        ToolTip.SetTip(nameStack, Localization.SrvTipSelectServer);
-        nameStack.PointerReleased += (s, e) => ApplyServerSelection(source, srv);
 
         var (pingDisplay, _) = ResolveLatencyDisplay(result, isTesting);
         var pingBgBrush = ResolveLatencyBadgeBackground(result, isTesting);
@@ -884,7 +857,6 @@ public partial class AndroidApp
             VerticalAlignment = VerticalAlignment.Center,
             Child = pingTextInside,
         };
-        pingBadge.PointerReleased += (s, e) => ApplyServerSelection(source, srv);
         if (!string.IsNullOrEmpty(result?.Error))
             ToolTip.SetTip(pingBadge, result.Error);
 
@@ -904,24 +876,41 @@ public partial class AndroidApp
             VerticalAlignment = VerticalAlignment.Center,
         };
         ToolTip.SetTip(testBtn, Localization.SrvTipTestRow);
+        AutomationProperties.SetName(testBtn, $"{Localization.SrvTipTestRow} · {displayName}");
         testBtn.Click += async (s, e) => await onTest(srv);
 
-        var grid = new Grid
+        var rowContent = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("14,Auto,*,Auto,40"),
+            ColumnDefinitions = new ColumnDefinitions("14,Auto,*,Auto"),
             ColumnSpacing = 8,
             VerticalAlignment = VerticalAlignment.Center,
+            Children = { radioOuter, protocolDisc, nameStack, pingBadge },
         };
-        Grid.SetColumn(radioOuter, 0);
         Grid.SetColumn(protocolDisc, 1);
         Grid.SetColumn(nameStack, 2);
         Grid.SetColumn(pingBadge, 3);
-        Grid.SetColumn(testBtn, 4);
-        grid.Children.Add(radioOuter);
-        grid.Children.Add(protocolDisc);
-        grid.Children.Add(nameStack);
-        grid.Children.Add(pingBadge);
-        grid.Children.Add(testBtn);
+        var selectBtn = new Avalonia.Controls.Button
+        {
+            Content = rowContent,
+            Padding = new Thickness(0),
+            MinHeight = 44,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        AutomationProperties.SetName(selectBtn, $"{displayName} · {source.Name}");
+        ToolTip.SetTip(selectBtn, Localization.SrvTipSelectServer);
+        selectBtn.Click += (_, _) => ApplyServerSelection(source, srv);
+
+        Grid.SetColumn(testBtn, 1);
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,44"),
+            ColumnSpacing = 8,
+            Children = { selectBtn, testBtn },
+        };
 
         return new Border
         {
@@ -932,6 +921,26 @@ public partial class AndroidApp
             CornerRadius = new CornerRadius(GetRadius("RadiusXs")),
             Padding = new Thickness(8, 5),
             Child = grid,
+        };
+    }
+
+    private Border BuildProtocolDisc(ProtocolGroup group)
+    {
+        var size = UiScale.Ic(24);
+        var prefix = ProtocolGroups.TokenPrefix(group);
+        return new Border
+        {
+            Width = size,
+            Height = size,
+            CornerRadius = new CornerRadius(size / 2),
+            Background = GetBrush(prefix + "BgBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new IconView(ProtocolGroups.Icon(group), UiScale.Ic(14))
+            {
+                Foreground = GetBrush(prefix + "FgBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
         };
     }
 
@@ -954,9 +963,36 @@ public partial class AndroidApp
                     parts.Add(srv.CongestionControl.ToLowerInvariant());
                 break;
 
+            case "trusttunnel":
+                parts.Add("TrustTunnel");
+                parts.Add(srv.TrustTunnel?.Quic == true ? "HTTP/3" : "HTTP/2");
+                break;
+
+            case "mieru":
+                parts.Add("Mieru");
+                if (srv.Mieru?.Transport is { } mieruTransport)
+                    parts.Add(mieruTransport.ToUpperInvariant());
+                break;
+
             case "amneziawg":
             case "awg":
                 parts.Add("amneziawg");
+                break;
+
+            case "turnrelay":
+                parts.Add("turnrelay");
+                if (!string.IsNullOrWhiteSpace(srv.TurnRelay?.Mode))
+                    parts.Add(srv.TurnRelay!.Mode.ToLowerInvariant());
+                if (!string.IsNullOrWhiteSpace(srv.TurnRelay?.TurnServer))
+                    parts.Add(srv.TurnRelay!.TurnServer);
+                break;
+
+            case "vmess":
+                parts.Add("vmess");
+                if (!string.IsNullOrWhiteSpace(srv.Transport?.Type))
+                    parts.Add(srv.Transport!.Type.ToLowerInvariant());
+                if (srv.Tls?.Enabled == true)
+                    parts.Add("tls");
                 break;
 
             case "shadowsocks":
@@ -1021,25 +1057,31 @@ public partial class AndroidApp
         };
     }
 
-    private void ApplyServerSelection(SubscriptionEntry source, VlessServerEntry srv)
+    private bool ApplyServerSelection(SubscriptionEntry source, VlessServerEntry srv)
     {
+        if (srv.IsTurnRelay)
+        {
+            ShowMenuFeedback(VPNRouter.Core.Localization.Strings.SmpTurnRelayChainRequired);
+            return false;
+        }
+
         var activity = MainActivity.Instance;
         bool reconnect = activity != null && MainActivity.IntendedConnected;
         var command = reconnect ? ReserveConnectCommand() : null;
-        if (reconnect && command == null) return;
+        if (reconnect && command == null) return false;
         try
         {
             if (!AndroidStorage.SelectSubscriptionServer(source, srv, command))
             {
                 if (command == null || AndroidStorage.IsCurrentUiCommand(command))
                     ShowMenuFeedback(Localization.TunnelError("config-invalid"));
-                return;
+                return false;
             }
         }
         catch (Exception)
         {
             ShowMenuFeedback(Localization.TunnelError("config-invalid"));
-            return;
+            return false;
         }
         RefreshConfigModeUiFromStorage();
 
@@ -1056,6 +1098,7 @@ public partial class AndroidApp
         try { RebuildServerList(); } catch { }
         try { ScheduleAggregatedServerListRebuild(); } catch { }
         UpdateConfigSummary();
+        return true;
     }
 
     private async Task OnSrvTestAllClicked()
@@ -1208,8 +1251,12 @@ public partial class AndroidApp
     private static string SubscriptionDisplayName(SubscriptionEntry sub)
     {
         if (string.IsNullOrWhiteSpace(sub.Name)) return Localization.Ru ? "(без имени)" : "(no name)";
-        return string.Equals(sub.Name, "Manual", StringComparison.OrdinalIgnoreCase) ? Localization.ModeManual : sub.Name;
+        return IsManualServerList(sub) ? Localization.ModeManual : sub.Name;
     }
+
+    private static bool IsManualServerList(SubscriptionEntry? sub) =>
+        sub is not null && string.IsNullOrEmpty(sub.Url) &&
+        string.Equals(sub.Name, "Manual", StringComparison.OrdinalIgnoreCase);
 
     private void RefreshServerListLocalizedStrings()
     {

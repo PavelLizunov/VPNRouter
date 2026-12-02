@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 #if PLATFORM_WINDOWS
 using System.Management;
@@ -13,8 +12,6 @@ namespace VPNRouter.Core.Services;
 public class ProcessScanner : IProcessScanner
 {
     private readonly ILogger _logger;
-
-    private static readonly ConcurrentDictionary<string, Regex> _regexCache = new(StringComparer.OrdinalIgnoreCase);
 
     public ProcessScanner(ILogger? logger = null)
     {
@@ -131,26 +128,30 @@ public class ProcessScanner : IProcessScanner
         {
             using var searcher = new ManagementObjectSearcher(
                 "SELECT ProcessId, ParentProcessId, Name FROM Win32_Process");
-            foreach (ManagementObject obj in searcher.Get())
+            using var results = searcher.Get();
+            foreach (ManagementObject obj in results)
             {
-                int pid, parent;
-                string name;
-                try
+                using (obj)
                 {
-                    pid = Convert.ToInt32(obj["ProcessId"]);
-                    parent = Convert.ToInt32(obj["ParentProcessId"]);
-                    name = obj["Name"]?.ToString() ?? string.Empty;
-                }
-                catch { continue; }
+                    int pid, parent;
+                    string name;
+                    try
+                    {
+                        pid = Convert.ToInt32(obj["ProcessId"]);
+                        parent = Convert.ToInt32(obj["ParentProcessId"]);
+                        name = obj["Name"]?.ToString() ?? string.Empty;
+                    }
+                    catch { continue; }
 
-                if (pid <= 0) continue;
-                nameByPid[pid] = name;
-                if (!childrenByParent.TryGetValue(parent, out var list))
-                {
-                    list = new List<int>();
-                    childrenByParent[parent] = list;
+                    if (pid <= 0) continue;
+                    nameByPid[pid] = name;
+                    if (!childrenByParent.TryGetValue(parent, out var list))
+                    {
+                        list = new List<int>();
+                        childrenByParent[parent] = list;
+                    }
+                    list.Add(pid);
                 }
-                list.Add(pid);
             }
         }
         catch (Exception ex)
@@ -184,21 +185,10 @@ public class ProcessScanner : IProcessScanner
 #endif
     }
 
-    private const int PatternMatchTimeoutMs = 250;
+    private const int PatternMatchTimeoutMs = ProcessPatternRegexCache.MatchTimeoutMilliseconds;
 
-    private static Regex BuildPatternRegex(string pattern)
-    {
-        return _regexCache.GetOrAdd(pattern, p =>
-        {
-            var regexPattern = "^" + Regex.Escape(p)
-                .Replace(@"\*", ".*")
-                .Replace(@"\?", ".") + "$";
-
-            return new Regex(regexPattern,
-                RegexOptions.IgnoreCase | RegexOptions.Compiled,
-                TimeSpan.FromMilliseconds(PatternMatchTimeoutMs));
-        });
-    }
+    private static Regex BuildPatternRegex(string pattern) =>
+        ProcessPatternRegexCache.Get(pattern);
 
     private static string NormalizeName(string name)
     {

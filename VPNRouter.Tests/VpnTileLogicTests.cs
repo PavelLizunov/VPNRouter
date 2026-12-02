@@ -36,6 +36,7 @@ public sealed class VpnTileLogicTests
     }
 
     [Theory]
+    [InlineData(VpnConnectionState.Disconnecting)]
     [InlineData(VpnConnectionState.Connected)]
     [InlineData(VpnConnectionState.Connecting)]
     public void Resolve_LiveStateFromADeadProcess_MeansDisconnected(VpnConnectionState state)
@@ -94,6 +95,7 @@ public sealed class VpnTileLogicTests
     [Theory]
     [InlineData(VpnConnectionState.Disconnected, "disconnected")]
     [InlineData(VpnConnectionState.Connecting, "connecting")]
+    [InlineData(VpnConnectionState.Disconnecting, "disconnecting")]
     [InlineData(VpnConnectionState.Connected, "connected")]
     [InlineData(VpnConnectionState.Error, "error")]
     public void Codec_RoundTripsEveryState(VpnConnectionState state, string word)
@@ -136,6 +138,7 @@ public sealed class VpnTileLogicTests
     [InlineData(VpnConnectionState.Connecting, false, false, TileClickAction.Ignore)]
     [InlineData(VpnConnectionState.Connected, true, true, TileClickAction.StopVpn)]
     [InlineData(VpnConnectionState.Connected, false, false, TileClickAction.StopVpn)]
+    [InlineData(VpnConnectionState.Disconnecting, true, true, TileClickAction.StartVpn)]
     [InlineData(VpnConnectionState.Disconnected, true, true, TileClickAction.StartVpn)]
     [InlineData(VpnConnectionState.Error, true, true, TileClickAction.StartVpn)]
     [InlineData(VpnConnectionState.Disconnected, false, true, TileClickAction.OpenAppForPermission)]
@@ -150,6 +153,8 @@ public sealed class VpnTileLogicTests
     // ---- appearance -----------------------------------------------------------------------------
 
     [Theory]
+    [InlineData(VpnConnectionState.Disconnecting, true, TileVisual.Off, "Отключение…")]
+    [InlineData(VpnConnectionState.Disconnecting, false, TileVisual.Off, "Disconnecting…")]
     [InlineData(VpnConnectionState.Disconnected, true, TileVisual.Off, "Выключен")]
     [InlineData(VpnConnectionState.Disconnected, false, TileVisual.Off, "Off")]
     [InlineData(VpnConnectionState.Connecting, true, TileVisual.Busy, "Подключается…")]
@@ -174,6 +179,8 @@ public sealed class VpnTileLogicTests
     [InlineData("no-permission", false, "Permission needed")]
     [InlineData("no-config", true, "Нет настройки")]
     [InlineData("no-network", false, "No network")]
+    [InlineData("tunnel-close-stuck", true, "Перезапустите")]
+    [InlineData("tunnel-close-stuck", false, "Restart app")]
     public void ReasonText_KnownReasonsAreShortAndLocalised(string reason, bool russian, string expected)
     {
         Assert.Equal(expected, TileAppearanceFactory.ReasonText(reason, russian));

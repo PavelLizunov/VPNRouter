@@ -23,7 +23,9 @@ public final class AndroidTunnelPolicyTest {
         checkVpnInboundCount();
         checkPrivatePathsAndListeners();
         checkPackageSelection();
+        checkUninstalledPickerApps();
         checkRulesAndDns();
+        checkDisabledVlessTls();
         checkRestorePreferences();
     }
 
@@ -126,8 +128,6 @@ public final class AndroidTunnelPolicyTest {
         rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "include", false,
                 Collections.singletonList("removed.app"), name -> false, FILES));
         rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "off", false, Collections.emptyList(), name -> false, FILES));
-        rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "exclude", false,
-                Arrays.asList("present.app", "removed.app"), "present.app"::equals, FILES));
         rejected(() -> AndroidTunnelPolicy.prepare(PROFILE.replace("include_package", "exclude_package"),
                 "off", false, Collections.emptyList(), name -> false, FILES));
         rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "include", false,
@@ -138,6 +138,34 @@ public final class AndroidTunnelPolicyTest {
             return name.equals("first.app");
         });
         require(visited.equals(Arrays.asList("first.app", "second.app")));
+    }
+
+    private static void checkUninstalledPickerApps() throws Exception {
+        List<String> saved = Collections.unmodifiableList(Arrays.asList("removed.app", "present.app"));
+        AndroidTunnelPolicy.prepare(PROFILE, "exclude", false, saved, "present.app"::equals, FILES);
+        AndroidTunnelPolicy.prepare(PROFILE, "exclude", false, saved, name -> false, FILES);
+        AndroidTunnelPolicy.prepare(PROFILE, "include", false, saved, "present.app"::equals, FILES);
+
+        // Availability can change between checking the saved policy and opening the TUN.
+        AndroidTunnelPolicy.prepare(PROFILE, "exclude", false, saved, name -> true, FILES);
+        List<String> applied = new ArrayList<>();
+        AndroidTunnelPolicy.applyExcludedPackages("exclude", saved, name -> {
+            if ("removed.app".equals(name)) return false;
+            applied.add(name);
+            return true;
+        });
+        require(applied.equals(Collections.singletonList("present.app")));
+        applied.clear();
+        AndroidTunnelPolicy.applyExcludedPackages("exclude", saved, applied::add);
+        require(applied.equals(saved));
+        rejected(() -> AndroidTunnelPolicy.applyExcludedPackages("off", saved, "present.app"::equals));
+        SecurityException denied = new SecurityException("Package lookup denied");
+        try {
+            AndroidTunnelPolicy.applyExcludedPackages("exclude", saved, name -> { throw denied; });
+            throw new AssertionError("Expected the platform error to propagate");
+        } catch (SecurityException actual) {
+            require(actual == denied);
+        }
     }
 
     private static void checkRulesAndDns() throws Exception {
@@ -178,6 +206,28 @@ public final class AndroidTunnelPolicyTest {
         rejected(() -> prepare(narrow.replace("\"address\":", "\"dns_address\":[\"192.0.2.53\",\"127.0.0.1\"],\"address\":"), "off", false));
         prepare(narrow.replace("\"172.19.0.1/32\"", "[\"172.19.0.1/32\",\"fd00::1/126\"]"), "include", false);
         rejected(() -> prepare(narrow.replace("\"172.19.0.1/32\"", "[\"172.19.0.1/32\",\"172.19.1.1/30\"]"), "off", false));
+    }
+
+    private static void checkDisabledVlessTls() throws Exception {
+        JSONObject vless = new JSONObject().put("type", "vless");
+        JSONObject tls = new JSONObject().put("enabled", true).put("server_name", "example.org");
+        JSONObject enabled = new JSONObject(vless.toString()).put("tls", tls);
+        JSONObject vmess = new JSONObject().put("type", "vmess").put("tls", new JSONObject().put("enabled", false));
+        JSONArray outbounds = new JSONArray()
+                .put(new JSONObject(vless.toString()).put("tls", new JSONObject().put("enabled", false)))
+                .put(new JSONObject(vless.toString()).put("tls", new JSONObject()))
+                .put(vless).put(enabled).put(vmess);
+
+        JSONObject profile = new JSONObject(PROFILE).put("outbounds", outbounds);
+        for (String mode : Arrays.asList("off", "include", "exclude")) {
+            JSONArray accepted = new JSONObject(prepare(profile.toString(), mode, false)).getJSONArray("outbounds");
+            require(accepted.length() == 5);
+            require(!accepted.getJSONObject(0).has("tls"));
+            require(!accepted.getJSONObject(1).has("tls"));
+            require(accepted.getJSONObject(2).similar(vless));
+            require(accepted.getJSONObject(3).similar(enabled));
+            require(accepted.getJSONObject(4).similar(vmess));
+        }
     }
 
     private static void checkRestorePreferences() throws Exception {

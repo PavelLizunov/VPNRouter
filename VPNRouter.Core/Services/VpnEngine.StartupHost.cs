@@ -41,7 +41,7 @@ public partial class VpnEngine
             _engine.SingBoxStarted?.Invoke(pid);
         }
 
-        public bool CallerConfirmsProxy => _engine._confirmingFreeConfig;
+        public bool CallerConfirmsProxy => _engine._confirmingCandidate;
 
         public bool IsCurrentStart(int pid)
         {
@@ -66,7 +66,7 @@ public partial class VpnEngine
 
         public void OnConnected(int pid)
         {
-            if (!IsCurrentStart(pid) || _engine._confirmingFreeConfig) return;
+            if (!IsCurrentStart(pid) || _engine._confirmingCandidate) return;
 
             _engine._warmupConfirmed = true;
             _engine._failover?.ResetCycle();
@@ -86,7 +86,8 @@ public partial class VpnEngine
             var token = _engine._sessionCts?.Token ?? CancellationToken.None;
             var captured = _engine._failoverSettingsContext ?? CapturedSettings();
             var generation = _engine._failoverGeneration;
-            var failover = WireFailoverWithStop(new ConfigSanityCheck(_engine._logger));
+            var sanity = _engine._sanityCheck ??= new ConfigSanityCheck(_engine._logger);
+            var failover = WireFailoverWithStop(sanity);
             _ = Task.Run(async () =>
             {
                 try
@@ -160,7 +161,12 @@ public partial class VpnEngine
 
         public void SetProcessMonitor(IProcessMonitor etw) => _engine._etw = etw;
 
-        public void SetHealthMonitor(HealthMonitor monitor) => _engine._healthMonitor = monitor;
+        public void SetHealthMonitor(HealthMonitor monitor)
+        {
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+                monitor.ReapplyUnixDnsOnRestart = _engine.ApplyUnixDnsSettings;
+            _engine._healthMonitor = monitor;
+        }
 
         public void EnsureSanityCheckScaffolding(AppSettings settings, out ConfigSanityCheck sanityCheck)
         {
@@ -192,7 +198,7 @@ public partial class VpnEngine
                 IsCurrentIntent = () =>
                 {
                     var sessionCts = _engine._sessionCts;
-                    return !_engine._disposed && !_engine._confirmingFreeConfig
+                    return !_engine._disposed && !_engine._confirmingCandidate
                         && _engine._failoverGeneration == generation && ReferenceEquals(session, sessionCts)
                         && (sessionCts == null || !sessionCts.IsCancellationRequested);
                 }

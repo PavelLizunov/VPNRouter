@@ -2,6 +2,7 @@
 
 using System;
 using System.IO;
+using System.Net.Http;
 using System.Reflection;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
@@ -505,7 +506,13 @@ public sealed class SingBoxManagerRestartTunLockTests : IDisposable
 
         try
         {
-            if (escalated)
+            if (OperatingSystem.IsMacOS())
+            {
+                SetField(manager, "_macLaunchPending", true);
+                SetField(manager, "_macPrivilegeLaunchId", Guid.NewGuid().ToString("N"));
+                runner.OnRun(_ => true, new ProcessResult(66, "", "", TimeSpan.Zero, false));
+            }
+            else if (escalated)
             {
                 SetField(manager, "_linuxUsedPkexec", true);
                 // The isolated record points at an absent child. Exact stop refuses before sending a signal.
@@ -513,8 +520,15 @@ public sealed class SingBoxManagerRestartTunLockTests : IDisposable
                     new OwnedProcessIdentity(int.MaxValue, 1, Path.Combine(tempDir, "fixture-sing-box")));
             }
             const string previous = """{"route":{"final":"proxy"}}""";
+            const string replacement = """
+                {
+                    "inbounds": [{"type": "tun", "tag": "tun-in"}],
+                    "outbounds": [{"type": "direct", "tag": "direct"}],
+                    "route": {"final": "direct"}
+                }
+                """;
             var configPath = manager.WriteConfigToDisk(previous);
-            var result = manager.ReloadConfigJsonWithResult("{}", forceRestart: true);
+            var result = manager.ReloadConfigJsonWithResult(replacement, forceRestart: true);
 
             Assert.Equal(previous, File.ReadAllText(configPath));
             Assert.Empty(Directory.EnumerateFiles(VPNRouter.Core.AppPaths.ConfigDir, "current-*.tmp"));
@@ -526,6 +540,8 @@ public sealed class SingBoxManagerRestartTunLockTests : IDisposable
             Assert.False(handle.DisposeCalled);
             Assert.True((bool)GetField(manager, "_exactStopUnconfirmed")!);
             Assert.True(IsLockOwned(lockInstance));
+            if (OperatingSystem.IsMacOS())
+                Assert.Single(runner.RunCalls);
         }
         finally
         {
@@ -537,6 +553,29 @@ public sealed class SingBoxManagerRestartTunLockTests : IDisposable
             RestoreAppPathsDataDir(priorDataDir);
             try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { }
         }
+    }
+
+    [Fact]
+    public void MacStop_NeverSpawnedLauncher_ReleasesLockWithoutCallingHelper()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "Exercises the managed macOS stop path.");
+
+        var runner = new FakeProcessRunner();
+        using var manager = new SingBoxManager(DefaultSettings(), null, new FakeHttpClient(), runner);
+        var lockInstance = TunOwnershipLock.Instance(null);
+        SetLockOwnedForTest(lockInstance, manager);
+        var launcher = new FakeProcessHandle(pid: 0);
+        SetField(manager, "_handle", launcher);
+        SetField(manager, "_macLaunchPending", true);
+        SetField(manager, "_macPrivilegeLaunchId", Guid.NewGuid().ToString("N"));
+
+        manager.Stop();
+
+        Assert.Equal(SingBoxState.Stopped, manager.State);
+        Assert.False(IsLockOwned(lockInstance));
+        Assert.Empty(runner.RunCalls);
+        Assert.Equal(0, launcher.KillCallCount);
+        Assert.Equal(1, launcher.DisposeCallCount);
     }
 
     [Fact]
@@ -555,10 +594,8 @@ public sealed class SingBoxManagerRestartTunLockTests : IDisposable
         {
             SetField(manager, "_ownsTunLock", false);
             var resultNoLease = manager.ReloadConfigJsonWithResult("{\"case\":\"no-lease\"}");
-            var tryResultNoLease = manager.TryReloadConfigJson("{\"case\":\"try-no-lease\"}");
 
             Assert.False(resultNoLease, "ReloadConfigJsonWithResult must return false without lease.");
-            Assert.False(tryResultNoLease, "TryReloadConfigJson must return false without lease.");
 
             var configPath = VPNRouter.Core.AppPaths.CurrentConfigPath;
             Assert.False(File.Exists(configPath), "Must not write config to disk when lease is not owned.");
@@ -567,10 +604,8 @@ public sealed class SingBoxManagerRestartTunLockTests : IDisposable
             SetField(manager, "_ownsTunLock", true);
             SetField(manager, "_disposed", 1);
             var resultDisposed = manager.ReloadConfigJsonWithResult("{\"case\":\"disposed\"}");
-            var tryResultDisposed = manager.TryReloadConfigJson("{\"case\":\"try-disposed\"}");
 
             Assert.False(resultDisposed, "ReloadConfigJsonWithResult must return false when disposed.");
-            Assert.False(tryResultDisposed, "TryReloadConfigJson must return false when disposed.");
             Assert.False(File.Exists(configPath), "Must not write config to disk when disposed.");
             Assert.Empty(fakeHttp.SentRequests);
         }
@@ -639,31 +674,44 @@ public sealed class SingBoxManagerRestartTunLockTests : IDisposable
     }
 
     [Fact]
-    public void ReloadConfigJsonWithResult_HotReloadSuccess_ReturnsTrue()
+    public void ReloadConfigJsonWithResult_Fake204_StillPerformsARealRestart()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(),
+            "Windows-only — LaunchProcess on Windows routes through IProcessRunner without pkexec.");
+
         var priorDataDir = GetAppPathsDataDir();
-        var tempDir = Path.Combine(Path.GetTempPath(), $"vpnrouter-hot-reload-{Guid.NewGuid():N}");
+        var tempDir = Path.Combine(Path.GetTempPath(), $"vpnrouter-fake-204-{Guid.NewGuid():N}");
         VPNRouter.Core.AppPaths.OverrideDataDir(tempDir);
         EnsureConfigDir();
 
-        var fakeHttp = new FakeHttpClient().Setup("/configs", "", statusCode: 204);
-        var runner = new FakeProcessRunner();
+        var fakeHttp = new FakeHttpClient()
+            .Setup("/configs", "", statusCode: 204)
+            .Setup("/proxies", """{"proxies":{"proxy":{}}}""");
+        var initialHandle = new FakeProcessHandle(pid: NewFakePid());
+        var replacementHandle = new FakeProcessHandle(pid: NewFakePid());
+        var runner = new FakeProcessRunner().OnStart(_ => true, _ => replacementHandle);
         var manager = new SingBoxManager(DefaultSettings(), null, fakeHttp, runner);
+
+        SetField(manager, "_handle", initialHandle);
+        SetField(manager, "_currentConfigPath",
+            Path.Combine(VPNRouter.Core.AppPaths.ConfigDir, "current.json"));
 
         var lockInstance = TunOwnershipLock.Instance(null);
         SetLockOwnedForTest(lockInstance, manager);
 
-        var handle = new FakeProcessHandle(pid: NewFakePid());
-        SetField(manager, "_handle", handle);
-
         try
         {
-            var result = manager.ReloadConfigJsonWithResult("{\"dns\":{}}", forceRestart: false);
+            const string config =
+                """{"outbounds":[{"type":"vless","tag":"proxy","server":"203.0.113.9","server_port":443,"uuid":"u"}],"route":{"final":"proxy"}}""";
+            var result = manager.ReloadConfigJsonWithResult(config, forceRestart: false);
 
-            Assert.True(result, "ReloadConfigJsonWithResult must return true when Clash API hot-reload succeeds.");
-            Assert.Empty(runner.StartCalls);
-            Assert.Same(handle, GetField(manager, "_handle"));
-            Assert.Single(fakeHttp.SentRequests);
+            Assert.True(result, "The restarted controller served the applied proxy tag.");
+            Assert.True(initialHandle.HasExited, "A fake 204 must not keep the old process — the tunnel must restart.");
+            Assert.Same(replacementHandle, GetField(manager, "_handle"));
+            Assert.Single(runner.StartCalls);
+            Assert.DoesNotContain(fakeHttp.SentRequests, request => request.Method == HttpMethod.Put);
+            Assert.Contains(fakeHttp.SentRequests, request =>
+                request.Method == HttpMethod.Get && request.Uri.AbsolutePath == "/proxies");
         }
         finally
         {
@@ -671,7 +719,54 @@ public sealed class SingBoxManagerRestartTunLockTests : IDisposable
             SetField(manager, "_ownsTunLock", false);
             SetField(manager, "_exactStopUnconfirmed", false);
             manager.Dispose();
-            handle.Dispose();
+            initialHandle.Dispose();
+            replacementHandle.Dispose();
+            if (IsLockOwned(lockInstance)) lockInstance.Release();
+            RestoreAppPathsDataDir(priorDataDir);
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void ReloadConfigJsonWithResult_MissingControllerTag_ReturnsFalseAfterRealRestart()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(),
+            "Windows-only — LaunchProcess on Windows routes through IProcessRunner without pkexec.");
+
+        var priorDataDir = GetAppPathsDataDir();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"vpnrouter-tag-miss-{Guid.NewGuid():N}");
+        VPNRouter.Core.AppPaths.OverrideDataDir(tempDir);
+        EnsureConfigDir();
+
+        var fakeHttp = new FakeHttpClient().Setup("/proxies", """{"proxies":{}}""");
+        var initialHandle = new FakeProcessHandle(pid: NewFakePid());
+        var replacementHandle = new FakeProcessHandle(pid: NewFakePid());
+        var runner = new FakeProcessRunner().OnStart(_ => true, _ => replacementHandle);
+        var manager = new SingBoxManager(DefaultSettings(), null, fakeHttp, runner);
+
+        SetField(manager, "_handle", initialHandle);
+        var lockInstance = TunOwnershipLock.Instance(null);
+        SetLockOwnedForTest(lockInstance, manager);
+
+        try
+        {
+            const string config =
+                """{"outbounds":[{"type":"vless","tag":"proxy","server":"203.0.113.9","server_port":443,"uuid":"u"}],"route":{"final":"proxy"}}""";
+            var state = manager.ReloadConfigJsonWithOutcome(config, forceRestart: true);
+
+            Assert.Equal(ConfigApplyState.StartedUnconfirmed, state);
+            Assert.True(initialHandle.HasExited, "The restart still happened; only the verification failed.");
+            Assert.Same(replacementHandle, GetField(manager, "_handle"));
+            Assert.Single(runner.StartCalls);
+        }
+        finally
+        {
+            SetField(manager, "_handle", null);
+            SetField(manager, "_ownsTunLock", false);
+            SetField(manager, "_exactStopUnconfirmed", false);
+            manager.Dispose();
+            initialHandle.Dispose();
+            replacementHandle.Dispose();
             if (IsLockOwned(lockInstance)) lockInstance.Release();
             RestoreAppPathsDataDir(priorDataDir);
             try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true); } catch { }

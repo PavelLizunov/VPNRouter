@@ -11,6 +11,7 @@ namespace VPNRouter.Android;
 public partial class AndroidApp
 {
     private bool _lifecycleEventsAttached;
+    private VpnConnectionState _homeHeroState;
 
     private string? ReserveConnectCommand()
     {
@@ -70,8 +71,7 @@ public partial class AndroidApp
         {
             if (!MainActivity.IsPreparing(owner)) return;
             ClearTunnelError();
-            SetVpnChipState(ChipState.Connecting);
-            UpdateZapretChipFromState();
+            PaintHomeConnecting();
         });
         MainActivity.IntentChanged += OnIntentChanged;
         MainActivity.TunnelErrorReported += OnTunnelErrorReported;
@@ -107,26 +107,60 @@ public partial class AndroidApp
         if (MainActivity.ReadTunnelEvent() is { } owner)
             PaintCurrentTunnelState(owner, () =>
             {
-                if (!MainActivity.IsPreparing(owner))
+                if (MainActivity.IsPreparing(owner) || AndroidStorage.ResolveVpnState().State == VpnConnectionState.Connecting)
+                    PaintHomeConnecting();
+                else
                     UpdateConnectionState(owner.StateEvent == null ? connected : owner.Session != null &&
                         VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel(), owner);
             });
     }
 
+    private void PaintHomeConnecting()
+    {
+        _homeHeroState = VpnConnectionState.Connecting;
+        if (_statusCard != null)
+        {
+            _statusCard.IsOn = false;
+            _statusCard.IsOff = false;
+            _statusCard.IsWarn = true;
+        }
+        if (_ctaConnect != null) _ctaConnect.IsVisible = false;
+        if (_ctaConnecting != null) _ctaConnecting.IsVisible = true;
+        if (_ctaDisconnect != null) _ctaDisconnect.IsVisible = false;
+        SetVpnChipState(ChipState.Connecting);
+        UpdateZapretChipFromState();
+        RefreshHomeHero();
+    }
+
+    private void RefreshHomeHero()
+    {
+        if (_statusCard == null) return;
+        var (title, subtitle) = AndroidSimpleHomeState.Hero(_homeHeroState, _inputCard?.IsVisible != true,
+            _lastError != null, _lastFormattedUptimeTitle, _lastStatsSubtitle);
+        _statusCard.Title = title;
+        _statusCard.Subtitle = subtitle;
+        if (_homeVpnBadge != null)
+            Avalonia.Automation.AutomationProperties.SetName(_homeVpnBadge, $"VPN · {title}");
+    }
+
+    private static bool IsDisconnecting => AndroidStorage.ResolveVpnState().State == VpnConnectionState.Disconnecting;
+
     private void UpdateConnectionState(bool connected, AndroidTunnelEvent owner)
     {
         if (_statusCard is null) return;
         bool sessionChanged = _traffic.SetSession(owner.Session);
-        if (sessionChanged) _lastStatsSubtitle = null;
+        if (sessionChanged)
+        {
+            _lastStatsSubtitle = null;
+            _lastFormattedUptimeTitle = null;
+        }
 
         if (connected)
         {
+            _homeHeroState = VpnConnectionState.Connected;
             _statusCard.IsOn = true;
             _statusCard.IsWarn = false;
             _statusCard.IsOff = false;
-            _statusCard.Title = sessionChanged ? Localization.SimpleStatusTitleOn :
-                _lastFormattedUptimeTitle ?? Localization.SimpleStatusTitleOn;
-            _statusCard.Subtitle = _lastStatsSubtitle ?? Localization.SimpleStatusDescOn;
             if (_ctaConnect is not null) _ctaConnect.IsVisible = false;
             if (_ctaConnecting is not null) _ctaConnecting.IsVisible = false;
             if (_ctaDisconnect is not null) _ctaDisconnect.IsVisible = true;
@@ -149,18 +183,17 @@ public partial class AndroidApp
         }
         else
         {
+            bool disconnecting = IsDisconnecting;
+            _homeHeroState = disconnecting ? VpnConnectionState.Disconnecting : VpnConnectionState.Disconnected;
             _statusCard.IsOn = false;
-            _statusCard.IsWarn = false;
-            _statusCard.IsOff = true;
-            if (_lastErrorOwner != owner || owner.SelectionSuperseded ||
-                AndroidStorage.ResolveVpnState().State == VPNRouter.Core.Services.VpnConnectionState.Disconnected)
+            _statusCard.IsWarn = disconnecting;
+            _statusCard.IsOff = !disconnecting;
+            if (_lastErrorOwner != owner || owner.SelectionSuperseded)
                 ClearTunnelError();
-            _statusCard.Title = Localization.SimpleStatusTitleOff;
-            _statusCard.Subtitle = Localization.SimpleStatusDescOff;
             if (_ctaConnect is not null) _ctaConnect.IsVisible = true;
             if (_ctaConnecting is not null) _ctaConnecting.IsVisible = false;
             if (_ctaDisconnect is not null) _ctaDisconnect.IsVisible = false;
-            SetVpnChipState(ChipState.Off);
+            SetVpnChipState(disconnecting ? ChipState.Connecting : ChipState.Off);
 
             _connectionStartedAt = null;
             if (_statusHealthCheck is not null) _statusHealthCheck.IsVisible = false;
@@ -184,7 +217,6 @@ public partial class AndroidApp
         if (_vpnChip is null) return;
         if (_vpnChipState == state && !force) return;
         _vpnChipState = state;
-        if (_statusCard is not null) _statusCard.IsWarn = state == ChipState.Connecting;
 
         var prevVpnCts = _vpnPulseCts;
         _vpnPulseCts = null;
@@ -192,24 +224,32 @@ public partial class AndroidApp
         prevVpnCts?.Dispose();
         _vpnChip.Opacity = 1.0;
 
-        string bgKey, fgKey;
+        string bgKey, fgKey, dotKey;
         switch (state)
         {
             case ChipState.On:
                 bgKey = "SuccessBgBrush";
                 fgKey = "SuccessFgBrush";
+                dotKey = "SuccessSolidBrush";
                 break;
             case ChipState.Connecting:
                 bgKey = "WarningBgBrush";
                 fgKey = "WarningFgBrush";
-                _vpnPulseCts = StartChipPulse(_vpnChip);
+                dotKey = "WarningSolidBrush";
+                _vpnPulseCts = StartChipPulse(_homeVpnDot is { } dot ? dot : _vpnChip);
                 break;
             default:
                 bgKey = "SurfaceSunkenBrush";
                 fgKey = "TextMutedBrush";
+                dotKey = "TextMutedBrush";
                 break;
         }
-        _vpnChip.BindToken(TextBlock.BackgroundProperty, bgKey);
+        if (_homeVpnDot is { } indicator)
+        {
+            indicator.Opacity = 1;
+            indicator.BindToken(Avalonia.Controls.Shapes.Shape.FillProperty, dotKey);
+        }
+        _homeVpnBadge?.BindToken(Border.BackgroundProperty, bgKey);
         _vpnChip.BindToken(TextBlock.ForegroundProperty, fgKey);
         if (_advVpnChip is not null)
         {
@@ -369,8 +409,7 @@ public partial class AndroidApp
                 if (!string.Equals(uptimeTitle, _lastFormattedUptimeTitle, System.StringComparison.Ordinal))
                 {
                     _lastFormattedUptimeTitle = uptimeTitle;
-                    if (_statusCard is not null)
-                        _statusCard.Title = uptimeTitle;
+                    RefreshHomeHero();
                     if (_advFooterStatusText is not null
                         && _advShellOverlay is not null
                         && _advShellOverlay.IsVisible)
@@ -399,9 +438,8 @@ public partial class AndroidApp
             {
                 if (DateTime.UtcNow - _lastErrorAt >= ErrorDisplayWindow)
                 {
-                    _lastError = null;
-                    if (_statusErrorOneLiner is not null) _statusErrorOneLiner.IsVisible = false;
-                    if (_statusCard is not null) _statusCard.IsError = false;
+                    ClearTunnelError();
+                    RefreshHomeHero();
                     if (_connectionStartedAt is null) StopDiagnosticsTimer();
                 }
             }
@@ -463,6 +501,7 @@ public partial class AndroidApp
         _statusErrorOneLiner.Text = string.Format(Localization.DiagErrorOneLiner, _lastError);
         _statusErrorOneLiner.IsVisible = true;
         if (_statusCard is not null) _statusCard.IsError = true;
+        RefreshHomeHero();
     }
 
     private static string FormatUptime(TimeSpan elapsed)

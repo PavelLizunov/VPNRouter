@@ -24,13 +24,18 @@ public sealed record CanaryAggregate(PhaseOutcome BlockedTargetCanary, bool Stal
 
 public static class CanaryPolicy
 {
-    public const bool DirectProbesDefaultEnabled = false;
-
     public static string RedactUrl(string? url)
     {
         if (string.IsNullOrWhiteSpace(url)) return "(none)";
+        if (NativeTransportUriParser.HasScheme(url.AsSpan().TrimStart()))
+            return "[redacted native transport URI]";
+        if (url.AsSpan().TrimStart().StartsWith(TurnRelayUriParser.Prefix, StringComparison.OrdinalIgnoreCase))
+            return "turnrelay://[redacted]";
         if (url.AsSpan().TrimStart().StartsWith(DnsttUriParser.Prefix, StringComparison.OrdinalIgnoreCase))
             return "dnstt://[redacted]";
+        // A VMess payload is base64, not a URI authority; never echo it because it carries the user UUID.
+        if (url.AsSpan().TrimStart().StartsWith(VmessUriParser.Prefix, StringComparison.OrdinalIgnoreCase))
+            return "vmess://[redacted]";
         if (Uri.TryCreate(url, UriKind.Absolute, out var u))
             return $"{u.Scheme}://{u.Host}";
 

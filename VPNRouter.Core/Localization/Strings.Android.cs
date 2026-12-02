@@ -2,6 +2,52 @@ namespace VPNRouter.Core.Localization;
 
 public static partial class Strings
 {
+    internal static string AndroidHomeDisconnecting => Ru ? "Отключение…" : "Disconnecting…";
+    internal static string AndroidHomeAutostartConfigured => Ru ? "Постоянная VPN включена" : "Always-on VPN is on";
+    internal static string AndroidHomeAutostartMissing => Ru ? "Постоянная VPN выключена" : "Always-on VPN is off";
+    internal static string AndroidHomeAutostartUnknown => Ru
+        ? "Проверьте состояние в настройках VPN Android"
+        : "Check the status in Android VPN settings";
+    internal static string AndroidHomeAutostartUnsupported => Ru
+        ? "Постоянная VPN доступна с Android 7"
+        : "Always-on VPN requires Android 7 or later";
+    internal static string AndroidAssistantUnsupported => Ru
+        ? "Эта команда недоступна в помощнике на Android."
+        : "This command is unavailable in the Android Assistant.";
+    internal static string AndroidAssistantChooseApp => Ru
+        ? "Выберите приложение и режим в настройках приложений."
+        : "Choose the app and routing mode in application settings.";
+    internal static string AndroidAssistantVpnBusy => Ru
+        ? "Дождитесь завершения подключения или отключения VPN."
+        : "Wait for the VPN to finish connecting or disconnecting.";
+
+    internal static string AndroidHomeApps => Ru ? "Приложения" : "Apps";
+    internal static string AndroidHomeAllTrafficHint => Ru
+        ? "Фильтр приложений VPNRouter выключен. Правила конфига продолжают действовать."
+        : "VPNRouter’s app filter is off. Configuration rules still apply.";
+    internal static string AndroidHomeChooseAppsHint => Ru
+        ? "Выберите хотя бы одно приложение для подключения с этим режимом."
+        : "Choose at least one app to connect in this mode.";
+    internal static string AndroidHomeManageSubscriptions => Ru ? "Управлять подписками" : "Manage subscriptions";
+    internal static string AndroidHomeBrowserUnavailable => Ru ? "Браузер не найден." : "No browser is available.";
+    internal static string AndroidHomeMenu => Ru ? "Меню" : "Menu";
+    internal static string AndroidAssistantScope => Ru
+        ? "Попросите открыть настройки или подключить VPN."
+        : "Ask to open settings or connect the VPN.";
+    internal static string AndroidAssistantSendNotice => Ru
+        ? "Передать текст запроса, язык, состояние VPN и список доступных действий онлайн-помощнику ninitux.com? Сервис может передать эти данные поставщику модели. Для проверки подписки используются её учётные данные. Уберите из запроса личные данные и ключи."
+        : "Send your request, language, VPN status and available actions to the ninitux.com online assistant? The service may forward those details to its model provider. It uses your subscription credential for authentication. Remove personal data and keys from your request.";
+    internal static string AndroidAssistantAppsConfirmation => Ru
+        ? "Включить сохранённые правила приложений при следующем подключении?"
+        : "Use your saved app rules on the next connection?";
+    internal static string AndroidAssistantAllConfirmation => Ru
+        ? "Отключить фильтр приложений VPNRouter при следующем подключении?"
+        : "Turn off the VPNRouter app filter on the next connection?";
+    internal static string AndroidAssistantExportNotice => Ru
+        ? "Архив содержит данные об устройстве и VPN, очищенные фрагменты журнала и отчёты о сбоях. Android предложит выбрать, куда его отправить."
+        : "The archive contains device and VPN details, redacted log excerpts and crash reports. Android will ask where to share it.";
+    internal static string AndroidAssistantChooseShare => Ru ? "Выбрать, куда отправить" : "Choose where to share";
+
     public static string SettingsSectionReliability => Ru ? "Надёжность" : "Reliability";
 
     public static string SettingsReliabilityIntro => Ru

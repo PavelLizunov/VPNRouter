@@ -553,9 +553,6 @@ public partial class AndroidApp
         try { RefreshConfigModeUiFromStorage(); }
         catch { }
 
-        var routing = AndroidStorage.GetRoutingMode();
-        if (_splitRadio is not null) _splitRadio.IsChecked = routing == "split";
-        if (_fullRadio is not null) _fullRadio.IsChecked = routing == "full";
         UpdateConfigSummary();
 
         _cfgImportPendingDoc = null;
@@ -608,6 +605,7 @@ public partial class AndroidApp
 
         BindSimpleInput(preserveInputEdit);
         if (_serverInputError is not null) _serverInputError.IsVisible = false;
+        UpdateInputCardVisibility();
 
         if (_ccModeSubBtn is not null) StyleSegmentButton(_ccModeSubBtn, mode == "subscribe");
         if (_ccModeManualBtn is not null) StyleSegmentButton(_ccModeManualBtn, mode == "manual");

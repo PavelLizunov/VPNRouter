@@ -29,7 +29,7 @@ public static partial class ConfigGenerator
     {
         endpoints = null;
         proxyIsUdpNativeOutbound = false;
-        var servers = settings.Vless.GetActiveServers();
+        var servers = VlessServersResolver.GetActiveServers(settings);
         var hasRequestedChain = servers.Any(s => !string.IsNullOrEmpty(s.DetourVia));
 
         servers = FilterUnavailableServers(servers);
@@ -39,6 +39,8 @@ public static partial class ConfigGenerator
 
         if (servers.Count == 0)
         {
+            if (SubscriptionServerPreference.For(settings.App) != null)
+                throw new InvalidOperationException(Localization.Strings.SmpSelectionUnavailable);
             throw new InvalidOperationException(
                 "ConfigGenerator: no active VLESS servers — refusing to generate sing-box config " +
                 "with route rules pointing at a missing 'proxy' outbound. " +
@@ -64,6 +66,13 @@ public static partial class ConfigGenerator
             proxyIsUdpNativeOutbound = false;
             return chainedOutbounds;
         }
+
+        // A TurnRelay row is a hop only. It never joins a normal proxy pool, and a
+        // selection that resolves to nothing else fails closed instead of dialing it.
+        servers = servers.Where(server => !server.IsTurnRelay).ToList();
+        if (servers.Count == 0)
+            throw new InvalidOperationException(
+                "ConfigGenerator: the selected TurnRelay row is a chain entry only — select a VLESS target that detours through it.");
 
         if (servers.Any(server => server.Dnstt != null || string.Equals(server.Protocol, "dnstt", StringComparison.OrdinalIgnoreCase)))
         {
@@ -163,7 +172,10 @@ public static partial class ConfigGenerator
 
     private static bool IsUdpNativeProtocol(VlessServerEntry server) =>
         "hysteria2".Equals(server.Protocol, StringComparison.OrdinalIgnoreCase)
-        || "tuic".Equals(server.Protocol, StringComparison.OrdinalIgnoreCase);
+        || "tuic".Equals(server.Protocol, StringComparison.OrdinalIgnoreCase)
+        || ("mieru".Equals(server.Protocol, StringComparison.OrdinalIgnoreCase) && server.Mieru?.Transport == "udp")
+        || ("trusttunnel".Equals(server.Protocol, StringComparison.OrdinalIgnoreCase) &&
+            server.TrustTunnel is { Quic: true, Udp: true });
 
     private static VlessServerEntry? PickActiveServer(
         List<VlessServerEntry> servers, string? activeName, bool fallbackToFirstOnMiss)
@@ -175,19 +187,16 @@ public static partial class ConfigGenerator
         return match ?? (fallbackToFirstOnMiss ? servers.FirstOrDefault() : null);
     }
 
-    private static List<VlessServerEntry> FilterUnavailableServers(List<VlessServerEntry> servers)
-    {
-        if (!ServerUriParser.NaiveRuntimeAvailable)
-            servers = servers.Where(s =>
-                !"naive".Equals(s.Protocol, StringComparison.OrdinalIgnoreCase)).ToList();
+    internal static bool IsServerRuntimeAvailable(VlessServerEntry server) =>
+        (!string.Equals(server.Protocol, "naive", StringComparison.OrdinalIgnoreCase) || ServerUriParser.NaiveRuntimeAvailable) &&
+        (!IsAwg(server) || SingBoxFeatures.AwgAvailable) &&
+        (!server.IsTurnRelay || SingBoxFeatures.TurnRelayAvailable) &&
+        (!string.Equals(server.Protocol, "trusttunnel", StringComparison.OrdinalIgnoreCase) || SingBoxFeatures.TrustTunnelAvailable) &&
+        (!string.Equals(server.Protocol, "mieru", StringComparison.OrdinalIgnoreCase) || SingBoxFeatures.MieruAvailable) &&
+        (!string.Equals(server.Transport?.Type, "xhttp", StringComparison.OrdinalIgnoreCase) || SingBoxFeatures.XhttpAvailable);
 
-        if (!SingBoxFeatures.AwgAvailable)
-            servers = servers.Where(s => !IsAwg(s)).ToList();
-        if (!SingBoxFeatures.XhttpAvailable)
-            servers = servers.Where(s =>
-                !"xhttp".Equals(s.Transport?.Type, StringComparison.OrdinalIgnoreCase)).ToList();
-        return servers;
-    }
+    private static List<VlessServerEntry> FilterUnavailableServers(List<VlessServerEntry> servers) =>
+        servers.Where(IsServerRuntimeAvailable).ToList();
 
     private static List<VlessServerEntry> NarrowByServerHealth(List<VlessServerEntry> servers)
     {
@@ -233,10 +242,19 @@ public static partial class ConfigGenerator
 
         var target = chainedTargets[0];
         var targetProto = (target.Protocol ?? "vless").ToLowerInvariant();
-        if (targetProto != "vless" || "xhttp".Equals(target.Transport?.Type, StringComparison.OrdinalIgnoreCase))
+        if ((targetProto != "vless" && targetProto != "vmess")
+            || "xhttp".Equals(target.Transport?.Type, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                "ConfigGenerator: chained target uses unsupported protocol/transport — only VLESS is supported.");
+                "ConfigGenerator: chained target uses unsupported protocol/transport — use VLESS or VMess.");
+        }
+
+        var targetTls = target.Tls;
+        if (targetProto == "vmess"
+            && (targetTls is null || !targetTls.Enabled || string.IsNullOrWhiteSpace(targetTls.ServerName)))
+        {
+            throw new InvalidOperationException(
+                "ConfigGenerator: chained VMess target requires TLS with a server name.");
         }
 
         var upstreams = servers.Where(s =>
@@ -252,13 +270,23 @@ public static partial class ConfigGenerator
 
         var upstream = upstreams[0];
         var upstreamProto = (upstream.Protocol ?? "vless").ToLowerInvariant();
-        if (upstreamProto != "vless" || "xhttp".Equals(upstream.Transport?.Type, StringComparison.OrdinalIgnoreCase))
+        if (!upstream.IsTurnRelay &&
+            (upstreamProto != "vless" || "xhttp".Equals(upstream.Transport?.Type, StringComparison.OrdinalIgnoreCase)))
         {
             throw new InvalidOperationException(
-                "ConfigGenerator: chained upstream uses unsupported protocol/transport — only VLESS is supported.");
+                "ConfigGenerator: chained upstream uses unsupported protocol/transport — only VLESS and TurnRelay are supported.");
         }
 
-        var upstreamOutbound = BuildVlessOutbound(upstream, "chain-entry");
+        if ((upstream.IsTurnRelay || targetProto == "vmess") &&
+            !SubscriptionChainSelection.IsUsableChainUpstream(upstream))
+        {
+            throw new InvalidOperationException(
+                "ConfigGenerator: chained target references an unusable upstream.");
+        }
+
+        var upstreamOutbound = upstream.IsTurnRelay
+            ? BuildTurnRelayOutbound(upstream, "chain-entry")
+            : BuildVlessOutbound(upstream, "chain-entry");
         var targetOutbound = BuildVlessOutbound(target, "proxy");
         targetOutbound.Detour = "chain-entry";
 
