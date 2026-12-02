@@ -59,7 +59,9 @@ public class SubscriptionEntry
 
     private string _id = Guid.NewGuid().ToString("N");
 
-    internal bool HasExplicitId { get; private set; }
+    private bool _hasExplicitId;
+
+    internal bool HasExplicitId() => _hasExplicitId;
 
     [YamlMember(Alias = "id")]
     public string Id
@@ -68,7 +70,7 @@ public class SubscriptionEntry
         set
         {
             _id = value;
-            HasExplicitId = true;
+            _hasExplicitId = true;
         }
     }
 

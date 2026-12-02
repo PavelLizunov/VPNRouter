@@ -66,7 +66,7 @@ public partial class MainWindowViewModel
     {
         if (ReadAssistantSnapshot()?.Settings.App is not { } settings) return null;
         if (SelectAssistantSubscription(settings) is { } feed)
-            return (feed.Url, feed.HasExplicitId ? feed.Id : null, false);
+            return (feed.Url, feed.HasExplicitId() ? feed.Id : null, false);
 
         return settings.Subscriptions.Count == 0 && SubscriptionAssistantClient.IsEligible(settings.SubscriptionUrl)
             ? (settings.SubscriptionUrl, null, true)
@@ -82,7 +82,7 @@ public partial class MainWindowViewModel
         var (subscriptionId, url) = (subscription.Id, subscription.Url);
         var savedFeed = ReadSavedAssistantFeed();
         if (savedFeed is not { } persisted || persisted.Url != url ||
-            (persisted.Id is { } id ? id != subscriptionId : subscription.HasExplicitId) ||
+            (persisted.Id is { } id ? id != subscriptionId : subscription.HasExplicitId()) ||
             (persisted.Legacy && (_settings.App.Subscriptions.Count != 1 || _settings.App.SubscriptionUrl != url)))
             return Strings.AssistantSubscription;
 
