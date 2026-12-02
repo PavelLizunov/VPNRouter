@@ -349,7 +349,7 @@ public partial class AndroidApp : Avalonia.Application
         if (_homeHeader != null)
             _homeHeader.Padding = new Thickness(14 + insets.Left, 6 + insets.Top, 14 + insets.Right, 6);
         if (_mainContentGrid != null)
-            _mainContentGrid.Margin = new Thickness(16 + insets.Left, 6, 16 + insets.Right, insets.Bottom);
+            _mainContentGrid.Margin = new Thickness(16 + insets.Left, 10, 16 + insets.Right, insets.Bottom);
 
         if (_updateBannerFloating is not null)
         {
@@ -416,15 +416,14 @@ public partial class AndroidApp : Avalonia.Application
 
     private Control BuildSimplePageView()
     {
-        var radiusXs = GetRadius("RadiusXs");
-        var radiusSm = GetRadius("RadiusSm");
         var radiusMd = GetRadius("RadiusMd");
 
         _homeHeader = new Border
         {
             Padding = new Thickness(14, 6),
+            BorderThickness = new Thickness(0, 0, 0, 1),
             Child = BuildSimpleHeaderRow(),
-        }.BindToken(Border.BackgroundProperty, "SurfaceBaseBrush");
+        }.BindToken(Border.BackgroundProperty, "SurfaceBaseBrush").BindToken(Border.BorderBrushProperty, "BorderSubtleBrush");
 
         var statusCard = BuildSimpleStatusCard();
 
@@ -432,18 +431,9 @@ public partial class AndroidApp : Avalonia.Application
         if (_ccMode != "subscribe" && _ccMode != "manual" && _ccMode != "custom")
             _ccMode = "manual";
 
-        var inputSection = BuildServerInputSection(radiusXs);
-
-        var inputCard = new Border
-        {
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(radiusSm),
-            Padding = new Thickness(10),
-            Child = inputSection,
-            IsVisible = !HasSavedSimpleConfig(),
-        };
-        inputCard.BindToken(Border.BackgroundProperty, "SurfaceBaseBrush");
-        inputCard.BindToken(Border.BorderBrushProperty, "BorderSubtleBrush");
+        var inputCard = HomeCard(BuildServerInputSection(GetRadius("RadiusLg")), "SurfaceBaseBrush");
+        inputCard.Padding = new Thickness(16, 14, 16, 16);
+        inputCard.IsVisible = !HasSavedSimpleConfig();
         _inputCard = inputCard;
 
         BuildConnectButtons();
@@ -468,7 +458,7 @@ public partial class AndroidApp : Avalonia.Application
         var body = new StackPanel
         {
             Spacing = 10,
-            Margin = new Thickness(0, 10, 0, 12),
+            Margin = new Thickness(0, 8, 0, 16),
             Children = { inputCard, connection, assistant, secondary },
         };
         _mainScroller = new ScrollViewer
@@ -481,7 +471,8 @@ public partial class AndroidApp : Avalonia.Application
         var mainScroller = _mainScroller;
         var hero = new StackPanel
         {
-            Spacing = 6,
+            Spacing = 5,
+            Margin = new Thickness(0, 0, 0, 6),
             Children = { statusCard, _ctaConnect, _ctaConnecting, _ctaDisconnect },
         };
         Grid.SetRow(mainScroller, 1);
@@ -489,7 +480,7 @@ public partial class AndroidApp : Avalonia.Application
         {
             RowDefinitions = new RowDefinitions("Auto,*"),
             MaxWidth = 400,
-            Margin = new Thickness(16, 6, 16, 0),
+            Margin = new Thickness(16, 10, 16, 0),
             Children = { hero, mainScroller },
         };
         // Leave room for the link/search field when the keyboard or a short window takes most of the height.
@@ -844,23 +835,28 @@ public partial class AndroidApp : Avalonia.Application
         return statusCard;
     }
 
-    private StackPanel BuildServerInputSection(double radiusXs)
+    private StackPanel BuildServerInputSection(double radiusLg)
     {
         _serverInputLabel = new TextBlock
         {
             Text = Localization.SmpInputLabel,
-            FontSize = UiScale.Fs(11),
+            FontSize = UiScale.Fs(9),
             FontWeight = FontWeight.SemiBold,
         };
-        _serverInputLabel.BindToken(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        _serverInputLabel.BindToken(TextBlock.ForegroundProperty, "TextSecondaryBrush");
 
+        var linkIcon = IconContent(UiIcons.Link, 16).BindToken(IconView.ForegroundProperty, "TextMutedBrush");
+        linkIcon.Margin = new Thickness(12, 0, 0, 0);
         _serverInput = new TextBox
         {
-            FontSize = UiScale.Fs(11),
-            Padding = new Thickness(10, 7),
+            FontSize = UiScale.Fs(10),
+            MinHeight = 40,
+            Padding = new Thickness(8, 10, 12, 10),
+            VerticalContentAlignment = VerticalAlignment.Center,
+            InnerLeftContent = linkIcon,
             AcceptsReturn = true,
             MaxLines = 2,
-            CornerRadius = new CornerRadius(radiusXs),
+            CornerRadius = new CornerRadius(radiusLg),
             Watermark = Localization.SmpInputWatermark,
         };
         BindSimpleInput();
@@ -874,7 +870,7 @@ public partial class AndroidApp : Avalonia.Application
             Padding = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center,
-            CornerRadius = new CornerRadius(radiusXs),
+            CornerRadius = new CornerRadius(radiusLg),
         };
         smpQrButton.BindToken(Avalonia.Controls.Button.BackgroundProperty, "AccentBgSubtleBrush");
         smpQrButton.BindToken(Avalonia.Controls.Button.ForegroundProperty, "AccentFgBrush");
@@ -910,7 +906,7 @@ public partial class AndroidApp : Avalonia.Application
 
         var inputSection = new StackPanel
         {
-            Spacing = 4,
+            Spacing = 8,
             Children =
             {
                 _serverInputLabel,
@@ -941,6 +937,7 @@ public partial class AndroidApp : Avalonia.Application
             IsVisible = true,
         };
         _ctaConnect.Classes.Add("home-cta");
+        _ctaConnect.Classes.Add("home-connect");
         _ctaConnect.BindToken(Avalonia.Controls.Button.CornerRadiusProperty, "RadiusPill");
         _ctaConnect.BindToken(Avalonia.Controls.Button.BackgroundProperty, "AccentSolidBrush");
         _ctaConnect.BindToken(Avalonia.Controls.Button.ForegroundProperty, "AccentOnSolidBrush");

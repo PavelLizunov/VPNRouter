@@ -53,7 +53,7 @@ internal static class BundledServerIpCountry
 
     private static byte[] Load(string family)
     {
-        var uri = new Uri($"avares://VPNRouter.App/Assets/CountryData/{family}.ranges.gz");
+        var uri = new Uri($"avares://{typeof(BundledServerIpCountry).Assembly.GetName().Name}/Assets/CountryData/{family}.ranges.gz");
         if (!AssetLoader.Exists(uri)) return [];
         using var source = AssetLoader.Open(uri);
 

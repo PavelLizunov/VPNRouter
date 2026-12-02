@@ -149,6 +149,7 @@ public static partial class Strings
     internal static string ServerCategoryFilter => Ru ? "Категория серверов" : "Server category";
     public static string SmpAutoInCategory => Ru ? "Авто" : "Auto";
     public static string SmpPinnedServer => Ru ? "Вручную" : "Manual";
+    internal static string SmpPickerRowSelected => Ru ? "Выбран" : "Selected";
     public static string SmpExpandCategory => Ru ? "Показать серверы" : "Show servers";
     public static string SmpCollapseCategory => Ru ? "Скрыть серверы" : "Hide servers";
     public static string SmpSelectCategory => Ru ? "Автоподбор в категории" : "Auto-select in category";

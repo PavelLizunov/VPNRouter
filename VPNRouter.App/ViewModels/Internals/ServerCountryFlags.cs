@@ -43,7 +43,7 @@ internal static class ServerCountryFlags
 
     internal static string CountryName(string code)
     {
-        var localizedLabel = string.Equals(Localization.Strings.Lang, "ru", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+        var localizedLabel = string.Equals(VPNRouter.Core.Localization.Strings.Lang, "ru", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
         foreach (var country in Countries)
             if (country.Code == code) return country.Labels[localizedLabel];
         return code;
@@ -84,7 +84,7 @@ internal static class ServerCountryFlags
         code = code.ToUpperInvariant();
         if (Flags.TryGetValue(code, out var image)) return image;
 
-        var uri = new Uri($"avares://VPNRouter.App/Assets/Flags/ISO/{code}.png");
+        var uri = new Uri($"avares://{typeof(ServerCountryFlags).Assembly.GetName().Name}/Assets/Flags/ISO/{code}.png");
         if (!AssetLoader.Exists(uri)) return null;
         using var stream = AssetLoader.Open(uri);
         return Flags[code] = new Bitmap(stream);
