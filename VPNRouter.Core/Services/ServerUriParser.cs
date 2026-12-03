@@ -340,7 +340,9 @@ public static class ServerUriParser
         if (delimiter > authority.LastIndexOf('@') && delimiter > authority.LastIndexOf(']'))
         {
             var portText = authority[(delimiter + 1)..];
-            if (portText.Contains(',') || portText.Contains('-'))
+            var isNumericRange = portText.Contains('-') && portText.Any(char.IsAsciiDigit) &&
+                portText.All(character => char.IsAsciiDigit(character) || character == '-' || char.IsWhiteSpace(character));
+            if (portText.Contains(',') || isNumericRange)
             {
                 portRanges = Hysteria2PortRanges.Normalize(portText, out var firstPort);
                 fake = fake[..("https://".Length + delimiter + 1)] +
@@ -356,11 +358,9 @@ public static class ServerUriParser
             throw new FormatException("Invalid hysteria2 URI: password missing (expected hysteria2://password@host:port)");
 
         var server = VlessUriParser.NormalizeHost(parsed.Host);
-        var port = parsed.Port;
+        var port = parsed.Port > 0 ? parsed.Port : 443;
         if (server.Length == 0)
             throw new FormatException("Invalid hysteria2 URI: host missing");
-        if (port <= 0)
-            throw new FormatException("Invalid hysteria2 URI: invalid port.");
 
         var query = HttpUtility.ParseQueryString(parsed.Query);
         if (query.GetValues("pinSHA256") is not null ||

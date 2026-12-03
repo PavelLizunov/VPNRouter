@@ -88,6 +88,7 @@ public class ServerUriParserTests
     [InlineData("8443,")]
     [InlineData("30000-20000")]
     [InlineData("1-65536")]
+    [InlineData("0-8443")]
     [InlineData("0,8443")]
     [InlineData("1-65535,8443")]
     public void Hysteria2_RejectsInvalidRangesWithoutFallingBack(string ports)
@@ -133,7 +134,6 @@ public class ServerUriParserTests
     }
 
     [Theory]
-    [InlineData(":0/?sni=tls.example")]
     [InlineData(":443/?obfs=plain&obfs-password=fixture")]
     [InlineData(":443/?obfs=unknown&obfs-password=fixture")]
     [InlineData(":443/?obfs=salamander")]

@@ -66,9 +66,11 @@ public class MacPrivilegedSourceContractTests
     {
         var lifecycle = Read("VPNRouter.Core", "Services", "SingBoxManager.Lifecycle.cs");
 
-        Assert.Contains("new MacPrivilegedClient", lifecycle, StringComparison.Ordinal);
+        Assert.Contains("var launchConfig = stagedConfig == null ? _currentConfigPath : AppPaths.CurrentConfigPath;",
+            lifecycle, StringComparison.Ordinal);
+        Assert.Matches(@"request = new MacPrivilegedClient\(_runner, _logger\)\s+\.CreateStartRequest\(stagedConfig \?\? launchConfig, macLaunchId\);",
+            lifecycle);
         Assert.DoesNotContain("spawnExe = \"/usr/bin/sudo\"", lifecycle, StringComparison.Ordinal);
-        Assert.Contains("CreateStartRequest(_currentConfigPath, macLaunchId)", lifecycle, StringComparison.Ordinal);
         Assert.Contains("_macPrivilegeLaunchId = macLaunchId", lifecycle, StringComparison.Ordinal);
         Assert.Contains("StopLaunch(launchId, launcherExited)", lifecycle, StringComparison.Ordinal);
     }

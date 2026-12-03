@@ -16,6 +16,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [ ] **P1** - Linux CI on PR #769 (`4d7fa625`) reports 10 failures in Hysteria2 URI compatibility, picker and refresh test expectations, reflection calls, and the macOS helper source contract. [CI follow-up](phase-vpnrouter-acceptance-2026-12-02.md#candidate-ci-follow-up).
+- [ ] **P2** - On WINBRAT, the existing HTTPS loopback fixture fails during Schannel credential setup with an ephemeral test key; live candidate traffic remains unverified. [CI follow-up](phase-vpnrouter-acceptance-2026-12-02.md#candidate-ci-follow-up).
 - [ ] **P1** - The Windows Release build of `f007e0e4924f` fails with CS1503 in the desktop Auto-pick failure fixture because its latency is null. [Exact-candidate build](phase-vpnrouter-acceptance-2026-12-02.md#exact-candidate-build).
 - [ ] **P2** - Outbound parity fixtures for VLESS WS/HTTPUpgrade and Hysteria2 port ranges compare JSON but do not prove the pinned runtime accepts both configurations. Keep native schema acceptance separate from HTTPS/UDP egress. [Runtime schema gate](phase-vpnrouter-acceptance-2026-12-02.md#runtime-schema-gate).
 - [ ] **P1** - The shared-file Headless/Desktop fixture lacks its test collection import; switching Android to stable can leave an experimental offer or staged install actionable. Astra review of `49c043c2b4d2`. [Review follow-up](phase-vpnrouter-acceptance-2026-12-02.md#acceptance-review-follow-up).

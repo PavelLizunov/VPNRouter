@@ -494,3 +494,23 @@ reported CS1503 in the desktop Auto-pick failure fixture. Use the existing
 `DeepVerifyResult.Failed` factory for the negative probe, preserving its error
 path and selected-row assertions. Re-run the unmodified pre-commit build and
 scoped tests on the corrected tree before attributing any result to a commit.
+
+### Candidate CI follow-up
+
+PR #769 verified the merge tree for `4d7fa625`. Linux CI reported 5,245
+passes, 100 skips, and 10 failures. All four pinned-runtime import cases ran
+and passed. Keep scalar Hysteria2 authority compatibility and error privacy
+while accepting valid port hopping. Exercise category headers as disclosures
+and keep exact row activation explicit; preserve refresh generation guards and
+the behavior tested by the stale invocation contracts. Re-run the standard
+hook and the failed Linux suite before calling the candidate green.
+
+WINBRAT follow-up preflight: 8 logical CPUs, 0% CPU load, 13,574 MiB RAM
+available, 0 MiB pagefile in use, 28.79 GiB free, and no conflicting build or
+test process. The shared SDKs were 10.0.302 and 10.0.400; use the verified
+10.0.404 SDK from a task-owned directory without changing the shared SDKs.
+
+WINBRAT passed the four native schema cases and six loopback cases; the
+existing HTTPS fixture failed before TLS with an ephemeral Schannel key. This
+does not establish live HTTPS or UDP on a chosen exit. Keep live Windows and
+Android UI, traffic, and the production-signed ARM64 update gates open.

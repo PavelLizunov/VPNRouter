@@ -518,7 +518,7 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task ConnectDuringOrdinaryRefreshRefusesAndRetriesAfterItSettles()
+    public async Task SimpleConnectIsBlockedDuringOrdinaryRefreshAndUsesItsRotatedGrantOnRetry()
     {
         var active = ServerUriParser.Parse(Link(OldDomain, 'a'));
         var store = new InMemorySettingsStore();
@@ -536,11 +536,12 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            Assert.False(vm.SmpCanConnect);
             var connect = vm.SmpToggleConnectCommand.ExecuteAsync(null);
             await connect.WaitAsync(TimeSpan.FromSeconds(5), ct);
             Assert.Empty(starts);
             Assert.False(vm.IsConnecting);
-            Assert.False(string.IsNullOrWhiteSpace(vm.SmpErrorText));
+            Assert.Equal(OldDomain, vm.SelectedServer!.SourceEntry.Dnstt!.Domain);
         }
         finally
         {
@@ -548,16 +549,15 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
             await refreshing.WaitAsync(TimeSpan.FromSeconds(5), ct);
         }
 
-        // The superseded ordinary refresh must not publish its rotated row.
-        Assert.Equal(OldDomain, vm.SelectedServer!.SourceEntry.Dnstt!.Domain);
-        Assert.Equal(OldDomain,
+        Assert.True(vm.SmpCanConnect);
+        Assert.Empty(starts);
+        Assert.Equal(NewDomain, vm.SelectedServer!.SourceEntry.Dnstt!.Domain);
+        Assert.Equal(NewDomain,
             Recovery(store).App.Subscriptions.Single().Servers.Single().Dnstt!.Domain);
 
-        var retry = new FakeHttpClient().Setup(Feed, Link(NewDomain, 'b'));
-        SubscriptionFetcher.Http = retry;
         await vm.SmpToggleConnectCommand.ExecuteAsync(null);
 
-        Assert.Single(retry.SentRequests);
+        Assert.Single(http.SentRequests);
         Assert.Single(starts);
         Assert.Equal(NewDomain, Active(starts[0]).Dnstt!.Domain);
     }

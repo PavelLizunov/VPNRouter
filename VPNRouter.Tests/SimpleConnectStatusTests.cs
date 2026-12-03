@@ -956,14 +956,12 @@ public sealed class SimpleConnectStatusTests
         Dispatcher.UIThread.RunJobs();
         FindGroupButton(groups, ProtocolGroup.WebFallback, disclosure: false).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
-        var automatic = store.Load(AppPaths.ConfigYamlPath);
-        Assert.Equal(ProtocolGroup.WebFallback, automatic.App.SubscriptionPreference?.GetCategory());
-        Assert.False(vm.AutoSelectBestServer);
+        var disclosed = store.Load(AppPaths.ConfigYamlPath);
+        Assert.Equal(SubscriptionEntry.RowKey(chosen), disclosed.App.SubscriptionPreference?.RowKey);
+        Assert.Equal(before + 1, store.SaveCount);
+        Assert.Same(vm.SubscriptionServers[2], vm.SelectedSubscriptionServer);
         Assert.False(Shown(search));
-        Assert.Equal(firstMatch.Server, Generate(VpnEngine.CopySessionSettings(automatic)).Server.Address);
 
-        vm.OpenConfigPickerCommand.Execute(null);
-        Dispatcher.UIThread.RunJobs();
         var groupList = Assert.Single(groups.GetVisualDescendants().OfType<ServerPickerListBox>(),
             picker => picker.IsEffectivelyVisible);
         Assert.Equal(ProtocolGroup.WebFallback, Assert.IsType<SimpleServerGroup>(groupList.DataContext).Category);
@@ -974,6 +972,11 @@ public sealed class SimpleConnectStatusTests
 
         Assert.False(Shown(search));
         Assert.Equal(SubscriptionEntry.RowKey(firstMatch), vm.SimpleServerPreference?.RowKey);
+        var manual = store.Load(AppPaths.ConfigYamlPath);
+        Assert.Equal(SubscriptionEntry.RowKey(firstMatch), manual.App.SubscriptionPreference?.RowKey);
+        Assert.Null(manual.App.SubscriptionPreference?.GetCategory());
+        Assert.Equal(before + 2, store.SaveCount);
+        Assert.Equal(firstMatch.Server, Generate(VpnEngine.CopySessionSettings(manual)).Server.Address);
     }
 
     [AvaloniaTheory]
@@ -1217,9 +1220,16 @@ public sealed class SimpleConnectStatusTests
             Assert.True(group.IsExpanded);
             Assert.False(group.CanAutoSelect);
             Assert.Equal(Strings.SmpServerUnsupported, group.SelectionHint);
-            Assert.False(FindGroupButton(groups, ProtocolGroup.StealthWeb, disclosure: false).IsEffectivelyEnabled);
-            Assert.True(FindGroupButton(groups, ProtocolGroup.StealthWeb, disclosure: true).IsEffectivelyEnabled);
+            Assert.False(Shown(FindOnPage<Button>(view.Page, "AutoPickServer")!));
             var before = store.SaveCount;
+            var header = FindGroupButton(groups, ProtocolGroup.StealthWeb, disclosure: false);
+            var disclosure = FindGroupButton(groups, ProtocolGroup.StealthWeb, disclosure: true);
+            Assert.True(header.IsEffectivelyEnabled);
+            Assert.True(disclosure.IsEffectivelyEnabled);
+            header.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(group.IsExpanded);
+            disclosure.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(group.IsExpanded);
             vm.ConfirmSimpleServer(Assert.Single(group.Servers));
             Assert.Null(vm.SimpleServerPreference);
             Assert.Equal(Strings.SmpServerUnsupported, vm.SmpErrorText);
