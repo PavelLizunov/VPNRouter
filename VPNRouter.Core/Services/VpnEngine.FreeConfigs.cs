@@ -91,6 +91,7 @@ public partial class VpnEngine
                 commitSelection();
                 confirmed = true;
                 _warmupConfirmed = true;
+                _healthMonitor?.RunForActiveSettings(FinishReplacementFirewall);
                 try { _dnsHardening.EnableLockdownIfConfigured(candidate, _logger); }
                 catch (Exception) { _logger?.Warning("[VpnEngine] Deferred DNS lockdown failed"); }
                 try { Connected?.Invoke(handle.Pid); }

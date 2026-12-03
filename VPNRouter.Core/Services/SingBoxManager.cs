@@ -271,11 +271,12 @@ public partial class SingBoxManager : IDisposable
 
     internal bool TryRetireForReplacement() => DisposeCore(requireConfirmedStop: true);
 
-    internal bool TryRetireForReplacement(IProcessHandle? expectedChild, CancellationToken ct, Func<bool>? mayRetire) =>
-        DisposeCore(requireConfirmedStop: true, expectedChild, ct, mayRetire);
+    internal bool TryRetireForReplacement(IProcessHandle? expectedChild, CancellationToken ct,
+        Func<bool>? mayRetire, Action? beforeStop = null) =>
+        DisposeCore(requireConfirmedStop: true, expectedChild, ct, mayRetire, beforeStop);
 
     private bool DisposeCore(bool requireConfirmedStop, IProcessHandle? expectedChild = null,
-        CancellationToken ct = default, Func<bool>? mayRetire = null)
+        CancellationToken ct = default, Func<bool>? mayRetire = null, Action? beforeStop = null)
     {
         lock (_lifecycleGate)
         {
@@ -284,6 +285,12 @@ public partial class SingBoxManager : IDisposable
             if (Volatile.Read(ref _disposed) != 0) return true;
 
             EnsureLaunchAllowed(mayRetire);
+            if (beforeStop != null)
+            {
+                beforeStop();
+                if (ct.IsCancellationRequested) return false;
+                EnsureLaunchAllowed(mayRetire);
+            }
             StopInternal(releaseLock: true);
             if (_ownsTunLock || (requireConfirmedStop && (_exactStopUnconfirmed ||
                 (_handle is { } handle && handle.QueryHasExited() != true))))

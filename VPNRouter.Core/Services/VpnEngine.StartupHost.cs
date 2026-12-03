@@ -26,6 +26,7 @@ public partial class VpnEngine
         public ILogger? Logger => _engine._logger;
         public IProcessScanner Scanner => _engine._scanner;
         public Func<IFirewallManager> FirewallFactory => _engine._firewallFactory;
+        public bool ReuseArmedFirewall => _engine._retainReplacementFirewall;
         public Func<IProcessMonitor> MonitorFactory => _engine._monitorFactory;
 
         public SingBoxManager? SingBox => _engine._singBox;
@@ -110,7 +111,12 @@ public partial class VpnEngine
         public void OnProcessDetected(string name, int pid) =>
             _engine.ProcessDetected?.Invoke(name, pid);
 
-        public void CommitTunnelInfo(AcceptedTunnelInfo tunnel) => _engine.CommitTunnelInfo(tunnel);
+        public void CommitTunnelInfo(AcceptedTunnelInfo tunnel)
+        {
+            _engine.CommitTunnelInfo(tunnel);
+            if (!_engine._confirmingCandidate)
+                _engine.FinishReplacementFirewall();
+        }
 
         public void SetActiveServerAddress(string address) =>
             _engine.ActiveServerAddress = address;

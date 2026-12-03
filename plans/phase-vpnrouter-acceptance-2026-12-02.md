@@ -404,6 +404,25 @@ installed settings hash did not change; fixture cleanup reported clean. This
 is live evidence for the patched Desktop against the baseline service, not
 for a published candidate, late-revocation recovery, or attributed egress.
 
+Follow-up on PR #769: the normal WINBRAT hook passed on SDK 10.0.404 with
+zero Release build errors, 545 tests passed and 7 skipped. The 25 focused
+tests passed again. The published commit is `e8512cb527cd3fb2e2001cdf4a36c26dda522d95`;
+its tree is `7adb3dd2c26ca7edebb3937af5aa6a2fb276084d`, matching the generated
+merge tree. A post-commit Release rebuild embedded the exact commit SHA.
+All ten PR checks passed on that commit, including both required checks.
+Hosted macOS coverage is not the native Desktop readiness reproduction.
+
+The rebuilt Desktop passed the same WINBRAT GUI sequence against the
+stock `8f60c946` LocalSystem service registered at its canonical path. With
+ownership still `Unavailable`, opening Desktop, saving, and stale Apply
+preserved the original process and TUN; fresh Apply returned the matching
+`applied` receipt and changed MTU from 1420 to 1412 without changing the
+service manager or installed settings. An attempted exact Service/GUI pair
+used a noncanonical service image path: Desktop's existing ownership check
+rejects that registration, so the negative Apply result does not cover a
+normal exact-candidate install. Keep that installation check, late-revocation
+firewall continuity and attributed egress open.
+
 ### macOS readiness and process ownership
 
 The sanitized report `vpnrouter-diagnostic-2026-12-03.md` separates the
@@ -757,3 +776,25 @@ is deferred to the owner; the production-signed ARM64 update is unverified.
 The consolidated review route did not start. This handoff is a direct
 receipt reconciliation, not a second independent approval. Keep the PR a
 draft; these results do not authorize merging or shipping.
+
+### Windows firewall continuity across automatic replacement
+
+Keep the accepted Windows block policy armed from automatic retirement until
+a replacement startup is accepted or the user explicitly stops. An admission
+rejection before retirement must not change the old process or firewall.
+An admission rejection after retirement must neither spawn nor remove,
+disable or recreate the old rules. Reuse that policy during retry and clean
+it up on explicit Stop or Dispose. Do not change the Unix policy or weaken
+any admission check. Rollback is limited to this lifetime change.
+
+Verify the actual monitor dispatch with a fake owned handle and two journals
+sharing one path. Exercise before-stop and after-stop rejection, then a
+successful retry and explicit cleanup. Require wire-level Windows evidence
+separately: compare rule state and attributed traffic during the blocked
+window on WINBRAT. The normal Release hook, focused and full tests, scoped
+review and exact-head CI remain required; no source-only result proves live
+firewall enforcement or closes the native UI gate.
+
+WINBRAT preflight: eight logical CPUs, 1% load, 13,514 MiB available RAM,
+0 MiB pagefile used, 28.55 GiB free, and no build jobs. The shared SDKs do
+not match `global.json`; reuse the verified, isolated 10.0.404 archive.

@@ -60,6 +60,8 @@ internal interface IStartupHost
 
     Func<IFirewallManager> FirewallFactory { get; }
 
+    bool ReuseArmedFirewall => false;
+
     Func<IProcessMonitor> MonitorFactory { get; }
 
     void OnStatus(string message);
@@ -787,6 +789,8 @@ internal sealed class StartupPipeline
         DeploySingBoxBinary(settings);
 
         ct.ThrowIfCancellationRequested();
+
+        if (_host.ReuseArmedFirewall) return Task.CompletedTask;
 
         var firewall = _host.FirewallFactory();
         _host.SetFirewallManager(firewall);

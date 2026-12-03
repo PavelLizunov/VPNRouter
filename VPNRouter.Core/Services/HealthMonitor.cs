@@ -230,7 +230,7 @@ public class HealthMonitor : IDisposable
         }
     }
 
-    private void RunForActiveSettings(Action work)
+    internal void RunForActiveSettings(Action work)
     {
         lock (_settingsWork)
             if (!_isStopping && !_disposed) work();

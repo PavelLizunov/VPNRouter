@@ -13,6 +13,7 @@ public partial class VpnEngine : IDisposable
     private HealthMonitor? _healthMonitor;
     private IProcessMonitor? _etw;
     private IFirewallManager? _firewall;
+    private bool _retainReplacementFirewall;
     private Profile? _activeProfile;
     private ScanResult? _scanResult;
     private readonly IProcessScanner _scanner;
@@ -826,7 +827,7 @@ public partial class VpnEngine : IDisposable
             // A child with unreadable exit status still belongs to its manager.
             if (!onlyOwnedSession || _singBox != null || _healthMonitor != null || _etw != null
                 || _slipstream != null || _connHealthStream != null || _firewall != null)
-                EndSession();
+                EndSession(releaseRetainedFirewall: true);
         }
         finally
         {
@@ -834,14 +835,33 @@ public partial class VpnEngine : IDisposable
         }
     }
 
-    private void EndSession()
+    private void EndSession(bool releaseRetainedFirewall = false)
     {
         _failoverGeneration++;
         _failover = null;
-        TeardownInternal();
+        TeardownInternal(releaseRetainedFirewall);
     }
 
-    private void TeardownInternal()
+    private void FinishReplacementFirewall()
+    {
+        if (!_retainReplacementFirewall || _firewall is not { } firewall ||
+            _singBox?.OwnedProcessHandle?.QueryHasExited() != false) return;
+
+        try
+        {
+            if (_activeProfile?.BlockOnVpnFail == true)
+                firewall.CreateBlockRules(_scanResult?.ProcessNames ?? [], ActiveRoutingMode == "full");
+            else
+                firewall.DeleteAllRules();
+            _retainReplacementFirewall = false;
+        }
+        catch (Exception ex)
+        {
+            _logger?.Warning(ex, "[VpnEngine] Failed to reconfigure the firewall after accepting a replacement");
+        }
+    }
+
+    private void TeardownInternal(bool releaseRetainedFirewall = false)
     {
         OnStatus("Stopping...");
 
@@ -869,24 +889,26 @@ public partial class VpnEngine : IDisposable
 
         try { _etw?.Dispose(); } catch { }
 
-        if (_activeProfile?.BlockOnVpnFail == true)
+        if (!_retainReplacementFirewall || releaseRetainedFirewall)
         {
-            try { _firewall?.DisableBlockRules(); } catch { }
-            try { _firewall?.DeleteAllRules(); } catch { }
-        }
+            if (_retainReplacementFirewall || _activeProfile?.BlockOnVpnFail == true)
+            {
+                try { _firewall?.DisableBlockRules(); } catch { }
+                try { _firewall?.DeleteAllRules(); } catch { }
+            }
 
-        try { _firewall?.Dispose(); } catch { }
-        // Stop may follow a replacement before the health monitor can bind its
-        // new identity. The helper can recover only this user's inactive policy.
-        if (_firewall is MacFirewallManager macFirewall)
-            macFirewall.RecoverInactivePolicy();
+            try { _firewall?.Dispose(); } catch { }
+            if (_firewall is MacFirewallManager macFirewall)
+                macFirewall.RecoverInactivePolicy();
+            _firewall = null;
+            _retainReplacementFirewall = false;
+        }
 
         Volatile.Write(ref _acceptedTunnel, null);
         _singBox = null;
         _slipstream = null;
         _healthMonitor = null;
         _etw = null;
-        _firewall = null;
 
         try
         {
@@ -911,7 +933,7 @@ public partial class VpnEngine : IDisposable
         {
             StopOwnedSession();
         }
-        else if (_singBox != null)
+        else if (_singBox != null || _retainReplacementFirewall)
         {
             Stop();
         }

@@ -25,9 +25,14 @@ public sealed class VpnEngineHotReloadLifecycleTests
         public int DisableBlockRulesCount;
         public int DeleteAllRulesCount;
         public int DisposeCount;
+        public Action? OnEnable;
 
         public void CreateBlockRules(IEnumerable<string> processNames, bool isFullTunnel = true) => CreateBlockRulesCount++;
-        public void EnableBlockRules() => EnableBlockRulesCount++;
+        public void EnableBlockRules()
+        {
+            EnableBlockRulesCount++;
+            OnEnable?.Invoke();
+        }
         public void DisableBlockRules() => DisableBlockRulesCount++;
         public void DeleteAllRules() => DeleteAllRulesCount++;
         public void Dispose() => DisposeCount++;
@@ -763,6 +768,155 @@ public sealed class VpnEngineHotReloadLifecycleTests
             TunAdapterDiagnostics.Runner = previousRunner;
         }
     }
+
+    [Fact]
+    public async Task Failover_RevokedBeforeRetirementKeepsOriginalHandleAndFirewall()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The fixture exercises Windows firewall continuity.");
+        var (engine, _, spawnedHandles, firewall, _, _, cleanup) =
+            await StartHappyPathAsync(isolatedProfile: true, blockOnVpnFail: true);
+        using var fixture = cleanup;
+        var original = Assert.Single(spawnedHandles);
+        var accepted = Assert.IsType<AcceptedTunnelInfo>(engine.AcceptedTunnel);
+        var (failover, captured, generation, store, revoke) = CaptureSubscriptionFailover(engine);
+        var manager = ReadEngineField<SingBoxManager>(engine, "_singBox");
+        var health = ReadEngineField<HealthMonitor>(engine, "_healthMonitor");
+        var revoked = false;
+        engine.StatusChanged += status =>
+        {
+            if (status != "Scanning processes..." || revoked) return;
+            revoked = true;
+            revoke();
+        };
+
+        var outcome = await engine.HandlePostStartFailureAsync(failover, "fixture", captured, generation,
+            probeChild: null, TestContext.Current.CancellationToken);
+
+        Assert.True(revoked);
+        Assert.False(Assert.IsType<FailoverOutcome>(outcome).Switched);
+        Assert.Same(original, manager.OwnedProcessHandle);
+        Assert.False(original.HasExited);
+        Assert.Equal(0, original.KillCallCount);
+        Assert.Single(spawnedHandles);
+        Assert.Same(accepted, engine.AcceptedTunnel);
+        Assert.True(health.IsMonitoring(manager));
+        Assert.Equal(1, firewall.CreateBlockRulesCount);
+        Assert.Equal(0, firewall.EnableBlockRulesCount);
+        Assert.Equal(0, firewall.DisableBlockRulesCount);
+        Assert.Equal(0, firewall.DeleteAllRulesCount);
+        Assert.Equal(0, firewall.DisposeCount);
+        Assert.Equal("main", store.Load().Vless.ActiveServer);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Failover_RevokedAfterRetirementKeepsFirewallUntilRecoveryOrExplicitStop(
+        bool retry, bool dispose)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The fixture exercises Windows firewall continuity.");
+        var (engine, _, spawnedHandles, firewall, _, settings, cleanup) =
+            await StartHappyPathAsync(isolatedProfile: true, blockOnVpnFail: true);
+        using var fixture = cleanup;
+        var original = Assert.Single(spawnedHandles);
+        var (failover, captured, generation, store, revoke) = CaptureSubscriptionFailover(engine);
+        var armedWithOriginalAlive = false;
+        var revoked = false;
+        firewall.OnEnable = () => armedWithOriginalAlive = !original.HasExited;
+        engine.StatusChanged += status =>
+        {
+            if (status != "Stopping..." || revoked) return;
+            Assert.True(original.HasExited);
+            revoked = true;
+            revoke();
+        };
+
+        var token = TestContext.Current.CancellationToken;
+        await Assert.ThrowsAsync<TunnelLaunchRejectedException>(() => engine.HandlePostStartFailureAsync(failover,
+            "fixture", captured, generation, probeChild: null, token));
+        await Assert.ThrowsAsync<TunnelLaunchRejectedException>(() => engine.StartAsync(captured, token,
+            skipVpnConflictCheck: true));
+
+        Assert.True(revoked);
+        Assert.True(armedWithOriginalAlive);
+        Assert.Single(spawnedHandles);
+        Assert.Null(engine.SingBoxPid);
+        Assert.Null(engine.AcceptedTunnel);
+        Assert.Equal("main", store.Load().Vless.ActiveServer);
+        Assert.Equal(1, firewall.EnableBlockRulesCount);
+        Assert.Equal(1, firewall.CreateBlockRulesCount);
+        Assert.Equal(0, firewall.DisableBlockRulesCount);
+        Assert.Equal(0, firewall.DeleteAllRulesCount);
+        Assert.Equal(0, firewall.DisposeCount);
+
+        if (retry)
+        {
+            var reachedSpawn = false;
+            engine.StatusChanged += status =>
+            {
+                if (status != "Starting sing-box...") return;
+                reachedSpawn = true;
+                Assert.Equal(1, firewall.CreateBlockRulesCount);
+                Assert.Equal(0, firewall.DisableBlockRulesCount);
+                Assert.Equal(0, firewall.DeleteAllRulesCount);
+            };
+            await engine.StartAsync(settings, token, skipVpnConflictCheck: true);
+            Assert.True(reachedSpawn);
+            Assert.Equal(2, spawnedHandles.Count);
+            Assert.Same(spawnedHandles[1], ReadEngineField<SingBoxManager>(engine, "_singBox").OwnedProcessHandle);
+            Assert.NotNull(engine.AcceptedTunnel);
+            Assert.Equal(2, firewall.CreateBlockRulesCount);
+            Assert.Equal(0, firewall.DisposeCount);
+        }
+
+        if (dispose) engine.Dispose();
+        else engine.Stop();
+        Assert.Equal(1, firewall.DisableBlockRulesCount);
+        Assert.Equal(1, firewall.DeleteAllRulesCount);
+        Assert.Equal(1, firewall.DisposeCount);
+    }
+
+    private static (AutoFailoverEngine Failover, AppSettings Settings, long Generation, InMemorySettingsStore Store,
+        Action Revoke) CaptureSubscriptionFailover(VpnEngine engine)
+    {
+        var captured = ReadEngineField<AppSettings>(engine, "_failoverSettingsContext");
+        var main = Assert.Single(captured.Vless.Servers);
+        var standby = Assert.Single(SettingsLoader.Copy(captured).Vless.Servers);
+        standby.Name = "standby";
+        standby.Server = "10.0.0.2";
+        var alternate = Assert.Single(SettingsLoader.Copy(captured).Vless.Servers);
+        alternate.Name = "alternate";
+        alternate.Server = "10.0.0.3";
+        var feed = new SubscriptionEntry
+        {
+            Id = "receipt", Url = "https://fixture.invalid/subscription",
+            LastRefreshedAt = DateTimeOffset.UnixEpoch.AddDays(1), Servers = [main, standby, alternate],
+        };
+        captured.App.ConfigMode = "subscribe";
+        captured.App.Subscriptions = [feed];
+        captured.App.ActiveSubscriptionServer = main.Name;
+        captured.App.ActiveSubscriptionId = feed.Id;
+        captured.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(main);
+
+        var settingsPath = Path.Combine(AppPaths.DataDir, "settings.yaml");
+        engine.LaunchJournal = new SubscriptionRejectionJournal(settingsPath);
+        var writer = new SubscriptionRejectionJournal(settingsPath);
+        var store = new InMemorySettingsStore();
+        store.Save(SettingsLoader.Copy(captured));
+        var failover = new AutoFailoverEngine(captured, new ConfigSanityCheck(), store: store)
+        {
+            IsCurrentIntent = () => true,
+            ProbeCandidate = (server, _) => Task.FromResult(new ServerProbeResult(ServerProbeStatus.Ok,
+                server.Name == standby.Name ? 20 : 40, null)),
+        };
+        return (failover, captured, ReadEngineField<long>(engine, "_failoverGeneration"), store,
+            () => writer.Record(new(feed, feed.Servers, feed, true, "Hysteria2 pinSHA256", feed.LastRefreshedAt)));
+    }
+
+    private static T ReadEngineField<T>(VpnEngine engine, string name) =>
+        Assert.IsType<T>(typeof(VpnEngine).GetField(name, System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic)!.GetValue(engine));
 
     [Fact]
     public void Apply_PausesRecoveryBeforeCapturingReplacementIdentityAndSnapshot()
