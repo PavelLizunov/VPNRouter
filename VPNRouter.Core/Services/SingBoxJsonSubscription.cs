@@ -20,9 +20,14 @@ internal static class SingBoxJsonSubscription
     internal static List<string> ParseOutboundsToUris(JsonElement root, ILogger? logger = null) =>
         ParseOutboundsToUris(root, out _, logger);
 
-    internal static List<string> ParseOutboundsToUris(JsonElement root, out bool skippedChains, ILogger? logger = null)
+    internal static List<string> ParseOutboundsToUris(JsonElement root, out bool skippedChains, ILogger? logger = null) =>
+        ParseOutboundsToUris(root, out skippedChains, out _, logger);
+
+    internal static List<string> ParseOutboundsToUris(JsonElement root, out bool skippedChains,
+        out string? rejectedOption, ILogger? logger = null)
     {
         skippedChains = false;
+        rejectedOption = null;
         if (!LooksLikeSingBoxConfig(root)) return new List<string>();
 
         var rows = new NativeSubscriptionRows();
@@ -62,6 +67,11 @@ internal static class SingBoxJsonSubscription
                         };
                 }
             }
+            catch (UnsupportedServerOptionException ex)
+            {
+                rejectedOption ??= ex.Option;
+                logger?.Information("[SingBox] Skipped unsupported option {Option}", ex.Option);
+            }
             catch (Exception)
             {
                 uri = null;
@@ -98,7 +108,8 @@ internal static class SingBoxJsonSubscription
         {
             "type" or "tag" or "server" or "server_port" or "uuid" or "detour" => true,
             "flow" => p.Value.ValueKind == JsonValueKind.String,
-            "packet_encoding" => p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() == "xudp",
+            "packet_encoding" => p.Value.ValueKind == JsonValueKind.Null ||
+                p.Value.ValueKind == JsonValueKind.String && VlessUriParser.IsSupportedPacketEncoding(p.Value.GetString()),
             "tcp_keep_alive" or "tcp_keep_alive_interval" =>
                 p.Value.ValueKind == JsonValueKind.String && p.Value.GetString() == "30s",
             "tls" => CanChainTls(p.Value),
@@ -116,11 +127,28 @@ internal static class SingBoxJsonSubscription
                 p.Name == "type" && p.Value.ValueKind == JsonValueKind.String),
             "grpc" => transport.EnumerateObject().All(p =>
                 (p.Name is "type" or "service_name") && p.Value.ValueKind == JsonValueKind.String),
-            "ws" => transport.EnumerateObject().All(p => p.Name == "headers"
-                ? CanChainWsHeaders(p.Value)
-                : (p.Name is "type" or "path") && p.Value.ValueKind == JsonValueKind.String),
+            "httpupgrade" => CanMapHttpUpgradeTransport(transport),
+            "ws" => transport.EnumerateObject().All(p => p.Name switch
+            {
+                "headers" => CanChainWsHeaders(p.Value),
+                "max_early_data" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetUInt32(out _),
+                "type" or "path" or "early_data_header_name" => p.Value.ValueKind == JsonValueKind.String,
+                _ => false,
+            }),
             _ => false,
         };
+    }
+
+    private static bool CanMapHttpUpgradeTransport(JsonElement transport)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return transport.EnumerateObject().All(field => seen.Add(field.Name) && (field.Name switch
+        {
+            "type" or "host" or "path" => field.Value.ValueKind == JsonValueKind.String,
+            "headers" => field.Value.ValueKind == JsonValueKind.Null ||
+                field.Value.ValueKind == JsonValueKind.Object && !field.Value.EnumerateObject().Any(),
+            _ => false,
+        }));
     }
 
     private static bool CanChainWsHeaders(JsonElement headers) =>
@@ -173,6 +201,31 @@ internal static class SingBoxJsonSubscription
         if (string.IsNullOrWhiteSpace(server)) { skipReason = "missing server"; return null; }
 
         var port = Int(ob, "server_port");
+        string? hysteriaPortRanges = null;
+        if (type == "hysteria2")
+        {
+            if (port == null && ob.TryGetProperty("server_port", out var scalarPort) && scalarPort.ValueKind != JsonValueKind.Null)
+                throw new UnsupportedServerOptionException("Hysteria2 server_port");
+            if (ob.TryGetProperty("hop_interval", out _) || ob.TryGetProperty("hop_interval_max", out _))
+                throw new UnsupportedServerOptionException("Hysteria2 hop_interval");
+            if (ob.TryGetProperty("server_ports", out var ports))
+            {
+                var spec = ports.ValueKind switch
+                {
+                    JsonValueKind.Null => null,
+                    JsonValueKind.String => ports.GetString(),
+                    JsonValueKind.Array when ports.GetArrayLength() == 0 => null,
+                    JsonValueKind.Array when ports.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String) =>
+                        string.Join(',', ports.EnumerateArray().Select(item => item.GetString())),
+                    _ => throw new UnsupportedServerOptionException("Hysteria2 server_ports")
+                };
+                if (spec != null)
+                {
+                    hysteriaPortRanges = Hysteria2PortRanges.Normalize(spec, out var firstPort);
+                    if (port is null or 0) port = firstPort;
+                }
+            }
+        }
         var mieruTransport = type == "mieru" ? Str(ob, "transport") : null;
         if (type == "mieru" && ob.TryGetProperty("port_bindings", out var bindings))
         {
@@ -200,7 +253,7 @@ internal static class SingBoxJsonSubscription
         {
             "vless" => MapVless(ob, hostPort, name, out skipReason),
             "vmess" => MapVmess(ob, server, serverPort, name, out skipReason),
-            "hysteria2" => MapHysteria2(ob, hostPort, name, out skipReason),
+            "hysteria2" => MapHysteria2(ob, hostPort, name, hysteriaPortRanges, out skipReason),
             "tuic" => MapTuic(ob, hostPort, name, out skipReason),
             "shadowsocks" => MapShadowsocks(ob, hostPort, name, out skipReason),
             "turnrelay" => MapTurnRelay(ob, server, serverPort, name, out skipReason),
@@ -261,10 +314,34 @@ internal static class SingBoxJsonSubscription
         skipReason = null;
         var uuid = Str(ob, "uuid");
         if (string.IsNullOrEmpty(uuid)) { skipReason = "missing uuid"; return null; }
+        RejectUnmappableCertificateOptions(ob, "VLESS");
 
         var q = new List<(string Key, string? Val)>();
+        var packetEncoding = ob.EnumerateObject().Where(field =>
+            field.Name.Equals("packet_encoding", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        if (packetEncoding.Length > 1) throw new UnsupportedServerOptionException("VLESS packet_encoding");
+        foreach (var field in packetEncoding)
+        {
+            if (field.Value.ValueKind == JsonValueKind.Null) continue;
+            if (field.Value.ValueKind != JsonValueKind.String || !VlessUriParser.IsSupportedPacketEncoding(field.Value.GetString()))
+                throw new UnsupportedServerOptionException("VLESS packet_encoding");
+            q.Add(("packet_encoding", field.Value.GetString()));
+        }
 
+        var transports = ob.EnumerateObject().Where(field =>
+            field.Name.Equals("transport", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        if (transports.Length > 1 || transports is [var declared] && (!declared.NameEquals("transport") ||
+            declared.Value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Object)))
+            throw new UnsupportedServerOptionException("VLESS transport options");
         var transport = Obj(ob, "transport") ?? default;
+        if (transport.ValueKind == JsonValueKind.Object)
+        {
+            var types = transport.EnumerateObject().Where(field =>
+                field.Name.Equals("type", StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            if (types.Length > 1 || types is [var declaredType] && (!declaredType.NameEquals("type") ||
+                declaredType.Value.ValueKind != JsonValueKind.String))
+                throw new UnsupportedServerOptionException("VLESS transport type");
+        }
         var transportType = Str(transport, "type")?.ToLowerInvariant();
         switch (transportType)
         {
@@ -276,11 +353,46 @@ internal static class SingBoxJsonSubscription
             case "ws":
                 q.Add(("type", "ws"));
                 q.Add(("path", Str(transport, "path")));
+                q.Add(("ws_path_literal", "1"));
+                if (transport.TryGetProperty("headers", out var wsHeaders) && !CanChainWsHeaders(wsHeaders))
+                    throw new UnsupportedServerOptionException("VLESS WebSocket headers");
                 q.Add(("host", HeaderValue(Obj(transport, "headers"), "Host")));
+                foreach (var option in transport.EnumerateObject())
+                {
+                    if (option.NameEquals("max_early_data"))
+                    {
+                        if (option.Value.ValueKind != JsonValueKind.Number || !option.Value.TryGetUInt32(out _))
+                        {
+                            skipReason = "invalid WebSocket Early Data limit";
+                            return null;
+                        }
+                        q.Add(("ed", option.Value.GetRawText()));
+                    }
+                    else if (option.NameEquals("early_data_header_name"))
+                    {
+                        if (option.Value.ValueKind != JsonValueKind.String)
+                        {
+                            skipReason = "invalid WebSocket Early Data header";
+                            return null;
+                        }
+                        q.Add(("eh", option.Value.GetString()));
+                    }
+                }
                 break;
             case "grpc":
+                if (transport.EnumerateObject().Any(option => option.Name.Equals("authority", StringComparison.OrdinalIgnoreCase)))
+                    throw new UnsupportedServerOptionException("VLESS gRPC authority");
+                if (!CanChainTransport(transport))
+                    throw new UnsupportedServerOptionException("VLESS gRPC options");
                 q.Add(("type", "grpc"));
                 q.Add(("serviceName", Str(transport, "service_name")));
+                break;
+            case "httpupgrade":
+                if (!CanChainVless(ob))
+                    throw new UnsupportedServerOptionException("VLESS HTTPUpgrade options");
+                q.Add(("type", "httpupgrade"));
+                q.Add(("path", Str(transport, "path")));
+                q.Add(("host", Str(transport, "host")));
                 break;
             case "xhttp":
                 q.Add(("type", "xhttp"));
@@ -329,6 +441,11 @@ internal static class SingBoxJsonSubscription
         JsonElement ob, string server, int port, string name, out string? skipReason)
     {
         skipReason = null;
+        RejectUnmappableCertificateOptions(ob, "VMess");
+        var transport = Obj(ob, "transport") ?? default;
+        var transportType = Str(transport, "type")?.ToLowerInvariant();
+        if (transportType == "ws" && !CanMapVmessTransport(transport))
+            throw new UnsupportedServerOptionException("VMess WebSocket options");
         if (!IsMappableVmess(ob))
         {
             skipReason = "unsupported VMess option";
@@ -343,8 +460,6 @@ internal static class SingBoxJsonSubscription
             return null;
         }
 
-        var transport = Obj(ob, "transport") ?? default;
-        var transportType = Str(transport, "type")?.ToLowerInvariant();
         var net = "tcp";
         var path = string.Empty;
         var host = string.Empty;
@@ -384,6 +499,9 @@ internal static class SingBoxJsonSubscription
             {
                 Type = net,
                 Path = net == "ws" ? (string.IsNullOrEmpty(path) ? "/" : path) : string.Empty,
+                MaxEarlyData = net == "ws" && transport.TryGetProperty("max_early_data", out var maxEarlyData)
+                    ? maxEarlyData.GetUInt32() : 0,
+                EarlyDataHeaderName = Str(transport, "early_data_header_name"),
                 Headers = net == "ws" && !string.IsNullOrEmpty(host)
                     ? new Dictionary<string, string> { ["Host"] = host }
                     : new Dictionary<string, string>(),
@@ -448,15 +566,22 @@ internal static class SingBoxJsonSubscription
         {
             null or "" or "tcp" => transport.EnumerateObject().All(p =>
                 p.Name == "type" && p.Value.ValueKind == JsonValueKind.String),
-            "ws" => transport.EnumerateObject().All(p => p.Name switch
-            {
-                "type" or "path" => p.Value.ValueKind == JsonValueKind.String,
-                "headers" => CanChainWsHeaders(p.Value),
-                "max_early_data" => IsZero(p.Value),
-                _ => false,
-            }),
+            "ws" => CanMapVmessWebSocket(transport),
             _ => false,
         };
+    }
+
+    private static bool CanMapVmessWebSocket(JsonElement transport)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        return transport.EnumerateObject().All(field => names.Add(field.Name) && (field.Name switch
+        {
+            "type" or "path" => field.Value.ValueKind == JsonValueKind.String,
+            "headers" => CanChainWsHeaders(field.Value),
+            "max_early_data" => field.Value.ValueKind == JsonValueKind.Number && field.Value.TryGetUInt32(out _),
+            "early_data_header_name" => field.Value.ValueKind == JsonValueKind.String,
+            _ => false,
+        }));
     }
 
     // Only a complete turnrelay document that survives the URI round trip may
@@ -563,27 +688,54 @@ internal static class SingBoxJsonSubscription
         }
     }
 
-    private static string? MapHysteria2(JsonElement ob, string hostPort, string name, out string? skipReason)
+    private static string? MapHysteria2(JsonElement ob, string hostPort, string name, string? portRanges, out string? skipReason)
     {
         skipReason = null;
         var password = Str(ob, "password");
         if (string.IsNullOrEmpty(password)) { skipReason = "missing password"; return null; }
+        RejectUnmappableCertificateOptions(ob, "Hysteria2");
 
         var tls = Obj(ob, "tls") ?? default;
         var obfs = Obj(ob, "obfs") ?? default;
+        if (obfs.ValueKind == JsonValueKind.Object && obfs.EnumerateObject().Any(option =>
+            option.Name is not ("type" or "password")))
+        {
+            skipReason = "unsupported Hysteria2 obfs option";
+            return null;
+        }
         var q = new List<(string Key, string? Val)>
         {
+            ("ports", portRanges),
             ("sni", Str(tls, "server_name")),
             ("obfs", Str(obfs, "type")),
             ("obfs-password", Str(obfs, "password")),
         };
         if (Bool(tls, "insecure")) q.Add(("insecure", "1"));
-        var up = Int(ob, "up_mbps");
-        if (up is > 0) q.Add(("up", up.Value.ToString(CultureInfo.InvariantCulture)));
-        var down = Int(ob, "down_mbps");
-        if (down is > 0) q.Add(("down", down.Value.ToString(CultureInfo.InvariantCulture)));
+        foreach (var (field, direction) in new[] { ("up_mbps", "up"), ("down_mbps", "down") })
+        {
+            if (!ob.TryGetProperty(field, out var limit)) continue;
+            if (limit.ValueKind != JsonValueKind.Number || !limit.TryGetInt32(out var mbps) || mbps < 0)
+                throw new UnsupportedServerOptionException($"Hysteria2 {field}");
+            if (mbps != 0) q.Add((direction, mbps.ToString(CultureInfo.InvariantCulture)));
+        }
 
         return $"hysteria2://{Enc(password)}@{hostPort}{Query(q)}#{Enc(name)}";
+    }
+
+    private static void RejectUnmappableCertificateOptions(JsonElement outbound, string protocol)
+    {
+        foreach (var field in outbound.EnumerateObject())
+        {
+            if (!field.Name.Equals("tls", StringComparison.OrdinalIgnoreCase) || field.Value.ValueKind != JsonValueKind.Object)
+                continue;
+            foreach (var option in field.Value.EnumerateObject())
+            {
+                var name = option.Name.ToLowerInvariant();
+                if (name is "certificate_public_key_sha256" or "certificate_sha256" or "certificate" or "certificate_path"
+                    or "client_certificate" or "client_certificate_path" or "client_key" or "client_key_path")
+                    throw new UnsupportedServerOptionException($"{protocol} tls.{name}");
+            }
+        }
     }
 
     private static string? MapTuic(JsonElement ob, string hostPort, string name, out string? skipReason)
@@ -591,6 +743,10 @@ internal static class SingBoxJsonSubscription
         skipReason = null;
         var uuid = Str(ob, "uuid");
         if (string.IsNullOrEmpty(uuid)) { skipReason = "missing uuid"; return null; }
+        RejectUnmappableCertificateOptions(ob, "TUIC");
+        foreach (var field in ob.EnumerateObject())
+            if (field.Name is "congestion_control" or "udp_relay_mode" && field.Value.ValueKind != JsonValueKind.String)
+                throw new UnsupportedServerOptionException(field.Name == "congestion_control" ? "TUIC congestion_control" : "TUIC udp_relay_mode");
 
         var tls = Obj(ob, "tls") ?? default;
         var q = new List<(string Key, string? Val)>
@@ -616,11 +772,42 @@ internal static class SingBoxJsonSubscription
             return null;
         }
 
-        var plugin = Str(ob, "plugin");
-        var pluginOpts = Str(ob, "plugin_opts");
         var q = new List<(string Key, string? Val)>();
-        if (!string.IsNullOrEmpty(plugin))
-            q.Add(("plugin", string.IsNullOrEmpty(pluginOpts) ? plugin : $"{plugin};{pluginOpts}"));
+        foreach (var (field, option) in new[] { ("plugin", "plugin"), ("plugin_opts", "pluginopts") })
+        {
+            if (!ob.TryGetProperty(field, out var value)) continue;
+            if (value.ValueKind != JsonValueKind.String || (field == "plugin" && value.GetString()!.Contains(';')))
+                throw new UnsupportedServerOptionException($"Shadowsocks {field}");
+            q.Add((option, value.GetString()));
+        }
+
+        if (ob.TryGetProperty("udp_over_tcp", out var uot))
+        {
+            var enabled = uot.ValueKind == JsonValueKind.True;
+            var version = 2;
+            if (uot.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var field in uot.EnumerateObject())
+                {
+                    if (field.NameEquals("enabled") && field.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                        enabled = field.Value.GetBoolean();
+                    else if (field.NameEquals("version") && field.Value.ValueKind == JsonValueKind.Number &&
+                             field.Value.TryGetInt32(out var specified) && specified is 0 or 1 or 2)
+                        version = specified == 0 ? 2 : specified;
+                    else
+                        throw new UnsupportedServerOptionException("Shadowsocks udp_over_tcp");
+                }
+            }
+            else if (uot.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            {
+                throw new UnsupportedServerOptionException("Shadowsocks udp_over_tcp");
+            }
+            if (enabled)
+            {
+                q.Add(("uot", "1"));
+                q.Add(("uot_version", version.ToString(CultureInfo.InvariantCulture)));
+            }
+        }
 
         return $"ss://{Enc(method)}:{Enc(password)}@{hostPort}{Query(q)}#{Enc(name)}";
     }
@@ -682,7 +869,7 @@ internal static class SingBoxJsonSubscription
     private static string Query(List<(string Key, string? Val)> parts)
     {
         var joined = string.Join("&", parts
-            .Where(kv => !string.IsNullOrEmpty(kv.Val))
+            .Where(kv => kv.Val is not null && (kv.Val.Length != 0 || kv.Key is "eh" or "packet_encoding"))
             .Select(kv => $"{kv.Key}={Enc(kv.Val!)}"));
         return joined.Length == 0 ? string.Empty : "?" + joined;
     }

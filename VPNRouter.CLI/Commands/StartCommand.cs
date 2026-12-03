@@ -69,10 +69,18 @@ public class StartCommand : AsyncCommand<StartSettings>
             return 1;
         }
 
-        var resolved = await SubscriptionResolver.ResolveAsync(
-            appSettings,
-            refreshFromNetwork: true,
-            Serilog.Log.Logger);
+        var journal = SubscriptionRejectionJournal.ForStore(_settingsStore, settings.ConfigPath);
+        int resolved;
+        try
+        {
+            resolved = await SubscriptionResolver.ResolveAsync(appSettings, refreshFromNetwork: true,
+                Serilog.Log.Logger, cancellationToken, journal);
+        }
+        catch (Exception ex) when (ex is UnsupportedServerOptionException or UnsupportedSubscriptionChainException)
+        {
+            AnsiConsole.MarkupLine($"[red]{Markup.Escape(ex.Message)}[/]");
+            return 1;
+        }
         if (resolved > 0)
             AnsiConsole.MarkupLine($"[grey]  → resolved {resolved} server(s) from subscription[/]");
 
@@ -117,6 +125,7 @@ public class StartCommand : AsyncCommand<StartSettings>
 
         using var engine = VPNRouter.Core.Platform.PlatformServices
             .CreateVpnEngine(Serilog.Log.Logger);
+        engine.LaunchJournal = journal;
 
         engine.StatusChanged += msg =>
             AnsiConsole.MarkupLine($"[green]✓[/] {Markup.Escape(msg)}");

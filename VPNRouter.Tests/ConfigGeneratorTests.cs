@@ -324,19 +324,17 @@ public class ConfigGeneratorTests
     {
         var settings = CreateSettings(serverCount: 2);
         settings.Vless.AutoSelectBestServer = true;
+        settings.Vless.ActiveServer = "backup";
         var profile = CreateProfile();
 
         var config = ConfigGenerator.Generate(profile, new[] { "Discord.exe" }, settings);
 
         var proxy = config.Outbounds.First(o => o.Tag == "proxy");
         Assert.Equal("urltest", proxy.Type);
-        Assert.NotNull(proxy.Outbounds);
-        Assert.Equal(2, proxy.Outbounds!.Count);
-        Assert.Contains("vless-main", proxy.Outbounds);
-        Assert.Contains("vless-backup", proxy.Outbounds);
-        Assert.Equal("http://www.gstatic.com/generate_204", proxy.Url);
+        Assert.Equal(new[] { "vless-backup", "vless-main" }, proxy.Outbounds);
+        Assert.Equal("https://www.gstatic.com/generate_204", proxy.Url);
         Assert.Equal("3m", proxy.Interval);
-        Assert.Equal(150, proxy.Tolerance);
+        Assert.Equal(30, proxy.Tolerance);
         Assert.False(proxy.InterruptExistConnections);
     }
 

@@ -227,6 +227,67 @@ public class ServiceSettingsReceiptTests
         finally { temp.Delete(recursive: true); }
     }
 
+    [Fact]
+    public void JournalChangeDefersOrdinarySavesButAllowsFreshExplicitApplyForTheSameManager()
+    {
+        var temp = Directory.CreateTempSubdirectory("vpnrouter-service-rejection-");
+        try
+        {
+            const int manager = 42;
+            var path = Path.Combine(temp.FullName, "config.yaml");
+            var journal = new SubscriptionRejectionJournal(path);
+            var accepted = journal.CaptureRevision();
+            var settings = new AppSettings().EnsureSane();
+            settings.App.BlockAds = true;
+            SettingsLoader.Save(settings, path);
+            var normal = File.ReadAllText(path);
+            var usedRequests = new HashSet<Guid>();
+            Assert.True(ServiceSettingsReceipt.TryAdmitWatchedApply(normal, usedRequests, manager, accepted, accepted));
+
+            var feed = new SubscriptionEntry { Url = "https://registered.invalid/sub" };
+            journal.Record(new(feed, [], feed, true, "Hysteria2 pinSHA256"));
+            var revoked = journal.CaptureRevision();
+            Assert.NotEqual(accepted, revoked);
+            Assert.False(ServiceSettingsReceipt.TryAdmitWatchedApply(normal, usedRequests, manager, accepted, revoked));
+
+            var request = SettingsLoader.SaveServiceApply(settings, path, manager);
+            var explicitYaml = File.ReadAllText(path);
+            Assert.NotNull(request);
+            Assert.Equal(SettingsLoader.GetRevision(explicitYaml), request);
+            Assert.True(Assert.IsType<AppSettings>(SettingsLoader.ParseLiveCandidate(explicitYaml)).App.BlockAds);
+            Assert.False(ServiceSettingsReceipt.TryAdmitWatchedApply(explicitYaml, usedRequests, manager + 1, accepted, revoked));
+            Assert.False(ServiceSettingsReceipt.TryAdmitWatchedApply(explicitYaml, usedRequests, manager, accepted, accepted));
+            Assert.True(ServiceSettingsReceipt.TryAdmitWatchedApply(explicitYaml, usedRequests, manager, accepted, revoked));
+            Assert.False(ServiceSettingsReceipt.TryAdmitWatchedApply(explicitYaml, usedRequests, manager, accepted, revoked));
+
+            SettingsLoader.Save(SettingsLoader.Load(path), path);
+            Assert.False(ServiceSettingsReceipt.HasApplyStamp(File.ReadAllText(path)));
+            Assert.False(ServiceSettingsReceipt.TryAdmitWatchedApply(normal, usedRequests, manager, accepted, revoked));
+            Assert.True(ServiceSettingsReceipt.TryAdmitWatchedApply(normal, usedRequests, manager, revoked, revoked));
+        }
+        finally { temp.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExplicitApplyNonceCannotBeReusedAfterAnotherRequest(bool secondApplied)
+    {
+        const int manager = 42;
+        const string current = "journal-revision";
+        var usedRequests = new HashSet<Guid>();
+        var first = ServiceSettingsReceipt.StampApply("app: { block_ads: true }", manager, current);
+        var second = ServiceSettingsReceipt.StampApply("app: { block_ads: false }", manager, current);
+
+        Assert.True(ServiceSettingsReceipt.TryAdmitWatchedApply(first, usedRequests, manager, "previous", current));
+        Assert.True(ServiceSettingsReceipt.TryAdmitWatchedApply(second, usedRequests, manager, "previous", current));
+        var accepted = secondApplied ? current : "previous";
+
+        Assert.False(ServiceSettingsReceipt.TryAdmitWatchedApply(first, usedRequests, manager, accepted, current));
+        Assert.False(ServiceSettingsReceipt.TryAdmitWatchedApply(second, usedRequests, manager, accepted, current));
+        Assert.Equal(2, usedRequests.Count);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("app: [")]

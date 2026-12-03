@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using VPNRouter.Core.Json;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using VPNRouter.Tests.Fakes;
@@ -118,6 +119,39 @@ public sealed class VmessSubscriptionTests
         Assert.Equal("ws", entry.Transport.Type);
         Assert.Equal("/vm", entry.Transport.Path);
         Assert.Equal("cdn.example.com", entry.Transport.Headers["Host"]);
+    }
+
+    [Fact]
+    public void ImportVmessWebSocketEarlyData_SurvivesSettingsAndMatchesProbeTransport()
+    {
+        const string path = "/vm?fixture=%2F";
+        var ordinary = VmessUri(StandardPayload(path: path));
+        var early = VmessUri(StandardPayload(path: path + "&ed=2048"));
+        var imported = SubscriptionFetcher.ParseBody(string.Join('\n', ordinary, early, early));
+        Assert.Equal(2, imported.Count);
+        var selected = Assert.Single(imported, row => row.Transport.MaxEarlyData == 2048);
+        var settings = SettingsLoader.Copy(CreateSettings(selected));
+        var persisted = Assert.Single(settings.Vless.Servers);
+        Assert.Equal(SubscriptionEntry.RowKey(selected), SubscriptionEntry.RowKey(persisted));
+        Assert.Equal(path, persisted.Transport.Path);
+        Assert.Equal("Sec-WebSocket-Protocol", persisted.Transport.EarlyDataHeaderName);
+
+        var live = Assert.Single(ConfigGenerator.Generate(CreateProfile(), [], settings).Outbounds, row => row.Tag == "proxy");
+        using var probe = JsonDocument.Parse(VlessDeepVerifier.BuildSingleOutboundConfig(persisted, new VerificationProxy(10808)));
+        var probeTransport = probe.RootElement.GetProperty("outbounds")[0].GetProperty("transport");
+        var liveJson = JsonSerializer.SerializeToElement(live, AppJsonContext.Default.SingBoxOutbound);
+        Assert.True(JsonElement.DeepEquals(liveJson.GetProperty("transport"), probeTransport));
+        Assert.Equal(2048u, probeTransport.GetProperty("max_early_data").GetUInt32());
+        Assert.Equal("Sec-WebSocket-Protocol", probeTransport.GetProperty("early_data_header_name").GetString());
+    }
+
+    [Fact]
+    public void ParseVmessWebSocket_RejectsConflictingEarlyData()
+    {
+        var conflicting = StandardPayload(path: "/vm?ed=2048");
+        conflicting["ed"] = 1024;
+        var error = Assert.Throws<UnsupportedServerOptionException>(() => ServerUriParser.Parse(VmessUri(conflicting)));
+        Assert.Equal("VMess WebSocket Early Data", error.Option);
     }
 
     [Fact]

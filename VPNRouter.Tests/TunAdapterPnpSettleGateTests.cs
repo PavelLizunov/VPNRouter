@@ -306,7 +306,7 @@ public sealed class TunAdapterPnpSettleGateTests
     private static void InvokeLaunch(SingBoxManager manager) =>
         typeof(SingBoxManager).GetMethod("LaunchProcess",
                 BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(manager, new object[] { @"C:\nonexistent\sing-box.exe" });
+            .Invoke(manager, new object?[] { @"C:\nonexistent\sing-box.exe", null, null });
 
     private static void AcquireTunOwnership(SingBoxManager manager) =>
         Assert.True((bool)typeof(SingBoxManager).GetMethod("TryAcquireTunOwnership",

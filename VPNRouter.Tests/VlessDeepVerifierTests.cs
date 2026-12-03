@@ -3,6 +3,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using VPNRouter.Core.Json;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 
@@ -122,6 +123,26 @@ public sealed class VlessDeepVerifierTests
     }
 
     [Fact]
+    public void BuildHysteria2Outbound_ProbePreservesLiveBandwidthAndObfuscation()
+    {
+        var original = ServerUriParser.Parse("hy2://fixture@edge.example:8443,20000-20002" +
+            "?sni=tls.example&obfs=salamander&obfs-password=fixture&up=30&down=80");
+        var settings = new AppSettings();
+        settings.Vless.Servers = [original];
+        var entry = Assert.Single(SettingsLoader.Copy(settings).Vless.Servers);
+        var live = JsonSerializer.SerializeToNode(ConfigGenerator.BuildVlessOutbound(entry, "proxy"),
+            AppJsonContext.Default.SingBoxOutbound)!.AsObject();
+        var probe = VlessDeepVerifier.BuildHysteria2Outbound(entry);
+
+        Assert.True(live.Remove("domain_resolver"));
+        Assert.True(JsonNode.DeepEquals(live, probe));
+        Assert.Equal(30, probe["up_mbps"]!.GetValue<int>());
+        Assert.Equal(80, probe["down_mbps"]!.GetValue<int>());
+        Assert.Equal("salamander", probe["obfs"]!["type"]!.GetValue<string>());
+        Assert.Equal(new[] { "8443:8443", "20000:20002" }, probe["server_ports"]!.AsArray().Select(node => node!.GetValue<string>()));
+    }
+
+    [Fact]
     public void BuildSingleOutboundConfig_TuicProtocol_DispatchesToTuicBuilder()
     {
         var entry = new VlessServerEntry
@@ -132,9 +153,9 @@ public sealed class VlessDeepVerifierTests
             Port = 443,
             Uuid = "tuic-uuid-abcd",
             Password = "tuic-password",
-            CongestionControl = "bbr",
-            UdpRelayMode = "native",
-            Tls = new VlessTlsConfig { Enabled = true, ServerName = "tuic.example.com" },
+            CongestionControl = "new_reno",
+            UdpRelayMode = "quic",
+            Tls = new VlessTlsConfig { Enabled = true, ServerName = "tls.example.com", Alpn = "h3,spdy/3.1" },
         };
 
         var json = VlessDeepVerifier.BuildSingleOutboundConfig(entry, new VerificationProxy(10808));
@@ -144,8 +165,10 @@ public sealed class VlessDeepVerifierTests
         Assert.Equal("tuic", proxy.GetProperty("type").GetString());
         Assert.Equal("tuic-uuid-abcd", proxy.GetProperty("uuid").GetString());
         Assert.Equal("tuic-password", proxy.GetProperty("password").GetString());
-        Assert.Equal("bbr", proxy.GetProperty("congestion_control").GetString());
-        Assert.Equal("native", proxy.GetProperty("udp_relay_mode").GetString());
+        Assert.Equal("new_reno", proxy.GetProperty("congestion_control").GetString());
+        Assert.Equal("quic", proxy.GetProperty("udp_relay_mode").GetString());
+        Assert.Equal("tls.example.com", proxy.GetProperty("tls").GetProperty("server_name").GetString());
+        AssertSharedProtocolOutbound(entry, proxy);
     }
 
     [Fact]
@@ -159,6 +182,9 @@ public sealed class VlessDeepVerifierTests
             Port = 8388,
             Method = "2022-blake3-aes-256-gcm",
             Password = "ss-password",
+            Plugin = "v2ray-plugin",
+            PluginOpts = "mode=websocket;host=cdn.example.com;tls",
+            ShadowsocksUotVersion = 1,
         };
 
         var json = VlessDeepVerifier.BuildSingleOutboundConfig(entry, new VerificationProxy(10808));
@@ -168,6 +194,19 @@ public sealed class VlessDeepVerifierTests
         Assert.Equal("shadowsocks", proxy.GetProperty("type").GetString());
         Assert.Equal("2022-blake3-aes-256-gcm", proxy.GetProperty("method").GetString());
         Assert.Equal("ss-password", proxy.GetProperty("password").GetString());
+        Assert.Equal(entry.Plugin, proxy.GetProperty("plugin").GetString());
+        Assert.Equal(entry.PluginOpts, proxy.GetProperty("plugin_opts").GetString());
+        Assert.True(proxy.GetProperty("udp_over_tcp").GetProperty("enabled").GetBoolean());
+        Assert.Equal(1, proxy.GetProperty("udp_over_tcp").GetProperty("version").GetInt32());
+        AssertSharedProtocolOutbound(entry, proxy);
+    }
+
+    private static void AssertSharedProtocolOutbound(VlessServerEntry entry, JsonElement probe)
+    {
+        var live = JsonSerializer.SerializeToNode(ConfigGenerator.BuildVlessOutbound(entry, "proxy"),
+            AppJsonContext.Default.SingBoxOutbound)!.AsObject();
+        Assert.True(live.Remove("domain_resolver"));
+        Assert.True(JsonNode.DeepEquals(live, JsonNode.Parse(probe.GetRawText())));
     }
 
     [Fact]
@@ -183,6 +222,141 @@ public sealed class VlessDeepVerifierTests
         Assert.NotNull(transport);
         Assert.Equal("ws", transport!["type"]!.GetValue<string>());
         Assert.Equal("/vlessws", transport["path"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("type=ws&path=%2Fws&host=cdn.example&ed=2048&eh=X-Early-Data", "ws", "/ws", "cdn.example", 2048u)]
+    [InlineData("type=ws&path=%2Fws&ed=0", "ws", "/ws", null, 0u)]
+    [InlineData("type=httpupgrade&path=%2Fup&host=cdn.example", "httpupgrade", "/up", "cdn.example", 0u)]
+    [InlineData("type=grpc&serviceName=rpc", "grpc", "rpc", null, 0u)]
+    public void BuildSingleOutboundConfig_UsesGeneratedVlessTlsAndTransportButIsolatesDns(
+        string options, string type, string path, string? host, uint earlyData)
+    {
+        var entry = VlessUriParser.Parse("vless://00000000-0000-4000-8000-000000000001@edge.example:443" +
+            $"?security=tls&sni=tls.example&alpn=h2,http%2F1.1&{options}#fixture");
+        var settings = new AppSettings { Vless = new VlessConfig { Servers = [entry], ActiveServer = entry.Name } };
+        settings.App.BypassRussianTraffic = false;
+        var liveConfig = ConfigGenerator.Generate(new Profile { Name = "Fixture", DnsMode = "vpn_only" }, [], settings);
+        var live = JsonNode.Parse(ConfigGenerator.Serialize(liveConfig))!["outbounds"]!.AsArray()
+            .Single(row => row?["type"]?.GetValue<string>() == "vless")!.AsObject();
+        var config = JsonNode.Parse(VlessDeepVerifier.BuildSingleOutboundConfig(entry, new VerificationProxy(10808),
+            outboundInterface: "Ethernet"))!;
+        var probe = config["outbounds"]![0]!.AsObject();
+        var embedded = JsonNode.Parse(VlessDeepVerifier.BuildSingleOutboundConfig(entry,
+            new VerificationProxy(10808), embedded: true))!;
+
+        Assert.Equal("local-dns", live["domain_resolver"]!.GetValue<string>());
+        live.Remove("domain_resolver");
+        Assert.False(probe.ContainsKey("domain_resolver"));
+        Assert.True(JsonNode.DeepEquals(live, probe));
+        Assert.True(JsonNode.DeepEquals(probe, embedded["outbounds"]![0]));
+        Assert.Equal("Ethernet", config["route"]!["default_interface"]!.GetValue<string>());
+        Assert.Equal("dns-google", config["route"]!["default_domain_resolver"]!["server"]!.GetValue<string>());
+        Assert.Equal("tls.example", probe["tls"]!["server_name"]!.GetValue<string>());
+        var alpn = probe["tls"]!["alpn"]!.AsArray().Select(value => value!.GetValue<string>()).ToArray();
+        Assert.Equal(new[] { "h2", "http/1.1" }, alpn);
+
+        var transport = probe["transport"]!.AsObject();
+        Assert.Equal(type, transport["type"]!.GetValue<string>());
+        Assert.Equal(path, transport[type == "grpc" ? "service_name" : "path"]!.GetValue<string>());
+        Assert.Equal(host, (type == "httpupgrade" ? transport["host"] : transport["headers"]?["Host"])?.GetValue<string>());
+        Assert.Equal(earlyData, transport["max_early_data"]?.GetValue<uint>() ?? 0);
+        Assert.Equal(earlyData == 0 ? null : "X-Early-Data", transport["early_data_header_name"]?.GetValue<string>());
+        if (earlyData == 0) Assert.False(transport.ContainsKey("max_early_data"));
+    }
+
+    [Fact]
+    public void BuildVlessOutbound_HttpUpgradeRehomesLegacyHostHeader()
+    {
+        var entry = CleanVlessEntry();
+        entry.Transport = new VlessTransportConfig
+        {
+            Type = "httpupgrade", Path = "/up",
+            Headers = new Dictionary<string, string> { ["host"] = "cdn.example", ["X-Fixture"] = "value" },
+        };
+        var transport = VlessDeepVerifier.BuildVlessOutbound(entry)["transport"]!;
+
+        Assert.Equal("cdn.example", transport["host"]!.GetValue<string>());
+        Assert.Null(transport["headers"]!["host"]);
+        Assert.Equal("value", transport["headers"]!["X-Fixture"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(false, "/up?token=%2F&ed=literal")]
+    [InlineData(true, "/up?token=%2F")]
+    public void StructuredHttpUpgradeSurvivesStorageAndUsesSameTunnelAndProbeOutbound(bool clash, string expectedPath)
+    {
+        const string json = """
+            {"outbounds":[{"type":"vless","tag":"fixture","server":"edge.example","server_port":443,
+              "uuid":"00000000-0000-4000-8000-000000000001","tls":{"enabled":true,"server_name":"tls.example"},
+              "transport":{"type":"httpupgrade","path":"/up?token=%2F&ed=literal","host":"cdn.example"}}]}
+            """;
+        const string yaml = """
+            proxies:
+              - name: fixture
+                type: vless
+                server: edge.example
+                port: 443
+                uuid: 00000000-0000-4000-8000-000000000001
+                network: ws
+                tls: true
+                servername: tls.example
+                ws-opts:
+                  path: /up?token=%2F&ed=0
+                  headers: {Host: cdn.example}
+                  v2ray-http-upgrade: true
+            """;
+        var imported = Assert.Single(SubscriptionFetcher.ParseBody(clash ? yaml : json));
+        var settings = new AppSettings { Vless = new VlessConfig { Servers = [imported], ActiveServer = imported.Name } };
+        settings.App.BypassRussianTraffic = false;
+        var reopened = SettingsLoader.Copy(settings);
+        var desktop = Assert.Single(reopened.Vless.Servers);
+        var embedded = JsonSerializer.Deserialize(JsonSerializer.Serialize(imported, AppJsonContext.Default.VlessServerEntry),
+            AppJsonContext.Default.VlessServerEntry)!;
+
+        var liveConfig = ConfigGenerator.Generate(new Profile { Name = "Fixture", DnsMode = "vpn_only" }, [], reopened);
+        var live = JsonNode.Parse(ConfigGenerator.Serialize(liveConfig))!["outbounds"]!.AsArray()
+            .Single(row => row?["tag"]?.GetValue<string>() == "proxy")!.AsObject();
+        var desktopProbe = JsonNode.Parse(VlessDeepVerifier.BuildSingleOutboundConfig(desktop, new VerificationProxy(10808)))!;
+        var embeddedProbe = JsonNode.Parse(VlessDeepVerifier.BuildSingleOutboundConfig(embedded,
+            new VerificationProxy(10808), embedded: true))!;
+
+        Assert.Equal("local-dns", live["domain_resolver"]!.GetValue<string>());
+        live.Remove("domain_resolver");
+        Assert.True(JsonNode.DeepEquals(live, desktopProbe["outbounds"]![0]));
+        Assert.True(JsonNode.DeepEquals(live, embeddedProbe["outbounds"]![0]));
+        var transport = live["transport"]!.AsObject();
+        Assert.Equal("httpupgrade", transport["type"]!.GetValue<string>());
+        Assert.Equal(expectedPath, transport["path"]!.GetValue<string>());
+        Assert.Equal("cdn.example", transport["host"]!.GetValue<string>());
+        Assert.Equal("tls.example", live["tls"]!["server_name"]!.GetValue<string>());
+        Assert.False(transport.ContainsKey("max_early_data"));
+    }
+
+    [Theory]
+    [InlineData("off", false, false)]
+    [InlineData("standard", true, false)]
+    [InlineData("aggressive", true, true)]
+    public void BuildEmbeddedConfig_AppliesSameDpiOptionsAsLiveAndroidTransport(
+        string mode, bool tlsFragment, bool udpFragment)
+    {
+        var entry = VlessUriParser.Parse("vless://00000000-0000-4000-8000-000000000001@edge.example:443" +
+            "?type=ws&ed=2048&eh=X-Fixture#fixture");
+        var live = ConfigGenerator.BuildVlessOutbound(entry, "proxy");
+        var baseJson = new JsonObject
+        {
+            ["outbounds"] = new JsonArray(JsonSerializer.SerializeToNode(live, AppJsonContext.Default.SingBoxOutbound)),
+        }.ToJsonString();
+        var liveJson = JsonNode.Parse(AndroidDpiBypassInjector.Inject(baseJson, mode))!["outbounds"]![0]!.AsObject();
+        liveJson.Remove("domain_resolver");
+        var probeConfig = JsonNode.Parse(VlessDeepVerifier.BuildSingleOutboundConfig(entry,
+            new VerificationProxy(10808), embedded: true, androidDpiMode: mode))!;
+        var probe = probeConfig["outbounds"]![0]!.AsObject();
+
+        Assert.True(JsonNode.DeepEquals(liveJson, probe));
+        Assert.Equal(tlsFragment, probe.ContainsKey("tls_fragment"));
+        Assert.Equal(udpFragment, probe.ContainsKey("udp_fragment"));
+        Assert.Equal("dns-google", probeConfig["route"]!["default_domain_resolver"]!["server"]!.GetValue<string>());
     }
 
     [Fact]

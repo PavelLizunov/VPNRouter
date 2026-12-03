@@ -65,6 +65,7 @@ public partial class MainWindowViewModel
         _runtimeStatusTimer = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) =>
         {
             UpdateRuntimeStatus();
+            DropStaleExitCheck();
             MaybePollConnStats();
         });
         _runtimeStatusTimer.Start();

@@ -769,7 +769,7 @@ public partial class AndroidApp
         bool isTesting,
         Func<VlessServerEntry, Task> onTest)
     {
-        var isActive = ReferenceEquals(selected, srv);
+        var isActive = !srv.IsTurnRelay && ReferenceEquals(selected, srv);
 
         var radioOuter = new Border
         {
@@ -889,7 +889,7 @@ public partial class AndroidApp
         Grid.SetColumn(protocolDisc, 1);
         Grid.SetColumn(nameStack, 2);
         Grid.SetColumn(pingBadge, 3);
-        var selectBtn = new Avalonia.Controls.Button
+        var selectBtn = srv.IsTurnRelay ? null : new Avalonia.Controls.Button
         {
             Content = rowContent,
             Padding = new Thickness(0),
@@ -900,16 +900,33 @@ public partial class AndroidApp
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
-        AutomationProperties.SetName(selectBtn, $"{displayName} · {source.Name}");
-        ToolTip.SetTip(selectBtn, Localization.SrvTipSelectServer);
-        selectBtn.Click += (_, _) => ApplyServerSelection(source, srv);
+        Control rowAction;
+        if (selectBtn is not null)
+        {
+            AutomationProperties.SetName(selectBtn, $"{displayName} · {source.Name}");
+            ToolTip.SetTip(selectBtn, Localization.SrvTipSelectServer);
+            selectBtn.Click += (_, _) => ApplyServerSelection(source, srv);
+            rowAction = selectBtn;
+        }
+        else
+        {
+            radioOuter.IsVisible = false;
+            var hint = new TextBlock
+            {
+                Text = VPNRouter.Core.Localization.Strings.SmpTurnRelayHopRowHint,
+                FontSize = UiScale.Fs(10),
+                TextWrapping = TextWrapping.Wrap,
+            };
+            hint.BindToken(TextBlock.ForegroundProperty, "TextSecondaryBrush");
+            rowAction = new StackPanel { Spacing = 4, Children = { rowContent, hint } };
+        }
 
         Grid.SetColumn(testBtn, 1);
         var grid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,44"),
             ColumnSpacing = 8,
-            Children = { selectBtn, testBtn },
+            Children = { rowAction, testBtn },
         };
 
         return new Border
@@ -1057,7 +1074,9 @@ public partial class AndroidApp
         };
     }
 
-    private bool ApplyServerSelection(SubscriptionEntry source, VlessServerEntry srv)
+    private bool ApplyServerSelection(SubscriptionEntry source, VlessServerEntry srv,
+        (int LatencyMs, (long Handle, long Generation) Network, string DpiMode, string? Revision)? verification = null,
+        Func<bool>? canCommitVerified = null)
     {
         if (srv.IsTurnRelay)
         {
@@ -1065,24 +1084,31 @@ public partial class AndroidApp
             return false;
         }
 
+        if (verification == null) CancelAutoPick();
         var activity = MainActivity.Instance;
         bool reconnect = activity != null && MainActivity.IntendedConnected;
+        if (reconnect && verification != null) return false;
         var command = reconnect ? ReserveConnectCommand() : null;
         if (reconnect && command == null) return false;
         try
         {
-            if (!AndroidStorage.SelectSubscriptionServer(source, srv, command))
+            if (!AndroidStorage.SelectSubscriptionServer(source, srv, command, canCommitVerified))
             {
-                if (command == null || AndroidStorage.IsCurrentUiCommand(command))
+                if (verification == null && (command == null || AndroidStorage.IsCurrentUiCommand(command)))
                     ShowMenuFeedback(Localization.TunnelError("config-invalid"));
                 return false;
             }
         }
         catch (Exception)
         {
-            ShowMenuFeedback(Localization.TunnelError("config-invalid"));
+            if (verification == null) ShowMenuFeedback(Localization.TunnelError("config-invalid"));
             return false;
         }
+        _autoPickResult = verification is { } measured
+            ? new(AndroidSubscriptionRefresh.AutoPickSource.Capture("subscribe", source.Url, new(source, srv),
+                measured.Revision, measured.DpiMode), srv, measured.LatencyMs, measured.Network)
+            : null;
+        _homeAutoPickStatus = _subscribeAutoPickStatus = AutoPickStatus.Idle;
         RefreshConfigModeUiFromStorage();
 
         if (activity != null && reconnect)
@@ -1090,7 +1116,7 @@ public partial class AndroidApp
             ShowMenuFeedback(string.Format(Localization.SrvSwitchedReconnect, srv.Name));
             activity.RequestConnect(command);
         }
-        else
+        else if (verification == null)
         {
             ShowMenuFeedback(string.Format(Localization.SrvSelectedActive, srv.Name));
         }

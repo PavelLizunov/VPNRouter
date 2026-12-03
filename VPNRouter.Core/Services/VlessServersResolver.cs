@@ -14,11 +14,12 @@ public static class VlessServersResolver
         var subscriptionAggregated = (settings.App.Subscriptions ?? new())
             .Where(s => s != null && s.Enabled && s.Servers != null)
             .SelectMany(s => s.Servers)
-            .Where(s => !string.IsNullOrWhiteSpace(s?.Server) && s.Server != "your.server.com")
+            .Where(IsUsableRow)
             .ToList();
 
         if (SubscriptionServerPreference.For(settings.App) is { } preference)
         {
+            settings.Vless.ActiveServerRow = null;
             settings.Vless.Servers = subscriptionAggregated;
             if (preference.Preferred(settings.App) is not { } chosen) return [];
 
@@ -31,18 +32,14 @@ public static class VlessServersResolver
 
         var hasActiveSubscriptionServers = subscriptionAggregated.Count > 0;
 
-        var activeEntry = (settings.Vless.Servers ?? new())
-            .FirstOrDefault(s => !string.IsNullOrEmpty(s?.Name)
-                && s.Name.Equals(settings.Vless.ActiveServer, StringComparison.OrdinalIgnoreCase));
-
-        var activeIsLegitimateManual = activeEntry != null && !IsPlaceholderEntry(activeEntry);
-
         if (hasActiveSubscriptionServers
-            && (isSubscribe || (isGenerated && !activeIsLegitimateManual)))
+            && (isSubscribe || (isGenerated && !HasActiveManualServer(settings))))
         {
+            settings.Vless.ActiveServerRow = null;
             if (isSubscribe || string.IsNullOrEmpty(settings.Vless.ActiveServer))
                 PrioritizeSelectedRow(settings, subscriptionAggregated);
             settings.Vless.Servers = subscriptionAggregated;
+            if (isGenerated) RememberSubscriptionSources(settings);
 
             if (!string.IsNullOrEmpty(settings.App.ActiveSubscriptionServer)
                 && (isSubscribe || string.IsNullOrEmpty(settings.Vless.ActiveServer)))
@@ -78,6 +75,8 @@ public static class VlessServersResolver
             return subscriptionAggregated;
         }
 
+        if (isSubscribe && HasRejectedSubscriptionCache(settings.App)) return [];
+
         if (isSubscribe)
         {
             logger?.Warning(
@@ -86,7 +85,7 @@ public static class VlessServersResolver
         }
 
         var manual = settings.Vless.GetEffectiveServers()
-            .Where(s => !string.IsNullOrWhiteSpace(s.Server) && s.Server != "your.server.com")
+            .Where(IsUsableRow)
             .ToList();
 
         if (manual.Count != (settings.Vless.Servers?.Count ?? 0))
@@ -124,10 +123,32 @@ public static class VlessServersResolver
     internal static bool IsPlaceholderEntry(VlessServerEntry entry) =>
         PlaceholderDefense.LayerA_ResolverScopeGuard.IsPlaceholderEntry(entry);
 
+    internal static bool IsUsableRow(VlessServerEntry? row) =>
+        row != null && !string.IsNullOrWhiteSpace(row.Server) && row.Server != "your.server.com";
+
+    internal static bool HasActiveManualServer(AppSettings settings)
+    {
+        var entry = settings.Vless.FindConfiguredActiveServer(settings.Vless.GetEffectiveServers());
+        return entry != null && !IsPlaceholderEntry(entry);
+    }
+
+    internal static void RememberSubscriptionSources(AppSettings settings) =>
+        settings.ProjectedSubscriptionCaches = settings.App.Subscriptions
+            .Where(feed => feed is { Enabled: true, Servers.Count: > 0 })
+            .Select(feed => (feed.Url, feed.LastRefreshedAt)).ToArray();
+
+    internal static bool HasRejectedSubscriptionCache(AppConfig app) =>
+        string.Equals(app.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase) &&
+        app.Subscriptions.Any(feed => feed is { Enabled: true, CacheRejected: true });
+
     internal static List<VlessServerEntry> GetActiveServers(AppSettings settings)
     {
         var preference = SubscriptionServerPreference.For(settings.App);
-        if (preference == null) return settings.Vless?.GetActiveServers() ?? [];
+        if (preference == null)
+        {
+            if (HasRejectedSubscriptionCache(settings.App) && Resolve(settings).Count == 0) return [];
+            return settings.Vless?.GetActiveServers() ?? [];
+        }
         if (preference.Preferred(settings.App) is not { } chosen) return [];
 
         // Select one exit per connection. Naive UDP pairing can still use the full resolved pool.

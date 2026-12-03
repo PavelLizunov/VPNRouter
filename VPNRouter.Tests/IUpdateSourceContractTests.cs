@@ -451,7 +451,9 @@ public sealed class IUpdateSourceContractTests
         const string downloadBase = "https://github.com/" + TestRepo + "/releases/download/" + tag;
         const string apkUrl = downloadBase + "/" + apkName;
         var expectedSha = new string('a', 64);
-        var checksum = $"{expectedSha}  {apkName}\n";
+        var checksum = includeLegacyApks
+            ? $"{expectedSha.ToUpperInvariant()}\t{apkName}\n"
+            : $"{expectedSha}  {apkName}\n";
         var assets = new List<AssetStub>();
         if (includeLegacyApks)
         {
@@ -492,7 +494,7 @@ public sealed class IUpdateSourceContractTests
     [InlineData("VPNRouter-v2.32.1-android.apk")]
     [InlineData("com.ninitux.vpnrouter-Signed.apk")]
     [InlineData(null)]
-    public async Task SideloadSource_CheckAsync_UsesLegacyApkWhenPresent(string? apkName)
+    public async Task SideloadSource_CheckAsync_UsesLegacyApkOrReportsNoCompatibleAsset(string? apkName)
     {
         var assets = new List<AssetStub>
         {
@@ -520,20 +522,145 @@ public sealed class IUpdateSourceContractTests
             fake,
             new FakeAndroidInstaller());
 
-        var info = await source.CheckAsync(TestContext.Current.CancellationToken);
-
         Assert.Equal("sideload", source.SourceId);
+        var ct = TestContext.Current.CancellationToken;
         if (apkName == null)
         {
-            Assert.Null(info);
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => source.CheckAsync(ct));
+            Assert.Contains("No compatible APK", ex.Message);
+            Assert.Single(fake.SentRequests);
             return;
         }
 
+        var info = await source.CheckAsync(ct);
         Assert.NotNull(info);
         Assert.Equal(apkName, info.AssetName);
         Assert.Equal($"https://example.com/{apkName}", info.DownloadUrl);
         Assert.Equal(41_000_000, info.AssetSize);
         Assert.Null(info.AssetSha256);
+    }
+
+    [Theory]
+    [InlineData(503, "[]")]
+    [InlineData(200, "<html>Unavailable</html>")]
+    [InlineData(200, "[]")]
+    [InlineData(200, "[{}]")]
+    public async Task SideloadSource_CheckAsync_BadCatalogIsNotUpToDate(int status, string body)
+    {
+        var http = new FakeHttpClient().Setup(ReleasesApi, body, status);
+        var source = new SideloadSource(new UpdateSettings { GitHubRepo = TestRepo }, CurrentVersion,
+            http, new FakeAndroidInstaller());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => source.CheckAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("release catalog", ex.Message);
+        Assert.Single(http.SentRequests);
+    }
+
+    [Fact]
+    public async Task SideloadSource_CheckAsync_StableChannelWithNoNewerStableReleaseReturnsNull()
+    {
+        var body = BuildReleasesJson([
+            new ReleaseStub($"v{CurrentVersion}", false, "Current stable", []),
+            new ReleaseStub("v2.32.1-r1", true, "Newer experimental", []),
+        ]);
+        var http = new FakeHttpClient().Setup(ReleasesApi, body);
+        var source = new SideloadSource(new UpdateSettings { GitHubRepo = TestRepo, Channel = "stable" },
+            CurrentVersion, http, new FakeAndroidInstaller());
+
+        Assert.Null(await source.CheckAsync(TestContext.Current.CancellationToken));
+        Assert.Single(http.SentRequests);
+    }
+
+    [Theory]
+    [InlineData(200)]
+    [InlineData(503)]
+    public async Task SideloadSource_CheckAsync_FollowsFullPrereleasePageBeforeReportingStableResult(int secondPageStatus)
+    {
+        const string apkName = "VPNRouter-v2.32.1-android.apk";
+        var prereleases = BuildReleasesJson(Enumerable.Range(1, 30)
+            .Select(number => new ReleaseStub($"v2.32.2-r{number}", true, string.Empty, [])));
+        var stable = BuildReleasesJson([
+            new ReleaseStub("v2.32.1", false, "Stable on page two",
+                [new AssetStub(apkName, $"https://example.invalid/{apkName}", 41_000_000)])
+        ]);
+        var http = new FakeHttpClient()
+            .Setup($"{ReleasesApi}?per_page=30&page=1", prereleases)
+            .Setup($"{ReleasesApi}?per_page=30&page=2", stable, secondPageStatus);
+        var source = new SideloadSource(new UpdateSettings { GitHubRepo = TestRepo, Channel = "stable" },
+            CurrentVersion, http, new FakeAndroidInstaller());
+        var token = TestContext.Current.CancellationToken;
+
+        if (secondPageStatus == 200)
+        {
+            var info = await source.CheckAsync(token);
+            Assert.NotNull(info);
+            Assert.Equal("2.32.1", info.Version);
+            Assert.False(info.IsPrerelease);
+        }
+        else
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => source.CheckAsync(token));
+            Assert.Contains("release catalog", error.Message);
+        }
+
+        Assert.Collection(http.SentRequests,
+            first => Assert.EndsWith("page=1", first.Uri.Query),
+            second => Assert.EndsWith("page=2", second.Uri.Query));
+    }
+
+    [Theory]
+    [InlineData(false, 200, true)]
+    [InlineData(true, 503, true)]
+    [InlineData(true, 200, false)]
+    public async Task SideloadSource_CheckAsync_CanonicalApkRequiresUsableChecksum(bool sidecarPresent, int status, bool hex)
+    {
+        const string apkName = "VPNRouter-v2.32.1-android-arm64.apk";
+        const string apkUrl = "https://example.com/" + apkName;
+        const string shaUrl = apkUrl + ".sha256";
+        var assets = new List<AssetStub>
+        {
+            new(apkName, apkUrl, 41_000_000),
+            new("VPNRouter-v2.32.1-android.apk", "https://example.com/legacy.apk", 41_000_000),
+        };
+        if (sidecarPresent) assets.Add(new(apkName + ".sha256", shaUrl, 99));
+        var body = BuildReleasesJson([new ReleaseStub("v2.32.1", false, "Stable", assets.ToArray())]);
+        var http = new FakeHttpClient().Setup(ReleasesApi, body).Setup(shaUrl, new string(hex ? 'a' : 'z', 64), status);
+        var source = new SideloadSource(new UpdateSettings { GitHubRepo = TestRepo }, CurrentVersion,
+            http, new FakeAndroidInstaller());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => source.CheckAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("checksum", ex.Message);
+        Assert.Equal(sidecarPresent ? 2 : 1, http.SentRequests.Count);
+    }
+
+    [Fact]
+    public async Task SideloadSource_CheckAsync_DeclaredLegacyChecksumCannotBeIgnored()
+    {
+        const string apkName = "VPNRouter-v2.32.1-android.apk";
+        const string apkUrl = "https://example.com/" + apkName;
+        var body = BuildReleasesJson([new ReleaseStub("v2.32.1", false, "Stable",
+            [new AssetStub(apkName, apkUrl, 41_000_000), new AssetStub(apkName + ".sha256", apkUrl + ".sha256", 99)])]);
+        var http = new FakeHttpClient().Setup(ReleasesApi, body).Setup(apkUrl + ".sha256", "missing", 404);
+        var source = new SideloadSource(new UpdateSettings { GitHubRepo = TestRepo }, CurrentVersion,
+            http, new FakeAndroidInstaller());
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => source.CheckAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("checksum", ex.Message);
+        Assert.Equal(2, http.SentRequests.Count);
+    }
+
+    [Fact]
+    public async Task SideloadSource_DownloadAsync_CanonicalApkWithoutChecksumDoesNotDownload()
+    {
+        var info = SampleSourceInfo(sha: null) with { AssetName = "VPNRouter-v2.32.1-android-arm64.apk" };
+        var installer = new FakeAndroidInstaller();
+        var source = new SideloadSource(new UpdateSettings { GitHubRepo = TestRepo }, CurrentVersion,
+            new FakeHttpClient(), installer);
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => source.DownloadAsync(info, ct: TestContext.Current.CancellationToken));
+        Assert.Contains("checksum", ex.Message);
+        Assert.Equal(0, installer.DownloadCallCount);
+        Assert.Equal(0, installer.BeginInstallCallCount);
     }
 
     [Fact]
@@ -730,6 +857,7 @@ public sealed class IUpdateSourceContractTests
     {
         public string DownloadReturnPath { get; set; } = string.Empty;
         public bool BeginInstallReturnValue { get; set; }
+        public int DownloadCallCount { get; private set; }
         public int BeginInstallCallCount { get; private set; }
         public string? LastApkPath { get; private set; }
 
@@ -738,6 +866,7 @@ public sealed class IUpdateSourceContractTests
             IProgress<DownloadProgress>? progress,
             CancellationToken ct)
         {
+            DownloadCallCount++;
             return Task.FromResult(DownloadReturnPath);
         }
 

@@ -16,7 +16,9 @@ public partial class SingBoxManager
     public void Start(SingBoxConfig config) =>
         StartWithJson(ConfigGenerator.Serialize(config));
 
-    public void StartWithJson(string configJson)
+    public void StartWithJson(string configJson) => StartWithJson(configJson, mayLaunchTunnel: null);
+
+    internal void StartWithJson(string configJson, Func<bool>? mayLaunchTunnel)
     {
         var policy = EffectivePolicy;
         using var _ = SingBoxRuntimePolicy.EnterScope(policy);
@@ -29,11 +31,11 @@ public partial class SingBoxManager
                 _logger.Debug("[SingBoxManager] Start ignored — manager already disposed");
                 return;
             }
-            StartWithJsonCore(configJson);
+            StartWithJsonCore(configJson, mayLaunchTunnel);
         }
     }
 
-    private void StartWithJsonCore(string configJson)
+    private void StartWithJsonCore(string configJson, Func<bool>? mayLaunchTunnel)
     {
         if (State == SingBoxState.Starting || _handle is { HasExited: false })
         {
@@ -65,26 +67,39 @@ public partial class SingBoxManager
         }
 
         State = SingBoxState.Starting;
+        string? stagedConfig = null;
         try
         {
             ProcessOwnership.ConfiguredExePath = exePath;
             RotateSingBoxLog();
             if (OperatingSystem.IsMacOS())
                 configJson = MacPrivilegedConfigContract.Prepare(configJson);
-            _currentConfigPath = WriteJsonToDisk(configJson);
-            _logger.Information("[SingBoxManager] Starting sing-box with config: {Config}", _currentConfigPath);
-            LaunchProcess(exePath);
+            if (mayLaunchTunnel == null)
+                _currentConfigPath = WriteJsonToDisk(configJson);
+            else
+                stagedConfig = StageConfig(configJson);
+            LaunchProcess(exePath, stagedConfig, mayLaunchTunnel);
             if (_handle is null)
             {
                 State = SingBoxState.Failed;
                 ReleaseTunOwnership();
             }
         }
+        catch (TunnelLaunchRejectedException)
+        {
+            State = SingBoxState.Stopped;
+            ReleaseTunOwnership();
+            throw;
+        }
         catch
         {
             CleanupAfterLaunchFailure();
             State = SingBoxState.Failed;
             throw;
+        }
+        finally
+        {
+            if (stagedConfig != null) DeleteRejectedConfig(stagedConfig);
         }
     }
 
@@ -517,36 +532,35 @@ public partial class SingBoxManager
         }
     }
 
-    public void Restart()
+    public void Restart() => TryRestart();
+
+    internal bool TryRestart()
     {
         var policy = EffectivePolicy;
         using var _ = SingBoxRuntimePolicy.EnterScope(policy);
         policy?.Authorize(SingBoxRuntimeOperation.Restart);
 
         lock (_lifecycleGate)
-            RestartCore();
+        {
+            try { return RestartCore(mayReplaceTunnel: MayRestartAcceptedTunnel); }
+            catch (TunnelLaunchRejectedException) { return false; }
+        }
     }
 
-    private bool RestartWithConfig(string json)
+    private bool RestartWithConfig(string json, Func<bool>? mayReplaceTunnel)
     {
-        var current = AppPaths.CurrentConfigPath;
-        var staged = Path.Combine(AppPaths.ConfigDir, $"current-{Guid.NewGuid():N}.tmp");
+        var staged = StageConfig(json);
         try
         {
-            WriteConfigFile(staged, json);
-            return RestartCore(() =>
-            {
-                File.Move(staged, current, overwrite: true);
-                _currentConfigPath = current;
-            });
+            return RestartCore(staged, mayReplaceTunnel);
         }
         finally
         {
-            File.Delete(staged);
+            DeleteRejectedConfig(staged);
         }
     }
 
-    private bool RestartCore(Action? publishAfterStop = null)
+    private bool RestartCore(string? stagedConfig = null, Func<bool>? mayReplaceTunnel = null)
     {
         // A stale HealthMonitor restart continuation can arrive after Dispose: never relaunch a disposed manager.
         if (Volatile.Read(ref _disposed) != 0)
@@ -559,6 +573,9 @@ public partial class SingBoxManager
             _logger.Warning("[SingBoxManager] Restart ignored — manager does not own the TUN lease");
             return false;
         }
+        try { EnsureLaunchAllowed(mayReplaceTunnel); }
+        catch (TunnelLaunchRejectedException) { return false; }
+
         _logger.Information("[SingBoxManager] Restarting sing-box");
         State = SingBoxState.Restarting;
 
@@ -575,7 +592,6 @@ public partial class SingBoxManager
                     State);
                 return false;
             }
-            publishAfterStop?.Invoke();
             State = SingBoxState.Restarting;
 
             if (OperatingSystem.IsWindows())
@@ -584,7 +600,7 @@ public partial class SingBoxManager
             }
 
             var exePath = RuntimeExecutablePath;
-            LaunchProcess(exePath);
+            LaunchProcess(exePath, stagedConfig, mayReplaceTunnel);
             if (_handle is null)
             {
                 State = SingBoxState.Failed;
@@ -597,6 +613,12 @@ public partial class SingBoxManager
                 && !ReferenceEquals(newHandle, oldHandle)
                 && State == SingBoxState.Running
                 && !newHandle.HasExited;
+        }
+        catch (TunnelLaunchRejectedException)
+        {
+            State = SingBoxState.Stopped;
+            ReleaseTunOwnership();
+            throw;
         }
         catch
         {
@@ -673,7 +695,7 @@ public partial class SingBoxManager
         }
     }
 
-    private void LaunchProcess(string exePath)
+    private void LaunchProcess(string exePath, string? stagedConfig, Func<bool>? mayLaunchTunnel)
     {
         LastCrashWasTunOrphan = false;
         LastCrashWasLinuxTunPermissionFailure = false;
@@ -694,6 +716,7 @@ public partial class SingBoxManager
                 .GetAwaiter().GetResult();
         }
 
+        var launchConfig = stagedConfig == null ? _currentConfigPath : AppPaths.CurrentConfigPath;
         ProcessRequest request;
         string? macLaunchId = null;
         if (OperatingSystem.IsMacOS())
@@ -702,7 +725,7 @@ public partial class SingBoxManager
             // receives a typed request on stdin and execs the root-owned runtime.
             macLaunchId = Guid.NewGuid().ToString("N");
             request = new MacPrivilegedClient(_runner, _logger)
-                .CreateStartRequest(_currentConfigPath, macLaunchId);
+                .CreateStartRequest(stagedConfig ?? launchConfig, macLaunchId);
         }
         else
         {
@@ -724,7 +747,7 @@ public partial class SingBoxManager
                     _logger.Information("[SingBoxManager] Linux: launching as user (CAP_NET_ADMIN present, no pkexec needed)");
                     _linuxUsedPkexec = false;
                     spawnExe = exePath;
-                    spawnArgs = new[] { "run", "-c", _currentConfigPath };
+                    spawnArgs = new[] { "run", "-c", launchConfig };
                 }
                 else if (EffectivePolicy != null)
                 {
@@ -741,14 +764,14 @@ public partial class SingBoxManager
                     _linuxUsedPkexec = true;
                     spawnExe = LinuxRuntimeEnvironment.ResolvePkexec()
                         ?? throw new InvalidOperationException(Strings.LinuxPkexecUnavailable);
-                    ApplyPkexecMemoryTarget(_currentConfigPath);
-                    spawnArgs = BuildPkexecRuntimeArguments(exePath, _currentConfigPath);
+                    ApplyPkexecMemoryTarget(stagedConfig ?? launchConfig);
+                    spawnArgs = BuildPkexecRuntimeArguments(exePath, launchConfig);
                 }
             }
             else
             {
                 spawnExe = exePath;
-                spawnArgs = new[] { "run", "-c", _currentConfigPath };
+                spawnArgs = new[] { "run", "-c", launchConfig };
             }
 
             request = new ProcessRequest(
@@ -759,6 +782,13 @@ public partial class SingBoxManager
                 EnvironmentOverrides: _linuxUsedPkexec ? null : BuildGoMemLimitOverride());
         }
 
+        EnsureLaunchAllowed(mayLaunchTunnel);
+        if (stagedConfig != null)
+        {
+            File.Move(stagedConfig, launchConfig, overwrite: true);
+            _currentConfigPath = launchConfig;
+        }
+
         // Last-moment disposal re-check at the spawn point: Dispose can race past the entry guard.
         if (Volatile.Read(ref _disposed) != 0)
         {
@@ -766,17 +796,33 @@ public partial class SingBoxManager
             return;
         }
 
-        if (macLaunchId != null)
+        try
         {
-            _handle = _runner.Start(request, launcher =>
+            using var order = SubscriptionRejectionJournal.AdmitSpawn(LaunchJournal, mayLaunchTunnel);
+            if (Volatile.Read(ref _disposed) != 0) return;
+
+            if (macLaunchId != null)
             {
-                _macPrivilegeLaunchId = macLaunchId;
-                _macLaunchPending = true;
-                _handle = launcher;
-            });
+                _handle = _runner.Start(request, launcher =>
+                {
+                    _macPrivilegeLaunchId = macLaunchId;
+                    _macLaunchPending = true;
+                    _handle = launcher;
+                });
+            }
+            else
+                _handle = _runner.Start(request);
+            Interlocked.Increment(ref _spawnGeneration);
         }
-        else
-            _handle = _runner.Start(request);
+        catch (TunnelLaunchRejectedException)
+        {
+            if (stagedConfig != null)
+            {
+                _currentConfigPath = string.Empty;
+                DeleteRejectedConfig(launchConfig);
+            }
+            throw;
+        }
 
         var startedHandle = _handle;
         startedHandle.OutputLine += (_, line) =>
@@ -801,6 +847,41 @@ public partial class SingBoxManager
         State = SingBoxState.Running;
         _logger.Information("[SingBoxManager] sing-box started (PID {Pid})", startedHandle.Pid);
         Started?.Invoke(startedHandle.Pid);
+    }
+
+    private void EnsureLaunchAllowed(Func<bool>? mayLaunchTunnel)
+    {
+        if (mayLaunchTunnel == null) return;
+        try
+        {
+            if (mayLaunchTunnel()) return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            _logger.Warning("[SingBoxManager] Could not verify tunnel launch permission ({ExceptionType})", ex.GetType().Name);
+        }
+        throw new TunnelLaunchRejectedException();
+    }
+
+    private string StageConfig(string json)
+    {
+        var path = Path.Combine(AppPaths.ConfigDir, $"current-{Guid.NewGuid():N}.tmp");
+        try { WriteConfigFile(path, json); }
+        catch
+        {
+            DeleteRejectedConfig(path);
+            throw;
+        }
+        return path;
+    }
+
+    private void DeleteRejectedConfig(string path)
+    {
+        try { File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.Warning("[SingBoxManager] Could not remove an unused tunnel configuration ({ExceptionType})", ex.GetType().Name);
+        }
     }
 
     internal const string DefaultGoMemLimit = "256MiB";

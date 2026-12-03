@@ -61,4 +61,27 @@ public class SettingsLoaderAtomicSaveTests : IDisposable
         Assert.True(File.Exists(path));
         Assert.False(File.Exists(path + ".tmp"));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConditionalSave_PublishesOnlyAfterStagedFileIsAccepted(bool accept)
+    {
+        var path = PathFor("conditional.yaml");
+        SettingsLoader.Save(NewSettings("old.example.com"), path);
+        var previous = File.ReadAllBytes(path);
+
+        var published = SettingsLoader.TrySave(NewSettings("new.example.com"), path, publish =>
+        {
+            Assert.Contains("new.example.com", File.ReadAllText(path + ".tmp"));
+            Assert.Equal(previous, File.ReadAllBytes(path));
+            if (accept) publish();
+            return accept;
+        });
+
+        Assert.Equal(accept, published);
+        Assert.False(File.Exists(path + ".tmp"));
+        if (accept) Assert.Contains("new.example.com", File.ReadAllText(path));
+        else Assert.Equal(previous, File.ReadAllBytes(path));
+    }
 }

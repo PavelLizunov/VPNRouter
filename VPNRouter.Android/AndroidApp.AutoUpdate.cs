@@ -4,7 +4,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using System;
-using System.Threading;
 using System.Threading.Tasks;
 using Orientation = Avalonia.Layout.Orientation;
 using VPNRouter.Core;
@@ -20,6 +19,8 @@ public partial class AndroidApp
     private IUpdateSource? _updateSource;
 
     private string? _updateSourceChannel;
+    private readonly AndroidUpdateSession _updates = new();
+    private bool _updateDownloadInFlight;
 
     private IUpdateSource GetOrBuildUpdateSource()
     {
@@ -118,44 +119,56 @@ public partial class AndroidApp
 
     private async Task RunUpdateCheckAsync(bool manual)
     {
-        if (_updateInFlight)
-            return;
-        _updateInFlight = true;
-
+        SyncUpdateChannel();
         if (manual)
             ShowMenuFeedback(Localization.UpdateCheckChecking);
+        if (_updates.BeginCheck(manual) is not { } check) return;
 
+        UpdateSourceInfo? info = null;
+        var failed = false;
         try
         {
-            var source = GetOrBuildUpdateSource();
-            var info = await source.CheckAsync().ConfigureAwait(false);
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (info is null)
-                {
-                    if (manual)
-                        ShowMenuFeedback(Localization.UpdateCheckUpToDate);
-                    return;
-                }
-                PromptUpdateAvailable(info);
-            }).GetTask().ConfigureAwait(false);
+            info = await GetOrBuildUpdateSource().CheckAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-                ShowMenuFeedback(string.Format(Localization.UpdateCheckFailed, ex.Message)))
-                .GetTask().ConfigureAwait(false);
+            failed = true;
+            global::Android.Util.Log.Warn("VpnRouter", $"Update check failed ({ex.GetType().Name})");
         }
-        finally
+        await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            _updateInFlight = false;
-        }
+            SyncUpdateChannel();
+            if (!_updates.TryCompleteCheck(check)) return;
+            if (failed)
+            {
+                if (check.Manual) ShowMenuFeedback(Localization.CheckFailed);
+            }
+            else if (info is null)
+            {
+                DismissUpdateOffer();
+                if (check.Manual) ShowMenuFeedback(Localization.UpdateCheckUpToDate);
+            }
+            else
+            {
+                PromptUpdateAvailable(info);
+            }
+        }).GetTask().ConfigureAwait(false);
+    }
+
+    private void SyncUpdateChannel()
+    {
+        if (_updates.SetChannel(AndroidStorage.GetUpdateChannel())) DismissUpdateOffer();
+    }
+
+    private bool IsCurrentUpdateOffer(AndroidUpdateSession.Offer offer)
+    {
+        SyncUpdateChannel();
+        return _updates.IsCurrent(offer);
     }
 
     private void PromptUpdateAvailable(UpdateSourceInfo info)
     {
-        _pendingUpdate = info;
-        _downloadedApkPath = null;
+        if (!_updates.SetOffer(info)) return;
         if (_updateBannerTitle is not null)
         {
             var sizeMb = info.AssetSize / 1024.0 / 1024.0;
@@ -170,7 +183,7 @@ public partial class AndroidApp
         if (_updateBannerAction is not null)
         {
             _updateBannerAction.Content = Localization.UpdateButtonDownload;
-            _updateBannerAction.IsEnabled = true;
+            _updateBannerAction.IsEnabled = !_updateDownloadInFlight;
         }
         if (_updateBanner is not null)
             _updateBanner.IsVisible = true;
@@ -178,7 +191,8 @@ public partial class AndroidApp
 
     private void OnUpdateBannerActionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_updateBannerAction is null) return;
+        SyncUpdateChannel();
+        if (_updateBannerAction is null || _updates.PendingOffer is not { } offer) return;
         var label = _updateBannerAction.Content as string;
 
         if (string.Equals(label, Localization.UpdateButtonGrantPermission, StringComparison.Ordinal))
@@ -189,7 +203,7 @@ public partial class AndroidApp
                     _updateBannerAction.Content = Localization.UpdateButtonInstall;
                 if (_updateBannerSubtitle is not null)
                     _updateBannerSubtitle.IsVisible = false;
-                HandleInstallClick();
+                HandleInstallClick(offer);
                 return;
             }
             AndroidUpdater.RequestInstallPermission();
@@ -203,20 +217,22 @@ public partial class AndroidApp
 
         if (string.Equals(label, Localization.UpdateButtonInstall, StringComparison.Ordinal))
         {
-            HandleInstallClick();
+            HandleInstallClick(offer);
             return;
         }
 
-        _ = DownloadAndInstallAsync();
+        _ = DownloadAndInstallAsync(offer);
     }
 
-    private async Task DownloadAndInstallAsync()
+    private async Task DownloadAndInstallAsync(AndroidUpdateSession.Offer offer)
     {
-        var info = _pendingUpdate;
-        if (info is null) return;
-        if (_updateInFlight) return;
-        _updateInFlight = true;
+        if (_updateDownloadInFlight || !IsCurrentUpdateOffer(offer)) return;
+        _updateDownloadInFlight = true;
+        offer.ApkPath = null;
 
+        var reportProgress = true;
+        string? apkPath = null;
+        Exception? failure = null;
         try
         {
             if (_updateBannerAction is not null) _updateBannerAction.IsEnabled = false;
@@ -224,7 +240,7 @@ public partial class AndroidApp
 
             var progress = new Progress<DownloadProgress>(p =>
             {
-                if (_updateBannerTitle is not null)
+                if (reportProgress && IsCurrentUpdateOffer(offer) && _updateBannerTitle is not null)
                 {
                     var pct = p.Percent ?? 0;
                     _updateBannerTitle.Text = string.Format(Localization.UpdateDownloading, pct);
@@ -232,44 +248,42 @@ public partial class AndroidApp
             });
 
             var source = GetOrBuildUpdateSource();
-            var apkPath = await source.DownloadAsync(info, progress).ConfigureAwait(false);
-
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                _downloadedApkPath = apkPath;
-                if (_updateBannerTitle is not null)
-                    _updateBannerTitle.Text = Localization.UpdateDownloadDone;
-                if (_updateBannerAction is not null)
-                {
-                    _updateBannerAction.Content = Localization.UpdateButtonInstall;
-                    _updateBannerAction.IsEnabled = true;
-                }
-                HandleInstallClick();
-            }).GetTask().ConfigureAwait(false);
+            apkPath = await source.DownloadAsync(offer.Info, progress).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            failure = ex;
+        }
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            reportProgress = false;
+            _updateDownloadInFlight = false;
+            SyncUpdateChannel();
+            if (_updates.PendingOffer is not null && _updateBannerAction is not null)
+                _updateBannerAction.IsEnabled = true;
+            if (!_updates.IsCurrent(offer)) return;
+
+            if (failure is not null)
             {
                 if (_updateBannerTitle is not null)
-                    _updateBannerTitle.Text = string.Format(Localization.UpdateDownloadFailed, ex.Message);
+                    _updateBannerTitle.Text = string.Format(Localization.UpdateDownloadFailed, failure.Message);
                 if (_updateBannerAction is not null)
-                {
                     _updateBannerAction.Content = Localization.UpdateButtonRetry;
-                    _updateBannerAction.IsEnabled = true;
-                }
-            }).GetTask().ConfigureAwait(false);
-        }
-        finally
-        {
-            _updateInFlight = false;
-        }
+                return;
+            }
+
+            if (apkPath is null || !_updates.TryStage(offer, apkPath)) return;
+            if (_updateBannerTitle is not null)
+                _updateBannerTitle.Text = Localization.UpdateDownloadDone;
+            if (_updateBannerAction is not null)
+                _updateBannerAction.Content = Localization.UpdateButtonInstall;
+            HandleInstallClick(offer);
+        }).GetTask().ConfigureAwait(false);
     }
 
-    private void HandleInstallClick()
+    private void HandleInstallClick(AndroidUpdateSession.Offer offer)
     {
-        if (string.IsNullOrEmpty(_downloadedApkPath))
-            return;
+        if (!IsCurrentUpdateOffer(offer) || offer.ApkPath is not { } apkPath) return;
 
         if (!AndroidUpdater.CanRequestInstall())
         {
@@ -285,23 +299,21 @@ public partial class AndroidApp
             return;
         }
 
-        var info = _pendingUpdate;
-        if (info is null)
-            return;
-
-        _ = LaunchInstallAsync(info, _downloadedApkPath);
+        _ = LaunchInstallAsync(offer, apkPath);
     }
 
-    private async Task LaunchInstallAsync(UpdateSourceInfo info, string apkPath)
+    private async Task LaunchInstallAsync(AndroidUpdateSession.Offer offer, string apkPath)
     {
+        if (!IsCurrentUpdateOffer(offer)) return;
         try
         {
             var source = GetOrBuildUpdateSource();
-            var dispatched = await source.ApplyAsync(info, apkPath).ConfigureAwait(false);
+            var dispatched = await source.ApplyAsync(offer.Info, apkPath).ConfigureAwait(false);
             if (!dispatched)
             {
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
+                    if (!IsCurrentUpdateOffer(offer)) return;
                     if (_updateBannerTitle is not null)
                         _updateBannerTitle.Text = Localization.UpdateInstallLaunchFailed;
                     if (_updateBannerAction is not null)
@@ -313,6 +325,7 @@ public partial class AndroidApp
         {
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                if (!IsCurrentUpdateOffer(offer)) return;
                 if (_updateBannerTitle is not null)
                     _updateBannerTitle.Text = string.Format(Localization.UpdateDownloadFailed, ex.Message);
                 if (_updateBannerAction is not null)
@@ -321,11 +334,13 @@ public partial class AndroidApp
         }
     }
 
-    private void OnUpdateBannerDismissClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void OnUpdateBannerDismissClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+        DismissUpdateOffer();
+
+    private void DismissUpdateOffer()
     {
         if (_updateBanner is not null)
             _updateBanner.IsVisible = false;
-        _pendingUpdate = null;
-        _downloadedApkPath = null;
+        _updates.Dismiss();
     }
 }

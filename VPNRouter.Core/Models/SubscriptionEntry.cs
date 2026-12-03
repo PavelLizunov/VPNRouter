@@ -89,6 +89,9 @@ public class SubscriptionEntry
     [YamlMember(Alias = "last_server_count")]
     public int LastServerCount { get; set; }
 
+    [YamlMember(Alias = "cache_rejected", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
+    public bool CacheRejected { get; set; }
+
     [YamlMember(Alias = "servers")]
     public List<VlessServerEntry> Servers { get; set; } = new();
 

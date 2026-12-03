@@ -1,3 +1,5 @@
+using System.Collections.Specialized;
+using System.Globalization;
 using System.Web;
 using VPNRouter.Core.Models;
 
@@ -28,6 +30,10 @@ public static class VlessUriParser
             throw new FormatException("Invalid VLESS URI: server is missing");
 
         var query = HttpUtility.ParseQueryString(parsed.Query);
+        if (Array.Exists(query.GetValues(null) ?? [], value =>
+            string.Equals(value, "ed", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(value, "eh", StringComparison.OrdinalIgnoreCase)))
+            throw new FormatException("VLESS WebSocket Early Data options require values.");
 
         var name = Uri.UnescapeDataString(parsed.Fragment.TrimStart('#'));
 
@@ -38,19 +44,31 @@ public static class VlessUriParser
             Port = port,
             Uuid = uuid,
             Flow = query["flow"] ?? string.Empty,
+            PacketEncoding = ReadPacketEncoding(query),
             Security = query["security"] ?? "tls",
             OutboundId = query["outbound"] ?? string.Empty,
             DetourVia = query["detour"] ?? string.Empty
         };
 
         var transportType = query["type"] ?? "tcp";
+        var grpc = transportType.Equals("grpc", StringComparison.OrdinalIgnoreCase);
+        if (grpc && (!string.IsNullOrEmpty(query["authority"]) || (query.GetValues(null) ?? []).Any(value =>
+            string.Equals(value, "authority", StringComparison.OrdinalIgnoreCase))))
+            throw new UnsupportedServerOptionException("VLESS gRPC authority");
+        var webSocket = transportType.Equals("ws", StringComparison.OrdinalIgnoreCase);
+        var httpUpgrade = transportType.Equals("httpupgrade", StringComparison.OrdinalIgnoreCase);
         entry.Transport = new VlessTransportConfig
         {
             Type = transportType,
-            Path = transportType.Equals("grpc", StringComparison.OrdinalIgnoreCase)
+            Path = grpc
                 ? query["serviceName"] ?? query["service_name"] ?? ""
-                : query["spx"] ?? query["path"] ?? "/"
+                : (webSocket || httpUpgrade ? query["path"] : query["spx"] ?? query["path"]) ?? "/"
         };
+
+        if (webSocket)
+            ApplyWebSocketEarlyData(entry.Transport, query, readPathEarlyData: query["ws_path_literal"] != "1");
+        else if (query["ed"] != null || query["eh"] != null)
+            throw new FormatException("VLESS Early Data requires WebSocket transport.");
 
         var host = query["host"];
         if (transportType.Equals("xhttp", StringComparison.OrdinalIgnoreCase))
@@ -112,6 +130,25 @@ public static class VlessUriParser
         return entry;
     }
 
+    internal static bool IsSupportedPacketEncoding(string? encoding) => encoding is "" or "xudp" or "packetaddr";
+
+    private static string? ReadPacketEncoding(NameValueCollection query)
+    {
+        if ((query.GetValues(null) ?? []).Any(value =>
+            string.Equals(value, "packetEncoding", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(value, "packet_encoding", StringComparison.OrdinalIgnoreCase)))
+            throw new UnsupportedServerOptionException("VLESS packet_encoding");
+        var share = query.GetValues("packetEncoding") ?? [];
+        var typed = query.GetValues("packet_encoding") ?? [];
+        if (share.Length + typed.Length == 0) return null;
+        if (share.Length + typed.Length != 1)
+            throw new UnsupportedServerOptionException("VLESS packet_encoding");
+        var encoding = share.Length == 0 ? typed[0] : share[0] == "" ? "xudp" : share[0];
+        if (!IsSupportedPacketEncoding(encoding))
+            throw new UnsupportedServerOptionException("VLESS packet_encoding");
+        return encoding == "xudp" ? null : encoding;
+    }
+
     public static List<VlessServerEntry> ParseMultiple(string text)
     {
         var entries = new List<VlessServerEntry>();
@@ -168,6 +205,64 @@ public static class VlessUriParser
         }
         catch { return false; }
     }
+
+    internal static void ApplyWebSocketEarlyData(VlessTransportConfig transport, NameValueCollection query,
+        bool readPathEarlyData, string protocol = "VLESS")
+    {
+        var limitValues = query.GetValues("ed");
+        var headerValues = query.GetValues("eh");
+        if (limitValues?.Length > 1 || headerValues?.Length > 1)
+            throw new FormatException($"Duplicate {protocol} WebSocket Early Data option.");
+
+        uint? pathLimit = null;
+        var separator = readPathEarlyData ? transport.Path.IndexOf('?') : -1;
+        if (separator >= 0)
+        {
+            var retained = new List<string>();
+            foreach (var parameter in transport.Path[(separator + 1)..].Split('&'))
+            {
+                var equals = parameter.IndexOf('=');
+                if (!IsEarlyDataPathParameter(parameter))
+                {
+                    retained.Add(parameter);
+                    continue;
+                }
+                if (pathLimit.HasValue)
+                    throw new FormatException($"Duplicate {protocol} WebSocket Early Data in path.");
+                pathLimit = ParseEarlyDataLimit(equals < 0 ? "" : HttpUtility.UrlDecode(parameter[(equals + 1)..]), protocol);
+            }
+            if (pathLimit.HasValue)
+            {
+                var path = separator == 0 ? "/" : transport.Path[..separator];
+                transport.Path = retained.Count == 0 ? path : $"{path}?{string.Join('&', retained)}";
+            }
+        }
+
+        uint? explicitLimit = limitValues is [var limit] ? ParseEarlyDataLimit(limit, protocol) : null;
+        if (explicitLimit.HasValue && pathLimit.HasValue && explicitLimit != pathLimit)
+            throw new FormatException($"Conflicting {protocol} WebSocket Early Data limits.");
+
+        var header = headerValues is [var value] ? value : null;
+        if (!string.IsNullOrEmpty(header) && !header.All(character =>
+                char.IsAsciiLetterOrDigit(character) || "!#$%&'*+-.^_`|~".Contains(character)))
+            throw new FormatException($"Invalid {protocol} WebSocket Early Data header name.");
+
+        transport.MaxEarlyData = explicitLimit ?? pathLimit ?? 0;
+        if (transport.MaxEarlyData != 0)
+            transport.EarlyDataHeaderName = header is { Length: 0 } ? null : header ??
+                (pathLimit.HasValue ? "Sec-WebSocket-Protocol" : null);
+        if (transport.Path.Length == 0) transport.Path = "/";
+    }
+
+    private static bool IsEarlyDataPathParameter(string parameter)
+    {
+        var equals = parameter.IndexOf('=');
+        return HttpUtility.UrlDecode(equals < 0 ? parameter : parameter[..equals]) == "ed";
+    }
+
+    private static uint ParseEarlyDataLimit(string value, string protocol) =>
+        uint.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var limit)
+            ? limit : throw new FormatException($"Invalid {protocol} WebSocket Early Data limit.");
 
     internal static string NormalizeHost(string host)
     {

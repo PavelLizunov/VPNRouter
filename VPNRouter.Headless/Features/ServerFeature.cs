@@ -72,7 +72,12 @@ public sealed class ServerFeature
             ? settings.App.Subscriptions.FirstOrDefault(s => s.Enabled && s.Id == settings.App.ActiveSubscriptionId)
             : null;
         var pickedRow = pickedFeed?.FindExactRow(settings.App.ActiveSubscriptionServer, settings.App.ActiveSubscriptionRow);
+        var preference = SubscriptionServerPreference.For(settings.App);
+        var scoped = preference?.Preferred(settings.App);
         var mapped = BuildUnifiedServerIdMap(settings);
+        var exactManual = configMode == "generated" && settings.Vless.ActiveServerRow != null
+            ? mapped.FirstOrDefault(row => !row.IsSubscription && settings.Vless.IsExactActiveServer(row.Server)).Id
+            : null;
         var total = mapped.Count;
 
         var items = mapped
@@ -81,9 +86,13 @@ public sealed class ServerFeature
             .Select(tuple =>
             {
                 var s = tuple.Server;
-                var isSelected = pickedRow != null
-                    ? tuple.IsSubscription && tuple.SubscriptionId == pickedFeed!.Id && ReferenceEquals(pickedRow, s)
-                    : !string.IsNullOrEmpty(activeServer) && string.Equals(activeServer, s.Name, StringComparison.OrdinalIgnoreCase);
+                var isSelected = preference != null
+                    ? scoped is { } choice && tuple.IsSubscription && tuple.SubscriptionId == choice.Feed.Id &&
+                        ReferenceEquals(choice.Server, s)
+                    : pickedRow != null
+                        ? tuple.IsSubscription && tuple.SubscriptionId == pickedFeed!.Id && ReferenceEquals(pickedRow, s)
+                        : exactManual != null ? tuple.Id == exactManual
+                        : !string.IsNullOrEmpty(activeServer) && string.Equals(activeServer, s.Name, StringComparison.OrdinalIgnoreCase);
                 var displayName = string.IsNullOrWhiteSpace(s.Name) ? $"{s.Server}:{s.Port}" : s.Name;
 
                 return new
@@ -196,6 +205,7 @@ public sealed class ServerFeature
 
         if (match.IsSubscription)
         {
+            settings.Vless.ActiveServerRow = null;
             settings.App.ConfigMode = "subscribe";
             settings.App.ActiveSubscriptionId = match.SubscriptionId;
             settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(server);
@@ -204,7 +214,12 @@ public sealed class ServerFeature
         else
         {
             settings.App.ConfigMode = "generated";
-            settings.Vless.ActiveServer = serverName;
+            settings.App.ActiveSubscriptionId = null;
+            settings.App.ActiveSubscriptionRow = null;
+            settings.App.ActiveSubscriptionServer = string.Empty;
+            settings.Vless.ActiveServer = server.Name;
+            settings.Vless.ActiveServerRow = SubscriptionEntry.RowKey(server);
+            settings.Vless.AutoSelectBestServer = false;
         }
 
         _storage.SaveSettings(settings, revision);
@@ -235,12 +250,13 @@ public sealed class ServerFeature
             throw new RouterException("not_removable");
         var server = match.Server;
 
-        var wasActive = string.Equals(settings.Vless?.ActiveServer, server.Name, StringComparison.OrdinalIgnoreCase);
+        var wasActive = ReferenceEquals(settings.Vless.FindConfiguredActiveServer(settings.Vless.Servers), server);
         settings.Vless!.Servers.Remove(server);
 
         if (wasActive)
         {
             settings.Vless.ActiveServer = settings.Vless.Servers.Count > 0 ? settings.Vless.Servers[0].Name : string.Empty;
+            settings.Vless.ActiveServerRow = null;
         }
 
         _storage.SaveSettings(settings, revision);

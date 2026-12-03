@@ -136,7 +136,7 @@ public sealed class StartupPipelineTests : IDisposable
             Assert.Equal(401, Assert.Single(host.ConnectedPids));
 
             Assert.NotNull(host.PostStartProbe);
-            var delayed = host.PostStartProbe(ct);
+            var delayed = host.PostStartProbe(ct, () => true);
             if (dnstt) await ServeDelayAsync(DeepVerifyConstants.ProbeUrl, timeoutMs: 8000, fail: true);
             await ServeDelayAsync(googleProbe, timeoutMs: dnstt ? 6000 : 5000);
             var result = await delayed;
@@ -655,7 +655,7 @@ public sealed class StartupPipelineTests : IDisposable
         public bool SanityCheckEnsured { get; private set; }
         public string? FailoverMessage { get; private set; }
         public bool AutoFailoverInvoked => FailoverMessage != null;
-        public Func<CancellationToken, Task<ProbeResult>>? PostStartProbe { get; private set; }
+        public StartupProxyProbe? PostStartProbe { get; private set; }
 
         public void OnStatus(string message) => Statuses.Add(message);
         public void OnWarning(string message) => Warnings.Add(message);
@@ -679,9 +679,7 @@ public sealed class StartupPipelineTests : IDisposable
         public void SetActiveProfile(Profile profile) => ActiveProfile = profile;
         public void SetScanResult(ScanResult result) => ScanResultRecorded = result;
         public void SetSingBoxManager(SingBoxManager manager) => SetSingBox = manager;
-        public VlessServerEntry? DnsTunnelTransportStarted { get; private set; }
-        public void StartDnsTunnelTransport(VlessServerEntry activeServer, AppSettings settings)
-            => DnsTunnelTransportStarted = activeServer;
+        public void StartDnsTunnelTransport(SlipstreamManager.DnsTransport transport, AppSettings settings, Func<IDisposable?>? admitSpawn) { }
         public void SetFirewallManager(IFirewallManager firewall) => SetFirewall = firewall;
         public void SetProcessMonitor(IProcessMonitor etw) => SetEtw = etw;
         public void SetHealthMonitor(HealthMonitor monitor) => SetHealth = monitor;
@@ -702,7 +700,7 @@ public sealed class StartupPipelineTests : IDisposable
         public void SchedulePostStartProbe(
             AppSettings settings,
             ConfigSanityCheck sanityCheck,
-            Func<CancellationToken, Task<ProbeResult>> probeProxy,
+            StartupProxyProbe probeProxy,
             CancellationToken ct)
         {
             PostStartProbe = probeProxy;

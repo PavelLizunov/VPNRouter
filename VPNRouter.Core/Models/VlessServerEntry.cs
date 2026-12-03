@@ -81,6 +81,10 @@ public class VlessServerEntry
     [YamlMember(Alias = "flow")]
     public string Flow { get; set; } = string.Empty;
 
+    [YamlMember(Alias = "packet_encoding", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PacketEncoding { get; set; }
+
     // VMess AEAD cipher. Null on non-VMess rows so existing serialized rows keep
     // their exact shape; VMess rows default to aes-128-gcm when the field is absent.
     [YamlMember(Alias = "vmess_security", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
@@ -131,6 +135,10 @@ public class VlessServerEntry
     [YamlMember(Alias = "hysteria_down_mbps")]
     public int HysteriaDownMbps { get; set; }
 
+    [YamlMember(Alias = "hysteria_port_ranges", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HysteriaPortRanges { get; set; }
+
     [YamlMember(Alias = "awg")]
     public AwgConfig? Awg { get; set; }
 
@@ -139,6 +147,10 @@ public class VlessServerEntry
 
     [YamlMember(Alias = "plugin_opts")]
     public string PluginOpts { get; set; } = string.Empty;
+
+    [YamlMember(Alias = "shadowsocks_uot_version", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte? ShadowsocksUotVersion { get; set; }
 
     [YamlMember(Alias = "pair")]
     public string PairGroup { get; set; } = string.Empty;

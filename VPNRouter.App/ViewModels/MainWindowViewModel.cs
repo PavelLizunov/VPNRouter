@@ -519,8 +519,14 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         DeployBundledProfiles();
 
         _engine = PlatformServices.CreateVpnEngine(_logger);
+        _engine.LaunchJournal = RejectionJournal;
         _engine.StatusChanged += OnEngineStatus;
         _engine.Connected += OnEngineConnected;
+        if (OperatingSystem.IsWindows()) _engine.ExitCheckUnverified += OnExitCheckUnverified;
+        RetryExitCheckCommand.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(RetryExitCheckCommand.IsRunning)) OnPropertyChanged(nameof(ExitRetryLabel));
+        };
         _engine.AutoFailoverTriggered += OnAutoFailoverMessage;
         _engine.TrueSplitEngagedChanged += OnTrueSplitEngagedChanged;
         _engine.TrueSplitStateChanged += OnTrueSplitStateChanged;
@@ -839,8 +845,10 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (_disposed) return;
         if (!TryReleaseZapretForShutdown())
             throw new InvalidOperationException(Core.Localization.Strings.ZapretQuitPending);
+        RetryExitCheckCommand.Cancel();
         _engine.DisposeOwnedSession();
         _disposed = true;
+        StopWatchingAutoPickNetwork();
 
         try { CancelCategoryVerification(); }
         catch (Exception ex) { _logger.Debug(ex, "[VM] Dispose: category verification cancellation failed"); }
@@ -867,6 +875,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             _engine.StatusChanged -= OnEngineStatus;
             _engine.Connected -= OnEngineConnected;
+            _engine.ExitCheckUnverified -= OnExitCheckUnverified;
             _engine.AutoFailoverTriggered -= OnAutoFailoverMessage;
             _engine.TrueSplitEngagedChanged -= OnTrueSplitEngagedChanged;
             _engine.TrueSplitStateChanged -= OnTrueSplitStateChanged;

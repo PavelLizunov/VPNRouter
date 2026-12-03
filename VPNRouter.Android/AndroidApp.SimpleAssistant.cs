@@ -234,7 +234,7 @@ public partial class AndroidApp
         _homeAssistantOverlay.IsVisible = true;
         _homeLayout!.Classes.Add("assistant-backdrop");
         _homeLayout.IsEnabled = false;
-        ShowHomeAssistantTab(diagnostics: false);
+        ShowHomeAssistantTab(diagnostics: true);
         FocusHomeAssistant(_homeAssistantClose!);
     }
 
@@ -311,7 +311,7 @@ public partial class AndroidApp
         _homeAssistantEntryLabel!.Text = Strings.AssistantTitle;
         _homeAssistantHeading!.Text = Strings.AssistantTitle;
         AutomationProperties.SetName(_homeAssistantClose!, Strings.AssistantClose);
-        SetHomeSegmentLabel(_homeAssistantSettingsTab!, Strings.TabSettings);
+        SetHomeSegmentLabel(_homeAssistantSettingsTab!, Strings.AssistantCommands);
         SetHomeSegmentLabel(_homeAssistantDiagnosticsTab!, Strings.AssistantDiagnostics);
         _homeAssistantGoal.PlaceholderText = Strings.AssistantGoalHint;
         AutomationProperties.SetName(_homeAssistantGoal, Strings.AssistantGoalHint);
@@ -347,7 +347,8 @@ public partial class AndroidApp
             VpnConnectionState.Error => Localization.TunnelError(state.Reason),
             _ => Strings.AssistantVpnStopped,
         };
-        _homeAssistantState.Text = label + "\n" + Strings.PerAppPolicySummary(AndroidStorage.GetActivePerAppPolicy(),
+        _homeAssistantState.Text = Strings.AssistantDiagnosticsHint + "\n\n" + label + "\n" +
+            Strings.PerAppPolicySummary(AndroidStorage.GetActivePerAppPolicy(),
             AndroidStorage.GetPerAppMode(), AndroidStorage.GetPerAppPackages());
     }
 

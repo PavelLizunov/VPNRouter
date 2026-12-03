@@ -40,6 +40,7 @@ public class SlipstreamManager : IDisposable
 
     private readonly ILogger _logger;
     private readonly IProcessRunner _runner;
+    private readonly Func<IReadOnlyList<string>> _readSystemResolvers;
     private IProcessHandle? _handle;
     private bool _disposed;
 
@@ -50,14 +51,69 @@ public class SlipstreamManager : IDisposable
     public bool IsRunning => _handle != null && !_handle.HasExited;
     public int? Pid => IsRunning ? _handle?.Pid : null;
     public int LocalPort { get; private set; }
+    private DnsTransport? _runningTransport;
+
+    internal sealed record DnsTransport(string? Domain, string? CertificatePem, string? Fingerprint,
+        bool UseSystemResolver, List<string> Resolvers, List<string> Authoritative, string CongestionControl)
+    {
+        internal static DnsTransport From(VlessServerEntry entry, IReadOnlyList<string> systemResolvers)
+        {
+            var cc = (entry.CongestionControl ?? "").Trim().ToLowerInvariant();
+            return new(entry.DnsDomain?.Trim(), entry.DnsLeafCertPem,
+                string.IsNullOrWhiteSpace(entry.DnsLeafFingerprint) ? null : NormalizeHex(entry.DnsLeafFingerprint),
+                entry.DnsUseSystemResolver, SelectResolvers(entry, systemResolvers),
+                (entry.DnsAuthoritative ?? []).Where(address => !string.IsNullOrWhiteSpace(address))
+                    .Select(address => address.Trim()).ToList(),
+                cc is "bbr" or "dcubic" ? cc : "");
+        }
+
+        internal bool Matches(DnsTransport other) => Domain == other.Domain && CertificatePem == other.CertificatePem &&
+            Fingerprint == other.Fingerprint && UseSystemResolver == other.UseSystemResolver &&
+            CongestionControl == other.CongestionControl && Resolvers.SequenceEqual(other.Resolvers, StringComparer.Ordinal) &&
+            Authoritative.SequenceEqual(other.Authoritative, StringComparer.Ordinal);
+    }
+
+    internal static DnsTransport? ResolveTransport(IEnumerable<VlessServerEntry> rows,
+        Func<IReadOnlyList<string>>? readSystemResolvers = null)
+    {
+        DnsTransport? transport = null;
+        IReadOnlyList<string>? systemResolvers = null;
+        foreach (var row in rows)
+        {
+            if (!string.Equals(row.Protocol, "dns-tunnel", StringComparison.OrdinalIgnoreCase)) continue;
+            var candidate = DnsTransport.From(row, row.DnsUseSystemResolver
+                ? (systemResolvers ??= readSystemResolvers?.Invoke() ?? ReadOsResolvers())
+                : []);
+            if (transport != null && !transport.Matches(candidate))
+                throw new SlipstreamException("A connection cannot use different DNS-tunnel transports on the same local port.");
+            transport = candidate;
+        }
+        return transport;
+    }
+
+    internal static bool CanReuseTransport(SlipstreamManager? helper, IReadOnlyList<VlessServerEntry> rows)
+    {
+        if (rows.Count == 0) return helper?.IsRunning != true;
+        if (helper is not { IsRunning: true, _runningTransport: { } running }) return false;
+        IReadOnlyList<string> resolvers = rows.Any(row => row.DnsUseSystemResolver) ? helper._readSystemResolvers() : [];
+        return rows.All(row => running.Matches(DnsTransport.From(row, resolvers)));
+    }
 
     public SlipstreamManager(ILogger? logger = null, IProcessRunner? runner = null)
+        : this(logger, runner, ReadOsResolvers)
+    {
+    }
+
+    internal SlipstreamManager(ILogger? logger, IProcessRunner? runner, Func<IReadOnlyList<string>> readSystemResolvers)
     {
         _logger = logger ?? Log.Logger;
         _runner = runner ?? Runner;
+        _readSystemResolvers = readSystemResolvers;
     }
 
-    public void Start(VlessServerEntry entry, int localPort = DefaultLocalPort)
+    public void Start(VlessServerEntry entry, int localPort = DefaultLocalPort) => Start(entry, localPort, null);
+
+    internal void Start(VlessServerEntry entry, int localPort, Func<IDisposable?>? admitSpawn)
     {
         if (entry == null) throw new ArgumentNullException(nameof(entry));
         if (!string.Equals(entry.Protocol, "dns-tunnel", StringComparison.OrdinalIgnoreCase))
@@ -65,33 +121,25 @@ public class SlipstreamManager : IDisposable
                 "SlipstreamManager.Start requires a dns-tunnel server",
                 nameof(entry));
 
+        Start(DnsTransport.From(entry, entry.DnsUseSystemResolver ? _readSystemResolvers() : []), localPort, admitSpawn);
+    }
+
+    internal void Start(DnsTransport transport, int localPort, Func<IDisposable?>? admitSpawn)
+    {
         if (IsRunning)
         {
             _logger.Warning("[Slipstream] Already running (PID {Pid}), stopping first", Pid);
             Stop();
         }
 
-        if (string.IsNullOrWhiteSpace(entry.DnsDomain))
+        if (string.IsNullOrWhiteSpace(transport.Domain))
             throw new SlipstreamException("dns-tunnel server has no domain");
-        List<string> resolvers;
-        if (entry.DnsUseSystemResolver)
-        {
-            var osResolvers = ReadOsResolvers();
-            resolvers = SelectResolvers(entry, osResolvers);
-            _logger.Information(
-                "[Slipstream] System-resolver mode: {OsCount} OS resolver(s) discovered; " +
-                "using {Used} ({Source})",
-                osResolvers.Count, resolvers.Count, osResolvers.Count > 0 ? "OS" : "link fallback");
-        }
-        else
-        {
-            resolvers = SelectResolvers(entry, Array.Empty<string>());
-        }
+        var resolvers = transport.Resolvers;
         if (resolvers.Count == 0)
-            throw new SlipstreamException(entry.DnsUseSystemResolver
+            throw new SlipstreamException(transport.UseSystemResolver
                 ? "dns-tunnel server requests the system resolver but none could be discovered and no fallback resolvers are configured"
                 : "dns-tunnel server has no resolvers");
-        if (string.IsNullOrWhiteSpace(entry.DnsLeafCertPem))
+        if (string.IsNullOrWhiteSpace(transport.CertificatePem))
             throw new SlipstreamException("dns-tunnel server has no leaf certificate (PEM)");
 
         EnsureBinaryProvisioned(
@@ -103,10 +151,9 @@ public class SlipstreamManager : IDisposable
                 "It ships bundled with the Windows installer; for a dev build, build it " +
                 "from Mygod/slipstream-rust and place it there. (DNS-tunnel is Windows/Linux only.)");
 
-        if (!string.IsNullOrWhiteSpace(entry.DnsLeafFingerprint))
+        if (transport.Fingerprint is { } expected)
         {
-            var actual = ComputeLeafSha256Hex(entry.DnsLeafCertPem);
-            var expected = NormalizeHex(entry.DnsLeafFingerprint);
+            var actual = ComputeLeafSha256Hex(transport.CertificatePem);
             if (actual == null)
             {
                 _logger.Warning(
@@ -132,7 +179,7 @@ public class SlipstreamManager : IDisposable
         try
         {
             Directory.CreateDirectory(AppPaths.SlipstreamDir);
-            File.WriteAllText(AppPaths.SlipstreamActiveCertPath, entry.DnsLeafCertPem);
+            File.WriteAllText(AppPaths.SlipstreamActiveCertPath, transport.CertificatePem);
         }
         catch (Exception ex)
         {
@@ -142,18 +189,16 @@ public class SlipstreamManager : IDisposable
         var argv = new List<string>
         {
             "--cert", AppPaths.SlipstreamActiveCertPath,
-            "-d", entry.DnsDomain.Trim(),
+            "-d", transport.Domain,
             "-l", localPort.ToString(),
             "--tcp-listen-host", "127.0.0.1",
         };
         foreach (var r in resolvers) { argv.Add("-r"); argv.Add(r); }
 
-        var authoritative = (entry.DnsAuthoritative ?? new List<string>())
-            .Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()).ToList();
+        var authoritative = transport.Authoritative;
         foreach (var a in authoritative) { argv.Add("--authoritative"); argv.Add(a); }
 
-        var cc = (entry.CongestionControl ?? "").Trim().ToLowerInvariant();
-        if (cc == "bbr" || cc == "dcubic") { argv.Add("-c"); argv.Add(cc); }
+        if (transport.CongestionControl.Length > 0) { argv.Add("-c"); argv.Add(transport.CongestionControl); }
         argv.Add("-t"); argv.Add("2000");
 
         argv.Add("--path-stats");
@@ -174,14 +219,16 @@ public class SlipstreamManager : IDisposable
 
         try
         {
+            using var order = admitSpawn?.Invoke();
             _handle = _runner.Start(request);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not TunnelLaunchRejectedException)
         {
             _logger.Error("[Slipstream] Failed to start process ({Type})", ex.GetType().Name);
             throw new SlipstreamException("Failed to start slipstream-client");
         }
 
+        _runningTransport = transport;
         LocalPort = localPort;
         var startedHandle = _handle;
         startedHandle.Exited += (_, code) =>
@@ -273,6 +320,7 @@ public class SlipstreamManager : IDisposable
 
     public void Stop()
     {
+        _runningTransport = null;
         var handle = _handle;
         if (handle == null) { CleanActiveCert(); return; }
 

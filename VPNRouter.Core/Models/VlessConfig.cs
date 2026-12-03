@@ -36,30 +36,48 @@ public class VlessConfig
     [YamlMember(Alias = "active_server")]
     public string ActiveServer { get; set; } = string.Empty;
 
+    [YamlMember(Alias = "active_server_row", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActiveServerRow { get; set; }
+
+    internal bool IsExactActiveServer(VlessServerEntry server) => ActiveServerRow != null &&
+        string.Equals(server.Name, ActiveServer, StringComparison.OrdinalIgnoreCase) &&
+        SubscriptionEntry.RowKey(server) == ActiveServerRow;
+
+    internal VlessServerEntry? FindConfiguredActiveServer(IEnumerable<VlessServerEntry> servers) =>
+        servers.FirstOrDefault(server => server != null && IsExactActiveServer(server)) ?? (string.IsNullOrEmpty(ActiveServer) ? null :
+            servers.FirstOrDefault(server => server != null && string.Equals(server.Name, ActiveServer, StringComparison.OrdinalIgnoreCase)));
+
     public List<VlessServerEntry> GetEffectiveServers()
     {
         if (Servers != null && Servers.Count > 0)
             return Servers;
 
-        if (!string.IsNullOrEmpty(Server))
-        {
-            return new List<VlessServerEntry>
-            {
-                new()
-                {
-                    Server = Server,
-                    Port = Port,
-                    Uuid = Uuid,
-                    Flow = Flow,
-                    Security = Security ?? "reality",
-                    Reality = Reality ?? new VlessRealityConfig(),
-                    Tls = Tls ?? new VlessTlsConfig(),
-                    Transport = Transport ?? new VlessTransportConfig()
-                }
-            };
-        }
+        return GetLegacyScalarServer() is { } legacy ? [legacy] : [];
+    }
 
-        return new List<VlessServerEntry>();
+    internal VlessServerEntry? GetLegacyScalarServer() => string.IsNullOrEmpty(Server) ? null : new()
+    {
+        Server = Server,
+        Port = Port,
+        Uuid = Uuid,
+        Flow = Flow,
+        Security = Security ?? "reality",
+        Reality = Reality ?? new VlessRealityConfig(),
+        Tls = Tls ?? new VlessTlsConfig(),
+        Transport = Transport ?? new VlessTransportConfig()
+    };
+
+    internal void ClearLegacyScalarServer()
+    {
+        Server = string.Empty;
+        Uuid = string.Empty;
+        Port = 443;
+        Flow = string.Empty;
+        Security = "reality";
+        Tls = new();
+        Reality = new();
+        Transport = new();
     }
 
     public bool AutoSelectBestServer { get; set; } = false;
@@ -69,16 +87,15 @@ public class VlessConfig
         var all = GetEffectiveServers();
         if (all.Count == 0) return all;
 
-        VlessServerEntry? active = null;
-        if (!string.IsNullOrEmpty(ActiveServer))
-            active = all.FirstOrDefault(s =>
-                s.Name?.Equals(ActiveServer, StringComparison.OrdinalIgnoreCase) == true);
+        var active = FindConfiguredActiveServer(all);
 
         // Never auto-select a TurnRelay hop: it is only meaningful through its target.
         active ??= all.FirstOrDefault(s => !s.IsTurnRelay) ?? all[0];
 
         if (!string.IsNullOrEmpty(active.DetourVia))
             return WithRequiredHop(active, all);
+
+        if (IsExactActiveServer(active) && !AutoSelectBestServer) return [active];
 
         if (active.Dnstt != null || active.IsTurnRelay || active.RequiresSingleOutbound() ||
             (!AutoSelectBestServer && (active.IsNativeTransport ||

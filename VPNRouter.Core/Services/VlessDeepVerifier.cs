@@ -267,19 +267,9 @@ public sealed class VlessDeepVerifier
             if (handle.HasExited || !await proxy.WaitUntilBoundAsync(EffectiveSocksBindWait, overallCts.Token))
                 return DeepVerifyResult.Failed(proxy.StartupError, DeepVerifyFailurePhase.SocksBind);
 
-            var traceUrl = forSelection ? FreshProbeUrl(DeepVerifyConstants.ProbeUrl) : DeepVerifyConstants.ProbeUrl;
-            var trace = DeepVerifyProbe.ProbeViaProxyAsync(proxy, HttpTimeout, overallCts.Token, traceUrl);
-            if (forSelection)
-            {
-                var control = DeepVerifyProbe.ProbeViaProxyAsync(proxy, HttpTimeout, overallCts.Token,
-                    FreshProbeUrl(DeepVerifyConstants.NoContentProbeUrl), expectNoContent: true);
-                var udp = udpPort is int listenPort ? DeepVerifyProbe.ProbeStunAsync(listenPort, overallCts.Token) : Task.FromResult(true);
-                await Task.WhenAll(trace, control, udp);
-                if (!(await control).ok || !await udp)
-                    return DeepVerifyResult.Failed("candidate traffic check failed", DeepVerifyFailurePhase.ProxiedHttp);
-            }
-
-            var (httpOk, httpLatencyMs, httpErr) = await trace;
+            var (httpOk, httpLatencyMs, httpErr) = forSelection
+                ? await DeepVerifyProbe.ProbeForSelectionAsync(proxy, HttpTimeout, overallCts.Token, udpPort)
+                : await DeepVerifyProbe.ProbeViaProxyAsync(proxy, HttpTimeout, overallCts.Token);
             if (!httpOk)
             {
                 _logger.Information("[VlessDeepVerifier] HTTP probe failed");
@@ -350,11 +340,9 @@ public sealed class VlessDeepVerifier
         }
     }
 
-    private static string FreshProbeUrl(string url) => $"{url}?probe={Guid.NewGuid():N}";
-
     internal static string BuildSingleOutboundConfig(VlessServerEntry s, VerificationProxy proxy,
         bool embedded = false, string? localDns = null, int? udpPort = null, string? outboundInterface = null,
-        bool detectInterface = false)
+        bool detectInterface = false, string? androidDpiMode = null)
     {
         if (s.IsTurnRelay || !string.IsNullOrEmpty(s.DetourVia))
             throw new InvalidOperationException(DeepVerifyConstants.DetourNote);
@@ -447,7 +435,7 @@ public sealed class VlessDeepVerifier
             root["endpoints"] = new JsonArray { awgEndpoint };
         }
 
-        return root.ToJsonString();
+        return AndroidDpiBypassInjector.Inject(root.ToJsonString(), androidDpiMode ?? "off");
     }
 
     private async Task<PhaseOutcome> ProbeCanariesViaProxyAsync(VerificationProxy proxy, CancellationToken ct)
@@ -493,201 +481,32 @@ public sealed class VlessDeepVerifier
         JsonSerializer.SerializeToNode(ConfigGenerator.BuildVmessOutbound(server, "proxy"),
             AppJsonContext.Default.SingBoxOutbound)!.AsObject();
 
-    internal static JsonObject BuildVlessOutbound(VlessServerEntry s)
+    internal static JsonObject BuildVlessOutbound(VlessServerEntry entry)
     {
-        var outbound = new JsonObject
-        {
-            ["type"] = "vless",
-            ["tag"] = "proxy",
-            ["server"] = s.Server,
-            ["server_port"] = s.Port,
-            ["uuid"] = s.Uuid,
-            ["flow"] = string.IsNullOrWhiteSpace(s.Flow) ? null : s.Flow,
-            ["packet_encoding"] = "xudp",
-        };
-
-        var isReality = string.Equals(s.Security, "reality", StringComparison.OrdinalIgnoreCase)
-            && !string.IsNullOrWhiteSpace(s.Reality?.PublicKey);
-
-        if (isReality)
-        {
-            outbound["tls"] = new JsonObject
-            {
-                ["enabled"] = true,
-                ["server_name"] = string.IsNullOrWhiteSpace(s.Reality?.ServerName) ? s.Server : s.Reality.ServerName,
-                ["utls"] = new JsonObject
-                {
-                    ["enabled"] = true,
-                    ["fingerprint"] = string.IsNullOrWhiteSpace(s.Reality?.Fingerprint) ? "chrome" : s.Reality.Fingerprint,
-                },
-                ["reality"] = new JsonObject
-                {
-                    ["enabled"] = true,
-                    ["public_key"] = s.Reality!.PublicKey,
-                    ["short_id"]  = s.Reality.ShortId ?? "",
-                },
-            };
-        }
-        else if (string.Equals(s.Security, "tls", StringComparison.OrdinalIgnoreCase) || s.Tls?.Enabled == true)
-        {
-            var sni = !string.IsNullOrWhiteSpace(s.Tls?.ServerName)
-                ? s.Tls.ServerName
-                : (!string.IsNullOrWhiteSpace(s.Reality?.ServerName) ? s.Reality.ServerName : s.Server);
-
-            var tlsObj = new JsonObject
-            {
-                ["enabled"] = true,
-                ["server_name"] = sni,
-                ["insecure"] = s.Tls?.Insecure ?? false,
-            };
-
-            var fp = !string.IsNullOrWhiteSpace(s.Tls?.Fingerprint)
-                ? s.Tls.Fingerprint
-                : (!string.IsNullOrWhiteSpace(s.Reality?.Fingerprint) ? s.Reality.Fingerprint : null);
-
-            if (!string.IsNullOrWhiteSpace(fp))
-            {
-                tlsObj["utls"] = new JsonObject
-                {
-                    ["enabled"] = true,
-                    ["fingerprint"] = fp,
-                };
-            }
-
-            outbound["tls"] = tlsObj;
-        }
-
-        var transportType = s.Transport?.Type?.ToLowerInvariant() ?? "tcp";
-        if (transportType == "grpc")
-        {
-            outbound["transport"] = new JsonObject
-            {
-                ["type"] = "grpc",
-                ["service_name"] = s.Transport?.Path ?? "",
-            };
-        }
-        else if (transportType == "ws")
-        {
-            var wsObj = new JsonObject
-            {
-                ["type"] = "ws",
-                ["path"] = s.Transport?.Path ?? "/",
-            };
-            var hostHeader = s.Transport?.Host;
-            if (string.IsNullOrWhiteSpace(hostHeader) && s.Transport?.Headers != null && s.Transport.Headers.TryGetValue("Host", out var h))
-            {
-                hostHeader = h;
-            }
-            if (string.IsNullOrWhiteSpace(hostHeader))
-            {
-                hostHeader = !string.IsNullOrWhiteSpace(s.Tls?.ServerName) ? s.Tls.ServerName : s.Reality?.ServerName;
-            }
-            if (!string.IsNullOrWhiteSpace(hostHeader))
-            {
-                wsObj["headers"] = new JsonObject
-                {
-                    ["Host"] = hostHeader,
-                };
-            }
-            outbound["transport"] = wsObj;
-        }
-        else if (transportType == "xhttp")
-        {
-            var t = new JsonObject
-            {
-                ["type"] = "xhttp",
-                ["mode"] = string.IsNullOrEmpty(s.Transport?.Mode) ? "auto" : s.Transport!.Mode,
-                ["path"] = string.IsNullOrEmpty(s.Transport?.Path) ? "/" : s.Transport!.Path,
-            };
-            if (!string.IsNullOrEmpty(s.Transport?.Host)) t["host"] = s.Transport!.Host;
-            if (!string.IsNullOrEmpty(s.Transport?.XPaddingBytes)) t["x_padding_bytes"] = s.Transport!.XPaddingBytes;
-            if (s.Transport?.NoGrpcHeader == true) t["no_grpc_header"] = true;
-            outbound["transport"] = t;
-
-            outbound["flow"] = null;
-        }
-
-        return outbound;
+        var outbound = ConfigGenerator.BuildVlessOutboundCore(entry, "proxy");
+        outbound.DomainResolver = null;
+        return JsonSerializer.SerializeToNode(outbound, AppJsonContext.Default.SingBoxOutbound)!.AsObject();
     }
 
     internal static JsonObject BuildHysteria2Outbound(VlessServerEntry s)
     {
-        var outbound = new JsonObject
-        {
-            ["type"] = "hysteria2",
-            ["tag"] = "proxy",
-            ["server"] = s.Server,
-            ["server_port"] = s.Port,
-            ["password"] = s.Password ?? string.Empty,
-            ["tls"] = new JsonObject
-            {
-                ["enabled"] = true,
-                ["server_name"] = string.IsNullOrEmpty(s.Tls?.ServerName) ? s.Server : s.Tls!.ServerName,
-                ["insecure"] = s.Tls?.Insecure ?? false,
-                ["alpn"] = new JsonArray("h3"),
-            },
-        };
-
-        if (!string.IsNullOrWhiteSpace(s.ObfsType))
-        {
-            outbound["obfs"] = new JsonObject
-            {
-                ["type"] = s.ObfsType,
-                ["password"] = s.ObfsPassword ?? string.Empty,
-            };
-        }
-
-        return outbound;
+        var outbound = ConfigGenerator.BuildHysteria2Outbound(s, "proxy");
+        outbound.DomainResolver = null;
+        return JsonSerializer.SerializeToNode(outbound, AppJsonContext.Default.SingBoxOutbound)!.AsObject();
     }
 
     internal static JsonObject BuildTuicOutbound(VlessServerEntry s)
     {
-        var alpn = new JsonArray();
-        if (!string.IsNullOrWhiteSpace(s.Tls?.Alpn))
-        {
-            foreach (var part in s.Tls!.Alpn.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                alpn.Add((JsonNode?)JsonValue.Create(part));
-        }
-        if (alpn.Count == 0) alpn.Add((JsonNode?)JsonValue.Create("h3"));
-
-        return new JsonObject
-        {
-            ["type"] = "tuic",
-            ["tag"] = "proxy",
-            ["server"] = s.Server,
-            ["server_port"] = s.Port,
-            ["uuid"] = s.Uuid,
-            ["password"] = s.Password ?? string.Empty,
-            ["congestion_control"] = string.IsNullOrEmpty(s.CongestionControl) ? "bbr" : s.CongestionControl,
-            ["udp_relay_mode"] = string.IsNullOrEmpty(s.UdpRelayMode) ? "native" : s.UdpRelayMode,
-            ["tls"] = new JsonObject
-            {
-                ["enabled"] = true,
-                ["server_name"] = string.IsNullOrEmpty(s.Tls?.ServerName) ? s.Server : s.Tls!.ServerName,
-                ["insecure"] = s.Tls?.Insecure ?? false,
-                ["alpn"] = alpn,
-            },
-        };
+        var outbound = ConfigGenerator.BuildTuicOutbound(s, "proxy");
+        outbound.DomainResolver = null;
+        return JsonSerializer.SerializeToNode(outbound, AppJsonContext.Default.SingBoxOutbound)!.AsObject();
     }
 
     internal static JsonObject BuildShadowsocksOutbound(VlessServerEntry s)
     {
-        var outbound = new JsonObject
-        {
-            ["type"] = "shadowsocks",
-            ["tag"] = "proxy",
-            ["server"] = s.Server,
-            ["server_port"] = s.Port,
-            ["method"] = s.Method ?? string.Empty,
-            ["password"] = s.Password ?? string.Empty,
-        };
-
-        if (!string.IsNullOrWhiteSpace(s.Plugin))
-            outbound["plugin"] = s.Plugin;
-        if (!string.IsNullOrWhiteSpace(s.PluginOpts))
-            outbound["plugin_opts"] = s.PluginOpts;
-
-        return outbound;
+        var outbound = ConfigGenerator.BuildShadowsocksOutbound(s, "proxy");
+        outbound.DomainResolver = null;
+        return JsonSerializer.SerializeToNode(outbound, AppJsonContext.Default.SingBoxOutbound)!.AsObject();
     }
 
     internal static JsonObject BuildNaiveOutbound(VlessServerEntry s)

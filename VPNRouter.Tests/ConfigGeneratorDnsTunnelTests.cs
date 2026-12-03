@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using VPNRouter.Core;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 
@@ -23,6 +24,7 @@ public class ConfigGeneratorDnsTunnelTests
         App = new AppConfig
         {
             LogLevel = "info",
+            BypassRussianTraffic = false,
             ConfigMode = "subscribe",
             ActiveSubscriptionServer = "Emergency",
             Subscriptions = new List<SubscriptionEntry>
@@ -71,11 +73,17 @@ public class ConfigGeneratorDnsTunnelTests
         Assert.True(string.IsNullOrEmpty(proxy.Flow));
     }
 
-    [Fact]
-    public void Generate_DnsTunnel_FullTunnel_ExcludesSlipstreamBeforeHijackDns()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Generate_DnsTunnel_FullTunnel_ExcludesOnlySlipstreamBeforeHijackDns(bool useSystemResolvers)
     {
         var settings = DnsTunnelSettings();
         settings.App.RoutingMode = "full";
+        var entry = settings.App.Subscriptions[0].Servers[0];
+        entry.DnsUseSystemResolver = useSystemResolvers;
+        entry.DnsResolvers = ["192.0.2.10:53", "[2001:db8::10]:853"];
+        entry.DnsAuthoritative = ["198.51.100.20:53"];
         Assert.Single(VlessServersResolver.Resolve(settings));
         var config = ConfigGenerator.Generate(DiscordProfile(), new[] { "Discord.exe" }, settings);
 
@@ -83,80 +91,35 @@ public class ConfigGeneratorDnsTunnelTests
         int hijackIdx = rules.FindIndex(r => r.Action == "hijack-dns");
         Assert.True(hijackIdx >= 0, "hijack-dns rule must exist");
 
-        int ipIdx = rules.FindIndex(r =>
-            r.Action == "route" && r.Outbound == "direct" && r.IpCidr != null &&
-            r.IpCidr.Contains("195.208.4.1") && r.IpCidr.Contains("195.208.5.1"));
-        Assert.True(ipIdx >= 0, "resolver-IP exclusion rule must exist");
-        Assert.True(ipIdx < hijackIdx, "resolver-IP exclusion must precede hijack-dns");
-
-        int procIdx = rules.FindIndex(r =>
-            r.Action == "route" && r.Outbound == "direct" && r.ProcessName != null &&
-            r.ProcessName.Any(p => p.StartsWith("slipstream-client", System.StringComparison.Ordinal)));
-        Assert.True(procIdx >= 0, "slipstream process_name exclusion must exist");
-        Assert.True(procIdx < hijackIdx, "process_name exclusion must precede hijack-dns");
-
+        var helperRule = Assert.Single(rules.Take(hijackIdx).Where(rule => rule.Outbound == "direct"));
+        Assert.Equal("route", helperRule.Action);
+        Assert.Equal(Path.GetFileName(AppPaths.SlipstreamExePath), Assert.Single(helperRule.ProcessName!));
+        Assert.Null(helperRule.IpCidr);
+        Assert.DoesNotContain(rules, rule => rule.Outbound == "direct" && rule.IpCidr is { Count: > 0 });
         Assert.Equal("proxy", config.Route.Final);
     }
 
-    [Fact]
-    public void Generate_DnsTunnel_FullTunnel_ExcludesAuthoritativeEndpointToo()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Generate_NormalVless_NoSlipstreamExclusion(bool hasResidualDnsSettings)
     {
         var settings = DnsTunnelSettings();
         settings.App.RoutingMode = "full";
-        settings.App.Subscriptions[0].Servers[0].DnsAuthoritative =
-            new List<string> { "213.155.15.93:53" };
-        Assert.Single(VlessServersResolver.Resolve(settings));
-        var config = ConfigGenerator.Generate(DiscordProfile(), new[] { "Discord.exe" }, settings);
-
-        int hijackIdx = config.Route.Rules.FindIndex(r => r.Action == "hijack-dns");
-        var ipRule = config.Route.Rules.FirstOrDefault(r =>
-            r.Action == "route" && r.Outbound == "direct" && r.IpCidr != null &&
-            r.IpCidr.Contains("213.155.15.93"));
-        Assert.NotNull(ipRule);
-        Assert.Contains("195.208.4.1", ipRule!.IpCidr!);
-        Assert.True(config.Route.Rules.IndexOf(ipRule) < hijackIdx,
-            "authoritative exclusion must precede hijack-dns");
-    }
-
-    [Fact]
-    public void Generate_DnsTunnel_ResolverIpExtraction_SkipsHostnames_HandlesIpv6()
-    {
-        var settings = DnsTunnelSettings();
-        settings.App.Subscriptions[0].Servers[0].DnsResolvers = new List<string>
+        var entry = new VlessServerEntry
         {
-            "195.208.4.1:53",
-            "dns.example.com:53",
-            "[2001:db8::1]:853",
-            "9.9.9.9",
+            Protocol = "vless", Name = "Normal", Server = "vless.example.org", Port = 443, Uuid = Uuid
         };
-        Assert.Single(VlessServersResolver.Resolve(settings));
-        var config = ConfigGenerator.Generate(DiscordProfile(), new[] { "Discord.exe" }, settings);
-
-        var ipRule = config.Route.Rules.FirstOrDefault(r =>
-            r.Action == "route" && r.Outbound == "direct" && r.IpCidr != null &&
-            r.IpCidr.Contains("195.208.4.1"));
-        Assert.NotNull(ipRule);
-        Assert.Contains("195.208.4.1", ipRule!.IpCidr!);
-        Assert.Contains("2001:db8::1", ipRule.IpCidr!);
-        Assert.Contains("9.9.9.9", ipRule.IpCidr!);
-        Assert.DoesNotContain("dns.example.com", ipRule.IpCidr!);
-    }
-
-    [Fact]
-    public void Generate_NormalVless_NoSlipstreamExclusion()
-    {
-        var settings = DnsTunnelSettings();
-        settings.App.Subscriptions[0].Servers = new List<VlessServerEntry>
-        {
-            new() { Protocol = "vless", Name = "Normal", Server = "vless.example.org", Port = 443, Uuid = Uuid }
-        };
+        if (hasResidualDnsSettings) entry.DnsResolvers = ["192.0.2.10:53"];
+        settings.App.Subscriptions[0].Servers = [entry];
         settings.App.ActiveSubscriptionServer = "Normal";
         Assert.Single(VlessServersResolver.Resolve(settings));
         var config = ConfigGenerator.Generate(DiscordProfile(), new[] { "Discord.exe" }, settings);
 
+        Assert.Equal(entry.Server, Assert.Single(config.Outbounds, outbound => outbound.Tag == "proxy").Server);
+        var helperName = Path.GetFileName(AppPaths.SlipstreamExePath);
         Assert.DoesNotContain(config.Route.Rules, r =>
-            r.ProcessName != null &&
-            r.ProcessName.Any(p => p.StartsWith("slipstream-client", System.StringComparison.Ordinal)));
+            r.ProcessName?.Contains(helperName) == true);
     }
 
     [Fact]

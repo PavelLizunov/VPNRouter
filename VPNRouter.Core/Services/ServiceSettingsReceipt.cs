@@ -7,6 +7,28 @@ namespace VPNRouter.Core.Services;
 internal static class ServiceSettingsReceipt
 {
     private const string ValueName = "VPNRouterLastSettingsApply";
+    private const string ApplyPrefix = "# vpnrouter-service-apply ";
+
+    internal static string StampApply(string yaml, int managerPid, string journalRevision) =>
+        FormattableString.Invariant($"{ApplyPrefix}{managerPid} {journalRevision} {Guid.NewGuid():N}\n{yaml}");
+
+    internal static bool HasApplyStamp(string yaml) => yaml.StartsWith(ApplyPrefix, StringComparison.Ordinal);
+
+    internal static bool TryAdmitWatchedApply(string yaml, ISet<Guid> usedRequests, int managerPid,
+        string? acceptedJournalRevision, string? currentJournalRevision) => HasApplyStamp(yaml)
+        ? ReadApplyNonce(yaml, managerPid, currentJournalRevision) is { } nonce && usedRequests.Add(nonce)
+        : acceptedJournalRevision == currentJournalRevision;
+
+    private static Guid? ReadApplyNonce(string yaml, int managerPid, string? journalRevision)
+    {
+        if (journalRevision == null) return null;
+        var lineEnd = yaml.IndexOf('\n');
+        if (lineEnd < ApplyPrefix.Length) return null;
+        var fields = yaml[ApplyPrefix.Length..lineEnd].Split(' ');
+        return fields is [var pid, var observedRevision, var nonce] &&
+            pid == managerPid.ToString(System.Globalization.CultureInfo.InvariantCulture) &&
+            observedRevision == journalRevision && Guid.TryParseExact(nonce, "N", out var id) ? id : null;
+    }
 
     [SupportedOSPlatform("windows")]
     internal static string[]? Read(string serviceName)

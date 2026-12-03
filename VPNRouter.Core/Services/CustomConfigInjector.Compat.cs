@@ -30,38 +30,50 @@ public static partial class CustomConfigInjector
         }
 
         var existingTags = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var ob in outbounds)
+        var eligibleTags = new HashSet<string>(StringComparer.Ordinal);
+        var endpoints = config["endpoints"] as JsonArray;
+        foreach (var outbound in outbounds.OfType<JsonObject>().Concat(endpoints?.OfType<JsonObject>() ?? []))
         {
-            if (ob is JsonObject obObj)
-            {
-                var tag = StjNodeHelpers.AsString(obObj["tag"]);
-                if (!string.IsNullOrEmpty(tag))
-                    existingTags.Add(tag);
-            }
+            var tag = StjNodeHelpers.AsString(outbound["tag"]);
+            if (string.IsNullOrEmpty(tag)) continue;
+            if (!existingTags.Add(tag)) return;
+            var type = StjNodeHelpers.AsString(outbound["type"]);
+            if (outbound.Parent == endpoints ? type == "wireguard" : IsUrlTestProxyType(type))
+                eligibleTags.Add(tag);
         }
         var urltestTag = "auto";
         for (var n = 2; existingTags.Contains(urltestTag); n++)
             urltestTag = $"auto-{n}";
 
+        var preferAuto = StjNodeHelpers.AsString(children[0]) is { } first && eligibleTags.Contains(first);
         var childTagsArray = new JsonArray();
-        foreach (var c in children)
+        foreach (var child in children)
         {
-            childTagsArray.Add((JsonNode?)JsonValue.Create(StjNodeHelpers.AsString(c) ?? ""));
+            if (StjNodeHelpers.AsString(child) is { } tag && eligibleTags.Remove(tag))
+                childTagsArray.Add((JsonNode?)JsonValue.Create(tag));
         }
+        if (childTagsArray.Count < 2) return;
         var urltest = new JsonObject
         {
             ["type"] = "urltest",
             ["tag"] = urltestTag,
             ["outbounds"] = childTagsArray,
-            ["url"] = "https://www.gstatic.com/generate_204",
-            ["interval"] = "5m"
+            ["url"] = UrlTestPolicy.ProbeUrl,
+            ["interval"] = "5m",
+            ["tolerance"] = UrlTestPolicy.ToleranceMs,
+            ["interrupt_exist_connections"] = false
         };
 
         var selectorIdx = outbounds.IndexOf(selector);
-        outbounds.Insert(selectorIdx, urltest);
+        outbounds.Insert(selectorIdx + 1, urltest);
 
-        children.Insert(0, urltestTag);
+        if (!children.Any(child => StjNodeHelpers.AsString(child) == urltestTag))
+            children.Insert(preferAuto ? 0 : children.Count, urltestTag);
     }
+
+    private static bool IsUrlTestProxyType(string? type) => type is
+        "vless" or "vmess" or "trojan" or "shadowsocks" or "snell" or "hysteria" or "hysteria2" or
+        "tuic" or "naive" or "http" or "socks" or "ssh" or "tor" or "anytls" or "mieru" or "trusttunnel";
 
     private static readonly string[] AwgOnlyEndpointFields =
         { "jc", "jmin", "jmax", "s1", "s2", "s3", "s4",

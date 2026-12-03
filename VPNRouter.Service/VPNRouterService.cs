@@ -20,6 +20,8 @@ public class VPNRouterService : BackgroundService
     private readonly SemaphoreSlim _reloadGate = new(1, 1);
     private readonly CancellationTokenSource _reloadLifetime = new();
     private AppSettings? _currentSettings;
+    private string? _acceptedRejectionRevision;
+    private readonly HashSet<Guid> _usedApplyRequests = [];
 
     private readonly TaskCompletionSource _startupComplete = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -52,6 +54,7 @@ public class VPNRouterService : BackgroundService
 
         try
         {
+            _acceptedRejectionRevision = SubscriptionRejectionJournal.ForStore(_store)?.CaptureRevision();
             var rejected = ReadPreviouslyRejectedSettings();
             _currentSettings = rejected == null
                 ? _store.Load()
@@ -169,8 +172,23 @@ public class VPNRouterService : BackgroundService
 
     private async Task AutostartVpnAsync(AppSettings settings, CancellationToken ct, bool retryRejected)
     {
+        var journal = SubscriptionRejectionJournal.ForStore(_store);
+        try
+        {
+            await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: true, Serilog.Log.Logger, ct,
+                journal);
+        }
+        catch (Exception ex) when (ex is UnsupportedServerOptionException or UnsupportedSubscriptionChainException)
+        {
+            _logger.LogWarning("[Service] VPN autostart skipped: {Reason}", ex.Message);
+            WriteEventLog(ex.Message, EventLogEntryType.Warning);
+            _startupComplete.TrySetResult();
+            return;
+        }
+
         _engine = VPNRouter.Core.Platform.PlatformServices
             .CreateVpnEngine(Serilog.Log.Logger);
+        _engine.LaunchJournal = journal;
         _engine.RequireCompleteRuleSetsOnStart = retryRejected;
         _engine.ConfirmServiceReplacement = ServiceTunnelReadiness.WaitAsync;
 
@@ -180,12 +198,6 @@ public class VPNRouterService : BackgroundService
             WriteEventLog($"sing-box restart attempt {attempt}/{max}", EventLogEntryType.Warning);
         _engine.Warning += msg =>
             _logger.LogWarning("[Service] {Warn}", msg);
-
-        await SubscriptionResolver.ResolveAsync(
-            settings,
-            refreshFromNetwork: true,
-            Serilog.Log.Logger,
-            ct);
 
         if (TunOwnershipLock.IsOwnedByAnyone())
         {
@@ -220,6 +232,10 @@ public class VPNRouterService : BackgroundService
             _logger.LogInformation(
                 "[Service] TUN adapter acquired by another process mid-start — " +
                 "entering watcher mode.");
+        }
+        catch (TunnelLaunchRejectedException)
+        {
+            _logger.LogWarning("[Service] Subscription launch admission changed; VPN autostart stopped.");
         }
 
         _startupComplete.TrySetResult();
@@ -383,10 +399,25 @@ public class VPNRouterService : BackgroundService
                 var latest = File.ReadAllText(VPNRouter.Core.AppPaths.ConfigYamlPath);
                 if (SettingsLoader.GetRevision(latest) != revision) return;
 
+                var journal = SubscriptionRejectionJournal.ForStore(_store);
+                var rejectionRevision = journal?.CaptureRevision();
+                if (!ServiceSettingsReceipt.TryAdmitWatchedApply(latest, _usedApplyRequests,
+                        Environment.ProcessId, _acceptedRejectionRevision, rejectionRevision))
+                {
+                    _logger.LogInformation("[Service] Ignoring deferred settings or a stale Apply request");
+                    return;
+                }
+
+                bool MayReplaceTunnel() => !ct.IsCancellationRequested &&
+                    SettingsLoader.GetRevision(File.ReadAllText(VPNRouter.Core.AppPaths.ConfigYamlPath)) == revision &&
+                    journal?.CaptureRevision() == rejectionRevision;
+
                 var applied = false;
                 try
                 {
-                    applied = newSettings != null && await engine.ApplyAsync(newSettings, ct);
+                    var retired = newSettings != null && journal?.RetireRevokedCaches(newSettings) == true;
+                    applied = newSettings != null && !retired && MayReplaceTunnel() &&
+                        await engine.ApplyGuardedSettingsAsync(newSettings, MayReplaceTunnel, ct);
                 }
                 finally
                 {
@@ -395,6 +426,7 @@ public class VPNRouterService : BackgroundService
                         if (applied) _currentSettings = newSettings;
                         if (Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
                             ServiceSettingsReceipt.Publish(ServiceInstaller.ServiceName, revision, applied);
+                        if (applied) _acceptedRejectionRevision = rejectionRevision;
                     }
                 }
                 _logger.LogInformation("[Service] Live settings apply {Result}", applied ? "succeeded" : "rejected");

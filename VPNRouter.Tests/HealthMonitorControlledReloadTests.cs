@@ -30,10 +30,11 @@ public sealed class HealthMonitorControlledReloadTests
     {
         public int EnableCount { get; private set; }
         public int DisableCount { get; private set; }
+        public int DeleteCount { get; private set; }
         public void CreateBlockRules(IEnumerable<string> processNames, bool isFullTunnel = true) { }
         public void EnableBlockRules() => EnableCount++;
         public void DisableBlockRules() => DisableCount++;
-        public void DeleteAllRules() { }
+        public void DeleteAllRules() => DeleteCount++;
         public void Dispose() { }
     }
 
@@ -73,15 +74,15 @@ public sealed class HealthMonitorControlledReloadTests
 
     private static HealthMonitor Build(string[] scannerNames, out StubFirewall firewall,
         AppSettings? settings = null, string? clashApiSecret = null,
-        Action<SingBoxManager>? configureSingBox = null, FakeHttpClient? http = null) =>
-        Build(scannerNames, out firewall, out _, settings, clashApiSecret, configureSingBox, http);
+        Action<SingBoxManager>? configureSingBox = null, FakeHttpClient? http = null, IProcessRunner? runner = null) =>
+        Build(scannerNames, out firewall, out _, settings, clashApiSecret, configureSingBox, http, runner);
 
     private static HealthMonitor Build(string[] scannerNames, out StubFirewall firewall,
         out StubScanner scanner, AppSettings? settings = null, string? clashApiSecret = null,
-        Action<SingBoxManager>? configureSingBox = null, FakeHttpClient? http = null)
+        Action<SingBoxManager>? configureSingBox = null, FakeHttpClient? http = null, IProcessRunner? runner = null)
     {
         var singBox = new SingBoxManager(
-            new SingBoxSettings { ClashApi = "127.0.0.1:65535" }, http: http ?? new FakeHttpClient());
+            new SingBoxSettings { ClashApi = "127.0.0.1:65535" }, http: http ?? new FakeHttpClient(), runner: runner);
         configureSingBox?.Invoke(singBox);
         firewall = new StubFirewall();
         scanner = new StubScanner(scannerNames);
@@ -232,6 +233,106 @@ public sealed class HealthMonitorControlledReloadTests
         Assert.NotNull(GetField<string?>(monitor, "_pendingConfigConfirmation"));
         Assert.True(GetField<DateTime>(monitor, "_lastFullRestart") > DateTime.MinValue);
         Assert.Equal(new[] { "new.exe" }, GetField<ScanResult>(monitor, "_lastScan").ProcessNames);
+    }
+
+    [Fact]
+    public void FailoverRetirement_RechecksAdmissionInsideMonitorWorkAndKeepsTheSameChild()
+    {
+        var directory = Directory.CreateTempSubdirectory("vpnrouter-retire-admission-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "config.yaml");
+            var journal = new SubscriptionRejectionJournal(path);
+            var feed = new SubscriptionEntry { Url = "https://fixture.invalid/failover" };
+            bool Admitted() => !journal.IsCacheRevoked(feed.Url, null);
+            using var handle = new FakeProcessHandle(18342);
+            var runner = new FakeProcessRunner();
+            using var manager = new SingBoxManager(new SingBoxSettings(), runner: runner);
+            var firewall = new StubFirewall();
+            using var monitor = new HealthMonitor(manager, new StubScanner(), firewall,
+                new MonitoringSettings { HealthCheckInterval = 3600 }, api: new FakeSingBoxApi());
+            monitor.Start(new Profile { Name = "test" }, Settings());
+            SetField(manager, "_handle", handle);
+
+            try
+            {
+                Assert.True(Admitted());
+                Assert.Throws<TunnelLaunchRejectedException>(() => monitor.TryRetireForFailover(() =>
+                {
+                    new SubscriptionRejectionJournal(path).Record(new(feed, [], feed, true, "fixture"));
+                    return manager.TryRetireForReplacement(expectedChild: null, CancellationToken.None, Admitted);
+                }));
+                Assert.True(monitor.IsMonitoring(manager));
+                Assert.Same(handle, manager.OwnedProcessHandle);
+                Assert.False(handle.HasExited);
+                Assert.Equal(0, handle.KillCallCount);
+                Assert.Empty(runner.StartCalls);
+                Assert.Equal(0, firewall.DisableCount);
+                Assert.Equal(0, firewall.DeleteCount);
+            }
+            finally
+            {
+                SetField(manager, "_handle", null);
+            }
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
+    public void RefusedFallbackRestart_DoesNotAdvanceScanOrScheduleFirewallRelease()
+    {
+        var directory = Directory.CreateTempSubdirectory("vpnrouter-fallback-admission-");
+        try
+        {
+            var path = Path.Combine(directory.FullName, "config.yaml");
+            var journal = new SubscriptionRejectionJournal(path);
+            var feed = new SubscriptionEntry { Url = "https://fixture.invalid/recovery" };
+            var checks = 0;
+            var admissions = 0;
+            var runner = new FakeProcessRunner().OnRun(request => request.Arguments.FirstOrDefault() == "check", _ =>
+            {
+                var code = ++checks == 1 ? 0 : 1;
+                if (code != 0) new SubscriptionRejectionJournal(path).Record(new(feed, [], feed, true, "fixture"));
+                return Task.FromResult(new ProcessResult(code, "", "", TimeSpan.Zero, false));
+            });
+            using var monitor = Build(new[] { "new.exe" }, out var firewall, runner: runner);
+            var manager = GetField<SingBoxManager>(monitor, "_singBox");
+            var previousScan = new ScanResult { ProcessNames = ["old.exe"] };
+            var spawnGeneration = manager.SpawnGeneration;
+            var lastRestart = GetField<DateTime>(monitor, "_lastFullRestart");
+            SetField(monitor, "_lastScan", previousScan);
+            SetField(monitor, "_deferredBlockRuleDisable", 1);
+            SetField(manager, "_ownsTunLock", true);
+            monitor.AcceptedImportJson = """
+                {"outbounds":[{"type":"vless","tag":"proxy","server":"example.invalid","server_port":443,"uuid":"fixture"}]}
+                """;
+            manager.MayRestartAcceptedTunnel = () =>
+            {
+                admissions++;
+                return !journal.IsCacheRevoked(feed.Url, null);
+            };
+
+            try
+            {
+                RunScheduledRestart(monitor);
+                Assert.Equal(2, checks);
+                Assert.Equal(1, admissions);
+                Assert.Equal(spawnGeneration, manager.SpawnGeneration);
+                Assert.Empty(runner.StartCalls);
+                Assert.Same(previousScan, GetField<ScanResult>(monitor, "_lastScan"));
+                Assert.Equal(lastRestart, GetField<DateTime>(monitor, "_lastFullRestart"));
+                Assert.Equal(1, firewall.EnableCount);
+                Assert.Equal(0, firewall.DisableCount);
+                Assert.Equal(0, firewall.DeleteCount);
+                Assert.Equal(0, DeferredKillSwitchLift(monitor));
+            }
+            finally
+            {
+                SetField(manager, "_ownsTunLock", false);
+                manager.Dispose();
+            }
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     [Fact]

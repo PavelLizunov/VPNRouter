@@ -10,7 +10,7 @@ public partial class MainWindowViewModel
     private bool _savingSimpleLink;
 
     internal bool SimpleUsesDirectLink =>
-        string.Equals(_settings.App.ConfigMode, "generated", StringComparison.OrdinalIgnoreCase) && Servers.Count > 0;
+        string.Equals(_settings.App.ConfigMode?.Trim(), "generated", StringComparison.OrdinalIgnoreCase) && Servers.Count > 0;
 
     internal string SimpleSavedLink
     {
@@ -20,9 +20,9 @@ public partial class MainWindowViewModel
             if (SimpleUsesDirectLink)
                 return app.SimpleServerLink is { Length: > 0 } link && SelectedServer is { } server &&
                     app.SimpleServerLinkRow == SubscriptionEntry.RowKey(server.SourceEntry) ? link : string.Empty;
-            if (!string.Equals(app.ConfigMode, "subscribe", StringComparison.OrdinalIgnoreCase)) return string.Empty;
+            if (!IsSubscribeConfig(app.ConfigMode)) return string.Empty;
 
-            var id = SelectedSubscriptionServer?.SubscriptionId ?? _settings.App.ActiveSubscriptionId;
+            var id = SimpleServerPreference?.FeedId ?? SelectedSubscriptionServer?.SubscriptionId ?? app.ActiveSubscriptionId;
             return Subscriptions.FirstOrDefault(feed => feed.Enabled && feed.Id == id)?.Url
                 ?? Subscriptions.FirstOrDefault(feed => feed.Enabled && SimpleConnectPolicy.SameUrl(feed.Url, SmpInput))?.Url
                 ?? string.Empty;
@@ -86,10 +86,12 @@ public partial class MainWindowViewModel
                     ?? new SubscriptionEntry { Name = "simple", Url = input, Enabled = true };
                 if (action != SubscriptionInputAction.KeepCached)
                 {
-                    var update = await SubscriptionCacheUpdate.FetchAsync(feed, _logger, CancellationToken.None);
+                    var update = await SubscriptionCacheUpdate.FetchAsync(feed, _logger, CancellationToken.None, RejectionJournal);
                     refreshFailed = update.Failed || update.Candidate.Servers.Count == 0;
                     update.Candidate.Name = feed.Name;
                     feed = update.Candidate;
+                    if (update.RejectedOption != null && refreshFailed)
+                        return new(Strings.UnsupportedServerOption(update.RejectedOption), null);
                 }
             }
 
@@ -146,6 +148,10 @@ public partial class MainWindowViewModel
                 : Strings.SmpLinkSavedLoaded(countLabel);
             return new(null, notice);
         }
+        catch (UnsupportedServerOptionException ex)
+        {
+            return new(Strings.UnsupportedServerOption(ex.Option), null);
+        }
         catch (Exception ex)
         {
             _logger.Warning("[Simple] Link save failed ({ErrorType})", ex.GetType().Name);
@@ -159,11 +165,13 @@ public partial class MainWindowViewModel
 
     private static void SelectSavedSimpleFeed(AppConfig app, SubscriptionEntry feed, SubscriptionInputAction action)
     {
-        var keepSelection = string.Equals(app.ConfigMode, "subscribe", StringComparison.OrdinalIgnoreCase) &&
-            app.ActiveSubscriptionId == feed.Id;
-        var selected = keepSelection ? feed.FindExactRow(app.ActiveSubscriptionServer, app.ActiveSubscriptionRow) : null;
+        var preference = SubscriptionServerPreference.For(app);
+        var keepSelection = IsSubscribeConfig(app.ConfigMode) &&
+            (preference?.FeedId ?? app.ActiveSubscriptionId) == feed.Id;
+        var selected = keepSelection && preference != null ? preference.Preferred(app, [feed])?.Server
+            : keepSelection ? feed.FindExactRow(app.ActiveSubscriptionServer, app.ActiveSubscriptionRow) : null;
         if (selected?.IsTurnRelay != false)
-            selected = feed.Servers.FirstOrDefault(row => !row.IsTurnRelay);
+            selected = keepSelection && preference != null ? null : feed.Servers.FirstOrDefault(row => !row.IsTurnRelay);
 
         if (action == SubscriptionInputAction.Replace) app.Subscriptions.Add(feed);
         else if (action == SubscriptionInputAction.KeepAndRefresh)
@@ -173,7 +181,7 @@ public partial class MainWindowViewModel
         app.ConfigMode = "subscribe";
         app.ActiveSubscriptionId = feed.Id;
         app.ActiveSubscriptionServer = selected?.Name ?? string.Empty;
-        app.ActiveSubscriptionRow = selected == null ? null : SubscriptionEntry.RowKey(selected);
+        app.ActiveSubscriptionRow = selected == null ? (keepSelection ? preference?.RowKey : null) : SubscriptionEntry.RowKey(selected);
     }
 
     private static void RememberSimpleDirectLink(AppConfig app, VlessServerEntry server, string input, bool isPair = false)

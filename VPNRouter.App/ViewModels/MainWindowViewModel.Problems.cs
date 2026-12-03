@@ -243,8 +243,14 @@ public partial class MainWindowViewModel
         try
         {
             ApplyProblemSettings(plan.SwitchToSplit ? true : null, plan.NewMtu);
+            var serviceApplyPending = plan.Reconnect && IsServiceManagedVpn;
             var status = plan.Reconnect ? CoreStrings.ProblemsFixed : CoreStrings.ProblemsFixedOffline;
-            if (plan.Reconnect && !await ApplyPendingChangesInternalAsync(forceRestart: true))
+            if (serviceApplyPending)
+            {
+                MarkRoutingSettingsChanged();
+                status = CoreStrings.ProblemsWaitingForServiceApply;
+            }
+            else if (plan.Reconnect && !await ApplyPendingChangesInternalAsync(forceRestart: true))
             {
                 if (plan.NewMtu == null)
                     throw new InvalidOperationException("tunnel restart after the fix failed");
@@ -284,11 +290,12 @@ public partial class MainWindowViewModel
         try
         {
             RestoreProblemSnapshot(snapshot);
-            if (IsConnected && !IsConnecting)
+            var serviceApplyPending = IsConnected && !IsConnecting && IsServiceManagedVpn;
+            if (IsConnected && !IsConnecting && !serviceApplyPending)
                 await ApplyPendingChangesInternalAsync(forceRestart: true);
             _problemFixSnapshot = null;
             CanUndoProblemFix = false;
-            ProblemFixStatus = CoreStrings.ProblemsUndone;
+            ProblemFixStatus = serviceApplyPending ? CoreStrings.ProblemsWaitingForServiceApply : CoreStrings.ProblemsUndone;
             _logger.Information("[Problems] fix undone");
         }
         catch (Exception ex)

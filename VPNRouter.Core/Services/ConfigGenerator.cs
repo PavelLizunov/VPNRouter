@@ -95,9 +95,10 @@ public static partial class ConfigGenerator
         // stderr instead; the privileged config contract also enforces this.
         var logPath = OperatingSystem.IsMacOS() ? string.Empty : AppPaths.SingBoxLogPath;
 
-        var outbounds = BuildOutbounds(settings, out bool hasUdpProxy,
-            out bool isDnsTunnel, out var dnsTunnelResolverIps, out var endpoints,
+        var outbounds = BuildOutbounds(settings, out bool hasUdpProxy, out var endpoints,
             out bool proxyIsUdpNativeOutbound, isServerAlive);
+        var usesSlipstream = outbounds.Any(outbound =>
+            string.Equals(outbound.SourceServer?.Protocol, "dns-tunnel", StringComparison.OrdinalIgnoreCase));
 
         var proxyIsUdpNative = endpoints != null && endpoints.Count > 0;
         var proxyCarriesUdpNatively = proxyIsUdpNative || proxyIsUdpNativeOutbound;
@@ -114,7 +115,9 @@ public static partial class ConfigGenerator
             Inbounds = BuildInbounds(settings, proxyIsUdpNative),
             Outbounds = outbounds,
             Endpoints = endpoints,
-            Route = BuildRoute(profile, appsProcessList, settings.Tun.Ipv4Address, settings.App.RoutingMode, hasUdpProxy, isExcludeMode, settings.App.BlockQuicOnTcpProxy, isDnsTunnel, dnsTunnelResolverIps, proxyIsUdpNative: proxyCarriesUdpNatively, tcpOnlyProxy: outbounds.Any(outbound => outbound.Tag == "dnstt-transport")),
+            Route = BuildRoute(profile, appsProcessList, settings.Tun.Ipv4Address, settings.App.RoutingMode,
+                hasUdpProxy, isExcludeMode, settings.App.BlockQuicOnTcpProxy, usesSlipstream,
+                proxyIsUdpNative: proxyCarriesUdpNatively, tcpOnlyProxy: outbounds.Any(outbound => outbound.Tag == "dnstt-transport")),
             Experimental = new SingBoxExperimental
             {
                 ClashApi = new ClashApi

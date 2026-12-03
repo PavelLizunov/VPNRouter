@@ -22,7 +22,6 @@ public static partial class ConfigGenerator
     }
 
     private static List<SingBoxOutbound> BuildOutbounds(AppSettings settings, out bool hasUdpProxy,
-        out bool isDnsTunnel, out List<string> dnsTunnelResolverIps,
         out List<SingBoxEndpoint>? endpoints,
         out bool proxyIsUdpNativeOutbound,
         Func<VlessServerEntry, bool>? isServerAlive = null)
@@ -60,8 +59,6 @@ public static partial class ConfigGenerator
         {
             var chainedOutbounds = BuildChainedOutbounds(servers, chainedTargets);
             hasUdpProxy = false;
-            isDnsTunnel = false;
-            dnsTunnelResolverIps = new List<string>();
             endpoints = null;
             proxyIsUdpNativeOutbound = false;
             return chainedOutbounds;
@@ -79,8 +76,6 @@ public static partial class ConfigGenerator
             if (servers.Count != 1)
                 throw new InvalidOperationException("DNSTT requires one explicitly selected profile.");
             hasUdpProxy = false;
-            isDnsTunnel = false;
-            dnsTunnelResolverIps = new List<string>();
             endpoints = null;
             return
             [
@@ -96,8 +91,6 @@ public static partial class ConfigGenerator
         {
             endpoints = new List<SingBoxEndpoint> { BuildAmneziaWgEndpoint(awgActive, "proxy") };
             hasUdpProxy = false;
-            isDnsTunnel = false;
-            dnsTunnelResolverIps = new List<string>();
             return new List<SingBoxOutbound>
             {
                 new() { Type = "direct", Tag = "direct" },
@@ -107,23 +100,15 @@ public static partial class ConfigGenerator
 
         servers = servers.Where(s => !IsAwg(s)).ToList();
 
-        var dnsTunnelEntry = servers.FirstOrDefault(s => s.IsDnsTunnel);
-        isDnsTunnel = dnsTunnelEntry != null;
-        dnsTunnelResolverIps = isDnsTunnel
-            ? ExtractResolverIps(
-                (dnsTunnelEntry!.DnsResolvers ?? new List<string>())
-                .Concat(dnsTunnelEntry.DnsAuthoritative ?? new List<string>()))
-            : new List<string>();
-
         var outbounds = new List<SingBoxOutbound>();
 
         var udpSibling = FindNaiveUdpSibling(servers, settings.Vless.Servers, isServerAlive);
         var tcpNaiveServers = udpSibling != null
             ? servers.Where(NaivePairing.IsNaive).ToList()
             : new List<VlessServerEntry>();
-        var udpNativeActiveEntry = PickActiveServer(servers, settings.Vless.ActiveServer, fallbackToFirstOnMiss: false);
-        var udpNativeActive = udpNativeActiveEntry != null && IsUdpNativeProtocol(udpNativeActiveEntry)
-            ? udpNativeActiveEntry : null;
+        var selected = PickActiveServer(servers, settings.Vless.ActiveServer, fallbackToFirstOnMiss: false);
+        var preferred = settings.Vless.AutoSelectBestServer ? selected : null;
+        var udpNativeActive = selected != null && IsUdpNativeProtocol(selected) ? selected : null;
 
         if (udpNativeActive != null)
         {
@@ -132,13 +117,13 @@ public static partial class ConfigGenerator
                 ? servers.Where(s => string.Equals(s.Protocol, udpNativeActive.Protocol, StringComparison.OrdinalIgnoreCase)).ToList()
                 : new List<VlessServerEntry>();
             if (!udpPool.Contains(udpNativeActive)) udpPool.Insert(0, udpNativeActive);
-            AddOutboundGroup(outbounds, udpPool, "proxy", "vless");
+            AddOutboundGroup(outbounds, udpPool, "proxy", "vless", preferred);
             hasUdpProxy = false;
             proxyIsUdpNativeOutbound = true;
         }
         else if (udpSibling != null && tcpNaiveServers.Count > 0)
         {
-            AddOutboundGroup(outbounds, tcpNaiveServers, "proxy", "vless");
+            AddOutboundGroup(outbounds, tcpNaiveServers, "proxy", "vless", preferred);
             AddOutboundGroup(outbounds, new List<VlessServerEntry> { udpSibling }, "proxy-udp", "vless-udp");
             hasUdpProxy = true;
         }
@@ -152,12 +137,12 @@ public static partial class ConfigGenerator
 
             if (hasUdpProxy)
             {
-                AddOutboundGroup(outbounds, flowServers, "proxy", "vless");
-                AddOutboundGroup(outbounds, noFlowServers, "proxy-udp", "vless-udp");
+                AddOutboundGroup(outbounds, flowServers, "proxy", "vless", preferred);
+                AddOutboundGroup(outbounds, noFlowServers, "proxy-udp", "vless-udp", preferred);
             }
             else
             {
-                AddOutboundGroup(outbounds, servers, "proxy", "vless");
+                AddOutboundGroup(outbounds, servers, "proxy", "vless", preferred);
             }
         }
 

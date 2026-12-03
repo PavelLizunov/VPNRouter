@@ -698,6 +698,73 @@ public sealed class VpnEngineHotReloadLifecycleTests
     }
 
     [Fact]
+    public async Task Apply_ChangingToDnsTunnelRetainsCurrentProcessUntilColdReconnect()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The fixture starts a Windows engine.");
+        var (engine, _, spawnedHandles, _, _, settings, cleanup) = await StartHappyPathAsync(isolatedProfile: true);
+        using var fixture = cleanup;
+        var initialHandle = Assert.Single(spawnedHandles);
+        var previouslyAccepted = engine.AcceptedTunnel;
+        var candidate = SettingsLoader.Copy(settings);
+        var server = candidate.Vless.Servers[0];
+        server.Protocol = "dns-tunnel";
+        server.DnsDomain = "fixture.invalid";
+        server.DnsResolvers = ["192.0.2.53:53"];
+        server.DnsLeafCertPem = "fixture";
+        var statuses = new List<string>();
+        engine.StatusChanged += statuses.Add;
+
+        Assert.False(await engine.ApplyAsync(candidate, TestContext.Current.CancellationToken));
+        Assert.Contains(statuses, status => status.Contains("DNS-tunnel transport requires", StringComparison.Ordinal));
+        Assert.False(initialHandle.HasExited);
+        Assert.Single(spawnedHandles);
+        Assert.Same(previouslyAccepted, engine.AcceptedTunnel);
+    }
+
+    [Fact]
+    public async Task Apply_WhenTunPreparationFailsAfterStop_DoesNotStartRollback()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The fixture exercises the Windows TUN preparation gate.");
+        var (engine, _, spawnedHandles, _, _, settings, cleanup) = await StartHappyPathAsync(isolatedProfile: true);
+        using var fixture = cleanup;
+        var initialHandle = Assert.Single(spawnedHandles);
+        var journal = new SubscriptionRejectionJournal(Path.Combine(AppPaths.DataDir, "settings.yaml"));
+        var feed = new SubscriptionEntry { Url = "https://fixture.invalid/subscription" };
+        var lookup = TunAdapterDiagnostics.ResolveNativePnpDeviceIds;
+        var useNativePnp = TunAdapterDiagnostics.RequiresNativePnpApi;
+        var previousRunner = TunAdapterDiagnostics.Runner;
+        var observedPreparation = false;
+        TunAdapterDiagnostics.RequiresNativePnpApi = () => true;
+        TunAdapterDiagnostics.ResolveNativePnpDeviceIds = _ => new NativePnpLookupResult(true, [], null);
+        TunAdapterDiagnostics.Runner = new FakeProcessRunner()
+            .OnRun(request => request.ExecutablePath == "netsh" && request.Arguments.Contains("show"), _ =>
+            {
+                observedPreparation = true;
+                journal.Record(new(feed, [], feed, true, "Hysteria2 pinSHA256"));
+                return Task.FromResult(new ProcessResult(0, "Enabled  Connected  Dedicated  VPNRouter-TUN", "",
+                    TimeSpan.Zero, false));
+            });
+
+        try
+        {
+            var applied = await engine.ApplyGuardedSettingsAsync(settings,
+                () => !journal.IsCacheRevoked(feed.Url, null), TestContext.Current.CancellationToken,
+                forceRestart: true);
+            Assert.False(applied);
+            Assert.True(observedPreparation);
+            Assert.True(initialHandle.HasExited);
+            Assert.Single(spawnedHandles);
+            Assert.Null(engine.AcceptedTunnel);
+        }
+        finally
+        {
+            TunAdapterDiagnostics.ResolveNativePnpDeviceIds = lookup;
+            TunAdapterDiagnostics.RequiresNativePnpApi = useNativePnp;
+            TunAdapterDiagnostics.Runner = previousRunner;
+        }
+    }
+
+    [Fact]
     public void Apply_PausesRecoveryBeforeCapturingReplacementIdentityAndSnapshot()
     {
         var source = ReadVpnEngineSource();
@@ -710,7 +777,7 @@ public sealed class VpnEngineHotReloadLifecycleTests
         var pause = body.IndexOf("_healthMonitor.PauseForApply()", StringComparison.Ordinal);
         var identity = body.IndexOf("replacementRuntimeIdentity = _singBox.CaptureRuntimeIdentity()", StringComparison.Ordinal);
         var snapshot = body.IndexOf("lastGoodJson = File.ReadAllText(snapshotPath)", StringComparison.Ordinal);
-        var replacement = body.IndexOf("ReloadConfigJsonWithResult(configJson", StringComparison.Ordinal);
+        var replacement = body.IndexOf("ReloadConfigJsonWithOutcome(configJson", StringComparison.Ordinal);
 
         Assert.True(pause >= 0 && pause < identity,
             "Recovery must be paused before the replaced runtime identity is captured.");
@@ -718,7 +785,8 @@ public sealed class VpnEngineHotReloadLifecycleTests
             "The replaced runtime identity must be captured before its rollback document.");
         Assert.True(snapshot >= 0 && snapshot < replacement,
             "The rollback document must be read before the runtime is replaced.");
-        Assert.Contains("_singBox.IsSameRuntimeIdentity(identity)", body, StringComparison.Ordinal);
+        Assert.Contains("_singBox.SpawnGeneration != generation", body, StringComparison.Ordinal);
+        Assert.Contains("_singBox.IsRuntimeIdentityLive(identity)", body, StringComparison.Ordinal);
     }
 
     [Fact]

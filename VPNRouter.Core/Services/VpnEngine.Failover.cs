@@ -16,6 +16,22 @@ public partial class VpnEngine
         bool probeIsDead, bool probeCancelled, bool warmupConfirmed)
         => probeIsDead && !probeCancelled && !warmupConfirmed;
 
+    internal enum PostStartProbeAction { None, ReportUnverified, Failover }
+
+    internal static PostStartProbeAction AfterPostStartProbe(bool dead, bool cancelled, bool warmedUp) =>
+        ShouldAutoFailoverAfterProbe(dead, cancelled, warmedUp) ? PostStartProbeAction.Failover :
+        dead && !cancelled && warmedUp ? PostStartProbeAction.ReportUnverified : PostStartProbeAction.None;
+
+    private void ReportUnverifiedExit(AcceptedTunnelInfo? tunnel, Func<bool> isCurrentChild,
+        CancellationToken lifetime, StartupProxyProbe probe)
+    {
+        if (tunnel == null) return;
+        bool OwnsCheck() => !_confirmingCandidate && _warmupConfirmed && ReferenceEquals(tunnel, AcceptedTunnel) &&
+            isCurrentChild() && HasActiveTunnel;
+        var check = new RetainedExitCheck(tunnel, OwnsCheck, lifetime, token => probe(token, OwnsCheck));
+        if (check.IsCurrent) ExitCheckUnverified?.Invoke(check);
+    }
+
     internal void ResetFailoverContext(AppSettings settings)
     {
         _failoverGeneration++;
@@ -26,7 +42,8 @@ public partial class VpnEngine
     internal async Task<bool> ExecuteFailoverRestartAsync(
         AppSettings captured,
         CancellationToken ct,
-        long? expectedGeneration = null)
+        long? expectedGeneration = null,
+        Func<bool>? mayLaunchTunnel = null)
     {
         if (_postStartPhase)
             return await ExecuteProbeFailoverRestartAsync(captured, ct, expectedGeneration).ConfigureAwait(false);
@@ -42,10 +59,11 @@ public partial class VpnEngine
         try
         {
             await StartAsyncInternal(captured, ct, _skipVpnConflictCheck,
-                restoreAcceptedImport: true, sessionImportJson: _healthMonitor?.AcceptedImportJson).ConfigureAwait(false);
+                restoreAcceptedImport: true, sessionImportJson: _healthMonitor?.AcceptedImportJson,
+                mayLaunchTunnel: mayLaunchTunnel).ConfigureAwait(false);
             return true;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not TunnelLaunchRejectedException)
         {
             _logger?.Warning(
                 "[VpnEngine] Pre-start failover restart threw inside StartAsyncInternal ({ExceptionType})", ex.GetType().Name);
@@ -96,14 +114,14 @@ public partial class VpnEngine
     {
         bool preserveCurrentSession = true;
 
-        void RetireCurrentTunnel()
+        void RetireCurrentTunnel(Func<bool>? mayRetire)
         {
             probeCt.ThrowIfCancellationRequested();
             if (probeChild != null && !IsCurrentProbeChild(probeChild))
                 throw new OperationCanceledException("The originating probe is no longer current.");
             if (_singBox is { } current)
             {
-                bool Retire() => current.TryRetireForReplacement(probeChild, probeCt);
+                bool Retire() => current.TryRetireForReplacement(probeChild, probeCt, mayRetire);
                 bool retired = _healthMonitor?.TryRetireForFailover(Retire) ?? Retire();
                 if (!retired)
                     throw new InvalidOperationException("The current tunnel stop was not confirmed.");
@@ -126,7 +144,7 @@ public partial class VpnEngine
             var acceptedImport = _healthMonitor?.AcceptedImportJson;
             bool validateBeforeRetiring = HasLiveOrStartingSingBox();
             if (!validateBeforeRetiring)
-                RetireCurrentTunnel();
+                RetireCurrentTunnel(JournalAdmission(LaunchJournal, captured));
 
             var session = _sessionCts;
             if (session == null || session.IsCancellationRequested)
@@ -136,7 +154,7 @@ public partial class VpnEngine
                 return false;
             }
             var settings = captured;
-            Action? retireAfterValidation = null;
+            Action<Func<bool>?>? retireAfterValidation = null;
             if (validateBeforeRetiring)
             {
                 // Resolution can normalize subscription rows and runtime settings in place.

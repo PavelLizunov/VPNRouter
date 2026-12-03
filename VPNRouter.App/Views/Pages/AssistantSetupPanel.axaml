@@ -63,6 +63,8 @@
                     <Button x:Name="UndoAssistant" HorizontalAlignment="Left" Classes="ghost" IsVisible="False"
                             AutomationProperties.AutomationId="Assistant.Undo" Click="UndoAssistant_Click"/>
                     <StackPanel x:Name="DiagnosticsDetails" IsVisible="False" Spacing="8">
+                        <TextBlock x:Name="DiagnosticsHint" FontSize="{StaticResource FsSm}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                         <Border Background="{DynamicResource SurfaceRaisedBrush}"
                                 BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
                                 CornerRadius="{StaticResource RadiusLg}" Padding="3">

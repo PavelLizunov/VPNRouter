@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -128,6 +129,8 @@ public static class VmessUriParser
             },
         };
 
+        ApplyWebSocketOptions(root, entry.Transport);
+
         var offendingField = PlaceholderDefense.Inspect(entry);
         if (offendingField != null)
         {
@@ -142,6 +145,33 @@ public static class VmessUriParser
         }
 
         return entry;
+    }
+
+    private static void ApplyWebSocketOptions(JsonElement root, VlessTransportConfig transport)
+    {
+        var options = new NameValueCollection();
+        foreach (var field in root.EnumerateObject())
+        {
+            if (field.Name is not ("ed" or "eh")) continue;
+            if (transport.Type != "ws" || (field.Name == "ed"
+                    ? field.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Number)
+                    : field.Value.ValueKind != JsonValueKind.String))
+                throw new UnsupportedServerOptionException("VMess WebSocket Early Data");
+            options.Add(field.Name, field.Value.ValueKind == JsonValueKind.String
+                ? field.Value.GetString() : field.Value.GetRawText());
+        }
+
+        if (transport.Type != "ws") return;
+        if (root.TryGetProperty("headers", out _))
+            throw new UnsupportedServerOptionException("VMess WebSocket headers");
+        try
+        {
+            VlessUriParser.ApplyWebSocketEarlyData(transport, options, ReadString(root, "ws_path_literal") != "1", "VMess");
+        }
+        catch (FormatException)
+        {
+            throw new UnsupportedServerOptionException("VMess WebSocket Early Data");
+        }
     }
 
     public static VlessServerEntry? TryParse(string uri)
@@ -227,6 +257,12 @@ public static class VmessUriParser
         {
             var path = entry.Transport?.Path;
             json["path"] = string.IsNullOrEmpty(path) ? "/" : path;
+            json["ws_path_literal"] = "1";
+            if (entry.Transport is { MaxEarlyData: > 0 } transport)
+            {
+                json["ed"] = transport.MaxEarlyData;
+                if (transport.EarlyDataHeaderName != null) json["eh"] = transport.EarlyDataHeaderName;
+            }
         }
         json["tls"] = tlsEnabled ? "tls" : string.Empty;
         if (tlsEnabled && !string.IsNullOrWhiteSpace(sni))

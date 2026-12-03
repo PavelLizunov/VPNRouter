@@ -6,6 +6,9 @@ using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Threading;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using VPNRouter.App.ViewModels;
 using VPNRouter.Core.Interfaces;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
@@ -132,7 +135,7 @@ public sealed class VpnEngineConnectedEventTests
             hostType,
             BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public,
             binder: null,
-            args: new object?[] { engine },
+            args: new object?[] { engine, null },
             culture: null)
             ?? throw new InvalidOperationException(
                 "Could not construct VpnEngineStartupHost via reflection.");
@@ -172,6 +175,67 @@ public sealed class VpnEngineConnectedEventTests
         Assert.Empty(GetFakeHttp(manager).SentRequests);
 
         SafeDetach(engine);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WindowsRetainedProbeReachesTheDispatcherAndRepeatsItsRequests(bool dnstt)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows subscribes to retained exit checks.");
+        Assert.SkipUnless(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("VPNROUTER_CONN_HEALTH")),
+            "The synthetic start must not open an external telemetry stream.");
+        var store = new InMemorySettingsStore();
+        using var vm = new MainWindowViewModel(store);
+        var engine = Assert.IsType<VpnEngine>(typeof(MainWindowViewModel)
+            .GetField("_engine", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(vm));
+        using var session = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        session.CancelAfter(TimeSpan.FromSeconds(45));
+        const int pid = 31415;
+        var settings = new AppSettings();
+        settings.Vless.Servers = [new() { Name = "fixture", Server = "exit.invalid", UseAsSingleOutbound = true,
+            Dnstt = dnstt ? new DnsttProfile() : null }];
+        var controller = (new Uri("http://127.0.0.1:9087"), "fixture-only");
+        var tunnel = new AcceptedTunnelInfo(settings, "{}", "", controller, new Dictionary<string, VlessServerEntry>());
+        static HttpResponseMessage Ok() => new(HttpStatusCode.OK) { Content = new StringContent("""{"delay":23}""") };
+        static HttpResponseMessage Fail() => new(HttpStatusCode.ServiceUnavailable);
+        using var handler = new ConfigSanityCheckTests.MockHandler([Ok, Fail, Fail, Fail, Ok]);
+        using var client = new HttpClient(handler);
+        using var sanity = new ConfigSanityCheck(httpClient: client);
+        SetField(engine, "_sanityCheck", sanity);
+        SetField(engine, "_sessionCts", session);
+        var host = (IStartupHost)BuildHostAdapter(engine);
+        var (manager, _) = CreateFakeManager(pid);
+        host.SetSingBoxManager(manager);
+        var direct = new FakeHttpClient();
+        var previousWarmup = StartupPipeline.WarmupHttp;
+        StartupPipeline.WarmupHttp = direct;
+        try
+        {
+            host.OnSingBoxStarted(pid);
+            host.CommitTunnelInfo(tunnel);
+            var reported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            engine.ExitCheckUnverified += _ => reported.TrySetResult();
+            var pipeline = new StartupPipeline(host, store, new NullWindowsDnsHardening());
+            await pipeline.ScheduleStartupProbes(pid, settings, false, controller, session.Token);
+            await reported.Task.WaitAsync(session.Token);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(vm.ShowExitRecovery);
+            Assert.Equal(3, handler.Calls);
+            await vm.RetryExitCheckCommand.ExecuteAsync(null);
+            Assert.False(vm.ShowExitRecovery);
+            Assert.Same(tunnel, engine.AcceptedTunnel);
+            Assert.Equal(5, handler.Calls);
+            Assert.Equal(handler.Requests.GetRange(1, 2), handler.Requests.GetRange(3, 2));
+            Assert.All(handler.BearerTokens, credential => Assert.Equal("fixture-only", credential));
+            Assert.Empty(direct.SentRequests);
+        }
+        finally
+        {
+            session.Cancel();
+            StartupPipeline.WarmupHttp = previousWarmup;
+            SafeDetach(engine);
+        }
     }
 
     [Fact]

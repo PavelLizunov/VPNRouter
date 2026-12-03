@@ -28,7 +28,6 @@ public partial class AndroidApp
     private Avalonia.Controls.Button? _subsRefreshAllBtn;
     private TextBlock? _subsSectionLabel;
     private TextBlock? _subsRefreshAllStatus;
-    private Avalonia.Controls.CheckBox? _subsAutoSelectChk;
     private Control? _subsIntro;
     private ScrollViewer? _subsListScroller;
     private TextBlock? _subsIntroTitle;
@@ -217,39 +216,15 @@ public partial class AndroidApp
             Child = addFormRow,
         };
 
-        _subsAutoSelectChk = new Avalonia.Controls.CheckBox
-        {
-            IsChecked = AndroidStorage.GetAutoSelectBestServer(),
-            Content = Localization.AutoSelectBestServer,
-            FontSize = UiScale.Fs(11),
-            Foreground = GetBrush("TextPrimaryBrush"),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        ToolTip.SetTip(_subsAutoSelectChk, Localization.AutoSelectBestServerTip);
-        _subsAutoSelectChk.IsCheckedChanged += (_, _) =>
-        {
-            var enabled = _subsAutoSelectChk.IsChecked == true;
-            if (AndroidStorage.GetAutoSelectBestServer() != enabled)
-                AndroidStorage.SetAutoSelectBestServer(enabled);
-        };
-        var autoSelectBorder = new Border
-        {
-            BorderBrush = GetBrush("BorderDefaultBrush"),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            Background = GetBrush("SurfaceBaseBrush"),
-            Padding = new Thickness(10, 6, 10, 6),
-            Child = _subsAutoSelectChk,
-        };
-
         // Without any subscription the server box, the test buttons and the list header have nothing to show: a short
         // instruction takes their place above the form.
         _subsIntro = BuildSubscribeIntro();
-        _subsListOnlyParts = new Control[] { aggServerSection, autoSelectBorder, middleActionRow, sectionHeaderBorder, subsListScroller };
+        _subsListOnlyParts = new Control[] { aggServerSection, middleActionRow, sectionHeaderBorder, subsListScroller };
         var fill = new Grid { Children = { aggServerSection, _subsIntro } };
 
         var column = new StackPanel
         {
-            Children = { fill, autoSelectBorder, middleActionRow, sectionHeaderBorder, subsListScroller, addFormBorder },
+            Children = { fill, middleActionRow, sectionHeaderBorder, subsListScroller, addFormBorder },
         };
 
         return new Border
@@ -369,6 +344,8 @@ public partial class AndroidApp
         };
 
         _subsAggListStack = new StackPanel { Spacing = 4, Margin = new Thickness(4) };
+        var autoPick = _subscribeAutoPick = BuildAutoPickRow(home: false);
+        autoPick.Button.Margin = new Thickness(4, 4, 4, 0);
         _subsAggGroups.Clear();
         _subsAggEmptyHint = new TextBlock
         {
@@ -383,7 +360,7 @@ public partial class AndroidApp
         var listRoot = new StackPanel
         {
             Spacing = 0,
-            Children = { _subsAggListStack, _subsAggEmptyHint },
+            Children = { autoPick.Button, _subsAggListStack, _subsAggEmptyHint },
         };
         var listScroller = new ScrollViewer
         {
@@ -500,6 +477,9 @@ public partial class AndroidApp
         if (_subsAggListStack is null || _subsAggEmptyHint is null) return;
 
         var groups = ProtocolGroups.Group(AggregatedSubscriptionExits(), row => row.Row);
+        RefreshAutoPickRow(_subscribeAutoPick, home: false, visible: groups.SelectMany(group => group)
+            .Any(choice => SubscriptionServerPreference.CanAutoSelect(choice.Row)));
+        var auto = CurrentAutoPickResult() != null;
         var categories = groups.Select(group => group.Key).ToHashSet();
         foreach (var key in _subsAggGroups.Keys.Where(key => !categories.Contains(key)).ToArray())
         {
@@ -533,7 +513,7 @@ public partial class AndroidApp
                     (expandAll || group.Key == defaultCategory);
                 controls.Rows.Children.Clear();
                 foreach (var row in rows)
-                    controls.Rows.Children.Add(BuildAggregatedServerRow(row.Feed, row.Row, selected));
+                    controls.Rows.Children.Add(BuildAggregatedServerRow(row.Feed, row.Row, auto ? null : selected));
             }
         }
         finally
@@ -767,8 +747,6 @@ public partial class AndroidApp
         {
             _subsAggStatusText.Text = string.Empty;
         }
-        if (_subsAutoSelectChk is not null)
-            _subsAutoSelectChk.IsChecked = AndroidStorage.GetAutoSelectBestServer();
         RebuildSubsList();
         RebuildAggregatedServerList();
     }
@@ -1164,7 +1142,7 @@ public partial class AndroidApp
         {
             await RefreshStoredSubscriptionAsync(sub);
         }
-        catch (UnsupportedSubscriptionChainException ex)
+        catch (Exception ex) when (ex is UnsupportedSubscriptionChainException or UnsupportedServerOptionException)
         {
             ShowSubsRefreshAllStatus(string.Format(Localization.SubsRefreshFailed, ex.Message));
         }
@@ -1200,7 +1178,7 @@ public partial class AndroidApp
                     var count = await RefreshStoredSubscriptionAsync(s, null, importRevision);
                     totalServers += count;
                 }
-                catch (UnsupportedSubscriptionChainException ex)
+                catch (Exception ex) when (ex is UnsupportedSubscriptionChainException or UnsupportedServerOptionException)
                 {
                     failure = ex.Message;
                 }
@@ -1244,12 +1222,6 @@ public partial class AndroidApp
         if (_subsEmptyHint is not null) _subsEmptyHint.Text = Localization.LblAddSubscriptionHint;
         if (_subsIntroTitle is not null) _subsIntroTitle.Text = Localization.SubsIntroTitle;
         if (_subsIntroBody is not null) _subsIntroBody.Text = Localization.SubsIntroBody;
-        if (_subsAutoSelectChk is not null)
-        {
-            _subsAutoSelectChk.Content = Localization.AutoSelectBestServer;
-            ToolTip.SetTip(_subsAutoSelectChk, Localization.AutoSelectBestServerTip);
-        }
-
         if (_subsAggColServer is not null) _subsAggColServer.Text = Localization.ColServer;
         if (_subsAggColPing is not null)
         {

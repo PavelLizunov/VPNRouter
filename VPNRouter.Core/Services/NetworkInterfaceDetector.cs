@@ -99,7 +99,11 @@ public static class NetworkInterfaceDetector
     internal static string? GetInternetInterfaceName(string ownTunName, ILogger? logger = null) =>
         PickInternetNic(ownTunName, logger, excludeTunnels: true)?.Name;
 
-    private static NicSnapshot? PickInternetNic(string ownTunName, ILogger? logger, bool excludeTunnels = false)
+    internal static NicSnapshot? GetUnambiguousProbeInterface(string ownTunName, ILogger? logger = null) =>
+        PickInternetNic(ownTunName, logger, requireUnambiguous: true);
+
+    private static NicSnapshot? PickInternetNic(string ownTunName, ILogger? logger, bool excludeTunnels = false,
+        bool requireUnambiguous = false)
     {
         var snapshots = new List<NicSnapshot>();
         try
@@ -139,6 +143,7 @@ public static class NetworkInterfaceDetector
                 }
                 catch (Exception ex)
                 {
+                    if (requireUnambiguous && iface.OperationalStatus == OperationalStatus.Up) return null;
                     logger?.Debug("[SplitTunnel] NIC {Name} IP-props read failed: {Err}", iface.Name, ex.Message);
                     continue;
                 }
@@ -155,7 +160,8 @@ public static class NetworkInterfaceDetector
             return null;
         }
 
-        return SplitTunnelDriverProtocol.PickInternetInterface(snapshots);
+        return requireUnambiguous ? SplitTunnelDriverProtocol.PickUnambiguousProbeInterface(snapshots)
+            : SplitTunnelDriverProtocol.PickInternetInterface(snapshots);
     }
 
     private static bool IsWireGuardInterface(NetworkInterface iface)

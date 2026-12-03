@@ -18,6 +18,12 @@ public sealed class UnsupportedSubscriptionChainException : InvalidOperationExce
 
 public static class SubscriptionFetcher
 {
+    internal const string UnsupportedChainOption = "proxy chain";
+
+    internal static Exception CreateRejection(string option) => option == UnsupportedChainOption
+        ? new UnsupportedSubscriptionChainException()
+        : new UnsupportedServerOptionException(option);
+
     public static IHttpClient Http { get; set; } = PolicyHttpClient.Shared;
 
     private static readonly IReadOnlyDictionary<string, string> SubscriptionHeaders =
@@ -45,26 +51,30 @@ public static class SubscriptionFetcher
     public static async Task<List<VlessServerEntry>> FetchAsync(string url, ILogger? logger = null, CancellationToken ct = default)
     {
         var result = await FetchWithDiagnosticsAsync(url, logger, ct);
-        if (result.ChainImportFailed) throw new UnsupportedSubscriptionChainException();
+        if (result.Entries.Count == 0 && result.SkippedChains) throw new UnsupportedSubscriptionChainException();
+        if (result.Entries.Count == 0 && result.RejectedOption is { } rejected)
+            throw new UnsupportedServerOptionException(rejected);
         return result.Entries;
     }
 
-    internal static async Task<(List<VlessServerEntry> Entries, int DroppedPlaceholders, string? UserInfo, bool ChainImportFailed)>
+    private static async Task<(List<VlessServerEntry> Entries, int DroppedPlaceholders, string? UserInfo,
+        bool SkippedChains, string? RejectedOption)>
         FetchWithDiagnosticsAsync(string url, ILogger? logger = null, CancellationToken ct = default)
     {
         var result = new List<VlessServerEntry>();
         var droppedPlaceholders = 0;
         var skippedChains = false;
+        string? rejectedOption = null;
         string? userInfo = null;
 
         if (string.IsNullOrWhiteSpace(url))
-            return (result, 0, userInfo, false);
+            return (result, 0, userInfo, false, null);
 
         if (!Uri.TryCreate(url, UriKind.Absolute, out var parsedUri) ||
             (parsedUri.Scheme != Uri.UriSchemeHttp && parsedUri.Scheme != Uri.UriSchemeHttps))
         {
             logger?.Warning("[Subscription] Refusing non-http(s) subscription URL");
-            return (result, 0, userInfo, false);
+            return (result, 0, userInfo, false, null);
         }
 
         var secure = parsedUri.Scheme == Uri.UriSchemeHttps;
@@ -80,7 +90,7 @@ public static class SubscriptionFetcher
             if (!httpResp.IsSuccess())
             {
                 logger?.Warning("[Subscription] Fetch returned HTTP {Status}", httpResp.StatusCode);
-                return (result, 0, userInfo, false);
+                return (result, 0, userInfo, false, null);
             }
             if (httpResp.Headers != null)
             {
@@ -94,11 +104,12 @@ public static class SubscriptionFetcher
             if (string.IsNullOrWhiteSpace(response))
             {
                 logger?.Warning("[Subscription] Empty response");
-                return (result, 0, userInfo, false);
+                return (result, 0, userInfo, false, null);
             }
 
             var allowSecureTransports = secure && (httpResp.FinalUri ?? parsedUri).Scheme == Uri.UriSchemeHttps;
-            result = ParseBody(response, out droppedPlaceholders, out skippedChains, logger, allowSecureTransports);
+            result = ParseBody(response, out droppedPlaceholders, out skippedChains, out rejectedOption,
+                logger, allowSecureTransports);
 
             if (droppedPlaceholders > 0)
             {
@@ -114,7 +125,7 @@ public static class SubscriptionFetcher
             logger?.Error("[Subscription] Fetch failed ({ExceptionType})", ex.GetType().Name);
         }
 
-        return (result, droppedPlaceholders, userInfo, skippedChains && result.Count == 0);
+        return (result, droppedPlaceholders, userInfo, skippedChains, rejectedOption);
     }
 
     internal static List<VlessServerEntry> ParseBody(string responseBody, ILogger? logger = null) =>
@@ -122,15 +133,18 @@ public static class SubscriptionFetcher
 
     internal static List<VlessServerEntry> ParseBody(
         string responseBody, out int droppedPlaceholders, ILogger? logger = null) =>
-        ParseBody(responseBody, out droppedPlaceholders, out _, logger);
+        ParseBody(responseBody, out droppedPlaceholders, out _, out _, logger);
 
     private static List<VlessServerEntry> ParseBody(
-        string responseBody, out int droppedPlaceholders, out bool skippedChains, ILogger? logger, bool allowSecureTransports = true)
+        string responseBody, out int droppedPlaceholders, out bool skippedChains, out string? rejectedOption,
+        ILogger? logger, bool allowSecureTransports = true)
     {
-        var lines = DecodeToShareUris(responseBody, logger, out skippedChains);
+        var lines = DecodeToShareUris(responseBody, logger, out skippedChains, out var rejectedStructuredOption);
         if (skippedChains)
             logger?.Warning("[Subscription] Skipped entries with an unsupported proxy chain");
-        var result = DeduplicateServers(ParseShareUris(lines, logger, out droppedPlaceholders, allowSecureTransports), logger);
+        var rows = ParseShareUris(lines, logger, out droppedPlaceholders, out var rejectedUriOption, allowSecureTransports);
+        var result = DeduplicateServers(rows, logger);
+        rejectedOption = rejectedStructuredOption ?? rejectedUriOption;
 
         if (result.Count >= 500)
             logger?.Warning("[Subscription] Large subscription: {Count} servers — may impact performance", result.Count);
@@ -138,9 +152,11 @@ public static class SubscriptionFetcher
         return result;
     }
 
-    private static IEnumerable<string> DecodeToShareUris(string responseBody, ILogger? logger, out bool skippedChains)
+    private static IEnumerable<string> DecodeToShareUris(string responseBody, ILogger? logger, out bool skippedChains,
+        out string? rejectedOption)
     {
         skippedChains = false;
+        rejectedOption = null;
         if (string.IsNullOrWhiteSpace(responseBody)) return Array.Empty<string>();
         var trimmed = responseBody.Trim();
         string decoded;
@@ -158,7 +174,8 @@ public static class SubscriptionFetcher
                 }
                 else if (SingBoxJsonSubscription.LooksLikeSingBoxConfig(doc.RootElement))
                 {
-                    var uris = SingBoxJsonSubscription.ParseOutboundsToUris(doc.RootElement, out skippedChains, logger);
+                    var uris = SingBoxJsonSubscription.ParseOutboundsToUris(doc.RootElement, out skippedChains,
+                        out rejectedOption, logger);
                     logger?.Information("[Subscription] sing-box JSON detected — {N} proxy outbounds mapped to share URIs", uris.Count);
                     return uris;
                 }
@@ -188,7 +205,7 @@ public static class SubscriptionFetcher
 
         if (ClashYamlParser.LooksLikeClashYaml(decoded))
         {
-            var clashUris = ClashYamlParser.ParseProxiesToUris(decoded, out skippedChains, logger);
+            var clashUris = ClashYamlParser.ParseProxiesToUris(decoded, out skippedChains, out rejectedOption, logger);
             logger?.Information("[Subscription] Clash YAML detected — {N} proxies mapped to share URIs", clashUris.Count);
             return clashUris;
         }
@@ -197,9 +214,11 @@ public static class SubscriptionFetcher
     }
 
     private static List<VlessServerEntry> ParseShareUris(
-        IEnumerable<string> lines, ILogger? logger, out int droppedPlaceholders, bool allowSecureTransports)
+        IEnumerable<string> lines, ILogger? logger, out int droppedPlaceholders, out string? rejectedOption,
+        bool allowSecureTransports)
     {
         droppedPlaceholders = 0;
+        rejectedOption = null;
         var result = new List<VlessServerEntry>();
 
         foreach (var line in lines)
@@ -226,6 +245,11 @@ public static class SubscriptionFetcher
             catch (PlaceholderConfigException)
             {
                 droppedPlaceholders++;
+            }
+            catch (UnsupportedServerOptionException ex)
+            {
+                rejectedOption ??= ex.Option;
+                logger?.Information("[Subscription] Skipped unsupported option {Option}", ex.Option);
             }
             catch (Exception)
             {
@@ -262,9 +286,18 @@ public static class SubscriptionFetcher
         bool? TlsInsecure,
         string? TlsFingerprint,
         string? TlsAlpn,
+        string? VlessSecurity,
+        (string ServerName, string Fingerprint, string PublicKey, string ShortId)? VlessReality,
+        string? VlessPacketEncoding,
         string? TransportType,
         string? TransportPath,
         string? TransportHost,
+        (string Mode, string Padding, bool NoGrpcHeader)? XhttpOptions,
+        uint? MaxEarlyData,
+        string? EarlyDataHeaderName,
+        (string Congestion, string UdpRelay)? TuicOptions,
+        (string Method, string Plugin, string PluginOpts, byte? UotVersion)? ShadowsocksOptions,
+        (string Type, string Password, int UpMbps, int DownMbps, string? PortRanges, string Pair)? Hysteria2Options,
         string? DnsttDomain,
         string? DnsttNoiseKey,
         string? DnsttSshHostKey,
@@ -286,9 +319,21 @@ public static class SubscriptionFetcher
     {
         var protocol = (entry.Protocol ?? "vless").Trim().ToLowerInvariant();
         var isVmess = protocol == "vmess";
+        var isHysteria2 = protocol is "hysteria2" or "hy2";
+        var isTuic = protocol == "tuic";
+        var isShadowsocks = protocol is "ss" or "shadowsocks";
+        var transportType = entry.Transport?.Type;
+        var isVless = protocol == "vless";
+        var isV2RayWs = (isVless || isVmess) && string.Equals(transportType, "ws", StringComparison.OrdinalIgnoreCase);
+        var hasVlessTransport = isVless && !string.IsNullOrEmpty(transportType) &&
+            !string.Equals(transportType, "tcp", StringComparison.OrdinalIgnoreCase);
+        var vlessSecurity = isVless ? (entry.Security ?? "reality").ToLowerInvariant() : null;
+        var tlsMatters = isVmess || isHysteria2 || isTuic || vlessSecurity == "tls";
+        var reality = vlessSecurity == "reality" ? entry.Reality : null;
         var isTrustTunnel = protocol == "trusttunnel";
         return new ServerDedupKey(
-            Protocol: isVmess || isTrustTunnel || protocol == "mieru" ? protocol : string.Empty,
+            Protocol: isHysteria2 ? "hysteria2" : isShadowsocks ? "shadowsocks" :
+                isVmess || isTrustTunnel || isTuic || protocol == "mieru" ? protocol : string.Empty,
             Server: entry.Server,
             Port: entry.Port,
             Uuid: entry.Uuid,
@@ -299,14 +344,30 @@ public static class SubscriptionFetcher
             DetourVia: entry.DetourVia,
             VmessSecurity: isVmess ? entry.VmessSecurity : null,
             AlterId: isVmess ? entry.AlterId : null,
-            TlsEnabled: isVmess ? entry.Tls?.Enabled : null,
-            TlsServerName: isVmess || isTrustTunnel ? entry.Tls?.ServerName : null,
-            TlsInsecure: isVmess ? entry.Tls?.Insecure : null,
-            TlsFingerprint: isVmess ? entry.Tls?.Fingerprint : null,
-            TlsAlpn: isVmess ? entry.Tls?.Alpn : null,
-            TransportType: isVmess ? entry.Transport?.Type : null,
-            TransportPath: isVmess ? entry.Transport?.Path : null,
-            TransportHost: isVmess ? VmessUriParser.HostHeader(entry) : null,
+            TlsEnabled: tlsMatters ? entry.Tls?.Enabled : null,
+            TlsServerName: tlsMatters || isTrustTunnel ? entry.Tls?.ServerName : null,
+            TlsInsecure: tlsMatters ? entry.Tls?.Insecure : null,
+            TlsFingerprint: tlsMatters ? entry.Tls?.Fingerprint : null,
+            TlsAlpn: tlsMatters ? entry.Tls?.Alpn : null,
+            VlessSecurity: vlessSecurity,
+            VlessReality: reality is null ? null :
+                (reality.ServerName, reality.Fingerprint, reality.PublicKey, reality.ShortId),
+            VlessPacketEncoding: isVless ? entry.PacketEncoding : null,
+            TransportType: hasVlessTransport ? transportType!.ToLowerInvariant() : isVmess ? transportType : null,
+            TransportPath: isVmess || hasVlessTransport ? entry.Transport?.Path : null,
+            TransportHost: isVmess || hasVlessTransport ?
+                entry.Transport?.Host is { Length: > 0 } transportHost ? transportHost : VmessUriParser.HostHeader(entry) : null,
+            XhttpOptions: isVless && entry.Transport is { } transport &&
+                string.Equals(transportType, "xhttp", StringComparison.OrdinalIgnoreCase)
+                ? (transport.Mode, transport.XPaddingBytes, transport.NoGrpcHeader) : null,
+            MaxEarlyData: isV2RayWs ? entry.Transport?.MaxEarlyData : null,
+            EarlyDataHeaderName: isV2RayWs ? entry.Transport?.EarlyDataHeaderName : null,
+            TuicOptions: isTuic ? (entry.CongestionControl, entry.UdpRelayMode) : null,
+            ShadowsocksOptions: isShadowsocks ? (entry.Method, entry.Plugin, entry.PluginOpts, entry.ShadowsocksUotVersion) : null,
+            Hysteria2Options: isHysteria2
+                ? (entry.ObfsType, entry.ObfsPassword, entry.HysteriaUpMbps, entry.HysteriaDownMbps,
+                    entry.HysteriaPortRanges, entry.PairGroup.ToUpperInvariant())
+                : null,
             DnsttDomain: entry.Dnstt?.Domain,
             DnsttNoiseKey: entry.Dnstt?.NoiseKey,
             DnsttSshHostKey: entry.Dnstt?.SshHostKey,
@@ -328,10 +389,20 @@ public static class SubscriptionFetcher
     public static async Task<int> RefreshEntryAsync(
         SubscriptionEntry entry, ILogger? logger = null, CancellationToken ct = default)
     {
-        if (entry == null || string.IsNullOrWhiteSpace(entry.Url)) return 0;
+        var (count, rejectedOption) = await RefreshEntryWithRejectionAsync(entry, logger, ct);
+        if (count == 0 && rejectedOption != null) throw CreateRejection(rejectedOption);
+        return count;
+    }
 
-        var (servers, droppedPlaceholders, userInfo, chainImportFailed) = await FetchWithDiagnosticsAsync(entry.Url, logger, ct);
-        if (ct.IsCancellationRequested) return 0;
+    internal static async Task<(int Count, string? RejectedOption)> RefreshEntryWithRejectionAsync(
+        SubscriptionEntry entry, ILogger? logger, CancellationToken ct)
+    {
+        if (entry == null || string.IsNullOrWhiteSpace(entry.Url)) return (0, null);
+
+        var (servers, droppedPlaceholders, userInfo, skippedChains, rejectedOption) =
+            await FetchWithDiagnosticsAsync(entry.Url, logger, ct);
+        if (skippedChains) rejectedOption ??= UnsupportedChainOption;
+        if (ct.IsCancellationRequested) return (0, rejectedOption);
 
         // Never overwrite a cached quota with null on a transient failure.
         if (userInfo != null) entry.UserInfo = userInfo;
@@ -342,13 +413,13 @@ public static class SubscriptionFetcher
                 "[Subscription] Refresh dropped {DroppedCount} placeholder entries", droppedPlaceholders);
         }
 
-        if (servers.Count > 0 || chainImportFailed)
+        if (servers.Count > 0 || rejectedOption != null)
         {
             // A parsed feed can supersede cached rows that older versions imported without their detours.
             entry.Servers = servers;
             entry.LastServerCount = servers.Count;
             entry.LastRefreshedAt = DateTimeOffset.UtcNow;
-            if (chainImportFailed) throw new UnsupportedSubscriptionChainException();
+            entry.CacheRejected = rejectedOption != null;
         }
         else
         {
@@ -356,7 +427,7 @@ public static class SubscriptionFetcher
                 entry.Servers?.Count ?? 0);
         }
 
-        return servers.Count;
+        return (servers.Count, rejectedOption);
     }
 }
 

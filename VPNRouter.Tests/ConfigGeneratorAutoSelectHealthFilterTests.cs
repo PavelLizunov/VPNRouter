@@ -143,7 +143,9 @@ public class ConfigGeneratorAutoSelectHealthFilterTests : IDisposable
         var c = Vless("srv-c", "10.0.0.3");
         ServerHealthStore.Record(b, ServerHealthVerdict.ProtocolHandshakeBlockedLikely);
 
-        var config = ConfigGenerator.Generate(FullProfile(), new[] { "x.exe" }, Settings(autoSelect: true, a, b, c));
+        var settings = Settings(autoSelect: true, a, b, c);
+        settings.Vless.ActiveServer = b.Name;
+        var config = ConfigGenerator.Generate(FullProfile(), new[] { "x.exe" }, settings);
         var members = UrltestMembers(config);
 
         Assert.NotNull(members);

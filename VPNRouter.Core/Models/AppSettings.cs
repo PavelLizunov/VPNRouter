@@ -7,6 +7,9 @@ public class AppSettings
 {
     public const int CurrentSchemaVersion = 8;
 
+    [YamlIgnore, JsonIgnore]
+    internal IReadOnlyList<(string Url, DateTimeOffset? RefreshedAt)>? ProjectedSubscriptionCaches { get; set; }
+
     [YamlMember(Alias = "schema_version")]
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 

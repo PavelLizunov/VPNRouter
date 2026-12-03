@@ -1,0 +1,496 @@
+# VPNRouter acceptance queue
+
+## Scope and evidence
+
+### Android update failure and ARM64 integrity
+
+Base: tree `6dc83531ad668ce550d272779c6be06ee2b19962`. PR #764 recognizes
+the canonical ARM64 APK, but the sideload check still conflates failed
+metadata or a missing compatible asset with a confirmed current version.
+The canonical APK can also proceed without a usable SHA-256 sidecar. Return
+no update only after reading a usable catalog with no newer eligible
+release. Report manual check failures using localized text, without raw
+exception details. Require a valid checksum for canonical ARM64 and reject
+unusable declared checksums; retain legacy APK compatibility when no sidecar
+was declared. Leave stable/experimental ordering, Windows and Android's
+system installer/signature authority unchanged.
+
+Verify an up-to-date release, stable filtering, missing asset, failed or
+malformed catalog, missing/unreadable/invalid canonical checksum, legacy
+compatibility, and a wrong download digest using the focused contracts.
+Run Release builds, including ARM64, and the full suite on an exact commit.
+Native ARM64 must separately show the right status and install an authorized
+signed post-fix APK with settings retained. No shipment, Slipstream or broad
+updater redesign. Roll back by dropping this patch; combine independent
+review with the next material acceptance checkpoint.
+
+Outcome: the Android sideload source returns a no-update result only from a
+usable catalog, refuses unusable checksums for canonical ARM64 before
+download, and reports manual failures with the existing localized message.
+The December 3, 2026 public catalog sample contained ten canonical ARM64
+APKs with sidecars; all ten sidecar tokens matched the GitHub asset digest
+fields. That comparison does not rehash the APKs or test this patch.
+PR #764's successful checks apply only to its own head. The new fixture,
+Release build, native UI, and signed in-place installation remain unverified.
+
+### Shared config exact manual selection
+
+Base: tree `67a0bd15f4d81a9fcabd4d0d86d7b4d9e93e5a21`. The desktop
+test currently writes the exact row key itself and uses an in-memory desktop
+store. It cannot establish that Headless selection and an ordinary desktop
+save agree on the same YAML. Exercise actual Headless import, listing and
+selection by ID, then change MTU in the desktop ViewModel and reopen the
+file. Use same-name TCP rows with different synthetic hosts. Check the saved
+MTU and exact row, the sole selected ID and the sole resolved outbound server.
+
+Use a temporary data directory and restore process-wide settings after the
+test. No production, network, Slipstream or release changes. The test-only
+project reference adds Headless to the test build; its two copied profiles
+have the same canonical source paths as the App's. Check output copying in
+the exact-commit Release build. Run the focused and full suites and include
+the result in the next combined review. No layout change or real device
+traffic is claimed by the fixture. Roll back by dropping the scoped patch.
+
+Outcome: replaced the simulated selection test with `SharedConfigSelectionTests`.
+It checks the Headless result before desktop loads, then checks the actual
+autosave and both readers after reopening. Static project checks confirmed the
+reference is one-way, the duplicate profile inputs have identical source
+paths, and the test name is included by the Linux CI filter. The fixture has
+not run, and build/output copying remain unverified. The candidate is a tree,
+not an exact commit. Device access is still disabled in this session; no
+WINBRAT, native ARM64, traffic or signed-install gate changed status.
+
+### Android Auto-pick cache generation
+
+Base: tree `fad4820fc4f2bc998741a406203f6f066374e99a`. An Android
+Auto-pick probe can start on one cache generation and publish after refresh
+has replaced it with an identical row. The commit currently checks registration
+ID, URL, enabled state and row identity, but not the refresh timestamp. The
+latency badge also omits the timestamp from its source identity.
+
+Check the probed generation under the existing preference transaction and bind
+the badge to the verified generation. Leave explicit manual selection and VPN
+config generation unchanged. Slipstream is outside this slice. Roll back by
+dropping the scoped patch. Verify unchanged and replaced generations through
+the preference file, then run the focused and full suites and Release build at
+an exact commit. On native ARM64, verify refresh and network changes during
+Auto-pick, then check the chosen outbound with real HTTPS and applicable UDP.
+Bundle any independent review at the next substantial acceptance checkpoint.
+
+Outcome: the Android preference path validates the timestamp against the
+stored feed before committing a verified choice. The badge keeps the probed
+timestamp and DPI mode rather than rereading them from a potentially newer
+selection. The file-backed regression covers the unchanged generation, a
+refresh with identical rows, and explicit manual selection after rejection.
+Only source and patch checks were run here; keep the defect open pending the
+focused test and native confirmation.
+
+### Cache generation and helper dispatch follow-up
+
+Base: tree `0ef2a4d6dc07630c118e596068d6be63be47bbdf`, rejected in Astra
+review. Capture a matching legacy pool independently of a distinct dated
+same-URL registration. Compare the scalar fields old editors actually copied
+before inferring a mirror; do not discard a distinct manual profile, and keep
+implicit TLS flag normalization. Emit the Slipstream self-exception only when
+the emitted outbound uses the helper. Do not restore destination-only bypasses
+or change helper arguments, public selection behavior, or live settings.
+
+Verify journal capture and settings reload, actual Headless rejection/eviction,
+and generated JSON for both helper and plain VLESS with residual DNS fields.
+The build, focused/full tests, runtime schema/native check, independent review,
+platform traffic and update gates remain separate. Roll back by dropping this
+scoped patch; preserve the previous snapshot and working checkout.
+
+Outcome: source changes and offline fixtures cover the same-URL dated and
+unversioned markers independently, Headless eviction followed by reopening,
+manual TLS/Flow/Reality distinctions, and ordinary VLESS with leftover DNS
+fields. No fixture or native binary was run here. Keep the defect ledger
+open pending independent review and an authorized exact-commit test run.
+
+### DNS-tunnel route scope
+
+Base: tree `369d74d15557e060b1a1dba171480bd76cb02a4f`. The generator adds a
+destination-only direct rule for configured resolver and authoritative IPs,
+even when Slipstream actually uses OS resolvers. Remove the destination-only
+exception, retain the existing process-name exception before DNS interception,
+and only emit it when the generated outbounds use Slipstream. Do not change
+helper arguments, other DNS policy, or the user's split/full selection.
+
+Use generated-config fixtures with literal and system resolver settings, an
+authoritative address, and a normal VLESS control. On authorized Windows and
+Linux hosts verify both helper DNS transport and actual application traffic to
+the same public IP in full mode. Native config validation and live process
+attribution are separate gates. Roll back by dropping this scoped patch, not
+by rewriting a running instance's config.
+
+Implementation removes resolver addresses from the route builder entirely;
+the process-name exception is derived from the actual emitted outbounds.
+The two resolver modes are covered by the generated-config theory. The native
+config check and data-plane checks were not run on the workstation.
+
+### Desktop and Headless choice round-trip
+
+Base: tree `2ffcc213ae4b0b3820e47a5864c629237b1294ed`. Preserve an independent
+legacy scalar during ordinary saves; match historical projections even when
+the editor has normalized implicit TLS. Carry exact manual rows through
+desktop saves and scalar-only selection through generated resolution. Capture
+legacy cache generations and freeze a legacy subscription choice only when it
+becomes unavailable. Cover these transitions across actual saves and reloads.
+
+Keep the original snapshot and checkout intact. Roll back by discarding this
+patch. DNS-tunnel self-exclusion policy is a separate finding: checking the
+helper's arguments does not validate the generated route or live egress.
+Exact-commit build, test, and platform gates remain open.
+
+Implementation and offline fixtures cover implicit TLS with the flag unset
+or normalized by an ordinary GUI save, a separate WS scalar behind a list
+mirror, duplicate TCP names, old-field journal admission, an explicit scalar
+selection with a populated feed, and an unrelated rejection between two
+successful legacy detour rotations. The fixtures have not been executed.
+
+### Exact selection and transport follow-up
+
+Base: tree `98b1e0195a4ab199aa1c84070b5c2cf574bbe22a`. Retire a
+legacy scalar mirror with its source in either mode without retiring a
+separate route with the same credentials. Persist manual selection by row,
+keep legacy detour rotation distinct from strict pinning, and check the whole
+DNS tunnel pool against the resolver snapshot used at reuse or spawn.
+
+Use reload-based fixtures and a synthetic resolver transition. Keep the
+original candidate and the main checkout intact. Roll back by discarding
+the scoped patch, not by changing runtime settings or journal records.
+Release, focused/full tests, exact-commit CI and the platform gates below
+remain separate from static patch validation.
+
+### Mirror and exact-selection follow-up
+
+Base for this pass: tree `3f791b8dc0a9efc0b87175f7e2518e4bbc500045`.
+Use the same provenance test in launch admission and Headless eviction. Cover
+the desktop scalar-to-list save and Headless rejection with a renamed mirror,
+an independent route, and an unavailable exact selection. Only explicit
+selection may replace that pin with a manual exit. Compare the DNS helper's
+effective resolver arguments, not configured fallback addresses that were
+never passed to the process. Preserve the separate macOS report below.
+
+Rollback is discarding this scoped patch, not deleting journal entries or
+changing users' settings. Use deterministic fixtures and isolated patch checks;
+Release builds, focused/full tests, exact-commit CI, independent review, and
+test-host acceptance are not replaced by those checks. No release or ranking
+change is part of this pass.
+
+Implementation evidence: the legacy mirror must match the actual scalar
+projection and share its host, port, and credential with an evicted VLESS
+row. A different manual transport with the same host and credential is not a
+match merely because of those fields. The same rule handles the desktop's
+scalar-to-list save without adding a settings field. Detached rows use route
+identity rather than display names; an independently retained, unrevoked exact
+route may keep its manual mirror. An unavailable scoped pin remains in effect
+and is not displayed as a selected manual row. DNS fixtures exercise both
+unused fallback changes and changes to the resolver addresses passed at spawn.
+The actual uplink change, build, and test runs remain unverified.
+
+### Revocation follow-up
+
+Base for this pass: tree `9bc004641c7cbf106fa84c41bb132f071e3a6471`.
+Preserve admission for an unrelated manual exit or enabled feed, but reject a
+revoked fallback copy even if its registration is disabled. Headless must
+record the exact generations of every cache removed from an expected YAML
+revision before publishing eviction. Recheck admission at failover retirement,
+retain protection on refused recovery, and reuse DNS helpers only when their
+effective parameters match. Roll back by discarding this scoped patch; do not
+delete rejection markers or alter saved settings as a rollback.
+
+Add offline regression fixtures in Core and Headless. Build, focused/full
+tests, exact-commit CI and live acceptance remain blocked in this checkout;
+the documentation and independent review gates remain open. No release,
+runtime migration, ranking change, or workstation build is part of this pass.
+
+Outcome: added fixtures for list and scalar mirrors with a 503 neighbor, an
+independent manual exit, dated same-URL Headless eviction, retirement with the
+same live handle, a refused last-good restart, and reuse with a different inner
+VLESS UUID. A fallback pool containing a matching revoked mirror is refused;
+an unrelated manual pool or enabled neighbor remains eligible. Retirement
+rechecks under the manager gate without holding the interprocess spawn lock
+across shutdown. Verify the separate post-stop case with firewall rule counters
+and traffic; a refused replacement does not prove firewall continuity.
+
+### Acceptance baseline
+
+Use upstream `main` at `7339b7c679f3593b401633d573437378fb488d38`, checked on
+2026-12-02. Keep the media worktree untouched. This queues the implemented
+or already merged fixes related to Home, Auto-select, connectivity, and
+updates. The broader Hiddify comparison is an idea backlog, not a claim that
+every idea was approved or implemented.
+
+| Work | Source status | Acceptance still needed |
+| --- | --- | --- |
+| Home picker layout | Merged in #767; older ARM64 AVD capture of a manual choice, no VPN used | Matched new build, narrow Windows and native ARM64 Android, same fixture, states, and themes |
+| Windows panel icons | Owner requested Android parity; exact panel to confirm | Match icon choice and alignment; capture the same panel on both platforms |
+| Verified Auto-select row | Isolated patch; shared HTTPS and optional UDP predicate | Focused tests; capture idle, checking, selected, no result; prove actual exit after Connect |
+| Legacy sing-box urltest policy | Local Core patch, offline schema fixtures only | Generator/injector tests and a running pool: no blocked member, authored custom URLs unchanged, no manual override, no churn for minor improvement |
+| Home help | Local Diagnostics-first presentation patch; earlier Assistant improvements are already merged | Open without network or action, read Diagnostics, switch to Commands, retain draft, dismiss; capture both platforms |
+| Android TurnRelay affordance | Local inline feedback patch | Hop-only feed is explained, hop cannot connect alone, chained exit stays selectable; prove chain traffic on ARM64 with a controlled fixture |
+| Windows exit recovery | Local recovery patch | Keep Disconnect available when the TUN is up but the exit fails; retry through the accepted VPN, no direct fallback and no silent server change |
+| Android ARM64 updater | Selector fix merged in #764 (`0013718`) | Old client recovery and fixed-client update on a test device; verify signature, checksum, settings retention, stable/prerelease rules |
+| Protocol import and stable traffic | [WS and Hysteria2 source work with Astra follow-up](phase-protocol-import-parity-2026-12-02.md); focused tests not yet run | Verify the fixes, handle port hopping and remaining options, then measure repeated traffic after Connect |
+
+The independent inventory run failed before returning a complete review. The
+statuses above were checked directly against Git and the saved receipts. The
+five local patches were applied together to an isolated Git index without
+conflicts. This is a test input, not a built or released candidate.
+
+### Android ARM64 signed inputs, 2026-12-03
+
+Checked three existing public APKs against their published `.sha256` sidecars
+and GitHub asset digests. Verified APK v2 and v3 RSA/SHA-256 signatures and
+the protected content digests offline, including a one-byte mutation control.
+This was a narrow verifier for these fixtures, not an Android install or
+`apksigner` run. All three contain only `arm64-v8a` native libraries and have
+package ID `com.ninitux.vpnrouter` and signer certificate SHA-256
+`6e50af0f51ff021db30883eca9fd5d4e66c18d7d64fab3b1b346942bf045a221`.
+
+| APK version | Version code | Public tag commit | APK SHA-256 |
+| --- | ---: | --- | --- |
+| 2.51.2 | 2051002 | `314ca0c7684384feb0c30c37b2579d7007551bce` | `3dcb4361decd85acfa5fe37d8eeed0d891719cba1826d23b1d55a571b49f8ee0` |
+| 2.51.3-r2 | 2051003 | `5ebc42e7959e0ef154976ac8412242c9328b6a6e` | `e4c0ce69443719de168f95cc532b1ac919dcaa5b22af63182a4623359533cc6b` |
+| 2.51.3 | 2051003 | `5ebc42e7959e0ef154976ac8412242c9328b6a6e` | `9e646d8b03e8921074edd7a225c638bc014d0d3fa12f5ab35c6634b88d1a81ea` |
+
+The updater fix's PR head `55deefd3e0be060a13cc33f34d549342f16f73c0`
+has successful hosted test and Android compile runs (GitHub Actions
+`46758444710` and `46758444893`). This evidence is for PR #764 only.
+None of the APKs above includes the fix merged in `001371809ce1`; the newest
+published stable release in the observed inventory was 2.51.3. The unchanged
+version code for r2 to stable makes that a separate install scenario. A green
+compile and a shared signer do not prove update discovery, an in-place install,
+channel rules, or settings retention. Android agent device access is disabled
+in the current session. Keep those gates open until a signed post-fix artifact
+and an authorized native ARM64 target are available; no release was made.
+
+### Windows service revocation follow-up
+
+Guard the active service tunnel at its config watcher, independent of which
+GUI instance saves the file or what cache generation the new YAML contains.
+After a new revocation, only an explicit Apply to the running service may
+submit a replacement. Bind that request to the same atomic YAML write and the
+journal observed by the GUI; normal saves must carry no request. Keep the
+barrier on failed or stale Apply. Confirm on WINBRAT with separate GUI, CLI,
+and service processes: quit, reopen, and refresh without Apply leave the
+service tunnel PID unchanged. Also check that a healthy explicit Apply still
+works. Do not infer this from a passing source-level test.
+
+### macOS readiness and process ownership
+
+Reported evidence from `vpnrouter-diagnostic-2026-12-03.md`, supplied as a
+summary. The full report, exact build, and event timeline have not been checked
+in this checkout. Recording the report does not reproduce the issue or tie it
+to the candidate under review.
+
+- A log entry reported `connected=true`, but Disconnect could not confirm
+  which sing-box process belonged to VPNRouter.
+- In two attempts sing-box created `utun99`, but readiness did not reach
+  `Connected` within 20 seconds. The server probe also timed out. A TUN device
+  alone does not prove readiness, and the probe timeout does not establish why
+  the readiness check failed.
+- No stuck VPNRouter TUN was observed at the time of the capture. The remaining
+  sing-box process used a separate temporary configuration. No connection or
+  process was changed during evidence collection.
+
+Acceptance on an authorized macOS test host:
+
+1. Correlate app version, macOS version, time zone, connection attempt, managed
+   launch identity, TUN creation, readiness check, server probe, and Disconnect
+   using the sanitized timeline. Keep engine state, UI state, and probe results
+   separate. Record whether `connected=true` belongs to the failing attempt.
+2. Exercise normal readiness, a readiness timeout, and an ownership mismatch
+   with an unrelated sing-box present. Publish `Connected` only for the current
+   owned launch after readiness succeeds. A timeout or stale completion must
+   not leave or restore a `Connected` state; surface the failure in the UI.
+3. On Disconnect or failed startup, confirm cleanup of the owned runtime and
+   its TUN. When ownership cannot be established, report that cleanup could not
+   be confirmed. Never adopt or stop the unrelated process. For the positive
+   control, confirm traffic through the intended tunnel before disconnecting.
+
+## What a working candidate means
+
+1. The **exact eligible exit** is probed from the device's current network via
+   a temporary single-candidate proxy. A socket opening, a direct internet
+   check, a quick `urltest` measurement, or a running TUN does not qualify.
+2. Require a valid HTTPS trace and an independent HTTPS `204` with no body;
+   validate TLS normally, do not follow redirects or retry via direct. For the
+   Games/Voice group require a matching STUN UDP response as well. A blocked
+   control site, captive portal, wrong credentials or missing UDP response
+   means unconfirmed, not proof that the server is broken everywhere.
+3. A result is tied to the same operation, feed and route identity. Close,
+   cancellation, a newer tunnel command or a changed/removed choice cannot
+   overwrite a newer selection. The previous choice survives when no candidate
+   passes, and the previous tunnel is not stopped merely to check candidates.
+4. **Selected** means the check passed at that time. **VPN working** requires
+   a separate device acceptance after Connect, using a traffic-generating app
+   included in the routing policy. Record expected vs observed egress on
+   controlled HTTPS and UDP targets where applicable, not the test device's raw
+   credentials, feed URL or IP in screenshots or notes.
+
+## First test pass
+
+Astra review of `bf172bcd128e` found that CLI/service legacy projections lost
+their cache generation, Headless omitted the journal, and omitted proxy chains
+did not retire older flattened rows. Preserve the source generation through
+startup and recovery without persisting a new YAML field. Test offline reload
+after all-chain and mixed refreshes. Refuse hot DNS-tunnel replacement when the
+prepared configuration needs a different helper; keep the accepted child until
+an explicit cold reconnect. Cover post-stop rejection in recovery state tests.
+Headless refresh now records the same marker as Core before publishing its
+replacement. Disabled registrations do not participate in launch admission.
+
+Astra review of `ec93c1dcfbba` requires a per-settings cross-process order:
+publish each rejection and start the OS child under the same short lease,
+and revalidate within that lease. Include CLI, service backoff and nested
+startup, and test writer-first versus launch-first without probing live
+addresses. A child that was merely retired is not evidence of a replacement
+spawn. Do not restore an old generation without an independent admission
+check. Correct the PnP and restart ordering fixtures. Keep the previous
+candidate intact for rollback of this implementation; do not remove its
+existing early refusal or network publication checks. Native privileged
+helper handoff and service/user access to the lock remain live gates.
+
+The isolated follow-up orders persisted rejection and direct process spawn,
+including the DNS-tunnel helper, and preserves a separate accepted-generation
+check for rollback. Added source fixtures cover both orders at hot/cold spawn,
+generation capture, and a Windows preparation failure after the old process
+stops. These fixtures are not a test run. The lease covers the managed spawn
+of `sudo` or `pkexec`, not their later privileged runtime exec. Failure to
+persist a rejection remains a same-process safeguard, not a durable guarantee.
+
+Astra review of `6ab287f989b2` requires a guard at the actual child launch,
+after retiring the old child and completing TUN cleanup. Rejection at that
+point must not start the candidate or an unvalidated rollback; loss of the
+old child is a stopped outcome, not a confirmed apply. Delay permission past
+the pre-stop check in a process-runner fixture and assert no candidate spawn.
+Also cover network invalidation during selection-file staging (not merely
+during probe), and verify the Windows uplink with both Ethernet and Wi-Fi
+active. Roll back only this follow-up if it regresses the accepted launch
+lifecycle; do not weaken the journal, TLS, or the probe isolation contract.
+Release, focused/full tests, independent review, isolated UI, live exit/PID,
+and signed updater evidence remain separate acceptance gates.
+
+The follow-up stages the child configuration before the launch boundary and
+leaves the engine stopped if the candidate is rejected after retirement. The
+desktop and Android publication gates order the final write against network
+events received by the app; they cannot order an undelivered OS event. While a
+Windows VPN is active, Auto-pick abstains when more than one plausible uplink
+exists instead of overriding the operating system with Ethernet preference.
+This is not a platform routing oracle; the dual-interface and physical network
+transition cases still need live verification.
+The Astra follow-up on `c55ec8e33479` extends the Windows scenarios to saving
+the same registered URL with an unavailable pin, revocation after a confirmed
+pick but before runtime replacement, and an open picker losing its revoked badge.
+Service-managed problem fixes must not treat pending Apply as a failed MTU restart.
+
+The Astra follow-up on tree `04435edddd0e` requires regressions for legacy GUI
+and CLI cache identity, whitespace-normalized GUI selection, external rejection
+before and during Auto-pick, and service Apply at its replacement boundary.
+Exercise A → B → A for accepted and rejected B, receipt failure, automatic
+split/full changes, and an unchanged service tunnel PID when replacement is
+denied. A missing journal write is not a cross-process guarantee.
+
+Invalidate a verified badge and any in-flight Auto-pick on an OS-reported
+network change, without changing the user's saved server. Test desktop network
+notifications around the probe and Android Wi-Fi/mobile transitions on device;
+a VPN state event alone does not cover a change of the physical uplink.
+
+The Windows headless test should capture the initial row, the pending probe,
+the verified result and the failed retry at the same viewport. Hold the pending
+probe with a test seam; on failure assert that the saved row is unchanged.
+
+Use the same synthetic feed ordering on both platforms and collect three
+screens per platform (idle, selection success, none verified) plus checking
+if it can be captured reproducibly. Use distinct healthy, socket-open but
+bad-auth, selective-control-failure and HTTPS-good/UDP-bad fixtures. Verify
+the previous choice, active tunnel and routing on failure, manual override,
+VPN starting mid-check, feed refresh and transport change. Exercise Wi-Fi and
+mobile data for the real ARM64 phone check, not for headless image comparison.
+Measure operation latency, which step failed, whether the choice changed,
+and whether Connect produced the expected exit; do not treat 31 ms in a
+mockup as evidence.
+
+Start with `DeepVerifySelectionTests`, `VlessDeepVerifierTests`,
+`SimpleConnectStatusTests`, `AndroidSubscriptionRefreshTests`,
+`AndroidVerificationSessionTests`, the generator/injector tests and
+`IUpdateSourceContractTests`. Follow with the full suite and release builds
+on authorized infrastructure. Existing GitHub PR checks use the Windows
+desktop screenshot artifact and same-repository ARM64 APK artifact; they
+do not establish Android or Windows live egress by themselves. Run the live
+acceptance on an authorized native ARM64 device/AVD and on WINBRAT. Keep the
+Android updater's signed end-to-end test separate from the unsigned PR APK.
+
+No new commit, PR, build, runtime test or APK was created in preparing this
+queue. The Device hub reported agent access disabled for the current session.
+
+## Acceptance review follow-up
+
+The independent review rejected tree `49c043c2b4d21b7c262319c22d638e96da0ae973`.
+Fix its shared-config test import, Android update channel and feedback races,
+release catalog pagination, Auto-pick import identity and ambiguous Clash
+HTTPUpgrade flags in a private snapshot. Leave legacy Slipstream out of scope.
+
+An offer and staged APK must belong to the current channel and offer instance;
+one joined manual check gets one result. An incomplete catalog must not prove
+that an install is current. Reimporting the same snapshot must invalidate a
+measurement without changing its selected row. Reject only the ambiguous Clash
+row. Keep the real shared-YAML scenario intact.
+
+Verify the two-page catalog, delayed check and stale download order, reimport,
+both Clash flag orders and the real Headless-to-Desktop save. Roll back by
+discarding this scoped delta, not by rewriting the source tree or shared checkout.
+Keep exact-commit CI, Release builds, focused/full tests, Windows and Android UI,
+and native traffic and signed update gates open until observed. The macOS report
+remains diagnostic evidence, not a reproduction on this candidate.
+
+Outcome: the private delta adds cases for stale check and download completions,
+manual feedback joining an existing check, a stable release and a failure on
+page two, an identical reimport, and both orders of conflicting upgrade flags.
+It restores the missing test namespace without replacing the shared-YAML test.
+The bounded catalog scan reports an error rather than "up to date" if it cannot
+finish. Channel invalidation applies before Android installer handoff; it does
+not recall an already-dispatched system intent. No build, test executable,
+device check, commit, or release was run for this delta. Keep the ledger open
+until the focused checks and applicable live gates are observed.
+
+### Runtime schema gate
+
+The import and parity fixtures prove object shape, not native schema acceptance.
+Add a focused check for imported VLESS WS, HTTPUpgrade from JSON and Clash, and
+Hysteria2 with multiple port ranges. Use the CI-provisioned pinned sing-box to
+check the generated tunnel and desktop/embedded probe JSON without starting
+a tunnel. Linux GitHub CI must not silently skip this check. Rollback removes
+only this focused test; application and release sources stay unchanged.
+
+Require an exact candidate commit, a Release build, these and the affected
+tests, and the full authorized suites. Retain Windows/Android UI, loaded
+Windows/Android runtime and HTTPS/UDP gates: a successful Linux `sing-box check`
+does not prove the Android library or device transport behavior. No additional
+model review is needed before the test is runnable; bring the actual results
+to the consolidated acceptance review.
+
+Outcome: `ImportedTransportRuntimeSchemaTests` adds four import fixtures and
+checks three configurations per fixture. All four synthetic literals parsed
+with external JSON/YAML parsers; the C# test and sing-box were not run here.
+The Linux test job provisions `VPNROUTER_TEST_VERIFIER_RUNTIME`; its test
+filter includes the new class. The Windows job also discovers the class, but
+does not provision that variable, so an authorized Windows run still needs
+the shipped executable supplied explicitly.
+
+The December 3 public catalog check found 119 releases; the latest publication
+was v2.51.3 on November 30, before the updater fix merged on December 1. No
+public post-fix ARM64 APK was found. The production signing workflow rejects a
+branch ref even with release upload disabled, and Android PR compile is not a
+production-signed build. An authorized private signed artifact is required;
+do not create a release, tag, or signing-policy exception for this check.
+
+### Exact-candidate build
+
+WINBRAT's pre-commit Release build of tree `f007e0e4924f` with SDK 10.0.404
+reported CS1503 in the desktop Auto-pick failure fixture. Use the existing
+`DeepVerifyResult.Failed` factory for the negative probe, preserving its error
+path and selected-row assertions. Re-run the unmodified pre-commit build and
+scoped tests on the corrected tree before attributing any result to a commit.

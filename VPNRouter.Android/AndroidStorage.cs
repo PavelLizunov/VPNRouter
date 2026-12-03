@@ -191,7 +191,11 @@ public static class AndroidStorage
         finally { Java.Interop.JniEnvironment.Monitors.MonitorExit(reference); }
     }
 
-    private static void CommitStrings(ISharedPreferences prefs, IReadOnlyDictionary<string, string?> changes)
+    private static void CommitStrings(ISharedPreferences prefs, IReadOnlyDictionary<string, string?> changes, bool pinServer = false) =>
+        TryCommitStrings(prefs, changes, pinServer, canCommitVerified: null);
+
+    private static bool TryCommitStrings(ISharedPreferences prefs, IReadOnlyDictionary<string, string?> changes,
+        bool pinServer, Func<bool>? canCommitVerified)
     {
         using var editor = prefs.Edit() ?? throw new InvalidOperationException("Preferences unavailable.");
         foreach (var (key, value) in changes)
@@ -199,7 +203,15 @@ public static class AndroidStorage
             if (value == null) editor.Remove(key);
             else editor.PutString(key, value);
         }
-        if (!editor.Commit()) throw new InvalidOperationException("VPN settings could not be saved.");
+        if (pinServer) editor.PutBoolean(KeyAutoSelectBest, false);
+        void Commit()
+        {
+            if (!editor.Commit()) throw new InvalidOperationException("VPN settings could not be saved.");
+        }
+
+        if (canCommitVerified != null) return MainActivity.TryPublishAutoPick(canCommitVerified, Commit);
+        Commit();
+        return true;
     }
 
     internal static string? SubscriptionImportRevision => GetString(AndroidSubscriptionRefresh.ImportRevision);
@@ -412,9 +424,14 @@ public static class AndroidStorage
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.SaveServerLinks(entries, targetUri, command,
             key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
 
-    internal static bool SelectSubscriptionServer(SubscriptionEntry source, VlessServerEntry row, string? command) =>
-        WithCommandPreferences(prefs => AndroidSubscriptionRefresh.SaveFeedSelection(source, row, command, GetSubscriptions(),
-            key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
+    internal static bool SelectSubscriptionServer(SubscriptionEntry source, VlessServerEntry row, string? command,
+        Func<bool>? canCommitVerified = null) => WithCommandPreferences(prefs =>
+    {
+        var subscriptions = GetSubscriptions();
+        return AndroidSubscriptionRefresh.TrySaveFeedSelection(source, row, command, subscriptions,
+            key => prefs.GetString(key, null), changes => TryCommitStrings(prefs, changes, true, canCommitVerified),
+            JsonOptions, requireVerifiedSource: canCommitVerified != null);
+    });
 
     internal static void ImportProfile(ConfigShareDocument doc) =>
         WithCommandPreferences(prefs =>
@@ -456,6 +473,10 @@ public static class AndroidStorage
             return AndroidSubscriptionRefresh.ReadMode(Read) == "subscribe" && AndroidSubscriptionRefresh.ReadRetainedManual(Read) == null
                 ? AndroidSubscriptionRefresh.FindFeedRow(GetSubscriptions(), Read) : null;
         });
+
+    internal static AndroidSubscriptionRefresh.AutoPickSource ReadAutoPickSource() =>
+        WithCommandPreferences(prefs => AndroidSubscriptionRefresh.ReadAutoPickSource(
+            key => prefs.GetString(key, null), GetSubscriptions, GetDpiBypassMode()));
 
     internal static void PrepareServerPool(VlessConfig config, VlessServerEntry selected) =>
         WithCommandPreferences(prefs =>

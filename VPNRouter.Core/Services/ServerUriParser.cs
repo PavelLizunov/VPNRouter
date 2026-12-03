@@ -1,11 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Web;
 using VPNRouter.Core.Models;
 
 namespace VPNRouter.Core.Services;
+
+internal sealed class UnsupportedServerOptionException(string option) : FormatException(Localization.Strings.UnsupportedServerOption(option))
+{
+    internal string Option { get; } = option;
+}
 
 public static class ServerUriParser
 {
@@ -326,6 +332,21 @@ public static class ServerUriParser
         if (normalized.StartsWith("hy2://", StringComparison.OrdinalIgnoreCase))
             normalized = "hysteria2://" + normalized.Substring("hy2://".Length);
         var fake = "https://" + normalized.Substring("hysteria2://".Length);
+        var endOfAuthority = fake.IndexOfAny(['/', '?', '#'], "https://".Length);
+        if (endOfAuthority < 0) endOfAuthority = fake.Length;
+        var authority = fake["https://".Length..endOfAuthority];
+        var delimiter = authority.LastIndexOf(':');
+        string? portRanges = null;
+        if (delimiter > authority.LastIndexOf('@') && delimiter > authority.LastIndexOf(']'))
+        {
+            var portText = authority[(delimiter + 1)..];
+            if (portText.Contains(',') || portText.Contains('-'))
+            {
+                portRanges = Hysteria2PortRanges.Normalize(portText, out var firstPort);
+                fake = fake[..("https://".Length + delimiter + 1)] +
+                    firstPort.ToString(System.Globalization.CultureInfo.InvariantCulture) + fake[endOfAuthority..];
+            }
+        }
 
         if (!Uri.TryCreate(fake, UriKind.Absolute, out var parsed))
             throw new FormatException("Invalid hysteria2 URI: cannot parse");
@@ -335,11 +356,27 @@ public static class ServerUriParser
             throw new FormatException("Invalid hysteria2 URI: password missing (expected hysteria2://password@host:port)");
 
         var server = VlessUriParser.NormalizeHost(parsed.Host);
-        var port = (parsed.Port > 0 && parsed.Port <= 65535) ? parsed.Port : 443;
+        var port = parsed.Port;
         if (server.Length == 0)
             throw new FormatException("Invalid hysteria2 URI: host missing");
+        if (port <= 0)
+            throw new FormatException("Invalid hysteria2 URI: invalid port.");
 
         var query = HttpUtility.ParseQueryString(parsed.Query);
+        if (query.GetValues("pinSHA256") is not null ||
+            Array.Exists(query.GetValues(null) ?? [], value => string.Equals(value, "pinSHA256", StringComparison.OrdinalIgnoreCase)))
+            throw new UnsupportedServerOptionException("Hysteria2 pinSHA256");
+        var optionNames = query.AllKeys.OfType<string>().Concat(query.GetValues(null) ?? []);
+        if (optionNames.Any(key => key.Replace("_", "").Replace("-", "").ToLowerInvariant() is "hopinterval" or "hopintervalmax"))
+            throw new UnsupportedServerOptionException("Hysteria2 hop_interval");
+        if (Array.Exists(query.GetValues(null) ?? [], value => string.Equals(value, "ports", StringComparison.OrdinalIgnoreCase)))
+            throw new UnsupportedServerOptionException("Hysteria2 server_ports");
+        if (query.GetValues("ports") is { } ranges)
+        {
+            if (portRanges != null || ranges.Length != 1)
+                throw new UnsupportedServerOptionException("Hysteria2 server_ports");
+            portRanges = Hysteria2PortRanges.Normalize(ranges[0], out _);
+        }
         var name = Uri.UnescapeDataString(parsed.Fragment.TrimStart('#'));
 
         var entry = new VlessServerEntry
@@ -349,6 +386,7 @@ public static class ServerUriParser
             Server = server,
             Port = port,
             Password = password,
+            HysteriaPortRanges = portRanges,
             PairGroup = query["pair"] ?? string.Empty,
             Tls = new VlessTlsConfig
             {
@@ -360,17 +398,53 @@ public static class ServerUriParser
             },
         };
 
-        var obfs = query["obfs"];
-        if (!string.IsNullOrEmpty(obfs))
+        var obfs = (query["obfs"] ?? string.Empty).ToLowerInvariant();
+        var obfsPassword = query["obfs-password"] ?? string.Empty;
+        if (obfs is "" or "none" or "plain")
         {
+            if (obfsPassword.Length != 0)
+                throw new FormatException("Hysteria2 obfs-password requires an obfuscation mode.");
+        }
+        else
+        {
+            if (obfs is not ("salamander" or "gecko") || obfsPassword.Length == 0)
+                throw new FormatException("Invalid or unsupported Hysteria2 obfs options.");
             entry.ObfsType = obfs;
-            entry.ObfsPassword = query["obfs-password"] ?? string.Empty;
+            entry.ObfsPassword = obfsPassword;
         }
 
-        entry.HysteriaUpMbps = ParseMbps(query["up"] ?? query["upmbps"] ?? query["up_mbps"]);
-        entry.HysteriaDownMbps = ParseMbps(query["down"] ?? query["downmbps"] ?? query["down_mbps"]);
+        entry.HysteriaUpMbps = ParseHysteriaRate(query["up"] ?? query["upmbps"] ?? query["up_mbps"], "up");
+        entry.HysteriaDownMbps = ParseHysteriaRate(query["down"] ?? query["downmbps"] ?? query["down_mbps"], "down");
 
         return entry;
+    }
+
+    private static int ParseHysteriaRate(string? raw, string direction)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return 0;
+        var text = raw.AsSpan().Trim();
+        var end = 0;
+        while (end < text.Length && char.IsAsciiDigit(text[end])) end++;
+        if (!ulong.TryParse(text[..end], NumberStyles.None, CultureInfo.InvariantCulture, out var count))
+            throw new UnsupportedServerOptionException($"Hysteria2 {direction} bandwidth");
+
+        var unit = text[end..].TrimStart();
+        if (unit.IsEmpty && count <= int.MaxValue) return (int)count;
+        if (unit.Length is < 3 or > 4 || unit[^2..] is not "ps" || unit[^3] is not ('b' or 'B'))
+            throw new UnsupportedServerOptionException($"Hysteria2 {direction} bandwidth");
+
+        var scale = unit.Length == 3 ? 0.000001m : char.ToUpperInvariant(unit[0]) switch
+        {
+            'K' => 0.001m,
+            'M' => 1m,
+            'G' => 1000m,
+            'T' => 1000000m,
+            _ => throw new UnsupportedServerOptionException($"Hysteria2 {direction} bandwidth")
+        };
+        var mbps = count * scale * (unit[^3] == 'B' ? 8m : 1m);
+        if (mbps > int.MaxValue || mbps != decimal.Truncate(mbps))
+            throw new UnsupportedServerOptionException($"Hysteria2 {direction} bandwidth");
+        return (int)mbps;
     }
 
     private static int ParseMbps(string? raw)
@@ -660,8 +734,10 @@ public static class ServerUriParser
             Port = port,
             Uuid = uuid,
             Password = password,
-            CongestionControl = query["congestion_control"] ?? "bbr",
-            UdpRelayMode = query["udp_relay_mode"] ?? "native",
+            CongestionControl = ReadTuicOption(query, "TUIC congestion_control", "bbr",
+                ["bbr", "cubic", "new_reno"], ["congestion_control", "congestion-control", "congestionControl", "congestion-controller"]),
+            UdpRelayMode = ReadTuicOption(query, "TUIC udp_relay_mode", "native",
+                ["native", "quic"], ["udp_relay_mode", "udp-relay-mode", "udpRelayMode"]),
             Tls = new VlessTlsConfig
             {
                 Enabled = true,
@@ -673,6 +749,17 @@ public static class ServerUriParser
                 Alpn = query["alpn"] ?? "h3",
             },
         };
+    }
+
+    private static string ReadTuicOption(System.Collections.Specialized.NameValueCollection query,
+        string option, string fallback, string[] allowed, string[] aliases)
+    {
+        var values = aliases.SelectMany(key => query.GetValues(key) ?? []).Where(value => value.Length != 0)
+            .Distinct(StringComparer.Ordinal).Take(2).ToArray();
+        if (values.Length == 0) return fallback;
+        if (values.Length != 1 || !allowed.Contains(values[0], StringComparer.Ordinal))
+            throw new UnsupportedServerOptionException(option);
+        return values[0];
     }
 
     private static VlessServerEntry ParseShadowsocks(string uri)
@@ -729,7 +816,15 @@ public static class ServerUriParser
             Password = password,
         };
 
-        var plugin = query["plugin"];
+        string? Option(string key)
+        {
+            var values = query.GetValues(key)?.Distinct(StringComparer.Ordinal).ToArray();
+            if (values is { Length: > 1 } || (query.GetValues(null) ?? []).Contains(key, StringComparer.OrdinalIgnoreCase))
+                throw new UnsupportedServerOptionException($"Shadowsocks {key}");
+            return values?.FirstOrDefault();
+        }
+
+        var plugin = Option("plugin");
         if (!string.IsNullOrEmpty(plugin))
         {
             var firstSemi = plugin.IndexOf(';');
@@ -743,6 +838,32 @@ public static class ServerUriParser
                 entry.Plugin = plugin.Substring(0, firstSemi);
                 entry.PluginOpts = plugin.Substring(firstSemi + 1);
             }
+        }
+
+        var separateOptions = Option("pluginopts");
+        if (!string.IsNullOrEmpty(separateOptions))
+        {
+            if (entry.Plugin.Length == 0 || entry.PluginOpts.Length != 0 && entry.PluginOpts != separateOptions)
+                throw new UnsupportedServerOptionException("Shadowsocks pluginopts");
+            entry.PluginOpts = separateOptions;
+        }
+        if (plugin is { Length: > 0 } && entry.Plugin.Length == 0)
+            throw new UnsupportedServerOptionException("Shadowsocks plugin");
+
+        var uot = Option("uot")?.ToLowerInvariant();
+        var version = Option("uot_version");
+        if (uot is "true" or "1")
+        {
+            entry.ShadowsocksUotVersion = version switch
+            {
+                null or "2" => (byte)2,
+                "1" => (byte)1,
+                _ => throw new UnsupportedServerOptionException("Shadowsocks uot_version")
+            };
+        }
+        else if (version != null || uot is not (null or "false" or "0"))
+        {
+            throw new UnsupportedServerOptionException("Shadowsocks uot");
         }
 
         return entry;

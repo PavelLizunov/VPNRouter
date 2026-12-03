@@ -14,7 +14,12 @@ public enum SingBoxState { Stopped, Starting, Running, Restarting, Failed }
 /// when the bounded controller confirmation cannot finish. Callers must not
 /// report a started runtime as a failed start.
 /// </summary>
-internal enum ConfigApplyState { NotStarted, StartedUnconfirmed, Confirmed }
+internal enum ConfigApplyState { NotStarted, StartedUnconfirmed, Confirmed, LaunchRejectedAfterStop }
+
+internal sealed class TunnelLaunchRejectedException()
+    : InvalidOperationException("The saved route changed before the tunnel could start.")
+{
+}
 
 public partial class SingBoxManager : IDisposable
 {
@@ -74,6 +79,10 @@ public partial class SingBoxManager : IDisposable
             ProcessOwnership.FindOwnedSingBox(ProcessOwnership.ConfiguredExePath) != null) ||
         IsRunning();
     internal IProcessHandle? OwnedProcessHandle => _handle;
+    internal SubscriptionRejectionJournal? LaunchJournal { get; set; }
+    internal Func<bool>? MayRestartAcceptedTunnel { get; set; }
+    internal long SpawnGeneration => Interlocked.Read(ref _spawnGeneration);
+    private long _spawnGeneration;
 
     internal readonly record struct RuntimeIdentity(IProcessHandle? Handle, string? MacLaunchId);
 
@@ -195,10 +204,11 @@ public partial class SingBoxManager : IDisposable
     public void ReloadConfigJson(string configJson, bool forceRestart = false) =>
         ReloadConfigJsonWithResult(configJson, forceRestart);
 
-    internal bool ReloadConfigJsonWithResult(string configJson, bool forceRestart = false) =>
-        ReloadConfigJsonWithOutcome(configJson, forceRestart) == ConfigApplyState.Confirmed;
+    internal bool ReloadConfigJsonWithResult(string configJson, bool forceRestart = false, Func<bool>? mayReplaceTunnel = null) =>
+        ReloadConfigJsonWithOutcome(configJson, forceRestart, mayReplaceTunnel) == ConfigApplyState.Confirmed;
 
-    internal ConfigApplyState ReloadConfigJsonWithOutcome(string configJson, bool forceRestart = false)
+    internal ConfigApplyState ReloadConfigJsonWithOutcome(string configJson, bool forceRestart = false,
+        Func<bool>? mayReplaceTunnel = null)
     {
         lock (_lifecycleGate)
         {
@@ -213,8 +223,10 @@ public partial class SingBoxManager : IDisposable
                 return ConfigApplyState.NotStarted;
             }
 
+            mayReplaceTunnel ??= MayRestartAcceptedTunnel;
             if (_exactStopUnconfirmed)
             {
+                if (mayReplaceTunnel != null) return ConfigApplyState.NotStarted;
                 StopInternal(releaseLock: false);
                 if (State != SingBoxState.Stopped)
                     return ConfigApplyState.NotStarted;
@@ -238,7 +250,9 @@ public partial class SingBoxManager : IDisposable
                 "[SingBoxManager] Reloading config via restart{Mode}",
                 forceRestart ? " (forced)" : "");
             var previousRuntime = CaptureRuntimeIdentity();
-            var restarted = RestartWithConfig(configJson);
+            bool restarted;
+            try { restarted = RestartWithConfig(configJson, mayReplaceTunnel); }
+            catch (TunnelLaunchRejectedException) { return ConfigApplyState.LaunchRejectedAfterStop; }
             if (!restarted && (IsSameRuntimeIdentity(previousRuntime) || !MacHelperRuntimeHandoffStarted))
                 return ConfigApplyState.NotStarted;
 
@@ -257,10 +271,11 @@ public partial class SingBoxManager : IDisposable
 
     internal bool TryRetireForReplacement() => DisposeCore(requireConfirmedStop: true);
 
-    internal bool TryRetireForReplacement(IProcessHandle? expectedChild, CancellationToken ct) =>
-        DisposeCore(requireConfirmedStop: true, expectedChild, ct);
+    internal bool TryRetireForReplacement(IProcessHandle? expectedChild, CancellationToken ct, Func<bool>? mayRetire) =>
+        DisposeCore(requireConfirmedStop: true, expectedChild, ct, mayRetire);
 
-    private bool DisposeCore(bool requireConfirmedStop, IProcessHandle? expectedChild = null, CancellationToken ct = default)
+    private bool DisposeCore(bool requireConfirmedStop, IProcessHandle? expectedChild = null,
+        CancellationToken ct = default, Func<bool>? mayRetire = null)
     {
         lock (_lifecycleGate)
         {
@@ -268,6 +283,7 @@ public partial class SingBoxManager : IDisposable
                 (!ReferenceEquals(expectedChild, _handle) || expectedChild.QueryHasExited() != false))) return false;
             if (Volatile.Read(ref _disposed) != 0) return true;
 
+            EnsureLaunchAllowed(mayRetire);
             StopInternal(releaseLock: true);
             if (_ownsTunLock || (requireConfirmedStop && (_exactStopUnconfirmed ||
                 (_handle is { } handle && handle.QueryHasExited() != true))))

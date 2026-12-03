@@ -28,6 +28,9 @@ public partial class SubscriptionServerPicker : UserControl
     private readonly TextBlock _serverCount;
     private MainWindowViewModel? _viewModel;
     private bool _refreshQueued;
+    private CancellationTokenSource? _autoPickRequest;
+    private bool _autoPickFailed;
+    private readonly DispatcherTimer _autoPickResultTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     internal event Action<string>? LinkTransferred;
     internal event Action? CloseRequested;
@@ -36,6 +39,7 @@ public partial class SubscriptionServerPicker : UserControl
     public SubscriptionServerPicker()
     {
         InitializeComponent();
+        _autoPickResultTimer.Tick += (_, _) => RecheckDisplayedAutoPick();
         _searchButton = this.FindControl<ToggleButton>("SimpleServerSearchButton")!;
         _serverSearch = this.FindControl<TextBox>("SimpleServerSearch")!;
         _searchLinkHint = this.FindControl<StackPanel>("SimpleSearchLinkHint")!;
@@ -56,6 +60,8 @@ public partial class SubscriptionServerPicker : UserControl
     private void Bind(MainWindowViewModel? viewModel)
     {
         if (ReferenceEquals(_viewModel, viewModel)) return;
+        _autoPickRequest?.Cancel();
+        _autoPickResultTimer.Stop();
         if (_viewModel != null) _viewModel.PropertyChanged -= OnSourceChanged;
         _viewModel = viewModel;
         if (_viewModel == null)
@@ -106,7 +112,7 @@ public partial class SubscriptionServerPicker : UserControl
     private void RefreshChoice(MainWindowViewModel vm)
     {
         var choice = this.FindControl<TextBlock>("PickerSelection")!;
-        choice.Text = vm.SimpleServerPreference is { } preference
+        choice.Text = vm.AutoPickResult != null ? Strings.SmpAutoPick : vm.SimpleServerPreference is { } preference
             ? vm.SelectedSubscriptionServer == null ? Strings.SmpSelectionUnavailableTitle
                 : preference.GetCategory() is { } category
                     ? $"{MainWindowViewModel.SimpleCategoryName(category)} · {Strings.SmpAutoInCategory}"
@@ -130,6 +136,9 @@ public partial class SubscriptionServerPicker : UserControl
         var looksLikeLink = LinkTransferred != null && SimpleInputDetector.Classify(query) != SmpInputKind.Invalid;
         _searchLinkHint.IsVisible = looksLikeLink;
         var filtering = query.Length != 0 && !looksLikeLink;
+        if (filtering) _autoPickRequest?.Cancel();
+        RefreshAutoPicker(vm, filtering);
+        if (!filtering && vm.AutoPickResult != null) selected = null;
         _serverGroups.IsVisible = !filtering;
         _serverResults.IsVisible = _serverCount.IsVisible = filtering;
         var emptyState = this.FindControl<TextBlock>("SimplePickerEmptyState")!;
@@ -198,6 +207,8 @@ public partial class SubscriptionServerPicker : UserControl
 
     internal void Close()
     {
+        _autoPickRequest?.Cancel();
+        _autoPickFailed = false;
         _expandedByUser = null;
         ResetSearch();
     }
@@ -252,16 +263,51 @@ public partial class SubscriptionServerPicker : UserControl
         RefreshServerPicker();
     }
 
-    private async void ChooseServerCategory(object? sender, RoutedEventArgs args)
+    private void RefreshAutoPicker(MainWindowViewModel vm, bool filtering)
     {
-        if (sender is not Button { DataContext: SimpleServerGroup group } || _viewModel is not { } vm) return;
-        if (!group.CanAutoSelect)
+        var button = this.FindControl<Button>("AutoPickServer")!;
+        button.IsVisible = !filtering && vm.SubscriptionServers.Any(row =>
+            VPNRouter.Core.Models.SubscriptionServerPreference.CanAutoSelect(row.SourceEntry));
+        button.IsEnabled = _autoPickRequest == null;
+        var result = vm.AutoPickResult;
+        if (result == null) _autoPickResultTimer.Stop();
+        else if (!_autoPickResultTimer.IsEnabled) _autoPickResultTimer.Start();
+        button.Classes.Set("current", result != null);
+        this.FindControl<Pictogram>("AutoPickRadio")!.Id = result != null ? "radio-on" : "radio-off";
+        this.FindControl<TextBlock>("AutoPickTitle")!.Text = Strings.SmpAutoPick;
+        var detail = _autoPickRequest != null ? Strings.SmpAutoPickChecking : _autoPickFailed ? Strings.SmpAutoPickFailed :
+            result is { } verified ? Strings.SmpAutoPickWinner(verified.Row.SimpleDisplayName) : Strings.SmpAutoPickHint;
+        this.FindControl<TextBlock>("AutoPickDetail")!.Text = detail;
+        this.FindControl<Border>("AutoPickBadge")!.IsVisible = _autoPickRequest == null && !_autoPickFailed && result != null;
+        this.FindControl<TextBlock>("AutoPickLatency")!.Text = result is { } measured ? Strings.SmpAutoPickLatency(measured.LatencyMs) : null;
+        AutomationProperties.SetName(button, $"{Strings.SmpAutoPick}. {detail}");
+    }
+
+    internal void RecheckDisplayedAutoPick()
+    {
+        if (_viewModel?.AutoPickResult != null) return;
+        _autoPickResultTimer.Stop();
+        if (_viewModel != null) RefreshServerPicker();
+    }
+
+    private async void PickVerifiedServer(object? sender, RoutedEventArgs args)
+    {
+        if (_viewModel is not { } vm || _autoPickRequest != null || !IsEffectivelyVisible) return;
+        using var request = new CancellationTokenSource();
+        _autoPickRequest = request;
+        _autoPickFailed = false;
+        RefreshServerPicker();
+        try
         {
-            ToggleServerCategory(sender, args);
-            return;
+            var result = await vm.ConfirmVerifiedServerAsync(request.Token);
+            _autoPickFailed = !request.IsCancellationRequested && ReferenceEquals(vm, _viewModel) && result == null;
         }
-        await vm.ConfirmSimpleCategoryAsync(group.Category);
-        if (ReferenceEquals(vm, _viewModel)) ChoiceConfirmed?.Invoke();
+        catch (OperationCanceledException) { }
+        finally
+        {
+            _autoPickRequest = null;
+            RefreshServerPicker();
+        }
     }
 
     private void WireGroupServerList(object? sender, RoutedEventArgs args)
@@ -271,7 +317,10 @@ public partial class SubscriptionServerPicker : UserControl
 
     private void ConfirmServer(ServerViewModel row)
     {
+        _autoPickRequest?.Cancel();
+        _autoPickFailed = false;
         _viewModel?.ConfirmSimpleServer(row);
+        RefreshServerPicker();
         ChoiceConfirmed?.Invoke();
     }
 

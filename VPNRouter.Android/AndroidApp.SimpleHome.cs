@@ -116,6 +116,8 @@ public partial class AndroidApp
     private bool CloseHomeServerPicker()
     {
         if (!_homePickerOpen) return false;
+        CancelAutoPick(home: true);
+        _homeAutoPickStatus = AutoPickStatus.Idle;
         _homePickerOpen = false;
         _homePicker!.IsVisible = false;
         _homeSearchToggle!.IsChecked = false;
@@ -205,7 +207,7 @@ public partial class AndroidApp
         _homeSourceButton.IsVisible = hasConfig;
         var custom = sources.Mode == "custom";
         var subscription = sources.HasSubscription;
-        _homeSourceKind!.Text = custom ? Strings.SmpKindCustom :
+        _homeSourceKind!.Text = CurrentAutoPickResult() != null ? Strings.SmpAutoPick : custom ? Strings.SmpKindCustom :
             subscription ? $"{Strings.SmpKindSubscription} · {Strings.SmpKindServers(sources.Rows.Count)}" :
             Strings.SmpKindServer;
         var customName = custom ? AndroidStorage.GetCustomConfigName() : null;

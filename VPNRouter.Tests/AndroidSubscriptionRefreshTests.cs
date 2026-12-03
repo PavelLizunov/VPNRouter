@@ -849,6 +849,152 @@ public class AndroidSubscriptionRefreshTests
     }
 
     [Fact]
+    public void VerifiedSelectionRequiresTheSameEnabledRegistrationAndRow()
+    {
+        var original = ServerUriParser.Parse(OldTargetUri);
+        var verified = ServerUriParser.Parse(FreshUri);
+        var feed = new SubscriptionEntry { Id = "verified-feed", Url = Feed, Enabled = true, Servers = [original, verified] };
+        using var prefs = new PreferenceFile(new() { [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed }) });
+        prefs.Select(feed, original);
+        var before = prefs.CommitCount;
+        var live = Assert.Single(prefs.Feeds);
+        bool CommitVerified() => AndroidSubscriptionRefresh.SaveFeedSelection(feed, verified, null, [live],
+            prefs.Read, prefs.Commit, JsonSerializerOptions.Default, requireVerifiedSource: true);
+
+        live.Enabled = false;
+        Assert.False(CommitVerified());
+        live.Enabled = true;
+        live.Url += "/changed";
+        Assert.False(CommitVerified());
+        live.Url = feed.Url;
+        live.Servers.RemoveAt(1);
+        Assert.False(CommitVerified());
+        Assert.Equal(before, prefs.CommitCount);
+        Assert.Equal(original.Name, AndroidSubscriptionRefresh.FindFeedRow(prefs.Feeds, prefs.Read)?.Row.Name);
+
+        live.Servers.Add(verified);
+        Assert.True(CommitVerified());
+        Assert.Equal(before + 1, prefs.CommitCount);
+        Assert.Equal(verified.Name, AndroidSubscriptionRefresh.FindFeedRow(prefs.Feeds, prefs.Read)?.Row.Name);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VerifiedSelectionChecksCacheGenerationEvenWhenRefreshReturnsIdenticalRows(bool refresh)
+    {
+        var original = ServerUriParser.Parse(OldTargetUri);
+        var verified = ServerUriParser.Parse(FreshUri);
+        verified.Name = original.Name;
+        var feed = new SubscriptionEntry
+        {
+            Id = "verified-feed", Url = Feed, Enabled = true, Servers = [original, verified],
+            LastRefreshedAt = DateTimeOffset.UnixEpoch.AddDays(1)
+        };
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed })
+        });
+        prefs.Select(feed, original);
+
+        if (refresh)
+        {
+            var updated = Assert.Single(prefs.Feeds);
+            updated.LastRefreshedAt = feed.LastRefreshedAt!.Value.AddMinutes(1);
+            AndroidSubscriptionRefresh.Save(updated, false, null, prefs.Read, prefs.Commit,
+                JsonSerializerOptions.Default, prefs.ImportRevision);
+            Assert.Equal(updated.LastRefreshedAt, Assert.Single(prefs.Feeds).LastRefreshedAt);
+        }
+
+        var before = prefs.Contents;
+        var commits = prefs.CommitCount;
+        Assert.Equal(!refresh, AndroidSubscriptionRefresh.SaveFeedSelection(feed, verified, null, prefs.Feeds,
+            prefs.Read, prefs.Commit, JsonSerializerOptions.Default, requireVerifiedSource: true));
+        Assert.Equal(commits + (refresh ? 0 : 1), prefs.CommitCount);
+        if (refresh)
+        {
+            Assert.Equal(before, prefs.Contents);
+            Assert.Equal(original.Server, prefs.Resolve()?.Server);
+            prefs.Select(feed, verified);
+        }
+        Assert.Equal(verified.Server, prefs.Resolve()?.Server);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VerifiedSelectionCanBeRejectedAtPublicationAfterStaging(bool invalidate)
+    {
+        var original = ServerUriParser.Parse(OldTargetUri);
+        var verified = ServerUriParser.Parse(FreshUri);
+        var feed = new SubscriptionEntry { Id = "verified-feed", Url = Feed, Enabled = true, Servers = [original, verified] };
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed })
+        });
+        prefs.Select(feed, original);
+        var before = prefs.Contents;
+        var commits = prefs.CommitCount;
+        var staged = false;
+
+        var published = AndroidSubscriptionRefresh.TrySaveFeedSelection(feed, verified, null, prefs.Feeds, prefs.Read, changes =>
+        {
+            staged = true;
+            Assert.Equal(AndroidSubscriptionRefresh.RowIdentity(verified), changes[AndroidSubscriptionRefresh.SelectedFeedRow]);
+            Assert.NotNull(changes[AndroidSubscriptionRefresh.Subscriptions]);
+            Assert.Equal(before, prefs.Contents);
+            if (invalidate) return false;
+            prefs.Commit(changes);
+            return true;
+        }, JsonSerializerOptions.Default, requireVerifiedSource: true);
+
+        Assert.True(staged);
+        Assert.Equal(!invalidate, published);
+        Assert.Equal(commits + (invalidate ? 0 : 1), prefs.CommitCount);
+        if (invalidate) Assert.Equal(before, prefs.Contents);
+        Assert.Equal(invalidate ? original.Name : verified.Name,
+            AndroidSubscriptionRefresh.FindFeedRow(prefs.Feeds, prefs.Read)?.Row.Name);
+    }
+
+    [Fact]
+    public void AutoPickSource_IdenticalReimportInvalidatesMeasurementAndCannotReplaceSelection()
+    {
+        var selected = ServerUriParser.Parse(OldTargetUri);
+        var candidate = ServerUriParser.Parse(FreshUri);
+        var feed = new SubscriptionEntry
+        {
+            Id = "verified-feed", Url = Feed, Servers = [candidate, selected],
+            LastRefreshedAt = DateTimeOffset.UnixEpoch.AddDays(1)
+        };
+        var document = new ConfigShareDocument { ConfigMode = "subscribe", Subscriptions = [feed] };
+        using var prefs = new PreferenceFile(new());
+        void Import() => AndroidSubscriptionRefresh.ImportProfile(document, prefs.Read, prefs.Commit, JsonSerializerOptions.Default);
+        AndroidSubscriptionRefresh.AutoPickSource ReadSource() =>
+            AndroidSubscriptionRefresh.ReadAutoPickSource(prefs.Read, () => prefs.Feeds, "off");
+        Import();
+        prefs.Select(feed, selected);
+        var measurement = ReadSource();
+        Assert.Equal(AndroidSubscriptionRefresh.RowIdentity(selected), measurement.RowKey);
+
+        Import();
+
+        var reimported = ReadSource();
+        Assert.NotEqual(measurement, reimported);
+        Assert.Equal(measurement with { Revision = reimported.Revision }, reimported);
+        var commits = prefs.CommitCount;
+        var published = AndroidSubscriptionRefresh.TrySaveFeedSelection(feed, candidate, null, prefs.Feeds, prefs.Read,
+            changes =>
+            {
+                if (measurement != ReadSource()) return false;
+                prefs.Commit(changes);
+                return true;
+            }, JsonSerializerOptions.Default, requireVerifiedSource: true);
+        Assert.False(published);
+        Assert.Equal(commits, prefs.CommitCount);
+        Assert.Equal(selected.Server, prefs.Resolve()?.Server);
+    }
+
+    [Fact]
     public void UnnamedExplicitSelectionOwnsTheIndicatorAndGeneratedOutbound()
     {
         var first = ServerUriParser.Parse(OldTargetUri);

@@ -1,10 +1,12 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Globalization;
 using System.Linq;
 using System.Text;
 using Serilog;
+using VPNRouter.Core.Models;
 using YamlDotNet.Serialization;
 
 namespace VPNRouter.Core.Services;
@@ -25,9 +27,14 @@ internal static class ClashYamlParser
     internal static List<string> ParseProxiesToUris(string body, ILogger? logger = null)
         => ParseProxiesToUris(body, out _, logger);
 
-    internal static List<string> ParseProxiesToUris(string body, out bool skippedChains, ILogger? logger = null)
+    internal static List<string> ParseProxiesToUris(string body, out bool skippedChains, ILogger? logger = null) =>
+        ParseProxiesToUris(body, out skippedChains, out _, logger);
+
+    internal static List<string> ParseProxiesToUris(string body, out bool skippedChains,
+        out string? rejectedOption, ILogger? logger = null)
     {
         skippedChains = false;
+        rejectedOption = null;
 
         const int MaxBodyChars = 8 * 1024 * 1024;
         if (body.Length > MaxBodyChars)
@@ -90,6 +97,11 @@ internal static class ClashYamlParser
             try
             {
                 uri = MapProxyToUri(proxy);
+            }
+            catch (UnsupportedServerOptionException ex)
+            {
+                rejectedOption ??= ex.Option;
+                logger?.Information("[Clash] Skipped unsupported option {Option}", ex.Option);
             }
             catch (Exception)
             {
@@ -177,6 +189,7 @@ internal static class ClashYamlParser
             "port" => true,
             "tls" => bool.TryParse(pair.Value.ToString(), out _),
             "udp" => Bool(proxy, "udp"),
+            "packet-encoding" or "packet-addr" or "xudp" => true,
             "skip-cert-verify" => bool.TryParse(pair.Value.ToString(), out var skip) && !skip,
             "alpn" => Bool(proxy, "tls") && !proxy.ContainsKey("reality-opts")
                 && (CanMapAlpn(pair.Value) || (pair.Value is IEnumerable<object> alpn && alpn.All(CanMapAlpn))),
@@ -185,14 +198,20 @@ internal static class ClashYamlParser
                     || (option.Key == "short-id" && VlessUriParser.IsValidRealityShortId(s)))),
             "grpc-opts" => network == "grpc" && ToStringMap(pair.Value) is { } grpc
                 && grpc.All(option => option.Key == "grpc-service-name" && option.Value is string),
-            "ws-opts" => network == "ws" && ToStringMap(pair.Value) is { } ws && ws.All(option =>
-                (option.Key == "path" && option.Value is string)
-                || (option.Key == "headers" && ToStringMap(option.Value) is { } headers
-                    && headers.All(header => header.Key.Equals("Host", StringComparison.OrdinalIgnoreCase)
-                        && header.Value is string))),
+            "ws-opts" => network == "ws" && ToStringMap(pair.Value) is { } ws && CanMapWsOptions(ws),
             _ => false,
         });
     }
+
+    private static bool CanMapWsOptions(Dictionary<string, object> ws) => ws.All(option => option.Key switch
+    {
+        "path" or "early-data-header-name" => option.Value is string,
+        "max-early-data" => uint.TryParse(option.Value.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out _),
+        "v2ray-http-upgrade" or "v2ray-http-upgrade-fast-open" => bool.TryParse(option.Value.ToString(), out _),
+        "headers" => ToStringMap(option.Value) is { Count: <= 1 } headers && headers.All(header =>
+            header.Key.Equals("Host", StringComparison.OrdinalIgnoreCase) && header.Value is string),
+        _ => false,
+    });
 
     private static bool CanMapAlpn(object value) =>
         value is string { Length: > 0 } s && !s.Contains(',') && s.Trim() == s;
@@ -203,25 +222,33 @@ internal static class ClashYamlParser
         var server = Str(p, "server");
         var port = Str(p, "port");
         var name = Str(p, "name") ?? server ?? "node";
-        if (string.IsNullOrEmpty(server) || string.IsNullOrEmpty(port)) return null;
+        if (string.IsNullOrEmpty(server)) return null;
+        if (type is "hysteria2" or "hy2") return MapHysteria2(p, server, port, name);
+        if (string.IsNullOrEmpty(port)) return null;
 
         return type switch
         {
             "vless" => MapVless(p, server!, port!, name),
-            "hysteria2" or "hy2" => MapHysteria2(p, server!, port!, name),
             "tuic" => MapTuic(p, server!, port!, name),
             "ss" or "shadowsocks" => MapShadowsocks(p, server!, port!, name),
             _ => null,
         };
     }
 
-    private static string MapVless(Dictionary<string, object> p, string server, string port, string name)
+    private static string? MapVless(Dictionary<string, object> p, string server, string port, string name)
     {
         var uuid = Str(p, "uuid") ?? "";
         var q = new List<(string, string?)>();
 
         var network = Str(p, "network") ?? "tcp";
-        q.Add(("type", network));
+        var transport = network;
+        var sni = Str(p, "servername") ?? Str(p, "sni");
+        var encoding = Str(p, "packet-encoding");
+        if ((encoding != null && encoding is not ("" or "xudp" or "packetaddr" or "packet")) ||
+            (p.ContainsKey("packet-addr") && !bool.TryParse(Str(p, "packet-addr"), out _)) ||
+            (p.ContainsKey("xudp") && !bool.TryParse(Str(p, "xudp"), out _)))
+            throw new UnsupportedServerOptionException("VLESS packet_encoding");
+        if (encoding is "packetaddr" or "packet" || Bool(p, "packet-addr")) q.Add(("packetEncoding", "packetaddr"));
 
         var reality = SubMap(p, "reality-opts");
         bool tls = Bool(p, "tls");
@@ -236,7 +263,6 @@ internal static class ClashYamlParser
             q.Add(("security", tls ? "tls" : "none"));
         }
 
-        q.Add(("sni", Str(p, "servername") ?? Str(p, "sni")));
         q.Add(("flow", Str(p, "flow")));
         q.Add(("fp", Str(p, "client-fingerprint")));
         var alpn = StrList(p, "alpn");
@@ -245,33 +271,118 @@ internal static class ClashYamlParser
         if (network == "ws")
         {
             var ws = SubMap(p, "ws-opts");
+            if (p.ContainsKey("ws-opts") && (ws == null || ws.ContainsKey("<<")))
+                throw new UnsupportedServerOptionException("VLESS WebSocket options");
             if (ws is not null)
             {
-                q.Add(("path", Str(ws, "path")));
+                var rawOptions = (Dictionary<object, object>)p["ws-opts"];
+                var upgrade = ReadWsFlag(rawOptions, "v2ray-http-upgrade");
+                var fastOpen = ReadWsFlag(rawOptions, "v2ray-http-upgrade-fast-open");
+                if (!upgrade && ws.TryGetValue("early-data-header-name", out var header) && header is not string)
+                    return null;
                 var headers = SubMap(ws, "headers");
-                if (headers is not null) q.Add(("host", Str(headers, "Host") ?? Str(headers, "host")));
+                if (ws.ContainsKey("headers") && (headers == null || headers.Count > 1 ||
+                    headers.Any(header => !header.Key.Equals("Host", StringComparison.OrdinalIgnoreCase) || header.Value is not string)))
+                    throw new UnsupportedServerOptionException("VLESS WebSocket headers");
+                var path = Str(ws, "path");
+                var host = headers?.Values.SingleOrDefault() as string;
+                var earlyData = Str(ws, "max-early-data");
+                var earlyDataHeader = Str(ws, "early-data-header-name");
+                if (upgrade)
+                {
+                    if (fastOpen) throw new UnsupportedServerOptionException("VLESS HTTPUpgrade fast open");
+                    if (!CanChain(p) || (!tls && (reality is not null || string.IsNullOrEmpty(host))))
+                        throw new UnsupportedServerOptionException("VLESS HTTPUpgrade options");
+                    transport = "httpupgrade";
+                    path = MapUpgradePath(path, earlyData, earlyDataHeader);
+                    if (string.IsNullOrEmpty(host)) host = server;
+                    if (tls && string.IsNullOrEmpty(sni)) sni = host;
+                }
+                else
+                {
+                    q.Add(("ed", earlyData));
+                    q.Add(("eh", earlyDataHeader));
+                }
+                q.Add(("path", path));
+                q.Add(("host", host));
             }
         }
         else if (network == "grpc")
         {
             var grpc = SubMap(p, "grpc-opts");
+            if (p.ContainsKey("grpc-authority") || p.ContainsKey("authority") ||
+                grpc?.Keys.Any(key => key is "grpc-authority" or "authority") == true)
+                throw new UnsupportedServerOptionException("VLESS gRPC authority");
+            if (p.ContainsKey("grpc-opts") && (grpc == null ||
+                grpc.Any(option => option.Key != "grpc-service-name" || option.Value is not string)))
+                throw new UnsupportedServerOptionException("VLESS gRPC options");
             if (grpc is not null) q.Add(("serviceName", Str(grpc, "grpc-service-name")));
         }
 
+        q.Add(("type", transport));
+        q.Add(("sni", sni));
         if (!server.StartsWith('[') && Uri.CheckHostName(server) == UriHostNameType.IPv6)
             server = $"[{server}]";
         return $"vless://{Enc(uuid)}@{server}:{port}?{Query(q)}#{Enc(name)}";
     }
 
-    private static string MapHysteria2(Dictionary<string, object> p, string server, string port, string name)
+    private static bool ReadWsFlag(Dictionary<object, object> options, string name)
     {
+        bool? flag = null;
+        foreach (var option in options)
+        {
+            if (!string.Equals(option.Key?.ToString(), name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!bool.TryParse(option.Value?.ToString(), out var enabled) || (flag.HasValue && flag != enabled))
+                throw new UnsupportedServerOptionException("VLESS HTTPUpgrade options");
+            flag = enabled;
+        }
+        return flag == true;
+    }
+
+    private static string MapUpgradePath(string? path, string? earlyData, string? header)
+    {
+        var transport = new VlessTransportConfig { Path = path ?? "/" };
+        var options = new NameValueCollection();
+        if (earlyData != null) options.Add("ed", earlyData);
+        if (header != null) options.Add("eh", header);
+        try
+        {
+            VlessUriParser.ApplyWebSocketEarlyData(transport, options, readPathEarlyData: true);
+        }
+        catch (FormatException)
+        {
+            throw new UnsupportedServerOptionException("VLESS HTTPUpgrade Early Data");
+        }
+        if (transport.MaxEarlyData > 0) throw new UnsupportedServerOptionException("VLESS HTTPUpgrade Early Data");
+        return transport.Path;
+    }
+
+    private static string? MapHysteria2(Dictionary<string, object> p, string server, string? port, string name)
+    {
+        if (p.ContainsKey("hop-interval") || p.ContainsKey("hop-interval-max"))
+            throw new UnsupportedServerOptionException("Hysteria2 hop_interval");
+        string? portRanges = null;
+        if (p.ContainsKey("ports"))
+        {
+            var spec = StrList(p, "ports") ?? throw new UnsupportedServerOptionException("Hysteria2 server_ports");
+            portRanges = Hysteria2PortRanges.Normalize(spec, out var firstPort);
+            port ??= firstPort.ToString(CultureInfo.InvariantCulture);
+        }
+        if (string.IsNullOrEmpty(port)) return null;
+        if (!server.StartsWith('[') && Uri.CheckHostName(server) == UriHostNameType.IPv6) server = $"[{server}]";
         var password = Str(p, "password") ?? Str(p, "auth") ?? "";
         var q = new List<(string, string?)>
         {
+            ("ports", portRanges),
             ("sni", Str(p, "sni") ?? Str(p, "servername")),
             ("obfs", Str(p, "obfs")),
             ("obfs-password", Str(p, "obfs-password")),
+            ("up", Str(p, "up")),
+            ("down", Str(p, "down")),
         };
+        if (p.Keys.Any(key => key.Equals("fingerprint", StringComparison.OrdinalIgnoreCase) ||
+            key.Equals("pinSHA256", StringComparison.OrdinalIgnoreCase)))
+            throw new UnsupportedServerOptionException("Hysteria2 fingerprint");
         if (Bool(p, "skip-cert-verify")) q.Add(("insecure", "1"));
         return $"hysteria2://{Enc(password)}@{server}:{port}?{Query(q)}#{Enc(name)}";
     }
@@ -283,7 +394,8 @@ internal static class ClashYamlParser
         var q = new List<(string, string?)>
         {
             ("sni", Str(p, "sni") ?? Str(p, "servername")),
-            ("congestion_control", Str(p, "congestion-controller") ?? Str(p, "congestion-control")),
+            ("congestion-controller", Str(p, "congestion-controller")),
+            ("congestion_control", Str(p, "congestion-control")),
             ("alpn", StrList(p, "alpn")),
             ("udp_relay_mode", Str(p, "udp-relay-mode")),
         };
@@ -297,8 +409,54 @@ internal static class ClashYamlParser
         var password = Str(p, "password") ?? "";
         var userInfo = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{cipher}:{password}"))
                               .TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        return $"ss://{userInfo}@{server}:{port}#{Enc(name)}";
+        var query = new List<(string, string?)>();
+        var plugin = Str(p, "plugin");
+        if (!string.IsNullOrEmpty(plugin) || p.ContainsKey("plugin-opts"))
+        {
+            var options = SubMap(p, "plugin-opts");
+            if (options == null || plugin is not ("obfs" or "v2ray-plugin"))
+                throw new UnsupportedServerOptionException("Shadowsocks plugin-opts");
+
+            var mode = Str(options, "mode");
+            var host = Str(options, "host") ?? "bing.com";
+            if (plugin == "obfs")
+            {
+                if (mode is not ("http" or "tls") || options.Keys.Any(key => key.ToLowerInvariant() is not ("mode" or "host")))
+                    throw new UnsupportedServerOptionException("Shadowsocks plugin-opts");
+                query.Add(("plugin", "obfs-local"));
+                query.Add(("pluginopts", $"obfs={mode};obfs-host={EscapePluginOption(host)}"));
+            }
+            else
+            {
+                if (mode != "websocket" || options.Keys.Any(key => key.ToLowerInvariant() is not ("mode" or "host" or "path" or "tls" or "mux")))
+                    throw new UnsupportedServerOptionException("Shadowsocks plugin-opts");
+                var values = new List<string> { "mode=websocket", $"host={EscapePluginOption(host)}" };
+                if (Str(options, "path") is { Length: > 0 } path) values.Add($"path={EscapePluginOption(path)}");
+                if (ShadowsocksBoolean(options, "tls", false)) values.Add("tls");
+                values.Add(ShadowsocksBoolean(options, "mux", true) ? "mux=1" : "mux=0");
+                query.Add(("plugin", plugin));
+                query.Add(("pluginopts", string.Join(';', values)));
+            }
+        }
+
+        var uotVersion = Str(p, "udp-over-tcp-version");
+        if (uotVersion is not (null or "0" or "1" or "2"))
+            throw new UnsupportedServerOptionException("Shadowsocks udp-over-tcp-version");
+        if (ShadowsocksBoolean(p, "udp-over-tcp", false))
+        {
+            query.Add(("uot", "1"));
+            query.Add(("uot_version", uotVersion == "2" ? "2" : "1"));
+        }
+        if (!server.StartsWith('[') && Uri.CheckHostName(server) == UriHostNameType.IPv6) server = $"[{server}]";
+        return $"ss://{userInfo}@{server}:{port}?{Query(query)}#{Enc(name)}";
     }
+
+    private static string EscapePluginOption(string value) => value.Replace("\\", "\\\\", StringComparison.Ordinal)
+        .Replace(";", "\\;", StringComparison.Ordinal).Replace("=", "\\=", StringComparison.Ordinal);
+
+    private static bool ShadowsocksBoolean(Dictionary<string, object> map, string key, bool fallback) =>
+        !map.ContainsKey(key) ? fallback : bool.TryParse(Str(map, key), out var enabled) ? enabled :
+            throw new UnsupportedServerOptionException($"Shadowsocks {key}");
 
     private static Dictionary<string, object>? ToStringMap(object? o)
     {
@@ -338,6 +496,6 @@ internal static class ClashYamlParser
 
     private static string Query(List<(string Key, string? Val)> parts)
         => string.Join("&", parts
-            .Where(kv => !string.IsNullOrEmpty(kv.Val))
+            .Where(kv => kv.Val is not null && (kv.Val.Length != 0 || kv.Key is "ed" or "eh"))
             .Select(kv => $"{kv.Key}={Enc(kv.Val!)}"));
 }

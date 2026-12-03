@@ -393,6 +393,8 @@ public partial class AndroidApp
 
     private void CloseAdvancedShell()
     {
+        CancelAutoPick(home: false);
+        _subscribeAutoPickStatus = AutoPickStatus.Idle;
         if (_advShellOverlay is not null)
             _advShellOverlay.IsVisible = false;
 
@@ -408,6 +410,12 @@ public partial class AndroidApp
     private void SelectAdvancedTab(AdvancedTab tab)
     {
         if (_advShellContentHost is null) return;
+        if (tab != AdvancedTab.Subscribe)
+        {
+            CancelAutoPick(home: false);
+            _subscribeAutoPickStatus = AutoPickStatus.Idle;
+        }
+        CancelAutoPick(home: true);
         _advShellSelectedTab = tab;
         EnsureTabContentBuilt(tab);
 

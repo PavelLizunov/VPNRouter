@@ -417,6 +417,234 @@ public sealed class SubscriptionChainRefreshTests : IDisposable
         Assert.Equal(8443, Assert.Single(vm.SubscriptionServers).SourceEntry.Port);
     }
 
+    [AvaloniaFact]
+    public async Task SimpleConnectCannotRaceARejectionOrFallBackOnTheNextClick()
+    {
+        var settings = SavedChain();
+        settings.App.UiMode = "simple";
+        var oldKey = settings.App.ActiveSubscriptionRow;
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = Editor(store);
+        vm.SmpInput = Feed;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rejectedBody = Exit() + "\nhy2://fixture@hop.invalid:443?insecure=1&pinSHA256=fixture";
+        var http = new FakeHttpClient().Setup(Feed, rejectedBody);
+        SubscriptionFetcher.Http = new WaitForEdit(http, entered, release.Task);
+        var started = false;
+        vm.SimpleProbe = (rows, _) => Task.FromResult(rows.Select(row => new ServerLiveness(row, Alive: true, LatencyMs: 12)).ToList());
+        vm.SimpleTunnelStart = (_, _, _) =>
+        {
+            started = true;
+            return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+        };
+
+        var ct = TestContext.Current.CancellationToken;
+        var refreshing = vm.RefreshAllSubscriptionsCommand.ExecuteAsync(null);
+        Task connecting = Task.CompletedTask;
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            Assert.NotEmpty(vm.SubscriptionServers);
+            Assert.False(vm.SmpCanConnect);
+            connecting = vm.SmpToggleConnectCommand.ExecuteAsync(null);
+            Assert.False(vm.IsConnecting);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await Task.WhenAll(refreshing, connecting).WaitAsync(TimeSpan.FromSeconds(5), ct);
+        }
+
+        Assert.False(started);
+        Assert.Single(http.SentRequests);
+        var saved = SettingsLoader.Copy(store.Load(AppPaths.ConfigYamlPath));
+        Assert.Equal(oldKey, saved.App.SubscriptionPreference?.RowKey);
+        Assert.Single(saved.App.Subscriptions.Single().Servers);
+
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed, "", statusCode: 503);
+        await vm.SmpToggleConnectCommand.ExecuteAsync(null);
+        Assert.False(started);
+        Assert.NotEmpty(vm.SmpErrorText);
+
+        store.Save(saved, AppPaths.ConfigYamlPath);
+        using var reopened = Editor(store);
+        reopened.SmpInput = Feed;
+        reopened.SimpleProbe = vm.SimpleProbe;
+        reopened.SimpleTunnelStart = vm.SimpleTunnelStart;
+        await reopened.SmpToggleConnectCommand.ExecuteAsync(null);
+        Assert.False(started);
+        Assert.NotEmpty(reopened.SmpErrorText);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AlreadyOpenGuiDoesNotStartFromAnExternallyRevokedCacheOn503(bool legacy)
+    {
+        var settings = SavedChain();
+        settings.App.UiMode = "simple";
+        var feed = Assert.Single(settings.App.Subscriptions);
+        if (legacy)
+        {
+            settings.App.SubscriptionUrl = feed.Url;
+            settings.App.SubscriptionServers = feed.Servers;
+            settings.App.Subscriptions = [];
+            settings.App.ActiveSubscriptionId = null;
+        }
+        else feed.LastRefreshedAt = DateTimeOffset.UtcNow;
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = Editor(store);
+        vm.SmpInput = Feed;
+        Assert.NotEmpty(vm.SubscriptionServers);
+
+        var temporary = Directory.CreateTempSubdirectory("vpnrouter-open-editor-");
+        try
+        {
+            var path = Path.Combine(temporary.FullName, "config.yaml");
+            vm.OverrideRejectionJournal = new SubscriptionRejectionJournal(path);
+            new SubscriptionRejectionJournal(path).Record(new(feed, feed.Servers, feed, true,
+                "Hysteria2 pinSHA256", feed.LastRefreshedAt));
+            var http = new FakeHttpClient().Setup(Feed, "", statusCode: 503);
+            SubscriptionFetcher.Http = http;
+            var started = false;
+            vm.SimpleTunnelStart = (_, _, _) =>
+            {
+                started = true;
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+            };
+
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null);
+
+            Assert.Single(http.SentRequests);
+            Assert.False(started);
+            Assert.NotEmpty(vm.SmpErrorText);
+        }
+        finally { temporary.Delete(recursive: true); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("quit")]
+    [InlineData("same-cached")]
+    [InlineData("same-refreshed")]
+    public async Task GuiPreservesAnUnavailablePinForWhitespacePaddedSubscribeMode(string action)
+    {
+        var settings = SavedChain();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = " subscribe ";
+        var feed = Assert.Single(settings.App.Subscriptions);
+        var pinned = new SubscriptionServerPreference { FeedId = feed.Id, RowKey = settings.App.ActiveSubscriptionRow! };
+        settings.App.SubscriptionPreference = pinned;
+        feed.Servers = action == "same-refreshed" ? [] : [feed.Servers[0]];
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using (var editor = Editor(store))
+        {
+            Assert.True(editor.IsSubscribeMode);
+            Assert.Equal(Feed, editor.SimpleSavedLink);
+            if (action != "quit")
+            {
+                var http = new FakeHttpClient().Setup(Feed, Exit());
+                SubscriptionFetcher.Http = http;
+                var saves = store.SaveCount;
+                var result = await editor.SaveSimpleLinkDetailedAsync(Feed, () => true);
+                Assert.Null(result.Error);
+                Assert.Equal(pinned, editor.SimpleServerPreference);
+                Assert.Null(editor.SelectedSubscriptionServer);
+                Assert.Equal(action == "same-refreshed" ? saves + 1 : saves, store.SaveCount);
+                Assert.Equal(action == "same-refreshed" ? 1 : 0, http.SentRequests.Count);
+            }
+            Assert.True(editor.TryPrepareQuit());
+        }
+
+        using var reopened = Editor(store);
+        Assert.Equal(pinned, reopened.SimpleServerPreference);
+        Assert.Null(reopened.SelectedSubscriptionServer);
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed, "", statusCode: 503);
+        var started = false;
+        reopened.SimpleTunnelStart = (_, _, _) =>
+        {
+            started = true;
+            return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+        };
+        await reopened.SmpToggleConnectCommand.ExecuteAsync(null);
+        Assert.False(started);
+    }
+
+    [AvaloniaFact]
+    public async Task RevocationDuringSimpleProbeDoesNotStartTheSubmittedTunnel()
+    {
+        var settings = SavedChain();
+        settings.App.UiMode = "simple";
+        var feed = Assert.Single(settings.App.Subscriptions);
+        var direct = ServerUriParser.Parse(Exit());
+        feed.Servers = [direct];
+        settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(direct);
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = Editor(store);
+        vm.SmpInput = Feed;
+        var temporary = Directory.CreateTempSubdirectory("vpnrouter-submit-revocation-");
+        try
+        {
+            var path = Path.Combine(temporary.FullName, "config.yaml");
+            vm.OverrideRejectionJournal = new SubscriptionRejectionJournal(path);
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed, "", statusCode: 503);
+            var probed = false;
+            vm.SimpleProbe = (rows, _) =>
+            {
+                probed = true;
+                new SubscriptionRejectionJournal(path).Record(new(feed, feed.Servers, feed, true,
+                    "Hysteria2 pinSHA256", feed.LastRefreshedAt));
+                return Task.FromResult(rows.Select(row => new ServerLiveness(row, Alive: true, LatencyMs: 12)).ToList());
+            };
+            var started = false;
+            vm.SimpleTunnelStart = (_, _, _) =>
+            {
+                started = true;
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+            };
+
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null);
+
+            Assert.True(probed);
+            Assert.False(started);
+            Assert.NotEmpty(vm.SmpErrorText);
+        }
+        finally { temporary.Delete(recursive: true); }
+    }
+
+    [AvaloniaFact]
+    public async Task ConnectedRejectionAndSubsequentRefreshDoNotSubmitServiceSettings()
+    {
+        var store = new InMemorySettingsStore();
+        store.Save(SavedChain(), AppPaths.ConfigYamlPath);
+        using var vm = Editor(store);
+        vm.IsConnected = true;
+        Assert.NotNull(vm.SelectedSubscriptionServer);
+        var saves = store.SaveCount;
+        var reconnects = 0;
+        vm.SubscriptionRefreshReconnect = _ =>
+        {
+            reconnects++;
+            return Task.CompletedTask;
+        };
+
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed,
+            Body("changed") + "\nhy2://fixture@unsupported.invalid:443?insecure=1&pinSHA256=fixture");
+        await vm.RefreshAllSubscriptionsCommand.ExecuteAsync(null);
+        Assert.Equal(8443, vm.SubscriptionServers.Single(row => row.SourceEntry.OutboundId == "fresh").SourceEntry.Port);
+
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed, Body("changed").Replace("8443", "9443"));
+        await vm.RefreshAllSubscriptionsCommand.ExecuteAsync(null);
+        Assert.Equal(9443, vm.SubscriptionServers.Single(row => row.SourceEntry.OutboundId == "fresh").SourceEntry.Port);
+        Assert.Equal(saves, store.SaveCount);
+        Assert.Equal(0, reconnects);
+        Assert.True(vm.IsConnected);
+    }
+
     private sealed class WaitForEdit(IHttpClient http, TaskCompletionSource entered, Task release) : IHttpClient
     {
         public async Task<HttpResponse> SendAsync(HttpRequest request, CancellationToken ct = default)

@@ -123,6 +123,199 @@ proxies:
     }
 
     [Fact]
+    public void ParseBody_ClashYaml_PreservesEarlyDataOnChainedWsExit()
+    {
+        const string yaml = """
+            proxies:
+              - name: upstream
+                type: vless
+                server: upstream.example
+                port: 443
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+                tls: true
+              - name: exit
+                type: vless
+                server: exit.example
+                port: 443
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeef
+                network: ws
+                tls: true
+                dialer-proxy: upstream
+                ws-opts:
+                  path: /ws
+                  max-early-data: 2048
+                  early-data-header-name: Sec-WebSocket-Protocol
+            """;
+        var entries = SubscriptionFetcher.ParseBody(yaml);
+        var upstream = Assert.Single(entries, entry => entry.Name == "upstream");
+        var exit = Assert.Single(entries, entry => entry.Name == "exit");
+
+        Assert.NotEmpty(upstream.OutboundId);
+        Assert.Equal(upstream.OutboundId, exit.DetourVia);
+        Assert.Equal("/ws", exit.Transport.Path);
+        Assert.Equal(2048u, exit.Transport.MaxEarlyData);
+        Assert.Equal("Sec-WebSocket-Protocol", exit.Transport.EarlyDataHeaderName);
+    }
+
+    [Theory]
+    [InlineData("true", "httpupgrade")]
+    [InlineData("false", "ws")]
+    public void ParseBody_ClashHttpUpgradeFlagKeepsTheRequiredDetour(string flag, string expectedTransport)
+    {
+        var body = $$"""
+            proxies:
+              - name: hop
+                type: vless
+                server: hop.example
+                port: 443
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+                tls: true
+              - name: exit
+                type: vless
+                server: exit.example
+                port: 443
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeef
+                network: ws
+                tls: true
+                dialer-proxy: hop
+                ws-opts: {path: /upgrade, v2ray-http-upgrade: {{flag}}}
+            """;
+
+        var rows = SubscriptionFetcher.ParseBody(body);
+        var hop = Assert.Single(rows, row => row.Name == "hop");
+        var exit = Assert.Single(rows, row => row.Name == "exit");
+        Assert.NotEmpty(hop.OutboundId);
+        Assert.Equal(hop.OutboundId, exit.DetourVia);
+        Assert.Equal(expectedTransport, exit.Transport.Type);
+    }
+
+    [Theory]
+    [InlineData("v2ray-http-upgrade: true, v2ray-http-upgrade-fast-open: true", "VLESS HTTPUpgrade fast open")]
+    [InlineData("v2ray-http-upgrade: true, max-early-data: 2048", "VLESS HTTPUpgrade Early Data")]
+    [InlineData("v2ray-http-upgrade: true, path: '/upgrade?ed=2048'", "VLESS HTTPUpgrade Early Data")]
+    [InlineData("v2ray-http-upgrade: wrong", "VLESS HTTPUpgrade options")]
+    [InlineData("v2ray-http-upgrade: true, V2RAY-HTTP-UPGRADE: false", "VLESS HTTPUpgrade options")]
+    [InlineData("V2RAY-HTTP-UPGRADE: false, v2ray-http-upgrade: true", "VLESS HTTPUpgrade options")]
+    public void ParseBody_UnrepresentableClashHttpUpgradeDoesNotBecomeWebSocket(string options, string rejection)
+    {
+        var body = $$"""
+            proxies:
+              - name: upgrade
+                type: vless
+                server: edge.example
+                port: 443
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+                network: ws
+                tls: true
+                ws-opts: { {{options}} }
+              - name: ordinary
+                type: vless
+                server: other.example
+                port: 443
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeef
+            """;
+
+        var links = ClashYamlParser.ParseProxiesToUris(body, out var skippedChains, out var rejectedOption);
+
+        Assert.Equal(rejection, rejectedOption);
+        Assert.False(skippedChains);
+        Assert.Equal("ordinary", ServerUriParser.Parse(Assert.Single(links)).Name);
+    }
+
+    [Fact]
+    public void ParseBody_ClashYaml_RejectsUnresolvedNestedWsMerge()
+    {
+        const string yaml = """
+            proxies:
+              - name: needs-auth
+                type: vless
+                server: edge.example
+                port: 443
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+                tls: true
+                network: ws
+                ws-opts: {<<: {headers: {Authorization: fixture}}}
+              - name: ordinary
+                type: vless
+                server: other.example
+                port: 443
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+            """;
+
+        Assert.Equal("ordinary", Assert.Single(SubscriptionFetcher.ParseBody(yaml)).Name);
+    }
+
+    [Fact]
+    public void ParseBody_ClashShadowsocks_MapsPluginAndKeepsLegacyUotDefault()
+    {
+        const string yaml = """
+            proxies:
+              - name: ss-fixture
+                type: ss
+                server: edge.example
+                port: 443
+                cipher: aes-128-gcm
+                password: fixture
+                udp-over-tcp: true
+                plugin: v2ray-plugin
+                plugin-opts:
+                  mode: websocket
+                  host: cdn.example
+                  path: "/path;other=x"
+                  tls: true
+                  mux: false
+            """;
+
+        var row = Assert.Single(SubscriptionFetcher.ParseBody(yaml));
+        Assert.Equal("v2ray-plugin", row.Plugin);
+        Assert.Equal(@"mode=websocket;host=cdn.example;path=/path\;other\=x;tls;mux=0", row.PluginOpts);
+        Assert.Equal((byte)1, row.ShadowsocksUotVersion);
+        Assert.Empty(SubscriptionFetcher.ParseBody(yaml.Replace("mux: false", "headers: {Origin: fixture}")));
+    }
+
+    [Fact]
+    public void ParseBody_ClashYaml_KeepsHysteria2PortRangesWithoutScalarPort()
+    {
+        const string yaml = """
+            proxies:
+              - name: hopping
+                type: hysteria2
+                server: edge.example
+                ports: 8443,20000-20002
+                password: fixture
+                up: 1 Gbps
+                down: 80 Mbps
+            """;
+
+        var entry = Assert.Single(SubscriptionFetcher.ParseBody(yaml));
+        Assert.Equal(8443, entry.Port);
+        Assert.Equal("8443:8443,20000:20002", entry.HysteriaPortRanges);
+        Assert.Equal(1000, entry.HysteriaUpMbps);
+        Assert.Equal(80, entry.HysteriaDownMbps);
+    }
+
+    [Fact]
+    public void ParseBody_ClashYaml_DoesNotImportPinnedHysteria2AsUnpinned()
+    {
+        const string yaml = """
+            proxies:
+              - name: pinned
+                type: hysteria2
+                server: edge.example
+                port: 443
+                password: fixture
+                fingerprint: fixture-pin
+                skip-cert-verify: true
+              - name: unpinned
+                type: hysteria2
+                server: other.example
+                port: 443
+                password: fixture
+            """;
+        Assert.Equal("unpinned", Assert.Single(SubscriptionFetcher.ParseBody(yaml)).Name);
+    }
+
+    [Fact]
     public void ParseProxiesToUris_EmptyOrMalformed_ReturnsEmptyNeverThrows()
     {
         Assert.Empty(ClashYamlParser.ParseProxiesToUris(""));

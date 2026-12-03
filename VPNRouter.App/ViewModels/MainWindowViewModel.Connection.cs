@@ -9,7 +9,27 @@ namespace VPNRouter.App.ViewModels;
 
 public partial class MainWindowViewModel
 {
+    private SubscriptionRejectionJournal? _overrideRejectionJournal;
+    internal SubscriptionRejectionJournal? OverrideRejectionJournal
+    {
+        get => _overrideRejectionJournal;
+        set
+        {
+            _overrideRejectionJournal = value;
+            _engine.LaunchJournal = RejectionJournal;
+        }
+    }
+
+    private SubscriptionRejectionJournal? RejectionJournal =>
+        OverrideRejectionJournal ?? SubscriptionRejectionJournal.ForStore(_settingsStore);
+
     internal AppSettings CaptureConnectionSettings() => VpnEngine.CopySessionSettings(_settings);
+
+    private bool CanSubmitDesktopSettings(AppSettings snapshot)
+    {
+        try { return RejectionJournal?.HasRevokedCache(snapshot) != true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
 
     private void OnAutoFailoverMessage(string message)
     {
@@ -322,6 +342,9 @@ public partial class MainWindowViewModel
                 if (startOverride == null)
                     await PrepareColdStartAsync();
 
+                if (RejectionJournal?.RetireRevokedCaches(capturedSettings) == true)
+                    throw new UnsupportedServerOptionException("previously rejected subscription cache");
+
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 cts.CancelAfter(TimeSpan.FromSeconds(
                     Internals.TwoPhaseStartCoordinator.DefaultPhaseABudget.TotalSeconds +
@@ -470,9 +493,15 @@ public partial class MainWindowViewModel
 
     private async Task<(Task StartTask, Internals.TwoPhaseStartOutcome Outcome)> RunTwoPhaseStartAsync(
         AppSettings capturedSettings, CancellationToken ct, bool skipConflictCheck)
+        => await RunGuardedTwoPhaseStartAsync(capturedSettings, ct, skipConflictCheck,
+            () => CanSubmitDesktopSettings(capturedSettings));
+
+    private async Task<(Task StartTask, Internals.TwoPhaseStartOutcome Outcome)> RunGuardedTwoPhaseStartAsync(
+        AppSettings capturedSettings, CancellationToken ct, bool skipConflictCheck, Func<bool> mayLaunchTunnel)
     {
         var startTask = Task.Run(
-            () => _engine.StartAsync(capturedSettings, ct, skipConflictCheck),
+            () => _engine.StartAsync(capturedSettings, ct, skipConflictCheck, restoreAcceptedImport: false,
+                mayLaunchTunnel: mayLaunchTunnel),
             ct);
 
         var outcome = await Internals.TwoPhaseStartCoordinator.RunAsync(
@@ -655,10 +684,10 @@ public partial class MainWindowViewModel
         CustomConfig
     }
 
-    private void WarnServiceManagedReconnect(string newServerName)
+    private void WarnServiceManagedReconnect(string newServerName, bool selectionSaved = false)
     {
         MarkRoutingSettingsChanged();
-        try { SaveSettings(); }
+        try { if (!selectionSaved) SaveSettings(); }
         catch (Exception ex)
         {
             _logger.Warning("[VM] Service-managed selection save failed ({ErrorType})", ex.GetType().Name);
@@ -670,12 +699,13 @@ public partial class MainWindowViewModel
             : $"Selected {newServerName}. Click Apply to confirm the switch with the service.";
     }
 
-    private async Task ReconnectAsync(string configName, ReconnectIntent intent = ReconnectIntent.Follow)
+    private async Task ReconnectAsync(string configName, ReconnectIntent intent = ReconnectIntent.Follow, bool selectionSaved = false,
+        Func<AppSettings, bool>? verifySelection = null)
     {
         if (_isReconnecting) return;
         if (IsServiceManagedVpn)
         {
-            WarnServiceManagedReconnect(configName);
+            WarnServiceManagedReconnect(configName, selectionSaved);
             return;
         }
         _isReconnecting = true;
@@ -707,7 +737,7 @@ public partial class MainWindowViewModel
                 IsVlessMode = false;
             }
 
-            SaveSettings();
+            if (!selectionSaved) SaveSettings();
             _settings = _settingsStore.Load(AppPaths.ConfigYamlPath);
 
             _logger.Information(
@@ -723,7 +753,7 @@ public partial class MainWindowViewModel
             {
                 _settings.App.ConfigMode = "generated";
                 _settings.Vless.Servers = Servers.Select(s => s.ToEntry()).ToList();
-                _settings.Vless.ActiveServer = configName;
+                _settings.Vless.ActiveServer = SelectedServer?.Name ?? configName;
                 _logger.Information(
                     "[VM] Reconnecting with {Count} manual servers", _settings.Vless.Servers.Count);
             }
@@ -737,12 +767,27 @@ public partial class MainWindowViewModel
             }
 
             var capturedSettings = CaptureConnectionSettings();
+            var routeRejected = 0;
+            bool MayUseSettings()
+            {
+                if (Volatile.Read(ref routeRejected) != 0) return false;
+                if (CanSubmitDesktopSettings(capturedSettings) && verifySelection?.Invoke(capturedSettings) != false)
+                    return true;
+                Interlocked.Exchange(ref routeRejected, 1);
+                return false;
+            }
+            if (!MayUseSettings())
+            {
+                StatusText = Strings.ApplyFailed;
+                return;
+            }
             var skipConflictCheck = _skipVpnConflictThisSession;
             if (_engine.HasActiveTunnel)
             {
                 _logger.Information("[VM] ReconnectAsync applying new config via ApplyAsync(forceRestart=true)");
-                var applied = await Task.Run(() => _engine.ApplyAsync(
+                var applied = await Task.Run(() => _engine.ApplyGuardedSettingsAsync(
                     capturedSettings,
+                    MayUseSettings,
                     CancellationToken.None,
                     forceRestart: true));
                 if (applied)
@@ -760,6 +805,13 @@ public partial class MainWindowViewModel
                 _logger.Warning("[VM] ReconnectAsync ApplyAsync returned false and sing-box stopped; retrying startup");
             }
 
+            if (!MayUseSettings())
+            {
+                IsConnected = false;
+                StatusText = Strings.ApplyFailed;
+                ConnectButtonText = Strings.StartVPN;
+                return;
+            }
             if (!await Task.Run(_engine.TryPrepareColdReconnect))
             {
                 StatusText = Strings.ApplyFailed;
@@ -774,7 +826,8 @@ public partial class MainWindowViewModel
                     using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(
                         Internals.TwoPhaseStartCoordinator.DefaultPhaseABudget.TotalSeconds +
                         Internals.TwoPhaseStartCoordinator.DefaultPhaseBBudget.TotalSeconds));
-                    var (startTask, outcome) = await RunTwoPhaseStartAsync(capturedSettings, cts.Token, skipConflictCheck);
+                    var (startTask, outcome) = await RunGuardedTwoPhaseStartAsync(capturedSettings, cts.Token, skipConflictCheck,
+                        MayUseSettings);
 
                     if (outcome == Internals.TwoPhaseStartOutcome.PhaseATimeout)
                     {

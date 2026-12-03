@@ -18,6 +18,8 @@ public sealed class InMemorySettingsStore : ISettingsStore
     private Action<AppSettings>? _watcherCallback;
 
     public int SaveCount { get; private set; }
+    public bool FailSaves { get; set; }
+    public Action? BeforeConditionalPublish { get; set; }
 
     public (AppSettings Settings, string Path)? LastSave { get; private set; }
 
@@ -48,6 +50,7 @@ public sealed class InMemorySettingsStore : ISettingsStore
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (SafeMode.Enabled) return;
+        if (FailSaves) throw new IOException("Simulated settings save failure.");
 
         lock (_lock)
         {
@@ -56,6 +59,13 @@ public sealed class InMemorySettingsStore : ISettingsStore
             SaveCount++;
             LastSave = (settings, key);
         }
+    }
+
+    public bool TrySave(AppSettings settings, string? path, Func<Action, bool> publish)
+    {
+        if (SafeMode.Enabled) return false;
+        BeforeConditionalPublish?.Invoke();
+        return publish(() => Save(settings, path));
     }
 
     public string? ResetToDefaults(string? path = null)

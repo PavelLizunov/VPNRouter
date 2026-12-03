@@ -191,7 +191,24 @@ public class ConfigSanityCheckTests
         sink.AssertExcludes("fixture-parser-detail", result.Reason!);
     }
 
-    private sealed class MockHandler : HttpMessageHandler
+    [Fact]
+    public async Task ExitRetryDoesNotSendASecondRequestToAReplacedController()
+    {
+        bool current = true;
+        using var handler = new MockHandler([() =>
+        {
+            current = false;
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        }]);
+        using var client = new HttpClient(handler);
+        using var sanity = new ConfigSanityCheck(httpClient: client);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sanity.ProbeAsync(
+            new Uri("http://127.0.0.1:1234"), "fixture", TestContext.Current.CancellationToken,
+            dnstt: true, isCurrent: () => current));
+        Assert.Single(handler.Requests);
+    }
+
+    internal sealed class MockHandler : HttpMessageHandler
     {
         private readonly Queue<Func<HttpResponseMessage>> _responses;
 

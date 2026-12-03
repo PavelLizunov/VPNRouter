@@ -131,6 +131,128 @@ public sealed class SingBoxManagerProcessRunnerTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void GuardedLaunch_RejectsAtSpawnWithoutStartingCandidate(bool restart, bool afterPublish)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        const string acceptedJson = "{\"log\":{\"level\":\"info\"}}";
+        const string candidateJson = "{\"log\":{\"level\":\"debug\"}}";
+        var runner = new FakeProcessRunner();
+        var accepted = new FakeProcessHandle(pid: 4242);
+        runner.OnStart(_ => true, _ => accepted);
+        var exe = CreateStubExe();
+        try
+        {
+            using var manager = BuildManager(runner, exe);
+            if (restart) manager.StartWithJson(acceptedJson);
+            else File.WriteAllText(AppPaths.CurrentConfigPath, acceptedJson);
+
+            var feed = new SubscriptionEntry { Url = "https://revocation.invalid/fixture" };
+            var journal = new SubscriptionRejectionJournal(Path.Combine(_tempDataDir, "settings.yaml"));
+            var checks = 0;
+            var finalCheck = 2 + (restart ? 1 : 0) - (afterPublish ? 0 : 1);
+            bool MayLaunch()
+            {
+                if (++checks == finalCheck)
+                {
+                    if (restart) Assert.True(accepted.HasExited);
+                    Assert.Equal(afterPublish ? candidateJson : acceptedJson, File.ReadAllText(AppPaths.CurrentConfigPath));
+                    journal.Record(new(feed, [], feed, true, "Hysteria2 pinSHA256"));
+                }
+                return !journal.IsCacheRevoked(feed.Url, feed.LastRefreshedAt);
+            }
+
+            if (restart)
+                Assert.Equal(ConfigApplyState.LaunchRejectedAfterStop,
+                    manager.ReloadConfigJsonWithOutcome(candidateJson, forceRestart: true, mayReplaceTunnel: MayLaunch));
+            else
+                Assert.Throws<TunnelLaunchRejectedException>(() => manager.StartWithJson(candidateJson, MayLaunch));
+
+            Assert.Equal(finalCheck, checks);
+            Assert.Equal(restart ? 1 : 0, runner.StartCalls.Count);
+            Assert.Equal(SingBoxState.Stopped, manager.State);
+            Assert.Null(manager.OwnedProcessHandle);
+            Assert.False(manager.HasActiveTunnel);
+            Assert.Empty(Directory.GetFiles(AppPaths.ConfigDir, "current-*.tmp"));
+            if (afterPublish) Assert.False(File.Exists(AppPaths.CurrentConfigPath));
+            else Assert.Equal(acceptedJson, File.ReadAllText(AppPaths.CurrentConfigPath));
+        }
+        finally
+        {
+            File.Delete(exe);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void GuardedSpawnOrdersHotAndColdLaunchAgainstRevocation(bool restart, bool writerFirst)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The fixture uses the direct Windows launch path.");
+        const string candidate = "{\"log\":{\"level\":\"debug\"}}";
+        var settingsPath = Path.Combine(_tempDataDir, $"settings-{restart}-{writerFirst}.yaml");
+        var writer = new SubscriptionRejectionJournal(settingsPath);
+        var launcher = new SubscriptionRejectionJournal(settingsPath);
+        var feed = new SubscriptionEntry { Url = "https://revocation.invalid/fixture" };
+        var writerReachedBoundary = false;
+        var spawnReachedBoundary = false;
+        var calls = 0;
+        void Revoke() => writer.Record(new(feed, [], feed, true, "Hysteria2 pinSHA256"));
+        var runner = new FakeProcessRunner().OnStart(_ => true, _ =>
+        {
+            if (++calls == (restart ? 2 : 1))
+            {
+                spawnReachedBoundary = true;
+                Assert.False(writerFirst);
+                Assert.Throws<IOException>(() => writer.EnterSpawnOrder(TimeSpan.Zero));
+                Assert.False(writer.IsCacheRevoked(feed.Url, null));
+            }
+            return new FakeProcessHandle(pid: 48000 + calls);
+        });
+
+        var exe = CreateStubExe();
+        try
+        {
+            using var manager = BuildManager(runner, exe);
+            if (restart) manager.StartWithJson("{}");
+            manager.LaunchJournal = launcher;
+            var originalGeneration = manager.SpawnGeneration;
+            var checks = 0;
+            bool MayLaunch()
+            {
+                if (writerFirst && ++checks == (restart ? 2 : 1))
+                {
+                    Revoke();
+                    writerReachedBoundary = true;
+                    return true;
+                }
+                return !launcher.IsCacheRevoked(feed.Url, null);
+            }
+
+            if (restart)
+                Assert.Equal(writerFirst ? ConfigApplyState.LaunchRejectedAfterStop : ConfigApplyState.Confirmed,
+                    manager.ReloadConfigJsonWithOutcome(candidate, mayReplaceTunnel: MayLaunch));
+            else if (writerFirst)
+                Assert.Throws<TunnelLaunchRejectedException>(() => manager.StartWithJson(candidate, MayLaunch));
+            else
+                manager.StartWithJson(candidate, MayLaunch);
+
+            Assert.Equal(writerFirst, writerReachedBoundary);
+            Assert.Equal(!writerFirst, spawnReachedBoundary);
+            Assert.Equal(originalGeneration + (writerFirst ? 0 : 1), manager.SpawnGeneration);
+            if (!writerFirst) Revoke();
+            Assert.True(launcher.IsCacheRevoked(feed.Url, null));
+        }
+        finally { File.Delete(exe); }
+    }
+
     [Fact]
     public void Handle_Exited_FiresCrashed_EventBubblesToSubscriber()
     {

@@ -322,6 +322,18 @@
                     </WrapPanel>
                 </Grid>
             </Border>
+            <Border Name="ExitRecoveryNotice" IsVisible="{Binding ShowExitRecovery}"
+                    Background="{DynamicResource WarningBgBrush}" Padding="12,8">
+                <StackPanel Spacing="5">
+                    <TextBlock Text="{Binding ExitRecoveryText}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource WarningFgBrush}" AutomationProperties.LiveSetting="Polite"/>
+                    <WrapPanel>
+                        <Button Content="{Binding ExitRetryLabel}" Command="{Binding RetryExitCheckCommand}" Margin="0,0,8,2"/>
+                        <Button Content="{Binding ExitPickerLabel}" Command="{Binding ChooseExitServerCommand}"
+                                IsVisible="{Binding ShowExitPicker}" Margin="0,0,0,2"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
         </StackPanel>
 
         <Border Grid.Row="1" Padding="14,10,10,10" BorderThickness="0,0,0,1"

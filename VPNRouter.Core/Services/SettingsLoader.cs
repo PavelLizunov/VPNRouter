@@ -180,7 +180,12 @@ public static class SettingsLoader
         catch { }
     }
 
-    internal static AppSettings Copy(AppSettings settings) => Deserialize(Serialize(settings));
+    internal static AppSettings Copy(AppSettings settings)
+    {
+        var copy = Deserialize(Serialize(settings));
+        copy.ProjectedSubscriptionCaches = settings.ProjectedSubscriptionCaches;
+        return copy;
+    }
 
     internal static string GetSubmittedRevision(AppSettings settings) => GetRevision(Serialize(settings));
 
@@ -334,10 +339,23 @@ public static class SettingsLoader
             SaveCore(settings, path);
     }
 
-    private static void SaveCore(AppSettings settings, string? path)
+    internal static string? SaveServiceApply(AppSettings settings, string path, int managerPid)
+    {
+        lock (FileWriteLock)
+            return SaveCore(settings, path, managerPid);
+    }
+
+    internal static bool TrySave(AppSettings settings, string? path, Func<Action, bool> publish)
+    {
+        lock (FileWriteLock)
+            return SaveCore(settings, path, publish: publish) != null;
+    }
+
+    private static string? SaveCore(AppSettings settings, string? path, int? managerPid = null,
+        Func<Action, bool>? publish = null)
     {
         if (SafeMode.Enabled)
-            return;
+            return null;
 
         var configPath = path ?? DefaultConfigPath;
         if ((OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
@@ -351,6 +369,8 @@ public static class SettingsLoader
         }
 
         var yaml = Serialize(settings);
+        if (managerPid is int pid)
+            yaml = ServiceSettingsReceipt.StampApply(yaml, pid, new SubscriptionRejectionJournal(configPath).CaptureRevision());
 
         // Temp file, fsync, atomic rename: a crash mid-write must not truncate config.yaml.
         var tmp = configPath + ".tmp";
@@ -364,12 +384,15 @@ public static class SettingsLoader
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(tmp, configPath, overwrite: true);
+            void Publish() => File.Move(tmp, configPath, overwrite: true);
+            if (publish == null) Publish();
+            else if (!publish(Publish)) return null;
         }
         finally
         {
             try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
         }
+        return managerPid.HasValue ? GetRevision(yaml) : string.Empty;
     }
 
     private static FileSystemWatcher? _watcher;

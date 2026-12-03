@@ -37,6 +37,28 @@ internal static class DeepVerifyProbe
 
     public static IPAddress? KnownHostPublicIp { get; set; }
 
+    internal static Task<(bool ok, int latencyMs, string? err)> ProbeForSelectionAsync(
+        VerificationProxy proxy, TimeSpan httpTimeout, CancellationToken ct, int? udpPort = null) =>
+        ConfirmSelectionAsync((url, control, token) => ProbeViaProxyAsync(proxy, httpTimeout, token, url, control), ct,
+            udpPort is int port ? token => ProbeStunAsync(port, token) : null);
+
+    internal static async Task<(bool ok, int latencyMs, string? err)> ConfirmSelectionAsync(
+        Func<string, bool, CancellationToken, Task<(bool ok, int latencyMs, string? err)>> probe, CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? probeUdp = null)
+    {
+        ct.ThrowIfCancellationRequested();
+        var trace = probe($"{DeepVerifyConstants.ProbeUrl}?probe={Guid.NewGuid():N}", false, ct);
+        var control = probe($"{DeepVerifyConstants.NoContentProbeUrl}?probe={Guid.NewGuid():N}", true, ct);
+        var udp = probeUdp?.Invoke(ct);
+        await (udp == null ? Task.WhenAll(trace, control) : Task.WhenAll(trace, control, udp)).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        var result = await trace.ConfigureAwait(false);
+        if (!result.ok) return (false, 0, result.err);
+        if (!(await control.ConfigureAwait(false)).ok) return (false, 0, "HTTPS control check failed");
+        if (udp != null && !await udp.ConfigureAwait(false)) return (false, 0, "UDP traffic check failed");
+        return result;
+    }
+
     public static async Task<(bool ok, int latencyMs, string? err)> ProbeViaProxyAsync(
         VerificationProxy proxy, TimeSpan httpTimeout, CancellationToken ct,
         string probeUrl = DeepVerifyConstants.ProbeUrl, bool expectNoContent = false)

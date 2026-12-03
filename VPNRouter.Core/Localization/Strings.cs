@@ -28,6 +28,11 @@ public static partial class Strings
         OperatingSystem.IsAndroid() ? "Android" : "Linux";
 
     public static string TabServers => Ru ? "Серверы" : "Servers";
+    public static string ExitCheckUnverified => Ru
+        ? "Туннель запущен. В {0:T} не удалось подтвердить передачу трафика через VPN."
+        : "The tunnel is running. The check at {0:T} could not confirm traffic through the VPN.";
+    public static string ExitCheckRetry => Ru ? "Проверить снова" : "Check again";
+    public static string ExitChooseServer => Ru ? "Выбрать другой сервер" : "Choose another server";
     public static string TabApps => Ru ? "Приложения" : "Applications";
     public static string TabNetwork => Ru ? "Сеть" : "Network";
     public static string TabSettings => Ru ? "Настройки" : "Settings";
@@ -1121,6 +1126,10 @@ public static partial class Strings
     public static string SaveStatusUriInvalid => Ru
         ? "Невалидная ссылка сервера: {0}"
         : "Invalid server URI: {0}";
+
+    internal static string UnsupportedServerOption(string option) => Ru
+        ? $"Клиент не поддерживает параметр {option}. Профиль не добавлен."
+        : $"The client does not support the {option} option. The profile was not added.";
 
     public static string SaveStatusSubStored => Ru
         ? "URL подписки сохранён. Нажмите «Обновить» для загрузки списка серверов."

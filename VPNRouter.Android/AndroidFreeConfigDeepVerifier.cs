@@ -61,13 +61,21 @@ internal sealed class AndroidFreeConfigDeepVerifier(ILogger logger)
         }
     }
 
+    internal static Task<(bool ok, int latencyMs, string? err)> VerifyForSelectionAsync(
+        VlessServerEntry entry, string dpiMode, Func<bool> canVerify, CancellationToken ct) =>
+        RunProbeAsync(entry, DeepVerifyConstants.ProbeUrl, ct, canVerify, dpiMode);
+
     private static Task<(bool ok, int latencyMs, string? err)> RunProbeAsync(
-        VlessServerEntry entry, string url, CancellationToken ct) => Task.Run(async () =>
+        VlessServerEntry entry, string url, CancellationToken ct, Func<bool>? canVerify = null,
+        string? dpiMode = null) => Task.Run(async () =>
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(DeepVerifyConstants.OverallTimeout);
         var proxy = new VerificationProxy(NetPortUtil.FindFreePort());
-        var config = VlessDeepVerifier.BuildSingleOutboundConfig(entry, proxy, embedded: true);
+        int? udpPort = canVerify != null && ProtocolGroups.Of(entry) == ProtocolGroup.GamesVoice
+            ? NetPortUtil.FindFreeUdpPort() : null;
+        var config = VlessDeepVerifier.BuildSingleOutboundConfig(entry, proxy, embedded: true, udpPort: udpPort,
+            androidDpiMode: dpiMode ?? AndroidStorage.GetDpiBypassMode());
 
         // Reflection is required because the gomobile AAR is included without C# bindings.
         var loader = Application.Context.ClassLoader ?? throw new InvalidOperationException("Missing app class loader");
@@ -80,11 +88,20 @@ internal sealed class AndroidFreeConfigDeepVerifier(ILogger logger)
         using var close = bridge.GetMethod("close")!;
         using var json = new Java.Lang.String(config);
         timeout.Token.ThrowIfCancellationRequested();
+        if (canVerify?.Invoke() == false) return (false, 0, null);
         using var session = begin.Invoke(null, Application.Context, json)
             ?? throw new InvalidOperationException("Missing verification session");
-        return await AndroidVerificationSession.RunAsync(
+        return await AndroidVerificationSession.RunAsync<(bool ok, int latencyMs, string? err)>(
             () => ready.Invoke(session), () => cancel.Invoke(session), () => close.Invoke(session),
-            () => DeepVerifyProbe.ProbeViaProxyAsync(proxy, TimeSpan.FromSeconds(8), timeout.Token, url),
+            async () =>
+            {
+                var httpTimeout = TimeSpan.FromSeconds(8);
+                if (canVerify == null)
+                    return await DeepVerifyProbe.ProbeViaProxyAsync(proxy, httpTimeout, timeout.Token, url).ConfigureAwait(false);
+                if (!canVerify()) return (false, 0, null);
+                var result = await DeepVerifyProbe.ProbeForSelectionAsync(proxy, httpTimeout, timeout.Token, udpPort).ConfigureAwait(false);
+                return canVerify() ? result : (false, 0, null);
+            },
             timeout.Token).ConfigureAwait(false);
     }, ct);
 }

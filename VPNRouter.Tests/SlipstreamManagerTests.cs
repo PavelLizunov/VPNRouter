@@ -222,6 +222,125 @@ public class SlipstreamManagerTests
     }
 
     [Fact]
+    public void Start_WhenSubscriptionWasRevoked_DoesNotLaunchTheTransport()
+    {
+        var previousDataDir = AppPaths.DataDir;
+        var directory = Directory.CreateTempSubdirectory("vpnrouter-slipstream-revocation-");
+        try
+        {
+            AppPaths.OverrideDataDir(directory.FullName);
+            AppPaths.EnsureDirectories();
+            EnsureDummyBinary();
+            var feed = new SubscriptionEntry { Url = "https://fixture.invalid/subscription" };
+            var journal = new SubscriptionRejectionJournal(AppPaths.ConfigYamlPath);
+            journal.Record(new(feed, [], feed, true, "Hysteria2 pinSHA256"));
+            var runner = new FakeProcessRunner();
+            using var manager = new SlipstreamManager(runner: runner);
+            using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+
+            Assert.Throws<TunnelLaunchRejectedException>(() => manager.Start(MakeEntry(), port,
+                () => SubscriptionRejectionJournal.AdmitSpawn(journal, () => !journal.IsCacheRevoked(feed.Url, null))));
+            Assert.Empty(runner.StartCalls);
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previousDataDir);
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void TransportReuseRequiresTheSameRunningDnsRoute()
+    {
+        EnsureDummyBinary();
+        try
+        {
+            var original = MakeEntry();
+            var alternative = MakeEntry();
+            alternative.DnsDomain = "different.example.org";
+            var renamed = MakeEntry();
+            renamed.Name = "renamed";
+            renamed.Uuid = "00000000-0000-4000-8000-000000000002";
+            renamed.DnsDomain = $" {original.DnsDomain} ";
+            var (runner, _) = AliveRunner();
+            using var helper = new SlipstreamManager(runner: runner) { StartupProbeMs = 50 };
+            helper.Start(original);
+
+            Assert.True(SlipstreamManager.CanReuseTransport(helper, [original, renamed]));
+            Assert.NotNull(SlipstreamManager.ResolveTransport([original, renamed]));
+            Assert.False(SlipstreamManager.CanReuseTransport(helper, [alternative]));
+            Assert.False(SlipstreamManager.CanReuseTransport(helper, []));
+            Assert.Throws<SlipstreamException>(() => SlipstreamManager.ResolveTransport([original, alternative]));
+            foreach (var changed in new Action<VlessServerEntry>[]
+            {
+                entry => entry.DnsLeafCertPem = "different PEM",
+                entry => entry.DnsLeafFingerprint = SampleFingerprint,
+                entry => entry.DnsUseSystemResolver = true,
+                entry => entry.DnsResolvers = ["192.0.2.1:53"],
+                entry => entry.DnsAuthoritative = ["192.0.2.2:53"],
+                entry => entry.CongestionControl = "dcubic",
+            })
+            {
+                var replacement = MakeEntry();
+                changed(replacement);
+                Assert.False(SlipstreamManager.CanReuseTransport(helper, [replacement]));
+                Assert.Throws<SlipstreamException>(() => SlipstreamManager.ResolveTransport([original, replacement]));
+            }
+            Assert.Single(runner.StartCalls);
+        }
+        finally { CleanupFiles(); }
+    }
+
+    [Fact]
+    public void TransportReuseTracksActualSystemResolverArguments()
+    {
+        EnsureDummyBinary();
+        try
+        {
+            var original = MakeEntry();
+            original.DnsUseSystemResolver = true;
+            original.DnsResolvers = ["192.0.2.10:53"];
+            var changedFallback = MakeEntry();
+            changedFallback.DnsUseSystemResolver = true;
+            changedFallback.DnsResolvers = ["192.0.2.30:53"];
+            IReadOnlyList<string> currentResolvers = ["192.0.2.10:53"];
+            var (runner, _) = AliveRunner();
+            var reads = 0;
+            IReadOnlyList<string> ReadResolvers()
+            {
+                reads++;
+                return currentResolvers;
+            }
+            using var helper = new SlipstreamManager(null, runner, ReadResolvers) { StartupProbeMs = 50 };
+            var transport = Assert.IsType<SlipstreamManager.DnsTransport>(
+                SlipstreamManager.ResolveTransport([original, changedFallback], ReadResolvers));
+            Assert.Equal(1, reads);
+            currentResolvers = ["192.0.2.20:53"];
+            helper.Start(transport, SlipstreamManager.DefaultLocalPort, admitSpawn: null);
+            Assert.Equal(1, reads);
+
+            var arguments = Assert.Single(runner.StartCalls).Arguments.ToList();
+            Assert.Equal("192.0.2.10:53", arguments[arguments.IndexOf("-r") + 1]);
+            Assert.False(SlipstreamManager.CanReuseTransport(helper, [original, changedFallback]));
+            currentResolvers = ["192.0.2.10:53"];
+            Assert.True(SlipstreamManager.CanReuseTransport(helper, [original, changedFallback]));
+
+            currentResolvers = [];
+            Assert.True(SlipstreamManager.CanReuseTransport(helper, [original]));
+            var beforeReuse = reads;
+            Assert.False(SlipstreamManager.CanReuseTransport(helper, [original, changedFallback]));
+            Assert.Equal(beforeReuse + 1, reads);
+            Assert.Throws<SlipstreamException>(() =>
+                SlipstreamManager.ResolveTransport([original, changedFallback], ReadResolvers));
+            Assert.Single(runner.StartCalls);
+        }
+        finally { CleanupFiles(); }
+    }
+
+    [Fact]
     public void Start_FingerprintMismatch_ThrowsAndNeverSpawns()
     {
         EnsureDummyBinary();

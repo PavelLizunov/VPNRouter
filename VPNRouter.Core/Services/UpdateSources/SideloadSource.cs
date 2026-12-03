@@ -35,31 +35,13 @@ public sealed class SideloadSource : IUpdateSource
 
     public async Task<UpdateSourceInfo?> CheckAsync(CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(_settings.GitHubRepo))
-            return null;
+        if (string.IsNullOrWhiteSpace(_settings.GitHubRepo) ||
+            !UpdateChecker.TryParseSemVer(_currentVersion, out var current))
+            throw new InvalidOperationException("Android update check is not configured.");
 
-        if (!UpdateChecker.TryParseSemVer(_currentVersion, out var current))
-            return null;
-
-        var url = $"https://api.github.com/repos/{_settings.GitHubRepo}/releases?per_page=30";
-        var listResponse = await _http.SendAsync(
-            new HttpRequest(System.Net.Http.HttpMethod.Get, new Uri(url)),
-            ct).ConfigureAwait(false);
-        if (!listResponse.IsSuccess())
-            return null;
-
-        GitHubRelease[]? releases;
-        try
-        {
-            releases = JsonSerializer.Deserialize(
-                listResponse.AsString(), VPNRouter.Core.Json.AppJsonContext.Default.GitHubReleaseArray);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-        if (releases == null || releases.Length == 0)
-            return null;
+        var releases = await ReadReleaseCatalogAsync(ct).ConfigureAwait(false);
+        if (!ReleaseCandidates.Parse(releases).Any(release => release.Parsed.HasValue))
+            throw new InvalidOperationException("Android release catalog contains no usable release metadata.");
 
         var newer = ReleaseCandidates.NewerThan(releases, _settings.IsExperimental, current);
 
@@ -71,26 +53,12 @@ public sealed class SideloadSource : IUpdateSource
         if (apk == null ||
             !Uri.TryCreate(apk.BrowserDownloadUrl, UriKind.Absolute, out var apkUri) ||
             (apkUri.Scheme != Uri.UriSchemeHttp && apkUri.Scheme != Uri.UriSchemeHttps))
-            return null;
+            throw new InvalidOperationException("No compatible APK is available for the latest Android release.");
 
-        string? sha = null;
         var shaAsset = FindChecksumAsset(latest.Release.Assets, apk);
-        if (shaAsset != null &&
-            Uri.TryCreate(shaAsset.BrowserDownloadUrl, UriKind.Absolute, out var shaUri) &&
-            (shaUri.Scheme == Uri.UriSchemeHttp || shaUri.Scheme == Uri.UriSchemeHttps))
-        {
-            var shaResp = await _http.SendAsync(
-                new HttpRequest(System.Net.Http.HttpMethod.Get, shaUri),
-                ct).ConfigureAwait(false);
-            if (shaResp.IsSuccess())
-            {
-                var raw = shaResp.AsString().Trim().ToLowerInvariant();
-                if (raw.Contains(' '))
-                    raw = raw.Split(' ', 2)[0].Trim();
-                if (raw.Length == 64)
-                    sha = raw;
-            }
-        }
+        var sha = shaAsset == null ? null : await ReadChecksumAsync(shaAsset, ct).ConfigureAwait(false);
+        if (sha == null && (shaAsset != null || IsArm64Apk(apk.Name, latest.Tag)))
+            throw new InvalidOperationException("Android APK checksum is missing or invalid.");
 
         var notes = newer
             .Where(r => !string.IsNullOrWhiteSpace(r.Release.Body))
@@ -107,6 +75,37 @@ public sealed class SideloadSource : IUpdateSource
             ReleaseNotes: string.Join("\n\n", notes));
     }
 
+    private async Task<GitHubRelease[]> ReadReleaseCatalogAsync(CancellationToken ct)
+    {
+        const int pageSize = 30;
+        const int pageLimit = 10;
+        var catalog = new List<GitHubRelease>();
+        for (var page = 1; page <= pageLimit; page++)
+        {
+            var url = $"https://api.github.com/repos/{_settings.GitHubRepo}/releases?per_page={pageSize}&page={page}";
+            var response = await _http.SendAsync(
+                new HttpRequest(System.Net.Http.HttpMethod.Get, new Uri(url)), ct).ConfigureAwait(false);
+            if (!response.IsSuccess())
+                throw new InvalidOperationException("Android release catalog is unavailable.");
+
+            GitHubRelease[]? releases;
+            try
+            {
+                releases = JsonSerializer.Deserialize(
+                    response.AsString(), VPNRouter.Core.Json.AppJsonContext.Default.GitHubReleaseArray);
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidOperationException("Android release catalog is invalid.", ex);
+            }
+            if (releases is null || releases.Any(release => release == null))
+                throw new InvalidOperationException("Android release catalog is invalid.");
+            catalog.AddRange(releases);
+            if (releases.Length < pageSize) return catalog.ToArray();
+        }
+        throw new InvalidOperationException("Android release catalog is incomplete.");
+    }
+
     public async Task<string> DownloadAsync(
         UpdateSourceInfo info,
         IProgress<DownloadProgress>? progress = null,
@@ -115,10 +114,13 @@ public sealed class SideloadSource : IUpdateSource
         ArgumentNullException.ThrowIfNull(info);
         if (string.IsNullOrWhiteSpace(info.DownloadUrl))
             throw new InvalidOperationException("Update info has no download URL.");
+        var expectedSha = info.AssetSha256;
+        if ((expectedSha != null || IsArm64Apk(info.AssetName, info.Version)) && !IsValidSha256(expectedSha))
+            throw new InvalidOperationException("Android APK checksum is missing or invalid.");
 
         var apkPath = await _installer.DownloadApkAsync(info, progress, ct).ConfigureAwait(false);
 
-        if (!string.IsNullOrEmpty(info.AssetSha256))
+        if (expectedSha != null)
         {
             string actual;
             await using (var fs = File.OpenRead(apkPath))
@@ -126,12 +128,12 @@ public sealed class SideloadSource : IUpdateSource
                 var hash = await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false);
                 actual = Convert.ToHexStringLower(hash);
             }
-            if (!string.Equals(actual, info.AssetSha256, StringComparison.Ordinal))
+            if (!string.Equals(actual, expectedSha, StringComparison.OrdinalIgnoreCase))
             {
                 try { File.Delete(apkPath); } catch { }
                 throw new InvalidOperationException(
                     "APK checksum mismatch — download is corrupted or tampered. " +
-                    $"Expected: {info.AssetSha256}\nGot:      {actual}");
+                    $"Expected: {expectedSha}\nGot:      {actual}");
             }
         }
 
@@ -149,13 +151,29 @@ public sealed class SideloadSource : IUpdateSource
         return _installer.BeginInstallAsync(stagedPath, ct);
     }
 
+    private async Task<string?> ReadChecksumAsync(GitHubAsset asset, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(asset.BrowserDownloadUrl, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return null;
+
+        var response = await _http.SendAsync(new HttpRequest(System.Net.Http.HttpMethod.Get, uri), ct).ConfigureAwait(false);
+        if (!response.IsSuccess()) return null;
+
+        var value = response.AsString().Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        return IsValidSha256(value) ? value!.ToLowerInvariant() : null;
+    }
+
+    private static bool IsValidSha256(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
+
+    private static bool IsArm64Apk(string name, string version) =>
+        string.Equals(name, $"VPNRouter-v{version}-android-arm64.apk", StringComparison.OrdinalIgnoreCase);
+
     private static GitHubAsset? FindApkAsset(GitHubAsset[]? assets, string version)
     {
         if (assets == null) return null;
 
-        var arm64Name = $"VPNRouter-v{version}-android-arm64.apk";
-        var arm64 = assets.FirstOrDefault(a =>
-            string.Equals(a.Name, arm64Name, StringComparison.OrdinalIgnoreCase));
+        var arm64 = assets.FirstOrDefault(a => IsArm64Apk(a.Name, version));
         if (arm64 != null) return arm64;
 
         var legacy = assets.FirstOrDefault(a =>

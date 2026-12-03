@@ -4,30 +4,34 @@ using VPNRouter.Core.Models;
 namespace VPNRouter.Core.Services;
 
 internal sealed record SubscriptionCacheUpdate(SubscriptionEntry Origin, List<VlessServerEntry> PreviousRows,
-    SubscriptionEntry Candidate, bool Failed)
+    SubscriptionEntry Candidate, bool Failed, string? RejectedOption = null, DateTimeOffset? PreviousRefreshedAt = null)
 {
-    // Failed covers a transport/HTTP error and a response that yielded zero usable rows. An empty
-    // or unparseable body is not an authoritative "the grant was removed" signal.
-    internal static async Task<SubscriptionCacheUpdate> FetchAsync(SubscriptionEntry origin, ILogger? logger, CancellationToken ct)
+    internal static async Task<SubscriptionCacheUpdate> FetchAsync(SubscriptionEntry origin, ILogger? logger,
+        CancellationToken ct, SubscriptionRejectionJournal? journal = null)
     {
         var previous = origin.Servers;
+        var previousRefreshedAt = origin.LastRefreshedAt;
         // RefreshEntryAsync replaces the list and updates metadata. Keep those writes detached until
         // the selected chain has been checked against the proposed contents of every enabled feed.
         var candidate = new SubscriptionEntry
         {
             Id = origin.Id, Url = origin.Url, Enabled = origin.Enabled, Servers = previous,
-            UserInfo = origin.UserInfo, LastRefreshedAt = origin.LastRefreshedAt, LastServerCount = origin.LastServerCount
+            UserInfo = origin.UserInfo, LastRefreshedAt = origin.LastRefreshedAt, LastServerCount = origin.LastServerCount,
+            CacheRejected = origin.CacheRejected
         };
+        SubscriptionCacheUpdate update;
         try
         {
-            var count = await SubscriptionFetcher.RefreshEntryAsync(candidate, logger, ct);
-            return new(origin, previous, candidate, count == 0);
+            var (count, rejectedOption) = await SubscriptionFetcher.RefreshEntryWithRejectionAsync(candidate, logger, ct);
+            update = new(origin, previous, candidate, count == 0, rejectedOption, previousRefreshedAt);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
             logger?.Warning("[Subscription] Could not refresh a registered feed");
             return new(origin, previous, candidate, true);
         }
+        journal?.Record(update);
+        return update;
     }
 
     internal static bool TryPublish(IReadOnlyList<SubscriptionCacheUpdate> updates, IReadOnlyList<SubscriptionEntry> feeds,
@@ -43,7 +47,7 @@ internal sealed record SubscriptionCacheUpdate(SubscriptionEntry Origin, List<Vl
             var replacements = updates.ToDictionary(u => u.Origin, u => u.Candidate);
             var proposed = feeds.Where(f => f.Enabled).Select(f => replacements.GetValueOrDefault(f, f)).ToList();
             successor = chain.Match(proposed.FirstOrDefault(f => f.Id == chain.FeedId), proposed.SelectMany(f => f.Servers));
-            if (successor == null) return false;
+            if (successor == null && !updates.Any(update => update.RejectedOption != null)) return false;
         }
         foreach (var update in updates)
         {
@@ -53,6 +57,7 @@ internal sealed record SubscriptionCacheUpdate(SubscriptionEntry Origin, List<Vl
             source.UserInfo = candidate.UserInfo;
             source.LastRefreshedAt = candidate.LastRefreshedAt;
             source.LastServerCount = candidate.LastServerCount;
+            source.CacheRejected = candidate.CacheRejected;
         }
         return true;
     }

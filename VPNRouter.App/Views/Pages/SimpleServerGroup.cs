@@ -41,7 +41,5 @@ internal sealed partial class SimpleServerGroup : ObservableObject
     public bool HasSelectableServers { get; }
     public bool CanActivateCategory => CanAutoSelect || HasSelectableServers;
     public string SelectionHint { get; }
-    public string AutoText => Strings.SmpAutoInCategory;
-    public string AutoLabel => $"{Name}. {Strings.SmpSelectCategory}";
     public string DisclosureLabel => $"{(IsExpanded ? Strings.SmpCollapseCategory : Strings.SmpExpandCategory)} · {Name}";
 }
