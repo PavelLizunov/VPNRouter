@@ -415,7 +415,10 @@ public sealed class PostShipVerifierContractTests
         Assert.Contains("[int]$_.metadata.destinationPort -eq $destinationPort", probe, StringComparison.Ordinal);
         Assert.Contains("$expectedUdpTag", probe, StringComparison.Ordinal);
         Assert.Contains("Resolve-UdpProbePlan $config", probe, StringComparison.Ordinal);
-        Assert.Contains("Test-ProxyCapableChain 1 @('proxy') 'proxy' @($config.outbounds)", probe, StringComparison.Ordinal);
+        Assert.Contains("$probeOutbounds = @(Get-ProbeOutbounds $config)", probe, StringComparison.Ordinal);
+        Assert.Contains("Test-ProxyCapableChain 1 @('proxy') 'proxy' $probeOutbounds", probe, StringComparison.Ordinal);
+        var udpObservation = Slice(probe, "$observation = Get-UdpProxyObservation", "$row.ExactTupleCount");
+        Assert.Contains("$probeOutbounds", udpObservation, StringComparison.Ordinal);
         Assert.Contains("Copy-Item -LiteralPath (Join-Path $PSHOME 'powershell.exe')", probe, StringComparison.Ordinal);
         Assert.Contains("if ($child -and -not $child.HasExited)", probe, StringComparison.Ordinal);
         Assert.Contains("$row.Success = $valid -and $row.ProxyObserved -and -not $row.DirectObserved", probe, StringComparison.Ordinal);

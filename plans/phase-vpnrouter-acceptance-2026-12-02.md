@@ -539,3 +539,11 @@ case still timed out at 8 seconds with no matching socket. Do not waive the
 boundary check or infer a direct leak. Final state: no owned core and no TUN.
 No product binaries, release signing or Android device state changed as part
 of the verifier fix.
+
+The Linux check on `da95ddf7` failed one source-contract assertion that still
+required raw `config.outbounds` for HTTPS. Update the assertion to require the
+shared endpoint-aware list for both HTTPS and exact-socket UDP; keep the
+fixed destinations and fail-closed checks unchanged.
+Hook preflight on WINBRAT: 8 logical CPUs, 1% load, 12,702 MiB RAM free,
+0 MiB pagefile used, 28.52 GiB free and no build jobs. Use the previously
+verified task-local 10.0.404 SDK archive, not the shared 10.0.302 or 10.0.400.
