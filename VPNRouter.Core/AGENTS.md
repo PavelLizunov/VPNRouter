@@ -73,7 +73,7 @@ dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQua
 - Callers of `ConfigGenerator.Generate` MUST call `VlessServersResolver.Resolve` prior to generation to hydrate `Vless.Servers` in memory (handled automatically by `VpnEngine`).
 
 ### Capability-gated App-config Detours
-- Subscription requests advertise `X-VPNRouter-Capabilities` in this order: `detour-v1`, optional `dnstt-v1`, optional `turnrelay-v1`, `vmess-v1`. The optional entries require HTTPS and the matching `SingBoxFeatures` capability; `outbound` and `detour` URI fields are opaque identifiers and must not be derived from labels or endpoint addresses.
+- Subscription requests advertise `X-VPNRouter-Capabilities` with `detour-v1`, `vmess-v1` and `callsign-refresh-v1` over HTTP and HTTPS. `dnstt-v1`, `turnrelay-v1`, `trusttunnel-v1` and `mieru-v1` each require HTTPS and the matching `SingBoxFeatures` capability. Keep `outbound` and `detour` URI fields as opaque identifiers independent of labels and endpoint addresses.
 - A selected chained VLESS/VMess target must resolve exactly one usable upstream: VLESS or a complete `turnrelay://` hop. `GetActiveServers` includes that upstream and `ConfigGenerator` emits exactly `chain-entry` plus `proxy` with `proxy.detour = "chain-entry"`.
 - TurnRelay rows are hops only. Their `OutboundId` is the exact `id` from the URI JSON (never prefixed), stay out of normal and auto-select pools, and are rejected as standalone exits. Missing, duplicate, nested, unsupported, or platform-filtered upstreams fail closed; never fall back to a direct target connection.
 

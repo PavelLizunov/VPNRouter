@@ -50,7 +50,7 @@ public partial class MainWindowViewModel
                 previous?.SourceEntry, SelectedSubscriptionRoute()?.Route);
             if (SimpleServerPreference == null && selected == null && IsSubscribeConfig(_settings.App.ConfigMode) && source != null &&
                 (SubscriptionChainSelection.RequiresMatchingSuccessor(previous?.SourceEntry) ||
-                    SubscriptionChainSelection.IsDirectVless(previous?.SourceEntry)))
+                    SubscriptionChainSelection.IsDirect(previous?.SourceEntry)))
             {
                 foreach (var row in SubscriptionServers.Where(row => enabled.All(feed => feed.Id != row.SubscriptionId)).ToArray())
                     SubscriptionServers.Remove(row);
@@ -364,7 +364,7 @@ public partial class MainWindowViewModel
         if (submission == null && preference == null && IsSubscribeConfig(app.ConfigMode) &&
             SelectedSubscriptionServer is { } selectedRow &&
             (SubscriptionChainSelection.RequiresMatchingSuccessor(selectedRow.SourceEntry) ||
-                SubscriptionChainSelection.IsDirectVless(selectedRow.SourceEntry)) &&
+                SubscriptionChainSelection.IsDirect(selectedRow.SourceEntry)) &&
             feeds.FirstOrDefault(s => s.Id == selectedRow.SubscriptionId) is { } source)
             chain = new(source.Id, source.Url, selectedRow.SourceEntry, SelectedSubscriptionRoute()?.Route);
 
@@ -380,7 +380,7 @@ public partial class MainWindowViewModel
         {
             if (!SubscriptionCacheUpdate.TryPublish(updates, feeds, chain, out var successor))
                 return false;
-            if (successor != null) chain?.RebindPin(app, feeds, successor);
+            if (successor != null) chain!.RebindActive(app, feeds, successor);
             return true;
         }
         bool accepted;

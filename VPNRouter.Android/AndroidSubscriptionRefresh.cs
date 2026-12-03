@@ -138,7 +138,7 @@ internal static class AndroidSubscriptionRefresh
             !refreshed.Servers.Any(row => RowIdentity(row) == selectedIdentity))
         {
             var previous = previousRows.Find(row => row != null && RowIdentity(row) == selectedIdentity);
-            if (previous != null && SubscriptionChainSelection.IsDirectVless(previous))
+            if (previous != null && SubscriptionChainSelection.IsDirect(previous))
             {
                 var selection = new SubscriptionChainSelection(affected[0].Id, affected[0].Url, previous,
                     SubscriptionEntry.RouteKey(previous, previousRows));
@@ -147,8 +147,8 @@ internal static class AndroidSubscriptionRefresh
                     Id = affected[0].Id, Url = affected[0].Url,
                     Enabled = affected[0].Enabled, Servers = refreshed.Servers
                 };
-                directSuccessor = selection.Match(proposed, refreshed.Servers);
-                if (directSuccessor == null && !selection.CanAcceptMissingMatch(proposed))
+                directSuccessor = selection.Match(proposed, refreshed.Servers, out var ambiguous);
+                if (directSuccessor == null && !selection.CanAcceptMissingMatch(proposed, ambiguous))
                     return SaveResult.SelectionRejected;
             }
         }

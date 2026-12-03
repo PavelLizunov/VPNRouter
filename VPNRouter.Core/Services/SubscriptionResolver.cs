@@ -50,12 +50,7 @@ public static class SubscriptionResolver
                             enabled.SelectMany(s => s.Servers)) ?? throw new UnsupportedSubscriptionChainException();
                 }
                 if (selected != null)
-                {
-                    chain!.RebindPin(settings.App, settings.App.Subscriptions, selected);
-                    settings.App.ActiveSubscriptionServer = selected.Name;
-                    settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(selected);
-                    settings.App.ActiveSubscriptionId = chain!.FeedId;
-                }
+                    chain!.RebindActive(settings.App, settings.App.Subscriptions, selected);
             }
         }
 

@@ -74,6 +74,29 @@ public class SubscriptionEntry
     internal static string OutboundRouteKey(VlessServerEntry entry, bool ignoreVlessUuid = false) =>
         Hash(RouteOutbound(entry, ignoreVlessUuid));
 
+    internal static string? DirectCredentialRotationKey(VlessServerEntry entry)
+    {
+        if (UsesVlessOutbound(entry)) return OutboundRouteKey(entry, ignoreVlessUuid: true);
+
+        if (string.Equals(entry.Protocol, "vmess", StringComparison.OrdinalIgnoreCase) &&
+            Guid.TryParse(entry.Uuid, out _))
+        {
+            var outbound = Outbound(entry);
+            outbound.Remove(nameof(entry.Uuid));
+            return Hash(outbound);
+        }
+
+        if (entry.Awg is not { PrivateKey.Length: > 0 } ||
+            (!"amneziawg".Equals(entry.Protocol, StringComparison.OrdinalIgnoreCase) &&
+                !"awg".Equals(entry.Protocol, StringComparison.OrdinalIgnoreCase))) return null;
+        var route = Outbound(entry);
+        var awg = route[nameof(entry.Awg)]!.AsObject();
+        // Retain the peer public key and all tunnel settings when the client's keys rotate.
+        awg.Remove(nameof(AwgConfig.PrivateKey));
+        awg.Remove(nameof(AwgConfig.PresharedKey));
+        return Hash(route);
+    }
+
     internal static bool UsesVlessOutbound(VlessServerEntry server) =>
         string.Equals(server.Protocol ?? "vless", "vless", StringComparison.OrdinalIgnoreCase) &&
         server.Awg == null && server.Dnstt == null && !server.IsDnsTunnel && !server.IsTurnRelay;

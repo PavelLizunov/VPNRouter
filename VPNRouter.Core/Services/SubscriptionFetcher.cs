@@ -23,7 +23,7 @@ public static class SubscriptionFetcher
     private static readonly IReadOnlyDictionary<string, string> SubscriptionHeaders =
         new Dictionary<string, string>
         {
-            ["X-VPNRouter-Capabilities"] = "detour-v1, vmess-v1"
+            ["X-VPNRouter-Capabilities"] = "detour-v1, vmess-v1, callsign-refresh-v1"
         };
 
     private static IReadOnlyDictionary<string, string> GetSubscriptionHeaders(bool secure)
@@ -36,6 +36,7 @@ public static class SubscriptionFetcher
         capabilities.Add("vmess-v1");
         if (SingBoxFeatures.TrustTunnelAvailable) capabilities.Add("trusttunnel-v1");
         if (SingBoxFeatures.MieruAvailable) capabilities.Add("mieru-v1");
+        capabilities.Add("callsign-refresh-v1");
         return new Dictionary<string, string>
         {
             ["X-VPNRouter-Capabilities"] = string.Join(", ", capabilities),
@@ -255,7 +256,7 @@ public static class SubscriptionFetcher
         string Password,
         string OutboundId,
         string DetourVia,
-        string? VlessOptions,
+        string? OutboundOptions,
         string? VmessSecurity,
         int? AlterId,
         bool? TlsEnabled,
@@ -298,7 +299,8 @@ public static class SubscriptionFetcher
             Password: entry.Password,
             OutboundId: entry.OutboundId,
             DetourVia: entry.DetourVia,
-            VlessOptions: protocol == "vless" ? SubscriptionEntry.OutboundKey(entry) : null,
+            OutboundOptions: entry.Awg != null ? SubscriptionEntry.RowKey(entry)
+                : protocol == "vless" ? SubscriptionEntry.OutboundKey(entry) : null,
             VmessSecurity: isVmess ? entry.VmessSecurity : null,
             AlterId: isVmess ? entry.AlterId : null,
             TlsEnabled: isVmess ? entry.Tls?.Enabled : null,

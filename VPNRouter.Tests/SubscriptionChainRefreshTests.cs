@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Avalonia.Headless.XUnit;
 using VPNRouter.App.ViewModels;
 using VPNRouter.App.ViewModels.Internals;
@@ -30,6 +31,17 @@ public sealed class SubscriptionChainRefreshTests : IDisposable
 
     private static string RealityUri(string server, string binding) =>
         $"vless://{Uuid}@{server}:443?security=reality&sni=tls.invalid&pbk={RealityKey}&{binding}";
+
+    private static string DirectUri(string protocol, string server, string name, string? outbound = null,
+        string? credential = null, bool changedOptions = false) =>
+        protocol == "awg"
+            ? $"awg://{(changedOptions ? "OTHERPEER" : "PEER")}@{server}:51820" +
+                $"?private_key={credential ?? "PRIV"}&address=10.13.13.2/32#{name}"
+            : "vmess://" + Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                v = "2", add = server, port = "443", id = credential ?? Uuid, aid = "0", net = "tcp", ps = name,
+                outbound = outbound ?? string.Empty, tls = changedOptions ? "tls" : string.Empty,
+            }));
 
     private static AppSettings SelectedSettings(VlessServerEntry selected, bool pinned, params VlessServerEntry[] siblings)
     {
@@ -212,6 +224,179 @@ public sealed class SubscriptionChainRefreshTests : IDisposable
         Assert.Equal("service", successor?.Transport.Path);
         Assert.Equal(newEncoding, successor?.PacketEncoding);
         if (pinned) Assert.Equal(reloaded.App.ActiveSubscriptionRow, reloaded.App.SubscriptionPreference?.RowKey);
+    }
+
+    [Theory]
+    [InlineData("awg", false)]
+    [InlineData("awg", true)]
+    [InlineData("vmess", false)]
+    [InlineData("vmess", true)]
+    public async Task DirectRenamePreservesNonFirstSelectionAndPin(string protocol, bool pinned)
+    {
+        var previousAwg = SingBoxFeatures.OverrideAwg;
+        SingBoxFeatures.OverrideAwg = true;
+        try
+        {
+            var first = DirectUri(protocol, "first.invalid", "first");
+            var selected = ServerUriParser.Parse(DirectUri(protocol, "selected.invalid", "old"));
+            var settings = SelectedSettings(selected, pinned);
+            var feed = Assert.Single(settings.App.Subscriptions);
+            feed.Servers.Insert(0, ServerUriParser.Parse(first));
+            var foreign = new SubscriptionEntry { Url = Other };
+            settings.App.Subscriptions.Add(foreign);
+            SubscriptionFetcher.Http = new FakeHttpClient()
+                .Setup(Feed, first + "\n" + DirectUri(protocol, selected.Server, "new"))
+                .Setup(Other, DirectUri(protocol, selected.Server, "foreign"));
+
+            await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: true,
+                ct: TestContext.Current.CancellationToken);
+
+            var successor = feed.Servers[1];
+            Assert.Equal("new", successor.Name);
+            Assert.Equal(SubscriptionEntry.RouteKey(selected, feed.Servers), SubscriptionEntry.RouteKey(successor, feed.Servers));
+            Assert.Equal(feed.Id, settings.App.ActiveSubscriptionId);
+            Assert.Equal(SubscriptionEntry.RowKey(successor), settings.App.ActiveSubscriptionRow);
+            Assert.Equal("new", settings.Vless.ActiveServer);
+            Assert.Equal("foreign", Assert.Single(foreign.Servers).Name);
+            if (pinned) Assert.Equal(settings.App.ActiveSubscriptionRow, settings.App.SubscriptionPreference?.RowKey);
+        }
+        finally
+        {
+            SingBoxFeatures.OverrideAwg = previousAwg;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DirectVmessRenameRejectsAmbiguousOrForeignMatches(bool ambiguous)
+    {
+        var selected = ServerUriParser.Parse(DirectUri("vmess", "selected.invalid", "old"));
+        var settings = SelectedSettings(selected, pinned: false);
+        var owning = Assert.Single(settings.App.Subscriptions);
+        var foreign = new SubscriptionEntry { Url = Other };
+        settings.App.Subscriptions.Add(foreign);
+        var proposed = ambiguous
+            ? DirectUri("vmess", selected.Server, "new-a", "a") + "\n" + DirectUri("vmess", selected.Server, "new-b", "b")
+            : $"vless://{Uuid}@{selected.Server}:443#different-route";
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed, proposed)
+            .Setup(Other, DirectUri("vmess", selected.Server, "foreign"));
+
+        await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: true,
+            ct: TestContext.Current.CancellationToken);
+
+        Assert.Same(selected, Assert.Single(owning.Servers));
+        Assert.Empty(foreign.Servers);
+        Assert.Equal("old", settings.App.ActiveSubscriptionServer);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("renamed", "new")]
+    [InlineData("removed", "first")]
+    [InlineData("shared-socket", "first")]
+    [InlineData("same-label-incompatible", "first")]
+    [InlineData("ambiguous", "old")]
+    public async Task CategoryRefreshKeepsItsActiveRouteOrFallsBackWithinCategory(string scenario, string label)
+    {
+        var first = DirectUri("vmess", scenario == "shared-socket" ? "selected.invalid" : "first.invalid",
+            "first", changedOptions: scenario == "shared-socket");
+        var active = DirectUri("vmess", "selected.invalid", "old");
+        var selected = ServerUriParser.Parse(active);
+        var settings = SelectedSettings(selected, pinned: false);
+        var feed = Assert.Single(settings.App.Subscriptions);
+        var outsideCategory = $"vless://{Uuid}@outside.invalid:443?type=grpc&serviceName=service#outside-category";
+        feed.Servers.Insert(0, ServerUriParser.Parse(first));
+        feed.Servers.Insert(0, ServerUriParser.Parse(outsideCategory));
+        settings.App.SubscriptionPreference = SubscriptionServerPreference.InCategory(ProtocolGroup.Daily);
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = Editor(store);
+        vm.IsConnected = true;
+        vm.SubscriptionRefreshReconnect = _ => Task.CompletedTask;
+        Assert.Equal("old", vm.SelectedSubscriptionServer?.Name);
+        var refreshed = outsideCategory + "\n" + first;
+        refreshed += scenario switch
+        {
+            "renamed" => "\n" + DirectUri("vmess", selected.Server, "new"),
+            "same-label-incompatible" => "\n" + DirectUri("vmess", selected.Server, "old", changedOptions: true),
+            "ambiguous" => "\n" + DirectUri("vmess", selected.Server, "new-a", "a") +
+                "\n" + DirectUri("vmess", selected.Server, "new-b", "b"),
+            _ => string.Empty,
+        };
+        var http = new FakeHttpClient().Setup(Feed, refreshed);
+        SubscriptionFetcher.Http = http;
+
+        await vm.RefreshSubscriptionSilentAsync();
+
+        Assert.Single(http.SentRequests);
+        Assert.Equal(label, vm.SelectedSubscriptionServer?.Name);
+        var saved = Recovery(store);
+        Assert.Equal(ProtocolGroup.Daily, saved.App.SubscriptionPreference?.GetCategory());
+        Assert.Null(saved.App.SubscriptionPreference?.RowKey);
+        Assert.Equal(label, saved.App.ActiveSubscriptionServer);
+        Assert.Equal(feed.Id, saved.App.ActiveSubscriptionId);
+        var successor = Assert.Single(VlessServersResolver.GetActiveServers(saved));
+        Assert.Equal(label, successor.Name);
+        if (scenario == "shared-socket") Assert.True(successor.Tls.Enabled);
+    }
+
+    [Theory]
+    [InlineData("vmess", false, "rotated")]
+    [InlineData("vmess", true, "rotated")]
+    [InlineData("awg", false, "rotated")]
+    [InlineData("awg", true, "rotated")]
+    [InlineData("vmess", true, "ambiguous")]
+    [InlineData("awg", true, "ambiguous")]
+    [InlineData("vmess", false, "changed-label")]
+    [InlineData("awg", false, "changed-label")]
+    [InlineData("vmess", true, "changed-options")]
+    [InlineData("awg", true, "changed-options")]
+    public async Task DirectRotationRequiresAUniqueSameLabelAndRouteInItsOwnFeed(string protocol, bool pinned,
+        string scenario)
+    {
+        var previousAwg = SingBoxFeatures.OverrideAwg;
+        SingBoxFeatures.OverrideAwg = true;
+        try
+        {
+            var selected = ServerUriParser.Parse(DirectUri(protocol, "selected.invalid", "old"));
+            var settings = SelectedSettings(selected, pinned);
+            var feed = Assert.Single(settings.App.Subscriptions);
+            var foreign = new SubscriptionEntry { Url = Other };
+            settings.App.Subscriptions.Add(foreign);
+            var credential = protocol == "awg" ? "ROTATED" : RotatedUuid;
+            var owning = DirectUri(protocol, selected.Server, scenario == "changed-label" ? "new" : selected.Name,
+                credential: credential, changedOptions: scenario == "changed-options");
+            if (scenario == "ambiguous")
+                owning += "\n" + DirectUri(protocol, selected.Server, selected.Name,
+                    credential: protocol == "awg" ? "SECOND" : "00000000-0000-4000-8000-000000000003");
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed, owning)
+                .Setup(Other, DirectUri(protocol, selected.Server, selected.Name, credential: credential));
+
+            await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: true,
+                ct: TestContext.Current.CancellationToken);
+
+            var successor = Assert.Single(feed.Servers);
+            var accepted = scenario == "rotated";
+            if (accepted)
+            {
+                Assert.NotSame(selected, successor);
+                Assert.Equal(credential, successor.Awg?.PrivateKey ?? successor.Uuid);
+                Assert.Single(foreign.Servers);
+            }
+            else
+            {
+                Assert.Same(selected, successor);
+                Assert.Empty(foreign.Servers);
+            }
+            Assert.Equal(feed.Id, settings.App.ActiveSubscriptionId);
+            Assert.Equal(SubscriptionEntry.RowKey(successor), settings.App.ActiveSubscriptionRow);
+            Assert.Equal("old", settings.App.ActiveSubscriptionServer);
+            if (pinned) Assert.Equal(settings.App.ActiveSubscriptionRow, settings.App.SubscriptionPreference?.RowKey);
+        }
+        finally
+        {
+            SingBoxFeatures.OverrideAwg = previousAwg;
+        }
     }
 
     [Theory]

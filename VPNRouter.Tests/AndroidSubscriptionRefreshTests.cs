@@ -51,6 +51,51 @@ public class AndroidSubscriptionRefreshTests
     }
 
     [Theory]
+    [InlineData("amneziawg", false)]
+    [InlineData("vmess", false)]
+    [InlineData("vmess", true)]
+    public void DirectRenamePreservesTheNonFirstAndroidSelection(string protocol, bool ambiguous)
+    {
+        var previousAwg = SingBoxFeatures.OverrideAwg;
+        SingBoxFeatures.OverrideAwg = true;
+        try
+        {
+            VlessServerEntry Row(string name, string host) => new()
+            {
+                Name = name, Protocol = protocol, Server = host, Port = 443,
+                Uuid = protocol == "vmess" ? "00000000-0000-4000-8000-000000000001" : string.Empty,
+                Awg = protocol == "amneziawg" ? new AwgConfig
+                    { PeerPublicKey = "PEER", PrivateKey = "PRIV", Address = ["10.13.13.2/32"] } : null,
+            };
+            var first = Row("first", "first.invalid");
+            var old = Row("old", "selected.invalid");
+            var feed = new SubscriptionEntry { Id = "feed", Url = Feed, Servers = [first, old] };
+            var refreshed = new SubscriptionEntry
+            {
+                Id = feed.Id, Url = feed.Url, Servers = [first, Row("new", old.Server)],
+            };
+            if (ambiguous) refreshed.Servers.Add(Row("another", old.Server));
+            using var prefs = new PreferenceFile(new()
+            {
+                [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed })
+            });
+            prefs.Select(feed, old);
+
+            Assert.Equal(ambiguous ? SaveResult.SelectionRejected : SaveResult.CacheSaved,
+                AndroidSubscriptionRefresh.Save(refreshed, false, null, prefs.Read, prefs.Commit,
+                    JsonSerializerOptions.Default, prefs.ImportRevision));
+
+            var selected = Assert.IsType<VlessServerEntry>(prefs.Resolve());
+            Assert.Equal(ambiguous ? "old" : "new", selected.Name);
+            Assert.Equal(SubscriptionEntry.RouteKey(old, feed.Servers), SubscriptionEntry.RouteKey(selected, feed.Servers));
+        }
+        finally
+        {
+            SingBoxFeatures.OverrideAwg = previousAwg;
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task RejectedDirectVlessRefreshPreservesSelectionAndReportsWhy(bool ambiguous)

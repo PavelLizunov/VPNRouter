@@ -18,9 +18,18 @@ Verify share URIs and native sing-box JSON through generated proxy output.
 Cover supported Clash YAML fields where they map to the same semantics. Keep
 the existing XHTTP capability gate, TLS verification, cached row compatibility
 and fail-closed detour behavior. Preserve the selected VLESS configuration when
-its subscription refresh changes the display name. Configuration work in vpnctl
-is tracked in its own branch. Production deployment and client release are
+its subscription refresh changes the display name. Advertise
+`callsign-refresh-v1` for app-config and stock subscriptions over HTTP and HTTPS
+so the controller can retain the old labels for older clients. Configuration work
+in vpnctl is tracked in its own branch. Production deployment and client release are
 outside this change.
+
+Keep the selected route on a label-only refresh for direct launchable rows,
+including AWG and VMess, and retain the active row within a category preference.
+Only a unique equivalent route from the same registration can replace that
+selection. Keep the category preference and its fallback when a server is removed.
+Review follow-up covers distinct routes sharing an endpoint and same-label VMess
+and AWG credential rotation within one registration.
 
 ## How
 
@@ -52,6 +61,14 @@ outside this change.
    rejection cases passed the hosted test job at `39e217d6`, including 16 matrix
    and 21 refresh tests. A second review found remaining coverage around
    credential rotation on detoured routes and import compatibility.
+5. Existing capability tests pin the app-config header and cover HTTPS and HTTP
+   stock feeds, including the existing HTTPS requirements for optional transports.
+   The updated header assertions await hosted verification.
+6. Check direct AWG and VMess renames, duplicates in the same or a different
+   feed, and a non-first active row under a category preference. Review
+   regressions also exercise category fallback with a shared endpoint and
+   same-label rotation for VMess UUIDs and AWG client keys, including pinned rows.
+   Verify the desktop, headless and Android refresh paths through hosted checks.
 
 ## Outcome
 
@@ -65,3 +82,12 @@ detour legs may rotate UUIDs if the same feed supplies one match with the same
 labels and effective settings. Unsupported active options are rejected, while
 supported scalar headers and inactive defaults remain accepted. The ledger
 remains open through verification of the latest review follow-up.
+
+The rename capability is in the shared subscription request headers. Refresh
+matches label-only changes for direct AWG, VMess and other usable subscription
+rows by route within the same feed. Category refresh retains the exact active
+row on a proven rename and falls back within the category when the selected
+route is removed, including when another route uses the same endpoint. A unique
+VMess or AWG credential rotation preserves the selected label and route options.
+AWG rotation retains peer identity. The follow-up tests and builds await hosted
+verification.

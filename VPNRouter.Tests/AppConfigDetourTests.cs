@@ -72,7 +72,7 @@ public class AppConfigDetourTests
     }
 
     [Fact]
-    public async Task FetchAsync_SubscriptionFetch_SendsDetourCapabilityHeader()
+    public async Task FetchAsync_SubscriptionFetch_SendsCommonCapabilities()
     {
         const string subUrl = "https://provider.example/api/v1/app/config/test-device";
         var fake = new FakeHttpClient().Setup(subUrl, $"{OrdinaryUri}\n");
@@ -103,7 +103,7 @@ public class AppConfigDetourTests
                 string.Equals(h.Key, "X-VPNRouter-Capabilities", StringComparison.OrdinalIgnoreCase));
 
             Assert.NotNull(capHeader.Key);
-            Assert.Equal("detour-v1, vmess-v1", capHeader.Value);
+            Assert.Equal("detour-v1, vmess-v1, callsign-refresh-v1", capHeader.Value);
         }
         finally
         {

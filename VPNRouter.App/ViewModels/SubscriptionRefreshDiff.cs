@@ -26,11 +26,11 @@ internal static class SubscriptionRefreshDiff
         string? name, string? key, VlessServerEntry? previous, SubscriptionEntry.RouteIdentity? previousRoute)
     {
         if (source != null && previous != null &&
-            (SubscriptionChainSelection.RequiresMatchingSuccessor(previous) || SubscriptionChainSelection.IsDirectVless(previous)))
+            (SubscriptionChainSelection.RequiresMatchingSuccessor(previous) || SubscriptionChainSelection.IsDirect(previous)))
         {
             var selection = new SubscriptionChainSelection(source.Id, source.Url, previous, previousRoute);
-            var match = selection.Match(source, all);
-            if (match != null || !selection.CanAcceptMissingMatch(source)) return match;
+            var match = selection.Match(source, all, out var ambiguous);
+            if (match != null || !selection.CanAcceptMissingMatch(source, ambiguous)) return match;
         }
         var pool = (source?.Servers ?? all).Where(row => !row.IsTurnRelay);
         var exact = source?.FindExactRow(name, key);

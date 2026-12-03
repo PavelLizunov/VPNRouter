@@ -583,7 +583,7 @@ public partial class MainWindowViewModel
                         selectedName, selectedKey, previous, previousRoute);
                 if (preference == null && preferred == null &&
                     (SubscriptionChainSelection.RequiresMatchingSuccessor(previous) ||
-                        (selectedSource != null && SubscriptionChainSelection.IsDirectVless(previous))))
+                        (selectedSource != null && SubscriptionChainSelection.IsDirect(previous))))
                 {
                     SmpErrorText = Core.Localization.Strings.SmpSelectionUnavailable;
                     return;
@@ -675,6 +675,12 @@ public partial class MainWindowViewModel
     {
         // The editor and the engine must not share mutable servers after publishing the cache.
         _settings.App.SubscriptionPreference = submitted.App.SubscriptionPreference;
+        if (submitted.App.SubscriptionPreference is { CategoryName: not null })
+        {
+            _settings.App.ActiveSubscriptionId = submitted.App.ActiveSubscriptionId;
+            _settings.App.ActiveSubscriptionServer = submitted.App.ActiveSubscriptionServer;
+            _settings.App.ActiveSubscriptionRow = submitted.App.ActiveSubscriptionRow;
+        }
         var caches = VpnEngine.CopySessionSettings(submitted).App.Subscriptions
             .Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url));
         foreach (var live in liveRows)
