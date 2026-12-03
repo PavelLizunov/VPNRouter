@@ -210,9 +210,9 @@ public static partial class Strings
     internal static string SmpRefreshFailedEmpty => Ru
         ? "Не удалось загрузить серверы. Проверьте сеть или ссылку и повторите."
         : "Couldn't load servers. Check your network or link and try again.";
-    internal static string SmpRefreshChainPreserved => Ru
-        ? "Прежний список сохранён: активная цепочка отсутствует в обновлённой подписке."
-        : "Kept the previous list: the active server chain is missing in the updated subscription.";
+    internal static string SmpRefreshSelectionPreserved => Ru
+        ? "Прежний список сохранён. В обновлённой подписке не удалось однозначно найти выбранный сервер."
+        : "Kept the previous list because the update did not contain a unique match for the selected server.";
     internal static string SmpRefreshBlockedConnecting => Ru
         ? "Обновление недоступно, пока идёт подбор сервера. Дождитесь завершения или нажмите «Отмена»."
         : "Refresh is unavailable while selecting a server. Wait for it to finish or press Cancel.";

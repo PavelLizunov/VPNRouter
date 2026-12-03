@@ -2,6 +2,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Serilog;
 using VPNRouter.Core.Models;
 
@@ -258,14 +259,26 @@ internal static class SingBoxJsonSubscription
 
     private static string? MapVless(JsonElement ob, string hostPort, string name, out string? skipReason)
     {
+        if (!HasSupportedFields(ob, CanMapVlessOutboundField))
+        {
+            skipReason = "unsupported VLESS outbound options";
+            return null;
+        }
+
         skipReason = null;
         var uuid = Str(ob, "uuid");
         if (string.IsNullOrEmpty(uuid)) { skipReason = "missing uuid"; return null; }
 
         var q = new List<(string Key, string? Val)>();
 
-        var transport = Obj(ob, "transport") ?? default;
+        ob.TryGetProperty("transport", out var transport);
         var transportType = Str(transport, "type")?.ToLowerInvariant();
+        if (!CanMapVlessTransport(transport, transportType))
+        {
+            skipReason = "unsupported VLESS transport options";
+            return null;
+        }
+
         switch (transportType)
         {
             case null:
@@ -276,7 +289,11 @@ internal static class SingBoxJsonSubscription
             case "ws":
                 q.Add(("type", "ws"));
                 q.Add(("path", Str(transport, "path")));
-                q.Add(("host", HeaderValue(Obj(transport, "headers"), "Host")));
+                break;
+            case "httpupgrade":
+                q.Add(("type", "httpupgrade"));
+                q.Add(("path", Str(transport, "path")));
+                q.Add(("host", Str(transport, "host")));
                 break;
             case "grpc":
                 q.Add(("type", "grpc"));
@@ -295,11 +312,31 @@ internal static class SingBoxJsonSubscription
                 return null;
         }
 
-        var tls = Obj(ob, "tls") ?? default;
-        var reality = Obj(tls, "reality") ?? default;
-        var fingerprint = Str(Obj(tls, "utls") ?? default, "fingerprint");
+        if ((transportType is "ws" or "httpupgrade" or "xhttp") &&
+            transport.TryGetProperty("headers", out var headers) &&
+            !AddVlessHeaders(q, headers))
+        {
+            skipReason = "unsupported VLESS transport headers";
+            return null;
+        }
 
-        if (Bool(reality, "enabled"))
+        q.Add(("packetEncoding", Str(ob, "packet_encoding")));
+
+        ob.TryGetProperty("tls", out var tls);
+        if (!MapVlessTlsOptions(tls, q))
+        {
+            skipReason = "unsupported VLESS TLS options";
+            return null;
+        }
+
+        var tlsEnabled = Bool(tls, "enabled");
+        var reality = Obj(tls, "reality") ?? default;
+        var utls = Obj(tls, "utls") ?? default;
+        var fingerprint = Str(utls, "fingerprint");
+        if (string.IsNullOrEmpty(fingerprint)) fingerprint = "chrome";
+        if (!Bool(utls, "enabled")) fingerprint = null;
+
+        if (tlsEnabled && Bool(reality, "enabled"))
         {
             q.Add(("security", "reality"));
             q.Add(("sni", Str(tls, "server_name")));
@@ -307,12 +344,11 @@ internal static class SingBoxJsonSubscription
             q.Add(("pbk", Str(reality, "public_key")));
             q.Add(("sid", Str(reality, "short_id")));
         }
-        else if (Bool(tls, "enabled"))
+        else if (tlsEnabled)
         {
             q.Add(("security", "tls"));
             q.Add(("sni", Str(tls, "server_name")));
             q.Add(("fp", fingerprint));
-            q.Add(("alpn", StrList(tls, "alpn")));
             if (Bool(tls, "insecure")) q.Add(("allowInsecure", "1"));
         }
         else
@@ -322,7 +358,238 @@ internal static class SingBoxJsonSubscription
 
         q.Add(("flow", Str(ob, "flow")));
 
-        return $"vless://{Enc(uuid)}@{hostPort}{Query(q)}#{Enc(name)}";
+        return $"vless://{Enc(uuid)}@{hostPort}{Query(q, "packetEncoding")}#{Enc(name)}";
+    }
+
+    private static bool CanMapVlessOutboundField(JsonProperty field) => field.Name switch
+    {
+        "type" or "tag" or "server" or "server_port" or "uuid" or "tls" or "transport" => true,
+        "flow" or "detour" => IsOptionalString(field.Value),
+        "packet_encoding" => field.Value.ValueKind == JsonValueKind.Null ||
+            (field.Value.ValueKind == JsonValueKind.String && field.Value.GetString() is "" or "packetaddr" or "xudp"),
+        "network" => IsDefaultVlessNetwork(field.Value),
+        "multiplex" => !Bool(field.Value, "enabled") && HasSupportedFields(field.Value, option => option.Name switch
+        {
+            "enabled" or "padding" => IsOptionalBoolean(option.Value),
+            "protocol" => IsOptionalString(option.Value),
+            "max_connections" or "min_streams" or "max_streams" => IsOptionalInteger(option.Value),
+            "brutal" => HasSupportedFields(option.Value, brutal => brutal.Name switch
+            {
+                "enabled" => IsOptionalBoolean(brutal.Value),
+                "up_mbps" or "down_mbps" => IsOptionalInteger(brutal.Value),
+                _ => false,
+            }),
+            _ => false,
+        }),
+        // UDP-over-TCP is not a VLESS field in sing-box. Some legacy feeds include an off switch.
+        "udp_over_tcp" => IsOff(field.Value) || HasSupportedFields(field.Value, option => option.Name switch
+        {
+            "enabled" => IsOff(option.Value),
+            "version" => option.Value.ValueKind == JsonValueKind.Null ||
+                (option.Value.ValueKind == JsonValueKind.Number && option.Value.TryGetByte(out _)),
+            _ => false,
+        }),
+        // Match the resolver and keepalive settings the app writes when rebuilding a VLESS outbound.
+        "domain_resolver" => field.Value.ValueKind == JsonValueKind.Null ||
+            (field.Value.ValueKind == JsonValueKind.String && field.Value.GetString() is "" or "local-dns") ||
+            (Str(field.Value, "server") == "local-dns" && HasSupportedFields(field.Value, option => option.Name switch
+            {
+                "server" => true,
+                "strategy" => option.Value.ValueKind == JsonValueKind.Null ||
+                    (option.Value.ValueKind == JsonValueKind.String && option.Value.GetString() is "" or "as_is"),
+                _ => false,
+            })),
+        "tcp_keep_alive" or "tcp_keep_alive_interval" => IsDefaultDuration(field.Value) ||
+            (field.Value.ValueKind == JsonValueKind.String && field.Value.GetString() == "30s"),
+        "connect_timeout" or "fallback_delay" => IsDefaultDuration(field.Value),
+        "bind_interface" or "protect_path" or "netns" => field.Value.ValueKind == JsonValueKind.Null ||
+            (field.Value.ValueKind == JsonValueKind.String && field.Value.GetString() == ""),
+        "bind_address_no_port" or "reuse_addr" or "tcp_fast_open" or "tcp_multi_path" or
+            "disable_tcp_keep_alive" or "udp_fragment" => IsOff(field.Value),
+        "routing_mark" => field.Value.ValueKind == JsonValueKind.Null || IsZero(field.Value),
+        "inet4_bind_address" or "inet6_bind_address" or "network_strategy" => field.Value.ValueKind == JsonValueKind.Null,
+        "network_type" or "fallback_network_type" => field.Value.ValueKind == JsonValueKind.Null ||
+            (field.Value.ValueKind == JsonValueKind.Array && field.Value.GetArrayLength() == 0),
+        "domain_strategy" => field.Value.ValueKind == JsonValueKind.Null ||
+            (field.Value.ValueKind == JsonValueKind.String && field.Value.GetString() is "" or "as_is"),
+        _ => false,
+    };
+
+    private static bool IsDefaultVlessNetwork(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.Null) return true;
+        if (value.ValueKind != JsonValueKind.Array) return false;
+        if (value.GetArrayLength() == 0) return true;
+        return value.GetArrayLength() == 2 && value[0].ValueKind == JsonValueKind.String &&
+            value[1].ValueKind == JsonValueKind.String &&
+            (value[0].GetString(), value[1].GetString()) is ("tcp", "udp") or ("udp", "tcp");
+    }
+
+    private static bool CanMapVlessTransport(JsonElement transport, string? type) =>
+        transport.ValueKind == JsonValueKind.Undefined || HasSupportedFields(transport, field => field.Name switch
+        {
+            "type" => IsOptionalString(field.Value),
+            "path" when type is "ws" or "httpupgrade" or "xhttp" => IsOptionalString(field.Value),
+            "headers" when type is "ws" or "httpupgrade" or "xhttp" => true,
+            // The WebSocket client only consults the header name when MaxEarlyData is positive.
+            "max_early_data" when type == "ws" => field.Value.ValueKind == JsonValueKind.Null || IsZero(field.Value),
+            "early_data_header_name" when type == "ws" => IsOptionalString(field.Value),
+            "service_name" when type == "grpc" => IsOptionalString(field.Value),
+            "idle_timeout" or "ping_timeout" when type == "grpc" => IsDefaultDuration(field.Value),
+            "permit_without_stream" when type == "grpc" => IsOff(field.Value),
+            "host" when type is "httpupgrade" or "xhttp" => IsOptionalString(field.Value),
+            "mode" or "x_padding_bytes" when type == "xhttp" => IsOptionalString(field.Value),
+            "no_grpc_header" when type == "xhttp" => IsOptionalBoolean(field.Value),
+            "xmux" when type == "xhttp" => HasSupportedFields(field.Value, _ => false),
+            _ => false,
+        });
+
+    private static bool AddVlessHeaders(List<(string Key, string? Val)> q, JsonElement headers)
+    {
+        var values = new JsonObject();
+        if (!HasSupportedFields(headers, header =>
+        {
+            var value = header.Value;
+            if (value.ValueKind == JsonValueKind.Null ||
+                (value.ValueKind == JsonValueKind.Array && value.GetArrayLength() == 0)) return true;
+            if (value.ValueKind == JsonValueKind.Array && value.GetArrayLength() == 1) value = value[0];
+            if (value.ValueKind != JsonValueKind.String) return false;
+            values.Add(header.Name, value.GetString());
+            return true;
+        })) return false;
+
+        if (values.Count > 0) q.Add(("headers", values.ToJsonString()));
+        return true;
+    }
+
+    private static bool IsOff(JsonElement value) =>
+        value.ValueKind is JsonValueKind.False or JsonValueKind.Null;
+
+    private static bool IsOptionalInteger(JsonElement value) => value.ValueKind == JsonValueKind.Null ||
+        (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out _));
+
+    private static bool IsDefaultDuration(JsonElement value) => value.ValueKind == JsonValueKind.Null ||
+        (value.ValueKind == JsonValueKind.String && value.GetString() is "0" or "0s");
+
+    private static bool MapVlessTlsOptions(JsonElement tls, List<(string Key, string? Val)> q)
+    {
+        if (tls.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return true;
+        if (tls.ValueKind != JsonValueKind.Object ||
+            !TryReadUniqueProperty(tls, "enabled", out var enabled) ||
+            (enabled.ValueKind != JsonValueKind.Undefined && !IsOptionalBoolean(enabled)))
+            return false;
+        if (enabled.ValueKind != JsonValueKind.True) return true;
+
+        var reality = Obj(tls, "reality") ?? default;
+        var usesReality = Bool(reality, "enabled");
+        if (usesReality && (!Bool(Obj(tls, "utls") ?? default, "enabled") ||
+            !VlessUriParser.IsValidRealityShortId(Str(reality, "short_id"))))
+            return false;
+        if (!HasSupportedFields(tls, field => field.Name switch
+        {
+            "enabled" or "fragment" or "record_fragment" => IsOptionalBoolean(field.Value),
+            "server_name" => IsOptionalString(field.Value),
+            "insecure" => IsOptionalBoolean(field.Value) && (!usesReality || field.Value.ValueKind != JsonValueKind.True),
+            "alpn" => field.Value.ValueKind == JsonValueKind.Null || CanMapAlpn(field.Value) ||
+                (field.Value.ValueKind == JsonValueKind.Array && field.Value.EnumerateArray().All(CanMapAlpn)),
+            "fragment_fallback_delay" => field.Value.ValueKind == JsonValueKind.String,
+            "certificate" or "certificate_public_key_sha256" => true,
+            "utls" => HasSupportedFields(field.Value, option => option.Name switch
+            {
+                "enabled" => IsOptionalBoolean(option.Value),
+                "fingerprint" => IsOptionalString(option.Value),
+                _ => false,
+            }),
+            "reality" => HasSupportedFields(field.Value, option => option.Name switch
+            {
+                "enabled" => IsOptionalBoolean(option.Value),
+                "public_key" or "short_id" => IsOptionalString(option.Value),
+                _ => false,
+            }),
+            "ech" => HasSupportedFields(field.Value, option => option.Name switch
+            {
+                "enabled" => option.Value.ValueKind is JsonValueKind.False or JsonValueKind.Null,
+                "pq_signature_schemes_enabled" or "dynamic_record_sizing_disabled" => IsOptionalBoolean(option.Value),
+                "config" or "config_path" or "query_server_name" => true,
+                _ => false,
+            }),
+            "disable_sni" or "kernel_tx" or "kernel_rx" =>
+                field.Value.ValueKind is JsonValueKind.False or JsonValueKind.Null,
+            "engine" => field.Value.ValueKind == JsonValueKind.Null ||
+                (field.Value.ValueKind == JsonValueKind.String && field.Value.GetString() is "" or "go"),
+            "handshake_timeout" => field.Value.ValueKind == JsonValueKind.String &&
+                field.Value.GetString() is "0" or "0s",
+            "min_version" or "max_version" or "certificate_path" or "client_certificate_path" or
+                "client_key_path" or "spoof" or "spoof_method" =>
+                field.Value.ValueKind == JsonValueKind.Null ||
+                (field.Value.ValueKind == JsonValueKind.String && field.Value.GetString() == ""),
+            "client_certificate" or "client_key" => field.Value.ValueKind == JsonValueKind.Null ||
+                (field.Value.ValueKind == JsonValueKind.Array && field.Value.GetArrayLength() == 0) ||
+                (field.Value.ValueKind == JsonValueKind.String && field.Value.GetString() == ""),
+            "cipher_suites" or "curve_preferences" =>
+                field.Value.ValueKind == JsonValueKind.Null ||
+                (field.Value.ValueKind == JsonValueKind.Array && field.Value.GetArrayLength() == 0),
+            _ => false,
+        })) return false;
+
+        q.Add(("alpn", StrList(tls, "alpn")));
+        foreach (var key in new[] { "record_fragment", "fragment" })
+        {
+            if (tls.TryGetProperty(key, out var flag) && flag.ValueKind != JsonValueKind.Null)
+                q.Add((key, flag.GetBoolean() ? "true" : "false"));
+        }
+        q.Add(("fragment_fallback_delay", Str(tls, "fragment_fallback_delay")));
+
+        return AddTlsMaterial(q, tls, "certificate") &&
+            AddTlsMaterial(q, tls, "certificate_public_key_sha256");
+    }
+
+    private static bool TryReadUniqueProperty(JsonElement obj, string name, out JsonElement value)
+    {
+        value = default;
+        foreach (var field in obj.EnumerateObject())
+        {
+            if (!field.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (field.Name != name || value.ValueKind != JsonValueKind.Undefined) return false;
+            value = field.Value;
+        }
+        return true;
+    }
+
+    private static bool HasSupportedFields(JsonElement value, Func<JsonProperty, bool> supported)
+    {
+        if (value.ValueKind == JsonValueKind.Null) return true;
+        if (value.ValueKind != JsonValueKind.Object) return false;
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return value.EnumerateObject().All(field => names.Add(field.Name) && supported(field));
+    }
+
+    private static bool IsOptionalBoolean(JsonElement value) =>
+        value.ValueKind is JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null;
+
+    private static bool IsOptionalString(JsonElement value) =>
+        value.ValueKind is JsonValueKind.String or JsonValueKind.Null;
+
+    private static bool AddTlsMaterial(List<(string Key, string? Val)> q, JsonElement tls, string key)
+    {
+        if (!tls.TryGetProperty(key, out var value) || value.ValueKind == JsonValueKind.Null) return true;
+        if (value.ValueKind == JsonValueKind.String && value.GetString() is { } material)
+        {
+            if (material.Length == 0) return key == "certificate";
+            q.Add((key, material));
+            return true;
+        }
+
+        if (value.ValueKind != JsonValueKind.Array) return false;
+        bool hasMaterial = value.GetArrayLength() == 0;
+        foreach (var part in value.EnumerateArray())
+        {
+            if (part.ValueKind != JsonValueKind.String || part.GetString() is not { } text) return false;
+            if (text.Length == 0 && key != "certificate") return false;
+            hasMaterial |= !string.IsNullOrWhiteSpace(text);
+            q.Add((key, text));
+        }
+        return hasMaterial;
     }
 
     private static string? MapVmess(
@@ -679,10 +946,10 @@ internal static class SingBoxJsonSubscription
 
     private static string Enc(string s) => Uri.EscapeDataString(s);
 
-    private static string Query(List<(string Key, string? Val)> parts)
+    private static string Query(List<(string Key, string? Val)> parts, string? keepEmptyKey = null)
     {
         var joined = string.Join("&", parts
-            .Where(kv => !string.IsNullOrEmpty(kv.Val))
+            .Where(kv => !string.IsNullOrEmpty(kv.Val) || (kv.Val != null && kv.Key == keepEmptyKey))
             .Select(kv => $"{kv.Key}={Enc(kv.Val!)}"));
         return joined.Length == 0 ? string.Empty : "?" + joined;
     }

@@ -29,8 +29,8 @@ public partial class MainWindowViewModel
         if (IsConnected) HasPendingAppChanges = true;
     });
 
-    private (string? Feed, string Route)? SelectedSubscriptionRoute() => SelectedSubscriptionServer is { } row
-        ? (row.SubscriptionId, SubscriptionEntry.RouteKey(row.SourceEntry,
+    private (string? Feed, SubscriptionEntry.RouteIdentity Route)? SelectedSubscriptionRoute() =>
+        SelectedSubscriptionServer is { } row ? (row.SubscriptionId, SubscriptionEntry.RouteKey(row.SourceEntry,
             SubscriptionServers.Where(s => s.SubscriptionId == row.SubscriptionId).Select(s => s.SourceEntry))) : null;
 
     private void RebuildSubscriptionPool()
@@ -49,7 +49,8 @@ public partial class MainWindowViewModel
             var selected = SubscriptionRefreshDiff.FindRegisteredServer(source?.UnderlyingEntry, entries, name, key,
                 previous?.SourceEntry, SelectedSubscriptionRoute()?.Route);
             if (SimpleServerPreference == null && selected == null && IsSubscribeConfig(_settings.App.ConfigMode) && source != null &&
-                SubscriptionChainSelection.RequiresMatchingSuccessor(previous?.SourceEntry))
+                (SubscriptionChainSelection.RequiresMatchingSuccessor(previous?.SourceEntry) ||
+                    SubscriptionChainSelection.IsDirect(previous?.SourceEntry)))
             {
                 foreach (var row in SubscriptionServers.Where(row => enabled.All(feed => feed.Id != row.SubscriptionId)).ToArray())
                     SubscriptionServers.Remove(row);
@@ -177,7 +178,7 @@ public partial class MainWindowViewModel
         PartialFailure,
         FailedCached,
         FailedEmpty,
-        ChainPreserved,
+        SelectionPreserved,
     }
 
     private sealed record SubscriptionRefreshFeedback(
@@ -194,7 +195,7 @@ public partial class MainWindowViewModel
         SubscriptionRefreshFeedbackKind.PartialFailure
         or SubscriptionRefreshFeedbackKind.FailedCached
         or SubscriptionRefreshFeedbackKind.FailedEmpty
-        or SubscriptionRefreshFeedbackKind.ChainPreserved;
+        or SubscriptionRefreshFeedbackKind.SelectionPreserved;
 
     internal string SmpRefreshResultText
     {
@@ -218,8 +219,8 @@ public partial class MainWindowViewModel
                     Core.Localization.Strings.SmpRefreshFailedCached(countText),
                 SubscriptionRefreshFeedbackKind.FailedEmpty =>
                     Core.Localization.Strings.SmpRefreshFailedEmpty,
-                SubscriptionRefreshFeedbackKind.ChainPreserved =>
-                    Core.Localization.Strings.SmpRefreshChainPreserved,
+                SubscriptionRefreshFeedbackKind.SelectionPreserved =>
+                    Core.Localization.Strings.SmpRefreshSelectionPreserved,
                 _ => string.Empty,
             };
         }
@@ -285,7 +286,7 @@ public partial class MainWindowViewModel
                 }
                 var selectable = SmpSelectableServerCount;
                 var kind = succeededCount > 0
-                    ? SubscriptionRefreshFeedbackKind.ChainPreserved
+                    ? SubscriptionRefreshFeedbackKind.SelectionPreserved
                     : selectable > 0
                         ? SubscriptionRefreshFeedbackKind.FailedCached
                         : SubscriptionRefreshFeedbackKind.FailedEmpty;
@@ -362,7 +363,8 @@ public partial class MainWindowViewModel
         // not veto a feed replacement or a legacy DNSTT reconciliation.
         if (submission == null && preference == null && IsSubscribeConfig(app.ConfigMode) &&
             SelectedSubscriptionServer is { } selectedRow &&
-            SubscriptionChainSelection.RequiresMatchingSuccessor(selectedRow.SourceEntry) &&
+            (SubscriptionChainSelection.RequiresMatchingSuccessor(selectedRow.SourceEntry) ||
+                SubscriptionChainSelection.IsDirect(selectedRow.SourceEntry)) &&
             feeds.FirstOrDefault(s => s.Id == selectedRow.SubscriptionId) is { } source)
             chain = new(source.Id, source.Url, selectedRow.SourceEntry, SelectedSubscriptionRoute()?.Route);
 
@@ -378,7 +380,7 @@ public partial class MainWindowViewModel
         {
             if (!SubscriptionCacheUpdate.TryPublish(updates, feeds, chain, out var successor))
                 return false;
-            if (successor != null) chain?.RebindPin(app, feeds, successor);
+            if (successor != null) chain!.RebindActive(app, feeds, successor);
             return true;
         }
         bool accepted;
@@ -506,8 +508,13 @@ public partial class MainWindowViewModel
             var registered = Subscriptions.FirstOrDefault(s => s.Enabled && SimpleConnectPolicy.SameUrl(s.Url, url));
             if (registered != null)
             {
+                var previousFeedback = _lastSubscriptionRefreshFeedback;
                 await RefreshSubscriptionAsync(registered);
-                StatusText = registered.LastRefreshFailed ? Strings.SyncEmpty : Strings.SyncComplete(registered.CachedServerCount);
+                if (!ReferenceEquals(previousFeedback, _lastSubscriptionRefreshFeedback) &&
+                    _lastSubscriptionRefreshFeedback?.Kind == SubscriptionRefreshFeedbackKind.SelectionPreserved)
+                    StatusText = Core.Localization.Strings.SmpRefreshSelectionPreserved;
+                else
+                    StatusText = registered.LastRefreshFailed ? Strings.SyncEmpty : Strings.SyncComplete(registered.CachedServerCount);
                 return;
             }
             if (Subscriptions.Any(s => !s.Enabled && SimpleConnectPolicy.SameUrl(s.Url, url)))
@@ -533,7 +540,7 @@ public partial class MainWindowViewModel
                 var pool = Subscriptions.Where(s => s.Enabled).SelectMany(s => s.UnderlyingEntry.Servers).Concat(entries);
                 if (chain.Match(owner.UnderlyingEntry, pool) == null)
                 {
-                    StatusText = Strings.SyncEmpty;
+                    StatusText = Core.Localization.Strings.SmpSelectionUnavailable;
                     return;
                 }
                 Subscriptions.Add(CreateSubscriptionView(new SubscriptionEntry { Url = url, Name = "Default", Servers = entries }));

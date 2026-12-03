@@ -315,6 +315,10 @@ public class SingBoxOutbound
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Flow { get; set; }
 
+    [JsonPropertyName("packet_encoding")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PacketEncoding { get; set; }
+
     [JsonPropertyName("security")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? VmessSecurity { get; set; }
@@ -516,6 +520,10 @@ public class TlsConfig
 
     [JsonPropertyName("insecure")]
     public bool Insecure { get; set; } = false;
+
+    [JsonPropertyName("certificate")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Certificate { get; set; }
 
     [JsonPropertyName("certificate_public_key_sha256")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

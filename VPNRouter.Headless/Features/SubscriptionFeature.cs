@@ -263,17 +263,24 @@ public sealed class SubscriptionFeature
         VlessServerEntry? successor = null;
         if (chain != null)
         {
-            successor = chain.Match(subs.FirstOrDefault(s => s.Id == chain.FeedId),
-                subs.Where(s => s.Enabled).SelectMany(s => s.Servers));
-            if (successor == null) throw new RouterException("subscription_refresh_failed");
+            var source = subs.FirstOrDefault(s => s.Id == chain.FeedId);
+            successor = chain.Match(source, subs.Where(s => s.Enabled).SelectMany(s => s.Servers), out var ambiguous);
+            if (successor == null && !chain.CanAcceptMissingMatch(source, ambiguous))
+                throw new RouterException("subscription_refresh_failed");
         }
         RemoveRetiredCopies(settings, previousRows, targets.Any(s => s.Url == app.SubscriptionUrl));
         ReconcileActiveSubscriptionServer(settings);
         if (successor != null)
         {
-            app.ActiveSubscriptionServer = settings.Vless.ActiveServer = successor.Name;
-            app.ActiveSubscriptionId = chain!.FeedId;
-            app.ActiveSubscriptionRow = SubscriptionEntry.RowKey(successor);
+            chain!.RebindActive(app, subs, successor);
+            settings.Vless.ActiveServer = successor.Name;
+        }
+        else if (SubscriptionServerPreference.For(app) is { CategoryName: not null } category &&
+            category.Preferred(app) is { } fallback)
+        {
+            app.ActiveSubscriptionId = fallback.Feed.Id;
+            app.ActiveSubscriptionRow = SubscriptionEntry.RowKey(fallback.Server);
+            app.ActiveSubscriptionServer = settings.Vless.ActiveServer = fallback.Server.Name;
         }
 
         _storage.SaveSettings(settings, revision);

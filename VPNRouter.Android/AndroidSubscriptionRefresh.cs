@@ -23,6 +23,7 @@ internal static class AndroidSubscriptionRefresh
     private const string ResolvedSource = "vpn_resolved_feed_source";
     private const string DnsttRowPrefix = "dnstt:";
     private const string ResolvedRoute = "vpn_resolved_feed_route";
+    private const string WireRoutePrefix = "wire:";
     internal const string UiCommand = "vpn_ui_command";
     internal const string CustomJson = "custom_config_json";
     internal const string CustomName = "custom_config_name";
@@ -32,8 +33,21 @@ internal static class AndroidSubscriptionRefresh
 
     private static readonly Dictionary<string, Task> PendingRefreshes = new(StringComparer.Ordinal);
 
+    internal enum SaveResult
+    {
+        CacheSaved,
+        SelectionSaved,
+        SelectionRejected,
+    }
+
+    internal sealed class SelectionPreservedException()
+        : InvalidOperationException("Subscription refresh could not preserve the selected server.")
+    {
+    }
+
     internal static async Task<int> RefreshAsync(SubscriptionEntry entry, string? importRevision,
-        Action<SubscriptionEntry, bool, string?> persist)
+        Func<SubscriptionEntry, bool, string?, SaveResult> persist,
+        Action<SubscriptionEntry, bool, SaveResult>? applySaved = null)
     {
         // Keep the request tied to the URL it actually fetched if the user edits the feed while waiting.
         var candidate = new SubscriptionEntry { Id = entry.Id, Url = entry.Url };
@@ -48,7 +62,13 @@ internal static class AndroidSubscriptionRefresh
         try
         {
             await previous;
-            return await FetchAndSaveAsync(candidate, (result, rejected) => persist(result, rejected, importRevision));
+            return await FetchAndSaveAsync(candidate, (refreshed, rejected) =>
+            {
+                var result = persist(refreshed, rejected, importRevision);
+                if (result == SaveResult.SelectionRejected)
+                    throw new SelectionPreservedException();
+                applySaved?.Invoke(refreshed, rejected, result);
+            });
         }
         finally
         {
@@ -77,7 +97,7 @@ internal static class AndroidSubscriptionRefresh
     }
 
     // The caller holds the preference transaction through read, selection check and commit.
-    internal static bool Save(SubscriptionEntry refreshed, bool rejected, string? selectingCommand,
+    internal static SaveResult Save(SubscriptionEntry refreshed, bool rejected, string? selectingCommand,
         Func<string, string?> read, Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options,
         string? importRevision)
     {
@@ -110,11 +130,32 @@ internal static class AndroidSubscriptionRefresh
         var retained = prepared && resolvedFeed == null ? ReadRetainedManual(read) : null;
         var oldRows = affected.SelectMany(s => s.Servers ?? []).Where(row => row != null).ToList();
         var previousRows = affected[0].Servers ?? [];
+        bool superseded = selectingCommand != null && !IsCurrentSelection(selectingCommand, read);
+        VlessServerEntry? directSuccessor = null;
+        if (!rejected && selectingCommand == null && ReadMode(read) == "subscribe" &&
+            read(SelectedFeedId) == refreshed.Id && read(SubscriptionUrl) == refreshed.Url &&
+            ReadRetainedManual(read) == null && read(SelectedFeedRow) is { } selectedIdentity &&
+            !refreshed.Servers.Any(row => RowIdentity(row) == selectedIdentity))
+        {
+            var previous = previousRows.Find(row => row != null && RowIdentity(row) == selectedIdentity);
+            if (previous != null && SubscriptionChainSelection.IsDirect(previous))
+            {
+                var selection = new SubscriptionChainSelection(affected[0].Id, affected[0].Url, previous,
+                    SubscriptionEntry.RouteKey(previous, previousRows));
+                var proposed = new SubscriptionEntry
+                {
+                    Id = affected[0].Id, Url = affected[0].Url,
+                    Enabled = affected[0].Enabled, Servers = refreshed.Servers
+                };
+                directSuccessor = selection.Match(proposed, refreshed.Servers, out var ambiguous);
+                if (directSuccessor == null && !selection.CanAcceptMissingMatch(proposed, ambiguous))
+                    return SaveResult.SelectionRejected;
+            }
+        }
         foreach (var current in affected) CopyCache(refreshed, current);
 
         var updates = new Dictionary<string, string?>();
         // Once a registration is replaced, a later rejection cannot identify its former standalone copies.
-        bool superseded = selectingCommand != null && !IsCurrentSelection(selectingCommand, read);
         RemoveSupersededCopies(refreshed.Url, oldRows, subscriptions, read, options, updates,
             preserveSelection: superseded && !rejected, rejected: rejected);
         bool selected = !rejected && selectingCommand != null && !superseded;
@@ -130,11 +171,11 @@ internal static class AndroidSubscriptionRefresh
             if (!refreshed.Servers.Any(row => RowIdentity(row) == identity))
             {
                 var previous = identity == null ? null : previousRows.Find(row => row != null && RowIdentity(row) == identity);
-                var route = previous == null ? null : SubscriptionEntry.RouteKey(previous, previousRows);
-                var equivalent = previous is not null && (previous.Dnstt != null || previous.IsNativeTransport)
+                SubscriptionEntry.RouteIdentity? route = previous == null ? null : SubscriptionEntry.RouteKey(previous, previousRows);
+                var equivalent = directSuccessor ?? (previous != null && (previous.Dnstt != null || previous.IsNativeTransport)
                     ? new SubscriptionChainSelection(affected[0].Id, affected[0].Url, previous, route)
                         .Match(affected[0], refreshed.Servers)
-                    : route == null ? null : refreshed.Servers.FirstOrDefault(row => SubscriptionEntry.RouteKey(row, refreshed.Servers) == route);
+                    : route == null ? null : refreshed.Servers.FirstOrDefault(row => SubscriptionEntry.RouteKey(row, refreshed.Servers) == route));
                 if (equivalent != null)
                     BindFeed(updates, affected[0], equivalent);
                 else if (identity?.StartsWith(DnsttRowPrefix, StringComparison.Ordinal) != true &&
@@ -152,12 +193,22 @@ internal static class AndroidSubscriptionRefresh
 
         var resolvedRoute = resolvedFeed != null ? read(ResolvedRoute) : null;
         if ((resolvedRoute != null && affected.Any(feed => SourceIdentity(feed.Id, feed.Url) == resolvedFeed) &&
-             !refreshed.Servers.Any(row => SubscriptionEntry.RouteKey(row, refreshed.Servers) == resolvedRoute)) ||
+             !MatchesResolvedRoute(refreshed, resolvedRoute)) ||
             (retained != null && updates.ContainsKey(ManualUri) && read(SubscriptionUrl) == refreshed.Url))
             updates[SupersededSelection] = resolved;
         updates[Subscriptions] = JsonSerializer.Serialize(subscriptions, options);
         commit(updates);
-        return selected;
+        return selected ? SaveResult.SelectionSaved : SaveResult.CacheSaved;
+    }
+
+    private static bool MatchesResolvedRoute(SubscriptionEntry feed, string route)
+    {
+        // Older commands persisted a hash of the stored rows. Apply the same comparison to those commands.
+        if (!route.StartsWith(WireRoutePrefix, StringComparison.Ordinal))
+            return feed.Servers.Any(row => SubscriptionEntry.LegacyRouteKey(row, feed.Servers) == route);
+
+        var key = route[WireRoutePrefix.Length..];
+        return feed.Servers.Any(row => SubscriptionEntry.RouteKey(row, feed.Servers).Key == key);
     }
 
     internal static bool SaveSingleServer(VlessServerEntry server, string uri, string command,
@@ -436,7 +487,7 @@ internal static class AndroidSubscriptionRefresh
             {
                 [ResolvedCommand] = command,
                 [ResolvedSource] = source?.Url == null ? null : SourceIdentity(source.Id, source.Url),
-                [ResolvedRoute] = source?.Route
+                [ResolvedRoute] = source?.Url == null ? null : WireRoutePrefix + source.Route
             });
         return row;
     }
@@ -612,7 +663,7 @@ internal static class AndroidSubscriptionRefresh
     private sealed record FeedSource(string? Id, string? Url, string Route)
     {
         internal static FeedSource Capture(SubscriptionEntry? feed, VlessServerEntry row) =>
-            new(feed?.Id, feed?.Url, feed == null ? RowIdentity(row) : SubscriptionEntry.RouteKey(row, feed.Servers));
+            new(feed?.Id, feed?.Url, feed == null ? RowIdentity(row) : SubscriptionEntry.RouteKey(row, feed.Servers).Key);
     }
 
     private static string SourceIdentity(string? id, string url)

@@ -1,11 +1,14 @@
 #nullable enable
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.Json.Nodes;
 using Serilog;
 using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.ObjectFactories;
 
 namespace VPNRouter.Core.Services;
 
@@ -40,7 +43,8 @@ internal static class ClashYamlParser
         Dictionary<object, object>? document;
         try
         {
-            var de = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
+            var de = new DeserializerBuilder().IgnoreUnmatchedProperties()
+                .WithObjectFactory(new ClashYamlObjectFactory()).Build();
             document = de.Deserialize<Dictionary<object, object>>(body);
         }
         catch (Exception)
@@ -93,7 +97,7 @@ internal static class ClashYamlParser
             }
             catch (Exception)
             {
-                logger?.Warning("[Clash] Skipped invalid proxy entry");
+                logger?.Warning("[Clash] Skipped invalid or unsupported proxy entry");
             }
             rows.Add(name, via, uri != null && CanChain(proxy), uri);
         }
@@ -215,13 +219,20 @@ internal static class ClashYamlParser
         };
     }
 
-    private static string MapVless(Dictionary<string, object> p, string server, string port, string name)
+    private static string? MapVless(Dictionary<string, object> p, string server, string port, string name)
     {
         var uuid = Str(p, "uuid") ?? "";
         var q = new List<(string, string?)>();
-
-        var network = Str(p, "network") ?? "tcp";
+        var network = Str(p, "network")?.Trim().ToLowerInvariant() ?? "tcp";
+        var ws = network == "ws" ? SubMap(p, "ws-opts") : null;
+        if (ws != null && Bool(ws, "v2ray-http-upgrade-fast-open")) return null;
+        if (ws != null && Bool(ws, "v2ray-http-upgrade")) network = "httpupgrade";
         q.Add(("type", network));
+
+        if (p.ContainsKey("certificate-path") || p.ContainsKey("client-certificate") ||
+            p.ContainsKey("client-key") || p.ContainsKey("private-key") ||
+            !string.IsNullOrEmpty(Str(p, "fingerprint")))
+            return null;
 
         var reality = SubMap(p, "reality-opts");
         bool tls = Bool(p, "tls");
@@ -234,33 +245,86 @@ internal static class ClashYamlParser
         else
         {
             q.Add(("security", tls ? "tls" : "none"));
+            if (tls && Bool(p, "skip-cert-verify")) q.Add(("allowInsecure", "1"));
         }
 
         q.Add(("sni", Str(p, "servername") ?? Str(p, "sni")));
         q.Add(("flow", Str(p, "flow")));
         q.Add(("fp", Str(p, "client-fingerprint")));
-        var alpn = StrList(p, "alpn");
-        if (alpn is not null) q.Add(("alpn", alpn));
+        q.Add(("alpn", StrList(p, "alpn")));
+        q.Add(("packetEncoding", Str(p, "packet-encoding")));
+        q.Add(("certificate", Str(p, "certificate")));
 
-        if (network == "ws")
+        if (network == "httpupgrade" && ws == null)
+            ws = SubMap(p, "httpupgrade-opts");
+        if ((network is "ws" or "httpupgrade") && ws != null)
         {
-            var ws = SubMap(p, "ws-opts");
-            if (ws is not null)
-            {
-                q.Add(("path", Str(ws, "path")));
-                var headers = SubMap(ws, "headers");
-                if (headers is not null) q.Add(("host", Str(headers, "Host") ?? Str(headers, "host")));
-            }
+            q.Add(("path", Str(ws, "path")));
+            var headers = MapVlessHeaders(ws);
+            q.Add(("host", Str(ws, "host") ?? headers?["Host"]?.GetValue<string>()));
+            q.Add(("headers", headers?.ToJsonString()));
         }
         else if (network == "grpc")
         {
             var grpc = SubMap(p, "grpc-opts");
-            if (grpc is not null) q.Add(("serviceName", Str(grpc, "grpc-service-name")));
+            if (grpc != null) q.Add(("serviceName", Str(grpc, "grpc-service-name")));
+        }
+        else if (network == "xhttp" && SubMap(p, "xhttp-opts") is { } xhttp)
+        {
+            q.Add(("path", Str(xhttp, "path")));
+            q.Add(("host", Str(xhttp, "host")));
+            q.Add(("mode", Str(xhttp, "mode")));
+            q.Add(("x_padding_bytes", Str(xhttp, "x-padding-bytes")));
+            if (Bool(xhttp, "no-grpc-header")) q.Add(("no_grpc_header", "1"));
+            q.Add(("headers", MapVlessHeaders(xhttp)?.ToJsonString()));
         }
 
         if (!server.StartsWith('[') && Uri.CheckHostName(server) == UriHostNameType.IPv6)
             server = $"[{server}]";
-        return $"vless://{Enc(uuid)}@{server}:{port}?{Query(q)}#{Enc(name)}";
+        return $"vless://{Enc(uuid)}@{server}:{port}?{Query(q, "packetEncoding")}#{Enc(name)}";
+    }
+
+    private static JsonObject? MapVlessHeaders(Dictionary<string, object> options)
+    {
+        if (!options.TryGetValue("headers", out var configured)) return null;
+        if (configured is not Dictionary<object, object> headers ||
+            headers is ClashYamlMap { HasDuplicateKeys: true })
+            throw new FormatException("Invalid VLESS transport headers");
+
+        var values = new JsonObject(new JsonNodeOptions { PropertyNameCaseInsensitive = true });
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in headers)
+        {
+            if (pair.Key is IEnumerable and not string || pair.Key.ToString() is not { } name ||
+                !names.Add(name) || pair.Value is IEnumerable and not string)
+                throw new FormatException("Unsupported VLESS transport header");
+            if (pair.Value is { } value)
+                values.Add(name, value.ToString());
+        }
+
+        return values;
+    }
+
+    private sealed class ClashYamlObjectFactory : DefaultObjectFactory
+    {
+        public override object Create(Type type) =>
+            type == typeof(Dictionary<object, object>) ? new ClashYamlMap() : base.Create(type);
+    }
+
+    // Keep YamlDotNet's normal assignment behavior while exposing duplicate keys to VLESS header validation.
+    private sealed class ClashYamlMap : Dictionary<object, object>, IDictionary
+    {
+        public bool HasDuplicateKeys { get; private set; }
+
+        object? IDictionary.this[object key]
+        {
+            get => TryGetValue(key, out var value) ? value : null;
+            set
+            {
+                HasDuplicateKeys |= ContainsKey(key);
+                this[key] = value!;
+            }
+        }
     }
 
     private static string MapHysteria2(Dictionary<string, object> p, string server, string port, string name)
@@ -336,8 +400,8 @@ internal static class ClashYamlParser
 
     private static string Enc(string s) => Uri.EscapeDataString(s);
 
-    private static string Query(List<(string Key, string? Val)> parts)
+    private static string Query(List<(string Key, string? Val)> parts, string? keepEmptyKey = null)
         => string.Join("&", parts
-            .Where(kv => !string.IsNullOrEmpty(kv.Val))
+            .Where(kv => !string.IsNullOrEmpty(kv.Val) || (kv.Val != null && kv.Key == keepEmptyKey))
             .Select(kv => $"{kv.Key}={Enc(kv.Val!)}"));
 }

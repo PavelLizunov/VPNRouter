@@ -4,6 +4,7 @@ using VPNRouter.Android;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using VPNRouter.Tests.Fakes;
+using SaveResult = VPNRouter.Android.AndroidSubscriptionRefresh.SaveResult;
 
 namespace VPNRouter.Tests;
 
@@ -19,6 +20,128 @@ public class AndroidSubscriptionRefreshTests
         {"outbounds":[{"type":"vless","tag":"old target","server":"exit.invalid","server_port":443,
                        "uuid":"00000000-0000-4000-8000-000000000001","detour":"unavailable"}]}
         """;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DirectVlessRenameDoesNotSwitchTheAndroidSelection(bool ambiguous)
+    {
+        const string sameEndpoint = "vless://00000000-0000-4000-8000-000000000001@exit.invalid:443?security=tls";
+        var raw = ServerUriParser.Parse(sameEndpoint + "&type=tcp#first");
+        var old = ServerUriParser.Parse(sameEndpoint + "&type=grpc&serviceName=service#old");
+        var next = ServerUriParser.Parse(sameEndpoint + "&type=grpc&serviceName=service#new");
+        var feed = new SubscriptionEntry { Id = "feed", Url = Feed, Servers = [raw, old] };
+        var refreshed = new SubscriptionEntry { Id = feed.Id, Url = feed.Url, Servers = [raw, next] };
+        if (ambiguous)
+            refreshed.Servers.Add(ServerUriParser.Parse(sameEndpoint + "&type=grpc&serviceName=service#another"));
+
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed })
+        });
+        prefs.Select(feed, old);
+        Assert.Equal(ambiguous ? SaveResult.SelectionRejected : SaveResult.CacheSaved,
+            AndroidSubscriptionRefresh.Save(refreshed, false, null, prefs.Read, prefs.Commit,
+                JsonSerializerOptions.Default, prefs.ImportRevision));
+
+        var selected = Assert.IsType<VlessServerEntry>(prefs.Resolve());
+        Assert.Equal(ambiguous ? "old" : "new", selected.Name);
+        Assert.Equal("grpc", selected.Transport.Type);
+        Assert.Equal("service", selected.Transport.Path);
+    }
+
+    [Theory]
+    [InlineData("amneziawg", false)]
+    [InlineData("vmess", false)]
+    [InlineData("vmess", true)]
+    public void DirectRenamePreservesTheNonFirstAndroidSelection(string protocol, bool ambiguous)
+    {
+        var previousAwg = SingBoxFeatures.OverrideAwg;
+        SingBoxFeatures.OverrideAwg = true;
+        try
+        {
+            VlessServerEntry Row(string name, string host) => new()
+            {
+                Name = name, Protocol = protocol, Server = host, Port = 443,
+                Uuid = protocol == "vmess" ? "00000000-0000-4000-8000-000000000001" : string.Empty,
+                Awg = protocol == "amneziawg" ? new AwgConfig
+                    { PeerPublicKey = "PEER", PrivateKey = "PRIV", Address = ["10.13.13.2/32"] } : null,
+            };
+            var first = Row("first", "first.invalid");
+            var old = Row("old", "selected.invalid");
+            var feed = new SubscriptionEntry { Id = "feed", Url = Feed, Servers = [first, old] };
+            var refreshed = new SubscriptionEntry
+            {
+                Id = feed.Id, Url = feed.Url, Servers = [first, Row("new", old.Server)],
+            };
+            if (ambiguous) refreshed.Servers.Add(Row("another", old.Server));
+            using var prefs = new PreferenceFile(new()
+            {
+                [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed })
+            });
+            prefs.Select(feed, old);
+
+            Assert.Equal(ambiguous ? SaveResult.SelectionRejected : SaveResult.CacheSaved,
+                AndroidSubscriptionRefresh.Save(refreshed, false, null, prefs.Read, prefs.Commit,
+                    JsonSerializerOptions.Default, prefs.ImportRevision));
+
+            var selected = Assert.IsType<VlessServerEntry>(prefs.Resolve());
+            Assert.Equal(ambiguous ? "old" : "new", selected.Name);
+            Assert.Equal(SubscriptionEntry.RouteKey(old, feed.Servers), SubscriptionEntry.RouteKey(selected, feed.Servers));
+        }
+        finally
+        {
+            SingBoxFeatures.OverrideAwg = previousAwg;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectedDirectVlessRefreshPreservesSelectionAndReportsWhy(bool ambiguous)
+    {
+        const string endpoint = "vless://00000000-0000-4000-8000-000000000001@exit.invalid:443?security=tls";
+        var old = ServerUriParser.Parse(endpoint + "&type=grpc&serviceName=service#old");
+        var feed = new SubscriptionEntry { Id = "feed", Url = Feed, Servers = [old], LastServerCount = 1 };
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed })
+        });
+        prefs.Select(feed, old);
+        var before = prefs.Contents;
+        var visible = Assert.Single(prefs.Feeds);
+        var applied = 0;
+
+        Task<int> Refresh(string body) => ReimportAsync(visible, prefs, body, command: null,
+            applySaved: (updated, rejected, result) =>
+            {
+                Assert.False(rejected);
+                Assert.Equal(SaveResult.CacheSaved, result);
+                AndroidSubscriptionRefresh.CopyCache(updated, visible);
+                applied++;
+            });
+
+        var matchingGrpc = endpoint + "&type=grpc&serviceName=service";
+        var rejectedBody = ambiguous
+            ? $"{matchingGrpc}#first\n{matchingGrpc}&packetEncoding=xudp#second"
+            : endpoint + "&type=tcp#different";
+        await Assert.ThrowsAsync<AndroidSubscriptionRefresh.SelectionPreservedException>(() => Refresh(rejectedBody));
+        Assert.Equal(0, applied);
+        Assert.Equal(before, prefs.Contents);
+        Assert.Equal("old", Assert.Single(visible.Servers).Name);
+        Assert.Equal(1, visible.LastServerCount);
+        Assert.Null(visible.LastRefreshedAt);
+
+        visible.Name = "Renamed subscription";
+        prefs.Edit([visible]);
+        Assert.Equal("old", Assert.Single(Assert.Single(prefs.Feeds).Servers).Name);
+        Assert.Equal("old", prefs.Resolve()?.Name);
+
+        Assert.Equal(1, await Refresh(endpoint + "&type=grpc&serviceName=service#renamed"));
+        Assert.Equal(1, applied);
+        Assert.Equal("renamed", Assert.Single(visible.Servers).Name);
+        Assert.Equal("renamed", prefs.Resolve()?.Name);
+    }
 
     [Theory]
     [InlineData(null, true, true, true)]
@@ -411,10 +534,16 @@ public class AndroidSubscriptionRefreshTests
             return reject ? UnsupportedBody : FreshUri;
         });
 
-        var selectionResult = true;
-        Task<int> EarlyRefresh() => AndroidSubscriptionRefresh.RefreshAsync(feed, prefs.ImportRevision, (row, rejected, revision) =>
-            selectionResult = AndroidSubscriptionRefresh.Save(row, rejected, "qr-command",
-                prefs.Read, prefs.Commit, JsonSerializerOptions.Default, revision));
+        SaveResult? selectionResult = null;
+        Task<int> EarlyRefresh() => AndroidSubscriptionRefresh.RefreshAsync(feed, prefs.ImportRevision,
+            (row, rejected, revision) => AndroidSubscriptionRefresh.Save(row, rejected, "qr-command",
+                prefs.Read, prefs.Commit, JsonSerializerOptions.Default, revision),
+            (row, rejected, result) =>
+            {
+                Assert.Equal(reject, rejected);
+                AndroidSubscriptionRefresh.CopyCache(row, feed);
+                selectionResult = result;
+            });
         var early = EarlyRefresh();
         try
         {
@@ -428,11 +557,13 @@ public class AndroidSubscriptionRefreshTests
             }
             else if (later == "subscription")
             {
-                bool selected = false;
-                var secondCount = await AndroidSubscriptionRefresh.RefreshAsync(second, prefs.ImportRevision, (row, rejected, revision) =>
-                    selected = AndroidSubscriptionRefresh.Save(row, rejected, "newer", prefs.Read, prefs.Commit,
-                        JsonSerializerOptions.Default, revision)).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-                Assert.True(selected);
+                SaveResult? selected = null;
+                var secondCount = await AndroidSubscriptionRefresh.RefreshAsync(second, prefs.ImportRevision,
+                    (row, rejected, revision) => AndroidSubscriptionRefresh.Save(row, rejected, "newer",
+                        prefs.Read, prefs.Commit, JsonSerializerOptions.Default, revision),
+                    (_, _, result) => selected = result)
+                    .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                Assert.Equal(SaveResult.SelectionSaved, selected);
                 Assert.Equal(1, secondCount);
             }
             var selectedState = prefs.Reload();
@@ -443,11 +574,12 @@ public class AndroidSubscriptionRefreshTests
             var reopened = prefs.Reload();
             foreach (var key in new[] { "vpn_ui_command", "selected_server_name", "vless_uri", "subscription_url", "config_mode" })
                 Assert.Equal(selectedState.GetValueOrDefault(key), reopened.GetValueOrDefault(key));
-            Assert.False(selectionResult);
+            Assert.Equal(SaveResult.CacheSaved, selectionResult);
             var saved = JsonSerializer.Deserialize<List<SubscriptionEntry>>(reopened["subscriptions_json"])!;
             Assert.False(saved[0].Enabled);
             if (reject) Assert.Empty(saved[0].Servers);
             else Assert.Equal("fresh.invalid", Assert.Single(saved[0].Servers).Server);
+            Assert.Equal(saved[0].Servers.Select(row => row.Server), feed.Servers.Select(row => row.Server));
             Assert.Equal(later == "subscription", saved[1].Enabled);
             if (later == "subscription") Assert.Equal("second.invalid", Assert.Single(saved[1].Servers).Server);
             var standalone = JsonSerializer.Deserialize<List<VlessServerEntry>>(reopened["servers_json"])!;
@@ -587,8 +719,8 @@ public class AndroidSubscriptionRefreshTests
         Assert.True(AndroidSubscriptionRefresh.SaveSingleServer(manual, ManualUri, "qr-command",
             prefs.Read, prefs.Commit, JsonSerializerOptions.Default));
         if (useRefresh)
-            Assert.True(AndroidSubscriptionRefresh.Save(feed, false, "qr-command", prefs.Read, prefs.Commit,
-                JsonSerializerOptions.Default, prefs.ImportRevision));
+            Assert.Equal(SaveResult.SelectionSaved, AndroidSubscriptionRefresh.Save(feed, false, "qr-command",
+                prefs.Read, prefs.Commit, JsonSerializerOptions.Default, prefs.ImportRevision));
         else
             Assert.True(AndroidSubscriptionRefresh.SaveFeedSelection(feed, b, null, prefs.Feeds, prefs.Read, prefs.Commit,
                 JsonSerializerOptions.Default));
@@ -733,6 +865,7 @@ public class AndroidSubscriptionRefreshTests
 
     [Theory]
     [InlineData("unchanged")]
+    [InlineData("legacy-route")]
     [InlineData("unrelated")]
     [InlineData("new-command")]
     [InlineData("established")]
@@ -747,6 +880,11 @@ public class AndroidSubscriptionRefreshTests
         var command = "connect";
         prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = command });
         Assert.NotNull(prefs.Resolve(command));
+        if (scenario == "legacy-route")
+            prefs.Commit(new Dictionary<string, string?>
+            {
+                ["vpn_resolved_feed_route"] = SubscriptionEntry.LegacyRouteKey(row, a.Servers)
+            });
         if (scenario == "new-command")
         {
             command = "next";
@@ -754,7 +892,7 @@ public class AndroidSubscriptionRefreshTests
         }
         if (scenario == "established")
             prefs.Commit(new Dictionary<string, string?> { ["vpn_state_command"] = command, ["vpn_state"] = "connected" });
-        Assert.Equal(1, await ReimportAsync(a, prefs, scenario == "unchanged" ? OldTargetUri : FreshUri, command: null));
+        Assert.Equal(1, await ReimportAsync(a, prefs, scenario is "unchanged" or "legacy-route" ? OldTargetUri : FreshUri, command: null));
         Assert.True(AndroidSubscriptionRefresh.IsCurrentSelection(command, prefs.Read));
     }
 
@@ -843,7 +981,8 @@ public class AndroidSubscriptionRefreshTests
         var refreshed = Assert.Single(prefs.Feeds);
         refreshed.Servers = [ServerUriParser.Parse(FreshUri), ServerUriParser.Parse(ManualUri)];
         prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "new-feed" });
-        Assert.True(AndroidSubscriptionRefresh.Save(refreshed, false, "new-feed", prefs.Read, prefs.Commit, JsonSerializerOptions.Default, null));
+        Assert.Equal(SaveResult.SelectionSaved, AndroidSubscriptionRefresh.Save(refreshed, false, "new-feed",
+            prefs.Read, prefs.Commit, JsonSerializerOptions.Default, null));
         var members = PreferenceFile.GenerateMembers(prefs.Prepare(prefs.Resolve()!));
         Assert.Equal(new[] { "fresh.invalid", "manual.invalid" }, members);
     }
@@ -880,7 +1019,7 @@ public class AndroidSubscriptionRefreshTests
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var refreshed = new SubscriptionEntry { Id = original.Id, Url = Feed, Servers = [ServerUriParser.Parse(FreshUri)] };
-            Assert.False(AndroidSubscriptionRefresh.Save(refreshed, false, null, prefs.Read, prefs.Commit,
+            Assert.Equal(SaveResult.CacheSaved, AndroidSubscriptionRefresh.Save(refreshed, false, null, prefs.Read, prefs.Commit,
                 JsonSerializerOptions.Default, prefs.ImportRevision));
             Assert.Null(AndroidSubscriptionRefresh.FindFeedRow(prefs.Feeds, prefs.Read));
         }
@@ -1118,14 +1257,15 @@ public class AndroidSubscriptionRefreshTests
     }
 
     private static async Task<int> ReimportAsync(SubscriptionEntry entry, PreferenceFile prefs, string body, int status = 200,
-        string? command = "qr-command")
+        string? command = "qr-command", Action<SubscriptionEntry, bool, SaveResult>? applySaved = null)
     {
         var previous = SubscriptionFetcher.Http;
         SubscriptionFetcher.Http = new FakeHttpClient().Setup(entry.Url, body, status);
         try
         {
             return await AndroidSubscriptionRefresh.RefreshAsync(entry, prefs.ImportRevision, (updated, rejected, revision) =>
-                AndroidSubscriptionRefresh.Save(updated, rejected, command, prefs.Read, prefs.Commit, JsonSerializerOptions.Default, revision));
+                AndroidSubscriptionRefresh.Save(updated, rejected, command, prefs.Read, prefs.Commit, JsonSerializerOptions.Default, revision),
+                applySaved);
         }
         finally
         {

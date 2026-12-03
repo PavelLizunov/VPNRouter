@@ -1239,6 +1239,44 @@ public sealed class SimpleConnectStatusTests
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task SimpleRefreshReportsUnmatchedDirectSelection(bool english)
+    {
+        var previousLanguage = Strings.Lang;
+        var previousHttp = SubscriptionFetcher.Http;
+        try
+        {
+            const string url = "https://feed.invalid/changed";
+            const string uri = "vless://00000000-0000-4000-8000-000000000001@edge.invalid:443?security=none&type=grpc";
+            var selected = ServerUriParser.Parse(uri + "&serviceName=original#selected");
+            var feed = new SubscriptionEntry { Url = url, Enabled = true, Servers = [selected] };
+            var settings = new AppSettings();
+            settings.App.Language = english ? "en" : "ru";
+            settings.App.ConfigMode = "subscribe";
+            settings.App.Subscriptions = [feed];
+            settings.App.ActiveSubscriptionId = feed.Id;
+            settings.App.ActiveSubscriptionServer = selected.Name;
+            settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(selected);
+            var store = new InMemorySettingsStore();
+            store.Save(settings, AppPaths.ConfigYamlPath);
+            using var vm = CreateVm(store);
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(url, uri + "&serviceName=changed#selected");
+
+            await vm.RefreshAllSubscriptionsCommand.ExecuteAsync(null);
+
+            Assert.True(vm.SmpRefreshResultIsError);
+            Assert.Equal(Strings.SmpRefreshSelectionPreserved, vm.SmpRefreshResultText);
+            Assert.Equal("original", vm.SelectedSubscriptionServer?.SourceEntry.Transport.Path);
+        }
+        finally
+        {
+            SubscriptionFetcher.Http = previousHttp;
+            Strings.Lang = previousLanguage;
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void SimpleExpandedHomeSyncsThemeVariantAndShowsSelection(bool dark)
     {
         var previousLanguage = VPNRouter.App.Localization.Strings.Lang;

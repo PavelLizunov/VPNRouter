@@ -296,10 +296,10 @@ public sealed class TurnRelayUriParserTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false, "detour-v1, vmess-v1")]
-    [InlineData(true, false, "detour-v1, dnstt-v1, vmess-v1")]
-    [InlineData(false, true, "detour-v1, turnrelay-v1, vmess-v1")]
-    [InlineData(true, true, "detour-v1, dnstt-v1, turnrelay-v1, vmess-v1")]
+    [InlineData(false, false, "detour-v1, vmess-v1, callsign-refresh-v1")]
+    [InlineData(true, false, "detour-v1, dnstt-v1, vmess-v1, callsign-refresh-v1")]
+    [InlineData(false, true, "detour-v1, turnrelay-v1, vmess-v1, callsign-refresh-v1")]
+    [InlineData(true, true, "detour-v1, dnstt-v1, turnrelay-v1, vmess-v1, callsign-refresh-v1")]
     public async Task SubscriptionHeaders_AdvertiseTurnRelayOnlyOverHttps(
         bool dnstt, bool turnrelay, string expected)
     {

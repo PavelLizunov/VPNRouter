@@ -1133,24 +1133,25 @@ public partial class AndroidApp
 
     private Task<int> RefreshStoredSubscriptionAsync(SubscriptionEntry entry, string? selectingCommand, string? importRevision)
     {
-        return AndroidSubscriptionRefresh.RefreshAsync(entry, importRevision, (refreshed, rejected, revision) =>
-        {
-            var selected = AndroidStorage.SaveSubscriptionRefresh(refreshed, rejected, selectingCommand, revision);
-            foreach (var current in _subs.Where(s => AndroidSubscriptionRefresh.AppliesTo(s, refreshed, rejected)))
+        return AndroidSubscriptionRefresh.RefreshAsync(entry, importRevision,
+            (refreshed, rejected, revision) => AndroidStorage.SaveSubscriptionRefresh(refreshed, rejected, selectingCommand, revision),
+            (refreshed, rejected, result) =>
             {
-                AndroidSubscriptionRefresh.CopyCache(refreshed, current);
-                if (selected) current.Enabled = true;
-            }
-            _cachedServers = AndroidStorage.GetServers();
-            UpdateServerListView();
-            if (_srvCurrentSub is { } open && AndroidSubscriptionRefresh.AppliesTo(open, refreshed, rejected))
-            {
-                _srvCurrentSub = _subs.Find(s => s.Id == open.Id && s.Url == open.Url);
-                RebuildServerList();
-            }
-            // Single and bulk page refreshes redraw once in their completion handlers.
-            if (selectingCommand != null) RebuildSubsList();
-        });
+                foreach (var current in _subs.Where(s => AndroidSubscriptionRefresh.AppliesTo(s, refreshed, rejected)))
+                {
+                    AndroidSubscriptionRefresh.CopyCache(refreshed, current);
+                    if (result == AndroidSubscriptionRefresh.SaveResult.SelectionSaved) current.Enabled = true;
+                }
+                _cachedServers = AndroidStorage.GetServers();
+                UpdateServerListView();
+                if (_srvCurrentSub is { } open && AndroidSubscriptionRefresh.AppliesTo(open, refreshed, rejected))
+                {
+                    _srvCurrentSub = _subs.Find(s => s.Id == open.Id && s.Url == open.Url);
+                    RebuildServerList();
+                }
+                // Single and bulk page refreshes redraw once in their completion handlers.
+                if (selectingCommand != null) RebuildSubsList();
+            });
     }
 
     private async Task RefreshOneAsync(SubscriptionEntry sub)
@@ -1163,6 +1164,10 @@ public partial class AndroidApp
         try
         {
             await RefreshStoredSubscriptionAsync(sub);
+        }
+        catch (AndroidSubscriptionRefresh.SelectionPreservedException)
+        {
+            ShowSubsRefreshAllStatus(Localization.SmpRefreshSelectionPreserved);
         }
         catch (UnsupportedSubscriptionChainException ex)
         {
@@ -1191,6 +1196,7 @@ public partial class AndroidApp
 
         var totalServers = 0;
         string? failure = null;
+        var selectionPreserved = false;
         try
         {
             await Task.WhenAll(enabled.Select(async s =>
@@ -1199,6 +1205,10 @@ public partial class AndroidApp
                 {
                     var count = await RefreshStoredSubscriptionAsync(s, null, importRevision);
                     totalServers += count;
+                }
+                catch (AndroidSubscriptionRefresh.SelectionPreservedException)
+                {
+                    selectionPreserved = true;
                 }
                 catch (UnsupportedSubscriptionChainException ex)
                 {
@@ -1214,6 +1224,9 @@ public partial class AndroidApp
         {
             foreach (var s in enabled) _refreshingIds.Remove(s.Id);
             RebuildSubsList();
+            if (selectionPreserved)
+                failure = failure == null ? Localization.SmpRefreshSelectionPreserved
+                    : $"{Localization.SmpRefreshSelectionPreserved}\n{failure}";
             ShowSubsRefreshAllStatus(failure ?? string.Format(Localization.SubsRefreshAllDone, totalServers));
         }
     }

@@ -49,10 +49,10 @@ public sealed class NativeTransportSubscriptionTests : IDisposable
         Assert.Equal(supported, SingBoxFeatures.HasNativeTransportVersion(version));
 
     [Theory]
-    [InlineData(false, false, "detour-v1, vmess-v1", 0)]
-    [InlineData(true, false, "detour-v1, vmess-v1, trusttunnel-v1", 1)]
-    [InlineData(false, true, "detour-v1, vmess-v1, mieru-v1", 1)]
-    [InlineData(true, true, "detour-v1, vmess-v1, trusttunnel-v1, mieru-v1", 2)]
+    [InlineData(false, false, "detour-v1, vmess-v1, callsign-refresh-v1", 0)]
+    [InlineData(true, false, "detour-v1, vmess-v1, trusttunnel-v1, callsign-refresh-v1", 1)]
+    [InlineData(false, true, "detour-v1, vmess-v1, mieru-v1, callsign-refresh-v1", 1)]
+    [InlineData(true, true, "detour-v1, vmess-v1, trusttunnel-v1, mieru-v1, callsign-refresh-v1", 2)]
     public async Task FetchAdvertisesOnlySupportedTransports(bool trust, bool mieru, string header, int count)
     {
         SingBoxFeatures.OverrideTrustTunnel = trust;
@@ -68,8 +68,8 @@ public sealed class NativeTransportSubscriptionTests : IDisposable
     }
 
     [Theory]
-    [InlineData("https", "detour-v1, vmess-v1, trusttunnel-v1, mieru-v1")]
-    [InlineData("http", "detour-v1, vmess-v1")]
+    [InlineData("https", "detour-v1, vmess-v1, trusttunnel-v1, mieru-v1, callsign-refresh-v1")]
+    [InlineData("http", "detour-v1, vmess-v1, callsign-refresh-v1")]
     public async Task CleartextResponseDoesNotImportNativeProfiles(string scheme, string expectedHeader)
     {
         var url = $"{scheme}://feed.example.test/sub";

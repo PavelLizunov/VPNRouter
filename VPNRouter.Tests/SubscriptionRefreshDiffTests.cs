@@ -28,4 +28,22 @@ public class SubscriptionRefreshDiffTests
 
         Assert.Equal(sigBefore, sigAfter);
     }
+
+    [Theory]
+    [InlineData("xudp", true)]
+    [InlineData("", false)]
+    public void FindRegisteredServer_PreservesTheSelectedDirectTransportOnRename(string encoding, bool equivalent)
+    {
+        var previous = S("old", "exit.invalid", 443, "u1");
+        previous.Transport = new VlessTransportConfig { Type = "grpc", Path = "service" };
+        var renamed = S("new", "exit.invalid", 443, "u1");
+        renamed.Transport = previous.Transport;
+        renamed.PacketEncoding = encoding;
+        var source = new SubscriptionEntry { Servers = [S("raw", "exit.invalid", 443, "u1"), renamed] };
+
+        var match = SubscriptionRefreshDiff.FindRegisteredServer(source, source.Servers, previous.Name,
+            SubscriptionEntry.RowKey(previous), previous, SubscriptionEntry.RouteKey(previous, [previous]));
+
+        Assert.Same(equivalent ? renamed : null, match);
+    }
 }
