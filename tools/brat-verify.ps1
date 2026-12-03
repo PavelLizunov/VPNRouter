@@ -916,6 +916,7 @@ switch ($Action) {
                 $proxyHttp = New-Object System.Net.Http.HttpClient
                 $proxyHttp.Timeout = [TimeSpan]::FromSeconds($timeoutSeconds)
                 $config = $null
+                $probeOutbounds = @()
                 $controller = $null
                 $secret = $null
                 $expectedUdpTag = $null
@@ -923,6 +924,7 @@ switch ($Action) {
                 try {
                     $configPath = 'C:\ProgramData\VPNRouter\config\current.json'
                     $config = Get-Content -LiteralPath $configPath -Raw -ErrorAction Stop | ConvertFrom-Json
+                    $probeOutbounds = @(Get-ProbeOutbounds $config)
                     $controller = [string]$config.experimental.clash_api.external_controller
                     if ($controller -notmatch '^127\.0\.0\.1:(?<port>[1-9][0-9]{0,4})$' -or [int]$Matches.port -gt 65535) {
                         throw 'The Clash controller is not fixed to IPv4 loopback.'
@@ -931,7 +933,7 @@ switch ($Action) {
                     $udpPlan = Resolve-UdpProbePlan $config
                     $expectedUdpTag = [string]$udpPlan.ExpectedTag
                     $probeProcessName = [string]$udpPlan.ProcessName
-                    if (-not (Test-ProxyCapableChain 1 @('proxy') 'proxy' @($config.outbounds))) {
+                    if (-not (Test-ProxyCapableChain 1 @('proxy') 'proxy' $probeOutbounds)) {
                         throw 'The canonical HTTPS proxy does not resolve directly to a supported proxy protocol.'
                     }
                     $delayUrl = "http://$controller/proxies/proxy/delay?url=$([Uri]::EscapeDataString($httpsUrl))&timeout=$($timeoutSeconds * 1000)"
@@ -1095,7 +1097,7 @@ $udp.Dispose()
                                 $udpAddress.IPAddressToString `
                                 $udpPort `
                                 $expectedUdpTag `
-                                @($config.outbounds) `
+                                $probeOutbounds `
                                 $timeoutSeconds
                             $row.ExactTupleCount = [int]$observation.ExactTupleCount
                             $row.DestinationCount = [int]$observation.DestinationCount

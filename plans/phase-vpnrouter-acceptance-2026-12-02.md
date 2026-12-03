@@ -514,3 +514,28 @@ WINBRAT passed the four native schema cases and six loopback cases; the
 existing HTTPS fixture failed before TLS with an ephemeral Schannel key. This
 does not establish live HTTPS or UDP on a chosen exit. Keep live Windows and
 Android UI, traffic, and the production-signed ARM64 update gates open.
+
+### WINBRAT WireGuard verification
+
+On `695c0188`, the real UI Auto-pick reported a verified winner, saved a
+changed selection, and connected with one owned core and an active TUN.
+After disconnect, the retained generated configuration confirmed a canonical
+WireGuard `proxy` endpoint, not a `proxy` outbound. The verifier searches only
+outbounds. Teach the probe to recognize supported endpoint metadata without
+changing the product, probe targets, or exact-socket and chain requirements.
+Check fixtures for WireGuard, bypass, unknown and ambiguous routes; repeat
+control and boundary probes on the same installed binary. A 1392-byte STUN
+timeout is a separate observation, not proof of a leak. Android device checks
+are deferred to the owner; the production-signed update remains unverified.
+
+Outcome: all 10 PR checks passed on the product commit `695c0188`. WINBRAT
+preflight for the verifier-only retry showed 8 logical CPUs, 0% load,
+13,631 MiB RAM available, 0 MiB pagefile use, 28.48 GiB free and no competing
+build jobs. The Windows route-plan self-test passed all 14 fixtures. On the
+same hash-verified installed package, the amended probe verified a real HTTPS
+request via the WireGuard endpoint (controller HTTP 200, 440 ms) and one exact
+proxy-attributed UDP socket at each of 20, 64, 512 and 1200 bytes. The 1392-byte
+case still timed out at 8 seconds with no matching socket. Do not waive the
+boundary check or infer a direct leak. Final state: no owned core and no TUN.
+No product binaries, release signing or Android device state changed as part
+of the verifier fix.

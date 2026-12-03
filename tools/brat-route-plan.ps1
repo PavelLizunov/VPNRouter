@@ -35,16 +35,24 @@ function Test-ContainsOrdinal($values, [string]$expected) {
     return $false
 }
 
-function Get-OutboundTypeByTag($outbounds, [string]$tag) {
-    foreach ($outbound in @($outbounds)) {
-        if ([string]::Equals(
-            [string](Get-OptionalProperty $outbound 'tag'),
-            $tag,
-            [StringComparison]::Ordinal)) {
-            return [string](Get-OptionalProperty $outbound 'type')
+function Get-ProbeOutbounds($config) {
+    Get-OptionalProperty $config 'outbounds'
+    foreach ($endpoint in @(Get-OptionalProperty $config 'endpoints')) {
+        $type = Get-OptionalProperty $endpoint 'type'
+        if ($null -ne $endpoint) {
+            [pscustomobject]@{ tag = Get-OptionalProperty $endpoint 'tag'; type = $(if ($type -ceq 'wireguard') { $type }) }
         }
     }
-    return $null
+}
+
+function Get-OutboundTypeByTag($outbounds, [string]$tag) {
+    $matching = @($outbounds | Where-Object {
+        [string]::Equals(
+            [string](Get-OptionalProperty $_ 'tag'),
+            $tag,
+            [StringComparison]::Ordinal)
+    })
+    if ($matching.Count -eq 1) { return Get-OptionalProperty $matching[0] 'type' }
 }
 
 function Test-ProxyCapableChain(
@@ -61,17 +69,13 @@ function Test-ProxyCapableChain(
             return $false
         }
         $type = Get-OutboundTypeByTag $Outbounds ([string]$tag)
-        if ([string]::Equals($type, 'direct', [StringComparison]::Ordinal) -or
-            [string]::Equals($type, 'block', [StringComparison]::Ordinal)) {
-            return $false
-        }
-        foreach ($proxyType in @(
+        if (Test-ContainsOrdinal @(
             'vless', 'hysteria2', 'tuic', 'trojan', 'shadowsocks', 'wireguard',
-            'socks', 'http', 'ssh', 'anytls', 'shadowtls', 'naive')) {
-            if ([string]::Equals($type, $proxyType, [StringComparison]::Ordinal)) {
-                $hasProxyTerminal = $true
-                break
-            }
+            'socks', 'http', 'ssh', 'anytls', 'shadowtls', 'naive') $type) {
+            $hasProxyTerminal = $true
+        }
+        elseif (-not (Test-ContainsOrdinal @('selector', 'urltest') $type)) {
+            return $false
         }
     }
     return $hasProxyTerminal
@@ -146,6 +150,14 @@ if ($SelfTest) {
     if (Test-ProxyCapableChain 1 @('proxy-udp', 'direct') 'proxy-udp' $proxyOutbounds) { throw 'DirectChainFixtureFailed' }
     if (Test-ProxyCapableChain 1 @('proxy-udp', 'renamed-bypass') 'proxy-udp' $proxyOutbounds) { throw 'RenamedDirectChainFixtureFailed' }
     if (Test-ProxyCapableChain 2 @('proxy-udp', 'selected-server') 'proxy-udp' $proxyOutbounds) { throw 'AmbiguousChainFixtureFailed' }
+    $fixture = [pscustomobject]@{ outbounds = $proxyOutbounds; endpoints = @([pscustomobject]@{ tag = 'proxy'; type = 'wireguard' }) }
+    $nodes = @(Get-ProbeOutbounds $fixture)
+    if (-not (Test-ProxyCapableChain 1 @('proxy') 'proxy' $nodes)) { throw 'WireGuardEndpointFixtureFailed' }
+    if (Test-ProxyCapableChain 1 @('proxy', 'unknown') 'proxy' $nodes) { throw 'UnknownHopFixtureFailed' }
+    $fixture.endpoints[0].type = 'tailscale'
+    if (Test-ProxyCapableChain 1 @('proxy') 'proxy' @(Get-ProbeOutbounds $fixture)) { throw 'UnsupportedEndpointFixtureFailed' }
+    $fixture.endpoints[0].tag = 'selected-server'
+    if (Test-ProxyCapableChain 1 @('proxy-udp', 'selected-server') 'proxy-udp' @(Get-ProbeOutbounds $fixture)) { throw 'DuplicateTagFixtureFailed' }
     $softHyphen = "pro$([char]0x00ad)xy"
     try {
         Resolve-UdpProbePlan (New-Fixture @([pscustomobject]@{
@@ -156,5 +168,5 @@ if ($SelfTest) {
     catch {
         if ($_.Exception.Message -eq 'LookalikeTagFixtureFailed') { throw }
     }
-    Write-Output '{"Status":"PASS","Fixtures":10}'
+    Write-Output '{"Status":"PASS","Fixtures":14}'
 }
