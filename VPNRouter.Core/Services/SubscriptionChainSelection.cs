@@ -4,10 +4,14 @@ namespace VPNRouter.Core.Services;
 
 // A refresh may update a selected profile only within its registration.
 // Detour targets must retain a usable hop. Direct native profiles can rotate credentials.
-internal sealed record SubscriptionChainSelection(string FeedId, string Url, VlessServerEntry Target, string? Route)
+internal sealed record SubscriptionChainSelection(string FeedId, string Url, VlessServerEntry Target, string? Route, bool IsPinned = false)
 {
     internal static bool RequiresMatchingSuccessor(VlessServerEntry? row) =>
         row != null && (row.IsNativeTransport || row.Dnstt != null || !string.IsNullOrEmpty(row.DetourVia));
+
+    internal static bool IsDirectVless(VlessServerEntry? row) =>
+        row != null && !RequiresMatchingSuccessor(row) && !row.IsDnsTunnel && !row.IsTurnRelay &&
+        string.Equals(row.Protocol, "vless", StringComparison.OrdinalIgnoreCase);
 
     internal static SubscriptionChainSelection? Capture(AppConfig app,
         IReadOnlyList<SubscriptionEntry>? registeredFeeds = null)
@@ -31,8 +35,9 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
                 ?? pool.FirstOrDefault(s => !s.IsTurnRelay);
             if (row != null) source ??= feeds.First(s => s.Servers.Contains(row));
         }
-        return source == null || row == null || !RequiresMatchingSuccessor(row) ? null :
-            new(source.Id, source.Url, row, SubscriptionEntry.RouteKey(row, source.Servers));
+        return source == null || row == null ||
+            (!RequiresMatchingSuccessor(row) && !IsDirectVless(row)) ? null :
+            new(source.Id, source.Url, row, SubscriptionEntry.RouteKey(row, source.Servers), preference != null);
     }
 
     internal void RebindPin(AppConfig app, List<SubscriptionEntry> feeds, VlessServerEntry successor)
@@ -41,17 +46,40 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
             pin.FeedId != FeedId || pin.RowKey != SubscriptionEntry.RowKey(Target)) return;
 
         var feed = feeds.FirstOrDefault(s => s.Enabled && s.Id == FeedId && s.Url == Url);
-        if (feed != null && (Target.IsNativeTransport || SubscriptionEntry.RouteKey(successor, feed.Servers) == Route))
+        if (feed != null && (Target.IsNativeTransport || MatchesRoute(successor, feed, DirectRouteKey())))
             app.SubscriptionPreference = pin with { RowKey = SubscriptionEntry.RowKey(successor) };
     }
 
+    internal bool CanAcceptMissingMatch(SubscriptionEntry? feed) =>
+        !IsPinned && IsDirectVless(Target) && IsOwningFeed(feed) &&
+        !feed!.Servers.Any(row => row.Port == Target.Port &&
+            string.Equals(row.Server, Target.Server, StringComparison.OrdinalIgnoreCase));
+
+    private bool IsOwningFeed(SubscriptionEntry? feed) =>
+        feed != null && feed.Enabled && feed.Id == FeedId && feed.Url == Url;
+
+    private string? DirectRouteKey() => IsDirectVless(Target) ? SubscriptionEntry.DirectVlessRouteKey(Target) : null;
+
+    private bool MatchesRoute(VlessServerEntry candidate, SubscriptionEntry feed, string? directRoute) =>
+        directRoute != null
+            ? IsDirectVless(candidate) && SubscriptionEntry.DirectVlessRouteKey(candidate) == directRoute
+            : SubscriptionEntry.RouteKey(candidate, feed.Servers) == Route;
+
     internal VlessServerEntry? Match(SubscriptionEntry? feed, IEnumerable<VlessServerEntry> enabledRows)
     {
-        if (feed == null || !feed.Enabled || feed.Id != FeedId || feed.Url != Url) return null;
-        if (Target.IsNativeTransport)
+        if (feed == null || !IsOwningFeed(feed)) return null;
+        var directRoute = DirectRouteKey();
+        if (directRoute != null || Target.IsNativeTransport)
         {
             var exactRow = feed.FindExactRow(Target.Name, SubscriptionEntry.RowKey(Target));
-            if (exactRow is { } && ConfigGenerator.IsServerRuntimeAvailable(exactRow)) return exactRow;
+            if (exactRow != null && ConfigGenerator.IsServerRuntimeAvailable(exactRow)) return exactRow;
+
+            var equivalent = feed.Servers.Where(row => !row.IsTurnRelay && string.IsNullOrEmpty(row.DetourVia) &&
+                ConfigGenerator.IsServerRuntimeAvailable(row) &&
+                MatchesRoute(row, feed, directRoute)).Take(2).ToList();
+            if (equivalent.Count > 0 || directRoute != null)
+                return equivalent.Count == 1 ? equivalent[0] : null;
+
             var sameProfile = feed.Servers.Where(row =>
                 string.IsNullOrEmpty(row.DetourVia) && row.Protocol == Target.Protocol &&
                 row.Name == Target.Name && row.Server == Target.Server && row.Port == Target.Port &&

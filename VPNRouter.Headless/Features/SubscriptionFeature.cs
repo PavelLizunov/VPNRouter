@@ -263,16 +263,18 @@ public sealed class SubscriptionFeature
         VlessServerEntry? successor = null;
         if (chain != null)
         {
-            successor = chain.Match(subs.FirstOrDefault(s => s.Id == chain.FeedId),
-                subs.Where(s => s.Enabled).SelectMany(s => s.Servers));
-            if (successor == null) throw new RouterException("subscription_refresh_failed");
+            var source = subs.FirstOrDefault(s => s.Id == chain.FeedId);
+            successor = chain.Match(source, subs.Where(s => s.Enabled).SelectMany(s => s.Servers));
+            if (successor == null && !chain.CanAcceptMissingMatch(source))
+                throw new RouterException("subscription_refresh_failed");
         }
         RemoveRetiredCopies(settings, previousRows, targets.Any(s => s.Url == app.SubscriptionUrl));
         ReconcileActiveSubscriptionServer(settings);
         if (successor != null)
         {
+            chain!.RebindPin(app, subs, successor);
             app.ActiveSubscriptionServer = settings.Vless.ActiveServer = successor.Name;
-            app.ActiveSubscriptionId = chain!.FeedId;
+            app.ActiveSubscriptionId = chain.FeedId;
             app.ActiveSubscriptionRow = SubscriptionEntry.RowKey(successor);
         }
 

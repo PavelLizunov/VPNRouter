@@ -2,6 +2,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Serilog;
 using VPNRouter.Core.Models;
 
@@ -278,6 +279,11 @@ internal static class SingBoxJsonSubscription
                 q.Add(("path", Str(transport, "path")));
                 q.Add(("host", HeaderValue(Obj(transport, "headers"), "Host")));
                 break;
+            case "httpupgrade":
+                q.Add(("type", "httpupgrade"));
+                q.Add(("path", Str(transport, "path")));
+                q.Add(("host", Str(transport, "host")));
+                break;
             case "grpc":
                 q.Add(("type", "grpc"));
                 q.Add(("serviceName", Str(transport, "service_name")));
@@ -295,9 +301,39 @@ internal static class SingBoxJsonSubscription
                 return null;
         }
 
-        var tls = Obj(ob, "tls") ?? default;
+        if (transportType is ("ws" or "httpupgrade" or "xhttp") &&
+            transport.TryGetProperty("headers", out var headers))
+        {
+            if (transportType == "httpupgrade")
+            {
+                if (headers.ValueKind != JsonValueKind.Object)
+                    return Unsupported(out skipReason);
+                q.Add(("headers", headers.GetRawText()));
+            }
+            else if (headers.ValueKind == JsonValueKind.Object)
+            {
+                q.Add(("headers", MapSingleValueHeaders(headers)));
+            }
+        }
+
+        if (ob.TryGetProperty("packet_encoding", out var packetEncoding))
+        {
+            if (packetEncoding.ValueKind != JsonValueKind.String)
+                return Unsupported(out skipReason);
+            q.Add(("packetEncoding", packetEncoding.GetString()));
+        }
+
+        ob.TryGetProperty("tls", out var tls);
+        if (tls.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null or JsonValueKind.Object))
+            return Unsupported(out skipReason);
         var reality = Obj(tls, "reality") ?? default;
-        var fingerprint = Str(Obj(tls, "utls") ?? default, "fingerprint");
+        var utls = Obj(tls, "utls") ?? default;
+        var fingerprint = Bool(utls, "enabled") ? Str(utls, "fingerprint") ?? "chrome" : null;
+        if (!MapVlessTlsOptions(tls, q))
+        {
+            skipReason = "unsupported VLESS TLS options";
+            return null;
+        }
 
         if (Bool(reality, "enabled"))
         {
@@ -312,7 +348,6 @@ internal static class SingBoxJsonSubscription
             q.Add(("security", "tls"));
             q.Add(("sni", Str(tls, "server_name")));
             q.Add(("fp", fingerprint));
-            q.Add(("alpn", StrList(tls, "alpn")));
             if (Bool(tls, "insecure")) q.Add(("allowInsecure", "1"));
         }
         else
@@ -322,7 +357,60 @@ internal static class SingBoxJsonSubscription
 
         q.Add(("flow", Str(ob, "flow")));
 
-        return $"vless://{Enc(uuid)}@{hostPort}{Query(q)}#{Enc(name)}";
+        return $"vless://{Enc(uuid)}@{hostPort}{Query(q, "packetEncoding")}#{Enc(name)}";
+    }
+
+    private static bool MapVlessTlsOptions(JsonElement tls, List<(string Key, string? Val)> q)
+    {
+        if (tls.ValueKind != JsonValueKind.Object) return true;
+        if ((tls.TryGetProperty("enabled", out var enabled) && enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) ||
+            tls.EnumerateObject().Any(p => (p.Name.ToLowerInvariant() is "certificate_path" or "client_certificate" or
+                "client_certificate_path" or "client_key" or "client_key_path") &&
+            p.Value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)) ||
+            Bool(tls, "disable_sni") || Bool(Obj(tls, "ech") ?? default, "enabled") ||
+            Str(tls, "engine") is not (null or "" or "go") ||
+            !string.IsNullOrEmpty(Str(tls, "min_version")) ||
+            !string.IsNullOrEmpty(Str(tls, "max_version")) ||
+            StrList(tls, "cipher_suites") is not (null or "") ||
+            StrList(tls, "curve_preferences") is not (null or ""))
+            return false;
+
+        q.Add(("alpn", StrList(tls, "alpn")));
+        foreach (var key in new[] { "record_fragment", "fragment" })
+        {
+            if (!tls.TryGetProperty(key, out var flag)) continue;
+            if (flag.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return false;
+            q.Add((key, flag.GetBoolean() ? "true" : "false"));
+        }
+        if (tls.TryGetProperty("fragment_fallback_delay", out var delay))
+        {
+            if (delay.ValueKind != JsonValueKind.String) return false;
+            q.Add(("fragment_fallback_delay", delay.GetString()));
+        }
+
+        return AddTlsMaterial(q, tls, "certificate") &&
+            AddTlsMaterial(q, tls, "certificate_public_key_sha256");
+    }
+
+    private static bool AddTlsMaterial(List<(string Key, string? Val)> q, JsonElement tls, string key)
+    {
+        if (!tls.TryGetProperty(key, out var value) || value.ValueKind == JsonValueKind.Null) return true;
+        if (value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } material)
+        {
+            q.Add((key, material));
+            return true;
+        }
+
+        if (value.ValueKind != JsonValueKind.Array) return false;
+        bool hasMaterial = value.GetArrayLength() == 0;
+        foreach (var part in value.EnumerateArray())
+        {
+            if (part.ValueKind != JsonValueKind.String || part.GetString() is not { } text) return false;
+            if (text.Length == 0 && key != "certificate") return false;
+            hasMaterial |= !string.IsNullOrWhiteSpace(text);
+            q.Add((key, text));
+        }
+        return hasMaterial;
     }
 
     private static string? MapVmess(
@@ -677,12 +765,27 @@ internal static class SingBoxJsonSubscription
         return null;
     }
 
+    private static string MapSingleValueHeaders(JsonElement headers)
+    {
+        // Preserve legacy Host projection for WS and XHTTP profiles with unsupported multi-value headers.
+        var values = new JsonObject(new JsonNodeOptions { PropertyNameCaseInsensitive = true });
+        foreach (var property in headers.EnumerateObject())
+        {
+            var value = property.Value;
+            if (value.ValueKind == JsonValueKind.Array && value.GetArrayLength() == 1)
+                value = value[0];
+            if (value.ValueKind == JsonValueKind.String && !values.ContainsKey(property.Name))
+                values.Add(property.Name, value.GetString());
+        }
+        return values.ToJsonString();
+    }
+
     private static string Enc(string s) => Uri.EscapeDataString(s);
 
-    private static string Query(List<(string Key, string? Val)> parts)
+    private static string Query(List<(string Key, string? Val)> parts, string? keepEmptyKey = null)
     {
         var joined = string.Join("&", parts
-            .Where(kv => !string.IsNullOrEmpty(kv.Val))
+            .Where(kv => !string.IsNullOrEmpty(kv.Val) || (kv.Val != null && kv.Key == keepEmptyKey))
             .Select(kv => $"{kv.Key}={Enc(kv.Val!)}"));
         return joined.Length == 0 ? string.Empty : "?" + joined;
     }

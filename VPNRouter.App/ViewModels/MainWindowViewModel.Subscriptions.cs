@@ -30,8 +30,10 @@ public partial class MainWindowViewModel
     });
 
     private (string? Feed, string Route)? SelectedSubscriptionRoute() => SelectedSubscriptionServer is { } row
-        ? (row.SubscriptionId, SubscriptionEntry.RouteKey(row.SourceEntry,
-            SubscriptionServers.Where(s => s.SubscriptionId == row.SubscriptionId).Select(s => s.SourceEntry))) : null;
+        ? (row.SubscriptionId, SubscriptionChainSelection.IsDirectVless(row.SourceEntry)
+            ? SubscriptionEntry.DirectVlessRouteKey(row.SourceEntry)
+            : SubscriptionEntry.RouteKey(row.SourceEntry,
+                SubscriptionServers.Where(s => s.SubscriptionId == row.SubscriptionId).Select(s => s.SourceEntry))) : null;
 
     private void RebuildSubscriptionPool()
     {
@@ -49,7 +51,8 @@ public partial class MainWindowViewModel
             var selected = SubscriptionRefreshDiff.FindRegisteredServer(source?.UnderlyingEntry, entries, name, key,
                 previous?.SourceEntry, SelectedSubscriptionRoute()?.Route);
             if (SimpleServerPreference == null && selected == null && IsSubscribeConfig(_settings.App.ConfigMode) && source != null &&
-                SubscriptionChainSelection.RequiresMatchingSuccessor(previous?.SourceEntry))
+                (SubscriptionChainSelection.RequiresMatchingSuccessor(previous?.SourceEntry) ||
+                    SubscriptionChainSelection.IsDirectVless(previous?.SourceEntry)))
             {
                 foreach (var row in SubscriptionServers.Where(row => enabled.All(feed => feed.Id != row.SubscriptionId)).ToArray())
                     SubscriptionServers.Remove(row);
@@ -362,7 +365,8 @@ public partial class MainWindowViewModel
         // not veto a feed replacement or a legacy DNSTT reconciliation.
         if (submission == null && preference == null && IsSubscribeConfig(app.ConfigMode) &&
             SelectedSubscriptionServer is { } selectedRow &&
-            SubscriptionChainSelection.RequiresMatchingSuccessor(selectedRow.SourceEntry) &&
+            (SubscriptionChainSelection.RequiresMatchingSuccessor(selectedRow.SourceEntry) ||
+                SubscriptionChainSelection.IsDirectVless(selectedRow.SourceEntry)) &&
             feeds.FirstOrDefault(s => s.Id == selectedRow.SubscriptionId) is { } source)
             chain = new(source.Id, source.Url, selectedRow.SourceEntry, SelectedSubscriptionRoute()?.Route);
 

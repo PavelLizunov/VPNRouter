@@ -578,7 +578,9 @@ public partial class MainWindowViewModel
                     ? preference.Preferred(submitted.App)?.Server
                     : SubscriptionRefreshDiff.FindRegisteredServer(selectedSource, candidates,
                         selectedName, selectedKey, previous, previousRoute);
-                if (preference == null && preferred == null && SubscriptionChainSelection.RequiresMatchingSuccessor(previous))
+                if (preference == null && preferred == null &&
+                    (SubscriptionChainSelection.RequiresMatchingSuccessor(previous) ||
+                        (selectedSource != null && SubscriptionChainSelection.IsDirectVless(previous))))
                 {
                     SmpErrorText = Strings.SyncEmpty;
                     return;

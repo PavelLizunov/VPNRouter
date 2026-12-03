@@ -16,7 +16,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
-- [ ] **P2** - VPNRouter imports can discard VLESS settings or deduplicate distinct configurations for the same endpoint. HTTPUpgrade, XHTTP options, TLS settings and explicit packet encoding need round-trip coverage. [VLESS subscription parameter preservation](phase-vless-subscription-parameters-2026-12-03.md).
+- [ ] **P2** - VPNRouter imports can discard HTTPUpgrade, XHTTP, TLS and packet encoding settings or merge distinct VLESS configurations at one endpoint. Import, rendering, and round-trip fixtures are prepared for PR #768. Verification at the implementation commit is pending. [VLESS subscription parameter preservation](phase-vless-subscription-parameters-2026-12-03.md).
+- [ ] **P2** - Refresh can lose a selected VLESS row after a rename or choose a different configuration at the same endpoint. PR #768 prepares same-feed matching by exact row or unique equivalent outbound. Verification at the implementation commit is pending. [VLESS subscription parameter preservation](phase-vless-subscription-parameters-2026-12-03.md).
 
 - [x] **P2** - Android manual Check for Updates reports up to date when a newer release has the canonical ARM64 APK. `SideloadSource` rejected the asset published in v2.51.2, v2.51.3-r2 and v2.51.3. RESOLVED in source in PR #764. [Android ARM64 update discovery](phase-android-arm64-updater-2026-12-01.md).
 

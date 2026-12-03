@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.Json.Nodes;
 using Serilog;
 using YamlDotNet.Serialization;
 
@@ -215,13 +216,20 @@ internal static class ClashYamlParser
         };
     }
 
-    private static string MapVless(Dictionary<string, object> p, string server, string port, string name)
+    private static string? MapVless(Dictionary<string, object> p, string server, string port, string name)
     {
         var uuid = Str(p, "uuid") ?? "";
         var q = new List<(string, string?)>();
-
-        var network = Str(p, "network") ?? "tcp";
+        var network = Str(p, "network")?.Trim().ToLowerInvariant() ?? "tcp";
+        var ws = network == "ws" ? SubMap(p, "ws-opts") : null;
+        if (ws != null && Bool(ws, "v2ray-http-upgrade-fast-open")) return null;
+        if (ws != null && Bool(ws, "v2ray-http-upgrade")) network = "httpupgrade";
         q.Add(("type", network));
+
+        if (p.ContainsKey("certificate-path") || p.ContainsKey("client-certificate") ||
+            p.ContainsKey("client-key") || p.ContainsKey("private-key") ||
+            !string.IsNullOrEmpty(Str(p, "fingerprint")))
+            return null;
 
         var reality = SubMap(p, "reality-opts");
         bool tls = Bool(p, "tls");
@@ -234,33 +242,57 @@ internal static class ClashYamlParser
         else
         {
             q.Add(("security", tls ? "tls" : "none"));
+            if (tls && Bool(p, "skip-cert-verify")) q.Add(("allowInsecure", "1"));
         }
 
         q.Add(("sni", Str(p, "servername") ?? Str(p, "sni")));
         q.Add(("flow", Str(p, "flow")));
         q.Add(("fp", Str(p, "client-fingerprint")));
-        var alpn = StrList(p, "alpn");
-        if (alpn is not null) q.Add(("alpn", alpn));
+        q.Add(("alpn", StrList(p, "alpn")));
+        q.Add(("packetEncoding", Str(p, "packet-encoding")));
+        q.Add(("certificate", Str(p, "certificate")));
 
-        if (network == "ws")
+        if (network == "httpupgrade" && ws == null)
+            ws = SubMap(p, "httpupgrade-opts");
+        if ((network is "ws" or "httpupgrade") && ws != null)
         {
-            var ws = SubMap(p, "ws-opts");
-            if (ws is not null)
-            {
-                q.Add(("path", Str(ws, "path")));
-                var headers = SubMap(ws, "headers");
-                if (headers is not null) q.Add(("host", Str(headers, "Host") ?? Str(headers, "host")));
-            }
+            q.Add(("path", Str(ws, "path")));
+            var headers = SubMap(ws, "headers");
+            q.Add(("host", Str(ws, "host") ?? (headers != null ? Str(headers, "Host") : null)));
+            if (headers != null) q.Add(("headers", MapVlessHeaders(headers, network == "ws")));
         }
         else if (network == "grpc")
         {
             var grpc = SubMap(p, "grpc-opts");
-            if (grpc is not null) q.Add(("serviceName", Str(grpc, "grpc-service-name")));
+            if (grpc != null) q.Add(("serviceName", Str(grpc, "grpc-service-name")));
+        }
+        else if (network == "xhttp" && SubMap(p, "xhttp-opts") is { } xhttp)
+        {
+            q.Add(("path", Str(xhttp, "path")));
+            q.Add(("host", Str(xhttp, "host")));
+            q.Add(("mode", Str(xhttp, "mode")));
+            q.Add(("x_padding_bytes", Str(xhttp, "x-padding-bytes")));
+            if (Bool(xhttp, "no-grpc-header")) q.Add(("no_grpc_header", "1"));
+            if (SubMap(xhttp, "headers") is { } headers) q.Add(("headers", MapVlessHeaders(headers)));
         }
 
         if (!server.StartsWith('[') && Uri.CheckHostName(server) == UriHostNameType.IPv6)
             server = $"[{server}]";
-        return $"vless://{Enc(uuid)}@{server}:{port}?{Query(q)}#{Enc(name)}";
+        return $"vless://{Enc(uuid)}@{server}:{port}?{Query(q, "packetEncoding")}#{Enc(name)}";
+    }
+
+    private static string MapVlessHeaders(Dictionary<string, object> headers, bool allowLegacyProjection = false)
+    {
+        var values = new JsonObject();
+        foreach (var pair in headers)
+        {
+            if (pair.Value is string value)
+                values[pair.Key] = value;
+            else if (!allowLegacyProjection)
+                throw new FormatException("Unsupported VLESS transport header");
+        }
+
+        return values.ToJsonString();
     }
 
     private static string MapHysteria2(Dictionary<string, object> p, string server, string port, string name)
@@ -336,8 +368,8 @@ internal static class ClashYamlParser
 
     private static string Enc(string s) => Uri.EscapeDataString(s);
 
-    private static string Query(List<(string Key, string? Val)> parts)
+    private static string Query(List<(string Key, string? Val)> parts, string? keepEmptyKey = null)
         => string.Join("&", parts
-            .Where(kv => !string.IsNullOrEmpty(kv.Val))
+            .Where(kv => !string.IsNullOrEmpty(kv.Val) || (kv.Val != null && kv.Key == keepEmptyKey))
             .Select(kv => $"{kv.Key}={Enc(kv.Val!)}"));
 }

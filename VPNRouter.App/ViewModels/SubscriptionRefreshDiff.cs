@@ -25,8 +25,13 @@ internal static class SubscriptionRefreshDiff
     internal static VlessServerEntry? FindRegisteredServer(SubscriptionEntry? source, IEnumerable<VlessServerEntry> all,
         string? name, string? key, VlessServerEntry? previous, string? previousRoute)
     {
-        if (source != null && previous != null && SubscriptionChainSelection.RequiresMatchingSuccessor(previous))
-            return new SubscriptionChainSelection(source.Id, source.Url, previous, previousRoute).Match(source, all);
+        if (source != null && previous != null &&
+            (SubscriptionChainSelection.RequiresMatchingSuccessor(previous) || SubscriptionChainSelection.IsDirectVless(previous)))
+        {
+            var selection = new SubscriptionChainSelection(source.Id, source.Url, previous, previousRoute);
+            var match = selection.Match(source, all);
+            if (match != null || !selection.CanAcceptMissingMatch(source)) return match;
+        }
         var pool = (source?.Servers ?? all).Where(row => !row.IsTurnRelay);
         var exact = source?.FindExactRow(name, key);
         if (exact?.IsTurnRelay == false) return exact;

@@ -21,6 +21,34 @@ public class AndroidSubscriptionRefreshTests
         """;
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DirectVlessRenameDoesNotSwitchTheAndroidSelection(bool ambiguous)
+    {
+        const string sameEndpoint = "vless://00000000-0000-4000-8000-000000000001@exit.invalid:443?security=tls";
+        var raw = ServerUriParser.Parse(sameEndpoint + "&type=tcp#first");
+        var old = ServerUriParser.Parse(sameEndpoint + "&type=grpc&serviceName=service#old");
+        var next = ServerUriParser.Parse(sameEndpoint + "&type=grpc&serviceName=service#new");
+        var feed = new SubscriptionEntry { Id = "feed", Url = Feed, Servers = [raw, old] };
+        var refreshed = new SubscriptionEntry { Id = feed.Id, Url = feed.Url, Servers = [raw, next] };
+        if (ambiguous)
+            refreshed.Servers.Add(ServerUriParser.Parse(sameEndpoint + "&type=grpc&serviceName=service#another"));
+
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed })
+        });
+        prefs.Select(feed, old);
+        AndroidSubscriptionRefresh.Save(refreshed, false, null, prefs.Read, prefs.Commit,
+            JsonSerializerOptions.Default, prefs.ImportRevision);
+
+        var selected = Assert.IsType<VlessServerEntry>(prefs.Resolve());
+        Assert.Equal(ambiguous ? "old" : "new", selected.Name);
+        Assert.Equal("grpc", selected.Transport.Type);
+        Assert.Equal("service", selected.Transport.Path);
+    }
+
+    [Theory]
     [InlineData(null, true, true, true)]
     [InlineData(null, false, true, false)]
     [InlineData("subscribe", true, true, true)]

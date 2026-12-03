@@ -81,6 +81,10 @@ public class VlessServerEntry
     [YamlMember(Alias = "flow")]
     public string Flow { get; set; } = string.Empty;
 
+    [YamlMember(Alias = "packet_encoding", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PacketEncoding { get; set; }
+
     // VMess AEAD cipher. Null on non-VMess rows so existing serialized rows keep
     // their exact shape; VMess rows default to aes-128-gcm when the field is absent.
     [YamlMember(Alias = "vmess_security", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]

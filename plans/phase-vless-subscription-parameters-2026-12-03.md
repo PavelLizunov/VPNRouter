@@ -17,8 +17,10 @@ Cover the eleven tested TCP, gRPC, WebSocket, HTTPUpgrade and XHTTP combinations
 Verify share URIs and native sing-box JSON through generated proxy output.
 Cover supported Clash YAML fields where they map to the same semantics. Keep
 the existing XHTTP capability gate, TLS verification, cached row compatibility
-and fail-closed detour behavior. Configuration work in vpnctl is tracked in its
-own branch. Production deployment and client release are outside this change.
+and fail-closed detour behavior. Preserve the selected VLESS configuration when
+its subscription refresh changes the display name. Configuration work in vpnctl
+is tracked in its own branch. Production deployment and client release are
+outside this change.
 
 ## How
 
@@ -27,18 +29,27 @@ own branch. Production deployment and client release are outside this change.
    VLESS flow and packet encoding through import, storage and outbound rendering.
 3. Verify the regular and single-profile probe paths, including multiple variants
    from an identical endpoint.
-4. Preserve behavior for existing rows without the added settings.
+4. Preserve behavior for existing rows without the added settings. On refresh,
+   look for the exact selection or a unique equivalent outbound in its own feed.
 
 ## Verification
 
-1. Build: pending exact-head GitHub Actions Release build.
-2. Tests: pending URI, native JSON, YAML, outbound and subscription regressions
-   plus the applicable CI suite.
-3. Docs: this brief and defect ledger record the source findings and outcome.
-4. Review: independent read-only import audit completed. Diff review pending.
-5. UI: no UI changes or candidate shipment.
-6. Characterization: no mechanical split. Existing parser and detour tests apply.
+1. GitHub Actions passed at brief commit `2c80c6c5`. The Release and Android
+   builds and applicable hosted tests remain pending for the implementation commit.
+2. The new matrix covers eleven transport and TLS combinations through VLESS
+   links, native sing-box JSON and Clash YAML. It checks normal and deep
+   verification outbounds, deduplication, TLS options, and cached rows after
+   reload. Refresh regressions cover renames and ambiguous successor rows.
+3. The runtime test uses `sing-box check` on both generated configs when the
+   pinned executable is supplied via `VPNCTL_TEST_CORE` or
+   `VPNROUTER_TEST_VERIFIER_RUNTIME`. This checks config acceptance.
+4. The independent import audit is complete. Implementation diff review and
+   hosted verification remain pending. The new tests have yet to run.
 
 ## Outcome
 
-Implementation and exact-head verification pending.
+The implementation is prepared in the worktree for [PR #768](https://github.com/PavelLizunov/VPNRouter/pull/768).
+Import preserves the supported VLESS transport, TLS and packet settings.
+Distinct profiles at one endpoint remain available for selection. A feed
+refresh can update a renamed selection when it finds a unique equivalent row.
+The ledger remains open until verification at the implementation commit.

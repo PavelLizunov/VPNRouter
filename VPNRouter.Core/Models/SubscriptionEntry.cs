@@ -32,6 +32,14 @@ public class SubscriptionEntry
 
     internal static string OutboundKey(VlessServerEntry entry) => Hash(Outbound(entry));
 
+    internal static string DirectVlessRouteKey(VlessServerEntry entry)
+    {
+        var route = Outbound(entry);
+        // sing-box uses xudp when packet_encoding is omitted.
+        if (entry.PacketEncoding == "xudp") route.Remove(nameof(entry.PacketEncoding));
+        return Hash(route);
+    }
+
     private static JsonObject Outbound(VlessServerEntry server)
     {
         var json = JsonSerializer.SerializeToNode(server, AppJsonContext.Default.VlessServerEntry)!.AsObject();

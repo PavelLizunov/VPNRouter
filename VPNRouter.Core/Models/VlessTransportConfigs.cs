@@ -37,6 +37,26 @@ public class VlessTlsConfig
 
     [YamlMember(Alias = "alpn")]
     public string Alpn { get; set; } = string.Empty;
+
+    [YamlMember(Alias = "certificate", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? Certificate { get; set; }
+
+    [YamlMember(Alias = "certificate_public_key_sha256", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? CertificatePublicKeySha256 { get; set; }
+
+    [YamlMember(Alias = "record_fragment", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RecordFragment { get; set; }
+
+    [YamlMember(Alias = "fragment", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Fragment { get; set; }
+
+    [YamlMember(Alias = "fragment_fallback_delay", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FragmentFallbackDelay { get; set; }
 }
 
 public class VlessTransportConfig

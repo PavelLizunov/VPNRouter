@@ -157,6 +157,73 @@ public sealed class SubscriptionChainRefreshTests : IDisposable
         if (scenario == "cross-feed") Assert.Empty(settings.App.Subscriptions[1].Servers);
     }
 
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(true, "xudp")]
+    public async Task DirectVlessRenameRetainsTheSelectedTransportAndPersistedPin(bool pinned, string? newEncoding)
+    {
+        var raw = $"vless://{Uuid}@exit.invalid:443?security=tls&type=tcp#first";
+        var grpc = $"vless://{Uuid}@exit.invalid:443?security=tls&type=grpc&serviceName=service#old";
+        var selected = ServerUriParser.Parse(grpc);
+        var feed = new SubscriptionEntry { Url = Feed, Servers = [ServerUriParser.Parse(raw), selected] };
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.ActiveSubscriptionId = feed.Id;
+        settings.App.ActiveSubscriptionServer = selected.Name;
+        settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(selected);
+        if (pinned)
+            settings.App.SubscriptionPreference = new SubscriptionServerPreference
+            {
+                FeedId = feed.Id, RowKey = settings.App.ActiveSubscriptionRow
+            };
+        var encodingQuery = newEncoding == null ? string.Empty : $"&packetEncoding={newEncoding}";
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed,
+            raw + "\n" + grpc.Replace("#old", $"{encodingQuery}#new"));
+
+        await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: true, ct: TestContext.Current.CancellationToken);
+
+        var reloaded = SettingsLoader.Copy(settings);
+        VlessServersResolver.Resolve(reloaded);
+        Assert.Equal("new", reloaded.App.ActiveSubscriptionServer);
+        var successor = reloaded.App.Subscriptions[0].FindExactRow(reloaded.App.ActiveSubscriptionServer,
+            reloaded.App.ActiveSubscriptionRow);
+        Assert.Equal("grpc", successor?.Transport.Type);
+        Assert.Equal("service", successor?.Transport.Path);
+        Assert.Equal(newEncoding, successor?.PacketEncoding);
+        if (pinned) Assert.Equal(reloaded.App.ActiveSubscriptionRow, reloaded.App.SubscriptionPreference?.RowKey);
+    }
+
+    [Theory]
+    [InlineData("changed-service")]
+    [InlineData("ambiguous")]
+    [InlineData("disabled-packet-encoding")]
+    public async Task DirectVlessRenameRetainsTheCacheWhenTheSuccessorIsUncertain(string scenario)
+    {
+        var uri = $"vless://{Uuid}@exit.invalid:443?security=tls&type=grpc&serviceName=original";
+        var selected = ServerUriParser.Parse(uri + "#old");
+        var feed = new SubscriptionEntry { Url = Feed, Servers = [selected] };
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.ActiveSubscriptionId = feed.Id;
+        settings.App.ActiveSubscriptionServer = selected.Name;
+        settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(selected);
+        var inbound = scenario switch
+        {
+            "ambiguous" => uri + "&outbound=a#new-a\n" + uri + "&outbound=b#new-b",
+            "disabled-packet-encoding" => uri + "&packetEncoding=#new",
+            _ => uri.Replace("serviceName=original", "serviceName=other") + "#new",
+        };
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed, inbound);
+
+        await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: true, ct: TestContext.Current.CancellationToken);
+
+        Assert.Same(selected, Assert.Single(feed.Servers));
+        Assert.Equal("old", settings.Vless.ActiveServer);
+    }
+
     [AvaloniaFact]
     public async Task SimpleConnectKeepsARequiredDetourWhenOnlyTheDirectSiblingWouldWinTheProbe()
     {

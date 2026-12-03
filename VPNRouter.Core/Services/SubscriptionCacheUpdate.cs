@@ -42,8 +42,9 @@ internal sealed record SubscriptionCacheUpdate(SubscriptionEntry Origin, List<Vl
         {
             var replacements = updates.ToDictionary(u => u.Origin, u => u.Candidate);
             var proposed = feeds.Where(f => f.Enabled).Select(f => replacements.GetValueOrDefault(f, f)).ToList();
-            successor = chain.Match(proposed.FirstOrDefault(f => f.Id == chain.FeedId), proposed.SelectMany(f => f.Servers));
-            if (successor == null) return false;
+            var source = proposed.FirstOrDefault(f => f.Id == chain.FeedId);
+            successor = chain.Match(source, proposed.SelectMany(f => f.Servers));
+            if (successor == null && !chain.CanAcceptMissingMatch(source)) return false;
         }
         foreach (var update in updates)
         {

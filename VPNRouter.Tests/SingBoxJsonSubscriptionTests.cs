@@ -254,12 +254,39 @@ public sealed class SingBoxJsonSubscriptionTests : IDisposable
     {
         var body = Config(
             VlessReality("quic", "203.0.113.43", "443", Uuid1, "{\"type\":\"quic\"}"),
-            VlessReality("httpupgrade", "203.0.113.44", "443", Uuid1, "{\"type\":\"httpupgrade\",\"path\":\"/u\"}"),
             VlessReality("plain", "203.0.113.45"));
 
         var e = Assert.Single(SubscriptionFetcher.ParseBody(body));
 
         Assert.Equal("plain", e.Name);
+    }
+
+    [Fact]
+    public void ParseBody_HttpUpgrade_PreservesHttpHostSeparatelyFromSni()
+    {
+        var body = Config($$"""
+            {
+              "tag": "upgrade",
+              "type": "vless",
+              "server": "203.0.113.44",
+              "server_port": 443,
+              "uuid": "{{Uuid1}}",
+              "tls": {"enabled": true, "server_name": "tls.example.com"},
+              "transport": {
+                "type": "httpupgrade",
+                "path": "/u",
+                "host": "edge.example.com",
+                "headers": {"X-Example": "preserve"}
+              }
+            }
+            """);
+
+        var row = Assert.Single(SubscriptionFetcher.ParseBody(body));
+        Assert.Equal("httpupgrade", row.Transport.Type);
+        Assert.Equal("/u", row.Transport.Path);
+        Assert.Equal("edge.example.com", row.Transport.Host);
+        Assert.Equal("tls.example.com", row.Tls.ServerName);
+        Assert.Equal("preserve", row.Transport.Headers["X-Example"]);
     }
 
     [Fact]

@@ -187,7 +187,7 @@ public static partial class ConfigGenerator
         return ips;
     }
 
-    private static SingBoxOutbound BuildVlessOutboundCore(VlessServerEntry entry, string tag)
+    internal static SingBoxOutbound BuildVlessOutboundCore(VlessServerEntry entry, string tag)
     {
         var transport = entry.Transport ?? new VlessTransportConfig();
         var transportType = transport.Type ?? "tcp";
@@ -203,6 +203,7 @@ public static partial class ConfigGenerator
             Flow       = (string.IsNullOrEmpty(entry.Flow)
                           || transportType.Equals("xhttp", StringComparison.OrdinalIgnoreCase))
                 ? null : entry.Flow,
+            PacketEncoding = entry.PacketEncoding,
             // libbox constructs a TLS dialer whenever VLESS has a TLS object.
             Tls        = tls.Enabled ? tls : null,
             Transport  = transportType.Equals("tcp", StringComparison.OrdinalIgnoreCase)
@@ -469,12 +470,38 @@ public static partial class ConfigGenerator
             };
         }
 
+        var headers = source.Headers is { Count: > 0 } ? source.Headers : null;
+
+        if (type.Equals("httpupgrade", StringComparison.OrdinalIgnoreCase))
+        {
+            var host = headers?.FirstOrDefault(header =>
+                header.Key.Equals("Host", StringComparison.OrdinalIgnoreCase)).Value;
+            var upgradeHeaders = headers?.Where(header =>
+                !header.Key.Equals("Host", StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(header => header.Key, header => header.Value);
+            return new TransportConfig
+            {
+                Type = "httpupgrade",
+                Path = source.Path,
+                Host = string.IsNullOrEmpty(source.Host) ? host : source.Host,
+                Headers = upgradeHeaders is { Count: > 0 } ? upgradeHeaders : null,
+            };
+        }
+
+        if (type.Equals("ws", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(source.Host) &&
+            (headers == null || !headers.Keys.Any(key => key.Equals("Host", StringComparison.OrdinalIgnoreCase))))
+        {
+            headers = headers == null ? new() : new(headers);
+            headers["Host"] = source.Host;
+        }
+
         return new TransportConfig
         {
             Type        = type,
             Path        = isGrpc ? null : source.Path,
             ServiceName = isGrpc ? source.Path : null,
-            Headers     = isGrpc ? null : (source.Headers?.Count > 0 ? source.Headers : null)
+            Headers     = isGrpc ? null : headers,
         };
     }
 
@@ -482,10 +509,12 @@ public static partial class ConfigGenerator
     {
         var security = entry.Security ?? "reality";
         var isReality = security.Equals("reality", StringComparison.OrdinalIgnoreCase);
+        var tls = entry.Tls ?? new VlessTlsConfig();
 
         if (isReality)
         {
             var reality = entry.Reality ?? new VlessRealityConfig();
+            var recordFragment = tls.RecordFragment ?? true;
             return new TlsConfig
             {
                 Enabled    = true,
@@ -503,17 +532,24 @@ public static partial class ConfigGenerator
                     ShortId   = VlessUriParser.IsValidRealityShortId(reality.ShortId)
                                     ? reality.ShortId : string.Empty
                 },
-                RecordFragment = true,
-                FragmentFallbackDelay = "500ms"
+                Alpn = ParseAlpnList(tls.Alpn),
+                Fragment = tls.Fragment,
+                RecordFragment = recordFragment,
+                FragmentFallbackDelay = tls.FragmentFallbackDelay ?? (recordFragment ? "500ms" : null),
             };
         }
 
-        var tls = entry.Tls ?? new VlessTlsConfig();
         var tlsConfig = new TlsConfig
         {
             Enabled    = tls.Enabled,
             ServerName = tls.ServerName,
-            Insecure   = tls.Insecure
+            Insecure   = tls.Insecure,
+            Alpn       = ParseAlpnList(tls.Alpn),
+            Certificate = tls.Certificate,
+            CertificatePublicKeySha256 = tls.CertificatePublicKeySha256,
+            Fragment = tls.Fragment,
+            RecordFragment = tls.RecordFragment,
+            FragmentFallbackDelay = tls.FragmentFallbackDelay,
         };
 
         if (!string.IsNullOrEmpty(tls.Fingerprint))
@@ -523,13 +559,6 @@ public static partial class ConfigGenerator
                 Enabled = true,
                 Fingerprint = tls.Fingerprint
             };
-        }
-
-        if (!string.IsNullOrEmpty(tls.Alpn))
-        {
-            tlsConfig.Alpn = tls.Alpn
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .ToList();
         }
 
         return tlsConfig;

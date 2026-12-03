@@ -110,11 +110,32 @@ internal static class AndroidSubscriptionRefresh
         var retained = prepared && resolvedFeed == null ? ReadRetainedManual(read) : null;
         var oldRows = affected.SelectMany(s => s.Servers ?? []).Where(row => row != null).ToList();
         var previousRows = affected[0].Servers ?? [];
+        bool superseded = selectingCommand != null && !IsCurrentSelection(selectingCommand, read);
+        VlessServerEntry? directSuccessor = null;
+        if (!rejected && selectingCommand == null && ReadMode(read) == "subscribe" &&
+            read(SelectedFeedId) == refreshed.Id && read(SubscriptionUrl) == refreshed.Url &&
+            ReadRetainedManual(read) == null && read(SelectedFeedRow) is { } selectedIdentity &&
+            !refreshed.Servers.Any(row => RowIdentity(row) == selectedIdentity))
+        {
+            var previous = previousRows.Find(row => row != null && RowIdentity(row) == selectedIdentity);
+            if (previous != null && SubscriptionChainSelection.IsDirectVless(previous))
+            {
+                var selection = new SubscriptionChainSelection(affected[0].Id, affected[0].Url, previous,
+                    SubscriptionEntry.RouteKey(previous, previousRows));
+                var proposed = new SubscriptionEntry
+                {
+                    Id = affected[0].Id, Url = affected[0].Url,
+                    Enabled = affected[0].Enabled, Servers = refreshed.Servers
+                };
+                directSuccessor = selection.Match(proposed, refreshed.Servers);
+                if (directSuccessor == null && !selection.CanAcceptMissingMatch(proposed))
+                    return false;
+            }
+        }
         foreach (var current in affected) CopyCache(refreshed, current);
 
         var updates = new Dictionary<string, string?>();
         // Once a registration is replaced, a later rejection cannot identify its former standalone copies.
-        bool superseded = selectingCommand != null && !IsCurrentSelection(selectingCommand, read);
         RemoveSupersededCopies(refreshed.Url, oldRows, subscriptions, read, options, updates,
             preserveSelection: superseded && !rejected, rejected: rejected);
         bool selected = !rejected && selectingCommand != null && !superseded;
@@ -131,10 +152,10 @@ internal static class AndroidSubscriptionRefresh
             {
                 var previous = identity == null ? null : previousRows.Find(row => row != null && RowIdentity(row) == identity);
                 var route = previous == null ? null : SubscriptionEntry.RouteKey(previous, previousRows);
-                var equivalent = previous is not null && (previous.Dnstt != null || previous.IsNativeTransport)
+                var equivalent = directSuccessor ?? (previous != null && (previous.Dnstt != null || previous.IsNativeTransport)
                     ? new SubscriptionChainSelection(affected[0].Id, affected[0].Url, previous, route)
                         .Match(affected[0], refreshed.Servers)
-                    : route == null ? null : refreshed.Servers.FirstOrDefault(row => SubscriptionEntry.RouteKey(row, refreshed.Servers) == route);
+                    : route == null ? null : refreshed.Servers.FirstOrDefault(row => SubscriptionEntry.RouteKey(row, refreshed.Servers) == route));
                 if (equivalent != null)
                     BindFeed(updates, affected[0], equivalent);
                 else if (identity?.StartsWith(DnsttRowPrefix, StringComparison.Ordinal) != true &&

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Web;
 using VPNRouter.Core.Models;
 
@@ -28,6 +30,19 @@ public static class VlessUriParser
             throw new FormatException("Invalid VLESS URI: server is missing");
 
         var query = HttpUtility.ParseQueryString(parsed.Query);
+        if (query["certificate_path"] != null || query["certificatePath"] != null ||
+            query["client_certificate"] != null || query["client_key"] != null ||
+            query["client_certificate_path"] != null || query["client_key_path"] != null)
+            throw new FormatException("Unsupported VLESS TLS file or client certificate option");
+
+        var certificate = query.GetValues("certificate");
+        var pins = NormalizeCertificatePins(query.GetValues("certificate_public_key_sha256"));
+        if (certificate != null && (pins != null || !IsCertificateChain(certificate)))
+            throw new FormatException("Invalid VLESS TLS certificate chain or conflicting pin");
+        var packetEncoding = query["packetEncoding"] ?? query["packet_encoding"];
+        if (packetEncoding is not (null or "" or "xudp" or "packetaddr")
+            || (query["packetEncoding"] is { } camel && query["packet_encoding"] is { } snake && camel != snake))
+            throw new FormatException("Invalid VLESS packet encoding");
 
         var name = Uri.UnescapeDataString(parsed.Fragment.TrimStart('#'));
 
@@ -38,29 +53,36 @@ public static class VlessUriParser
             Port = port,
             Uuid = uuid,
             Flow = query["flow"] ?? string.Empty,
+            PacketEncoding = packetEncoding,
             Security = query["security"] ?? "tls",
             OutboundId = query["outbound"] ?? string.Empty,
             DetourVia = query["detour"] ?? string.Empty
         };
 
-        var transportType = query["type"] ?? "tcp";
+        var transportType = query["type"]?.Trim().ToLowerInvariant();
+        if (transportType is null or "" or "raw") transportType = "tcp";
         entry.Transport = new VlessTransportConfig
         {
             Type = transportType,
-            Path = transportType.Equals("grpc", StringComparison.OrdinalIgnoreCase)
+            Path = transportType == "grpc"
                 ? query["serviceName"] ?? query["service_name"] ?? ""
-                : query["spx"] ?? query["path"] ?? "/"
+                : query["path"] ?? (transportType == "tcp" ? query["spx"] : null) ?? "/"
         };
 
         var host = query["host"];
-        if (transportType.Equals("xhttp", StringComparison.OrdinalIgnoreCase))
+        if (query["headers"] is { } headers && transportType is ("ws" or "httpupgrade" or "xhttp"))
+            entry.Transport.Headers = ParseHeaders(headers);
+        if (transportType == "xhttp")
         {
             if (!SingBoxFeatures.XhttpAvailable)
                 throw new FormatException(
                     "XHTTP transport requires a sing-box-lx (with_xhttp) build. This build bundles " +
                     "upstream sing-box — use a tcp / ws / grpc VLESS server instead.");
 
-            entry.Transport.Mode = query["mode"] ?? string.Empty;
+            var mode = query["mode"] ?? string.Empty;
+            if (mode is not ("" or "auto" or "packet-up" or "stream-up" or "stream-one"))
+                throw new FormatException("Invalid VLESS XHTTP mode");
+            entry.Transport.Mode = mode;
             entry.Transport.XPaddingBytes = query["x_padding_bytes"] ?? query["xpad"] ?? string.Empty;
             entry.Transport.NoGrpcHeader =
                 string.Equals(query["no_grpc_header"], "true", StringComparison.OrdinalIgnoreCase)
@@ -69,10 +91,18 @@ public static class VlessUriParser
         }
         else if (!string.IsNullOrEmpty(host))
         {
-            entry.Transport.Headers = new Dictionary<string, string> { ["Host"] = host };
+            if (transportType == "httpupgrade")
+                entry.Transport.Host = host;
+            else
+                entry.Transport.Headers["Host"] = host;
         }
 
-        if (entry.Security.Equals("reality", StringComparison.OrdinalIgnoreCase))
+        bool reality = entry.Security.Equals("reality", StringComparison.OrdinalIgnoreCase);
+        bool tls = entry.Security.Equals("tls", StringComparison.OrdinalIgnoreCase);
+        if (!tls && (certificate != null || pins != null))
+            throw new FormatException("VLESS TLS trust options require security=tls");
+
+        if (reality)
         {
             entry.Reality = new VlessRealityConfig
             {
@@ -84,15 +114,21 @@ public static class VlessUriParser
             };
         }
 
-        if (entry.Security.Equals("tls", StringComparison.OrdinalIgnoreCase))
+        if (tls || reality)
         {
             entry.Tls = new VlessTlsConfig
             {
-                Enabled = true,
-                ServerName = query["sni"] ?? server,
-                Insecure = query["allowInsecure"] == "1",
-                Fingerprint = query["fp"] ?? "",
-                Alpn = query["alpn"] ?? ""
+                Enabled = tls,
+                ServerName = tls ? query["sni"] ?? server : string.Empty,
+                Insecure = tls && (query["allowInsecure"] == "1" ||
+                    string.Equals(query["allowInsecure"], "true", StringComparison.OrdinalIgnoreCase)),
+                Fingerprint = tls ? query["fp"] ?? string.Empty : string.Empty,
+                Alpn = query["alpn"] ?? string.Empty,
+                Certificate = certificate?.ToList(),
+                CertificatePublicKeySha256 = pins,
+                RecordFragment = ParseOptionalBool(query["record_fragment"]),
+                Fragment = ParseOptionalBool(query["fragment"]),
+                FragmentFallbackDelay = query["fragment_fallback_delay"]
             };
         }
 
@@ -110,6 +146,70 @@ public static class VlessUriParser
         }
 
         return entry;
+    }
+
+    private static bool? ParseOptionalBool(string? value) => value switch
+    {
+        null => null,
+        "1" => true,
+        "0" => false,
+        _ when bool.TryParse(value, out var enabled) => enabled,
+        _ => throw new FormatException("Invalid VLESS TLS fragmentation flag"),
+    };
+
+    private static bool IsCertificateChain(IEnumerable<string> parts)
+    {
+        var pem = string.Join("\n", parts).AsSpan().Trim();
+        var found = false;
+        while (!pem.IsEmpty)
+        {
+            if (!PemEncoding.TryFind(pem, out var block) ||
+                block.Location.Start.GetOffset(pem.Length) != 0 ||
+                !pem[block.Label].SequenceEqual("CERTIFICATE"))
+                return false;
+            pem = pem[block.Location.End..].Trim();
+            found = true;
+        }
+        return found;
+    }
+
+    private static List<string>? NormalizeCertificatePins(string[]? pins)
+    {
+        if (pins == null) return null;
+
+        var normalized = new List<string>(pins.Length);
+        foreach (var pin in pins)
+        {
+            if (!TryDecodeBase64Url(pin, out var bytes) || bytes.Length != 32)
+                throw new FormatException("Invalid VLESS TLS SHA-256 public-key pin");
+            normalized.Add(Convert.ToBase64String(bytes));
+        }
+        return normalized;
+    }
+
+    private static Dictionary<string, string> ParseHeaders(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                throw new FormatException("Invalid VLESS transport headers");
+
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var header in doc.RootElement.EnumerateObject())
+            {
+                var value = header.Value;
+                if (value.ValueKind == JsonValueKind.Array && value.GetArrayLength() == 1)
+                    value = value[0];
+                if (value.ValueKind != JsonValueKind.String || !headers.TryAdd(header.Name, value.GetString()!))
+                    throw new FormatException("Unsupported VLESS transport header");
+            }
+            return headers;
+        }
+        catch (JsonException)
+        {
+            throw new FormatException("Invalid VLESS transport headers");
+        }
     }
 
     public static List<VlessServerEntry> ParseMultiple(string text)
