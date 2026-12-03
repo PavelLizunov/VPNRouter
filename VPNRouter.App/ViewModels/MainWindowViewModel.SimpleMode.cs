@@ -536,7 +536,7 @@ public partial class MainWindowViewModel
                         if (updates == null || !PublishSubscriptionRows(rows, updates, submitted).Accepted)
                         {
                             SmpErrorText = updates?.Any(update => !update.Failed) == true
-                                ? Strings.SmpRefreshSelectionPreserved
+                                ? Core.Localization.Strings.SmpRefreshSelectionPreserved
                                 : Strings.SyncEmpty;
                             return;
                         }
@@ -585,7 +585,7 @@ public partial class MainWindowViewModel
                     (SubscriptionChainSelection.RequiresMatchingSuccessor(previous) ||
                         (selectedSource != null && SubscriptionChainSelection.IsDirectVless(previous))))
                 {
-                    SmpErrorText = Strings.SmpSelectionUnavailable;
+                    SmpErrorText = Core.Localization.Strings.SmpSelectionUnavailable;
                     return;
                 }
                 if (preferred?.IsTurnRelay != false)
@@ -631,7 +631,7 @@ public partial class MainWindowViewModel
                     new SubscriptionChainSelection(source.Id, source.Url, chosen, SubscriptionEntry.RouteKey(chosen, source.Servers))
                         .Match(source, submitted.App.Subscriptions.Where(feed => feed.Enabled).SelectMany(feed => feed.Servers)) != chosen)
                 {
-                    SmpErrorText = Strings.SmpSelectionUnavailable;
+                    SmpErrorText = Core.Localization.Strings.SmpSelectionUnavailable;
                     return;
                 }
                 var rowKey = SubscriptionEntry.RowKey(chosen);

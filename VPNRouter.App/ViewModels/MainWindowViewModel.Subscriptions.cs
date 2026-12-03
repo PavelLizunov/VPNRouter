@@ -512,7 +512,7 @@ public partial class MainWindowViewModel
                 await RefreshSubscriptionAsync(registered);
                 if (!ReferenceEquals(previousFeedback, _lastSubscriptionRefreshFeedback) &&
                     _lastSubscriptionRefreshFeedback?.Kind == SubscriptionRefreshFeedbackKind.SelectionPreserved)
-                    StatusText = Strings.SmpRefreshSelectionPreserved;
+                    StatusText = Core.Localization.Strings.SmpRefreshSelectionPreserved;
                 else
                     StatusText = registered.LastRefreshFailed ? Strings.SyncEmpty : Strings.SyncComplete(registered.CachedServerCount);
                 return;
@@ -540,7 +540,7 @@ public partial class MainWindowViewModel
                 var pool = Subscriptions.Where(s => s.Enabled).SelectMany(s => s.UnderlyingEntry.Servers).Concat(entries);
                 if (chain.Match(owner.UnderlyingEntry, pool) == null)
                 {
-                    StatusText = Strings.SmpSelectionUnavailable;
+                    StatusText = Core.Localization.Strings.SmpSelectionUnavailable;
                     return;
                 }
                 Subscriptions.Add(CreateSubscriptionView(new SubscriptionEntry { Url = url, Name = "Default", Servers = entries }));
