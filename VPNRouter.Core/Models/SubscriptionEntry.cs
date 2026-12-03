@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using VPNRouter.Core.Json;
 using VPNRouter.Core.Services;
 using YamlDotNet.Serialization;
@@ -10,7 +11,17 @@ namespace VPNRouter.Core.Models;
 
 public class SubscriptionEntry
 {
-    internal readonly record struct RouteIdentity(string Key, (string Server, int Port)? VlessUpstream = null);
+    internal readonly record struct RouteIdentity(string Key, (string Server, int Port)? VlessUpstream = null,
+        string? CredentialRotationKey = null)
+    {
+        // A route can be renamed without changing its strict identity.
+        public bool Equals(RouteIdentity other) => Key == other.Key;
+        public override int GetHashCode() => Key == null ? 0 : StringComparer.Ordinal.GetHashCode(Key);
+    }
+
+    private static readonly Regex ZeroDuration = new(
+        @"\A[+-]?(?:0|(?:(?:0+(?:\.0*)?|\.0+)(?:ns|us|µs|μs|ms|s|m|h|d))+)\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     internal static string RowKey(VlessServerEntry entry)
     {
@@ -42,8 +53,20 @@ public class SubscriptionEntry
         }
 
         var hop = upstream[0];
-        route[nameof(entry.DetourVia)] = useRenderedOptions ? RouteOutbound(hop) : Outbound(hop);
-        return new(Hash(route), UsesVlessOutbound(hop) ? (hop.Server, hop.Port) : null);
+        var hopRoute = useRenderedOptions ? RouteOutbound(hop) : Outbound(hop);
+        route[nameof(entry.DetourVia)] = hopRoute;
+        var key = Hash(route);
+        var vlessHop = UsesVlessOutbound(hop);
+        (string Server, int Port)? vlessUpstream = vlessHop ? (hop.Server, hop.Port) : null;
+        var vlessExit = UsesVlessOutbound(entry);
+        if (!useRenderedOptions || (!vlessExit && !vlessHop)) return new(key, vlessUpstream);
+
+        // Rotation requires the same labels on both legs and only ignores VLESS credentials.
+        route[nameof(entry.Name)] = entry.Name;
+        hopRoute[nameof(hop.Name)] = hop.Name;
+        if (vlessExit) route.Remove("uuid");
+        if (vlessHop) hopRoute.Remove("uuid");
+        return new(key, vlessUpstream, Hash(route));
     }
 
     internal static string OutboundKey(VlessServerEntry entry) => Hash(Outbound(entry));
@@ -63,6 +86,14 @@ public class SubscriptionEntry
         var outbound = ConfigGenerator.BuildVlessOutboundCore(server, string.Empty);
         outbound.PacketEncoding ??= "xudp";
         if (ignoreVlessUuid) outbound.Uuid = null;
+        if (outbound.Tls is { } tls)
+        {
+            if (tls.Fragment == false) tls.Fragment = null;
+            if (tls.RecordFragment == false) tls.RecordFragment = null;
+            // sing-box decodes omitted and zero delays to the same 500 ms fallback.
+            if (tls.FragmentFallbackDelay is { } delay && (delay == "500ms" || ZeroDuration.IsMatch(delay)))
+                tls.FragmentFallbackDelay = null;
+        }
         if (outbound.Transport is { Headers: { } headers } transport)
             transport.Headers = headers.OrderBy(header => header.Key, StringComparer.Ordinal)
                 .ToDictionary(header => header.Key, header => header.Value);

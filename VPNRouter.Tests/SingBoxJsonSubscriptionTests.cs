@@ -315,6 +315,7 @@ public sealed class SingBoxJsonSubscriptionTests : IDisposable
     [InlineData("\"reality\":{\"enabled\":false,\"future_option\":true}")]
     [InlineData("\"utls\":{\"enabled\":true,\"future_option\":true}")]
     [InlineData("\"alpn\":[\"h2\",7]")]
+    [InlineData("\"certificate_public_key_sha256\":\"\"")]
     [InlineData("\"enabled\":false")]
     public void ParseBody_VlessWithUnrepresentableTls_SkipsOnlyThatOutbound(string option)
     {
@@ -368,6 +369,61 @@ public sealed class SingBoxJsonSubscriptionTests : IDisposable
         var row = Assert.Single(SubscriptionFetcher.ParseBody(Config(VlessReality(transport: options), Hy2())));
 
         Assert.Equal("hysteria2", row.Protocol);
+    }
+
+    [Theory]
+    [InlineData("\"multiplex\":{\"enabled\":true,\"protocol\":\"yamux\"}")]
+    [InlineData("\"udp_over_tcp\":true")]
+    [InlineData("\"udp_over_tcp\":{\"enabled\":true}")]
+    [InlineData("\"network\":\"tcp\"")]
+    [InlineData("\"bind_interface\":\"eth0\"")]
+    [InlineData("\"disable_tcp_keep_alive\":true")]
+    [InlineData("\"tcp_keep_alive_interval\":\"10s\"")]
+    [InlineData("\"domain_resolver\":\"private-dns\"")]
+    [InlineData("\"transport\":{\"type\":\"ws\",\"max_early_data\":2048}")]
+    [InlineData("\"transport\":{\"type\":\"ws\",\"max_early_data\":2048,\"early_data_header_name\":\"Sec-WebSocket-Protocol\"}")]
+    [InlineData("\"transport\":{\"type\":\"grpc\",\"idle_timeout\":\"5s\"}")]
+    [InlineData("\"transport\":{\"type\":\"xhttp\",\"xmux\":{\"max_concurrency\":\"16-32\"}}")]
+    [InlineData("\"transport\":{\"type\":\"ws\",\"headers\":{\"Host\":null,\"host\":\"cdn.invalid\"}}")]
+    [InlineData("\"transport\":{\"type\":\"ws\",\"headers\":{\"Host\":{\"name\":\"cdn.invalid\"}}}")]
+    public void ParseBody_VlessWithUnrepresentableOutboundOptions_SkipsOnlyThatOutbound(string option)
+    {
+        SingBoxFeatures.OverrideXhttp = true;
+        var outbound = $$"""
+            {"type":"vless","tag":"unsupported","server":"example.invalid","server_port":443,"uuid":"{{Uuid1}}",
+             {{option}} }
+            """;
+
+        var row = Assert.Single(SubscriptionFetcher.ParseBody(Config(outbound, Hy2())));
+
+        Assert.Equal("hysteria2", row.Protocol);
+    }
+
+    [Theory]
+    [InlineData("null", "false", "null")]
+    [InlineData("0", "{\"enabled\":false,\"version\":2}", "[]")]
+    public void ParseBody_VlessWithEmittedDialerAndInertOptions_PreservesEffectiveTransport(
+        string maxEarlyData, string udpOverTcp, string unusedHeader)
+    {
+        var outbound = $$"""
+            {"type":"vless","server":"example.invalid","server_port":443,"uuid":"{{Uuid1}}",
+             "domain_resolver":"local-dns", "tcp_keep_alive":"30s", "tcp_keep_alive_interval":"30s",
+             "network":["tcp","udp"], "packet_encoding":null,
+             "multiplex":{"enabled":false,"protocol":"yamux","max_connections":4},
+             "udp_over_tcp":{{udpOverTcp}},
+             "transport":{"type":"ws","path":"/ws","max_early_data":{{maxEarlyData}},
+               "early_data_header_name":"Sec-WebSocket-Protocol",
+               "headers":{"Host":["cdn.invalid"],"X-Unused":{{unusedHeader}}} }
+            }
+            """;
+
+        var row = Assert.Single(SubscriptionFetcher.ParseBody(Config(outbound)));
+
+        Assert.Equal("ws", row.Transport.Type);
+        Assert.Equal("/ws", row.Transport.Path);
+        Assert.Equal("cdn.invalid", row.Transport.Headers["Host"]);
+        Assert.False(row.Transport.Headers.ContainsKey("X-Unused"));
+        Assert.Null(row.PacketEncoding);
     }
 
     [Fact]

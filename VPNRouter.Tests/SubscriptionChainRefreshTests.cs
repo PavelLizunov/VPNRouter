@@ -246,6 +246,7 @@ public sealed class SubscriptionChainRefreshTests : IDisposable
     [Theory]
     [InlineData("defaults", false, true)]
     [InlineData("defaults", true, true)]
+    [InlineData("zero-fallback-delay", true, true)]
     [InlineData("exit-packet-encoding", false, false)]
     [InlineData("hop-packet-encoding", false, false)]
     [InlineData("hop-record-fragment", false, false)]
@@ -254,7 +255,8 @@ public sealed class SubscriptionChainRefreshTests : IDisposable
     [InlineData("exit-alpn", false, false)]
     public async Task DetouredVlessRefreshComparesRenderedOptionsForBothHops(string scenario, bool pinned, bool accepted)
     {
-        const string defaults = "&packetEncoding=xudp&record_fragment=true&fragment_fallback_delay=500ms";
+        var delay = scenario == "zero-fallback-delay" ? "0s" : "500ms";
+        var defaults = $"&packetEncoding=xudp&record_fragment=true&fragment_fallback_delay={delay}";
         var oldExit = ServerUriParser.Parse(RealityUri("exit.invalid", "detour=old") + "#old-exit");
         var oldHop = ServerUriParser.Parse(RealityUri("hop.invalid", "outbound=old") + "#old-hop");
         var settings = SettingsLoader.Copy(SelectedSettings(oldExit, pinned, oldHop));
@@ -311,10 +313,79 @@ public sealed class SubscriptionChainRefreshTests : IDisposable
         {
             Assert.Equal("xudp", row.PacketEncoding);
             Assert.True(row.Tls.RecordFragment);
-            Assert.Equal("500ms", row.Tls.FragmentFallbackDelay);
+            Assert.Equal(delay, row.Tls.FragmentFallbackDelay);
         });
         Assert.Equal(SubscriptionEntry.RowKey(route[0]), reloaded.App.ActiveSubscriptionRow);
         Assert.NotEqual(originalKey, reloaded.App.ActiveSubscriptionRow);
+        if (pinned) Assert.Equal(reloaded.App.ActiveSubscriptionRow, reloaded.App.SubscriptionPreference?.RowKey);
+    }
+
+    [Theory]
+    [InlineData("hop", false, true)]
+    [InlineData("hop", true, true)]
+    [InlineData("exit", true, true)]
+    [InlineData("both", true, true)]
+    [InlineData("active-fragment", true, true)]
+    [InlineData("hop-label", false, false)]
+    [InlineData("exit-label", true, false)]
+    [InlineData("hop-fragment", false, false)]
+    [InlineData("exit-record-fragment", true, false)]
+    [InlineData("hop-transport", false, false)]
+    [InlineData("ambiguous", false, false)]
+    public async Task DetouredVlessCredentialRotationRequiresAUniqueRouteWithStableLabels(
+        string scenario, bool pinned, bool accepted)
+    {
+        var exit = $"vless://{Uuid}@exit.invalid:443?security=tls";
+        var hop = $"vless://{Uuid}@hop.invalid:443?security=tls&type=grpc&serviceName=upstream";
+        var selected = ServerUriParser.Parse(exit + "&detour=old#exit");
+        var oldHopOptions = scenario == "active-fragment" ? "&fragment=true" : string.Empty;
+        var upstream = ServerUriParser.Parse(hop + oldHopOptions + "&outbound=old#hop");
+        var settings = SelectedSettings(selected, pinned, upstream);
+        var feed = Assert.Single(settings.App.Subscriptions);
+        var original = feed.Servers;
+        var originalKey = settings.App.ActiveSubscriptionRow;
+
+        const string defaults = "&fragment=false&record_fragment=false&fragment_fallback_delay=0s";
+        var nextExit = scenario is "exit" or "both" or "exit-label" or "exit-record-fragment"
+            ? exit.Replace(Uuid, RotatedUuid) : exit;
+        var nextHop = scenario == "exit" ? hop : hop.Replace(Uuid, RotatedUuid);
+        var exitOptions = scenario == "exit-record-fragment"
+            ? defaults.Replace("record_fragment=false", "record_fragment=true") : defaults;
+        var hopOptions = scenario is "active-fragment" or "hop-fragment"
+            ? defaults.Replace("&fragment=false", "&fragment=true") : defaults;
+        if (scenario == "hop-transport") nextHop = nextHop.Replace("serviceName=upstream", "serviceName=changed");
+        var exitLabel = scenario == "exit-label" ? "renamed-exit" : "exit";
+        var hopLabel = scenario == "hop-label" ? "renamed-hop" : "hop";
+        var body = $"{nextExit}{exitOptions}&detour=fresh#{exitLabel}\n{nextHop}{hopOptions}&outbound=fresh#{hopLabel}";
+        if (scenario == "ambiguous")
+            body += $"\n{nextExit}{exitOptions}&detour=other#exit\n{nextHop}{hopOptions}&outbound=other#hop";
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed, body);
+
+        await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: true, ct: TestContext.Current.CancellationToken);
+
+        if (!accepted)
+        {
+            Assert.Same(original, feed.Servers);
+            Assert.Equal(originalKey, settings.App.ActiveSubscriptionRow);
+            if (pinned) Assert.Equal(originalKey, settings.App.SubscriptionPreference?.RowKey);
+            return;
+        }
+
+        var reloaded = SettingsLoader.Copy(settings);
+        VlessServersResolver.Resolve(reloaded);
+        var route = reloaded.Vless.GetActiveServers();
+        Assert.Equal(new[] { "exit", "hop" }, route.Select(row => row.Name));
+        Assert.Equal(scenario is "exit" or "both" ? RotatedUuid : Uuid, route[0].Uuid);
+        Assert.Equal(scenario == "exit" ? Uuid : RotatedUuid, route[1].Uuid);
+        Assert.False(route[0].Tls.Fragment);
+        Assert.Equal<bool?>(scenario == "active-fragment", route[1].Tls.Fragment);
+        Assert.All(route, row =>
+        {
+            Assert.False(row.Tls.RecordFragment);
+            Assert.Equal("0s", row.Tls.FragmentFallbackDelay);
+        });
+        Assert.NotEqual(originalKey, reloaded.App.ActiveSubscriptionRow);
+        Assert.Equal(SubscriptionEntry.RowKey(route[0]), reloaded.App.ActiveSubscriptionRow);
         if (pinned) Assert.Equal(reloaded.App.ActiveSubscriptionRow, reloaded.App.SubscriptionPreference?.RowKey);
     }
 

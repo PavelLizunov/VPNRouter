@@ -40,6 +40,11 @@ internal static class AndroidSubscriptionRefresh
         SelectionRejected,
     }
 
+    internal sealed class SelectionPreservedException()
+        : InvalidOperationException("Subscription refresh could not preserve the selected server.")
+    {
+    }
+
     internal static async Task<int> RefreshAsync(SubscriptionEntry entry, string? importRevision,
         Func<SubscriptionEntry, bool, string?, SaveResult> persist,
         Action<SubscriptionEntry, bool, SaveResult>? applySaved = null)
@@ -61,7 +66,7 @@ internal static class AndroidSubscriptionRefresh
             {
                 var result = persist(refreshed, rejected, importRevision);
                 if (result == SaveResult.SelectionRejected)
-                    throw new InvalidOperationException("Subscription refresh could not preserve the selected server.");
+                    throw new SelectionPreservedException();
                 applySaved?.Invoke(refreshed, rejected, result);
             });
         }

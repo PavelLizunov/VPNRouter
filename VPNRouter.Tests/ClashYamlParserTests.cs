@@ -127,6 +127,8 @@ proxies:
     [InlineData("ws", "{Host: cdn.example.com, X-Example: [first, second]}")]
     [InlineData("ws", "{Host: {value: cdn.example.com}}")]
     [InlineData("ws", "{Host: cdn.example.com, host: other.example.com}")]
+    [InlineData("ws", "{Host: cdn.example.com, Host: other.example.com}")]
+    [InlineData("ws", "{Host: null, host: other.example.com}")]
     [InlineData("ws", "[cdn.example.com]")]
     [InlineData("httpupgrade", "{Host: [cdn.example.com]}")]
     [InlineData("xhttp", "{Host: cdn.example.com, X-Example: [first, second]}")]
@@ -152,6 +154,29 @@ proxies:
         var uri = Assert.Single(ClashYamlParser.ParseProxiesToUris(yaml));
 
         Assert.EndsWith("#healthy", uri);
+    }
+
+    [Theory]
+    [InlineData("{X-Count: 3, X-Unused: null}", "3")]
+    [InlineData("null", null)]
+    public void ParseBody_ClashVlessHeaders_PreservesScalarsAndOmitsNulls(string headers, string? count)
+    {
+        var yaml = $$"""
+            proxies:
+              - name: scalar-headers
+                type: vless
+                server: example.invalid
+                port: 443
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+                network: ws
+                ws-opts:
+                  headers: {{headers}}
+            """;
+
+        var row = Assert.Single(SubscriptionFetcher.ParseBody(yaml));
+
+        Assert.False(row.Transport.Headers.ContainsKey("X-Unused"));
+        Assert.Equal(count, row.Transport.Headers.GetValueOrDefault("X-Count"));
     }
 
     [Fact]

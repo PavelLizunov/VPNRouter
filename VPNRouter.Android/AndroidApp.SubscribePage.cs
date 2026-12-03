@@ -1165,6 +1165,10 @@ public partial class AndroidApp
         {
             await RefreshStoredSubscriptionAsync(sub);
         }
+        catch (AndroidSubscriptionRefresh.SelectionPreservedException)
+        {
+            ShowSubsRefreshAllStatus(Localization.SmpRefreshSelectionPreserved);
+        }
         catch (UnsupportedSubscriptionChainException ex)
         {
             ShowSubsRefreshAllStatus(string.Format(Localization.SubsRefreshFailed, ex.Message));
@@ -1192,6 +1196,7 @@ public partial class AndroidApp
 
         var totalServers = 0;
         string? failure = null;
+        var selectionPreserved = false;
         try
         {
             await Task.WhenAll(enabled.Select(async s =>
@@ -1200,6 +1205,10 @@ public partial class AndroidApp
                 {
                     var count = await RefreshStoredSubscriptionAsync(s, null, importRevision);
                     totalServers += count;
+                }
+                catch (AndroidSubscriptionRefresh.SelectionPreservedException)
+                {
+                    selectionPreserved = true;
                 }
                 catch (UnsupportedSubscriptionChainException ex)
                 {
@@ -1215,6 +1224,9 @@ public partial class AndroidApp
         {
             foreach (var s in enabled) _refreshingIds.Remove(s.Id);
             RebuildSubsList();
+            if (selectionPreserved)
+                failure = failure == null ? Localization.SmpRefreshSelectionPreserved
+                    : $"{Localization.SmpRefreshSelectionPreserved}\n{failure}";
             ShowSubsRefreshAllStatus(failure ?? string.Format(Localization.SubsRefreshAllDone, totalServers));
         }
     }

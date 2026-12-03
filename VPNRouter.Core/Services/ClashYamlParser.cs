@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -7,6 +8,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Serilog;
 using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.ObjectFactories;
 
 namespace VPNRouter.Core.Services;
 
@@ -41,7 +43,8 @@ internal static class ClashYamlParser
         Dictionary<object, object>? document;
         try
         {
-            var de = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
+            var de = new DeserializerBuilder().IgnoreUnmatchedProperties()
+                .WithObjectFactory(new ClashYamlObjectFactory()).Build();
             document = de.Deserialize<Dictionary<object, object>>(body);
         }
         catch (Exception)
@@ -284,18 +287,44 @@ internal static class ClashYamlParser
     private static JsonObject? MapVlessHeaders(Dictionary<string, object> options)
     {
         if (!options.TryGetValue("headers", out var configured)) return null;
-        if (configured is not Dictionary<object, object> headers)
+        if (configured is not Dictionary<object, object> headers ||
+            headers is ClashYamlMap { HasDuplicateKeys: true })
             throw new FormatException("Invalid VLESS transport headers");
 
         var values = new JsonObject(new JsonNodeOptions { PropertyNameCaseInsensitive = true });
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in headers)
         {
-            if (pair.Key is not string name || pair.Value is not string value || values.ContainsKey(name))
+            if (pair.Key is IEnumerable and not string || pair.Key.ToString() is not { } name ||
+                !names.Add(name) || pair.Value is IEnumerable and not string)
                 throw new FormatException("Unsupported VLESS transport header");
-            values.Add(name, value);
+            if (pair.Value is { } value)
+                values.Add(name, value.ToString());
         }
 
         return values;
+    }
+
+    private sealed class ClashYamlObjectFactory : DefaultObjectFactory
+    {
+        public override object Create(Type type) =>
+            type == typeof(Dictionary<object, object>) ? new ClashYamlMap() : base.Create(type);
+    }
+
+    // Keep YamlDotNet's normal assignment behavior while exposing duplicate keys to VLESS header validation.
+    private sealed class ClashYamlMap : Dictionary<object, object>, IDictionary
+    {
+        public bool HasDuplicateKeys { get; private set; }
+
+        object? IDictionary.this[object key]
+        {
+            get => TryGetValue(key, out var value) ? value : null;
+            set
+            {
+                HasDuplicateKeys |= ContainsKey(key);
+                this[key] = value!;
+            }
+        }
     }
 
     private static string MapHysteria2(Dictionary<string, object> p, string server, string port, string name)

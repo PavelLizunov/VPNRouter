@@ -49,7 +49,9 @@ outside this change.
    `VPNROUTER_TEST_VERIFIER_RUNTIME`. This checks config acceptance.
 4. Independent review reproduced by source inspection the legacy detour refresh
    and Android cache mismatch paths. Their follow-up tests and the new import
-   rejection cases await hosted validation.
+   rejection cases passed the hosted test job at `39e217d6`, including 16 matrix
+   and 21 refresh tests. A second review found remaining coverage around
+   credential rotation on detoured routes and import compatibility.
 
 ## Outcome
 
@@ -58,5 +60,8 @@ Import preserves the supported VLESS transport, TLS and packet settings.
 Distinct profiles at one endpoint remain available for selection. A feed
 refresh can update a renamed selection when it finds a unique equivalent row.
 Refresh compares effective VLESS settings for both detour legs. Android mirrors
-only committed cache updates. The ledger remains open through verification of
-the review follow-up.
+only committed cache updates and says when it kept an earlier selection. Both
+detour legs may rotate UUIDs if the same feed supplies one match with the same
+labels and effective settings. Unsupported active options are rejected, while
+supported scalar headers and inactive defaults remain accepted. The ledger
+remains open through verification of the latest review follow-up.

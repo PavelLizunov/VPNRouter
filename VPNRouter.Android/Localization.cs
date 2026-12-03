@@ -524,6 +524,7 @@ internal static class Localization
     public static string SmpQrSubscriptionFetching => global::VPNRouter.Core.Localization.Strings.SmpQrSubscriptionFetching;
     public static string SmpQrSubscriptionEmpty => global::VPNRouter.Core.Localization.Strings.SmpQrSubscriptionEmpty;
     public static string SmpQrSubscriptionFailed => global::VPNRouter.Core.Localization.Strings.SmpQrSubscriptionFailed;
+    public static string SmpRefreshSelectionPreserved => global::VPNRouter.Core.Localization.Strings.SmpRefreshSelectionPreserved;
     public static string SmpQrUnsupportedScheme => global::VPNRouter.Core.Localization.Strings.SmpQrUnsupportedScheme;
     public static string SmpQrNaiveUnsupportedAndroid => global::VPNRouter.Core.Localization.Strings.SmpQrNaiveUnsupportedAndroid;
     public static string PlaceholderCredentialRejected => global::VPNRouter.Core.Localization.Strings.PlaceholderCredentialRejected;

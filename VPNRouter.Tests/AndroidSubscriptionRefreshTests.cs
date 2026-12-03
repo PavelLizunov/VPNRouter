@@ -50,8 +50,10 @@ public class AndroidSubscriptionRefreshTests
         Assert.Equal("service", selected.Transport.Path);
     }
 
-    [Fact]
-    public async Task RejectedDirectVlessRefreshDoesNotPublishRowsOrReportSuccess()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectedDirectVlessRefreshPreservesSelectionAndReportsWhy(bool ambiguous)
     {
         const string endpoint = "vless://00000000-0000-4000-8000-000000000001@exit.invalid:443?security=tls";
         var old = ServerUriParser.Parse(endpoint + "&type=grpc&serviceName=service#old");
@@ -74,7 +76,11 @@ public class AndroidSubscriptionRefreshTests
                 applied++;
             });
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Refresh(endpoint + "&type=tcp#different"));
+        var matchingGrpc = endpoint + "&type=grpc&serviceName=service";
+        var rejectedBody = ambiguous
+            ? $"{matchingGrpc}#first\n{matchingGrpc}&packetEncoding=xudp#second"
+            : endpoint + "&type=tcp#different";
+        await Assert.ThrowsAsync<AndroidSubscriptionRefresh.SelectionPreservedException>(() => Refresh(rejectedBody));
         Assert.Equal(0, applied);
         Assert.Equal(before, prefs.Contents);
         Assert.Equal("old", Assert.Single(visible.Servers).Name);

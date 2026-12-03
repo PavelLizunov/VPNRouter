@@ -124,6 +124,11 @@ public partial class AndroidApp
         {
             fetchedCount = await RefreshStoredSubscriptionAsync(entry, command);
         }
+        catch (AndroidSubscriptionRefresh.SelectionPreservedException)
+        {
+            if (AndroidStorage.IsCurrentUiCommand(command)) ShowMenuFeedback(Localization.SmpRefreshSelectionPreserved);
+            return;
+        }
         catch (UnsupportedSubscriptionChainException ex)
         {
             if (AndroidStorage.IsCurrentUiCommand(command)) ShowMenuFeedback(ex.Message);
