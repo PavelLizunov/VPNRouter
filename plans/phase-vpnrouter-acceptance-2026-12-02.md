@@ -278,12 +278,140 @@ and service processes: quit, reopen, and refresh without Apply leave the
 service tunnel PID unchanged. Also check that a healthy explicit Apply still
 works. Do not infer this from a passing source-level test.
 
+WINBRAT preflight on `8f60c946` found exact App, CLI, Service and Core binaries,
+but no registered service and no running TUN. No service or saved settings were
+changed. The exact Linux CI TRX has 25 passing service-receipt cases and one
+not executed; it does not cover separate GUI/CLI/SCM processes with a live PID.
+
+WINBRAT cross-account check on exact `8f60c946`: a LocalSystem scheduled
+fixture and the interactive test account used the same on-disk journal in
+separate processes. In both directions, the reader first captured an allowed
+generation, the other account committed its revocation, and the actual
+`AdmitSpawn` rejected the captured admission. A new capture also rejected.
+This verifies writer-first persistence and cross-account access on the fixture
+ACL. It does not cover the live SCM watcher or the GUI Apply action. The
+temporary SCM host failed to start; a separate environment control could not
+prove isolation, so the installed service was not started against a test
+configuration. Installed settings were unchanged and the stand was removed.
+
+The December 3 follow-up on exact `8f60c946` advanced past the isolation
+blocker. A real SCM test service running as LocalSystem received the fixture
+`ProgramData`; the exact VPNRouter service then reported `Running` in session
+0 and wrote to the isolated data directory. WINBRAT preflight: 8 logical CPUs,
+2% load, 13,590 MiB available RAM, no pagefile use, 28.59 GiB free, no competing
+VPN or build jobs, and fixture SDK .NET 10.0.301. Two instrumented attempts,
+including one with an explicit split-app selection, never observed a child
+core or fixture TUN. Allowlisted log markers show `InvalidOperationException`
+during startup and exhaustion of autostart retries, but do not establish the
+underlying cause. No Apply request ran. The installed settings hash did not
+change, and the transient service and fixture were cleaned up.
+
+The next isolated run identified the prelaunch rejection in
+`ConfigPipeline.ValidateGeneratedConfig`. The loopback VLESS relay was plain
+TCP, but the fixture omitted `Security` and inherited REALITY without a public
+key. Setting `security=none` in that synthetic row brought up the actual TUN
+and let the exact CLI report the service running. The fixture runner was then
+corrected to use the helper exit code rather than treating its diagnostic
+stderr as a failed settings save. Neither change touched the candidate.
+
+On exact `8f60c946`, the live SCM watcher then passed all three cases after a
+new journal revocation: an ordinary save and a stale Apply kept the same core
+PID and creation time and published no Apply receipt; a fresh Apply through
+the actual settings writer produced a matching `applied` receipt, replaced the
+child under the same service manager, and changed the live TUN MTU from 1420
+to 1412. The fixture drove the writer directly, not the Desktop GUI. GUI
+quit/reopen/refresh and late-revocation recovery remain open. The exact worker
+preflight had 8 logical CPUs, 0% load, 13,503 MiB available RAM, no pagefile use,
+28.57 GiB free, and no competing VPN or build jobs. The installed settings hash
+stayed unchanged and the transient service, child, TUN, and files were removed.
+
+The exact Desktop-on-SCM follow-up on WINBRAT did not pass. The first run
+missed the Network tab because the app opens in Simple mode. Using the real
+Advanced action reached Network > Leak Protection and found Apply enabled.
+In the instrumented run a journal revocation preceded Desktop launch and
+the service still owned the original child with TUN up. At Desktop launch
+that same pinned process still lived but TUN was no longer Up. After opening
+Advanced it had exited; by the Apply inspection the same SCM manager owned
+a new child and TUN was Up again. No Apply receipt or watcher-ignore marker
+was observed at those checkpoints. The scenario stopped before editing MTU
+or clicking Apply. This establishes a pre-Apply interruption on the isolated
+fixture, not its cause or any direct egress. A matched time-window control
+without Desktop, then service stop/restart reason markers, are needed to
+distinguish background recovery from a Desktop-triggered transition. The
+direct SCM-writer pass above is not a Desktop UI pass. Final worker preflight:
+8 logical CPUs, 1% load, 13,599 MiB available RAM, no pagefile use, 28.57 GiB
+free, SDK 10.0.301, no competing jobs. Installed settings stayed unchanged.
+Cleanup found no remaining test services, tasks, processes, TUN or fixture
+files; the WINBRAT lease was released.
+
+The matched exact-commit run then observed 66 stable service-only samples
+over 32 seconds after revocation. From the same elevated interactive user
+about to launch Desktop, `TunOwnershipLock.ProbeOwnership()` returned
+`Unavailable` while the original service child and TUN were still up. At
+Desktop launch the old handle was still alive but TUN was no longer Up, then
+the old handle exited and the same service manager brought up a replacement.
+The isolated logs reported a crash and HealthMonitor restart, not a watcher
+Apply; no Apply was clicked or acknowledged. The worker had 8 CPUs at 1%,
+12,824 MiB free RAM, no pagefile use, 28.55 GiB free disk, and SDK 10.0.301.
+Cleanup independently found no remaining fixture services, interactive tasks,
+processes, TUN or files. Installed settings were unchanged; lease released.
+
+The leading code path is Desktop startup `OrphanCleanup`: its boolean
+ownership check collapses `Unavailable` into false and then considers a
+matching installed sing-box eligible for termination. The startup firewall
+cleanup is unconditional on Windows; the exit hook uses the same ambiguous
+boolean. This run did not record the initiating kill or rule changes, so it
+does not establish the exact ACL failure, the terminating caller, or direct
+egress. The next change should require an acquired Windows TUN reservation
+before destructive Desktop startup/exit cleanup, following the service's
+existing reservation pattern. Test held and unavailable reservations without
+touching product processes; then repeat the live Desktop save/stale/fresh
+Apply sequence with the same LocalSystem setup and compare child creates,
+receipt revision and firewall state. Do not weaken runtime identity checks.
+
+### Windows cleanup reservation follow-up
+
+Keep Windows orphan-process cleanup and Desktop startup/exit firewall cleanup
+under a real TUN reservation. A held, unreadable, or otherwise unavailable
+reservation must not authorize destructive cleanup, even if the legacy
+startup acquisition API permits continuing without a lock. Preserve ordinary
+stale cleanup when the reservation is acquired; do not change non-Windows
+paths, explicit recovery, process identity checks, or protocol settings.
+
+Verification: reserve an isolated semaphore in focused tests for free, held,
+and exception cases; run the affected suites and Windows Release build on an
+authorized worker. Repeat the isolated LocalSystem/Desktop scenario against
+the exact new candidate; require the old process and TUN to survive Desktop
+open, ordinary save, and stale Apply, then verify a fresh receipt and live
+MTU change. Keep the open ledger entry until that reproduction is green.
+
+WINBRAT built the scoped patch in Release and passed all 25 focused tests
+on .NET SDK 10.0.404, including the three reservation cases. The exact base
+was `8f60c946331ad2fbc6b69964d179657d7d2b2029`; the patched tree was
+`4dae7e72e0ecb2a30c6fcbc0d20a1aad721d2bf3`, not a published commit. The
+worker preflight was 8 CPUs at 0%, 13,626 MiB free RAM, no pagefile use,
+28.57 GiB free disk and no competing jobs. The first preflight sample after
+boot reported 68% CPU; no build ran until the second sample cleared.
+
+The patched Desktop build then passed the staged WINBRAT UI scenario against
+the existing exact `8f60c946` LocalSystem service without replacing installed
+files. With the GUI ownership probe still `Unavailable`, Desktop startup
+skipped tunnel process cleanup. The original handle and TUN survived opening
+Advanced, saving MTU, and submitting the stale Apply. Clicking Apply in the
+real UI produced a matching `applied` receipt, replaced the child under the
+same service manager, and changed the live TUN MTU from 1420 to 1412. The
+installed settings hash did not change; fixture cleanup reported clean. This
+is live evidence for the patched Desktop against the baseline service, not
+for a published candidate, late-revocation recovery, or attributed egress.
+
 ### macOS readiness and process ownership
 
-Reported evidence from `vpnrouter-diagnostic-2026-12-03.md`, supplied as a
-summary. The full report, exact build, and event timeline have not been checked
-in this checkout. Recording the report does not reproduce the issue or tie it
-to the candidate under review.
+The sanitized report `vpnrouter-diagnostic-2026-12-03.md` separates the
+`connected=true`/unconfirmed Stop incident at 01:59 (UTC+03:00, before the
+change from `2.50.6-r2` to `2.51.3`) from the 02:14 and 02:15 readiness
+timeouts on `2.51.3`. Exact process cleanup succeeded in both later attempts.
+An independent system HTTPS proxy remained enabled. Neither the proxy nor
+the old Stop incident is established as the cause of the later timeouts.
 
 - A log entry reported `connected=true`, but Disconnect could not confirm
   which sing-box process belonged to VPNRouter.
@@ -309,6 +437,17 @@ Acceptance on an authorized macOS test host:
    its TUN. When ownership cannot be established, report that cleanup could not
    be confirmed. Never adopt or stop the unrelated process. For the positive
    control, confirm traffic through the intended tunnel before disconnecting.
+
+Exact `8f60c946` hosted macOS acceptance (run `47094777073`, artifact
+`15713435400`) passed helper migration, fixture TUN start/stop under a
+standard user, wrong-launch refusal, DNS restoration and PF recovery. The
+downloaded package matched its SHA-256 sidecar and the App assembly embedded
+the exact commit. This does not cover GUI readiness or the owner's proxy path.
+The package embeds .NET `10.0.15`, whose Unix semaphore implementation rejects
+non-null names. Managed `TunOwnershipLock` on macOS catches that failure and
+reports acquisition without setting ownership. The helper's separate native
+launch binding still rejected a wrong launch in CI. Treat the managed lock as
+an independent defect; do not infer that it caused either incident.
 
 ## What a working candidate means
 
@@ -480,6 +619,17 @@ filter includes the new class. The Windows job also discovers the class, but
 does not provision that variable, so an authorized Windows run still needs
 the shipped executable supplied explicitly.
 
+WINBRAT transport check on exact `8f60c946`: the installed Core and pinned
+sing-box matched the verified hashes. Four synthetic imports (VLESS WS with
+early data, VLESS HTTPUpgrade from JSON and Clash, and Hysteria2 with two port
+ranges) passed both HTTPS and UDP in all 12 combinations of tunnel-generated
+outbound, desktop probe and embedded-generated config. On every combination,
+stopping the relay prevented both requests while both origins still answered
+directly. HTTPS pinned the independent fixture origin. The full TUN config
+was schema-checked; its outbound ran behind a loopback entry rather than a
+system TUN. The probe UDP destination was replaced with the loopback echo
+fixture. No Android library, real subscription, or public exit was used.
+
 The December 3 public catalog check found 119 releases; the latest publication
 was v2.51.3 on November 30, before the updater fix merged on December 1. No
 public post-fix ARM64 APK was found. The production signing workflow rejects a
@@ -572,3 +722,38 @@ the endpoint MTU calculation alone if it regresses connectivity.
 Fix preflight on WINBRAT: eight logical CPUs, 1% load, 12,614 MiB RAM free,
 0 MiB pagefile used, 28.57 GiB free and no competing build or tunnel jobs.
 Use the verified task-local .NET 10.0.404 and Go archives.
+
+Outcome for PR #769 at `8f60c946331ad2fbc6b69964d179657d7d2b2029`: all 10
+checks passed, and the generated merge used the same tree. The Linux TRX
+records all four pinned-runtime schema fixtures passing in tunnel, desktop
+probe and embedded probe configurations; that is not live egress per import.
+On WINBRAT, the verified package passed the padded WireGuard boundary twice
+on the same cold connection (TUN MTU 1420, endpoint MTU 1373). In a separate
+live session, the exact installed App/Core reported a fresh Auto-pick winner
+and saved a changed selection. That run stopped in the traffic stage with
+`ItemNotFoundException`; it is evidence for selection, not traffic. A separate
+reconnect without changing the saved selection showed the connected UI with
+one owned core and an Up TUN. The verifier
+attributed HTTPS and UDP payloads of 20, 64, 512, 1200 and 1392 bytes to the
+proxy, with one exact socket per UDP probe and no observed direct route for
+those probes. Disconnect left no owned core or TUN. This does not close the
+Windows service recovery or native macOS diagnostic. Android device testing
+is deferred to the owner; the production-signed ARM64 update is unverified.
+
+### Exact-candidate handoff
+
+- The draft head and generated merge both resolve to tree `4c8d1da4f305`.
+  The exact Linux CI TRX records 5,260 passed, 100 not executed and no failures.
+- WINBRAT cross-account journal checks and the isolated live SCM watcher
+  passed. The actual settings writer was exercised with an ordinary save, a
+  stale Apply, and a successful fresh Apply over a live TUN. Desktop GUI
+  interaction and recovery after a late revocation remain open.
+- On December 3, 2026, the native macOS preflight found VPNRouter and sing-box
+  already running in the console user's session. Nothing was stopped or
+  replaced. The hosted helper scenarios are not the native GUI reproduction.
+- No Android device verification was run in this follow-up. The owner will
+  verify it separately; the signed ARM64 in-place update has no receipt.
+
+The consolidated review route did not start. This handoff is a direct
+receipt reconciliation, not a second independent approval. Keep the PR a
+draft; these results do not authorize merging or shipping.

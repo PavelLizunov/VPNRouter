@@ -105,6 +105,8 @@ public sealed class TunOwnershipLock : IDisposable
         }
     }
 
+    internal bool TryReserveForCleanup() => TryAcquireExclusive() && HasOwnership;
+
     public void Release()
     {
         if (OperatingSystem.IsLinux())
