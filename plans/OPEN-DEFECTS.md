@@ -16,7 +16,7 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
-- [ ] **P2** - On the selected WireGuard exit, the WINBRAT 1392-byte STUN boundary probe times out without a matched socket; HTTPS and 20/64/512/1200-byte UDP pass. Boundary behavior remains unclassified. [WINBRAT verification](phase-vpnrouter-acceptance-2026-12-02.md#winbrat-wireguard-verification).
+- [ ] **P2** - The fixed WireGuard endpoint MTU does not budget for configured data padding. On WINBRAT, a 1392-byte STUN probe times out at 1420, passes at 1373, and times out again at 1420 in an isolated A/B/A. Full-tunnel verification remains open. [Boundary evidence](phase-vpnrouter-acceptance-2026-12-02.md#padded-wireguard-udp-boundary).
 - [ ] **P1** - Linux CI on PR #769 (`4d7fa625`) reports 10 failures in Hysteria2 URI compatibility, picker and refresh test expectations, reflection calls, and the macOS helper source contract. [CI follow-up](phase-vpnrouter-acceptance-2026-12-02.md#candidate-ci-follow-up).
 - [ ] **P2** - On WINBRAT, the existing HTTPS loopback fixture fails during Schannel credential setup with an ephemeral test key; live candidate traffic remains unverified. [CI follow-up](phase-vpnrouter-acceptance-2026-12-02.md#candidate-ci-follow-up).
 - [ ] **P1** - The Windows Release build of `f007e0e4924f` fails with CS1503 in the desktop Auto-pick failure fixture because its latency is null. [Exact-candidate build](phase-vpnrouter-acceptance-2026-12-02.md#exact-candidate-build).

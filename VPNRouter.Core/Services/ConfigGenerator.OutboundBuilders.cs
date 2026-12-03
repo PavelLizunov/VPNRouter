@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using VPNRouter.Core.Models;
 
 namespace VPNRouter.Core.Services;
@@ -331,7 +334,7 @@ public static partial class ConfigGenerator
             Type       = "wireguard",
             Tag        = tag,
             System     = false,
-            Mtu        = AwgEndpointMtu,
+            Mtu        = BudgetAwgEndpointMtu(entry.Server, s4, awg.ContentPaddingAddition),
             Address    = awg.Address.Count > 0 ? new List<string>(awg.Address) : new List<string> { "10.13.13.2/32" },
             PrivateKey = awg.PrivateKey,
             Jc = awg.Jc, Jmin = awg.Jmin, Jmax = awg.Jmax,
@@ -356,6 +359,21 @@ public static partial class ConfigGenerator
                 }
             }
         };
+    }
+
+    private static int BudgetAwgEndpointMtu(string host, int transportPrefix, string? contentPadding)
+    {
+        var bounds = contentPadding?.Split('-', StringSplitOptions.TrimEntries);
+        if (bounds is null || bounds.Length > 2
+            || !ushort.TryParse(bounds[0], NumberStyles.None, CultureInfo.InvariantCulture, out var minimumPadding)
+            || !ushort.TryParse(bounds[^1], NumberStyles.None, CultureInfo.InvariantCulture, out var maximumPadding)
+            || maximumPadding < minimumPadding)
+            return AwgEndpointMtu;
+
+        var ipHeader = IPAddress.TryParse(host, out var address) && address.AddressFamily == AddressFamily.InterNetwork ? 20 : 40;
+        const int standardUnderlayMtu = 1500, udpHeader = 8, wireGuardHeaderAndTag = 32;
+        var budget = (long)standardUnderlayMtu - ipHeader - udpHeader - wireGuardHeaderAndTag - Math.Max(0, transportPrefix) - maximumPadding;
+        return (int)Math.Clamp(budget, TunSettings.MinimumIpv6Mtu, AwgEndpointMtu);
     }
 
     internal static SingBoxOutbound BuildTuicOutbound(VlessServerEntry entry, string tag)

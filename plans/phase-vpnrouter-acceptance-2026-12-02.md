@@ -547,3 +547,28 @@ fixed destinations and fail-closed checks unchanged.
 Hook preflight on WINBRAT: 8 logical CPUs, 1% load, 12,702 MiB RAM free,
 0 MiB pagefile used, 28.52 GiB free and no build jobs. Use the previously
 verified task-local 10.0.404 SDK archive, not the shared 10.0.302 or 10.0.400.
+
+### Padded WireGuard UDP boundary
+
+On exact product `10101765`, WINBRAT reproduced the 1392-byte timeout through
+WireGuard while the direct control passed. The timed-out socket was attributed
+to WireGuard by exact tuple, with upload but no download; the stock probe
+does not look up sockets after a receive timeout. The local interface MTU was
+1500. In a separate loopback-only relay using the same endpoint and verified
+core, MTU 1420 timed out, MTU 1373 returned a valid reply, and restoring 1420
+timed out again. The app settings and TUN were not touched in that experiment.
+
+Budget the endpoint against a 1500-byte underlay using the outer IP family,
+UDP and transport overhead, actual transport prefix, and maximum configured
+content padding. Use IPv6 overhead for a non-literal address; leave profiles
+without a usable padding budget on the existing default. Keep the IPv6 MTU
+floor and treat this as a standard-link budget, not path-MTU discovery. Use
+the common endpoint builder for the tunnel and both probe configurations;
+keep imported options, the app TUN MTU, and the 1392-byte acceptance boundary.
+Verify fixtures, the normal hook and CI, then cold-connect the exact candidate
+on WINBRAT and require attributed HTTPS/UDP, including 1392 bytes. Roll back
+the endpoint MTU calculation alone if it regresses connectivity.
+
+Fix preflight on WINBRAT: eight logical CPUs, 1% load, 12,614 MiB RAM free,
+0 MiB pagefile used, 28.57 GiB free and no competing build or tunnel jobs.
+Use the verified task-local .NET 10.0.404 and Go archives.
