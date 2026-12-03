@@ -31,11 +31,15 @@ outside this change.
    from an identical endpoint.
 4. Preserve behavior for existing rows without the added settings. On refresh,
    look for the exact selection or a unique equivalent outbound in its own feed.
+5. Check unsupported active native TLS options and unrepresentable headers
+   before importing a row. Report selection mismatch separately from an empty feed.
 
 ## Verification
 
-1. GitHub Actions passed at brief commit `2c80c6c5`. The Release and Android
-   builds and applicable hosted tests remain pending for the implementation commit.
+1. All nine GitHub checks passed on `223c3383`, including Release tests and
+   Android compilation. The test report recorded 26 passing tests across the
+   VLESS matrix and refresh regressions. Hosted verification of the review
+   follow-up remains pending.
 2. The new matrix covers eleven transport and TLS combinations through VLESS
    links, native sing-box JSON and Clash YAML. It checks normal and deep
    verification outbounds, deduplication, TLS options, and cached rows after
@@ -43,8 +47,9 @@ outside this change.
 3. The runtime test uses `sing-box check` on both generated configs when the
    pinned executable is supplied via `VPNCTL_TEST_CORE` or
    `VPNROUTER_TEST_VERIFIER_RUNTIME`. This checks config acceptance.
-4. The independent import audit is complete. Implementation diff review and
-   hosted verification remain pending. The new tests have yet to run.
+4. Independent review reproduced by source inspection the legacy detour refresh
+   and Android cache mismatch paths. Their follow-up tests and the new import
+   rejection cases await hosted validation.
 
 ## Outcome
 
@@ -52,4 +57,6 @@ The implementation is prepared in the worktree for [PR #768](https://github.com/
 Import preserves the supported VLESS transport, TLS and packet settings.
 Distinct profiles at one endpoint remain available for selection. A feed
 refresh can update a renamed selection when it finds a unique equivalent row.
-The ledger remains open until verification at the implementation commit.
+Refresh compares effective VLESS settings for both detour legs. Android mirrors
+only committed cache updates. The ledger remains open through verification of
+the review follow-up.

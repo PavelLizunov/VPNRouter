@@ -29,11 +29,9 @@ public partial class MainWindowViewModel
         if (IsConnected) HasPendingAppChanges = true;
     });
 
-    private (string? Feed, string Route)? SelectedSubscriptionRoute() => SelectedSubscriptionServer is { } row
-        ? (row.SubscriptionId, SubscriptionChainSelection.IsDirectVless(row.SourceEntry)
-            ? SubscriptionEntry.DirectVlessRouteKey(row.SourceEntry)
-            : SubscriptionEntry.RouteKey(row.SourceEntry,
-                SubscriptionServers.Where(s => s.SubscriptionId == row.SubscriptionId).Select(s => s.SourceEntry))) : null;
+    private (string? Feed, SubscriptionEntry.RouteIdentity Route)? SelectedSubscriptionRoute() =>
+        SelectedSubscriptionServer is { } row ? (row.SubscriptionId, SubscriptionEntry.RouteKey(row.SourceEntry,
+            SubscriptionServers.Where(s => s.SubscriptionId == row.SubscriptionId).Select(s => s.SourceEntry))) : null;
 
     private void RebuildSubscriptionPool()
     {
@@ -180,7 +178,7 @@ public partial class MainWindowViewModel
         PartialFailure,
         FailedCached,
         FailedEmpty,
-        ChainPreserved,
+        SelectionPreserved,
     }
 
     private sealed record SubscriptionRefreshFeedback(
@@ -197,7 +195,7 @@ public partial class MainWindowViewModel
         SubscriptionRefreshFeedbackKind.PartialFailure
         or SubscriptionRefreshFeedbackKind.FailedCached
         or SubscriptionRefreshFeedbackKind.FailedEmpty
-        or SubscriptionRefreshFeedbackKind.ChainPreserved;
+        or SubscriptionRefreshFeedbackKind.SelectionPreserved;
 
     internal string SmpRefreshResultText
     {
@@ -221,8 +219,8 @@ public partial class MainWindowViewModel
                     Core.Localization.Strings.SmpRefreshFailedCached(countText),
                 SubscriptionRefreshFeedbackKind.FailedEmpty =>
                     Core.Localization.Strings.SmpRefreshFailedEmpty,
-                SubscriptionRefreshFeedbackKind.ChainPreserved =>
-                    Core.Localization.Strings.SmpRefreshChainPreserved,
+                SubscriptionRefreshFeedbackKind.SelectionPreserved =>
+                    Core.Localization.Strings.SmpRefreshSelectionPreserved,
                 _ => string.Empty,
             };
         }
@@ -288,7 +286,7 @@ public partial class MainWindowViewModel
                 }
                 var selectable = SmpSelectableServerCount;
                 var kind = succeededCount > 0
-                    ? SubscriptionRefreshFeedbackKind.ChainPreserved
+                    ? SubscriptionRefreshFeedbackKind.SelectionPreserved
                     : selectable > 0
                         ? SubscriptionRefreshFeedbackKind.FailedCached
                         : SubscriptionRefreshFeedbackKind.FailedEmpty;
@@ -510,8 +508,13 @@ public partial class MainWindowViewModel
             var registered = Subscriptions.FirstOrDefault(s => s.Enabled && SimpleConnectPolicy.SameUrl(s.Url, url));
             if (registered != null)
             {
+                var previousFeedback = _lastSubscriptionRefreshFeedback;
                 await RefreshSubscriptionAsync(registered);
-                StatusText = registered.LastRefreshFailed ? Strings.SyncEmpty : Strings.SyncComplete(registered.CachedServerCount);
+                if (!ReferenceEquals(previousFeedback, _lastSubscriptionRefreshFeedback) &&
+                    _lastSubscriptionRefreshFeedback?.Kind == SubscriptionRefreshFeedbackKind.SelectionPreserved)
+                    StatusText = Strings.SmpRefreshSelectionPreserved;
+                else
+                    StatusText = registered.LastRefreshFailed ? Strings.SyncEmpty : Strings.SyncComplete(registered.CachedServerCount);
                 return;
             }
             if (Subscriptions.Any(s => !s.Enabled && SimpleConnectPolicy.SameUrl(s.Url, url)))
@@ -537,7 +540,7 @@ public partial class MainWindowViewModel
                 var pool = Subscriptions.Where(s => s.Enabled).SelectMany(s => s.UnderlyingEntry.Servers).Concat(entries);
                 if (chain.Match(owner.UnderlyingEntry, pool) == null)
                 {
-                    StatusText = Strings.SyncEmpty;
+                    StatusText = Strings.SmpSelectionUnavailable;
                     return;
                 }
                 Subscriptions.Add(CreateSubscriptionView(new SubscriptionEntry { Url = url, Name = "Default", Servers = entries }));

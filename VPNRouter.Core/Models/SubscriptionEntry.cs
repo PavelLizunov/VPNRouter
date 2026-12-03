@@ -3,12 +3,15 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using VPNRouter.Core.Json;
+using VPNRouter.Core.Services;
 using YamlDotNet.Serialization;
 
 namespace VPNRouter.Core.Models;
 
 public class SubscriptionEntry
 {
+    internal readonly record struct RouteIdentity(string Key, (string Server, int Port)? VlessUpstream = null);
+
     internal static string RowKey(VlessServerEntry entry)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(entry, AppJsonContext.Default.VlessServerEntry);
@@ -18,26 +21,55 @@ public class SubscriptionEntry
 
     // Native imports issue fresh opaque IDs for the same detour on every refresh. Compare the
     // outbound and its resolved hop to recognize that route when its exact stored row was replaced.
-    internal static string RouteKey(VlessServerEntry entry, IEnumerable<VlessServerEntry> siblings)
+    internal static RouteIdentity RouteKey(VlessServerEntry entry, IEnumerable<VlessServerEntry> siblings) =>
+        BuildRouteIdentity(entry, siblings, useRenderedOptions: true);
+
+    internal static string LegacyRouteKey(VlessServerEntry entry, IEnumerable<VlessServerEntry> siblings) =>
+        BuildRouteIdentity(entry, siblings, useRenderedOptions: false).Key;
+
+    private static RouteIdentity BuildRouteIdentity(VlessServerEntry entry, IEnumerable<VlessServerEntry> siblings,
+        bool useRenderedOptions)
     {
-        var route = Outbound(entry);
-        if (!string.IsNullOrEmpty(entry.DetourVia))
+        var route = useRenderedOptions ? RouteOutbound(entry) : Outbound(entry);
+        if (string.IsNullOrEmpty(entry.DetourVia)) return new(Hash(route));
+
+        var upstream = siblings.Where(s => string.IsNullOrEmpty(s.DetourVia) &&
+            string.Equals(s.OutboundId, entry.DetourVia, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
+        if (upstream.Count != 1)
         {
-            var upstream = siblings.Where(s => string.IsNullOrEmpty(s.DetourVia) &&
-                string.Equals(s.OutboundId, entry.DetourVia, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
-            route[nameof(entry.DetourVia)] = upstream.Count == 1 ? Outbound(upstream[0]) : JsonValue.Create(entry.DetourVia);
+            route[nameof(entry.DetourVia)] = JsonValue.Create(entry.DetourVia);
+            return new(Hash(route));
         }
-        return Hash(route);
+
+        var hop = upstream[0];
+        route[nameof(entry.DetourVia)] = useRenderedOptions ? RouteOutbound(hop) : Outbound(hop);
+        return new(Hash(route), UsesVlessOutbound(hop) ? (hop.Server, hop.Port) : null);
     }
 
     internal static string OutboundKey(VlessServerEntry entry) => Hash(Outbound(entry));
 
-    internal static string DirectVlessRouteKey(VlessServerEntry entry)
+    internal static string OutboundRouteKey(VlessServerEntry entry, bool ignoreVlessUuid = false) =>
+        Hash(RouteOutbound(entry, ignoreVlessUuid));
+
+    internal static bool UsesVlessOutbound(VlessServerEntry server) =>
+        string.Equals(server.Protocol ?? "vless", "vless", StringComparison.OrdinalIgnoreCase) &&
+        server.Awg == null && server.Dnstt == null && !server.IsDnsTunnel && !server.IsTurnRelay;
+
+    private static JsonObject RouteOutbound(VlessServerEntry server, bool ignoreVlessUuid = false)
     {
-        var route = Outbound(entry);
-        // sing-box uses xudp when packet_encoding is omitted.
-        if (entry.PacketEncoding == "xudp") route.Remove(nameof(entry.PacketEncoding));
-        return Hash(route);
+        if (!UsesVlessOutbound(server)) return Outbound(server);
+
+        // Use the generated options so import formats and rendered defaults share one identity.
+        var outbound = ConfigGenerator.BuildVlessOutboundCore(server, string.Empty);
+        outbound.PacketEncoding ??= "xudp";
+        if (ignoreVlessUuid) outbound.Uuid = null;
+        if (outbound.Transport is { Headers: { } headers } transport)
+            transport.Headers = headers.OrderBy(header => header.Key, StringComparer.Ordinal)
+                .ToDictionary(header => header.Key, header => header.Value);
+
+        var route = JsonSerializer.SerializeToNode(outbound, AppJsonContext.Default.SingBoxOutbound)!.AsObject();
+        if (server.UseAsSingleOutbound) route[nameof(server.UseAsSingleOutbound)] = true;
+        return route;
     }
 
     private static JsonObject Outbound(VlessServerEntry server)

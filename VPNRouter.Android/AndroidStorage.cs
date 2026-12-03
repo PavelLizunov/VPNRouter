@@ -204,7 +204,8 @@ public static class AndroidStorage
 
     internal static string? SubscriptionImportRevision => GetString(AndroidSubscriptionRefresh.ImportRevision);
 
-    internal static bool SaveSubscriptionRefresh(SubscriptionEntry entry, bool rejected, string? selectingCommand, string? importRevision) =>
+    internal static AndroidSubscriptionRefresh.SaveResult SaveSubscriptionRefresh(SubscriptionEntry entry, bool rejected,
+        string? selectingCommand, string? importRevision) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.Save(entry, rejected, selectingCommand,
             key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions, importRevision));
 

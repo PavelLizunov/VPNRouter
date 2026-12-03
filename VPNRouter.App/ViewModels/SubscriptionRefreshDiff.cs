@@ -23,7 +23,7 @@ internal static class SubscriptionRefreshDiff
     }
 
     internal static VlessServerEntry? FindRegisteredServer(SubscriptionEntry? source, IEnumerable<VlessServerEntry> all,
-        string? name, string? key, VlessServerEntry? previous, string? previousRoute)
+        string? name, string? key, VlessServerEntry? previous, SubscriptionEntry.RouteIdentity? previousRoute)
     {
         if (source != null && previous != null &&
             (SubscriptionChainSelection.RequiresMatchingSuccessor(previous) || SubscriptionChainSelection.IsDirectVless(previous)))

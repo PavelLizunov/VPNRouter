@@ -120,6 +120,38 @@ proxies:
         var e = Assert.Single(entries);
         Assert.Equal("tls.example.com", e.Server);
         Assert.Equal("vless", e.Protocol);
+        Assert.Equal("cdn.example.com", e.Transport.Headers["Host"]);
+    }
+
+    [Theory]
+    [InlineData("ws", "{Host: cdn.example.com, X-Example: [first, second]}")]
+    [InlineData("ws", "{Host: {value: cdn.example.com}}")]
+    [InlineData("ws", "{Host: cdn.example.com, host: other.example.com}")]
+    [InlineData("ws", "[cdn.example.com]")]
+    [InlineData("httpupgrade", "{Host: [cdn.example.com]}")]
+    [InlineData("xhttp", "{Host: cdn.example.com, X-Example: [first, second]}")]
+    public void ParseProxiesToUris_UnsupportedVlessHeaders_SkipsOnlyThatProxy(string network, string headers)
+    {
+        var yaml = $$"""
+            proxies:
+              - name: unsupported-headers
+                type: vless
+                server: tls.example.com
+                port: 443
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+                network: {{network}}
+                {{network}}-opts:
+                  headers: {{headers}}
+              - name: healthy
+                type: vless
+                server: healthy.example.com
+                port: 443
+                uuid: aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+            """;
+
+        var uri = Assert.Single(ClashYamlParser.ParseProxiesToUris(yaml));
+
+        Assert.EndsWith("#healthy", uri);
     }
 
     [Fact]

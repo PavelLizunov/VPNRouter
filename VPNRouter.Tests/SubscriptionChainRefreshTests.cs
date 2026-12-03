@@ -15,6 +15,8 @@ public sealed class SubscriptionChainRefreshTests : IDisposable
     private const string Feed = "https://chain.invalid/feed";
     private const string Other = "https://other.invalid/feed";
     private const string Uuid = "00000000-0000-4000-8000-000000000001";
+    private const string RotatedUuid = "00000000-0000-4000-8000-000000000002";
+    private const string RealityKey = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA";
     private readonly IHttpClient _previousHttp = SubscriptionFetcher.Http;
 
     public SubscriptionChainRefreshTests() => SubscriptionFetcher.Http = new FakeHttpClient();
@@ -25,6 +27,23 @@ public sealed class SubscriptionChainRefreshTests : IDisposable
 
     private static string Hop(string id, int port) =>
         $"vless://{Uuid}@hop.invalid:{port}?security=none&outbound={id}#upstream";
+
+    private static string RealityUri(string server, string binding) =>
+        $"vless://{Uuid}@{server}:443?security=reality&sni=tls.invalid&pbk={RealityKey}&{binding}";
+
+    private static AppSettings SelectedSettings(VlessServerEntry selected, bool pinned, params VlessServerEntry[] siblings)
+    {
+        var feed = new SubscriptionEntry { Url = Feed, Servers = [selected, .. siblings] };
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.ActiveSubscriptionId = feed.Id;
+        settings.App.ActiveSubscriptionServer = selected.Name;
+        settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(selected);
+        if (pinned)
+            settings.App.SubscriptionPreference = new() { FeedId = feed.Id, RowKey = settings.App.ActiveSubscriptionRow };
+        return settings;
+    }
 
     private static AppSettings SavedChain()
     {
@@ -222,6 +241,127 @@ public sealed class SubscriptionChainRefreshTests : IDisposable
 
         Assert.Same(selected, Assert.Single(feed.Servers));
         Assert.Equal("old", settings.Vless.ActiveServer);
+    }
+
+    [Theory]
+    [InlineData("defaults", false, true)]
+    [InlineData("defaults", true, true)]
+    [InlineData("exit-packet-encoding", false, false)]
+    [InlineData("hop-packet-encoding", false, false)]
+    [InlineData("hop-record-fragment", false, false)]
+    [InlineData("hop-fallback-delay", false, false)]
+    [InlineData("hop-endpoint", true, false)]
+    [InlineData("exit-alpn", false, false)]
+    public async Task DetouredVlessRefreshComparesRenderedOptionsForBothHops(string scenario, bool pinned, bool accepted)
+    {
+        const string defaults = "&packetEncoding=xudp&record_fragment=true&fragment_fallback_delay=500ms";
+        var oldExit = ServerUriParser.Parse(RealityUri("exit.invalid", "detour=old") + "#old-exit");
+        var oldHop = ServerUriParser.Parse(RealityUri("hop.invalid", "outbound=old") + "#old-hop");
+        var settings = SettingsLoader.Copy(SelectedSettings(oldExit, pinned, oldHop));
+        var feed = Assert.Single(settings.App.Subscriptions);
+        var original = feed.Servers;
+        var originalKey = SubscriptionEntry.RowKey(oldExit);
+        var storedExit = Assert.IsType<VlessServerEntry>(feed.FindExactRow(oldExit.Name, originalKey));
+        Assert.Null(storedExit.PacketEncoding);
+        Assert.Null(storedExit.Tls.RecordFragment);
+
+        var exitOptions = scenario switch
+        {
+            "exit-packet-encoding" => defaults.Replace("=xudp", "="),
+            "exit-alpn" => defaults + "&alpn=h2",
+            _ => defaults,
+        };
+        var hopOptions = scenario switch
+        {
+            "hop-packet-encoding" => defaults.Replace("=xudp", "="),
+            "hop-record-fragment" => defaults.Replace("=true", "=false"),
+            "hop-fallback-delay" => defaults.Replace("500ms", "1s"),
+            _ => defaults,
+        };
+        var newHop = RealityUri("hop.invalid", "outbound=new");
+        if (scenario == "hop-endpoint") newHop = newHop.Replace(":443?", ":8443?");
+        var entries = new List<string>
+        {
+            RealityUri("exit.invalid", "detour=new") + exitOptions + "#new-exit",
+            newHop + hopOptions + "#new-hop",
+        };
+        if (accepted)
+        {
+            entries.Add(RealityUri("exit.invalid", "detour=other") + defaults + "#other-exit");
+            entries.Add(RealityUri("hop.invalid", "outbound=other") + "&packetEncoding=#other-hop");
+        }
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed, string.Join("\n", entries));
+
+        await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: true, ct: TestContext.Current.CancellationToken);
+
+        if (!accepted)
+        {
+            Assert.Same(original, feed.Servers);
+            Assert.Equal(originalKey, settings.App.ActiveSubscriptionRow);
+            if (pinned) Assert.Equal(originalKey, settings.App.SubscriptionPreference?.RowKey);
+            return;
+        }
+
+        Assert.Equal("new-exit", settings.App.ActiveSubscriptionServer);
+        var reloaded = SettingsLoader.Copy(settings);
+        VlessServersResolver.Resolve(reloaded);
+        var route = reloaded.Vless.GetActiveServers();
+        Assert.Equal(new[] { "new-exit", "new-hop" }, route.Select(row => row.Name));
+        Assert.All(route, row =>
+        {
+            Assert.Equal("xudp", row.PacketEncoding);
+            Assert.True(row.Tls.RecordFragment);
+            Assert.Equal("500ms", row.Tls.FragmentFallbackDelay);
+        });
+        Assert.Equal(SubscriptionEntry.RowKey(route[0]), reloaded.App.ActiveSubscriptionRow);
+        Assert.NotEqual(originalKey, reloaded.App.ActiveSubscriptionRow);
+        if (pinned) Assert.Equal(reloaded.App.ActiveSubscriptionRow, reloaded.App.SubscriptionPreference?.RowKey);
+    }
+
+    [Theory]
+    [InlineData("same-route", false, true)]
+    [InlineData("same-route", true, true)]
+    [InlineData("different-label", true, false)]
+    [InlineData("different-transport", true, false)]
+    [InlineData("different-path", true, false)]
+    [InlineData("different-alpn", true, false)]
+    [InlineData("ambiguous", true, false)]
+    public async Task DirectVlessCredentialRotationRequiresTheSameLabelAndRenderedRoute(string scenario, bool pinned, bool accepted)
+    {
+        var headers = Uri.EscapeDataString("""{"X-First":"one","X-Second":"two"}""");
+        var uri = $"vless://{Uuid}@exit.invalid:443?security=tls&type=httpupgrade&path=%2Froute&host=transport.invalid&alpn=h2,http%2F1.1&headers={headers}";
+        var selected = ServerUriParser.Parse(uri + "#same-label");
+        selected.Transport.Headers = new()
+        {
+            ["X-Second"] = "two",
+            ["Host"] = selected.Transport.Host,
+            ["X-First"] = "one",
+        };
+        selected.Transport.Host = string.Empty;
+        selected.Tls.Alpn = "h2, http/1.1";
+        var settings = SelectedSettings(selected, pinned);
+        var feed = Assert.Single(settings.App.Subscriptions);
+        var originalKey = settings.App.ActiveSubscriptionRow;
+        var rotated = uri.Replace(Uuid, RotatedUuid) + "&packetEncoding=xudp";
+        var body = scenario switch
+        {
+            "different-label" => rotated + "#other-label",
+            "different-transport" => rotated.Replace("type=httpupgrade", "type=ws") + "#same-label",
+            "different-path" => rotated.Replace("%2Froute", "%2Fother") + "#same-label",
+            "different-alpn" => rotated.Replace("h2,http%2F1.1", "h2") + "#same-label",
+            "ambiguous" => rotated + "&outbound=a#same-label\n" + rotated + "&outbound=b#same-label",
+            _ => rotated + "#same-label",
+        };
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed, body);
+
+        await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: true, ct: TestContext.Current.CancellationToken);
+
+        var current = Assert.Single(feed.Servers);
+        Assert.Equal(accepted ? RotatedUuid : Uuid, current.Uuid);
+        if (accepted) Assert.NotEqual(originalKey, settings.App.ActiveSubscriptionRow);
+        else Assert.Same(selected, current);
+        Assert.Equal(SubscriptionEntry.RowKey(current), settings.App.ActiveSubscriptionRow);
+        if (pinned) Assert.Equal(settings.App.ActiveSubscriptionRow, settings.App.SubscriptionPreference?.RowKey);
     }
 
     [AvaloniaFact]

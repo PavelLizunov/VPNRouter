@@ -305,6 +305,71 @@ public sealed class SingBoxJsonSubscriptionTests : IDisposable
         Assert.True(e.Tls.Insecure);
     }
 
+    [Theory]
+    [InlineData("\"spoof\":\"decoy.invalid\"")]
+    [InlineData("\"spoof_method\":\"unsupported\"")]
+    [InlineData("\"handshake_timeout\":\"5s\"")]
+    [InlineData("\"kernel_tx\":true")]
+    [InlineData("\"kernel_rx\":true")]
+    [InlineData("\"future_tls_option\":true")]
+    [InlineData("\"reality\":{\"enabled\":false,\"future_option\":true}")]
+    [InlineData("\"utls\":{\"enabled\":true,\"future_option\":true}")]
+    [InlineData("\"alpn\":[\"h2\",7]")]
+    [InlineData("\"enabled\":false")]
+    public void ParseBody_VlessWithUnrepresentableTls_SkipsOnlyThatOutbound(string option)
+    {
+        var outbound = $$"""
+            {"type":"vless","tag":"unsafe","server":"example.invalid","server_port":443,"uuid":"{{Uuid1}}",
+            "tls":{"enabled":true,{{option}} }
+            }
+            """;
+
+        var row = Assert.Single(SubscriptionFetcher.ParseBody(Config(outbound, Hy2())));
+
+        Assert.Equal("hysteria2", row.Protocol);
+    }
+
+    [Theory]
+    [InlineData(true, "tls")]
+    [InlineData(false, "none")]
+    public void ParseBody_VlessWithInertTlsOptions_PreservesEffectiveSecurity(bool enabled, string security)
+    {
+        var enabledValue = enabled ? "true" : "false";
+        var outbound = $$"""
+            {"type":"vless","server":"example.invalid","server_port":443,"uuid":"{{Uuid1}}",
+             "tls":{"enabled":{{enabledValue}},"engine":"go","spoof":"","spoof_method":"",
+                    "handshake_timeout":"0s","kernel_tx":false,"kernel_rx":false,
+                    "certificate_path":"","cipher_suites":[],"client_certificate":[],
+                    "ech":{"enabled":false,"config_path":"unused.pem"},
+                    "reality":{"enabled":{{(enabled ? "false" : "true")}},"public_key":"inactive"},
+                    "utls":{"enabled":true,"fingerprint":""}
+             }
+            }
+            """;
+
+        var row = Assert.Single(SubscriptionFetcher.ParseBody(Config(outbound)));
+
+        Assert.Equal(security, row.Security);
+        Assert.Equal(enabled ? "chrome" : string.Empty, row.Tls.Fingerprint);
+        Assert.Equal(string.Empty, row.Reality.PublicKey);
+    }
+
+    [Theory]
+    [InlineData("ws")]
+    [InlineData("httpupgrade")]
+    [InlineData("xhttp")]
+    public void ParseBody_VlessWithMultiValueHeaders_SkipsOnlyThatOutbound(string transport)
+    {
+        SingBoxFeatures.OverrideXhttp = true;
+        var options = $$"""
+            {"type":"{{transport}}","path":"/ws","headers":{"Host":"host.invalid","X-Example":["first","second"]} }
+            """;
+
+        var row = Assert.Single(SubscriptionFetcher.ParseBody(Config(VlessReality(transport: options), Hy2())));
+
+        Assert.Equal("hysteria2", row.Protocol);
+    }
+
     [Fact]
     public void ParseBody_VlessWithoutTls_UsesSecurityNone()
     {

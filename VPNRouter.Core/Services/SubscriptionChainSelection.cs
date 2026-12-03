@@ -3,15 +3,15 @@ using VPNRouter.Core.Models;
 namespace VPNRouter.Core.Services;
 
 // A refresh may update a selected profile only within its registration.
-// Detour targets must retain a usable hop. Direct native profiles can rotate credentials.
-internal sealed record SubscriptionChainSelection(string FeedId, string Url, VlessServerEntry Target, string? Route, bool IsPinned = false)
+// Detour targets must retain a usable hop. Direct profiles can rotate credentials.
+internal sealed record SubscriptionChainSelection(string FeedId, string Url, VlessServerEntry Target,
+    SubscriptionEntry.RouteIdentity? Route, bool IsPinned = false)
 {
     internal static bool RequiresMatchingSuccessor(VlessServerEntry? row) =>
         row != null && (row.IsNativeTransport || row.Dnstt != null || !string.IsNullOrEmpty(row.DetourVia));
 
     internal static bool IsDirectVless(VlessServerEntry? row) =>
-        row != null && !RequiresMatchingSuccessor(row) && !row.IsDnsTunnel && !row.IsTurnRelay &&
-        string.Equals(row.Protocol, "vless", StringComparison.OrdinalIgnoreCase);
+        row != null && !RequiresMatchingSuccessor(row) && SubscriptionEntry.UsesVlessOutbound(row);
 
     internal static SubscriptionChainSelection? Capture(AppConfig app,
         IReadOnlyList<SubscriptionEntry>? registeredFeeds = null)
@@ -46,7 +46,9 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
             pin.FeedId != FeedId || pin.RowKey != SubscriptionEntry.RowKey(Target)) return;
 
         var feed = feeds.FirstOrDefault(s => s.Enabled && s.Id == FeedId && s.Url == Url);
-        if (feed != null && (Target.IsNativeTransport || MatchesRoute(successor, feed, DirectRouteKey())))
+        if (feed != null && (Target.IsNativeTransport || MatchesRoute(successor, feed) ||
+            (IsDirectVless(Target) && MatchesVlessRotation(successor,
+                SubscriptionEntry.OutboundRouteKey(Target, ignoreVlessUuid: true)))))
             app.SubscriptionPreference = pin with { RowKey = SubscriptionEntry.RowKey(successor) };
     }
 
@@ -58,27 +60,34 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
     private bool IsOwningFeed(SubscriptionEntry? feed) =>
         feed != null && feed.Enabled && feed.Id == FeedId && feed.Url == Url;
 
-    private string? DirectRouteKey() => IsDirectVless(Target) ? SubscriptionEntry.DirectVlessRouteKey(Target) : null;
+    private bool MatchesRoute(VlessServerEntry candidate, SubscriptionEntry feed) =>
+        SubscriptionEntry.RouteKey(candidate, feed.Servers) == Route;
 
-    private bool MatchesRoute(VlessServerEntry candidate, SubscriptionEntry feed, string? directRoute) =>
-        directRoute != null
-            ? IsDirectVless(candidate) && SubscriptionEntry.DirectVlessRouteKey(candidate) == directRoute
-            : SubscriptionEntry.RouteKey(candidate, feed.Servers) == Route;
+    private bool MatchesVlessRotation(VlessServerEntry candidate, string routeWithoutUuid) =>
+        IsDirectVless(candidate) && candidate.Name == Target.Name &&
+        SubscriptionEntry.OutboundRouteKey(candidate, ignoreVlessUuid: true) == routeWithoutUuid;
 
     internal VlessServerEntry? Match(SubscriptionEntry? feed, IEnumerable<VlessServerEntry> enabledRows)
     {
         if (feed == null || !IsOwningFeed(feed)) return null;
-        var directRoute = DirectRouteKey();
-        if (directRoute != null || Target.IsNativeTransport)
+        var directVless = IsDirectVless(Target);
+        if (directVless || Target.IsNativeTransport)
         {
             var exactRow = feed.FindExactRow(Target.Name, SubscriptionEntry.RowKey(Target));
             if (exactRow != null && ConfigGenerator.IsServerRuntimeAvailable(exactRow)) return exactRow;
 
             var equivalent = feed.Servers.Where(row => !row.IsTurnRelay && string.IsNullOrEmpty(row.DetourVia) &&
-                ConfigGenerator.IsServerRuntimeAvailable(row) &&
-                MatchesRoute(row, feed, directRoute)).Take(2).ToList();
-            if (equivalent.Count > 0 || directRoute != null)
-                return equivalent.Count == 1 ? equivalent[0] : null;
+                (!directVless || IsDirectVless(row)) && ConfigGenerator.IsServerRuntimeAvailable(row) &&
+                MatchesRoute(row, feed)).Take(2).ToList();
+            if (equivalent.Count > 0) return equivalent.Count == 1 ? equivalent[0] : null;
+
+            if (directVless)
+            {
+                var routeWithoutUuid = SubscriptionEntry.OutboundRouteKey(Target, ignoreVlessUuid: true);
+                var rotated = feed.Servers.Where(row => ConfigGenerator.IsServerRuntimeAvailable(row) &&
+                    MatchesVlessRotation(row, routeWithoutUuid)).Take(2).ToList();
+                return rotated.Count == 1 ? rotated[0] : null;
+            }
 
             var sameProfile = feed.Servers.Where(row =>
                 string.IsNullOrEmpty(row.DetourVia) && row.Protocol == Target.Protocol &&
@@ -99,23 +108,34 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
         }
         var byId = enabledRows.Where(s => !string.IsNullOrEmpty(s.OutboundId))
             .ToLookup(s => s.OutboundId, StringComparer.OrdinalIgnoreCase);
-        var targetKey = SubscriptionEntry.OutboundKey(Target);
-        var candidates = feed.Servers.Where(row =>
+        var targetKey = SubscriptionEntry.OutboundRouteKey(Target);
+        var candidates = new List<(VlessServerEntry Exit, VlessServerEntry Hop)>();
+        foreach (var row in feed.Servers)
         {
             if (string.IsNullOrEmpty(row.DetourVia) || row.Port != Target.Port ||
                 row.Server != Target.Server || !IsUsableChainTarget(row) ||
-                SubscriptionEntry.OutboundKey(row) != targetKey) return false;
+                SubscriptionEntry.OutboundRouteKey(row) != targetKey) continue;
             var hops = byId[row.DetourVia].Take(2).ToArray();
-            return hops.Length == 1 && feed.Servers.Contains(hops[0]) &&
-                string.IsNullOrEmpty(hops[0].DetourVia) && IsUsableChainUpstream(hops[0]);
-        }).ToList();
-        if (candidates.Count <= 1) return candidates.FirstOrDefault();
+            if (hops.Length == 1 && feed.Servers.Contains(hops[0]) &&
+                string.IsNullOrEmpty(hops[0].DetourVia) && IsUsableChainUpstream(hops[0]))
+                candidates.Add((row, hops[0]));
+        }
 
-        var sameRoute = candidates.Where(s => SubscriptionEntry.RouteKey(s, feed.Servers) == Route).ToList();
-        if (sameRoute.Count <= 1) return sameRoute.FirstOrDefault();
-        var oldKey = SubscriptionEntry.RowKey(Target);
-        var exact = sameRoute.Where(s => SubscriptionEntry.RowKey(s) == oldKey).Take(2).ToArray();
-        return exact.Length == 1 ? exact[0] : null;
+        var sameRoute = candidates.Select(candidate => candidate.Exit).Where(row => MatchesRoute(row, feed)).ToList();
+        if (sameRoute.Count == 1) return sameRoute[0];
+        if (sameRoute.Count > 1)
+        {
+            var oldKey = SubscriptionEntry.RowKey(Target);
+            var exact = sameRoute.Where(row => SubscriptionEntry.RowKey(row) == oldKey).Take(2).ToArray();
+            return exact.Length == 1 ? exact[0] : null;
+        }
+
+        if (IsPinned || candidates.Count != 1) return null;
+        var replacement = candidates[0];
+        // A uniquely published hop can move. A VLESS hop at the old endpoint must preserve its wire options.
+        if (Route?.VlessUpstream is { } previous && previous.Port == replacement.Hop.Port &&
+            string.Equals(previous.Server, replacement.Hop.Server, StringComparison.OrdinalIgnoreCase)) return null;
+        return replacement.Exit;
     }
 
     // A direct VLESS entry or a complete TurnRelay hop is a valid upstream. A

@@ -504,7 +504,8 @@ public partial class MainWindowViewModel
             var selectedName = sameRegistration ? submitted.App.ActiveSubscriptionServer : null;
             var selectedKey = sameRegistration ? submitted.App.ActiveSubscriptionRow : null;
             var previous = selectedSource?.FindExactRow(selectedName, selectedKey);
-            var previousRoute = previous == null ? null : SubscriptionEntry.RouteKey(previous, selectedSource!.Servers);
+            SubscriptionEntry.RouteIdentity? previousRoute = previous == null ? null :
+                SubscriptionEntry.RouteKey(previous, selectedSource!.Servers);
 
             var isSubscribe = string.Equals(submitted.App.ConfigMode, "subscribe", StringComparison.OrdinalIgnoreCase);
             var liveRows = Subscriptions.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url)).ToList();
@@ -534,7 +535,9 @@ public partial class MainWindowViewModel
                     {
                         if (updates == null || !PublishSubscriptionRows(rows, updates, submitted).Accepted)
                         {
-                            SmpErrorText = Strings.SyncEmpty;
+                            SmpErrorText = updates?.Any(update => !update.Failed) == true
+                                ? Strings.SmpRefreshSelectionPreserved
+                                : Strings.SyncEmpty;
                             return;
                         }
                         published = true;
@@ -582,7 +585,7 @@ public partial class MainWindowViewModel
                     (SubscriptionChainSelection.RequiresMatchingSuccessor(previous) ||
                         (selectedSource != null && SubscriptionChainSelection.IsDirectVless(previous))))
                 {
-                    SmpErrorText = Strings.SyncEmpty;
+                    SmpErrorText = Strings.SmpSelectionUnavailable;
                     return;
                 }
                 if (preferred?.IsTurnRelay != false)
@@ -628,7 +631,7 @@ public partial class MainWindowViewModel
                     new SubscriptionChainSelection(source.Id, source.Url, chosen, SubscriptionEntry.RouteKey(chosen, source.Servers))
                         .Match(source, submitted.App.Subscriptions.Where(feed => feed.Enabled).SelectMany(feed => feed.Servers)) != chosen)
                 {
-                    SmpErrorText = Strings.SyncEmpty;
+                    SmpErrorText = Strings.SmpSelectionUnavailable;
                     return;
                 }
                 var rowKey = SubscriptionEntry.RowKey(chosen);

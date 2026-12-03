@@ -94,7 +94,7 @@ internal static class ClashYamlParser
             }
             catch (Exception)
             {
-                logger?.Warning("[Clash] Skipped invalid proxy entry");
+                logger?.Warning("[Clash] Skipped invalid or unsupported proxy entry");
             }
             rows.Add(name, via, uri != null && CanChain(proxy), uri);
         }
@@ -257,9 +257,9 @@ internal static class ClashYamlParser
         if ((network is "ws" or "httpupgrade") && ws != null)
         {
             q.Add(("path", Str(ws, "path")));
-            var headers = SubMap(ws, "headers");
-            q.Add(("host", Str(ws, "host") ?? (headers != null ? Str(headers, "Host") : null)));
-            if (headers != null) q.Add(("headers", MapVlessHeaders(headers, network == "ws")));
+            var headers = MapVlessHeaders(ws);
+            q.Add(("host", Str(ws, "host") ?? headers?["Host"]?.GetValue<string>()));
+            q.Add(("headers", headers?.ToJsonString()));
         }
         else if (network == "grpc")
         {
@@ -273,7 +273,7 @@ internal static class ClashYamlParser
             q.Add(("mode", Str(xhttp, "mode")));
             q.Add(("x_padding_bytes", Str(xhttp, "x-padding-bytes")));
             if (Bool(xhttp, "no-grpc-header")) q.Add(("no_grpc_header", "1"));
-            if (SubMap(xhttp, "headers") is { } headers) q.Add(("headers", MapVlessHeaders(headers)));
+            q.Add(("headers", MapVlessHeaders(xhttp)?.ToJsonString()));
         }
 
         if (!server.StartsWith('[') && Uri.CheckHostName(server) == UriHostNameType.IPv6)
@@ -281,18 +281,21 @@ internal static class ClashYamlParser
         return $"vless://{Enc(uuid)}@{server}:{port}?{Query(q, "packetEncoding")}#{Enc(name)}";
     }
 
-    private static string MapVlessHeaders(Dictionary<string, object> headers, bool allowLegacyProjection = false)
+    private static JsonObject? MapVlessHeaders(Dictionary<string, object> options)
     {
-        var values = new JsonObject();
+        if (!options.TryGetValue("headers", out var configured)) return null;
+        if (configured is not Dictionary<object, object> headers)
+            throw new FormatException("Invalid VLESS transport headers");
+
+        var values = new JsonObject(new JsonNodeOptions { PropertyNameCaseInsensitive = true });
         foreach (var pair in headers)
         {
-            if (pair.Value is string value)
-                values[pair.Key] = value;
-            else if (!allowLegacyProjection)
+            if (pair.Key is not string name || pair.Value is not string value || values.ContainsKey(name))
                 throw new FormatException("Unsupported VLESS transport header");
+            values.Add(name, value);
         }
 
-        return values.ToJsonString();
+        return values;
     }
 
     private static string MapHysteria2(Dictionary<string, object> p, string server, string port, string name)
