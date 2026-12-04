@@ -73,13 +73,16 @@ Two separate gaps, and the first one invalidates the obvious fix:
    `v1.14.2-vpnctl.2`, `option/vless.go` defines `VLESSOutboundOptions` with no
    `encryption` member and `option/tls.go` has no ML-DSA-65 member. Pasting Xray
    JSON into a custom config cannot supply an implementation the core lacks.
-2. Our `VlessServerEntry` and parser do not model them either, so a share link
-   carrying them loses the setting without warning.
+2. Our `VlessServerEntry` and `VlessUriParser` do not model them either. The
+   parser reads `flow`, `security`, `sni`, `fp`, `pbk`, `sid` and the transport
+   parameters, and nothing else. The REALITY share-link parameter is `pqv`, and
+   the Xray JSON field is `mldsa65Verify`; neither is read, so an imported profile
+   loses the setting silently.
 
-Therefore adding fields to our model alone would be cosmetic and, worse, would
-silently claim protection the running core does not provide. The only correct
-sequence is: core that supports it, then model, then generator, then a visible
-flag when a profile asks for something the installed core cannot do.
+That silent loss is itself a defect and is fixable today, before any core work:
+detect a `pqv` or `encryption` requirement at import and tell the user the
+installed core cannot honour it, instead of discarding it. Claiming protection
+the running core does not provide is worse than refusing the profile.
 
 Neither facility upgrades every shipped protocol; they apply to VLESS and REALITY
 respectively.
@@ -100,16 +103,22 @@ An earlier draft said the process boundary makes a swap a packaging and FFI
 question. That is wrong. Our code depends on sing-box specifics well beyond
 launching a binary:
 
-- `ClashSingBoxApi` drives reload, selector changes and probes through sing-box's
-  Clash-compatible API, which is not part of the VLESS or Xray wire protocol.
+- `ClashSingBoxApi` drives reload, selector changes, delay probes and health
+  checks through sing-box's Clash-compatible API, which is not part of the VLESS
+  or Xray wire protocol.
 - `VlessDeepVerifier.BuildVlessOutbound` composes its own sing-box outbound JSON.
-- The Android build owns TUN creation through a libbox callback, so the core is
-  in-process there, not behind a process boundary.
+- `ConfigGenerator.OutboundBuilders` composes the outbound and TLS schema,
+  including the fork-specific fields, so a replacement needs a translation layer.
+- The Android build owns TUN creation and socket protection through a libbox
+  callback, so the core is in-process there, not behind a process boundary.
 - `MainWindowViewModel.Settings` and `AboutWindow` parse the literal
   `sing-box version` output for display.
+- `UpdateChecker` replaces product binaries from application releases, so a new
+  core also enters the packaging and update pipeline.
 
 The screens are reusable, but each backend needs adapters and behavioural
-verification: split tunnel, UDP, lifecycle, probes, reload.
+verification: split tunnel, UDP, lifecycle, probes, reload, and fork-specific
+features such as AmneziaWG.
 
 ## Expected payoff, stated honestly
 
@@ -124,27 +133,35 @@ verification: split tunnel, UDP, lifecycle, probes, reload.
 
 ## Proposed sequence
 
-Phase 0, before anything else:
+Phase 0, the shipped repair, on its own:
 
-1. Record the REALITY defect with the corrected boundary (`v26.9.9`, not
-   `v26.9.8`), the source references and the two other causes of the same error.
-2. Verify the corrected handshake against a current Xray server, including one
-   that pins `minClientVer`, then test the fallback fingerprint both on the
-   affected relay and against Xray before adopting it.
-3. Choose the core version and the ClientHello policy from those results, not
-   from the language argument.
+1. Record the REALITY defect with the verified boundary (`v26.9.9` is the first
+   affected published tag I could confirm; whether `v26.9.8` exists as a public
+   release is unverified), the source references and the two other causes of the
+   same error: `minClientVer` and unrelated authentication failures.
+2. Verify a corrected handshake against a current Xray server, including one that
+   pins an explicit `minClientVer`. Do not treat a green connect as proof of the
+   ML-KEM path; the ClientHello key shares must be observed.
+3. Only then choose the ClientHello policy. A fallback fingerprint that omits the
+   hybrid share will still fail against a strict Xray server, so the fallback and
+   the required-modern path are per-profile decisions, not a single default.
 
-Phase 1, post-quantum exposure:
+Phase 1, stop the silent loss, without touching the core:
 
-4. Adopt or build a core that actually implements VLESS Encryption and REALITY
-   ML-DSA-65, and pass its interoperability tests.
-5. Only then add `encryption` and `mldsa65-verify` to the model, the parser and
-   the generator, preserving imported values and showing an explicit warning when
-   the installed core cannot honour them.
+4. Detect `pqv` in share links and `encryption`/`mldsa65Verify` in configs at
+   import, keep the value on the entry, and tell the user the installed core
+   cannot honour it. Refuse or clearly flag the profile rather than connecting
+   with weaker protection than it asked for.
 
-Phase 2, optional core change:
+Phase 2, post-quantum enablement:
 
-6. Build `xray-rust` or `clash-rs` on the Linux worker and run our scenario list
+5. Adopt or build a core that implements VLESS Encryption and REALITY ML-DSA-65,
+   and pass an end-to-end handshake plus a negative verification test.
+6. Then pass the settings through the generator, with a visible state in the UI.
+
+Phase 3, optional core change:
+
+7. Build `xray-rust` or `clash-rs` on the Linux worker and run our scenario list
    on the same nodes and routes: connect, per-server probe, split tunnel modes,
    UDP, restart, reload. Compare total RSS, CPU at equal throughput and latency
    against the current core before any decision.
@@ -162,14 +179,22 @@ Phase 2, optional core change:
 
 - Files: this record only. No product change.
 - Tests: none run; no build performed.
-- Review: independent check at `ae1901f1`. It confirmed the shipped defect, the
-  clash-rs identity and the xray-rust numbers, and corrected the version
-  boundary, the generator-only post-quantum claim, the "packaging-only swap"
-  claim and the implied sing-box throughput gain. All four corrections are
-  applied above.
+^- Review: two independent checks, at `ae1901f1` and after the corrections. They
+  confirmed the shipped defect, the clash-rs identity and the xray-rust numbers,
+  and corrected the version boundary, the generator-only post-quantum claim, the
+  "packaging-only swap" claim and the implied sing-box throughput gain. The
+  second pass also split the shipped repair from the post-quantum feature,
+  identified the `pqv` parameter name and the silent-loss path, and added the
+  updater to the swap surface. All are applied above.
 - Surprises: the most valuable result is not performance. The client we ship
   cannot authenticate against a current Xray REALITY server, and the
   post-quantum settings we were asked to design are already upstream but neither
   our core nor our model can express them.
-- Follow-ups: Phase 1 and 2 depend on Phase 0 evidence; this record does not
+- Follow-ups: Phases 1-3 depend on Phase 0 evidence; this record does not
+  decide the core.
+- Surprises: the most valuable result is not performance. The client we ship
+  cannot authenticate against a current Xray REALITY server, and the
+  post-quantum settings we were asked to design are already upstream but neither
+  our core nor our model can express them.
+- Follow-ups: Phases 1-3 depend on Phase 0 evidence; this record does not
   decide the core.

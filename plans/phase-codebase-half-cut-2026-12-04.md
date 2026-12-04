@@ -20,17 +20,15 @@ a structural product redesign.
 Measured on `353a2873` with the script at the end of this file. It counts every
 UTF-8 text file in the tree, including blank and comment lines, and skips only
 binary, NUL-containing and non-UTF-8 files. This is deliberately wider than an
-extension allowlist: the earlier draft of this brief used one and it silently
-missed `.iss`, `.html`, `.template` and extensionless text, which overstated the
-reduction. Both numbers are kept below so the claim cannot drift again.
+extension allowlist.
 
 | Basis | Base | Half | Head | Reduction |
 |---|---:|---:|---:|---:|
-| Every text file (authoritative) | 232,815 | 116,408 | 114,627 | **50.76%** |
+| Every text file (authoritative) | 232,815 | 116,408 | 114,650 | **50.76%** |
 
 An earlier draft counted a hand-picked extension list instead. That rule misses
-`.iss`, `.html`, `.template` and extensionless text, and it hides about 410 lines
-of real content here, so it is not used for the claim.
+`.iss`, `.html`, `.template` and extensionless text and hides about 400 lines of
+real content, so it is not used for the claim.
 
 Shipped product code is **107,073 lines (46.0% of the base)**: App 27,307, Core
 46,932, Android 20,846, Headless 8,416, CLI 1,991, Service 892, GUI 689. So half
