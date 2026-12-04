@@ -121,8 +121,9 @@ lines and is already inside the total.
 ### Risks
 
 1. No tests and no CI remain. Every later product change is unverified.
-2. `plans/OPEN-DEFECTS.md` is the release-gating ledger. A2 must archive it by
-   SHA and record that in the same commit.
+2. `plans/OPEN-DEFECTS.md` is the release-gating ledger. A2 archives it by
+   SHA and records that in the same commit. Archive revision: `b3091884`
+   (`git show b3091884:plans/OPEN-DEFECTS.md`).
 3. After A6/A7 no Windows, macOS, Linux or Arch package can be built from this
    branch.
 4. `AGENTS.md` links `docs/agent-contract.md`, `docs/test-workers.md`,
