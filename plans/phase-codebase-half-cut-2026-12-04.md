@@ -26,8 +26,11 @@ reduction. Both numbers are kept below so the claim cannot drift again.
 
 | Basis | Base | Half | Head | Reduction |
 |---|---:|---:|---:|---:|
-| Every text file (authoritative) | 232,815 | 116,408 | 114,449 | **50.85%** |
-| Plan extension list, for continuity | 227,799 | 113,900 | 113,821 | 50.03% |
+| Every text file (authoritative) | 232,815 | 116,408 | 114,584 | **50.78%** |
+
+An earlier draft counted a hand-picked extension list instead. That rule misses
+`.iss`, `.html`, `.template` and extensionless text, and it hides about 410 lines
+of real content here, so it is not used for the claim.
 
 Shipped product code is **107,073 lines (46.0% of the base)**: App 27,307, Core
 46,932, Android 20,846, Headless 8,416, CLI 1,991, Service 892, GUI 689. So half
