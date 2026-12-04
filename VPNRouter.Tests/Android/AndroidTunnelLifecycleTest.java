@@ -271,7 +271,7 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(layout, "var connection = BuildHomeConnectionCard();",
                 "Children = { inputCard, connection, assistant, secondary }");
         String home = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SimpleHome.cs"));
-        requireOrdered(home, "Children = { _homeSourceButton, pickerDivider, _homePicker, divider, BuildHomeRouting() }",
+        requireOrdered(home, "Children = { _homeSourceButton, autoPick.Button, pickerDivider, _homePicker, divider, BuildHomeRouting() }",
                 "private Control BuildHomeRouting()", "_homeRoutingSummary = HomeText(",
                 "_homeRoutingHint, _homeRoutingSummary, _homeAppRules");
         requireOrdered(home, "private static TextBlock HomeText", "TextWrapping = TextWrapping.Wrap");
