@@ -19,19 +19,12 @@ packages/
 logs/
 *.log
 
-# deploy-to-testpc.ps1 cached WinRM credential (DPAPI-encrypted, machine-bound)
-.testpc-cred-*.xml
-
-# tools/testvm-control.ps1 scoped Proxmox API token (DPAPI-encrypted, this-user)
-.pve-api-token.xml
-
 # Live-review screenshots pulled off the test VM — may contain the subscription
 # URL / other secrets on screen; never commit.
 rdp-shots/
 /artifacts/brat-verify/
 /artifacts/brat-stability/
 /artifacts/post-ship/
-/VPNRouter.Tests/TestResults/
 
 # OS
 Thumbs.db
@@ -40,76 +33,13 @@ Desktop.ini
 # Windows reserved device files
 nul
 
-# sing-box source & Go build cache (built via tools/build-singbox-lx.ps1).
-# Use tools/* (not tools/) so we can re-include specific developer
-# scripts via exceptions below. With a trailing-slash ignore the dir
-# itself gets pruned and git never even looks inside for !-patterns.
+# Developer tooling is untracked except the one installer builder build.ps1 calls.
 tools/*
-!tools/AGENTS.md
-# Re-include: live-test scripts (reusable per-release regression harness).
-!tools/live-test-*.ps1
-# Autonomous Proxmox test-VM control (scoped API token; live-verify env access).
-!tools/testvm-control.ps1
-# Fail-closed remote-only verifier for the windows-brat test VM (fixed target
-# 100.115.182.0 / WINBRAT; semantic UIA runs on brat, never the dev box).
-!tools/brat-verify.ps1
-!tools/brat-route-plan.ps1
-!tools/brat-stability.ps1
-!tools/post-ship-verify.ps1
-!tools/post-ship-local.ps1
-!tools/brat-local-shim.ps1
-# Re-include: build-singbox-lx.ps1 (reproducible AmneziaWG sing-box-lx builder).
-!tools/build-singbox-lx.ps1
-# Re-include: build-singbox-lx.sh (darwin/linux port — Mac/Linux AWG+XHTTP core).
-!tools/build-singbox-lx.sh
-# Re-include: VpnRouterTestMcp (in-tree MCP server — agent GUI testing).
-!tools/VpnRouterTestMcp/
-!tools/VpnRouterTestMcp/**
-# Icon generator and the original mascot art it composes (tools/icons/README via make-icons.py).
-!tools/icons/
-!tools/icons/**
-# Command-line client for the UI exploration MCP server (VPNRouter.Tools/UiMcp).
-!tools/ui-mcp/
-!tools/ui-mcp/**
-# Live functional harness for the real app on the Windows worker (UI Automation, timings, reports).
-!tools/live/
-!tools/live/**
-# Refactor equivalence harness (worker-run corpus check for behaviour-preserving changes).
-!tools/refactor-equivalence/
-!tools/refactor-equivalence/**
-# Windows installer builder (Inno Setup script: packaging/windows/vpnrouter.iss).
 !tools/build-installer.ps1
-!tools/build-business.ps1
 
 # Individual Business build inputs are secret-bearing and stay outside Git.
 *.business-connection.txt
 *.business-private.*
-# v2.32.2: methodology self-checker — runs 10 meta-tests.
-!tools/check-methodology.sh
-# v2.37.0-r19: CI gate verifier (pre-push hook). Re-add per contract rule #11.
-!tools/verify-last-commit-ci.ps1
-# audit item 7 (2026-06-25): open-defect ledger gate for cut-stable (pre-flight 6.5).
-!tools/check-open-p0.ps1
-# vpn-diag: reusable network diagnostic suite (egress/DNS/ping/HTTP/throughput/MTU).
-!tools/vpn-diag.sh
-!tools/vpn-diag.ps1
-# v2.37.0-r30: post-push CI watcher (closes Linux hash drift loop). Rule #15.
-!tools/watch-after-push.ps1
-# v2.32.2: Android dev bootstrap (toolchain installer, meta-test #8).
-!tools/android-bootstrap.ps1
-# v2.32.3: libbox.aar reproducible build script (Phase 1.1).
-!tools/build-libbox-aar.sh
-# v2.43.0: Windows companion build script (Go 1.25 + -checklinkname=0 + -javapkg).
-!tools/build-libbox-aar.ps1
-# v2.37.0-r19: pre-ship CI gate — verify previous commit is green.
-!tools/verify-last-commit-ci.ps1
-# v2.31.1 follow-up: the recursive re-include above also pulled in this
-# project's bin/obj output (the global "bin/"+"obj/" rules at the top
-# of this file are overridden by the bang-include). Re-exclude them so
-# build artefacts don't show up as untracked / dirty.
-tools/VpnRouterTestMcp/bin/
-tools/VpnRouterTestMcp/obj/
-
 # Misc
 *.jpg
 
@@ -131,26 +61,12 @@ publish/
 # checked in. The finalised copy is on the GitHub Release itself.
 release-notes-*.md
 
-# UI test screenshots (regenerated on every `dotnet test` run; inspection
-# artefact, not versioned content).
-# Exception: screenshots/baseline/ holds pinned PNGs for VisualDiffTests
-# regression — those ARE versioned and refreshed only when a page change
-# is intentional (see VisualDiffTests doc-comment for the workflow).
-VPNRouter.Tests/screenshots/*
-!VPNRouter.Tests/screenshots/baseline/
-!VPNRouter.Tests/screenshots/baseline/**
-# Credential-free headless captures published by README.md / README.ru.md.
-!VPNRouter.Tests/screenshots/page-simple.png
-!VPNRouter.Tests/screenshots/page-applications.png
-!VPNRouter.Tests/screenshots/page-tools.png
-
 # v3.0 Android Phase 1.B — libbox.aar built locally (92 MB Go cross-compile)
 VPNRouter.Android/Lib/libbox*.aar
 test-screenshots/
 
 # Android signing keystore + credentials — NEVER commit. The private signing
-# key lives ONLY as a GitHub Actions secret + offline backup (see
-# docs/android-keystore-backup.md). Committing it — especially to a
+# key lives ONLY as a repository secret + offline backup. Committing it — especially to a
 # public repo — lets anyone forge updates that install over users' apps.
 *.keystore
 *.jks
