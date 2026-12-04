@@ -102,7 +102,8 @@ public partial class AndroidApp
         if (!_homePickerOpen || _homeSources is not { } sources) return;
         var selected = sources.Selected?.Row;
         var auto = CurrentAutoPickResult() != null;
-        _homePickerSelection!.Text = auto ? Strings.SmpAutoPick : selected is null ? string.Empty : AndroidStorage.GetAutoSelectBestServer()
+        _homePickerSelection!.IsVisible = !auto;
+        _homePickerSelection.Text = selected is null ? string.Empty : AndroidStorage.GetAutoSelectBestServer()
             ? ServerDisplayName(selected)
             : $"{ServerDisplayName(selected)} · {Strings.SmpPinnedServer}";
         ToolTip.SetTip(_homePickerSelection, _homePickerSelection.Text);

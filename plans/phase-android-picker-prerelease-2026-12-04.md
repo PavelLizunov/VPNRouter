@@ -52,3 +52,17 @@ the row order and renamed that row. After refreshing only the test feed and
 relaunching again, Home showed the new name at the same selected address.
 No picker code change was needed for this reproduction. The signed ARM64
 upgrade from stable with retained settings remains open.
+
+## Auto-select follow-up
+
+The existing Android lab build failed to verify a server in the existing
+subscription. A separate one-row VLESS fixture passed both HTTPS checks
+through its relay and displayed a winner and measured latency. The failure
+screen did not distinguish an exhausted list from a run that hit its shared
+20-second budget. Keep the verified-only selection contract and report an
+incomplete run separately. Match approved mockup 3 after a successful probe:
+keep one action row, align the lightning icon to the server emblem column,
+use the subtler selected fill, and omit the repeated header label above it.
+Verify the pending, incomplete, exhausted and successful states on an exact
+lab build. The existing subscriptions and saved server should survive a check
+that produces no verified result.

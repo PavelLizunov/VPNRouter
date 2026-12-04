@@ -13,7 +13,7 @@ namespace VPNRouter.Android;
 
 public partial class AndroidApp
 {
-    private enum AutoPickStatus { Idle, Failed, VpnActive }
+    private enum AutoPickStatus { Idle, Failed, BudgetReached, VpnActive }
 
     private sealed record AutoPickControls(Button Button, ContentControl Radio, TextBlock Title,
         TextBlock Detail, Border Badge, TextBlock Latency);
@@ -48,7 +48,12 @@ public partial class AndroidApp
     private AutoPickControls BuildAutoPickRow(bool home)
     {
         var radio = new ContentControl { VerticalAlignment = VerticalAlignment.Center };
-        var icon = new IconView(UiIcons.Zap, UiScale.Ic(18)).BindToken(IconView.ForegroundProperty, "AccentFgBrush");
+        var icon = new Grid
+        {
+            Width = UiScale.Ic(24),
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { new IconView(UiIcons.Zap, UiScale.Ic(18)).BindToken(IconView.ForegroundProperty, "AccentFgBrush") },
+        };
         var title = PickerText(Strings.SmpAutoPick, 10, "TextPrimaryBrush", strong: true);
         var detail = HomeText(Strings.SmpAutoPickHint, 9, "TextMutedBrush");
         AutomationProperties.SetLiveSetting(detail, AutomationLiveSetting.Polite);
@@ -69,6 +74,7 @@ public partial class AndroidApp
             Children = { radio, icon, label, badge },
         });
         button.Classes.Add("home-row");
+        button.Classes.Add("home-auto-pick");
         button.MinHeight = HomePickerTouchTarget;
         button.Padding = new Thickness(8, 5);
         button.IsVisible = false;
@@ -94,6 +100,7 @@ public partial class AndroidApp
         var detail = checking ? Strings.SmpAutoPickChecking : status switch
         {
             AutoPickStatus.Failed => Strings.SmpAutoPickFailed,
+            AutoPickStatus.BudgetReached => Strings.SmpAutoPickBudgetReached,
             AutoPickStatus.VpnActive => Strings.SmpAutoPickVpnOff,
             _ => result is { } verified ? Strings.SmpAutoPickWinner(ServerDisplayName(verified.Row)) : Strings.SmpAutoPickHint,
         };
@@ -150,6 +157,7 @@ public partial class AndroidApp
         _autoPickFromHome = home;
         SetAutoPickStatus(home, AutoPickStatus.Idle);
         var status = AutoPickStatus.Failed;
+        int checkedCandidates = 0;
 
         bool StillOwnsChoice() => !request.IsCancellationRequested && IsAutoPickerOpen(home) &&
             command == MainActivity.ReadTunnelEvent() && source == AndroidStorage.ReadAutoPickSource();
@@ -169,7 +177,12 @@ public partial class AndroidApp
                     result = await AndroidFreeConfigDeepVerifier.VerifyForSelectionAsync(candidate.Row, source.DpiMode,
                         CanVerifyOnNetwork, attempt.Token);
                 }
-                catch (OperationCanceledException) when (!deadline.IsCancellationRequested) { continue; }
+                catch (OperationCanceledException) when (!deadline.IsCancellationRequested)
+                {
+                    checkedCandidates++;
+                    continue;
+                }
+                checkedCandidates++;
                 if (result.ok && result.latencyMs > 0 && !deadline.IsCancellationRequested && CanContinue() &&
                     ApplyServerSelection(candidate.Feed, candidate.Row,
                         (result.latencyMs, network, source.DpiMode, source.Revision), CanContinue))
@@ -190,6 +203,10 @@ public partial class AndroidApp
             _autoPickRequest = null;
             if (status != AutoPickStatus.Idle && (!StillOwnsChoice() || network != MainActivity.ReadAutoPickNetwork()))
                 status = AutoPickStatus.Idle;
+            if (status == AutoPickStatus.Failed && deadline.IsCancellationRequested && checkedCandidates < candidates.Length)
+                status = AutoPickStatus.BudgetReached;
+            if (status is AutoPickStatus.Failed or AutoPickStatus.BudgetReached)
+                global::Android.Util.Log.Info("VpnRouter", $"Auto-select checked {checkedCandidates}/{candidates.Length} candidates ({status})");
             SetAutoPickStatus(home, status);
         }
     }
