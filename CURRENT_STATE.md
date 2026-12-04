@@ -101,7 +101,7 @@ When release or platform facts change, update this file.
   the check of the driver-lock fix.
 - Release policy: rolling `-rN` candidates, stable cut on explicit maintainer
   command after verification and a live-update gate. See `AGENTS.md`
-  and the native release skills under `.dsh/skills/`.
+  and release skills; project tooling was removed with the tree half-cut.
 - Publication order: accepted main commit -> immutable tag with verified SHA ->
   draft (`--verify-tag --latest=false`, also `--prerelease` for candidates) ->
   all platform staging and tag tests/update -> exact 18 assets/all hashes ->

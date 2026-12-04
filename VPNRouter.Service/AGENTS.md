@@ -5,7 +5,8 @@ Windows Service wrapper running under `LocalSystem` at boot before user logon. S
 ## Quick Verification
 
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~ServiceAppCoexistenceTests|FullyQualifiedName~AutostartContractTests|FullyQualifiedName~RuntimeStatusAdoptionTests"
+# The unit suite was removed with the tree half-cut; verify with a Release build
+# and the live WINBRAT scenario in root `AGENTS.md`.
 ```
 
 ## Structure & Layout

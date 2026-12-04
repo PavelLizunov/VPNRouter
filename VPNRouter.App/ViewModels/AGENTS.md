@@ -55,9 +55,9 @@ start/stop diagram.
 
 ## Editing rules
 
-- Preserve the public-surface characterization contract in
-  `VPNRouter.Tests/MainWindowViewModelCharacterizationTests.cs`; intentional
-  API changes require deliberate review and re-pinning.
+- The public-surface characterization test was removed with the test suite.
+  Preserve existing member names and signatures by inspection; intentional API
+  changes need deliberate review.
 - Marshal background callbacks to the UI thread before changing bound state;
   use the existing dispatcher handling in the owning partial as the reference.
 - Keep transition guards in `ToggleConnectionAsync` and inspect other entry

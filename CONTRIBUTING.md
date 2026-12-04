@@ -14,7 +14,6 @@ Requires the .NET SDK pinned by global.json (10.0.301). Android additionally nee
 workload.
 
     dotnet build VPNRouter.sln -c Release
-    dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release
     dotnet run --project VPNRouter.App
 
 Most VPN features need Administrator/root (TUN adapter, firewall, ETW).
@@ -27,7 +26,8 @@ Most VPN features need Administrator/root (TUN adapter, firewall, ETW).
 - `VPNRouter.Android` — Avalonia.Android UI (source-links Core).
 - `VPNRouter.CLI` — Spectre.Console CLI.
 - `VPNRouter.Service` — Windows Service wrapper.
-- `VPNRouter.Tests` — xUnit tests.
+- Verification is a Release build plus the live WINBRAT scenario in `AGENTS.md`;
+  the automated suite was removed with the tree half-cut.
 
 See `AGENTS.md` for contract and architecture rules, and `CURRENT_STATE.md` for live release/platform facts.
 

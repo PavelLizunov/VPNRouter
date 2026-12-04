@@ -10,12 +10,9 @@ Avalonia 12.x cross-platform desktop GUI (Windows, macOS, Linux) targeting `net1
 
 Canonical test oracle: root `AGENTS.md`.
 
-Run ViewModel & App-layer unit tests:
-```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~MainWindowViewModelCharacterizationTests|FullyQualifiedName~MainWindowViewModelAppsModeTests|FullyQualifiedName~MainWindowViewModelTests"
-```
-
-Headless Avalonia harness in `VPNRouter.Tests` runs offscreen rendering, page screenshot, and visual diff tests.
+The test suite and its headless Avalonia harness were removed with the tree
+half-cut. Verification is a Release build plus the live WINBRAT scenario in root
+`AGENTS.md`.
 
 ## Layout & Mapped Directories
 
@@ -37,7 +34,10 @@ Headless Avalonia harness in `VPNRouter.Tests` runs offscreen rendering, page sc
 
 ### Partial Class Extraction & Characterization Hash
 - `MainWindowViewModel` is structured across partial files organized by concern. `MainWindowViewModel.cs` retains constructor and cross-concern orchestration.
-- **Characterization snapshot**: `VPNRouter.Tests/MainWindowViewModelCharacterizationTests.cs` pins the public-surface SHA-256 hash. Any extraction or refactoring must preserve this public surface hash unless an intentional API change is re-pinned.
+- **Characterization snapshot**: the public-surface SHA-256 pin lived in the
+  removed test suite. Any extraction or refactoring is now unverified by
+  automation; review the public member surface manually and prefer additive
+  partials over renaming existing members.
 
 ### Bilingual UI
 - Add new bilingual values to the single source of truth, `VPNRouter.Core/Localization/Strings.cs`.

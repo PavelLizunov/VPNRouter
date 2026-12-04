@@ -5,7 +5,8 @@ CLI wrapper built with Spectre.Console. A thin wrapper around `VPNRouter.Core`.
 ## Quick Verification
 
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~ServiceAppCoexistenceTests"
+# The unit suite was removed with the tree half-cut; verify with a Release build
+# and the live WINBRAT scenario in root `AGENTS.md`.
 ```
 
 ## Commands & Usage

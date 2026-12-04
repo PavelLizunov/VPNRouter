@@ -214,7 +214,7 @@ internal sealed class SingBoxRuntimePolicy
 
     /// <summary>
     /// The packaged runtime is the sing-box-vpnctl release pinned by RUNTIME_SHA256 in
-    /// packaging/arch/build_package.py, built with with_awg and with_xhttp, so production
+    /// the Arch packaging build script, built with with_awg and with_xhttp, so production
     /// declares both. Test fixtures stay false; the binary is never run to discover features.
     /// </summary>
     public bool AwgAvailable => _isPackaged;

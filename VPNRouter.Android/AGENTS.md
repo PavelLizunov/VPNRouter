@@ -13,7 +13,8 @@ Canonical test oracle: root `AGENTS.md`.
 
 Run shared Android-logic unit tests (not an APK or AndroidApp surface check):
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~AndroidStorageSaneTests|FullyQualifiedName~AndroidDpiBypassInjectorTests"
+# The shared unit tests were removed with the tree half-cut; verify with the
+# Release APK build and the live WINBRAT scenario in root `AGENTS.md`.
 ```
 
 Release APK Build (requires local `libbox.aar` in `VPNRouter.Android/Lib/`):
@@ -51,7 +52,10 @@ Output artifact: `bin\Release\net10.0-android36.0\com.ninitux.vpnrouter-Signed.a
 ## AndroidApp partial-class architecture
 
 - `AndroidApp : Avalonia.Application` is the cross-platform application entry point split across partial files. `AndroidApp.axaml.cs` manages constructor, framework initialization, shared fields, and cross-concern orchestration; partial sibling files own specific feature surfaces.
-- The former AndroidApp source-hash characterization test is absent from the current suite. Before a mechanical split, establish an applicable characterization baseline; shared Core unit tests do not prove preservation of the Android UI/member surface. The September 16 test-prune entry in `plans/OPEN-DEFECTS.md` tracks the missing coverage.
+- The AndroidApp source-hash characterization test is absent, and the whole
+  shared suite was removed with the tree half-cut. Before a mechanical split,
+  establish an applicable characterization baseline; nothing in automation
+  proves preservation of the Android UI or member surface.
 
 ## Java Sources & SingBox Native Runtime
 

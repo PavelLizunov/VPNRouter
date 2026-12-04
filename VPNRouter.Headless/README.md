@@ -4,7 +4,7 @@
 
 ## Development status
 
-The Arch package is built and installed in CI; see [packaging](../packaging/arch/README.md).
+The Arch package definition and its CI were removed with the tree half-cut.
 Linux firewall kill-switch and DNS-lockdown capabilities remain unavailable.
 On Linux with systemd-resolved, generated full-tunnel, exclude-app and strict-DNS
 sessions steer the system resolver through the TUN. The Arch package grants the
@@ -22,7 +22,7 @@ The Linux lock coordinates cooperating processes of the same UID, not all users.
 Verification covers isolated protocol/lifecycle/storage tests and selected Core
 regressions. Exact-snapshot outcomes and remaining live acceptance gaps are in
 [the integration record](../plans/phase-omarchy-integration-2026-10-22.md) and
-[the defect ledger](../plans/OPEN-DEFECTS.md).
+the Git history at `git show b3091884:plans/OPEN-DEFECTS.md`.
 
 The Linux session transport uses `vpnrouter-headless.service` (systemd user service)
 and a private Unix socket. The service owns the session independently of the
@@ -202,7 +202,7 @@ default-data Linux startup, Headless also gives superseded stdio helpers up to
 when no live owner remains. Recovery runs after the available session leases;
 explicit data directories and attach clients do not run it. This is cleanup,
 not automatic reconnection. See
-[Arch lifecycle handling](../packaging/arch/README.md#install-and-verify).
+the packaged runtime policy described above.
 
 Headless-generated Linux TUNs disable sing-box's implicit native-DNS helper. VPNRouter owns
 resolver changes with noninteractive commands; a helper waiting for polkit must

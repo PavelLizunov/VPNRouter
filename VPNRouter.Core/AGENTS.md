@@ -6,14 +6,15 @@ Core business logic library for VPNRouter (pure C#, UI-free). Shared across `VPN
 
 - Targets `net10.0` by default. Multi-targeting with `net10.0-android` is opt-in via `/p:EnableAndroidTarget=true`.
 - Defines platform compilation constants: `PLATFORM_WINDOWS` and `PLATFORM_ANDROID`.
-- Internal helper visibility to unit tests (`VPNRouter.Tests`) and CLI (`VPNRouter.CLI`) is configured via `InternalsVisibleTo` in `VPNRouter.Core.csproj`.
+- Internal helper visibility to the CLI, service, headless and app entry points is configured via `InternalsVisibleTo` in `VPNRouter.Core.csproj`.
 
 ## Quick Verification
 
 Run the canonical Core test oracle:
 
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~ConfigGeneratorTests|FullyQualifiedName~VpnEngineStartAsyncSeamTests|FullyQualifiedName~SingBoxManagerProcessRunnerTests"
+# The unit suite was removed with the tree half-cut; verify with a Release build
+# and the live WINBRAT scenario in root `AGENTS.md`.
 ```
 
 ## Directory & Subdirectory Map
@@ -96,7 +97,7 @@ dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQua
 ## Test Strategy
 
 - Internal methods and helpers (e.g. `SubscriptionFetcher.ParseBody`, `FreeConfigAggregator.PreservePreviousValidation`) are directly testable thanks to `InternalsVisibleTo` declarations in `VPNRouter.Core.csproj`.
-- Core test targets in `VPNRouter.Tests` include:
+- The unit suite was removed with the tree half-cut. Former Core test targets were:
   - `ConfigGeneratorTests`: Validates DNS rules, routing rules, and outbound generation.
   - `VlessServersResolverTests`: Validates subscription aggregation logic.
   - `ConfigGeneratorEmptyServersGuardTests`: Pin for empty server guard throwing behavior.
