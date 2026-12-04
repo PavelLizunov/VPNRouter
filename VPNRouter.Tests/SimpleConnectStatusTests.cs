@@ -453,6 +453,70 @@ public sealed class SimpleConnectStatusTests
     }
 
     [AvaloniaTheory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void DesktopOverflowMenuShowsAlignedActionIcons(bool dark, bool advanced)
+    {
+        var previousLanguage = Strings.Lang;
+        var settings = new AppSettings();
+        settings.App.Language = dark ? "en" : "ru";
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        if (advanced) vm.ToggleUiModeCommand.Execute(null);
+        Assert.Equal(!advanced, vm.IsSimpleMode);
+        var window = new VPNRouter.App.Views.MainWindow
+        {
+            DataContext = vm,
+            Width = 380,
+            Height = 760,
+            RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light,
+        };
+        window.Show();
+        try
+        {
+            var menu = window.FindControl<Button>("OverflowMenuButton")!;
+            var flyout = Assert.IsType<Flyout>(menu.Flyout);
+            flyout.ShowAt(menu);
+            Dispatcher.UIThread.RunJobs();
+            var panel = Assert.IsType<Border>(flyout.Content);
+            var actions = panel.GetVisualDescendants().OfType<Button>()
+                .Where(button => button.Classes.Contains("menu-item")).ToArray();
+            var icons = actions.Select(button => Assert.Single(button.GetVisualDescendants().OfType<Pictogram>())).ToArray();
+
+            Assert.Equal(new[]
+            {
+                "file-text", "upload", "shield-check", "compass", "layout-grid", "activity",
+                "life-buoy", "delete", "refresh", "list", "info",
+            }, icons.Select(icon => icon.Id));
+            var firstLeft = icons[0].TranslatePoint(default, panel)!.Value.X;
+            for (var i = 0; i < icons.Length; i++)
+            {
+                Assert.True(Pictogram.Has(icons[i].Id));
+                Assert.Equal(firstLeft, icons[i].TranslatePoint(default, panel)!.Value.X, precision: 2);
+                Assert.Equal(actions[i].Foreground, icons[i].Foreground);
+            }
+            Assert.Equal(dark ? "Open logs" : "Открыть логи", actions[0].Content);
+            var root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(panel));
+            Capture(root, $"desktop-overflow-{(dark ? "dark" : "light")}-380");
+            var scroll = Assert.IsType<ScrollViewer>(panel.Child);
+            scroll.ScrollToEnd();
+            Dispatcher.UIThread.RunJobs();
+            var aboutBottom = actions[^1].TranslatePoint(new Point(0, actions[^1].Bounds.Height), scroll)!.Value.Y;
+            Assert.InRange(aboutBottom, 0, scroll.Viewport.Height);
+            if (advanced) Capture(root, "desktop-overflow-light-end-380");
+            flyout.Hide();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(flyout.IsOpen);
+        }
+        finally
+        {
+            window.Close();
+            Strings.Lang = previousLanguage;
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SimpleMainWindowQuickAddPlusButtonAddsSubscription(bool dark)
@@ -1963,7 +2027,7 @@ public sealed class SimpleConnectStatusTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    private static void Capture(Window window, string name)
+    private static void Capture(TopLevel window, string name)
     {
         if (!OperatingSystem.IsWindows()) return;
         using var bitmap = window.CaptureRenderedFrame();

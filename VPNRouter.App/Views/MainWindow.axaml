@@ -75,9 +75,26 @@
             <Setter Property="FontSize" Value="11"/>
             <Setter Property="Padding" Value="10,7"/>
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
-            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="CornerRadius" Value="3"/>
             <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.menu-item.icon-label">
+            <Setter Property="ContentTemplate">
+                <DataTemplate x:DataType="x:String">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                        <icons:Pictogram Classes="menu-icon" Id="{ReflectionBinding $parent[Button].Tag}"/>
+                        <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap"
+                                   VerticalAlignment="Center"/>
+                    </Grid>
+                </DataTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="icons|Pictogram.menu-icon">
+            <Setter Property="Width" Value="16"/>
+            <Setter Property="Height" Value="16"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{ReflectionBinding $parent[Button].Foreground}"/>
         </Style>
         <Style Selector="Button.menu-item:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
@@ -611,16 +628,19 @@
                                     <TextBlock Classes="section-label"
                                                Text="{Binding L_SmpMenuDiagnosticsSection}"/>
 
-                                    <Button Classes="menu-item"
+                                    <Button Classes="menu-item icon-label"
+                                            Tag="file-text"
                                             Command="{Binding OpenLogsCommand}"
                                             Content="{Binding L_SmpMenuOpenLogs}"
                                             ToolTip.Tip="{Binding L_TipOpenLogs}"/>
-                                    <Button Classes="menu-item"
+                                    <Button Classes="menu-item icon-label"
+                                            Tag="upload"
                                             Command="{Binding ExportDiagnosticsCommand}"
                                             IsEnabled="{Binding !IsExportingDiagnostics}"
                                             Content="{Binding L_DiagExportButton}"
                                             ToolTip.Tip="{Binding L_DiagExportHint}"/>
-                                    <Button Classes="menu-item"
+                                    <Button Classes="menu-item icon-label"
+                                            Tag="shield-check"
                                             Command="{Binding OpenLeakTestCommand}"
                                             Content="{Binding L_SmpMenuCheckLeaks}"
                                             ToolTip.Tip="{Binding L_TipIpLeak}"/>
@@ -630,26 +650,29 @@
                                     <TextBlock Classes="section-label"
                                                Text="{Binding L_SmpMenuTroubleshootingSection}"/>
 
-                                    <Button Classes="menu-item"
+                                    <Button Classes="menu-item icon-label"
+                                            Tag="compass"
                                             Command="{Binding OpenSetupWizardCommand}"
-                                            ToolTip.Tip="{Binding L_TipSmpMenuSetupWizard}">
-                                        <TextBlock Text="{Binding L_SmpMenuSetupWizard}"
-                                                   TextWrapping="Wrap"/>
-                                    </Button>
-                                    <Button Classes="menu-item"
+                                            Content="{Binding L_SmpMenuSetupWizard}"
+                                            ToolTip.Tip="{Binding L_TipSmpMenuSetupWizard}"/>
+                                    <Button Classes="menu-item icon-label"
+                                            Tag="layout-grid"
                                             Click="OnResetWindowSizeClick"
                                             Content="{Binding L_SmpMenuResetWindowSize}"
                                             ToolTip.Tip="{Binding L_TipSmpMenuResetWindowSize}"/>
-                                    <Button Classes="menu-item"
+                                    <Button Classes="menu-item icon-label"
+                                            Tag="activity"
                                             Command="{Binding RunHealthCheckCommand}"
                                             Content="{Binding L_SmpMenuHealthCheck}"
                                             ToolTip.Tip="{Binding L_TipSmpMenuHealthCheck}"/>
-                                    <Button Classes="menu-item"
+                                    <Button Classes="menu-item icon-label"
+                                            Tag="life-buoy"
                                             Command="{Binding RestartInSafeModeCommand}"
                                             Content="{Binding L_SmpMenuSafeMode}"
                                             ToolTip.Tip="{Binding L_TipSmpMenuSafeMode}"/>
-                                    <Button Classes="menu-item"
+                                    <Button Classes="menu-item icon-label"
                                             Classes.armed="{Binding ResetConfigArmed}"
+                                            Tag="delete"
                                             Command="{Binding ResetConfigCommand}"
                                             Content="{Binding ResetConfigMenuHeader}"
                                             ToolTip.Tip="{Binding L_TipSmpMenuResetConfig}"
@@ -660,21 +683,27 @@
                                     <TextBlock Name="MenuAppSectionLabel" Classes="section-label"/>
 
                                     <Button Classes="menu-item"
-                                            Command="{Binding UpdateVm.CheckManuallyCommand}">
-                                        <TextBlock Text="{Binding UpdateVm.CheckLinkText}"
-                                                   TextWrapping="Wrap"
-                                                   AutomationProperties.LiveSetting="Polite"/>
+                                            Command="{Binding UpdateVm.CheckManuallyCommand}"
+                                            AutomationProperties.Name="{Binding UpdateVm.CheckLinkText}">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                            <icons:Pictogram Classes="menu-icon" Id="refresh"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding UpdateVm.CheckLinkText}"
+                                                       TextWrapping="Wrap" VerticalAlignment="Center"
+                                                       AutomationProperties.LiveSetting="Polite"/>
+                                        </Grid>
                                     </Button>
-                                    <Button Name="MenuVersionHistoryButton" Classes="menu-item"
+                                    <Button Name="MenuVersionHistoryButton" Classes="menu-item icon-label" Tag="list"
                                             Click="OnOpenVersionHistoryClick"/>
                                     <Button Classes="menu-item"
                                             Command="{Binding OpenAboutCommand}"
+                                            AutomationProperties.Name="{Binding L_SmpMenuAbout}"
                                             ToolTip.Tip="{Binding L_TipSmpMenuAbout}">
-                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                                            <TextBlock Grid.Column="0"
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                                            <icons:Pictogram Classes="menu-icon" Id="info"/>
+                                            <TextBlock Grid.Column="1"
                                                        Text="{Binding L_SmpMenuAbout}"
                                                        VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="1"
+                                            <TextBlock Grid.Column="2"
                                                        Classes="version-hint"
                                                        Text="{Binding AppVersionShortText}"
                                                        VerticalAlignment="Center"/>

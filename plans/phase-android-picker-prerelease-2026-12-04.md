@@ -189,3 +189,24 @@ isolated, hash-verified SDK was 10.0.404. The full Release suite on test commit
 `80389ed92935` passed 5,611 tests with 46 skipped and zero failed. The Naive
 native check and the Windows maintenance cases passed in that run. The final
 amendment records these results without modifying the tested source.
+
+## Desktop overflow menu icon parity
+
+The owner identified the Android overflow menu as the reference for the
+Windows and macOS menu. Use the same Lucide shapes and a shared icon column
+in the desktop flyout in Simple and Advanced modes. Keep command bindings,
+keyboard behavior, localization, and danger styling. The desktop-only setup,
+window size and version-history actions receive matching Lucide icons.
+
+Build on WINBRAT with the standard hook, exercise the actual desktop flyout
+in Russian light and dark configurations, and inspect the headless captures.
+Run hosted CI for the exact new head. Android and the packaged runtimes are
+outside this change. Roll back by reverting the desktop menu change.
+
+WINBRAT built the source at `8007f03a` with SDK 10.0.404 and passed the
+standard hook, including 545 focused tests and seven skips. The two live
+headless flyout checks passed at 380 px: Russian light Advanced and English
+dark Simple. All eleven icon positions and foreground brushes matched their
+rows, and scrolling reached About. Inspected both themes and the lower part
+of the Advanced menu. The macOS worker has SDK 8.0.125, so native macOS
+rendering remains unverified. Both desktop targets use the same edited AXAML.
