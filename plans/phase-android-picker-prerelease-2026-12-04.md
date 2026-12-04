@@ -86,3 +86,50 @@ session at a time. Show progress and let the same row cancel the scan. Keep
 exact-row persistence and the existing network, source and VPN-state guards.
 Verify a healthy fifth candidate after four timed-out probes, cancellation,
 and the original subscription on the native x86_64 lab build.
+
+## Release verification at 310a9bb
+
+On the native x86_64 lab APK from `310a9bbf7a6b`, Home showed the Auto-select
+action while the manual list was collapsed. The previous shared deadline had
+stopped after 3 of 21 rows on the existing subscription. A controlled five-row
+feed reproduced that cutoff. The new scan timed out on the first four rows,
+verified the fifth in about 22 seconds, and preserved the previous choice when
+cancelled. The existing subscription also returned a verified WebSocket row
+with a reported latency of 1687 ms. The exact-head WINBRAT Release hook and 114
+focused Android tests passed. With 21 slow rows a complete scan can take about
+126 seconds before overhead. The lab receipt covers the late winner and
+cancellation. The layout source assertion alone does not cover eligibility,
+progress, or cancellation.
+
+[PR #769](https://github.com/PavelLizunov/VPNRouter/pull/769) reached 11 green
+checks and zero unresolved review threads. [CI run
+47404335066](https://github.com/PavelLizunov/VPNRouter/actions/runs/47404335066)
+records a Release build and a Linux TRX with 5,260 passed and zero failed.
+The same run's `headless-contract` passed `SubscriptionRefreshChecks`, including
+renamed mirrors, alternate generations, independent scalars and exact manual
+selection. Windows characterization passed
+`Apply_ChangingToDnsTunnelRetainsCurrentProcessUntilColdReconnect` and all four
+`GuardedSpawnOrdersHotAndColdLaunchAgainstRevocation` cases skipped on Linux.
+The prior WINBRAT receipts still identify their own tested commits.
+
+The full WINBRAT run on `a4cc4175` had 5,609 passes, 46 skips and two failures.
+All five installer-maintenance cases passed on the isolated `dec468b3` rerun.
+The Naive configuration fixture selected a worker runtime without
+`with_naive_outbound`. Its lookup uses the presence of a neighboring Cronet DLL.
+Hosted CI reports the test as passed even when it returns early without a
+runtime, so the native Naive config check remains outstanding.
+
+The ledger review closed eight P1 entries and left eleven open. The open
+items include device HTTPUpgrade egress, signed Android update acceptance and
+the separate-process launch, watcher and generation checks. The historical
+Omarchy shell-session entry lives in the Linux lifecycle audit outside the
+single `## Open` section that the gate reads. Its status and the gate scope
+stay as documented.
+
+The official production Android signer is the tag-bound
+`build-android.yml` workflow, which verifies the embedded signing certificate.
+The candidate source calculates `2051004`, above stable `2051003`. The signed
+candidate requires a release tag on accepted `main`, and the current T3 Devices
+inventory exposes only x86_64 emulators. Both the production APK and a native
+ARM64 stable-to-candidate settings retention receipt remain open. Merge to
+`main` still requires separate owner authority.
