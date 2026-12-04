@@ -68,6 +68,11 @@
     <ProjectReference Include="..\VPNRouter.Core\VPNRouter.Core.csproj" />
   </ItemGroup>
 
+  <!-- Kept for the archived characterization suite replayed against this tree. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="VPNRouter.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="..\profiles\default.json" Link="profiles\default.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

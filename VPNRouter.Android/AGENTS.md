@@ -17,7 +17,12 @@ Run shared Android-logic unit tests (not an APK or AndroidApp surface check):
 # Release APK build and the live WINBRAT scenario in root `AGENTS.md`.
 ```
 
-Release APK Build (requires local `libbox.aar` in `VPNRouter.Android/Lib/`):
+Release APK Build. `VPNRouter.Android/Lib/libbox.aar` is not tracked and must be
+provisioned first: download `libbox-legacy-1.14.2-vpnctl.2.aar` from the
+`PavelLizunov/sing-box-vpnctl` release `v1.14.2-vpnctl.2` as `Lib/libbox.aar`,
+then check SHA-256 `c09d4bbbe99cc1bf541dcd0b414f8b0edcf727c5a1cdbfe4b69e5aed12d13631`.
+The CI step that did this was removed with the tree half-cut; the pinned
+version and digest above are its record.
 ```powershell
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:JAVA_HOME = "<Temurin 17 JDK path>"

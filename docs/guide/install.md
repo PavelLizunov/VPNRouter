@@ -55,7 +55,7 @@ Prefer manual install? See [**Manual download**](#manual-download) below for ZIP
 
 For desktop installation commands and Android APK instructions, see [Install](#install). Download the latest stable build from [Releases](https://github.com/PavelLizunov/VPNRouter/releases/latest); rolling candidates are listed under [all releases](https://github.com/PavelLizunov/VPNRouter/releases).
 
-Published version tags are permanent source references; older candidate downloads may be retired separately. See [tag and release retention](../../docs/tag-retention-policy.md) for preservation rules and service exceptions.
+Published version tags are permanent source references; older candidate downloads may be retired separately. The retention policy document was removed with the tree half-cut and is readable at `git show b3091884:docs/tag-retention-policy.md`.
 
 | File | Platform | What it is |
 |---|---|---|

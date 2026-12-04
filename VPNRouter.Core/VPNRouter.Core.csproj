@@ -60,9 +60,11 @@
     <PackageReference Include="Microsoft.Win32.SystemEvents" Version="10.0.0" />
   </ItemGroup>
 
-  <!-- Desktop TFM friend assemblies kept for the CLI, service, headless
-       and app entry points. No runtime impact. -->
+  <!-- Desktop TFM friend assemblies for the entry points. The two test
+       grants are kept so the archived suite can still verify this tree. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <InternalsVisibleTo Include="VPNRouter.Tests" />
+    <InternalsVisibleTo Include="VPNRouter.Headless.Tests" />
     <InternalsVisibleTo Include="VPNRouter.CLI" />
     <InternalsVisibleTo Include="VPNRouter.Headless" />
     <InternalsVisibleTo Include="VPNRouter.Service" />

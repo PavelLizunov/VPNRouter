@@ -31,7 +31,7 @@ an operation. A second controller receives `controller_busy` and is closed.
 The coordinated plugin starts the unit and runs `--attach`. Without that unit
 (or with a plugin-local payload), it falls back to stdio: closing or restarting
 the shell then stops the active VPN. No automatic reconnect or Linux kill-switch
-is provided. Connected-session and restart evidence is recorded per tested revision; see [session lifetime](../plans/omarchy-session-lifetime.md).
+is provided. Connected-session and restart evidence is recorded per tested revision; see the archived session lifetime note at `git show b3091884:plans/omarchy-session-lifetime.md`.
 
 ## Usage
 
