@@ -26,7 +26,7 @@ reduction. Both numbers are kept below so the claim cannot drift again.
 
 | Basis | Base | Half | Head | Reduction |
 |---|---:|---:|---:|---:|
-| Every text file (authoritative) | 232,815 | 116,408 | 114,587 | **50.78%** |
+| Every text file (authoritative) | 232,815 | 116,408 | 114,627 | **50.76%** |
 
 An earlier draft counted a hand-picked extension list instead. That rule misses
 `.iss`, `.html`, `.template` and extensionless text, and it hides about 410 lines

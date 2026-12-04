@@ -1,62 +1,88 @@
 # Rust core and post-quantum evaluation
 
 - Branch: dsh/deepseek-rust-20261204; base: `353a2873`.
-- Risk: MEDIUM for Phase 0, HIGH for a core swap. No product code changes in this
-  record.
-- Scope: inventory of ready Rust proxy implementations, post-quantum state of the
-  protocols we ship, and the smallest first step that is worth doing.
+- Risk: MEDIUM for the REALITY work, HIGH for a core swap. No product code
+  changes in this record.
+- Scope: the shipped REALITY defect, the post-quantum facilities we do not
+  expose, ready Rust implementations, and the smallest first step worth doing.
 - Rollback: none needed; this is a research record.
 
 ## Why
 
-The owner wants the client moved to Rust or C for speed and memory, then wants
-the sing-box core rewritten in Rust and all encryption moved to post-quantum.
-Two claims were made earlier without evidence: that this requires writing a core
-from scratch, and that post-quantum needs a protocol change designed here. Both
-are wrong. What follows is checked against upstream sources on 2026-12-04.
+The owner wants the client in Rust or C for 50-100x speed and 10-20x memory,
+then wants the sing-box core rewritten in Rust and all encryption moved to
+post-quantum. Checking upstream sources on 2026-12-04 changed the answer: the
+urgent item is a shipped wire-level defect, the post-quantum work is exposing
+upstream features rather than designing them, and no core has to be written.
 
-## Finding 1: an immediate, shipped defect
+An independent review of the first version of this record corrected three
+claims. The corrections are applied below and called out where they matter.
 
-Our packaged core is `sing-box-vpnctl 1.14.2-vpnctl.2` (`build.ps1:3`). Upstream
-sing-box at 1.14.2 and 1.14.4 strips the `X25519MLKEM768` key share from the
-REALITY ClientHello (`common/tls/reality_client.go`). Since Xray-core v26.9.8
-(`XTLS/REALITY@8cdf7bf`) a REALITY server requires that share before any plain
-X25519 and silently falls back to the cover site otherwise, which the client
-reports as `reality verification failed`.
+## Finding 1: a shipped defect, and its exact boundary
 
-Consequence: our client cannot connect to any REALITY node running Xray-core
-v26.9.8 or newer, which is the version line server operators are being told to
-run. This is independent of language and is not yet recorded anywhere in the tree.
+Our packaged core is `sing-box-vpnctl 1.14.2-vpnctl.2` (`build.ps1:3`). At that
+tag, `common/tls/reality_client.go` removes `X25519MLKEM768` from both supported
+groups and key shares. The package's own schema and the upstream 1.14.2 and
+1.14.4 tags do the same.
+
+A REALITY server built on Xray-core requires that hybrid share ahead of any plain
+X25519 and otherwise treats the handshake as unauthorised, silently falling back
+to the cover site; the client then reports `reality verification failed`. The
+first affected published Xray tag verified is `v26.9.9`, whose REALITY dependency
+is the 2026-09-08 commit `XTLS/REALITY@8cdf7bf`; the check is still present in
+`v26.11.9`.
+
+Consequence: our client cannot authenticate against REALITY nodes on that Xray
+line, which is the line operators are being told to run. Three caveats:
+
+- This was verified from source, not from a live VPNRouter connection.
+- `reality verification failed` has other causes, so the error alone does not
+  prove this one.
+- Xray's `minClientVer` default caused an independently reported version of the
+  same symptom; sing-box writes a fixed client version into the session id and a
+  server that pins an explicit minimum rejects it. Both must be checked.
 
 Upstream history, per SagerNet/sing-box#4520:
 
-- 1.14.4 and earlier: fails against Xray >= v26.9.8.
-- 1.14.5 and 1.14.6: filter removed, modern Xray works again.
-- 1.14.5 also regressed on some Russian networks: the larger ML-KEM ClientHello
-  (about 1448 bytes, split over records) is dropped by DPI and the whole LAN
-  address can be blocked. Reported by two independent users on 2026-11-28,
-  mitigated by a different uTLS fingerprint. This is directly relevant to our
-  audience.
+- 1.14.4 and earlier: filter present, modern Xray rejected.
+- 1.14.5 onwards: filter removed, through 1.14.7.
+- 1.14.5 also prompted a field report from a Russian network: the larger ML-KEM
+  ClientHello was dropped through a TCP relay and the same device worked after a
+  downgrade, while direct access worked. Switching the fingerprint to Firefox
+  helped another reporter, and other devices on the same public IP temporarily
+  lost access. The DPI mechanism and a general LAN outage are not established,
+  and the reporter had not tested 1.14.6. The issue is still open.
 
-So the choice is not "Rust or Go". It is which REALITY ClientHello we emit, and
-that must be a per-outbound decision, not a compile-time one.
+The Russian report is directly relevant to our audience, but it is a field
+report, not a mechanism. It argues for a per-outbound fallback, not for pinning
+an old core.
 
-## Finding 2: our model cannot express post-quantum
+## Finding 2: our core cannot express post-quantum, and neither can we
 
-Xray's post-quantum work is upstream and standardised, not something we design:
+Upstream facilities:
 
-- VLESS Encryption `mlkem768x25519plus` (XTLS/Xray-core#5067, merged
-  2025-08-28, usable from v25.9.5): hybrid ML-KEM-768 plus X25519 key agreement
-  with forward secrecy, configured through the outbound `encryption` and inbound
-  `decryption` strings, generated with `xray vlessenc`. Compatible clients already
-  exist, including Hiddify and mihomo.
-- REALITY ML-DSA-65 certificate verification (XTLS/Xray-core#4915, v25.7.26):
-  optional post-quantum signature check, client side `mldsa65-verify`.
+- VLESS Encryption `mlkem768x25519plus` (XTLS/Xray-core#5067): hybrid ML-KEM-768
+  plus X25519 with forward secrecy, set through the outbound `encryption` and
+  inbound `decryption` strings.
+- REALITY ML-DSA-65 verification (XTLS/Xray-core#4915): optional post-quantum
+  signature check, client side `mldsa65-verify`.
 
-Our `VlessServerEntry` has no `encryption` field and no ML-DSA-65 field, and
-`ServerUriParser` maps neither. They can only be used by pasting a full custom
-JSON, which bypasses our generator. Adding both fields is a small, testable
-change with real user-facing value, and it does not depend on any rewrite.
+Two separate gaps, and the first one invalidates the obvious fix:
+
+1. The packaged core's own outbound schema has no such fields. At
+   `v1.14.2-vpnctl.2`, `option/vless.go` defines `VLESSOutboundOptions` with no
+   `encryption` member and `option/tls.go` has no ML-DSA-65 member. Pasting Xray
+   JSON into a custom config cannot supply an implementation the core lacks.
+2. Our `VlessServerEntry` and parser do not model them either, so a share link
+   carrying them loses the setting without warning.
+
+Therefore adding fields to our model alone would be cosmetic and, worse, would
+silently claim protection the running core does not provide. The only correct
+sequence is: core that supports it, then model, then generator, then a visible
+flag when a profile asks for something the installed core cannot do.
+
+Neither facility upgrades every shipped protocol; they apply to VLESS and REALITY
+respectively.
 
 ## Finding 3: ready Rust implementations exist
 
@@ -64,72 +90,86 @@ No new core has to be invented.
 
 | Project | License | What is ready | Notes |
 |---|---|---|---|
-| [xray-rust](https://github.com/aimalygin/xray-rust) | MPL-2.0 (GPL-compatible) | VLESS, REALITY, Vision, XHTTP H1/H2/H3, VMess AEAD, Trojan, Shadowsocks 2022, Hysteria 2, WireGuard, TUN, routing, DNS, plus `xray-vless-encryption` for ML-KEM-768/X25519 | Rust client core with a stable C ABI and Kotlin and Swift SDKs. Published benchmarks: 4.6 MiB idle against 27.4 for Xray-core and 30.8 for sing-box; 22.1 against 19.1 Gbps through VLESS+REALITY+Vision; 23 against 41 µs UDP round trip. 61 stars, so maturity is the open question. |
-| [clash-rs](https://github.com/ibigbug/clash-rs) | Apache-2.0 | Clash/Mihomo-compatible Rust core: VLESS+REALITY+XHTTP, TUN, DNS, REST API, hot reload | 1.8k stars, 168 forks, 1,297 commits. The engine behind ChocLite, an iOS app on the App Store, so it is battle-tested on mobile. Cite this repository, not the `Watfaq/clash-rs` URL: that now resolves to `Watfaq-legacy/clash-rs`, an 8-star fork of this project. |
+| [xray-rust](https://github.com/aimalygin/xray-rust) | MPL-2.0 (GPL-compatible) | VLESS, REALITY, Vision, XHTTP H1/H2/H3, VMess AEAD, Trojan, Shadowsocks 2022, Hysteria 2, WireGuard, TUN, routing, DNS, plus `xray-vless-encryption` | Rust client core with a C ABI and Kotlin and Swift SDKs. Same-host published figures: idle RSS 4.6 MiB against 27.4 for Xray-core and 30.8 for sing-box; REALITY throughput 22.1 against 19.1 Gbps for Xray-core, with sing-box omitted; UDP round trip 23 against 41 µs, with sing-box at 29. The project states partial behavioural parity, model-assisted security review and no independent audit. |
+| [clash-rs](https://github.com/ibigbug/clash-rs) | Apache-2.0 | Clash/Mihomo-compatible Rust core: VLESS+REALITY+XHTTP, TUN, DNS, REST API, hot reload | Active upstream: 1,760 stars at review, 168 forks. Engine behind ChocLite on the App Store. Cite this repository, not `Watfaq/clash-rs`, which resolves to an eight-star fork. |
 | [rustls-reality](https://github.com/undead-undead/rustls-reality) | fork of rustls | REALITY handshake inside rustls | A building block, not a client. |
 
-Mechanism: the GUI already talks to its core through a process boundary
-(`SingBoxManager`, `ProcessOwnership`) and the Android build links `libbox.aar`.
-So a Rust core can be adopted without rewriting the client: it is a packaging and
-FFI question, not a UI question.
+## Finding 4: a core swap is not packaging-only
 
-Also relevant: xray-rust and clash-rs are independent of sing-box, so adopting
-one removes the GPL own-fork maintenance (`sing-box-vpnctl`) at the same time.
+An earlier draft said the process boundary makes a swap a packaging and FFI
+question. That is wrong. Our code depends on sing-box specifics well beyond
+launching a binary:
 
-## What this means for the earlier numbers
+- `ClashSingBoxApi` drives reload, selector changes and probes through sing-box's
+  Clash-compatible API, which is not part of the VLESS or Xray wire protocol.
+- `VlessDeepVerifier.BuildVlessOutbound` composes its own sing-box outbound JSON.
+- The Android build owns TUN creation through a libbox callback, so the core is
+  in-process there, not behind a process boundary.
+- `MainWindowViewModel.Settings` and `AboutWindow` parse the literal
+  `sing-box version` output for display.
 
-- "50-100x on some parts": still not obtainable from a language change. The
-  measured Rust-versus-sing-box gap on the tunnel path is about 1.15x throughput
-  and roughly 6x idle memory, which is a real win but not 50x.
-- "10-20x memory": the measured, published figure is 30.8 MiB to 4.6 MiB for the
-  core alone, about 6.7x. The UI process is separate and dominates RSS.
-- "Rewrite sing-box in Rust": unnecessary. Use an existing Rust core.
-- "Move all encryption to post-quantum": already available upstream; the work on
-  our side is exposing it, not designing it.
+The screens are reusable, but each backend needs adapters and behavioural
+verification: split tunnel, UDP, lifecycle, probes, reload.
+
+## Expected payoff, stated honestly
+
+- The published idle difference is 26.2 MiB per core process. With an
+  illustrative 150 MiB of UI and other processes, total RSS would fall from about
+  180.8 to 154.6 MiB, roughly 14.5%. Our actual RSS split is not measured here.
+- There is no measured sing-box throughput gain in that benchmark; sing-box was
+  omitted from the REALITY throughput row. On a WAN link already saturated by the
+  current core the gain can be zero.
+- 50-100x and 10-20x remain unsupported. Measure total RSS, CPU at equal
+  throughput and end-to-end latency on the same routes before naming any target.
 
 ## Proposed sequence
 
-Phase 0, do first, small and testable:
+Phase 0, before anything else:
 
-1. Record the REALITY ClientHello defect in `plans/OPEN-DEFECTS.md` (archived
-   copy at `b3091884`) with severity and evidence.
-2. Decide the ClientHello policy: a core version whose REALITY path emits the
-   hybrid share, plus an explicit fallback fingerprint for networks where the
-   large ClientHello is dropped. This needs one live test against a current Xray
-   node and one on an affected Russian network.
-3. Add `encryption` (VLESS Encryption) and `mldsa65-verify` (REALITY ML-DSA-65)
-   to `VlessServerEntry` and `ServerUriParser`, and pass them through the
-   generator. Parsing and generation tests only; no core change.
+1. Record the REALITY defect with the corrected boundary (`v26.9.9`, not
+   `v26.9.8`), the source references and the two other causes of the same error.
+2. Verify the corrected handshake against a current Xray server, including one
+   that pins `minClientVer`, then test the fallback fingerprint both on the
+   affected relay and against Xray before adopting it.
+3. Choose the core version and the ClientHello policy from those results, not
+   from the language argument.
 
-Phase 1, only after Phase 0 is verified:
+Phase 1, post-quantum exposure:
 
-4. Build `xray-rust` on the Linux worker from the published release and run our
-   own scenario list against the same nodes: connect, per-server probe, split
-   tunnel modes, UDP, restart. Compare CPU, RSS and throughput to the current
-   core with the same config and the same node.
-5. Decide on the core with those numbers, not with the language argument.
+4. Adopt or build a core that actually implements VLESS Encryption and REALITY
+   ML-DSA-65, and pass its interoperability tests.
+5. Only then add `encryption` and `mldsa65-verify` to the model, the parser and
+   the generator, preserving imported values and showing an explicit warning when
+   the installed core cannot honour them.
 
-Phase 2, only if Phase 1 wins:
+Phase 2, optional core change:
 
-6. Package the chosen Rust core behind the existing process boundary on desktop
-   and behind an AAR on Android; keep the C# product surface unchanged.
+6. Build `xray-rust` or `clash-rs` on the Linux worker and run our scenario list
+   on the same nodes and routes: connect, per-server probe, split tunnel modes,
+   UDP, restart, reload. Compare total RSS, CPU at equal throughput and latency
+   against the current core before any decision.
 
 ## Unknowns
 
-- xray-rust maturity: 61 stars, no independent security audit, the maintainers
-  state behavioural parity is partial. It needs our own acceptance run.
-- clash-rs is Clash-shaped, not sing-box-shaped; moving to it changes our config
-  generator rather than only the binary.
-- Whether the ML-KEM ClientHello regression affects our users' networks at scale
-  is unknown and is the reason Phase 0 step 2 has a fallback.
+- Whether the Russian relay report reflects our users' networks, and whether a
+  fingerprint fallback is acceptable, needs the live test in Phase 0 step 2.
+- xray-rust maturity: partial parity, no independent audit. It needs our own
+  acceptance run, not its README.
+- clash-rs is Clash-shaped, so adopting it changes our config generator rather
+  than only the binary.
 
 ## Outcome
 
 - Files: this record only. No product change.
 - Tests: none run; no build performed.
-- Review: not yet; Phase 0 steps 1-3 change products and need the usual gates.
+- Review: independent check at `ae1901f1`. It confirmed the shipped defect, the
+  clash-rs identity and the xray-rust numbers, and corrected the version
+  boundary, the generator-only post-quantum claim, the "packaging-only swap"
+  claim and the implied sing-box throughput gain. All four corrections are
+  applied above.
 - Surprises: the most valuable result is not performance. The client we ship
-  today cannot complete a REALITY handshake with an up-to-date Xray server, and
-  the post-quantum options we were asked to design already exist upstream and are
-  simply not modelled in our settings.
-- Follow-ups: Phase 1 numbers decide the core; this record does not.
+  cannot authenticate against a current Xray REALITY server, and the
+  post-quantum settings we were asked to design are already upstream but neither
+  our core nor our model can express them.
+- Follow-ups: Phase 1 and 2 depend on Phase 0 evidence; this record does not
+  decide the core.
