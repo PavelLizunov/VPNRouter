@@ -161,3 +161,31 @@ Ten P1 entries remain in the release gate after this reconciliation. The
 Android production APK can first be signed through the tag-bound workflow
 after an authorized merge. Its device upgrade receipt stays required before
 publication.
+
+## WINBRAT Naive test runtime selection
+
+The binary at the installed-runtime path reports version 1.14.5-vpnctl.1
+without `with_naive_outbound`, even though an adjacent Cronet DLL exists.
+The release profile intentionally omits this tag. Inspect the candidate
+executable's actual version tags before selecting it in the existing native
+config fixture. If no matching runtime is available, report an explicit skip.
+Verify the mixed installation on WINBRAT and run the config check with a
+hash-verified capable control. Leave the installed binary, DLL and release
+packages untouched. Roll back this change by reverting the test-only commit.
+
+### Naive native fixture on WINBRAT
+
+On WINBRAT the full pre-commit hook passed, including 545 focused tests and
+seven skips. The installed core reported `1.14.5-vpnctl.1` without the Naive tag,
+and the native fixture now records an explicit skip on that mixed installation.
+With the hash-verified upstream `1.14.5` Windows core and its bundled Cronet DLL
+in the temporary source checkout, the same fixture passed the generated
+configuration check. No VPN session, installed files, or release package was
+changed.
+
+WINBRAT preflight found eight logical CPUs at 1% load, 12,557 MiB available RAM,
+no pagefile use, 26.03 GiB free, and no competing build or VPN process. The
+isolated, hash-verified SDK was 10.0.404. The full Release suite on test commit
+`80389ed92935` passed 5,611 tests with 46 skipped and zero failed. The Naive
+native check and the Windows maintenance cases passed in that run. The final
+amendment records these results without modifying the tested source.
