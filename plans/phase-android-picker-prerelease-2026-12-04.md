@@ -133,3 +133,31 @@ candidate requires a release tag on accepted `main`, and the current T3 Devices
 inventory exposes only x86_64 emulators. Both the production APK and a native
 ARM64 stable-to-candidate settings retention receipt remain open. Merge to
 `main` still requires separate owner authority.
+
+## Verification follow-up at 7e53c47
+
+All eleven PR checks passed on `7e53c47108bf`, with no unresolved review
+threads. [CI run 47408858642](https://github.com/PavelLizunov/VPNRouter/actions/runs/47408858642)
+recorded 5,260 Linux tests passed and zero failed. The TRX confirms
+`RefreshEntryAsync_ExplicitlyRejectedPinCannotRetainLegacyUnpinnedCache`
+for standalone VLESS/WS JSON and
+`SimpleConnectDoesNotStartThroughLegacyCacheWhenTheFeedRejectsAPin`.
+The latter supplies the exact unpinned VLESS/WS cache, rejects the new pin
+option, checks persisted eviction and asserts the tunnel launcher was never
+called. That closes the import and stale-cache finding. Native CLI and service
+process entry-point checks remain separate.
+
+The earlier [live SCM watcher receipt](phase-vpnrouter-acceptance-2026-12-02.md#windows-service-revocation-follow-up)
+already records the service child PID and creation time across ordinary save,
+stale Apply and a successful explicit Apply after revocation. The
+[canonical Desktop and service pair](phase-vpnrouter-acceptance-2026-12-02.md#canonical-same-head-windows-verification)
+subsequently passed that sequence. The outstanding live cases are automatic
+routing changes and automatic feed refresh. The current Desktop refresh test
+did not submit settings or request a reconnect across rejection and refresh.
+The GUI also honors a separate journal's marker after legacy migration. Actual
+CLI/Service authorship of that marker still needs coverage.
+
+Ten P1 entries remain in the release gate after this reconciliation. The
+Android production APK can first be signed through the tag-bound workflow
+after an authorized merge. Its device upgrade receipt stays required before
+publication.
