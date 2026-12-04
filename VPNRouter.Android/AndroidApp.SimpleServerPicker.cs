@@ -58,7 +58,6 @@ public partial class AndroidApp
         };
 
         _homeServerGroups = new StackPanel { Spacing = 4 };
-        var autoPick = _homeAutoPick = BuildAutoPickRow(home: true);
         _homeServerCount = HomeText(string.Empty, 9, "TextMutedBrush");
         _homePickerEmptyState = HomeText(string.Empty, 9, "WarningFgBrush");
         AutomationProperties.SetLiveSetting(_homeServerCount, AutomationLiveSetting.Polite);
@@ -82,7 +81,7 @@ public partial class AndroidApp
             IsVisible = false,
             Margin = new Thickness(12, 8, 12, 10),
             Spacing = 8,
-            Children = { header, _homeSearchPanel, autoPick.Button, _homeServerGroups, _homePickerEmptyState,
+            Children = { header, _homeSearchPanel, _homeServerGroups, _homePickerEmptyState,
                 _homeServerCount, _homeManageSubscriptions },
         };
     }
@@ -99,7 +98,16 @@ public partial class AndroidApp
 
     private void RebuildHomeServerGroups()
     {
-        if (!_homePickerOpen || _homeSources is not { } sources) return;
+        if (_homeSources is not { } sources) return;
+        _homeSearchToggle!.IsVisible = sources.Rows.Count > 0;
+        _homeSearchPanel!.IsVisible = _homePickerOpen && _homeSearchToggle.IsVisible && _homeSearchToggle.IsChecked == true;
+        var query = _homeSearchPanel.IsVisible ? _homeServerSearch!.Text?.Trim() ?? string.Empty : string.Empty;
+        var filtering = query.Length > 0;
+        if (filtering) CancelAutoPick(home: true);
+        RefreshAutoPickRow(_homeAutoPick, home: true, !filtering && _homeSourceButton?.IsVisible == true &&
+            sources.Rows.Any(choice => SubscriptionServerPreference.CanAutoSelect(choice.Row)));
+        if (!_homePickerOpen) return;
+
         var selected = sources.Selected?.Row;
         var auto = CurrentAutoPickResult() != null;
         _homePickerSelection!.IsVisible = !auto;
@@ -107,13 +115,6 @@ public partial class AndroidApp
             ? ServerDisplayName(selected)
             : $"{ServerDisplayName(selected)} · {Strings.SmpPinnedServer}";
         ToolTip.SetTip(_homePickerSelection, _homePickerSelection.Text);
-        _homeSearchToggle!.IsVisible = sources.Rows.Count > 0;
-        _homeSearchPanel!.IsVisible = _homeSearchToggle.IsVisible && _homeSearchToggle.IsChecked == true;
-        var query = _homeSearchPanel.IsVisible ? _homeServerSearch!.Text?.Trim() ?? string.Empty : string.Empty;
-        var filtering = query.Length > 0;
-        if (filtering) CancelAutoPick(home: true);
-        RefreshAutoPickRow(_homeAutoPick, home: true, !filtering &&
-            sources.Rows.Any(choice => SubscriptionServerPreference.CanAutoSelect(choice.Row)));
         _homeServerGroups!.Children.Clear();
         var empty = sources.Rows.Count == 0;
         _homePickerEmptyState!.IsVisible = empty && sources.HasOnlyHops;

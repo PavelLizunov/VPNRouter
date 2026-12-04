@@ -78,6 +78,9 @@ public partial class AndroidApp
         AutomationProperties.SetAutomationId(_homeSourceButton, "Simple.ShowServers");
         _homeSourceButton.Click += OnHomeSourceClicked;
 
+        var autoPick = _homeAutoPick = BuildAutoPickRow(home: true);
+        autoPick.Button.Margin = new Thickness(12, 0, 12, 8);
+        AutomationProperties.SetAutomationId(autoPick.Button, "Simple.AutoSelect");
         _homePicker = BuildHomeServerPicker();
         var pickerDivider = HomeDivider();
         pickerDivider.Bind(Visual.IsVisibleProperty, _homePicker.GetObservable(Visual.IsVisibleProperty));
@@ -85,7 +88,7 @@ public partial class AndroidApp
         divider.Bind(Visual.IsVisibleProperty, _homeSourceButton.GetObservable(Visual.IsVisibleProperty));
         return HomeCard(new StackPanel
         {
-            Children = { _homeSourceButton, pickerDivider, _homePicker, divider, BuildHomeRouting() },
+            Children = { _homeSourceButton, autoPick.Button, pickerDivider, _homePicker, divider, BuildHomeRouting() },
         }, "SurfaceBaseBrush");
     }
 
@@ -126,6 +129,7 @@ public partial class AndroidApp
         _homeGroupExpansion.Clear();
         _homeServerGroups!.Children.Clear();
         RefreshHomeSourceAction();
+        RebuildHomeServerGroups();
         return true;
     }
 

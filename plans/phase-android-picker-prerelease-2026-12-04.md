@@ -66,3 +66,12 @@ use the subtler selected fill, and omit the repeated header label above it.
 Verify the pending, incomplete, exhausted and successful states on an exact
 lab build. The existing subscriptions and saved server should survive a check
 that produces no verified result.
+
+## Discoverability with the server list collapsed
+
+The owner could see the saved server and Show servers on Home, with no visible
+Auto-select action until the list opened. Put the existing Auto-select row
+between the source disclosure and the manual picker. A tap should start the
+same verified selection from either list state and show its result in place.
+Keep the row a separate target from Show servers. Check it on a narrow Android
+screen, including an eligible feed, a filtered manual search and an empty pool.

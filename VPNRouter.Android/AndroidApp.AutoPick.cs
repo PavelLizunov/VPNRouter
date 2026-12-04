@@ -72,10 +72,10 @@ public partial class AndroidApp
             ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"),
             ColumnSpacing = 6,
             Children = { radio, icon, label, badge },
-        });
+        }, home ? "AccentBgSubtleBrush" : null);
         button.Classes.Add("home-row");
         button.Classes.Add("home-auto-pick");
-        button.MinHeight = HomePickerTouchTarget;
+        button.MinHeight = home ? 48 : HomePickerTouchTarget;
         button.Padding = new Thickness(8, 5);
         button.IsVisible = false;
         button.BindToken(Button.CornerRadiusProperty, "RadiusMd");
@@ -114,8 +114,8 @@ public partial class AndroidApp
         AndroidStorage.ResolveVpnState().State is not (VpnConnectionState.Connecting or VpnConnectionState.Connected or VpnConnectionState.Disconnecting) &&
         !MainActivity.IsVpnTransportActive(global::Android.App.Application.Context);
 
-    private bool IsAutoPickerOpen(bool home) => home
-        ? _homePickerOpen && _advShellOverlay is not { IsVisible: true }
+    private bool IsAutoPickSurfaceVisible(bool home) => home
+        ? _homeAutoPick?.Button.IsVisible == true && _advShellOverlay is not { IsVisible: true }
         : _advShellOverlay is { IsVisible: true } && _advShellSelectedTab == AdvancedTab.Subscribe;
 
     private void SetAutoPickStatus(bool home, AutoPickStatus status)
@@ -133,7 +133,7 @@ public partial class AndroidApp
 
     private async Task PickVerifiedServerAsync(bool home)
     {
-        if (_autoPickRequest != null || !IsAutoPickerOpen(home)) return;
+        if (_autoPickRequest != null || !IsAutoPickSurfaceVisible(home)) return;
         if (!CanRunAutoPick())
         {
             SetAutoPickStatus(home, AutoPickStatus.VpnActive);
@@ -159,7 +159,7 @@ public partial class AndroidApp
         var status = AutoPickStatus.Failed;
         int checkedCandidates = 0;
 
-        bool StillOwnsChoice() => !request.IsCancellationRequested && IsAutoPickerOpen(home) &&
+        bool StillOwnsChoice() => !request.IsCancellationRequested && IsAutoPickSurfaceVisible(home) &&
             command == MainActivity.ReadTunnelEvent() && source == AndroidStorage.ReadAutoPickSource();
         bool CanVerifyOnNetwork() => CanRunAutoPick() && network == MainActivity.ReadAutoPickNetwork();
         bool CanContinue() => StillOwnsChoice() && CanVerifyOnNetwork();
