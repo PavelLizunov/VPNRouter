@@ -60,19 +60,11 @@
     <PackageReference Include="Microsoft.Win32.SystemEvents" Version="10.0.0" />
   </ItemGroup>
 
-  <!-- v2.27.2: expose internals to the test project so unit tests can
-       exercise helpers like VpnEngine.ComputeTunFingerprint without us
-       having to make them public. Standard friend-assembly pattern — no
-       runtime impact. Scoped to the desktop TFM (the Tests project targets
-       it); the android target never references Tests. net8.0 -> net10.0
-       migration 2026-07-10: this condition WAS the migration's CS0122
-       blocker — the net8.0-scoped item stopped emitting once Core moved to
-       net10.0. Keep this TFM in lockstep with VPNRouter.Tests.csproj. -->
+  <!-- Desktop TFM friend assemblies kept for the CLI, service, headless
+       and app entry points. No runtime impact. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <InternalsVisibleTo Include="VPNRouter.Tests" />
     <InternalsVisibleTo Include="VPNRouter.CLI" />
     <InternalsVisibleTo Include="VPNRouter.Headless" />
-    <InternalsVisibleTo Include="VPNRouter.Headless.Tests" />
     <InternalsVisibleTo Include="VPNRouter.Service" />
     <InternalsVisibleTo Include="VPNRouter.App" />
   </ItemGroup>

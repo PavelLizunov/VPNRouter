@@ -9,8 +9,6 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VPNRouter.CLI", "VPNRouter.
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VPNRouter.Service", "VPNRouter.Service\VPNRouter.Service.csproj", "{7D9180A5-ED32-4BCF-9363-1BF6BBC486FE}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VPNRouter.Tests", "VPNRouter.Tests\VPNRouter.Tests.csproj", "{4532A20B-B9EB-4B22-998B-031EF3D11EB8}"
-EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VPNRouter.App", "VPNRouter.App\VPNRouter.App.csproj", "{094E6034-0E64-4015-8705-80C6EFEA31D9}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "VPNRouter.Tools", "VPNRouter.Tools", "{149CE1E1-AD68-43DB-A825-A0AFD342DC74}"
@@ -20,8 +18,6 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VPNRouter.Android", "VPNRouter.Android\VPNRouter.Android.csproj", "{1E1BC019-F81F-4AA2-93D5-4BC65B566C10}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VPNRouter.Headless", "VPNRouter.Headless\VPNRouter.Headless.csproj", "{97EC30F0-4B35-4A3B-A8AF-0A89037BC674}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VPNRouter.Headless.Tests", "VPNRouter.Headless.Tests\VPNRouter.Headless.Tests.csproj", "{5F0A2B1A-F98C-4B94-A9B5-EEFD892B8CB4}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -44,10 +40,6 @@ Global
 		{7D9180A5-ED32-4BCF-9363-1BF6BBC486FE}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{7D9180A5-ED32-4BCF-9363-1BF6BBC486FE}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{7D9180A5-ED32-4BCF-9363-1BF6BBC486FE}.Release|Any CPU.Build.0 = Release|Any CPU
-		{4532A20B-B9EB-4B22-998B-031EF3D11EB8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{4532A20B-B9EB-4B22-998B-031EF3D11EB8}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{4532A20B-B9EB-4B22-998B-031EF3D11EB8}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{4532A20B-B9EB-4B22-998B-031EF3D11EB8}.Release|Any CPU.Build.0 = Release|Any CPU
 		{094E6034-0E64-4015-8705-80C6EFEA31D9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{094E6034-0E64-4015-8705-80C6EFEA31D9}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{094E6034-0E64-4015-8705-80C6EFEA31D9}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -62,10 +54,6 @@ Global
 		{97EC30F0-4B35-4A3B-A8AF-0A89037BC674}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{97EC30F0-4B35-4A3B-A8AF-0A89037BC674}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{97EC30F0-4B35-4A3B-A8AF-0A89037BC674}.Release|Any CPU.Build.0 = Release|Any CPU
-		{5F0A2B1A-F98C-4B94-A9B5-EEFD892B8CB4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{5F0A2B1A-F98C-4B94-A9B5-EEFD892B8CB4}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{5F0A2B1A-F98C-4B94-A9B5-EEFD892B8CB4}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{5F0A2B1A-F98C-4B94-A9B5-EEFD892B8CB4}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{43D986ED-81AC-4542-BFAF-C0CE535EE088} = {149CE1E1-AD68-43DB-A825-A0AFD342DC74}

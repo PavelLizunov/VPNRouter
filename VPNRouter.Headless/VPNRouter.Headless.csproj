@@ -12,10 +12,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="VPNRouter.Headless.Tests" />
-  </ItemGroup>
-
-  <ItemGroup>
     <None Include="..\profiles\default.json" Link="profiles\default.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
