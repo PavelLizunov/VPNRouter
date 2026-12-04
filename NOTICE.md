@@ -42,7 +42,7 @@ Authoritative license + version are in each package and in the `.csproj` files.
 
 | Component | Used for | Source | License |
 |---|---|---|---|
-| Lucide 1.49.0 (selected icons) | Android UI icons: path data in `VPNRouter.Core/Services/UiIcons.cs`, generated from the unchanged SVG files in `tools/icons/lucide/` | https://github.com/lucide-icons/lucide | ISC; parts derived from Feather, MIT (full text in `tools/icons/lucide/LICENSE`) |
+| Lucide 1.49.0 (selected icons) | Android UI icons: path data in `VPNRouter.Core/Services/UiIcons.cs` | https://github.com/lucide-icons/lucide | ISC; parts derived from Feather, MIT |
 
 ## Notes
 

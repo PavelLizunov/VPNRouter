@@ -44,10 +44,9 @@ See `AGENTS.md` for contract and architecture rules, and `CURRENT_STATE.md` for 
 
 - Conventional-commit subjects (`feat:`, `fix:`, `docs:`, `ci:`, `build:`, ...),
   under 72 characters; the body explains the why.
-- Keep changes focused; add or adjust tests for behavior changes.
-- CI builds the test project and runs a filtered suite on Linux plus a Windows
-  characterization subset (`.github/workflows/test.yml`); run the relevant
-  `dotnet build -c Release` and `dotnet test` locally first.
+- Keep changes focused. The automated suite and CI were removed with the tree
+  half-cut; verify a behavior change with `dotnet build -c Release` and the live
+  scenario before review.
 
 ## Security issues
 

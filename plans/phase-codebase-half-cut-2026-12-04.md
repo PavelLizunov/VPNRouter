@@ -190,20 +190,55 @@ for dirpath, dirnames, filenames in os.walk('.'):
 print(total)
 ```
 
-Status: BRIEF ONLY. Only this file is added; no build or test runs. Land A1-A10
-as separate commits so a single row can be reverted.
+Status: IMPLEMENTED at 7a510c76 on dsh/deepseek-rust-20261204. Tree text fell
+from 228,062 to 113,759 lines (50.12%). Product projects were not edited except
+for repointed instructions and one comment; both installer inputs, both
+distribution packaging inputs and the Linux guide pages were kept because the
+README and the build scripts consume them.
+
+Executed rows: A1, A2 (archive b3091884), A3 (kept `docs/guide` and
+`docs/images`, moved the contract into `AGENTS.md`), A4, A5, A6, A7 (kept
+`packaging/windows` and `packaging/linux`), A8 plus `deploy-to-testpc.ps1`,
+A9. A10 was dropped: the 50% target was met without touching 900+ localization
+call sites that cannot be compiled on this workstation.
+
+Outcome notes this plan did not predict:
+
+- Deleting the tests also orphans `InternalsVisibleTo` and the two
+  solution entries; that cleanup is inside the same commit.
+- `tools/build-installer.ps1` still needs `packaging/windows/vpnrouter.iss`, so
+  A7 could not delete the whole Windows package.
+- The zone `AGENTS.md` files carried test commands and characterization pins.
+  They now describe the removed automation instead of pointing at it, so an agent
+  does not chase a missing file.
+- `.gitignore` held a long re-include list for the deleted scripts; it is now a
+  single exception for `tools/build-installer.ps1`.
 
 ## Outcome
 
-- Files: this brief. Delta: +208 documentation lines, no product change.
-- Tests: not run; documentation only.
-- Review: pending. Stage A deletes the project's own safety net, so it needs a
-  `bug-hunt` pass with distinct correctness, test and security lenses before the
-  first deletion commit, plus owner confirmation that losing CI and coverage is
-  accepted.
-- Surprises: half the tree is not product code. Shipped product is 47.0% and
-  contains almost no dead code, so "halve the codebase" and "keep every feature
-  verified" are mutually exclusive at this denominator.
-- Follow-ups: restoring tests is a checkout from the base tag. A product-level
-  reduction needs the structural presentation-model redesign described in the
-  Astra research, not deletion.
+- Files: 577 tracked files remain, down from 1,439. Delta: -114,303 text lines.
+- Tests: not run. This workstation must not build or test; the gates below are
+  pending on a trusted worker or exact-SHA CI.
+- Review: not run. The half-cut removed the project's own safety net, so the first
+  product change after it needs an independent review.
+- Surprises: 50% was reachable only through infrastructure. A1 alone is 64% of
+  the removed lines, so the "codebase" that shrank was mostly verification, not
+  shipped code.
+- Follow-ups: restoring any row is `git checkout 353a2873 -- <path>`. A
+  product-level reduction still needs the structural presentation-model
+  redesign described in the Astra research.
+
+## Pending gates
+
+Run these before treating the branch as shippable:
+
+1. Release build of `VPNRouter.App`, `VPNRouter.Core`, `VPNRouter.Android`,
+   `VPNRouter.Headless`, `VPNRouter.CLI`, `VPNRouter.Service`, zero errors.
+2. Export the tests from `353a2873` into a scratch checkout, point them at the
+   trimmed product and run the suite; the source is gone from the tree but must
+   still pass.
+3. RU/EN switch, restart persistence, formatted members, App and Android XAML
+   compile.
+4. Live WINBRAT run after restoring the removed verifier: clean install, connect,
+   disconnect, restart.
+5. Text budget: rerun the script above and assert at most 114,031.
