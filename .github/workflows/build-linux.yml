@@ -72,8 +72,8 @@ jobs:
       - name: Bundle sing-box-vpnctl-linux-amd64
         run: |
           set -euo pipefail
-          SINGBOX_VPNCTL_VER="1.14.5-vpnctl.1"
-          SINGBOX_VPNCTL_SHA256="72a65339089f9f41a05d746f03c2ee0105878a91a373295a0fae2af07cd2b7d4"
+          SINGBOX_VPNCTL_VER="1.14.7-vpnctl.1"
+          SINGBOX_VPNCTL_SHA256="d806b49984a2e889a067cfc586bc3fdbcfbbc1a4811209c6872ce769c20f5a67"
           curl -sSL -o /tmp/singbox-vpnctl.tar.gz \
             "https://github.com/PavelLizunov/sing-box-vpnctl/releases/download/v${SINGBOX_VPNCTL_VER}/sing-box-${SINGBOX_VPNCTL_VER}-linux-amd64.tar.gz"
           echo "${SINGBOX_VPNCTL_SHA256}  /tmp/singbox-vpnctl.tar.gz" | sha256sum -c -
@@ -82,7 +82,7 @@ jobs:
           chmod +x publish/linux-x64/sing-box
 
           tags=$(publish/linux-x64/sing-box version | sed -n 's/^Tags: //p')
-          for feature in with_awg with_trusttunnel with_mieru; do
+          for feature in with_awg with_trusttunnel with_mieru with_soar with_connectudp; do
             grep -qw "$feature" <<< "$tags"
           done
           if grep -Eq 'with_naive_outbound|with_purego' <<< "$tags"; then

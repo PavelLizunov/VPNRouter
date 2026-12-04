@@ -210,3 +210,32 @@ dark Simple. All eleven icon positions and foreground brushes matched their
 rows, and scrolling reached About. Inspected both themes and the lower part
 of the Advanced menu. The macOS worker has SDK 8.0.125, so native macOS
 rendering remains unverified. Both desktop targets use the same edited AXAML.
+
+## Candidate core update to sing-box-vpnctl 1.14.7
+
+The owner asked to include `1.14.7-vpnctl.1` in `v2.51.4-r1`. Use the
+attested Windows AMD64, macOS universal, Linux AMD64, and Android API 21
+legacy libbox artifacts from core revision `12e8aa8e90add`. Update the
+Windows build and CI cache, the macOS and Linux bundles, the Arch and Linux
+test runtime, and the Android build and compile pins together. Preserve the
+existing package version, signing path, and legacy Slipstream helper.
+The runtime's Soar and CONNECT-UDP tags are present in all four artifacts.
+Existing app paths and configuration semantics stay within this update's scope.
+Rollback is a revert of these pins and the associated package evidence before
+any tag is created.
+
+Verified all four archives against the upstream SHA256SUMS and GitHub build
+attestations. Compared the Android public Java declarations, native ABIs,
+and manifest with the preceding AAR. The four tested native payloads retain
+the required VPNRouter tags and omit NaiveProxy and Cronet. Run the
+Windows package/update tests, the Linux and Arch native runtime contracts,
+the macOS package acceptance and the Android Release compilation on CI.
+Repeat the applicable Android and Windows live scenarios on the new runtime.
+Record the accepted commit and separate signed ARM64 upgrade and post-ship
+receipts before calling the candidate verified.
+
+The standard WINBRAT hook on `a56224b9` passed the Release build and scoped
+tests (546 passed, seven skipped). All 18 targeted packaging and embedded
+capability cases passed. The worker ran the hook in a separate checkout while
+the owner's existing Windows preview remained connected and retained its
+running core. The final amendment changes only this receipt.

@@ -62,16 +62,16 @@
     },
     {
       "id": "sing-box-vpnctl",
-      "version": "1.14.5-vpnctl.1",
+      "version": "1.14.7-vpnctl.1",
       "repository_url": "https://github.com/PavelLizunov/sing-box-vpnctl",
-      "revision": "74153cb4e936af1b846cfa26053981daedd61f81",
+      "revision": "12e8aa8e90add2b2cbbf6eb5a4667bf9ffabce58",
       "license_expression": "GPL-3.0-or-later",
-      "payload_sha256": "2c76b1c71d8d6440c456631b8d9272ef4ac3e318558c9e787c0533f8645f8051",
+      "payload_sha256": "980cf96af016922e1a02b06db65fea53bfc2e80276f27bb3b2fdd9d7624f9b43",
       "files": [
         {
           "path": "sing-box-vpnctl/LICENSE",
           "sha256": "650d5e3b99a446fb38e820fa87a49562e0c79eab868fff58618ac487a58e554c",
-          "source_url": "https://raw.githubusercontent.com/PavelLizunov/sing-box-vpnctl/74153cb4e936af1b846cfa26053981daedd61f81/LICENSE"
+          "source_url": "https://raw.githubusercontent.com/PavelLizunov/sing-box-vpnctl/12e8aa8e90add2b2cbbf6eb5a4667bf9ffabce58/LICENSE"
         }
       ],
       "coverage": "partial",

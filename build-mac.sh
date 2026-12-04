@@ -33,8 +33,8 @@ chmod +x "$APP/Contents/MacOS/VPNRouter.App"
 cp "$REPO_DIR/VPNRouter.App/Assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 echo "    sing-box-vpnctl: downloading darwin-universal release..."
-SB_DARWIN_VER="1.14.5-vpnctl.1"
-SB_DARWIN_SHA256="2f79f9dc9a630abbcbb218cfcb1cea7c1f1c75e792cbc73d0c46c9900345c54f"
+SB_DARWIN_VER="1.14.7-vpnctl.1"
+SB_DARWIN_SHA256="07dea36abba57ad1f3ffb5f422b33b8b39f0bf3a956fe56cb6e3063c1f77c938"
 SB_DARWIN_ZIP="/tmp/sing-box-${SB_DARWIN_VER}-darwin-universal.zip"
 curl -sSL -o "$SB_DARWIN_ZIP" \
   "https://github.com/PavelLizunov/sing-box-vpnctl/releases/download/v${SB_DARWIN_VER}/sing-box-${SB_DARWIN_VER}-darwin-universal.zip"

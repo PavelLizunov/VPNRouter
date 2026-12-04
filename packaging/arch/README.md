@@ -31,7 +31,7 @@ workflow runs or rerun attempts compare newer in pacman.
 `--work-dir` must be new and absolute. `--archive-cache` optionally reads an
 existing directory of verified archives.
 
-The package uses sing-box-vpnctl 1.14.5-vpnctl.1 linux-amd64 with TrustTunnel
+The package uses sing-box-vpnctl 1.14.7-vpnctl.1 linux-amd64 with TrustTunnel
 and Mieru. Its archive hash matches
 [the desktop Linux workflow](../../.github/workflows/build-linux.yml).
 The [Arch CI workflow](../../.github/workflows/arch-headless.yml) builds from

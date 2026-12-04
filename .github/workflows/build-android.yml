@@ -109,9 +109,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LIBBOX_SOURCE_REPO: "PavelLizunov/sing-box-vpnctl"
-          LIBBOX_RELEASE_TAG: "v1.14.5-vpnctl.1"
-          LIBBOX_ASSET: "libbox-legacy-1.14.5-vpnctl.1.aar"
-          LIBBOX_AAR_SHA256: "0db1d467356c67df353b5826e48c09a0ca669576135e605b7dfe5ff4cb9cbf99"
+          LIBBOX_RELEASE_TAG: "v1.14.7-vpnctl.1"
+          LIBBOX_ASSET: "libbox-legacy-1.14.7-vpnctl.1.aar"
+          LIBBOX_AAR_SHA256: "9bce1ce11491cf08c8f5b5759e49724745a36f4f4e9f563962085ca6f1f494fe"
         run: |
           set -euo pipefail
           mkdir -p VPNRouter.Android/Lib
@@ -184,7 +184,7 @@ jobs:
             unzip -q -o "$APK" lib/arm64-v8a/libbox.so -d "$WORK"
             TAGS="$(grep -a -o -m1 -- '-tags=with_[A-Za-z0-9_,]*' "$WORK/lib/arm64-v8a/libbox.so" || true)"
             echo "libbox build tags: $TAGS"
-            for NEED in with_awg with_xhttp with_turnrelay with_trusttunnel with_mieru; do
+            for NEED in with_awg with_xhttp with_turnrelay with_trusttunnel with_mieru with_soar with_connectudp; do
               case ",${TAGS#-tags=}," in
                 *",$NEED,"*) ;;
                 *) echo "::error::libbox.so was built without $NEED"; exit 1 ;;
