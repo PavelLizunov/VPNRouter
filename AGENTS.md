@@ -82,11 +82,13 @@ remain untracked.
 - Build with the SDK pinned by `global.json`. The solution is `VPNRouter.sln`.
 - All install, launch, connect, stop, UIA and live-log operations for shipped
   Windows builds target only the fixed test VM WINBRAT at `100.115.182.0`,
-  MachineName `WINBRAT`, Proxmox VM 100, through `tools/brat-verify.ps1`. Re-check
-  the machine identity on every remote mutation. Never install or control
-  VPNRouter under `C:\Program Files\VPNRouter` on the developer machine, and never
-  use local mouse or screen tools as a fallback. If WINBRAT, WinRM or credentials
-  are unavailable, stop and report the blocker.
+  MachineName `WINBRAT`, Proxmox VM 100. The fail-closed verifier
+  `tools/brat-verify.ps1` was removed with the tree half-cut, so remote
+  automation must be restored from Git before a WinRM mutation. Re-check the
+  machine identity on every remote mutation. Never install or control VPNRouter
+  under `C:\Program Files\VPNRouter` on the developer machine, and never use local
+  mouse or screen tools as a fallback. If WINBRAT, WinRM or credentials are
+  unavailable, stop and report the blocker.
 - Live desktop capture is forbidden because the active config is secret-bearing.
   Remote verification exercises the complete user scenario, every interactive
   element in scope, expected strings, proxy HTTPS and UDP where applicable,
