@@ -16,6 +16,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [ ] **P2 LEGAL REVIEW ONLY** - RU-LEGAL-CLASSIFICATION: documented access tools require case-specific assessment of ownership, the closed-user technological-use exception, payment classification, tax/registration and cryptographic licensing under Russian law; owner reports no advertising and no violation is established. Counsel review pending; no product changes proposed. Evidence and statutory sources: plans/phase-russia-legal-review-2026-11-14.md.
+
 - [x] **P2 FIXED IN TASK VERIFIER** - BUSINESS-VERIFY-PS51-ARRAY: the first live selector runs stop before installation because Windows PowerShell 5.1 preserves the ConvertFrom-Json array as one pipeline item inside an array subexpression. Assign the converted value directly; the next run passes identity, original install/connection and same-account checks. Product binaries unchanged; task plans/phase-business-server-selection-2026-11-04.md.
 - [x] **P2 FIXED IN TASK VERIFIER** - BUSINESS-VERIFY-CHOICE-UIA: separate popup operations match visible Text labels instead of selectable rows, and the private full-row-name retry also fails. A task-owned adapter in the canonical verifier helper expands, verifies all three labels and selects their SelectionItemPattern container in one interactive operation. The next live run passes ServerChoices and connects; product binaries unchanged. Task plans/phase-business-server-selection-2026-11-04.md.
 
