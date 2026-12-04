@@ -65,7 +65,7 @@ No new core has to be invented.
 | Project | License | What is ready | Notes |
 |---|---|---|---|
 | [xray-rust](https://github.com/aimalygin/xray-rust) | MPL-2.0 (GPL-compatible) | VLESS, REALITY, Vision, XHTTP H1/H2/H3, VMess AEAD, Trojan, Shadowsocks 2022, Hysteria 2, WireGuard, TUN, routing, DNS, plus `xray-vless-encryption` for ML-KEM-768/X25519 | Rust client core with a stable C ABI and Kotlin and Swift SDKs. Published benchmarks: 4.6 MiB idle against 27.4 for Xray-core and 30.8 for sing-box; 22.1 against 19.1 Gbps through VLESS+REALITY+Vision; 23 against 41 µs UDP round trip. 61 stars, so maturity is the open question. |
-| [clash-rs](https://github.com/Watfaq/clash-rs) | Apache-2.0 | Clash/Mihomo-compatible Rust core: VLESS+REALITY+XHTTP, TUN, DNS, REST API, hot reload | The engine behind an iOS app on the App Store, so it is battle-tested on mobile. |
+| [clash-rs](https://github.com/ibigbug/clash-rs) | Apache-2.0 | Clash/Mihomo-compatible Rust core: VLESS+REALITY+XHTTP, TUN, DNS, REST API, hot reload | 1.8k stars, 168 forks, 1,297 commits. The engine behind ChocLite, an iOS app on the App Store, so it is battle-tested on mobile. Cite this repository, not the `Watfaq/clash-rs` URL: that now resolves to `Watfaq-legacy/clash-rs`, an 8-star fork of this project. |
 | [rustls-reality](https://github.com/undead-undead/rustls-reality) | fork of rustls | REALITY handshake inside rustls | A building block, not a client. |
 
 Mechanism: the GUI already talks to its core through a process boundary
