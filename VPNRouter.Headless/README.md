@@ -19,10 +19,9 @@ Snapshot includes `unavailableReason` when runtime validation fails; HealthCheck
 reports the same reason. A trusted installation permits normal-user TUN startup.
 The Linux lock coordinates cooperating processes of the same UID, not all users.
 
-Verification covers isolated protocol/lifecycle/storage tests and selected Core
-regressions. Exact-snapshot outcomes and remaining live acceptance gaps are in
-[the integration record](../plans/phase-omarchy-integration-2026-10-22.md) and
-the Git history at `git show b3091884:plans/OPEN-DEFECTS.md`.
+Verification covers isolated protocol, lifecycle and storage checks. The test
+suite was removed with the tree half-cut; exact-snapshot outcomes and remaining
+live acceptance gaps are in Git at `git show b3091884:plans/`.
 
 The Linux session transport uses `vpnrouter-headless.service` (systemd user service)
 and a private Unix socket. The service owns the session independently of the

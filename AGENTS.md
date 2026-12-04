@@ -19,7 +19,7 @@ remain untracked.
   `VPNRouter.App/ViewModels/AGENTS.md`, `VPNRouter.Android/AGENTS.md`,
   `VPNRouter.CLI/AGENTS.md`, `VPNRouter.Service/AGENTS.md`,
   `VPNRouter.GUI/AGENTS.md`, `VPNRouter.Headless/AGENTS.md`,
-  `tools/AGENTS.md`, `packaging/AGENTS.md`.
+  `VPNRouter.Android/AGENTS.md`.
 - Read `global.json` for the SDK, the owning `.csproj` files for frameworks and
   packages, and the platform build scripts for bundled runtime versions; do not
   infer one version for all targets.

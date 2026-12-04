@@ -51,4 +51,4 @@ Authoritative license + version are in each package and in the `.csproj` files.
   met by linking to the upstream source above; VPNRouter's own source is in this
   repository.
 - For the exact pinned native-tool versions and how to update them, see
-  `tools/native-deps.md`.
+  the build scripts under `packaging/windows/`.

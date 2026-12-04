@@ -1,7 +1,8 @@
 # Current state
 
-Canonical live-facts summary. For contract and architecture rules see `AGENTS.md`
-and `AGENTS.md`; for worker details see the same file; for history see `git show 6491be4c:plans/<file>`.
+Canonical live-facts summary. For contract and architecture rules see `AGENTS.md`.
+Task history and evidence were removed from the tree with the half-cut; read one
+with `git show b3091884:plans/<file>`.
 When release or platform facts change, update this file.
 
 ## Releases
@@ -73,10 +74,10 @@ When release or platform facts change, update this file.
 - **Earlier:** v2.50.0 (2026-10-04), cut from the candidate v2.50.0-r29.
   The evidence of that cut is in `plans/phase-stable-2.50.0-2026-10-04.md`.
 - **Last candidate of the v2.50.0 line:** v2.50.0-r29 (prerelease, 2026-10-04). Its Windows binary passed the cold-cycle post-ship check
-  on WINBRAT on the first attempt (`tools/post-ship-local.ps1`), the live
-  scenarios of `tools/live` (cycles, per-server connects, ping with the VPN off
-  and on, mode switches, auto-select, Other versions, all tabs, 600 fast
-  clicks), the full Windows test suite (3355 passed, 0 failed) and a headless
+  on WINBRAT on the first attempt, the live
+  scenarios (cycles, per-server connects, ping with the VPN off and on, mode
+  switches, auto-select, Other versions, all tabs, 600 fast clicks), the full
+  Windows test suite (3355 passed, 0 failed) and a headless
   audit of 468 screen cells; macOS, Linux and Android on real devices were not run (see
   `plans/phase-r29-release-2.50.0-r29-2026-10-04.md`). r29 changes no
   connection behavior: it hides `usersecret`, `userpassword`, `authsecret` and
