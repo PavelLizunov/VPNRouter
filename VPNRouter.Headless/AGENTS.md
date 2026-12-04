@@ -1,7 +1,7 @@
 # VPNRouter.Headless - Zone Agent Instructions
 
 This document governs the `VPNRouter.Headless` zone. Follow the
-[project contract](../docs/agent-contract.md). The current protocol and lifecycle
+[project contract](../AGENTS.md). The current protocol and lifecycle
 limits are documented in [README.md](README.md); dated plans are snapshot evidence.
 
 ## Purpose and Architecture

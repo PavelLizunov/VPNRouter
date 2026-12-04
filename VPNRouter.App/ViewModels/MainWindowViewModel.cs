@@ -559,7 +559,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         var startBackgroundServices =
             !AppContext.TryGetSwitch(
-                "VPNRouter.Tests.DisableBackgroundServices",
+                "VPNRouter.DisableBackgroundServices",
                 out var backgroundServicesDisabled) ||
             !backgroundServicesDisabled;
 

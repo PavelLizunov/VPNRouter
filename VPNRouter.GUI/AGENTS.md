@@ -14,7 +14,7 @@
 
 - Written in Go to avoid mapping .NET runtime DLLs so executable files can be safely replaced.
 - Primary binary target is `VPNRouter.GUI.exe`.
-- Follow canonical safety and git guidelines in [`docs/agent-contract.md`](../docs/agent-contract.md).
+- Follow canonical safety and git guidelines in [`AGENTS.md`](../AGENTS.md).
 
 ## Zone checks
 

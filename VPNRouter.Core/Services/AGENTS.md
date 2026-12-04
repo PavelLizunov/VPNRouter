@@ -1,7 +1,7 @@
 # VPNRouter.Core.Services Sub-Zone Instructions
 
 Applies to `VPNRouter.Core/Services/` and descendants. Follow the
-[Core instructions](../AGENTS.md) and [canonical contract](../../docs/agent-contract.md).
+[Core instructions](../AGENTS.md) and [canonical contract](../../AGENTS.md).
 This is a navigation map, not an exhaustive service inventory or a guarantee
 that every failure path has the same behavior.
 

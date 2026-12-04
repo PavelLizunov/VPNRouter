@@ -15,7 +15,7 @@
 ## Safety and guidelines
 
 - Do not force-update published release tags.
-- Follow canonical safety rules in [`docs/agent-contract.md`](../../docs/agent-contract.md).
+- Follow canonical safety rules in [`AGENTS.md`](../../AGENTS.md).
 
 ## Zone checks
 

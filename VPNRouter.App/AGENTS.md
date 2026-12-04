@@ -8,7 +8,7 @@ Avalonia 12.x cross-platform desktop GUI (Windows, macOS, Linux) targeting `net1
 
 ## Quick Verification
 
-Canonical test oracle: `docs/agent-contract.md`.
+Canonical test oracle: root `AGENTS.md`.
 
 Run ViewModel & App-layer unit tests:
 ```powershell

@@ -12,7 +12,7 @@
 
 ## Safety and guidelines
 
-- Follow canonical repository contract in [`docs/agent-contract.md`](../docs/agent-contract.md).
+- Follow canonical repository contract in [`AGENTS.md`](../AGENTS.md).
 - Changes to pool aggregation must preserve downstream schema expectations for `pool.json`.
 
 ## Zone checks

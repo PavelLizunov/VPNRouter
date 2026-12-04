@@ -14,7 +14,7 @@
 ## WINBRAT remote testing constraint
 
 All live verification goes through `tools/brat-verify.ps1` against the fixed WINBRAT
-target defined in the "Release and WINBRAT contract" section of `docs/agent-contract.md`.
+target defined in the "Build, packaging and live verification" section of root `AGENTS.md`.
 
 ## Tracked payloads and generated caches
 

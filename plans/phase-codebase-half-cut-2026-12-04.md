@@ -67,7 +67,7 @@ file the build embeds, and the root build scripts.
 |---|---|---:|---|
 | A1 | `VPNRouter.Tests/`, `VPNRouter.Headless.Tests/` | 73,029 | none at runtime; loses all regression coverage |
 | A2 | `plans/` except this brief | 9,940 | none; loses defect ledger and task history |
-| A3 | `docs/` | 2,959 | none; agent rules move into `AGENTS.md` |
+| A3 | `docs/` except `guide/` and `images/` | 2,473 | none shipped; agent rules moved into `AGENTS.md` |
 | A4 | `.github/` | 3,152 | none; loses CI, releases and private jobs |
 | A5 | `.dsh/` | 1,722 | none; loses project skills |
 | A6 | `tools/` except `build-installer.ps1` | 7,274 | none at runtime; loses dev, live and release scripts |

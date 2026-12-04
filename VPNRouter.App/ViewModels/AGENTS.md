@@ -1,7 +1,7 @@
 # VPNRouter.App.ViewModels Sub-Zone Instructions
 
 Applies to `VPNRouter.App/ViewModels/` and descendants. Follow
-[App instructions](../AGENTS.md) and the [canonical contract](../../docs/agent-contract.md).
+[App instructions](../AGENTS.md) and the [canonical contract](../../AGENTS.md).
 
 ## Source navigation
 

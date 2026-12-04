@@ -9,7 +9,7 @@ Source-links `VPNRouter.Core` directly (`<Compile Include="..\VPNRouter.Core\**\
 
 ## Quick Verification & Build Commands
 
-Canonical test oracle: `docs/agent-contract.md`.
+Canonical test oracle: root `AGENTS.md`.
 
 Run shared Android-logic unit tests (not an APK or AndroidApp surface check):
 ```powershell

@@ -1,7 +1,7 @@
 # Current state
 
-Canonical live-facts summary. For contract and architecture rules see `docs/agent-contract.md`
-and `AGENTS.md`; for worker details see `docs/test-workers.md`; for history see `git show 6491be4c:plans/<file>`.
+Canonical live-facts summary. For contract and architecture rules see `AGENTS.md`
+and `AGENTS.md`; for worker details see the same file; for history see `git show 6491be4c:plans/<file>`.
 When release or platform facts change, update this file.
 
 ## Releases
@@ -100,7 +100,7 @@ When release or platform facts change, update this file.
   the tester's report on r20), r20, r19, r18. The owner's next real update is
   the check of the driver-lock fix.
 - Release policy: rolling `-rN` candidates, stable cut on explicit maintainer
-  command after verification and a live-update gate. See `docs/agent-contract.md`
+  command after verification and a live-update gate. See `AGENTS.md`
   and the native release skills under `.dsh/skills/`.
 - Publication order: accepted main commit -> immutable tag with verified SHA ->
   draft (`--verify-tag --latest=false`, also `--prerelease` for candidates) ->
@@ -130,8 +130,7 @@ When release or platform facts change, update this file.
 - **Desktop binaries are unsigned** — no Windows Authenticode or macOS
   notarization. Integrity is verified with `.sha256` sidecars. The fail-closed
   SignPath workflow is prepared, but Windows signing remains owner-blocked on
-  OSS enrollment, five repository secrets and the expected-signer variable; see
-  `docs/code-signing-signpath-runbook.md`.
+  OSS enrollment, five repository secrets and the expected-signer variable.
 - **Android is ARM64-only** and distributed by direct APK download; there is no
   Play Store package yet. The in-app updater (`AndroidApp.AutoUpdate.cs`)
   delivers later signed APKs.

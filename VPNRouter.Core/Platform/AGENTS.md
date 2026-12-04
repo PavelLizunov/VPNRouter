@@ -1,7 +1,7 @@
 # VPNRouter.Core.Platform Sub-Zone Instructions
 
 Applies to `VPNRouter.Core/Platform/` and descendants. Follow the
-[Core instructions](../AGENTS.md) and [canonical contract](../../docs/agent-contract.md).
+[Core instructions](../AGENTS.md) and [canonical contract](../../AGENTS.md).
 
 ## Platform factories
 
