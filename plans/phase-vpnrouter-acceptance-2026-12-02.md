@@ -798,3 +798,295 @@ firewall enforcement or closes the native UI gate.
 WINBRAT preflight: eight logical CPUs, 1% load, 13,514 MiB available RAM,
 0 MiB pagefile used, 28.55 GiB free, and no build jobs. The shared SDKs do
 not match `global.json`; reuse the verified, isolated 10.0.404 archive.
+
+Outcome for `b7d343b1b6fc`: the normal Windows hook produced a Release build
+with zero errors and reported 606 tests passed, seven skipped. The focused
+Windows run passed 58 tests, including all four revocation cases. These are
+fake-process and fake-firewall checks, not proof of Windows firewall packet
+enforcement. The PR generated merge `5d6436a66c17` used the exact candidate
+tree `846bbe801e9c`; hosted checks were still running at handoff. WINBRAT
+task artifacts were removed, its lease released, and the worker stopped.
+All 10 hosted checks subsequently passed on exact head `b7d343b1b6fc`.
+
+### Canonical same-head Windows verification
+
+Build the local Windows ZIP at the exact PR head without upload, signing,
+or release. Verify its sidecar and revision on App, Core, CLI and Service.
+Temporarily exercise the canonical WINBRAT install with an isolated
+LocalSystem service and Desktop session, using the synthetic loopback relay.
+Require stable handle, TUN and service identity on opening, ordinary save
+and stale Apply; require a matching fresh Apply receipt, a new owned child
+under the same service process, and live MTU change. Restore the original
+install, verify the file manifest and settings hash, and release the worker.
+This scenario does not prove public egress or packet blocking during rejection.
+
+New preflight: eight logical CPUs, 1% load, 13,590 MiB available RAM,
+0 MiB pagefile use, 28.57 GiB free, no build jobs, no product processes,
+no registered VPNRouter service, no named TUN and no VPNRouter firewall rules.
+
+Outcome: the local `b7d343b1b6fc` ZIP SHA-256 was
+`2c4bbdbc6e8f9319a480241b2f37835502cf70f19bc3440197078ecb4b999a03`.
+App, Core, CLI and Service matched the package and exact revision. A fresh
+LocalSystem isolation control passed; the isolated service held one Up TUN
+through 66 service-only samples. Opening Desktop, its ordinary settings save
+and stale Apply preserved the exact live child handle, TUN and service, with
+no new Apply receipt. Fresh UI Apply returned a matching `applied` receipt
+and replaced the child under the same service manager, with an Up TUN at
+MTU 1412. The prior install file manifest and settings hash matched after
+restoration. This closes the canonical-pair cleanup-reservation case, not
+public HTTPS/UDP for each import, live firewall enforcement in the late-reject
+window, or every GUI re-open/refresh combination. Cleanup found no remaining
+service, core or TUN; the WINBRAT lease was released and its VM stopped. No
+release was made.
+
+The refreshed macOS preflight still found one Desktop process and one
+sing-box process in use or present on the active worker. No native VPN
+scenario was started and no process or setting was changed there. Android
+remains owner-run; production-signed ARM64 in-place update remains open.
+
+### Same-head WINBRAT Auto-pick and public traffic
+
+Repeat on `b7d343b1b6fc` using the SHA-256 verified Windows ZIP above and the
+already configured test exit. Require a fresh UI `VerifiedWinner`, the owned
+core and Up TUN, a successful public HTTPS request through the canonical proxy,
+and exact-tuple proxy attribution for STUN at 20, 64, 512, 1200 and 1392 bytes.
+Keep a byte-identical settings backup on WINBRAT only; restore and verify it
+and the canonical install before releasing the worker. Preflight: eight
+logical CPUs, 3% CPU load, 12,700 MiB available RAM, 0 MiB pagefile use,
+28.64 GiB free, no jobs, product process, service, TUN or named firewall rule.
+
+The exact GitHub test artifact from run `47224960618` names generated merge
+`5d6436a66c17`; its tree matches head `b7d343b1b6fc` and the head is its
+parent. The TRX has 5,260 passed and 107 not executed results, with no
+failures. Each of the four pinned-runtime import cases (VLESS WS early data,
+JSON and Clash HTTPUpgrade, Hysteria2 port ranges) passed the three generated
+configurations: tunnel, desktop probe and embedded probe. This closes schema
+acceptance for those four fixtures, not their live public-egress matrix.
+
+WINBRAT outcome at 23:48 UTC on December 3, 2026: the exact App and Core
+binary hashes and the running pinned sing-box hash matched. Auto-pick went
+from Idle to `VerifiedWinner` and saved a changed selection. The UI showed
+Disconnect with one owned core and an Up TUN. On that same connection, the
+canonical proxy completed public HTTPS and each UDP probe found exactly one
+matching proxy tuple, with no direct or other chain observed. The saved
+selection stayed unchanged through the connection. Normal Disconnect removed
+the core and TUN. The baseline install manifest and settings bytes and ACL
+matched after restoration; no product process, service, named rule or test
+archive remained. Scratch was removed, the lease released, and WINBRAT
+confirmed stopped. This proves the configured exit and sizes exercised, not
+public egress for each imported transport or enforcement during revocation.
+
+Separate late-revocation gate: `brat-verify` can check process/TUN state and
+attribute forwarded packets, but has no deterministic post-retirement
+revocation barrier or protected-flow drop observation. The fake-process tests
+are not live enforcement evidence. Use an isolated WINBRAT fixture with the
+real child, TUN and Windows firewall, and record rejection of the exact feed
+generation after the old owned child exits and before candidate start. Require
+the same enabled outbound block, no replacement child, attributable drops for
+a protected exact-path process and zero matching sink receipts while an
+unprotected control reaches the test-owned sink. Explicit Stop must remove the
+rule and let the protected process reach the same sink. Do not substitute a
+timeout or an unrelated public target for those observations.
+
+#### Exact Windows firewall packet control
+
+As a separate prerequisite, measure whether the exact Windows Core's existing
+per-process firewall rule is enforced at the socket layer. On an idle WINBRAT,
+use two disposable processes with distinct executable paths against the same
+existing verifier STUN target. Require valid replies from both before and after
+the block, and an attributable Windows Filtering Platform (WFP) drop only for
+the protected process while the exact outbound block is enabled. Do not count
+a UDP timeout as proof.
+This measures the native rule only; it does not drive the late-revocation
+callback or replace the test-owned sink and no-egress checks above.
+
+Outcome on December 4, 2026: preflight found eight logical CPUs, 1% load,
+12,692 MiB available RAM, 0 MiB pagefile use, 28.66 GiB free, and no competing
+job, product process, service, TUN or named firewall rule. A standalone probe
+built with the existing 10.0.400 SDK called the byte-verified `b7d343b1b6fc`
+Core. No product build or install was necessary. The protected process received
+a valid reply before and after the block. In the blocked interval, its request
+timed out and WFP reported one classify drop for its exact path and UDP tuple;
+that event's filter ID resolved to the same VPNRouter outbound block rule.
+The control process received valid replies in all three phases. The task did
+not change audit policy, canonical binaries or settings. Cleanup found no
+remaining rule, process or TUN, removed its scratch directory, and released
+WINBRAT; the hypervisor confirmed it stopped. Late-revocation continuity
+remains open because this probe ran with no TUN or replacement in progress.
+
+#### Real Windows late-revocation lifecycle
+
+Run the same packet observer inside a disposable lifecycle harness using
+the exact Core and sing-box, a loopback VLESS relay and isolated settings.
+Verify the original TUN is Up, record the rule identity before its owned child
+exits, and write the exact feed-generation rejection at the post-retirement
+callback. Require a drop attributed to the same rule during the callback;
+then require launch rejection, no persisted replacement, and the same rule
+present until explicit Stop. Startup, journal admission, firewall and routing
+must be real.
+The existing verifier STUN target does not replace a test-owned packet sink.
+
+Outcome on December 4, 2026: the isolated harness loaded the exact
+`b7d343b1b6fc` Core and package sing-box, and the primary TUN was Up. The
+sole standby was selected for replacement; the real VPNRouter firewall armed
+while the original held process handle was still alive. At the post-retirement
+callback the child had exited, the feed-generation marker was persisted, and
+admission changed from allowed to denied. Rejected startup left no replacement
+tunnel and restored the in-memory choice without changing the fixture YAML.
+
+The same enabled, exact-path ActiveStore rule retained its identity before
+retirement, at the callback and after the rejected launch. VPNRouter called
+create and arm once; it did not disable, delete or dispose the rule until
+explicit Stop. WFP assigned different underlying filter IDs across the
+transition; exact-path, exact-tuple drops in both sampled windows mapped back
+to that same rule. The unprotected control received valid STUN replies in
+both windows. Explicit Stop removed the block, and the protected process
+received a valid reply again. The package was unpacked only into task scratch;
+canonical settings remained byte-identical. This proves the real dispatch,
+journal and WFP enforcement for the sampled path, not a continuous external
+capture or the separate test-owned sink requirement. Cleanup removed scratch,
+found no remaining test process, rule or TUN, released the WINBRAT lease, and
+confirmed the VM stopped.
+
+### Exact platform artifact handoff
+
+On December 4, 2026, draft PR #769 still had 10 successful checks on
+`b7d343b1b6fc`. Hosted macOS run `47224960595` checked out that exact head;
+three managed stop tests passed and one was skipped. The system step passed
+helper migration, standard-user TUN start/stop, unrelated-launch refusal, DNS
+restore and PF recovery. Artifact `15782204212` matched its GitHub archive
+digest and the inner Mac ZIP matched its sidecar. The App and Core assemblies
+both embed the exact head. Fresh mac-worker preflight found one Desktop and
+one sing-box in the console session; neither was interrupted. This is current
+exact-head helper evidence, not native Desktop readiness or proxy-path proof.
+
+Android CI artifact `15784516597` from run `47224960640` is retained locally
+for the owner's device check. The GitHub archive digest matched, and its APK
+SHA-256 is `a3147e322d9054a1191c012215a47c59b0e1fefa7547f63c4a5b253a72ddc4bc`.
+It contains only `arm64-v8a`; package `com.ninitux.vpnrouter`, version
+`2.51.1-r1`, code `2051001`. The narrow offline v2/v3 verifier checked its
+signatures and rejected a one-byte mutation. The signer is not the known
+production signer. Use a spare ARM64 device without the production app; do
+not uninstall production to test this APK. Record only the version, result
+of fresh Auto-pick and selected-row continuity, Connected/Disconnect states,
+HTTPS and UDP route-attribution results, and the final teardown result. Do not
+send profiles, private logs, IP addresses or subscription URLs.
+
+The public GitHub catalog had 119 published releases; the newest with a
+canonical ARM64 APK was `v2.51.3`, published November 30, 2026. No public tag
+points to the exact PR head. A PR APK cannot be used as an in-place production
+update; the normal production-signing workflow requires an exact tag. There
+is no production-signed artifact for this acceptance candidate and no device
+receipt proving an in-place update with settings retained. Do not create a
+tag, change signing policy, or publish to close this gap.
+
+### Exact-head Astra reconciliation
+
+Astra completed the review of `b7d343b1b6fc`. Draft PR #769 has 10/10 green
+checks; the tested merge and head both have tree `846bbe801e9c`. Count the
+12 native schema checks and the successful Windows Auto-pick/HTTPS/UDP path.
+Keep Windows failure and network-change UI, and live Windows/Android
+HTTPS/UDP for all four imports (WS early data, JSON and Clash HTTPUpgrade,
+Hysteria2 port hopping), open. Late revocation passed at sampled WFP
+checkpoints only; uninterrupted enforcement needs an independent sink.
+Hosted macOS helper results do not cover native Desktop readiness or ownership.
+
+On December 4, T3 returned device access disabled; the previous Android 14
+ARM64 emulator observation on mac-worker does not establish current access.
+After device access is enabled in a new session, verify that an isolated ARM64
+target has no production install before installing the checksum-verified PR
+APK. For each controlled import, record Auto-pick success/failure, selected
+row continuity, Connected and Disconnect, HTTPS and UDP through the expected
+exit, and teardown. A clean install does not count as a signed update; that
+gate still needs a production-signed, upgrade-eligible APK and before/after
+settings checks over stable. The draft remains open; no release is authorized.
+
+### Windows Auto-pick visual acceptance
+
+On December 4, verified the archive SHA-256 for Windows CI artifact
+`15784222259` from exact-head run `47224960618` and inspected all eight
+Auto-pick captures. Idle, checking, verified winner, and no verified server
+render at both 360x850 light and 450x850 dark. The failure message says the
+choice did not change; the displayed server stays the same and the latency
+badge is gone. The fixture also asserts no settings write on the failed
+retry. The exact merge-tree Linux TRX independently passed both picker
+fixture variants and all three injected network-change timings (while
+probing, before publication, and after acceptance).
+
+This closes the planned headless Windows screenshot check, not the native
+failure or OS-reported uplink-change check. The visual fixture injects probe
+results and is not latency or routing evidence. WINBRAT was leased by an
+unrelated job; no additional native run or configuration change was made.
+Keep the Android side-by-side comparison and live gates open.
+
+### Exact-head regression and ARM64 upgrade eligibility
+
+Compared the failed Linux CI TRX at `4d7fa625` with the green exact-tree TRX
+for `b7d343b1`: nine failed cases now pass under their original names and
+the superseding ordinary-refresh/Connect case also passes. The shared-file
+Headless select/Desktop save/reopen case passed, as did all three Android
+update-session state cases, 21 sideload contract cases, the identical-reimport
+case and all six ambiguous or unsupported Clash HTTPUpgrade cases. These
+results do not substitute for Android UI, installer or traffic evidence.
+
+Independently downloaded stable ARM64 asset `812140691` for `2.51.3`; its
+bytes matched both the GitHub digest and the published sidecar. Offline APK
+v2/v3 verification of stable and the exact PR APK confirmed the same package
+ID and different signers. The manifest version codes are `2051003` (stable)
+and `2051001` (PR), so re-signing the same PR APK would not make it an
+upgrade. The current build strips the `-rN` suffix for version-code purposes.
+Require an authorized production-signed ARM64 artifact for the fix with a
+version code above `2051003`, then verify in-place install and retained
+settings on the isolated stable baseline. No install or release attempted.
+
+### Native Windows Auto-pick failure fixture
+
+Prepare a cached synthetic subscription with two closed IPv4 loopback exits.
+The native scenario must start with the first local row selected and no
+tunnel, invoke the real Auto-pick control, report no verified server, preserve
+the selection and settings, and leave no core or TUN. Keep the actual expiry,
+bad-auth, live uplink change and per-transport traffic scenarios separate.
+Use the canonical WINBRAT workflow after lease and preflight; on failure
+restore and verify the original install and settings before releasing it.
+
+The local fixture kit is retained in task scratch. Its generator passed an
+offline round-trip check for the subscription selection, fresh cache stamp,
+unique synthetic IDs, distinct nonprivileged ports and loopback-only addresses;
+invalid and overlapping ports were rejected. The runbook requires the UI to
+show both eligible rows before the click, and separates a true rejected probe
+from a no-op. WINBRAT was still leased by another job; no native launch,
+settings change, or test result was recorded for this case.
+
+On the next attempt the official WINBRAT lease was acquired and the machine
+identity matched. Read-only preflight found eight logical CPUs, 1% load,
+12,655 MiB available RAM, no pagefile use, 26.15 GiB free, no conflicting job,
+and no product process, service, TUN or named firewall rule. The three chosen
+fixture ports had no listener. The WinRM service was stopped and the verifier
+endpoint did not answer; no credential marker was found in the checked
+locations. The canonical scenario stopped before staging or changing settings.
+No remoting service was changed and no bypass was used. The lease was released
+and the hypervisor confirmed WINBRAT stopped. Retry only after the approved
+verifier endpoint and usable credentials are restored.
+
+### Transport evidence carry-forward
+
+Compared the older `8f60c946` Windows loopback receipt with `b7d343b1`.
+All 12 parser, outbound-generation, and verifier files in the scoped
+comparison are unchanged, and the Windows sing-box executable in the
+hash-verified package has the same SHA-256. The old receipt records all
+12 HTTPS/UDP combinations and failed traffic after the relays were stopped.
+The exact-head hosted TRX adds the four native schema cases, four TrustTunnel
+and Mieru traffic cases, and the owned HTTPS and STUN probe loopback cases.
+This supports the shared parser and generated configurations. It does not
+transfer the old runtime pass to the new commit or exercise the changed
+startup/ownership code, TUN routing, Android's embedded library, or public
+egress for each of the four imports. The historical Hysteria2 case started
+both relays; it does not prove traffic survives a disabled hopping port.
+
+The Linux worker was leased for a possible exact replay. The preferred SSH
+path timed out; the hypervisor confirmed the current LAN route and SSH
+accepted the pre-existing host key there. Read-only preflight found four
+CPUs, load 0.13/0.10/0.04, 11,520,096 KiB available RAM, no swap use or
+conflicting job, and only 727,836 KiB free disk. The pinned .NET SDK was
+absent. No build, SDK install, cleanup of shared data, or test was attempted.
+The worker was released and confirmed stopped.
