@@ -75,3 +75,14 @@ between the source disclosure and the manual picker. A tap should start the
 same verified selection from either list state and show its result in place.
 Keep the row a separate target from Show servers. Check it on a narrow Android
 screen, including an eligible feed, a filtered manual search and an empty pool.
+
+## Android Auto-select coverage
+
+The owner reproduced the timeout from Home. The lab log showed 3 of 21
+eligible candidates checked on the subscription before the shared 20-second
+cutoff. Repeating the action scanned the same prefix. Scan the eligible rows
+once per tap, with the existing per-candidate deadline and one verification
+session at a time. Show progress and let the same row cancel the scan. Keep
+exact-row persistence and the existing network, source and VPN-state guards.
+Verify a healthy fifth candidate after four timed-out probes, cancellation,
+and the original subscription on the native x86_64 lab build.

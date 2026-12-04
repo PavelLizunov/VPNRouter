@@ -153,7 +153,11 @@ public static partial class Strings
     internal static string SmpAutoPickHint => Ru ? "Проверит серверы и выберет рабочий" : "Tests servers and picks a working one";
     internal static string SmpAutoPickChecking => Ru ? "Проверяем серверы…" : "Checking servers…";
     internal static string SmpAutoPickFailed => Ru ? "Не удалось подтвердить ни один сервер. Выбор не изменён." : "No server could be verified. Your selection is unchanged.";
-    internal static string SmpAutoPickBudgetReached => Ru ? "Не успели проверить все серверы. Выбор не изменён." : "Time ran out before all servers could be checked. Your selection is unchanged.";
+    internal static string SmpAutoPickProgress(int completed, int total) => Ru
+        ? $"Проверено {completed} из {total}. Нажмите для отмены."
+        : $"Checked {completed} of {total}. Tap to cancel.";
+    internal static string SmpAutoPickStopping => Ru ? "Останавливаем проверку…" : "Stopping the check…";
+    internal static string SmpAutoPickInterrupted => Ru ? "Проверка прервалась. Попробуйте ещё раз." : "The check was interrupted. Try again.";
     internal static string SmpAutoPickVpnOff => Ru ? "Для проверки отключите VPN." : "Disconnect the VPN to check servers.";
     internal static string SmpAutoPickWinner(string name) => Ru ? $"Выбран: {name}" : $"Selected: {name}";
     internal static string SmpAutoPickLatency(int ms) => Ru ? $"{ms} мс" : $"{ms} ms";
