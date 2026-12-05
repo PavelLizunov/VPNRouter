@@ -427,12 +427,15 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private Task UpdateZapretAsync() => TryUpdateZapretAsync();
 
-    private async Task<bool> TryUpdateZapretAsync()
+    private enum ZapretUpdateOutcome { Blocked, Installed, AcquisitionFailed }
+
+    private async Task<ZapretUpdateOutcome> TryUpdateZapretAsync()
     {
 #if PLATFORM_WINDOWS
-        if (!IsZapretMagicButtonEnabled || _disposed) return false;
+        if (!IsZapretMagicButtonEnabled || _disposed) return ZapretUpdateOutcome.Blocked;
         IsZapretDownloading = true;
         bool hadOwnedProcess = _zapret?.HasOwnedProcess == true;
+        bool published = false;
         ZapretStatus = IsRussian ? "Загрузка zapret..." : "Downloading zapret...";
 
         try
@@ -445,27 +448,43 @@ public partial class MainWindowViewModel
             if (_zapret.HasDriverConflict())
             {
                 ZapretStatus = Core.Localization.Strings.ZapretServiceOutcome(ZapretActions.ServiceApply.Conflict);
-                return false;
+                return ZapretUpdateOutcome.Blocked;
             }
             var updater = CreateZapretUpdater(_logger);
             updater.StatusChanged += s =>
                 Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (IsZapretDownloading) ZapretStatus = s; });
 
             await updater.DownloadAndExtractAsync(System.Threading.CancellationToken.None, _zapret);
+            published = true;
             ZapretEnabled = false;
+            if (_disposed || _restartReserved) return ZapretUpdateOutcome.Blocked;
 
-            LoadZapretStrategies();
+            using (var packagePin = ZapretRuntimeDirectory.TryLockInstallation(ZapretRuntimeDirectory.Root))
+            {
+                if (packagePin == null)
+                {
+                    ZapretStatus = ZapretDownloadBusyStatus;
+                    return ZapretUpdateOutcome.Blocked;
+                }
+                LoadZapretStrategies();
+                SetProperty(ref _gameFilterModeIndex, (int?)ZapretActions.GetConfiguredGameFilterMode() ?? -1, nameof(GameFilterModeIndex));
+                SetProperty(ref _ipSetModeIndex, (int)ZapretActions.GetIpSetMode(), nameof(IpSetModeIndex));
+                SetProperty(ref _zapretAutoUpdateCheck, ZapretActions.IsAutoUpdateCheckEnabled(), nameof(ZapretAutoUpdateCheck));
+            }
 
             var migration = await ZapretLegacyServices.RetryAsync(_logger);
             ZapretStatus = migration.Message ?? (IsRussian
                 ? $"zapret {ZapretVersionText} установлен"
                 : $"zapret {ZapretVersionText} installed");
-            return true;
+            return ZapretUpdateOutcome.Installed;
         }
         catch (VPNRouter.Core.Services.ZapretDownloadException zex)
         {
             _logger.Warning("[VM] Zapret download failed: {Category} {Msg}", zex.Category, zex.Message);
             ZapretStatus = FormatZapretError(zex);
+            if (!published && zex.Category is (ZapretErrorCategory.GitHubRateLimit or ZapretErrorCategory.GitHubServerError
+                or ZapretErrorCategory.Network or ZapretErrorCategory.Corrupted or ZapretErrorCategory.Invalid))
+                return ZapretUpdateOutcome.AcquisitionFailed;
         }
         catch (Exception ex)
         {
@@ -473,6 +492,8 @@ public partial class MainWindowViewModel
             ZapretStatus = IsRussian
                 ? $"Ошибка загрузки: {ex.Message}"
                 : $"Download error: {ex.Message}";
+            if (!published && ex is (System.Net.Http.HttpRequestException or System.Text.Json.JsonException))
+                return ZapretUpdateOutcome.AcquisitionFailed;
         }
         finally
         {
@@ -480,17 +501,20 @@ public partial class MainWindowViewModel
             IsZapretDownloading = false;
         }
 #endif
-        return false;
+        return ZapretUpdateOutcome.Blocked;
     }
 
 #if PLATFORM_WINDOWS
+    private string ZapretDownloadBusyStatus => IsRussian
+        ? "Загрузка уже идёт — дождитесь завершения."
+        : "Download already in progress — wait for it to finish.";
+
     private string FormatZapretError(VPNRouter.Core.Services.ZapretDownloadException zex)
     {
         return zex.Category switch
         {
-            VPNRouter.Core.Services.ZapretErrorCategory.Concurrent => IsRussian
-                ? "Загрузка уже идёт — дождитесь завершения."
-                : "Download already in progress — wait for it to finish.",
+            VPNRouter.Core.Services.ZapretErrorCategory.Concurrent => ZapretDownloadBusyStatus,
+            VPNRouter.Core.Services.ZapretErrorCategory.Blocked => zex.Message,
             VPNRouter.Core.Services.ZapretErrorCategory.GitHubRateLimit => IsRussian
                 ? "GitHub временно ограничил запросы. Попробуйте через ~15 минут."
                 : "GitHub rate-limited us. Try again in ~15 minutes.",
@@ -532,7 +556,7 @@ public partial class MainWindowViewModel
 
         if (!VPNRouter.Core.Services.ZapretUpdater.IsInstalled())
         {
-            if (!await TryUpdateZapretAsync()) return;
+            if (await TryUpdateZapretAsync() != ZapretUpdateOutcome.Installed) return;
             if (_disposed || _restartReserved || !VPNRouter.Core.Services.ZapretUpdater.IsInstalled()) return;
         }
 
@@ -638,34 +662,85 @@ public partial class MainWindowViewModel
             return;
         }
 
-        if (!ZapretUpdater.IsInstalled())
+        bool installed = false;
+        string? localTag = null;
+        try
         {
-            ZapretStatus = Strings.ZapretOneTapDownloading;
-            if (!await TryUpdateZapretAsync()) return;
-            if (!ZapretUpdater.IsInstalled()) return;
-        }
-        else
-        {
-            var localTag = ZapretUpdater.GetLocalVersion();
-            if (ZapretUpdater.ShouldUpdateToCompatibleRelease(localTag))
+            var root = ZapretRuntimeDirectory.Root;
+            if (Directory.Exists(root))
             {
-                const string targetTag = ZapretUpdater.CompatibleReleaseTag;
-                _logger.Information(
-                    "[VM] OneTap: Zapret update available {Local} → {Remote}, auto-applying",
-                    localTag, targetTag);
-                ZapretStatus = IsRussian
-                    ? $"Обновление Zapret до {targetTag}…"
-                    : $"Updating Zapret to {targetTag}…";
-                if (!await TryUpdateZapretAsync())
+                using var selectionPin = ZapretRuntimeDirectory.TryLockInstallation(root);
+                if (selectionPin == null)
                 {
-                    if (_disposed || _restartReserved || !ZapretUpdater.IsInstalled()
-                        || _zapret?.HasDriverConflict() == true)
-                        return;
-                    _logger.Information("[VM] OneTap: continuing with installed Zapret after update failure");
+                    ZapretStatus = ZapretDownloadBusyStatus;
+                    return;
                 }
+                installed = ZapretUpdater.IsInstalled();
+                if (installed) localTag = ZapretUpdater.GetLocalVersion();
             }
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The updater can repair an unreadable installation under its own lock.
+            _logger.Debug(ex, "[VM] OneTap: could not read the installed Zapret package");
+        }
 
+        var outcome = ZapretUpdateOutcome.Installed;
+        if (!installed)
+        {
+            ZapretStatus = Strings.ZapretOneTapDownloading;
+            if (await TryUpdateZapretAsync() != ZapretUpdateOutcome.Installed) return;
+        }
+        else if (ZapretUpdater.ShouldUpdateToCompatibleRelease(localTag))
+        {
+            const string targetTag = ZapretUpdater.CompatibleReleaseTag;
+            _logger.Information("[VM] OneTap: Zapret update available {Local} → {Remote}, auto-applying", localTag, targetTag);
+            ZapretStatus = IsRussian ? $"Обновление Zapret до {targetTag}…" : $"Updating Zapret to {targetTag}…";
+            outcome = await TryUpdateZapretAsync();
+        }
+
+        if (outcome == ZapretUpdateOutcome.Blocked || _disposed || !IsZapretMagicButtonEnabled) return;
+        bool fallback = outcome == ZapretUpdateOutcome.AcquisitionFailed;
+        try
+        {
+            var root = ZapretRuntimeDirectory.Root;
+            if (!Directory.Exists(root)) return;
+            using var packagePin = ZapretRuntimeDirectory.TryLockInstallation(root);
+            if (packagePin == null)
+            {
+                if (!fallback) ZapretStatus = ZapretDownloadBusyStatus;
+                return;
+            }
+            if (ZapretRuntimeDirectory.HasWinws2(root))
+            {
+                if (!fallback) ZapretStatus = Core.Localization.Strings.ZapretWinws2PackageRetained;
+                return;
+            }
+            if (fallback)
+            {
+                if ((ZapretRuntimeDirectory.TestRoot == null && !ZapretAutoStrategy.IsRunningAsAdmin()) ||
+                    _zapret is not { HasOwnedProcess: false } || _zapret.HasDriverConflict() ||
+                    ZapretAutoStrategy.AnyWinwsRunning() ||
+                    !ZapretRuntimeDirectory.WithPackage(ZapretUpdater.HasUsableInstalledPackage))
+                    return;
+                _logger.Information("[VM] OneTap: continuing with installed Zapret after update failure");
+            }
+            else if (!ZapretUpdater.IsInstalled()) return;
+
+            await PrepareOneClickZapretAsync();
+            await ProbeAndStartZapretAsync(packagePinned: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.Warning(ex, "[VM] OneTap: could not pin the installed Zapret package");
+            if (!fallback) ZapretStatus = IsRussian ? $"Ошибка: {ex.Message}" : $"Error: {ex.Message}";
+        }
+#endif
+    }
+
+#if PLATFORM_WINDOWS
+    private async Task PrepareOneClickZapretAsync()
+    {
         if (!DiscordHostsInstalled)
         {
             try
@@ -703,12 +778,8 @@ public partial class MainWindowViewModel
         {
             _logger.Warning(ex, "[VM] OneTap: Game filter default-set failed (non-fatal)");
         }
-
-        await ProbeAndStartZapretAsync();
-#endif
     }
 
-#if PLATFORM_WINDOWS
     private bool _forceFreshProbe;
 #endif
 
@@ -939,7 +1010,7 @@ public partial class MainWindowViewModel
         CancellationToken, Task<ZapretAutoStrategy.StrategySweepResult>> InstalledProbe { get; set; } =
             ZapretAutoStrategy.RunInstalledProbeAsync;
 
-    private async Task ProbeAndStartZapretAsync()
+    private async Task ProbeAndStartZapretAsync(bool packagePinned = false)
     {
         if (!IsZapretMagicButtonEnabled || _disposed) return;
         if (ReportOtherZapretInstance()) return;
@@ -967,7 +1038,7 @@ public partial class MainWindowViewModel
                 ReportSweepWithoutWinner("missing_package");
                 return;
             }
-            using var installLock = ZapretRuntimeDirectory.LockInstallation(ZapretRuntimeDirectory.Root);
+            using var installLock = packagePinned ? null : ZapretRuntimeDirectory.LockInstallation(ZapretRuntimeDirectory.Root);
             if (!ZapretUpdater.IsInstalled())
             {
                 ReportSweepWithoutWinner("missing_package");

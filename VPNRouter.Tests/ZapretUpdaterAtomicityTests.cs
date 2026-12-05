@@ -171,4 +171,31 @@ public sealed class ZapretUpdaterAtomicityTests : IDisposable
         Assert.Equal("previous", File.ReadAllText(previousFile));
         Assert.False(Directory.Exists(Live + ".previous"));
     }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void PublicationRefusesWinws2BeforeSeedingOrDetachingEitherPackage(bool haveActive, bool inPrevious)
+    {
+        if (haveActive)
+        {
+            Directory.CreateDirectory(Live);
+            File.WriteAllText(Path.Combine(Live, "version.txt"), "existing");
+        }
+        var protectedBin = Directory.CreateDirectory(Path.Combine(inPrevious ? Live + ".previous" : Live, "bin")).FullName;
+        var winws2 = Path.Combine(protectedBin, "winws2.exe");
+        File.WriteAllText(winws2, "fixture");
+        var staged = Directory.CreateDirectory(Path.Combine(_root, "staged")).FullName;
+
+        var error = Assert.Throws<ZapretDownloadException>(() => ZapretUpdater.PublishVerifiedPackage(staged,
+            () => throw new InvalidOperationException("the package must never be detached")));
+
+        Assert.Equal(ZapretErrorCategory.Blocked, error.Category);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(staged));
+        Assert.Equal(haveActive, Directory.Exists(Live));
+        if (haveActive) Assert.Equal("existing", File.ReadAllText(Path.Combine(Live, "version.txt")));
+        Assert.Equal("fixture", File.ReadAllText(winws2));
+        Assert.Equal(inPrevious, Directory.Exists(Live + ".previous"));
+    }
 }

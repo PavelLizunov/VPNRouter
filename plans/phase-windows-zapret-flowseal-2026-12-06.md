@@ -54,3 +54,70 @@ Hosted Windows CI reached the regression tests at `5a3240de`. Two cases
 expected a single metadata request, but the existing retry policy makes three
 attempts. The fixture now checks whether a request was made and asserts the
 package, probe, and driver-conflict outcomes independently of the retry count.
+
+## Astra subsystem audit
+
+Reviewed baseline `fcf210ce` and green PR head `fb61a079`. The official ZIP
+contains an Off IPSet sentinel and a populated restore list. Preserve the
+installed Loaded list when the replacement would change its mode, and retain
+the user restore list ahead of the shipped default on first migration. Cover
+the real two-file layout with synthetic package fixtures.
+
+Treat update-lock contention as a terminal OneTap outcome. Keep the fallback
+for failed acquisition when a usable installed package remains. Cover a lock
+acquired after OneTap has already read the installed version. A package with
+`winws2.exe` can belong to an existing Windows service. Keep it intact when
+the updater cannot establish that replacement is safe.
+
+Review pre-existing SCM, settings presentation, and diagnostics findings
+independently of these package changes. Hosted tests do not validate live
+WinDivert or an installed Windows service on WINBRAT.
+
+The exact `fb61a079` Windows CI suite passed 5,508 tests with 47 skips,
+including all 281 Zapret tests. Ubuntu passed 5,277 tests with 108 skips.
+The added OneTap test confirmed the first-install, driver-conflict, and
+installed-version fallback outcomes. The Astra audit identified contention,
+partial installations, and the stock archive's IPSet layout as gaps in
+those fixtures. The malformed hosts block and SCM issues predate this PR.
+
+The compatibility follow-up separates failed acquisition from blocked
+updates. OneTap uses a nonblocking package pin and validates the retained
+installation before changing settings. Publication leaves Winws2 files in
+the active and previous runtime intact. The added fixtures cover lock
+contention after metadata lookup starts, partial installations, and the
+official archive's IPSet layout. First-install controls read the effective
+game filter, IPSet and update flag from the installed package. The final
+source review also added coverage for a missing strategy input, a previous
+Winws2 directory without an active package, and an imported game filter.
+
+The next candidate tag is provisionally `v2.51.4-r3`. The visible T3 Android
+inventory contains two x86_64 devices. The native ARM64 upgrade remains an
+open release-ledger item; the owner waiver applied to r2 only.
+
+### Follow-up verification
+
+- Hosts: a malformed or ambiguous managed block leaves the original file intact.
+  Complete blocks still remove only their own entries.
+- Installer and service: desktop shutdown confirms helper exit before file
+  replacement. Driver-only migration keeps a retryable state until the target
+  image exists. Manual and automatic launch respect the same owner, and a failed
+  SCM restart remains retryable without changing an intentionally stopped service.
+- Probe and UI: measured successes and failed attempts have separate timestamps.
+  Manual starts report process state without creating a verified score. Late
+  exit and cancellation with an owned running trial converge on the right state.
+- Settings and metadata: installed controls reflect the effective settings.
+  The update flag and its description agree with runtime behavior. Malformed
+  release metadata preserves the existing package and returns a typed error.
+
+### WINBRAT verification route
+
+The harness confirmed fixed VM 100 was stopped with no live lease. Acquire a
+fresh worker lease through the permanent-worker mutex after the tested commit
+is green. Run the identity, capacity and conflicting-job preflight before the
+build. Use a detached checkout at the exact SHA, retain the Windows ZIP and
+checksum, and deploy through the canonical verifier.
+
+Use a temporary test baseline for settings and hosts. Exercise official
+Flowseal download, update with a non-default IPSet and synthetic list entry,
+OneTap with an installed 1.10.4, and Stop. Confirm package identity, retained
+settings and process exit. Restore the test baseline and release the lease.

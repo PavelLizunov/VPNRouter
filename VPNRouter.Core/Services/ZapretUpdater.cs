@@ -27,6 +27,7 @@ public enum ZapretErrorCategory
     FileSystem,
     Concurrent,
     Unknown,
+    Blocked,
 }
 
 public class ZapretUpdater
@@ -340,6 +341,10 @@ public class ZapretUpdater
                 {
                     throw;
                 }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
                 catch (Exception ex)
                 {
                     _logger.Error(ex, "[ZapretUpdater] Extract/install failed");
@@ -488,7 +493,7 @@ public class ZapretUpdater
         }
     }
 
-    private static void ValidatePackage(string root)
+    private static void ValidatePackage(string root, bool verifyStrategyFiles = false)
     {
         string[] required =
         [
@@ -506,8 +511,51 @@ public class ZapretUpdater
         if (!Directory.EnumerateFiles(root, "general*.bat").Any(file =>
                 ExtractWinwsArgs(file, "%BIN%", "%LISTS%") is { } options &&
                 (options.Contains("--wf-tcp=", StringComparison.Ordinal) || options.Contains("--wf-udp=", StringComparison.Ordinal)) &&
-                options.Contains("--dpi-desync=", StringComparison.Ordinal)))
+                options.Contains("--dpi-desync=", StringComparison.Ordinal) &&
+                (!verifyStrategyFiles || StrategyFilesExist(root, options))))
             throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "The Zapret package has no usable strategy.");
+    }
+
+    private static bool StrategyFilesExist(string package, string options)
+    {
+        foreach (var argument in FirewallManager.SplitShellArgs(options))
+        {
+            var separator = argument.IndexOf('=');
+            if (separator < 0) continue;
+            var value = argument[(separator + 1)..];
+            string directory;
+            string relative;
+            if (value.StartsWith("%BIN%", StringComparison.OrdinalIgnoreCase))
+            {
+                directory = "bin";
+                relative = value[5..];
+            }
+            else if (value.StartsWith("%LISTS%", StringComparison.OrdinalIgnoreCase))
+            {
+                directory = "lists";
+                relative = value[7..];
+            }
+            else continue;
+
+            var root = Path.Combine(package, directory) + Path.DirectorySeparatorChar;
+            var path = Path.GetFullPath(relative, root);
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (!path.StartsWith(root, comparison) || !File.Exists(path)) return false;
+        }
+        return true;
+    }
+
+    internal static bool HasUsableInstalledPackage(string package)
+    {
+        try
+        {
+            ValidatePackage(package, verifyStrategyFiles: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is ZapretDownloadException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     private static bool IsAmd64Image(FileInfo file)
@@ -698,15 +746,23 @@ public class ZapretUpdater
         var target = Path.Combine(lists, name);
         var backup = target + ".backup";
         var hasProtectedBackup = File.Exists(source + ".backup");
+        var hasUserBackup = hasProtectedBackup;
         if (hasProtectedBackup) File.Copy(source + ".backup", backup, overwrite: true);
-        else if (ReadLegacyList(legacy, name + ".backup") is { } saved) File.WriteAllText(backup, saved);
+        else if (ReadLegacyList(legacy, name + ".backup") is { } saved &&
+                 ZapretActions.ClassifyIpSet(saved) == ZapretActions.IpSetMode.Loaded)
+        {
+            File.WriteAllText(backup, saved);
+            hasUserBackup = true;
+        }
 
         var hasActive = File.Exists(source);
         var mode = ZapretActions.GetIpSetMode(package);
         if (installed)
         {
             if (!hasActive) File.WriteAllText(target, "");
-            else if (mode != ZapretActions.IpSetMode.Loaded || !File.Exists(target)) File.Copy(source, target, overwrite: true);
+            else if (mode != ZapretActions.IpSetMode.Loaded || !File.Exists(target) ||
+                     ZapretActions.ClassifyIpSet(File.ReadAllText(target)) != mode)
+                File.Copy(source, target, overwrite: true);
             return;
         }
 
@@ -715,7 +771,7 @@ public class ZapretUpdater
         {
             File.Copy(source, target, overwrite: true);
             // A new Any/None choice can mask the only old copy of the loaded list.
-            if (mode != ZapretActions.IpSetMode.Loaded && !File.Exists(backup) &&
+            if (mode != ZapretActions.IpSetMode.Loaded && !hasUserBackup &&
                 ReadLegacyList(legacy, name) is { } previous && ZapretActions.ClassifyIpSet(previous) == ZapretActions.IpSetMode.Loaded)
                 File.WriteAllText(backup, previous);
             return;
@@ -788,6 +844,8 @@ public class ZapretUpdater
         ZapretRuntimeDirectory.WithPackage(destination =>
         {
             if (!Directory.Exists(staged)) throw new DirectoryNotFoundException(staged);
+            if (ZapretRuntimeDirectory.HasWinws2(Path.GetDirectoryName(destination)!))
+                throw new ZapretDownloadException(ZapretErrorCategory.Blocked, Localization.Strings.ZapretWinws2PackageRetained);
             SeedUserLists(staged, destination);
             if (owner?.HasDriverConflict() == true)
                 throw new InvalidOperationException(Localization.Strings.ZapretServiceOutcome(ZapretActions.ServiceApply.Conflict));

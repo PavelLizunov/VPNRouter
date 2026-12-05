@@ -80,6 +80,14 @@ internal static class ZapretRuntimeDirectory
         }
     }
 
+    internal static IDisposable? TryLockInstallation(string root)
+    {
+        if (!Monitor.TryEnter(PinnedRoots)) return null;
+        try { return LockInstallation(root); }
+        catch (IOException ex) when (IsLockContention(ex)) { return null; }
+        finally { Monitor.Exit(PinnedRoots); }
+    }
+
     private sealed class InstallationPin(string root, FileStream file) : IDisposable
     {
         private bool _disposed;
@@ -124,7 +132,8 @@ internal static class ZapretRuntimeDirectory
 
         var package = Path.Combine(root, "zapret");
         var previous = package + ".previous";
-        if (!Directory.Exists(package) && Directory.Exists(previous)) Directory.Move(previous, package);
+        if (!Directory.Exists(package) && Directory.Exists(previous) && !HasWinws2(root))
+            Directory.Move(previous, package);
         return package;
     }
 
@@ -137,6 +146,7 @@ internal static class ZapretRuntimeDirectory
         }
         catch (Exception ex) when (repair && (ex is IOException or UnauthorizedAccessException))
         {
+            if (HasWinws2(root)) throw;
             // The update lock is outside the quarantined tree. Keep untrusted files for manual recovery.
             var detached = root + ".quarantine-" + Guid.NewGuid().ToString("N");
             if (Directory.Exists(root)) Directory.Move(root, detached);
@@ -146,6 +156,11 @@ internal static class ZapretRuntimeDirectory
             CheckInstallation(root);
         }
     }
+
+    // Publication can remove the previous directory as well as replace the active package.
+    internal static bool HasWinws2(string root) =>
+        File.Exists(Path.Combine(root, "zapret", "bin", "winws2.exe")) ||
+        File.Exists(Path.Combine(root, "zapret.previous", "bin", "winws2.exe"));
 
     [SupportedOSPlatform("windows")]
     private static void CheckInstallation(string root)

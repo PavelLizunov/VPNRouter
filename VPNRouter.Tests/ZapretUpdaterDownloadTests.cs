@@ -121,15 +121,20 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     }
 
     private static byte[] Package(string prefix = "", string? service = null, string? strategy = null,
-        Func<string, byte[]>? image = null)
+        Func<string, byte[]>? image = null, bool stockOffIpSet = false)
     {
         image ??= PeImage;
-        return ZipBytes((prefix + "bin/winws.exe", image("winws.exe")), (prefix + "bin/WinDivert.dll", image("WinDivert.dll")),
+        List<(string Path, byte[] Content)> entries =
+        [
+            (prefix + "bin/winws.exe", image("winws.exe")), (prefix + "bin/WinDivert.dll", image("WinDivert.dll")),
             (prefix + "bin/cygwin1.dll", image("cygwin1.dll")), (prefix + "bin/WinDivert64.sys", image("WinDivert64.sys")),
             (prefix + "service.bat", Encoding.UTF8.GetBytes(service ?? "@echo off")), (prefix + "utils/test zapret.ps1", "# fixture"u8.ToArray()),
             (prefix + "utils/check_updates.enabled", "enabled"u8.ToArray()), (prefix + "lists/list-general.txt", "example.com"u8.ToArray()),
-            (prefix + "lists/ipset-all.txt", "203.0.113.0/24"u8.ToArray()),
-            (prefix + "general.bat", Encoding.UTF8.GetBytes(strategy ?? "start \"\" \"%BIN%winws.exe\" --wf-tcp=443 --dpi-desync=fake")));
+            (prefix + "lists/ipset-all.txt", (stockOffIpSet ? "203.0.113.113/32\r\n"u8 : "203.0.113.0/24"u8).ToArray()),
+            (prefix + "general.bat", Encoding.UTF8.GetBytes(strategy ?? "start \"\" \"%BIN%winws.exe\" --wf-tcp=443 --dpi-desync=fake"))
+        ];
+        if (stockOffIpSet) entries.Add((prefix + "lists/ipset-all.txt.backup", "203.0.113.0/24"u8.ToArray()));
+        return ZipBytes(entries.ToArray());
     }
 
     private static string ReleaseJson(string? zipUrl, byte[]? archive = null, string? zipball = null, string tag = ReleaseTag)
@@ -151,9 +156,9 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         return (updater, http, status);
     }
 
-    internal static FakeHttpClient ReleaseForGuiUpdate(bool validPackage)
+    internal static FakeHttpClient ReleaseForGuiUpdate(bool validPackage, bool stockOffIpSet = false)
     {
-        var zip = validPackage ? Package() : Zip(("notes.txt", "fixture without a package"));
+        var zip = validPackage ? Package(stockOffIpSet: stockOffIpSet) : Zip(("notes.txt", "fixture without a package"));
         return new FakeHttpClient().Setup(ApiUrl, ReleaseJson(ZipUrl, zip)).SetupStream(ZipUrl, zip);
     }
 
@@ -376,6 +381,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     [Theory]
     [InlineData(ZapretActions.IpSetMode.None)]
     [InlineData(ZapretActions.IpSetMode.Any)]
+    [InlineData(ZapretActions.IpSetMode.Loaded)]
     public async Task Download_UpgradePreservesTheListForReturningToLoaded(ZapretActions.IpSetMode mode)
     {
         await InstallPreviousFixture();
@@ -384,10 +390,15 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         File.WriteAllText(list, loaded);
         ZapretActions.SetIpSetMode(mode);
 
-        await InstallFixture();
+        await InstallFixture(Package(stockOffIpSet: true));
 
         Assert.Equal(ReleaseTag, ZapretUpdater.GetLocalVersion());
         Assert.Equal(mode, ZapretActions.GetIpSetMode());
+        if (mode == ZapretActions.IpSetMode.Loaded)
+        {
+            Assert.Equal(loaded, File.ReadAllText(list));
+            return;
+        }
         Assert.Equal(mode == ZapretActions.IpSetMode.None ? "203.0.113.113/32" : "", File.ReadAllText(list));
         Assert.Equal(loaded, File.ReadAllText(list + ".backup"));
         ZapretActions.SetIpSetMode(ZapretActions.IpSetMode.Loaded);
@@ -485,7 +496,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         WriteLegacy("utils/legacy.ps1", "old helper fixture");
         Assert.False(Directory.Exists(ZapretUpdater.PackageDisplayPath));
 
-        await InstallFixture();
+        await InstallFixture(Package(stockOffIpSet: true));
 
         Assert.Equal(ReleaseTag, ZapretUpdater.GetLocalVersion());
         Assert.Equal(ZapretActions.GameFilterMode.TcpOnly, ZapretActions.GetGameFilterMode());
@@ -592,7 +603,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         else File.WriteAllText(Path.Combine(lists, "ipset-all.txt.backup"), "192.0.2.3");
         ZapretActions.SetAutoUpdateCheck(true); // Both protected subdirectories now exist.
 
-        await InstallFixture();
+        await InstallFixture(Package(stockOffIpSet: true));
 
         string Read(string name) => File.ReadAllText(Path.Combine(lists, name)).Trim();
         Assert.Equal(protectInclude ? "" : "old-include.example", Read("list-general-user.txt"));
@@ -617,7 +628,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         ZapretActions.SetIpSetMode(ZapretActions.IpSetMode.Loaded);
         ZapretActions.SetIpSetMode(mode);
 
-        await InstallFixture();
+        await InstallFixture(Package(stockOffIpSet: true));
 
         var list = Path.Combine(ZapretUpdater.ListsDir, "ipset-all.txt");
         Assert.Equal(mode, ZapretActions.GetIpSetMode());
@@ -642,7 +653,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         var list = Path.Combine(ZapretUpdater.ListsDir, "ipset-all.txt");
         if (protectedBackup) File.WriteAllText(list + ".backup", "192.0.2.3");
 
-        await InstallFixture();
+        await InstallFixture(Package(stockOffIpSet: true));
 
         Assert.Equal(ZapretActions.IpSetMode.Loaded, ZapretActions.GetIpSetMode());
         Assert.Equal(expected, File.ReadAllText(list).Trim());

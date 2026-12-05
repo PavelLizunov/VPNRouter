@@ -82,6 +82,10 @@ public static partial class Strings
         ? "Не удалось подтвердить остановку Zapret. Повторите остановку."
         : "Zapret exit is unconfirmed. Try stopping it again.";
 
+    internal static string ZapretWinws2PackageRetained => Ru
+        ? "Существующий пакет Zapret содержит winws2.exe, который может использоваться службой Windows. Файлы сохранены."
+        : "The existing Zapret package contains winws2.exe, which may be used by a Windows service. Its files were retained.";
+
     internal static string MainServiceOwnerConflict => Ru
         ? "Образ службы не соответствует этой редакции. Для службы в другом каталоге используйте CLI её установки."
         : "The registered service image does not match this edition. Use the CLI from its installation to manage a relocated service.";
