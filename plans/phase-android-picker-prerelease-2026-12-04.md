@@ -358,3 +358,29 @@ The engine kept the original accepted tunnel and its config, started no
 replacement, and Desktop cleared the verification badge while retaining the
 saved row identity. The matched control released the gate without revocation
 and replaced the original handle with the selected row. Both cases passed.
+
+## Windows SCM continuity and guarded cold start
+
+WINBRAT ran the exact `84da4336` App, CLI, Core and Service with SDK
+10.0.404 and the pinned `1.14.7-vpnctl.1` Windows runtime. Preflight
+recorded eight logical CPUs at 2% load, 12,775 MiB available RAM, no
+pagefile use, 23.94 GiB free, and no competing job.
+
+A transient LocalSystem SCM service launched the real sing-box and brought
+up TUN from isolated settings. The exact Avalonia Desktop ran in a separate
+headless process and adopted the running tunnel through runtime polling.
+After CLI rejected the feed, the Home routing radio saved full mode without
+an Apply stamp. The service logged the deferred write and emitted no Apply
+receipt. The Desktop background timer fetched an HTTP 503. Each action
+retained the SCM manager, the sing-box PID and creation time, the generated
+tunnel config, and the Up adapter.
+
+The real CLI Start and the SCM autostart each reached the guarded cold
+spawn with a staged config. The separate fixture process published the
+rejection marker under the spawn-order lock. Both launchers refused, removed
+the staged config, and produced zero sing-box process starts. WMI recorded
+each matching version control. For nested pre-start failover, the exact
+engine received a synthetic dead outbound config. A separate CLI process
+wrote the rejection before the nested start, which refused and preserved
+the original selection. A matched control launched real sing-box with the
+replacement row.
