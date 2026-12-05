@@ -366,6 +366,19 @@ public class SplitTunnelProtocolTests
     }
 
     [Fact]
+    public void ProbeUplinkDoesNotGuessWhenEthernetAndWifiAreBothUp()
+    {
+        var wired = Nic("Ethernet") with { Index = 5 };
+        var wireless = Nic("Wi-Fi", NetworkInterfaceType.Wireless80211) with { Index = 9 };
+        var ipv6Only = wireless with { V4 = null, V6 = IPAddress.Parse("2001:db8::2"), HasV4Gateway = false };
+
+        Assert.Null(P.PickUnambiguousProbeInterface([wired, wireless]));
+        Assert.Null(P.PickUnambiguousProbeInterface([wireless, wired]));
+        Assert.Null(P.PickUnambiguousProbeInterface([wired, ipv6Only]));
+        Assert.Equal<NicSnapshot?>(wireless, P.PickUnambiguousProbeInterface([wired with { IsUp = false }, wireless]));
+    }
+
+    [Fact]
     public void ShouldEngage_WindowsSplitExcludeWithApps_NotOff_True()
     {
         Assert.True(SplitTunnelPolicy.ShouldEngage(

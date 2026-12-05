@@ -604,8 +604,8 @@ public partial class MainWindowViewModel
     {
         IsSimpleMode = true;
 
-        var configMode = _settings.App.ConfigMode ?? "generated";
-        IsSubscribeMode = configMode.Equals("subscribe", StringComparison.OrdinalIgnoreCase);
+        var configMode = _settings.App.ConfigMode?.Trim() ?? "generated";
+        IsSubscribeMode = IsSubscribeConfig(configMode);
         SmpInput = IsSubscribeMode && SimpleServerPreference == null
             ? _settings.App.Subscriptions.FirstOrDefault(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url))?.Url ?? string.Empty
             : string.Empty;
@@ -720,13 +720,14 @@ public partial class MainWindowViewModel
         {
             var vm = new ServerViewModel(entry);
             Servers.Add(vm);
-            if (!string.IsNullOrEmpty(_settings.Vless.ActiveServer) &&
+            if (activeServer == null && !string.IsNullOrEmpty(_settings.Vless.ActiveServer) &&
                 entry.Name?.Equals(_settings.Vless.ActiveServer, StringComparison.OrdinalIgnoreCase) == true)
                 activeServer = vm;
         }
         ServerViewModel.RefreshUdpSiblingFlags(Servers);
         ServerViewModel.RefreshProviderRiskFlags(Servers);
-        SelectedServer = activeServer ?? Servers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
+        SelectedServer = Servers.FirstOrDefault(row => _settings.Vless.IsExactActiveServer(row.SourceEntry)) ??
+            activeServer ?? Servers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
 
         MarkOrphanServers();
     }
@@ -742,8 +743,7 @@ public partial class MainWindowViewModel
                 Url = _settings.App.SubscriptionUrl,
                 Enabled = true,
                 Servers = _settings.App.SubscriptionServers ?? new(),
-                LastServerCount = (_settings.App.SubscriptionServers ?? new()).Count,
-                LastRefreshedAt = DateTimeOffset.UtcNow
+                LastServerCount = (_settings.App.SubscriptionServers ?? new()).Count
             });
             _logger.Information("[VM] Migrated legacy subscription_url → Subscriptions[0]");
         }
@@ -786,7 +786,7 @@ public partial class MainWindowViewModel
     }
 
     [RelayCommand]
-    private Task ApplyPendingChangesAsync() => ApplyPendingChangesInternalAsync(forceRestart: false);
+    private Task ApplyPendingChangesAsync() => ApplyPendingChangesInternalAsync(forceRestart: false, explicitServiceApply: true);
 
     [RelayCommand]
     private void SwitchToSplitTunnel()
@@ -798,7 +798,7 @@ public partial class MainWindowViewModel
     }
 
     /// <returns>True when the active tunnel manager confirmed the settings.</returns>
-    private async Task<bool> ApplyPendingChangesInternalAsync(bool forceRestart)
+    private async Task<bool> ApplyPendingChangesInternalAsync(bool forceRestart, bool explicitServiceApply = false)
     {
         if (!CanApplyAppChanges) return false;
         CancelCategoryVerification();
@@ -808,17 +808,23 @@ public partial class MainWindowViewModel
         {
             if (IsServiceManagedVpn)
             {
+                if (!explicitServiceApply)
+                {
+                    SaveSettings();
+                    return false;
+                }
 #if PLATFORM_WINDOWS
                 var service = await Task.Run(Services.WindowsServiceHelper.GetState);
                 var serviceName = Services.WindowsServiceHelper.ServiceName;
                 var previous = ServiceSettingsReceipt.Read(serviceName)?.FirstOrDefault();
 #endif
                 if (!await VerifyServiceCategoryBeforeApplyAsync(appliedRevision)) return false;
-                SaveSettings();
 #if PLATFORM_WINDOWS
-                var revision = SettingsLoader.GetSubmittedRevision(_settings);
-                if (service.Running && service.Pid is int managerPid)
+                var submittedToService = false;
+                if (service.Running && service.Pid is int managerPid &&
+                    SaveSettingsFromControls(serviceManagerPid: managerPid) is { } revision)
                 {
+                    submittedToService = true;
                     var elapsed = Stopwatch.StartNew();
                     while (elapsed.Elapsed < TimeSpan.FromSeconds(60))
                     {
@@ -841,6 +847,13 @@ public partial class MainWindowViewModel
                         return true;
                     }
                 }
+                if (!submittedToService)
+                {
+                    StatusText = Strings.ApplyFailed;
+                    return false;
+                }
+#else
+                SaveSettings();
 #endif
                 StatusText = IsRussian
                     ? "Настройки сохранены. Служба не подтвердила их применение."
@@ -851,7 +864,8 @@ public partial class MainWindowViewModel
             SaveSettings();
             _settings = _settingsStore.Load(AppPaths.ConfigYamlPath);
             var capturedSettings = CaptureConnectionSettings();
-            var ok = await Task.Run(() => _engine.ApplyAsync(capturedSettings, CancellationToken.None, forceRestart));
+            var ok = await Task.Run(() => _engine.ApplyGuardedSettingsAsync(capturedSettings,
+                () => CanSubmitDesktopSettings(capturedSettings), CancellationToken.None, forceRestart));
             if (ok)
             {
                 ClearPendingIfRevisionUnchanged(appliedRevision);
@@ -896,13 +910,24 @@ public partial class MainWindowViewModel
 
     private void SaveSettings() => SaveSettingsFromControls();
 
-    private void SaveSettingsFromControls(bool preserveConfigMode = false)
+    private bool TrySaveVerifiedSelection(Func<Action, bool> publish)
     {
-        if (_isLoadingUI) return;
+        if (_isLoadingUI) return false;
+        BackupConfigFile();
+        ReadSettingsFromControls();
+        return _settingsStore.TrySave(_settings, AppPaths.ConfigYamlPath, publish);
+    }
+
+    private string? SaveSettingsFromControls(bool preserveConfigMode = false, int? serviceManagerPid = null)
+    {
+        if (_isLoadingUI) return null;
 
         BackupConfigFile();
         ReadSettingsFromControls(preserveConfigMode);
+        if (serviceManagerPid is int managerPid && ReferenceEquals(_settingsStore, RealSettingsStore.Instance))
+            return SettingsLoader.SaveServiceApply(_settings, AppPaths.ConfigYamlPath, managerPid);
         _settingsStore.Save(_settings, AppPaths.ConfigYamlPath);
+        return null;
     }
 
     private void ReadSettingsFromControls(bool preserveConfigMode = false)
@@ -1052,11 +1077,19 @@ public partial class MainWindowViewModel
 
     private void ApplyServersToSettings()
     {
-        _settings.Vless.Servers = Servers.Select(s => s.ToEntry()).ToList();
+        var config = _settings.Vless;
+        var scalarKeys = SubscriptionCacheProjection.GetScalarKeys(config);
+        var scalarWasEditable = scalarKeys is { } keys && config.GetEffectiveServers().Any(keys.Matches);
         var activeVless = SelectedServer ?? Servers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
-        _settings.Vless.ActiveServer = activeVless?.Name ?? "";
-        if (activeVless != null)
-            SetLegacyManualServer(_settings.Vless, activeVless.ToEntry());
+        var activeIndex = activeVless == null ? -1 : Servers.IndexOf(activeVless);
+        var keepExact = activeVless != null && (config.IsExactActiveServer(activeVless.SourceEntry) ||
+            HasAmbiguousManualName(activeVless));
+        var saved = Servers.Select(row => row.ToEntry()).ToList();
+        if (scalarWasEditable && scalarKeys is { } editable && !saved.Any(editable.Matches))
+            config.ClearLegacyScalarServer();
+        config.Servers = saved;
+        config.ActiveServer = activeVless?.Name ?? "";
+        config.ActiveServerRow = keepExact && activeIndex >= 0 ? SubscriptionEntry.RowKey(saved[activeIndex]) : null;
     }
 
     private static void SetLegacyManualServer(VlessConfig config, VlessServerEntry entry)
@@ -1067,6 +1100,8 @@ public partial class MainWindowViewModel
         config.Flow = entry.Flow;
         config.Security = entry.Security;
         config.Reality = entry.Reality;
+        config.Tls = entry.Tls ?? new();
+        config.Transport = entry.Transport ?? new();
     }
 
     private void ApplyCustomConfigsToSettings()

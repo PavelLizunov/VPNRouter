@@ -443,6 +443,7 @@ public sealed class AssistantRouteRecipeViewModelTests
             Assert.False(input.Focus());
             launcher.BringIntoView();
             Click(launcher);
+            Click(panel.FindControl<ListBoxItem>("AssistantSettingsTab")!);
             Assert.True(input.IsAttachedToVisualTree());
             Assert.True(input.IsEffectivelyVisible);
             input.Text = "Как настроить VPN?";

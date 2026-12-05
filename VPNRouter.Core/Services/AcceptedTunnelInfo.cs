@@ -8,6 +8,7 @@ internal sealed record TunnelServerLabel(string Name, string Address, int Port, 
 internal sealed class AcceptedTunnelInfo
 {
     internal string ConfigMode { get; }
+    internal bool StartedInSubscriptionMode { get; }
     internal string RoutingMode { get; }
     internal TunnelServerLabel Server { get; }
     internal int SubscriptionServerCount { get; }
@@ -35,6 +36,7 @@ internal sealed class AcceptedTunnelInfo
         _controller = controller;
         _tunAddress = settings.Tun.Ipv4Address;
         ConfigMode = (settings.App.ConfigMode ?? "generated").Trim().ToLowerInvariant();
+        StartedInSubscriptionMode = ConfigMode == "subscribe";
         RoutingMode = string.Equals(settings.App.RoutingMode, "full", StringComparison.OrdinalIgnoreCase) ? "full" : "split";
         if (ConfigMode == "custom")
         {

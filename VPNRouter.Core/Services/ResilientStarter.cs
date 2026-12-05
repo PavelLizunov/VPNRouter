@@ -108,7 +108,7 @@ public static class ResilientStarter
     private static bool DefaultIsRetriable(Exception ex)
     {
         if (ex is FileNotFoundException) return false;
-        if (ex is OperationCanceledException) return false;
+        if (ex is OperationCanceledException or TunnelLaunchRejectedException) return false;
 
         if (ex.GetType().Name == "TunOwnershipException") return false;
 

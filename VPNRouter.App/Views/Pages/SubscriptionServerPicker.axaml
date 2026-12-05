@@ -213,6 +213,20 @@
                 <Button Name="SimpleTransferLink" Classes="change" Click="TransferSearchLink"/>
             </StackPanel>
         </StackPanel>
+        <Button Name="AutoPickServer" Classes="category" Click="PickVerifiedServer" IsVisible="False"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="40">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="6">
+                <icons:Pictogram Name="AutoPickRadio" Id="radio-off" Width="13" Height="13" VerticalAlignment="Center"/>
+                <icons:Pictogram Grid.Column="1" Id="zap" Width="18" Height="18" Foreground="{DynamicResource AccentFgBrush}"/>
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock Name="AutoPickTitle" Classes="label"/>
+                    <TextBlock Name="AutoPickDetail" Classes="hint" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
+                <Border Grid.Column="3" Name="AutoPickBadge" Classes="ping-pill picker-ping good" VerticalAlignment="Center">
+                    <TextBlock Name="AutoPickLatency"/>
+                </Border>
+            </Grid>
+        </Button>
         <ItemsControl Name="SimpleServerGroups">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate><StackPanel Spacing="4"/></ItemsPanelTemplate>
@@ -221,12 +235,11 @@
                 <DataTemplate x:DataType="pages:SimpleServerGroup">
                     <StackPanel Spacing="4">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="2">
-                            <Button Classes="category" Classes.current="{Binding IsCurrent}"
-                                    Click="ChooseServerCategory"
-                                    IsEnabled="{Binding CanActivateCategory}"
+                            <Button Classes="category"
+                                    Click="ToggleServerCategory"
                                     ToolTip.Tip="{Binding SelectionHint}"
-                                    AutomationProperties.Name="{Binding AutoLabel}">
-                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                    AutomationProperties.Name="{Binding DisclosureLabel}">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                                     <icons:ProtocolDisc Width="22" Height="22" GlyphSize="12" CornerRadius="11"
                                                         Group="{Binding Category}"/>
                                     <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
@@ -241,9 +254,6 @@
                                         <TextBlock Classes="hint" Text="{Binding SelectionHint}"
                                                    IsVisible="{Binding !HasSelectableServers}" TextWrapping="Wrap"/>
                                     </StackPanel>
-                                    <TextBlock Grid.Column="2" Text="{Binding AutoText}" IsVisible="{Binding IsCurrent}"
-                                               Foreground="{DynamicResource AccentFgBrush}"
-                                               FontSize="{StaticResource FsXs}" VerticalAlignment="Center"/>
                                 </Grid>
                             </Button>
                             <Button Grid.Column="1" Classes="category disclosure"

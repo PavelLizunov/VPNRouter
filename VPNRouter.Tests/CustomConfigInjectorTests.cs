@@ -447,6 +447,106 @@ public class CustomConfigInjectorTests
     }
 
     [Fact]
+    public void EnsureUrltest_MixedSelector_ProbesOnlyDistinctProxyExitsAndKeepsManualDefault()
+    {
+        var source = JsonNode.Parse(SelectorWithAutoOutbound)!;
+        var outbounds = source["outbounds"]!.AsArray();
+        var selector = outbounds[0]!;
+        selector["default"] = "vless-b";
+        selector["outbounds"] = new JsonArray("vless-a", "auto", "nested", "vless-a", "vless-b");
+        outbounds.Add(new JsonObject { ["type"] = "selector", ["tag"] = "nested", ["outbounds"] = new JsonArray("auto") });
+
+        var result = JsonNode.Parse(CustomConfigInjector.Inject(source.ToJsonString(), [], CreateSettings()))!;
+        var configured = result["outbounds"]!.AsArray();
+        var automatic = configured.Single(outbound => (string?)outbound?["type"] == "urltest")!;
+        Assert.Equal(new[] { "vless-a", "vless-b" }, automatic["outbounds"]!.AsArray().Select(tag => (string?)tag));
+        Assert.Equal("https://www.gstatic.com/generate_204", (string?)automatic["url"]);
+        Assert.Equal(30, (int?)automatic["tolerance"]);
+        Assert.Equal("5m", (string?)automatic["interval"]);
+        Assert.False((bool?)automatic["interrupt_exist_connections"]);
+        Assert.Equal("vless-b", (string?)configured[0]!["default"]);
+        Assert.Equal(new[] { "auto-2", "vless-a", "auto", "nested", "vless-a", "vless-b" },
+            configured[0]!["outbounds"]!.AsArray().Select(tag => (string?)tag));
+    }
+
+    [Theory]
+    [InlineData("auto")]
+    [InlineData("vless-a")]
+    public void EnsureUrltest_NoSecondDistinctProxy_LeavesSelectorAlone(string other)
+    {
+        var source = JsonNode.Parse(SelectorWithAutoOutbound)!;
+        source["outbounds"]![0]!["outbounds"] = new JsonArray("vless-a", other);
+
+        var result = JsonNode.Parse(CustomConfigInjector.Inject(source.ToJsonString(), [], CreateSettings()))!;
+        Assert.DoesNotContain(result["outbounds"]!.AsArray(), outbound => (string?)outbound?["type"] == "urltest");
+        Assert.True(JsonNode.DeepEquals(source["outbounds"]![0], result["outbounds"]![0]));
+    }
+
+    [Fact]
+    public void EnsureUrltest_EndpointAndProxy_KeepImplicitPolicyDefaultAndAvoidEndpointTagCollision()
+    {
+        var source = JsonNode.Parse(SelectorWithAutoOutbound)!;
+        source["endpoints"] = new JsonArray(new JsonObject { ["type"] = "wireguard", ["tag"] = "auto-2" });
+        source["outbounds"]![0]!["outbounds"] = new JsonArray("nested", "auto-2", "vless-a");
+        source["outbounds"]!.AsArray().Add(new JsonObject { ["type"] = "selector", ["tag"] = "nested", ["outbounds"] = new JsonArray("vless-b") });
+
+        var result = JsonNode.Parse(CustomConfigInjector.Inject(source.ToJsonString(), [], CreateSettings()))!;
+        var configured = result["outbounds"]!.AsArray();
+        Assert.Equal(new[] { "nested", "auto-2", "vless-a", "auto-3" },
+            configured[0]!["outbounds"]!.AsArray().Select(tag => (string?)tag));
+        var automatic = configured.Single(outbound => (string?)outbound?["tag"] == "auto-3")!;
+        Assert.Equal(new[] { "auto-2", "vless-a" }, automatic["outbounds"]!.AsArray().Select(tag => (string?)tag));
+    }
+
+    [Fact]
+    public void EnsureUrltest_AuthoredPolicy_IsNotReplaced()
+    {
+        var source = JsonNode.Parse(SelectorWithAutoOutbound)!;
+        var authored = new JsonObject
+        {
+            ["type"] = "urltest", ["tag"] = "mine", ["outbounds"] = new JsonArray("vless-a", "vless-b"),
+            ["url"] = "https://example.org/check", ["tolerance"] = 85, ["interval"] = "2m"
+        };
+        source["outbounds"]!.AsArray().Add(authored);
+        source["outbounds"]![0]!["outbounds"]!.AsArray().Insert(0, "mine");
+
+        var result = JsonNode.Parse(CustomConfigInjector.Inject(source.ToJsonString(), [], CreateSettings()))!;
+        var automatic = result["outbounds"]!.AsArray().Single(outbound => (string?)outbound?["type"] == "urltest");
+        Assert.True(JsonNode.DeepEquals(authored, automatic));
+        Assert.True(JsonNode.DeepEquals(source["outbounds"]![0], result["outbounds"]![0]));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void EnsureUrltest_SelectorAlreadyReferencesMissingGroup_KeepsItsPosition(int position)
+    {
+        var source = JsonNode.Parse(SelectorWithAutoOutbound)!;
+        var choices = source["outbounds"]![0]!["outbounds"]!.AsArray();
+        choices.Insert(position, "auto-2");
+
+        var result = JsonNode.Parse(CustomConfigInjector.Inject(source.ToJsonString(), [], CreateSettings()))!;
+        var configured = result["outbounds"]!.AsArray();
+        Assert.True(JsonNode.DeepEquals(choices, configured[0]!["outbounds"]));
+        var automatic = configured.Single(outbound => (string?)outbound?["tag"] == "auto-2")!;
+        Assert.Equal(new[] { "vless-a", "vless-b" }, automatic["outbounds"]!.AsArray().Select(tag => (string?)tag));
+    }
+
+    [Fact]
+    public void EnsureUrltest_DirectFirst_RemainsManualDefaultButCannotWinProbe()
+    {
+        var source = JsonNode.Parse(SelectorWithAutoOutbound)!;
+        source["outbounds"]![0]!["outbounds"]!.AsArray().Insert(0, "direct");
+
+        var result = JsonNode.Parse(CustomConfigInjector.Inject(source.ToJsonString(), [], CreateSettings()))!;
+        var configured = result["outbounds"]!.AsArray();
+        Assert.Equal(new[] { "direct", "vless-a", "vless-b", "auto-2" },
+            configured[0]!["outbounds"]!.AsArray().Select(tag => (string?)tag));
+        var automatic = configured.Single(outbound => (string?)outbound?["type"] == "urltest")!;
+        Assert.Equal(new[] { "vless-a", "vless-b" }, automatic["outbounds"]!.AsArray().Select(tag => (string?)tag));
+    }
+
+    [Fact]
     public void Validate_DuplicateOutboundTag_ReportsError()
     {
         var json = """

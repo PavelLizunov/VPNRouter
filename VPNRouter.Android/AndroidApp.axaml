@@ -77,6 +77,9 @@
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
         </Style>
+        <Style Selector="Button.home-row.home-auto-pick.home-picker-selected /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentBgSubtleBrush}"/>
+        </Style>
         <Style Selector="ToggleButton.home-picker-search">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>

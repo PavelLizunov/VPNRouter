@@ -50,6 +50,13 @@ public class VlessTransportConfig
     [YamlMember(Alias = "headers")]
     public Dictionary<string, string> Headers { get; set; } = new();
 
+    [YamlMember(Alias = "max_early_data", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public uint MaxEarlyData { get; set; }
+
+    [YamlMember(Alias = "early_data_header_name", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    public string? EarlyDataHeaderName { get; set; }
+
     [YamlMember(Alias = "mode")]
     public string Mode { get; set; } = string.Empty;
 

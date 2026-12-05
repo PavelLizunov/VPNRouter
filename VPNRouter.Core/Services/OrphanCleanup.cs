@@ -13,21 +13,23 @@ public static class OrphanCleanup
         if (OperatingSystem.IsWindows())
             TunAdapterDiagnostics.LogAdapterState(logger, "OrphanCleanup.before");
 
-        bool skipSingBoxKill = false;
-        if (respectTunLock && TunOwnershipLock.IsOwnedByAnyone())
+        using (var reservation = respectTunLock && OperatingSystem.IsWindows() ? new TunOwnershipLock(logger) : null)
         {
-            skipSingBoxKill = true;
-            (logger ?? Log.Logger).Information(
-                "[OrphanCleanup] TUN owned by another VPNRouter instance — " +
-                "skipping sing-box kill (the running sing-box is not an orphan)");
-        }
+            var canCleanTunnel = reservation != null
+                ? reservation.TryReserveForCleanup()
+                : !respectTunLock || !TunOwnershipLock.IsOwnedByAnyone();
 
-        if (!skipSingBoxKill)
-        {
-            KillByName("sing-box", null, killOnly: ProcessOwnership.IsOwnedSingBox);
+            if (canCleanTunnel)
+            {
+                KillByName("sing-box", null, killOnly: ProcessOwnership.IsOwnedSingBox);
 
-            KillByName("slipstream-client", null, p => !OperatingSystem.IsWindows() ||
-                ProcessOwnership.IsSamePath(ProcessOwnership.ImagePathOf(p), AppPaths.SlipstreamExePath));
+                KillByName("slipstream-client", null, p => !OperatingSystem.IsWindows() ||
+                    ProcessOwnership.IsSamePath(ProcessOwnership.ImagePathOf(p), AppPaths.SlipstreamExePath));
+            }
+            else
+            {
+                (logger ?? Log.Logger).Information("[OrphanCleanup] TUN reservation held or unavailable — skipping tunnel process cleanup");
+            }
         }
 
         KillByName("VPNRouter.GUI", null, p => !OperatingSystem.IsWindows() ||

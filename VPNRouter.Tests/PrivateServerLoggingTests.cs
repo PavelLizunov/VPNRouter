@@ -130,7 +130,7 @@ public sealed class PrivateServerLoggingTests
             Assert.Contains(sink.Events, e => e.MessageTemplate.Text.Contains("Manual server selected"));
             Assert.Contains(sink.Events, e => e.MessageTemplate.Text.Contains("Subscription server selected"));
 
-            Invoke(vm, "WarnServiceManagedReconnect", row.DisplayName);
+            Invoke(vm, "WarnServiceManagedReconnect", row.DisplayName, false);
             Assert.Contains(row.DisplayName, vm.StatusText);
             var winner = new ServerViewModel(new VlessServerEntry { Name = Marker + "-winner", Server = Marker + ".invalid" });
             vm.SubscriptionServers.Add(winner);

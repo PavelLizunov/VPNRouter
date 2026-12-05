@@ -9,8 +9,8 @@ public static partial class ConfigGenerator
 
     private static SingBoxRoute BuildRoute(Profile profile, List<string> processes, string tunAddress,
         string routingMode = "split", bool hasUdpProxy = false, bool isExcludeMode = false,
-        bool blockQuicOnTcpProxy = true, bool isDnsTunnel = false,
-        List<string>? dnsTunnelResolverIps = null, bool proxyIsUdpNative = false, bool tcpOnlyProxy = false)
+        bool blockQuicOnTcpProxy = true, bool usesSlipstream = false,
+        bool proxyIsUdpNative = false, bool tcpOnlyProxy = false)
     {
         var isFullTunnel = (routingMode ?? "split").Equals("full", StringComparison.OrdinalIgnoreCase);
 
@@ -20,8 +20,14 @@ public static partial class ConfigGenerator
         };
 
         // DNS-tunnel self-exclusion must precede hijack-dns and the proxy final, or slipstream's own resolver traffic loops back into the tunnel.
-        if (isDnsTunnel)
-            AddDnsTunnelSelfExclusionRules(rules, dnsTunnelResolverIps);
+        if (usesSlipstream)
+            rules.Add(new RouteRule
+            {
+                ProcessName      = [SlipstreamProcessName],
+                Action           = "route",
+                Outbound         = "direct",
+                IsInfrastructure = true,
+            });
 
         rules.Add(new RouteRule { Protocol = "dns", Action = "hijack-dns" });
 
@@ -68,25 +74,6 @@ public static partial class ConfigGenerator
             AutoDetectInterface     = true,
             DefaultDomainResolver   = "local-dns"
         };
-    }
-
-    private static void AddDnsTunnelSelfExclusionRules(List<RouteRule> rules, List<string>? dnsTunnelResolverIps)
-    {
-        if (dnsTunnelResolverIps is { Count: > 0 })
-            rules.Add(new RouteRule
-            {
-                IpCidr           = dnsTunnelResolverIps,
-                Action           = "route",
-                Outbound         = "direct",
-                IsInfrastructure = true,
-            });
-        rules.Add(new RouteRule
-        {
-            ProcessName      = new List<string> { SlipstreamProcessName },
-            Action           = "route",
-            Outbound         = "direct",
-            IsInfrastructure = true,
-        });
     }
 
     private static void AddQuicRejectRules(

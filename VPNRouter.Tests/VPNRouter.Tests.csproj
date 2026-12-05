@@ -78,6 +78,7 @@
   <ItemGroup>
     <ProjectReference Include="..\VPNRouter.Core\VPNRouter.Core.csproj" />
     <ProjectReference Include="..\VPNRouter.App\VPNRouter.App.csproj" />
+    <ProjectReference Include="..\VPNRouter.Headless\VPNRouter.Headless.csproj" />
     <ProjectReference Include="..\VPNRouter.Tools\UiProbe\UiProbe.csproj" />
   </ItemGroup>
 
@@ -85,6 +86,7 @@
     <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeState.cs" Link="Linked\AndroidSimpleHomeState.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeSources.cs" Link="Linked\AndroidSimpleHomeSources.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSubscriptionRefresh.cs" Link="Linked\AndroidSubscriptionRefresh.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidUpdateSession.cs" Link="Linked\AndroidUpdateSession.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidVerificationSession.cs" Link="Linked\AndroidVerificationSession.cs" />
     <Compile Include="..\VPNRouter.CLI\Helpers\StateFile.cs" Link="Linked\StateFile.cs" />
     <Compile Include="..\VPNRouter.CLI\Helpers\CliJsonContext.cs" Link="Linked\CliJsonContext.cs" />

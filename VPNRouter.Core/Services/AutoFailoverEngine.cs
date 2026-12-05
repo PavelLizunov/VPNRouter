@@ -204,7 +204,7 @@ public sealed class AutoFailoverEngine
         if (restart != null)
         {
             try { committed = await restart(ct); }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is OperationCanceledException or TunnelLaunchRejectedException)
             {
                 if (IsIntentCurrent()) previous.Apply(_settings);
                 throw;

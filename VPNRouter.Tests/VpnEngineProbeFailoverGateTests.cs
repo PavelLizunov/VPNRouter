@@ -34,4 +34,15 @@ public sealed class VpnEngineProbeFailoverGateTests
     public void DeadProbe_NoWarmupConfirm_FailsOver()
         => Assert.True(VpnEngine.ShouldAutoFailoverAfterProbe(
             probeIsDead: true, probeCancelled: false, warmupConfirmed: false));
+
+    [Theory]
+    [InlineData(true, false, true, "ReportUnverified")]
+    [InlineData(true, false, false, "Failover")]
+    [InlineData(true, true, true, "None")]
+    [InlineData(true, true, false, "None")]
+    [InlineData(false, false, true, "None")]
+    [InlineData(false, false, false, "None")]
+    public void PostStartCheck_OnlyReportsFailureIfWarmTunnelIsRetained(bool dead, bool cancelled,
+        bool warmedUp, string expected)
+        => Assert.Equal(expected, VpnEngine.AfterPostStartProbe(dead, cancelled, warmedUp).ToString());
 }

@@ -97,7 +97,7 @@ public partial class MainWindowViewModel
                 try
                 {
                     var entry = ServerUriParser.Parse(line);
-                    if (Servers.Any(s => s.Name == entry.Name && s.Server == entry.Server && s.Port == entry.Port))
+                    if (Servers.Any(s => IsDuplicateManualServer(s.SourceEntry, entry)))
                         continue;
                     Servers.Add(new ServerViewModel(entry));
                     addedAny = true;
@@ -118,6 +118,21 @@ public partial class MainWindowViewModel
 
         VlessUri = string.Empty;
     }
+
+    private static bool IsDuplicateManualServer(VlessServerEntry existing, VlessServerEntry candidate)
+    {
+        if (existing.Name != candidate.Name || existing.Server != candidate.Server || existing.Port != candidate.Port)
+            return false;
+        return !(IsVlessWebSocket(existing) || IsVlessWebSocket(candidate)) ||
+            SubscriptionEntry.RowKey(existing) == SubscriptionEntry.RowKey(candidate);
+    }
+
+    private static bool IsVlessWebSocket(VlessServerEntry entry) =>
+        string.Equals(entry.Protocol, "vless", StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(entry.Transport?.Type, "ws", StringComparison.OrdinalIgnoreCase);
+
+    private bool HasAmbiguousManualName(ServerViewModel selected) => Servers.Any(other =>
+        !ReferenceEquals(other, selected) && string.Equals(other.Name, selected.Name, StringComparison.OrdinalIgnoreCase));
 
     [RelayCommand]
     private void RemoveServer() => RemoveServerByEntry(SelectedServer);
@@ -273,12 +288,16 @@ public partial class MainWindowViewModel
     partial void OnAutoSelectBestServerChanged(bool value)
     {
         if (_isLoadingUI || SimpleServerPreference == null) return;
+        _autoPickResult = null;
         _settings.App.SubscriptionPreference = null;
         RaiseSimpleHomeProps();
     }
 
-    partial void OnSelectedSubscriptionServerChanged(ServerViewModel? value) =>
+    partial void OnSelectedSubscriptionServerChanged(ServerViewModel? value)
+    {
+        _autoPickResult = null;
         HandleServerSelection(value, subscription: true);
+    }
 
     partial void OnSelectedServerChanged(ServerViewModel? value) =>
         HandleServerSelection(value, subscription: false);
@@ -310,7 +329,7 @@ public partial class MainWindowViewModel
             _ = ReconnectAsync(value.DisplayName,
                 subscription ? ReconnectIntent.Subscription : ReconnectIntent.ManualVless);
         }
-        else if (disableAutoSelect)
+        else if (disableAutoSelect || !subscription && IsVlessMode && HasAmbiguousManualName(value))
         {
             MarkRoutingSettingsChanged();
             try { SaveSettings(); }

@@ -7,6 +7,8 @@ using VPNRouter.Core.Platform.macOS;
 
 namespace VPNRouter.Core.Services;
 
+internal delegate Task<ProbeResult> StartupProxyProbe(CancellationToken token, Func<bool>? isCurrent);
+
 internal sealed class TunnelExitedDuringStartupException() :
     InvalidOperationException("The tunnel exited before its startup settings could be accepted.")
 {
@@ -21,6 +23,9 @@ public sealed record StartupContext(
     internal bool DeferActiveProfileSave { get; init; }
     internal bool RestoreAcceptedImport { get; init; }
     internal string? SessionImportJson { get; init; }
+    internal Func<bool>? MayLaunchTunnel { get; init; }
+    internal SubscriptionRejectionJournal? LaunchJournal { get; init; }
+    internal Func<bool>? MayRestartAcceptedTunnel { get; init; }
     internal bool ValidateRequiredRuleSets => Mode != StartupMode.ColdStart || RequireCompleteRuleSets;
 }
 
@@ -35,6 +40,7 @@ public sealed record StartupResult(
     internal Action? PublishAcceptedImport { get; init; }
     internal string? ImportedJson { get; init; }
     internal IReadOnlyDictionary<string, VlessServerEntry> ProxySources { get; init; } = new Dictionary<string, VlessServerEntry>();
+    internal IReadOnlyList<VlessServerEntry> DnsTunnelRows { get; init; } = [];
 }
 
 public enum StartupMode
@@ -53,6 +59,8 @@ internal interface IStartupHost
     IProcessScanner Scanner { get; }
 
     Func<IFirewallManager> FirewallFactory { get; }
+
+    bool ReuseArmedFirewall => false;
 
     Func<IProcessMonitor> MonitorFactory { get; }
 
@@ -90,7 +98,7 @@ internal interface IStartupHost
 
     void SetSingBoxManager(SingBoxManager manager);
 
-    void StartDnsTunnelTransport(VlessServerEntry activeServer, AppSettings settings);
+    void StartDnsTunnelTransport(SlipstreamManager.DnsTransport transport, AppSettings settings, Func<IDisposable?>? admitSpawn);
 
     void SetFirewallManager(IFirewallManager firewall);
 
@@ -107,7 +115,7 @@ internal interface IStartupHost
     void SchedulePostStartProbe(
         AppSettings settings,
         ConfigSanityCheck sanityCheck,
-        Func<CancellationToken, Task<ProbeResult>> probeProxy,
+        StartupProxyProbe probeProxy,
         CancellationToken ct);
 }
 
@@ -177,6 +185,8 @@ internal sealed class StartupPipeline
             isServerAlive,
             checkRuleSet,
             proxySources);
+        var dnsRows = proxySources.Values.Where(row =>
+            string.Equals(row.Protocol, "dns-tunnel", StringComparison.OrdinalIgnoreCase)).ToArray();
 
         ct.ThrowIfCancellationRequested();
 
@@ -197,6 +207,7 @@ internal sealed class StartupPipeline
             ClashSingBoxApi.ReadLocalController(configJson);
         if (context.Mode != StartupMode.HotReload)
             await ClashSingBoxApi.ResolveControlTargetsAsync(monitorController.Endpoint, ct).ConfigureAwait(false);
+        var dnsTransport = context.Mode == StartupMode.HotReload ? null : SlipstreamManager.ResolveTransport(dnsRows);
 
         if (retireAfterValidation != null)
         {
@@ -204,6 +215,8 @@ internal sealed class StartupPipeline
             _host.EnsureSanityCheckScaffolding(settings, out var sanityCheck);
             if (!isCustomConfig && sanityCheck.CheckBeforeStart(configJson).IsDead)
                 throw new InvalidOperationException("The replacement server configuration is invalid.");
+            if (context.MayLaunchTunnel?.Invoke() == false)
+                throw new TunnelLaunchRejectedException();
             await retireAfterValidation().ConfigureAwait(false);
             PreflightConflictAndDns(settings, context.SkipVpnConflictCheck);
         }
@@ -225,7 +238,8 @@ internal sealed class StartupPipeline
             {
                 PublishAcceptedImport = publishAcceptedImport,
                 ImportedJson = customConfigJson,
-                ProxySources = proxySources
+                ProxySources = proxySources,
+                DnsTunnelRows = dnsRows
             };
         }
 
@@ -249,16 +263,16 @@ internal sealed class StartupPipeline
 
         ct.ThrowIfCancellationRequested();
 
-        var activeForTransport = VlessServersResolver.GetActiveServers(settings);
-        if (activeForTransport.Count > 0 &&
-            string.Equals(activeForTransport[0].Protocol, "dns-tunnel", StringComparison.OrdinalIgnoreCase))
+        if (dnsTransport != null)
         {
-            _host.StartDnsTunnelTransport(activeForTransport[0], settings);
+            if (context.MayLaunchTunnel?.Invoke() == false)
+                throw new TunnelLaunchRejectedException();
+            _host.StartDnsTunnelTransport(dnsTransport, settings, context.MayLaunchTunnel == null ? null :
+                () => SubscriptionRejectionJournal.AdmitSpawn(context.LaunchJournal, context.MayLaunchTunnel));
             ct.ThrowIfCancellationRequested();
         }
 
-        var pid = await StartSingBoxPhaseAsync(
-            settings, configJson, monitorController, ct);
+        var pid = await StartSingBoxPhaseAsync(context, configJson, monitorController, ct);
 
         ct.ThrowIfCancellationRequested();
 
@@ -776,6 +790,8 @@ internal sealed class StartupPipeline
 
         ct.ThrowIfCancellationRequested();
 
+        if (_host.ReuseArmedFirewall) return Task.CompletedTask;
+
         var firewall = _host.FirewallFactory();
         _host.SetFirewallManager(firewall);
         if (profile.BlockOnVpnFail && firewall is not ICommittedFirewallConfig)
@@ -812,17 +828,23 @@ internal sealed class StartupPipeline
     }
 
     private async Task<int> StartSingBoxPhaseAsync(
-        AppSettings settings,
+        StartupContext context,
         string configJson,
         (Uri Endpoint, string? Secret) controller,
         CancellationToken ct)
     {
         _host.OnStatus("Starting sing-box...");
 
-        var singBox = new SingBoxManager(settings.SingBox, controller, _host.Logger);
+        var singBox = new SingBoxManager(context.Settings.SingBox, controller, _host.Logger)
+        {
+            LaunchJournal = context.LaunchJournal,
+            MayRestartAcceptedTunnel = context.MayRestartAcceptedTunnel,
+        };
         singBox.Started += pid => _host.OnSingBoxStarted(pid);
         _host.SetSingBoxManager(singBox);
-        singBox.StartWithJson(configJson);
+        if (context.MayLaunchTunnel?.Invoke() == false)
+            throw new TunnelLaunchRejectedException();
+        singBox.StartWithJson(configJson, context.MayLaunchTunnel);
 
         for (int i = 0; i < 10; i++)
         {
@@ -851,12 +873,12 @@ internal sealed class StartupPipeline
         _host.EnsureSanityCheckScaffolding(settings, out var sanityCheck);
         var active = VlessServersResolver.GetActiveServers(settings).FirstOrDefault();
         bool dnstt = active?.Dnstt != null;
-        Task<ProbeResult> ProbeProxy(CancellationToken probeToken) =>
-            sanityCheck.ProbeAsync(controller.Endpoint, controller.Secret, probeToken, dnstt);
+        Task<ProbeResult> ProbeProxy(CancellationToken probeToken, Func<bool>? isCurrent) =>
+            sanityCheck.ProbeAsync(controller.Endpoint, controller.Secret, probeToken, dnstt, isCurrent: isCurrent);
         bool singleOutbound = dnstt ||
             ((settings.App.ConfigMode ?? "generated").Trim().Equals("generated", StringComparison.OrdinalIgnoreCase) &&
              active?.UseAsSingleOutbound == true);
-        var warmup = ScheduleWarmupProbe(pid, settings, singleOutbound ? ProbeProxy : null, token);
+        var warmup = ScheduleWarmupProbe(pid, settings, singleOutbound ? probeToken => ProbeProxy(probeToken, null) : null, token);
         _host.SchedulePostStartProbe(settings, sanityCheck, ProbeProxy, token);
         return warmup;
     }

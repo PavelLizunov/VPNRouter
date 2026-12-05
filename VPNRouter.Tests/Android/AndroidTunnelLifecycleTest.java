@@ -71,6 +71,14 @@ public final class AndroidTunnelLifecycleTest {
         String picker = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.ServerList.cs"));
         requireOrdered(picker, "var selected = AndroidStorage.SelectedSubscriptionRow()?.In(source);",
                 "BuildServerRow(source, srv, selected)", "_srvRemoveBtn.IsEnabled = selected != null");
+        String row = picker.substring(picker.indexOf("private Control BuildServerRowCore("),
+                picker.indexOf("private Border BuildProtocolDisc("));
+        requireOrdered(row, "!srv.IsTurnRelay && ReferenceEquals(selected, srv)", "await onTest(srv);",
+                "var selectBtn = srv.IsTurnRelay ? null", "if (selectBtn is not null)",
+                "ApplyServerSelection(source, srv)", "else", "radioOuter.IsVisible = false;",
+                "SmpTurnRelayHopRowHint", "TextWrapping = TextWrapping.Wrap", "Children = { rowContent, hint }",
+                "Children = { rowAction, testBtn }");
+        require(!row.contains("ShowMenuFeedback("), "TurnRelay row guidance must not overlay navigation");
         String appPicker = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.PerAppFilter.cs"));
         requireOrdered(appPicker, "var savedOutsideScan = _appPickerSelected", ".Except(_appPickerCache.Select",
                 ".Concat(savedOutsideScan)", "selectedRows.Add(app)", "BuildAppRow(app)");
@@ -263,7 +271,7 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(layout, "var connection = BuildHomeConnectionCard();",
                 "Children = { inputCard, connection, assistant, secondary }");
         String home = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SimpleHome.cs"));
-        requireOrdered(home, "Children = { _homeSourceButton, pickerDivider, _homePicker, divider, BuildHomeRouting() }",
+        requireOrdered(home, "Children = { _homeSourceButton, autoPick.Button, pickerDivider, _homePicker, divider, BuildHomeRouting() }",
                 "private Control BuildHomeRouting()", "_homeRoutingSummary = HomeText(",
                 "_homeRoutingHint, _homeRoutingSummary, _homeAppRules");
         requireOrdered(home, "private static TextBlock HomeText", "TextWrapping = TextWrapping.Wrap");

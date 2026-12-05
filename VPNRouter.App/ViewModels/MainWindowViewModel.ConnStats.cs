@@ -26,7 +26,9 @@ public partial class MainWindowViewModel
     {
         if (!value)
         {
+            ClearExitRecovery();
             _displayExternalTunnel = false;
+            _deferSubscriptionRefreshApply = false;
             CancelCategoryVerification();
         }
         SyncStatsTunnel();
@@ -37,6 +39,7 @@ public partial class MainWindowViewModel
     private void SyncStatsTunnel()
     {
         var tunnel = DisplayedTunnel;
+        DropStaleExitCheck();
         if (ReferenceEquals(tunnel, _statsTunnel)) return;
         var oldApi = _statsApi;
         _statsApi = null;
@@ -161,6 +164,7 @@ public partial class MainWindowViewModel
     {
         if (_disposed || IsApplying || IsConnecting || !ReferenceEquals(tunnel, _statsTunnel) ||
             !ReferenceEquals(tunnel, DisplayedTunnel) || _observedMemberTag == tag) return;
+        if (_observedMemberTag != null) ClearExitRecovery();
         _observedMemberTag = tag;
         RestoreConnectedStatus();
     }

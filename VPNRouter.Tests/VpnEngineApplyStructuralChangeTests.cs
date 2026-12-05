@@ -68,6 +68,7 @@ public sealed class VpnEngineApplyStructuralChangeTests
 
     [Theory]
     [InlineData("unconfirmed-reload")]
+    [InlineData("revoked-before-replacement")]
     [InlineData("missing-rule-set")]
     [InlineData("missing-ad-filter")]
     [InlineData("failover-missing-ad-filter")]
@@ -154,7 +155,8 @@ public sealed class VpnEngineApplyStructuralChangeTests
 
         bool importedSet = scenario is "imported-unreadable-srs" or "failover-imported-missing-srs" or "imported-valid-srs";
         bool failover = scenario.StartsWith("failover-", StringComparison.Ordinal);
-        bool invalidCandidate = scenario is not ("unconfirmed-reload" or "imported-valid-srs");
+        bool revokedAtReplacement = scenario == "revoked-before-replacement";
+        bool invalidCandidate = scenario is not ("unconfirmed-reload" or "imported-valid-srs") && !revokedAtReplacement;
         var fakeHttp = new FakeHttpClient().Setup("/configs", "{}", statusCode: invalidCandidate ? 503 : 200);
         var runner = new FakeProcessRunner();
         var singBox = new SingBoxManager(
@@ -169,7 +171,9 @@ public sealed class VpnEngineApplyStructuralChangeTests
         SetField(singBox, "_handle", initialHandle);
         typeof(SingBoxManager).GetProperty("State", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             ?.SetValue(singBox, SingBoxState.Running);
-        SetField(singBox, "_ownsTunLock", false);
+        SetField(singBox, "_ownsTunLock", revokedAtReplacement);
+        if (revokedAtReplacement && OperatingSystem.IsMacOS())
+            SetField(singBox, "_macPrivilegeLaunchId", Guid.NewGuid().ToString("N"));
 
         SetField(engine, "_singBox", singBox);
 
@@ -407,6 +411,24 @@ public sealed class VpnEngineApplyStructuralChangeTests
                 Assert.False(saved);
                 Assert.Equal("previous selection", previous.Vless.ActiveServer);
                 Assert.DoesNotContain("Stopping...", statuses);
+            }
+            else if (revokedAtReplacement)
+            {
+                var journal = new SubscriptionRejectionJournal(Path.Combine(tempDir, "settings.yaml"));
+                var observed = journal.CaptureRevision();
+                var feed = new SubscriptionEntry { Url = "https://feed.invalid/fixture" };
+                var checks = 0;
+                bool MayReplace()
+                {
+                    if (++checks == 2) journal.Record(new(feed, [], feed, true, "Hysteria2 pinSHA256"));
+                    return journal.CaptureRevision() == observed;
+                }
+
+                result = await engine.ApplyGuardedSettingsAsync(settings, MayReplace, TestContext.Current.CancellationToken,
+                    forceRestart: true);
+                Assert.Equal(2, checks);
+                Assert.Same(initialHandle, singBox.OwnedProcessHandle);
+                Assert.Equal(0, initialHandle.KillCallCount);
             }
             else
             {

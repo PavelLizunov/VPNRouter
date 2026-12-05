@@ -204,6 +204,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
                 savedInstanceState.GetString(AndroidStorage.UiCommandKey), savedInstanceState.GetString(QueuedConsentKey));
         _retainedConsentGate = _consentGate;
         Instance = this;
+        StartAutoPickNetworkObserver();
         _statePreferences = GetSharedPreferences("vpnrouter_settings", FileCreationMode.Private);
         _statePreferences?.RegisterOnSharedPreferenceChangeListener(this);
 #if VPNROUTER_TESTHOOK
@@ -438,6 +439,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
 
     protected override void OnDestroy()
     {
+        StopAutoPickNetworkObserver();
         _statePreferences?.UnregisterOnSharedPreferenceChangeListener(this);
         _statePreferences = null;
         if (_tunnelReceiver is not null)
@@ -570,6 +572,84 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     }
 
     private bool IsVpnTransportActive() => IsVpnTransportActive(this);
+
+    private static long _autoPickNetworkGeneration;
+    private static readonly object AutoPickNetworkGate = new();
+
+    private static void AdvanceAutoPickNetwork()
+    {
+        lock (AutoPickNetworkGate)
+            Interlocked.Increment(ref _autoPickNetworkGeneration);
+    }
+
+    internal static bool TryPublishAutoPick(Func<bool> isCurrent, Action publish)
+    {
+        lock (AutoPickNetworkGate)
+        {
+            if (!isCurrent()) return false;
+            publish();
+            return true;
+        }
+    }
+    private AutoPickNetworkObserver? _autoPickNetworkObserver;
+
+    private void StartAutoPickNetworkObserver()
+    {
+        if (GetSystemService(ConnectivityService) is not ConnectivityManager manager) return;
+        var observer = new AutoPickNetworkObserver();
+        try
+        {
+            if (OperatingSystem.IsAndroidVersionAtLeast(24)) manager.RegisterDefaultNetworkCallback(observer);
+            else manager.RegisterNetworkCallback(new NetworkRequest.Builder().AddCapability(NetCapability.Internet)
+                .AddCapability(NetCapability.NotVpn).Build(), observer);
+            _autoPickNetworkObserver = observer;
+            AdvanceAutoPickNetwork();
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Warn("VpnRouter", $"Could not observe network changes ({ex.GetType().Name})");
+        }
+    }
+
+    private void StopAutoPickNetworkObserver()
+    {
+        if (_autoPickNetworkObserver is not { } observer) return;
+        _autoPickNetworkObserver = null;
+        AdvanceAutoPickNetwork();
+        try { (GetSystemService(ConnectivityService) as ConnectivityManager)?.UnregisterNetworkCallback(observer); }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Warn("VpnRouter", $"Could not remove network observer ({ex.GetType().Name})");
+        }
+    }
+
+    internal static (long Handle, long Generation)? ReadAutoPickNetwork()
+    {
+        try
+        {
+            var activity = Instance;
+            var generation = Interlocked.Read(ref _autoPickNetworkGeneration);
+            if (activity?._autoPickNetworkObserver == null ||
+                activity.GetSystemService(ConnectivityService) is not ConnectivityManager manager ||
+                manager.ActiveNetwork is not { } active || generation != Interlocked.Read(ref _autoPickNetworkGeneration))
+                return null;
+            return (active.NetworkHandle, generation);
+        }
+        catch (Exception) { return null; }
+    }
+
+    private sealed class AutoPickNetworkObserver : ConnectivityManager.NetworkCallback
+    {
+        public override void OnAvailable(Network network) => Changed();
+        public override void OnLost(Network network) => Changed();
+        public override void OnLinkPropertiesChanged(Network network, LinkProperties linkProperties) => Changed();
+
+        private static void Changed()
+        {
+            AdvanceAutoPickNetwork();
+            Avalonia.Threading.Dispatcher.UIThread.Post(AndroidApp.InvalidateAutoPickNetwork);
+        }
+    }
 
     internal static bool IsVpnTransportActive(Context? ctx)
     {

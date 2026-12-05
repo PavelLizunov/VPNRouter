@@ -12,6 +12,9 @@ public static class Strings
     public static string OsDisplayName => global::VPNRouter.Core.Localization.Strings.OsDisplayName;
 
     public static string TabServers => global::VPNRouter.Core.Localization.Strings.TabServers;
+    public static string ExitCheckUnverified => global::VPNRouter.Core.Localization.Strings.ExitCheckUnverified;
+    public static string ExitCheckRetry => global::VPNRouter.Core.Localization.Strings.ExitCheckRetry;
+    public static string ExitChooseServer => global::VPNRouter.Core.Localization.Strings.ExitChooseServer;
     public static string TabApps => global::VPNRouter.Core.Localization.Strings.TabApps;
     public static string TabNetwork => global::VPNRouter.Core.Localization.Strings.TabNetwork;
     public static string TabSettings => global::VPNRouter.Core.Localization.Strings.TabSettings;

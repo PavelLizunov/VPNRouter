@@ -62,7 +62,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: tools/singbox-cache/
-          key: singbox-1.14.5-vpnctl.1-${{ runner.os }}
+          key: singbox-1.14.7-vpnctl.1-${{ runner.os }}
 
       - name: Setup Go (for VPNRouter.GUI stub)
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
@@ -200,7 +200,8 @@ jobs:
           $sbExe = Join-Path $cleanDir "sing-box.exe"
           $version = Invoke-BoundedProcess $sbExe "version" $cleanDir
           if ($version.ExitCode -ne 0 -or $version.Output -notmatch '\bwith_trusttunnel\b' -or
-              $version.Output -notmatch '\bwith_mieru\b' -or $version.Output -match 'with_naive_outbound|with_purego') {
+              $version.Output -notmatch '\bwith_mieru\b' -or $version.Output -notmatch '\bwith_soar\b' -or
+              $version.Output -notmatch '\bwith_connectudp\b' -or $version.Output -match 'with_naive_outbound|with_purego') {
             throw "Unexpected sing-box release profile: $($version.Output)"
           }
           $naive = Invoke-BoundedProcess $sbExe "check -c naive-check.json" $cleanDir

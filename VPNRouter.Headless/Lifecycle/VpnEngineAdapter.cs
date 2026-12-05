@@ -3,6 +3,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
+using VPNRouter.Core;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Platform;
 using VPNRouter.Core.Services;
@@ -29,7 +30,9 @@ public sealed class VpnEngineAdapter : ILifecycleEngine
     {
         var policy = SingBoxRuntimePolicy.Current ?? (OperatingSystem.IsLinux() ? SingBoxRuntimePolicy.DefaultProduction : null);
         using var _ = SingBoxRuntimePolicy.EnterScope(policy);
-        return PlatformServices.CreateVpnEngine(Log.Logger);
+        var engine = PlatformServices.CreateVpnEngine(Log.Logger);
+        engine.LaunchJournal = new SubscriptionRejectionJournal(AppPaths.ConfigYamlPath);
+        return engine;
     }
 
     public VpnEngineAdapter(VpnEngine engine)

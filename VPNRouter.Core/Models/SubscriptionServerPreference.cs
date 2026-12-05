@@ -21,7 +21,7 @@ public sealed record SubscriptionServerPreference
         Enum.TryParse<ProtocolGroup>(CategoryName, out var group) && Enum.IsDefined(group) ? group : null;
 
     internal static SubscriptionServerPreference? For(AppConfig app) =>
-        string.Equals(app.ConfigMode, "subscribe", StringComparison.OrdinalIgnoreCase)
+        string.Equals(app.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase)
             ? app.SubscriptionPreference
             : null;
 

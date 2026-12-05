@@ -1,0 +1,99 @@
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.Input;
+using VPNRouter.App.Localization;
+using VPNRouter.Core.Models;
+using VPNRouter.Core.Services;
+
+namespace VPNRouter.App.ViewModels;
+
+public partial class MainWindowViewModel
+{
+    private RetainedExitCheck? _exitCheck;
+    private DateTimeOffset _exitCheckedAt;
+    internal event Action? ExitPickerRequested;
+
+    private bool OwnsExitCheck(RetainedExitCheck check) => !_disposed && !_displayExternalTunnel &&
+        ReferenceEquals(check.Tunnel, _engine.AcceptedTunnel) && check.IsCurrent;
+
+    public bool ShowExitRecovery => IsConnected && !SmpStopUnconfirmed && !IsConnecting && !IsApplying && !_isReconnecting &&
+        _exitCheck is { } check && OwnsExitCheck(check);
+
+    public string ExitRecoveryText => string.Format(Strings.ExitCheckUnverified, _exitCheckedAt.ToLocalTime());
+    public string ExitRetryLabel => RetryExitCheckCommand.IsRunning ? Strings.Checking : Strings.ExitCheckRetry;
+    public string ExitPickerLabel => Strings.ExitChooseServer;
+
+    public bool ShowExitPicker
+    {
+        get
+        {
+            if (!ShowExitRecovery || SafeMode.Enabled || HasPendingAppChanges || !CanPickSimpleSubscriptionServer ||
+                _exitCheck?.Tunnel is not { } tunnel) return false;
+            if (!tunnel.StartedInSubscriptionMode && tunnel.ConfigMode != "subscribe") return false;
+            var current = DisplayedServer(tunnel) is { FeedId: not null } registered ? registered.RowKey : null;
+            var choices = SubscriptionServers.Where(row => row.SubscriptionId != null && row.CanSelectInSimpleMode)
+                .Select(row => SubscriptionEntry.RowKey(row.SourceEntry));
+            return current != null ? choices.Any(key => key != current) : choices.Distinct().Take(2).Count() == 2;
+        }
+    }
+
+    private void OnExitCheckUnverified(RetainedExitCheck check)
+    {
+        var checkedAt = DateTimeOffset.Now;
+        Dispatcher.UIThread.Post(() => ReceiveExitCheck(check, checkedAt));
+    }
+
+    internal void ReceiveExitCheck(RetainedExitCheck check, DateTimeOffset? checkedAt = null)
+    {
+        if (!OwnsExitCheck(check)) return;
+        _exitCheck = check;
+        _exitCheckedAt = checkedAt ?? DateTimeOffset.Now;
+        NotifyExitRecovery();
+    }
+
+    private void ClearExitRecovery()
+    {
+        if (_exitCheck == null) return;
+        _exitCheck = null;
+        RetryExitCheckCommand.Cancel();
+        NotifyExitRecovery();
+    }
+
+    private void DropStaleExitCheck()
+    {
+        if (_exitCheck is { } check && !OwnsExitCheck(check)) ClearExitRecovery();
+    }
+
+    private void NotifyExitRecovery()
+    {
+        OnPropertyChanged(nameof(ShowExitRecovery));
+        OnPropertyChanged(nameof(ShowExitPicker));
+        OnPropertyChanged(nameof(ExitRecoveryText));
+        OnPropertyChanged(nameof(ExitRetryLabel));
+        OnPropertyChanged(nameof(ExitPickerLabel));
+        OnPropertyChanged(nameof(SmpHeroIsWarn));
+        OnPropertyChanged(nameof(SmpHeroIsOn));
+        OnPropertyChanged(nameof(SmpHomeTitle));
+    }
+
+    [RelayCommand]
+    private async Task RetryExitCheckAsync(CancellationToken ct)
+    {
+        if (!ShowExitRecovery || _exitCheck is not { } check) return;
+        var result = await check.RetryAsync(ct);
+        if (!ReferenceEquals(check, _exitCheck) || !ShowExitRecovery || result == null) return;
+        if (result.Value) ClearExitRecovery();
+        else ReceiveExitCheck(check);
+    }
+
+    [RelayCommand]
+    private void ChooseExitServer()
+    {
+        if (!ShowExitPicker) return;
+        if (IsSimpleMode)
+        {
+            SmpFormExpanded = true;
+            ExitPickerRequested?.Invoke();
+        }
+        else SelectedTabIndex = 1;
+    }
+}

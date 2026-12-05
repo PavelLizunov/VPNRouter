@@ -151,9 +151,9 @@ public sealed class MainWindowViewModelConcurrencyAndDataLossTests
             {
                 var reconnect = typeof(MainWindowViewModel).GetMethod("ReconnectAsync", fields)!;
                 var reason = Enum.Parse(reconnect.GetParameters()[1].ParameterType, intent);
-                // No session token: ApplyAsync rejects the candidate without contacting a real service.
-                await (Task)reconnect.Invoke(vm, new object[] { "sample", reason })!;
+                await (Task)reconnect.Invoke(vm, new object?[] { "sample", reason, false, null })!;
             }
+            Assert.Same(handle, manager.OwnedProcessHandle);
             Assert.False(handle.HasExited);
             Assert.Equal(0, handle.DisposeCallCount);
             Assert.True(vm.IsConnected);

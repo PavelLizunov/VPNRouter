@@ -9,15 +9,18 @@ namespace VPNRouter.Core.Services;
 
 public static class SubscriptionResolver
 {
-    public static async Task<int> ResolveAsync(
+    public static Task<int> ResolveAsync(
         AppSettings settings,
         bool refreshFromNetwork,
         ILogger? logger = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) => ResolveAsync(settings, refreshFromNetwork, logger, ct, null);
+
+    internal static async Task<int> ResolveAsync(AppSettings settings, bool refreshFromNetwork, ILogger? logger,
+        CancellationToken ct, SubscriptionRejectionJournal? journal)
     {
         if (settings == null) throw new ArgumentNullException(nameof(settings));
 
-        var isSubscribe = settings.App.ConfigMode?.Equals("subscribe", StringComparison.OrdinalIgnoreCase) == true;
+        var isSubscribe = settings.App.ConfigMode?.Trim().Equals("subscribe", StringComparison.OrdinalIgnoreCase) == true;
         if (!isSubscribe) return 0;
 
         if (settings.App.Subscriptions.Count == 0
@@ -33,21 +36,30 @@ public static class SubscriptionResolver
             logger?.Information("[SubscriptionResolver] Migrated legacy SubscriptionUrl to Subscriptions list");
         }
 
+        journal?.RetireRevokedCaches(settings);
         if (refreshFromNetwork && settings.App.Subscriptions.Count > 0)
         {
             var enabled = settings.App.Subscriptions.Where(s => s.Enabled).ToList();
             if (enabled.Count > 0)
             {
                 logger?.Information("[SubscriptionResolver] Refreshing {Count} subscription(s)...", enabled.Count);
-                var updates = await Task.WhenAll(enabled.Select(s => SubscriptionCacheUpdate.FetchAsync(s, logger, ct)));
+                var updates = await Task.WhenAll(enabled.Select(s => SubscriptionCacheUpdate.FetchAsync(s, logger, ct, journal)));
                 ct.ThrowIfCancellationRequested();
                 var chain = SubscriptionChainSelection.Capture(settings.App);
+                var rejection = updates.Select(update => update.RejectedOption).FirstOrDefault(option => option != null);
                 if (!SubscriptionCacheUpdate.TryPublish(updates, settings.App.Subscriptions, chain, out var selected))
                 {
+                    if (rejection != null) throw SubscriptionFetcher.CreateRejection(rejection);
                     logger?.Warning("[SubscriptionResolver] Rejected feed replacement, retaining the registered cache");
                     if (chain != null)
                         selected = chain.Match(enabled.FirstOrDefault(s => s.Id == chain.FeedId),
                             enabled.SelectMany(s => s.Servers)) ?? throw new UnsupportedSubscriptionChainException();
+                }
+                if (rejection != null && (chain != null && selected == null ||
+                    !settings.App.Subscriptions.Any(feed => feed.Enabled && feed.Servers.Any(row => !row.IsTurnRelay))))
+                {
+                    if (selected == null) chain?.KeepUnavailablePin(settings.App);
+                    throw SubscriptionFetcher.CreateRejection(rejection);
                 }
                 if (selected != null)
                 {
@@ -59,21 +71,29 @@ public static class SubscriptionResolver
             }
         }
 
+        journal?.RetireRevokedCaches(settings);
+        if (journal?.HasRevokedManualFallback(settings) == true)
+            throw new UnsupportedServerOptionException("previously rejected subscription cache");
+        if (VlessServersResolver.HasRejectedSubscriptionCache(settings.App) &&
+            (!settings.App.Subscriptions.Any(feed => feed.Enabled && feed.Servers.Any(row => !row.IsTurnRelay)) ||
+            SubscriptionServerPreference.For(settings.App) is { } pin && pin.Preferred(settings.App) == null))
+            throw new UnsupportedServerOptionException("previously rejected subscription cache");
+
         // The generated-mode migration is for legacy selections. Keep subscription ownership
         // for scoped preferences during service startup, settings copies and recovery.
         if (SubscriptionServerPreference.For(settings.App) != null)
             return VlessServersResolver.Resolve(settings, logger).Count;
 
-        var aggregated = settings.App.Subscriptions
-            .Where(s => s.Enabled)
-            .SelectMany(s => s.Servers)
-            .ToList();
+        var sources = settings.App.Subscriptions.Where(feed => feed.Enabled && feed.Servers.Count > 0).ToList();
+        var aggregated = sources.SelectMany(feed => feed.Servers).ToList();
 
         if (aggregated.Count > 0)
         {
             VlessServersResolver.PrioritizeSelectedRow(settings, aggregated);
             settings.Vless.Servers = aggregated;
             settings.Vless.ActiveServer = settings.App.ActiveSubscriptionServer;
+            settings.Vless.ActiveServerRow = null;
+            VlessServersResolver.RememberSubscriptionSources(settings);
             settings.App.ConfigMode = "generated";
             logger?.Information("[SubscriptionResolver] Aggregated {Count} servers", aggregated.Count);
         }

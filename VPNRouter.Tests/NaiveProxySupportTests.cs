@@ -163,11 +163,10 @@ public class NaiveProxySupportTests : IDisposable
     }
 
     [Fact]
-    public void Generate_NaiveServer_PassesSingBoxCheck()
+    public async Task Generate_NaiveServer_PassesSingBoxCheck()
     {
-        var singBox = FindSingBoxWithCronet();
-        if (singBox == null)
-            return;
+        var singBox = await FindSingBoxWithCronetAsync(TestContext.Current.CancellationToken);
+        Assert.SkipWhen(singBox == null, "Requires sing-box with Naive outbound and Cronet.");
 
         var original = ServerUriParser.NaiveRuntimeAvailable;
         try
@@ -184,7 +183,7 @@ public class NaiveProxySupportTests : IDisposable
                 File.WriteAllText(tempPath, json);
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
-                    FileName = singBox,
+                    FileName = singBox!,
                     Arguments = $"check -c \"{tempPath}\"",
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
@@ -571,10 +570,10 @@ public class NaiveProxySupportTests : IDisposable
         Vless = new VlessConfig()
     };
 
-    private static string? FindSingBoxWithCronet()
+    private static async Task<string?> FindSingBoxWithCronetAsync(CancellationToken ct)
     {
         var prog = @"C:\ProgramData\VPNRouter\bin\sing-box.exe";
-        if (File.Exists(prog) && File.Exists(Path.Combine(Path.GetDirectoryName(prog)!, "libcronet.dll")))
+        if (await SupportsNaiveAsync(prog, ct))
             return prog;
 
         var dir = AppContext.BaseDirectory;
@@ -584,11 +583,23 @@ public class NaiveProxySupportTests : IDisposable
             if (Directory.Exists(cache))
             {
                 foreach (var sb in Directory.GetFiles(cache, "sing-box.exe", SearchOption.AllDirectories))
-                    if (File.Exists(Path.Combine(Path.GetDirectoryName(sb)!, "libcronet.dll")))
+                    if (await SupportsNaiveAsync(sb, ct))
                         return sb;
             }
             dir = Path.GetDirectoryName(dir.TrimEnd('\\', '/'));
         }
         return null;
+    }
+
+    private static async Task<bool> SupportsNaiveAsync(string path, CancellationToken ct)
+    {
+        if (!File.Exists(path) || !File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "libcronet.dll")))
+            return false;
+
+        var version = await new ProcessRunner().RunAsync(new ProcessRequest(path, ["version"],
+            Timeout: TimeSpan.FromSeconds(5)), ct);
+        var tags = version.Stdout.Split('\n').FirstOrDefault(line => line.StartsWith("Tags:", StringComparison.Ordinal));
+        return version.ExitCode == 0 && tags != null &&
+            tags[5..].Split(',', StringSplitOptions.TrimEntries).Contains("with_naive_outbound", StringComparer.Ordinal);
     }
 }

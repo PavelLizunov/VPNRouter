@@ -98,16 +98,23 @@ public partial class AndroidApp
 
     private void RebuildHomeServerGroups()
     {
-        if (!_homePickerOpen || _homeSources is not { } sources) return;
+        if (_homeSources is not { } sources) return;
+        _homeSearchToggle!.IsVisible = sources.Rows.Count > 0;
+        _homeSearchPanel!.IsVisible = _homePickerOpen && _homeSearchToggle.IsVisible && _homeSearchToggle.IsChecked == true;
+        var query = _homeSearchPanel.IsVisible ? _homeServerSearch!.Text?.Trim() ?? string.Empty : string.Empty;
+        var filtering = query.Length > 0;
+        if (filtering) CancelAutoPick(home: true);
+        RefreshAutoPickRow(_homeAutoPick, home: true, !filtering && _homeSourceButton?.IsVisible == true &&
+            sources.Rows.Any(choice => SubscriptionServerPreference.CanAutoSelect(choice.Row)));
+        if (!_homePickerOpen) return;
+
         var selected = sources.Selected?.Row;
-        _homePickerSelection!.Text = selected is null ? string.Empty : AndroidStorage.GetAutoSelectBestServer()
+        var auto = CurrentAutoPickResult() != null;
+        _homePickerSelection!.IsVisible = !auto;
+        _homePickerSelection.Text = selected is null ? string.Empty : AndroidStorage.GetAutoSelectBestServer()
             ? ServerDisplayName(selected)
             : $"{ServerDisplayName(selected)} · {Strings.SmpPinnedServer}";
         ToolTip.SetTip(_homePickerSelection, _homePickerSelection.Text);
-        _homeSearchToggle!.IsVisible = sources.Rows.Count > 0;
-        _homeSearchPanel!.IsVisible = _homeSearchToggle.IsVisible && _homeSearchToggle.IsChecked == true;
-        var query = _homeSearchPanel.IsVisible ? _homeServerSearch!.Text?.Trim() ?? string.Empty : string.Empty;
-        var filtering = query.Length > 0;
         _homeServerGroups!.Children.Clear();
         var empty = sources.Rows.Count == 0;
         _homePickerEmptyState!.IsVisible = empty && sources.HasOnlyHops;
@@ -173,7 +180,7 @@ public partial class AndroidApp
                 AutomationProperties.SetName(disclosure, action);
                 if (expanded && items.Children.Count == 0)
                     foreach (var choice in group.OrderByDescending(choice => ReferenceEquals(choice.Row, selected)))
-                        items.Children.Add(BuildHomePickerRow(choice, selected));
+                        items.Children.Add(BuildHomePickerRow(choice, auto ? null : selected));
             }
 
             void ToggleGroup()

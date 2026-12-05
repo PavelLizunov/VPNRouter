@@ -230,7 +230,7 @@ public class HealthMonitor : IDisposable
         }
     }
 
-    private void RunForActiveSettings(Action work)
+    internal void RunForActiveSettings(Action work)
     {
         lock (_settingsWork)
             if (!_isStopping && !_disposed) work();
@@ -489,7 +489,7 @@ public class HealthMonitor : IDisposable
                 return;
             }
 
-            if (state == ConfigApplyState.NotStarted)
+            if (state != ConfigApplyState.Confirmed)
             {
                 _logger.Warning(
                     "[HealthMonitor] StrictDns failover restart did not start (target fail-open={FailOpen}) — leaving state unchanged; will retry next tick",
@@ -694,7 +694,7 @@ public class HealthMonitor : IDisposable
                 scan = freshScan;
                 _pendingStrictDnsFailOpen = null;
                 var state = ApplyConfigWithProtection(configJson, releaseWhenNotStarted: false);
-                if (state == ConfigApplyState.NotStarted)
+                if (state is ConfigApplyState.NotStarted or ConfigApplyState.LaunchRejectedAfterStop)
                 {
                     _logger.Warning(
                         "[HealthMonitor] Restart attempt {N} did not start a replacement — keeping the previous scan and kill-switch block rules",
@@ -707,7 +707,16 @@ public class HealthMonitor : IDisposable
                 _logger.Warning(
                     "[HealthMonitor] Config regen before full restart failed — " +
                     "falling back to relaunch of last-good on-disk config");
-                _singBox.Restart();
+                _pendingConfigConfirmation = null;
+                _pendingStrictDnsFailOpen = null;
+                Interlocked.Exchange(ref _deferredBlockRuleDisable, 0);
+                try { _firewall.EnableBlockRules(); }
+                catch (Exception ex) { _logger.Error(ex, "[HealthMonitor] Failed to arm firewall block rules before a fallback restart"); }
+                if (!_singBox.TryRestart())
+                {
+                    _logger.Warning("[HealthMonitor] Fallback restart did not start a replacement — keeping the previous scan and kill-switch block rules");
+                    return;
+                }
                 _lastFullRestart = DateTime.UtcNow;
                 Interlocked.Exchange(ref _deferredBlockRuleDisable, 1);
                 _logger.Information("[HealthMonitor] Fallback restart done — deferring kill-switch lift until health confirmed");
@@ -784,6 +793,14 @@ public class HealthMonitor : IDisposable
         catch (Exception ex) { _logger.Error(ex, "[HealthMonitor] Failed to arm firewall block rules before a restart"); }
 
         var state = ApplyConfigWithRestartCore(configJson);
+        if (state == ConfigApplyState.LaunchRejectedAfterStop)
+        {
+            _pendingConfigConfirmation = null;
+            _pendingStrictDnsFailOpen = null;
+            Interlocked.Exchange(ref _deferredBlockRuleDisable, 0);
+            _logger.Warning("[HealthMonitor] Route revoked before restart — keeping the kill switch armed");
+            return state;
+        }
         if (state == ConfigApplyState.NotStarted)
         {
             // A failed replacement can happen after the old runtime was already

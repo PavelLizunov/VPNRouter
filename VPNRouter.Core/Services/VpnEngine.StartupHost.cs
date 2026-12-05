@@ -11,19 +11,22 @@ public partial class VpnEngine
         private readonly VpnEngine _engine;
         private readonly long _generation;
         private readonly CancellationTokenSource? _sessionCts;
+        private readonly Func<bool>? _mayLaunchTunnel;
         private SingBoxManager? _singBoxManager;
         private IProcessHandle? _startedHandle;
 
-        public VpnEngineStartupHost(VpnEngine engine)
+        public VpnEngineStartupHost(VpnEngine engine, Func<bool>? mayLaunchTunnel = null)
         {
             _engine = engine ?? throw new ArgumentNullException(nameof(engine));
             _generation = engine._failoverGeneration;
             _sessionCts = engine._sessionCts;
+            _mayLaunchTunnel = mayLaunchTunnel;
         }
 
         public ILogger? Logger => _engine._logger;
         public IProcessScanner Scanner => _engine._scanner;
         public Func<IFirewallManager> FirewallFactory => _engine._firewallFactory;
+        public bool ReuseArmedFirewall => _engine._retainReplacementFirewall;
         public Func<IProcessMonitor> MonitorFactory => _engine._monitorFactory;
 
         public SingBoxManager? SingBox => _engine._singBox;
@@ -108,7 +111,12 @@ public partial class VpnEngine
         public void OnProcessDetected(string name, int pid) =>
             _engine.ProcessDetected?.Invoke(name, pid);
 
-        public void CommitTunnelInfo(AcceptedTunnelInfo tunnel) => _engine.CommitTunnelInfo(tunnel);
+        public void CommitTunnelInfo(AcceptedTunnelInfo tunnel)
+        {
+            _engine.CommitTunnelInfo(tunnel);
+            if (!_engine._confirmingCandidate)
+                _engine.FinishReplacementFirewall();
+        }
 
         public void SetActiveServerAddress(string address) =>
             _engine.ActiveServerAddress = address;
@@ -135,7 +143,7 @@ public partial class VpnEngine
             };
         }
 
-        public void StartDnsTunnelTransport(VlessServerEntry activeServer, AppSettings settings)
+        public void StartDnsTunnelTransport(SlipstreamManager.DnsTransport transport, AppSettings settings, Func<IDisposable?>? admitSpawn)
         {
             if (settings.App?.DnsLeakLockdown == true)
                 _engine._logger?.Warning(
@@ -145,7 +153,7 @@ public partial class VpnEngine
 
             var slip = _engine._slipstream ??= new SlipstreamManager(_engine._logger);
             _engine.OnStatus("Starting DNS-tunnel transport...");
-            slip.Start(activeServer, SlipstreamManager.DefaultLocalPort);
+            slip.Start(transport, SlipstreamManager.DefaultLocalPort, admitSpawn);
 
             if (!slip.WaitForPortListening(5000))
             {
@@ -190,7 +198,7 @@ public partial class VpnEngine
                 settings,
                 sanityCheck,
                 restart: (innerCt) =>
-                    _engine.ExecuteFailoverRestartAsync(settings, innerCt, generation),
+                    _engine.ExecuteFailoverRestartAsync(settings, innerCt, generation, _mayLaunchTunnel),
                 logger: _engine._logger)
             {
                 IsSelectionConfirmed = () => _engine._warmupConfirmed,
@@ -223,7 +231,7 @@ public partial class VpnEngine
         public void SchedulePostStartProbe(
             AppSettings settings,
             ConfigSanityCheck sanityCheck,
-            Func<CancellationToken, Task<ProbeResult>> probeProxy,
+            StartupProxyProbe probeProxy,
             CancellationToken ct)
         {
             CaptureSettings(settings);
@@ -232,6 +240,8 @@ public partial class VpnEngine
 
             var child = _startedHandle;
             if (child == null) return;
+            var accepted = _engine.AcceptedTunnel;
+            bool IsCurrentChild() => IsCurrentStart(child.Pid);
             var captured = _engine._failoverSettingsContext ?? settings;
             var failover = WireFailoverWithStop(sanityCheck);
             _ = Task.Run(async () =>
@@ -240,15 +250,18 @@ public partial class VpnEngine
                 {
                     await Task.Delay(TimeSpan.FromSeconds(15), ct);
                     var probe = await ProbeCurrentStartAsync(
-                        () => IsCurrentStart(child.Pid),
-                        probeProxy, ct);
+                        IsCurrentChild, token => probeProxy(token, IsCurrentChild), ct);
                     if (probe == null || ct.IsCancellationRequested) return;
                     var warmedUp = _engine._warmupConfirmed;
-                    if (!ShouldAutoFailoverAfterProbe(probe.IsDead, ct.IsCancellationRequested, warmedUp))
+                    var action = AfterPostStartProbe(probe.IsDead, ct.IsCancellationRequested, warmedUp);
+                    if (action != PostStartProbeAction.Failover)
                     {
-                        if (probe.IsDead && warmedUp)
+                        if (action == PostStartProbeAction.ReportUnverified)
+                        {
                             _engine._logger?.Warning(
                                 "[VpnEngine] F-E post-start probe failed after TUN warmup confirmed connectivity, keeping current server");
+                            _engine.ReportUnverifiedExit(accepted, IsCurrentChild, ct, probeProxy);
+                        }
                         return;
                     }
 

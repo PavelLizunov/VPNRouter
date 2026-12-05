@@ -80,7 +80,7 @@ public sealed class VpnctlPackagingCharacterizationTests
     {
         var script = StripComments(Read("build.ps1"));
         Assert.DoesNotContain("SagerNet/cronet-go", script);
-        Assert.Contains("1.14.5-vpnctl.1", script);
+        Assert.Contains("1.14.7-vpnctl.1", script);
     }
 
     [Fact]

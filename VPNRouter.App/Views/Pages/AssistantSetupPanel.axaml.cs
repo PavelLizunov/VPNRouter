@@ -65,7 +65,7 @@ public partial class AssistantSetupPanel : UserControl
 
     internal void PrepareForOpen()
     {
-        AssistantTabs.SelectedIndex = 0;
+        AssistantTabs.SelectedIndex = _viewModel?.HasAssistantSubscription == true ? 1 : 0;
         AssistantBodyScroll.Offset = default;
 
         // On first open, the hidden UserControl's content attaches during layout.
@@ -159,8 +159,9 @@ public partial class AssistantSetupPanel : UserControl
         AssistantHeading.Text = Strings.AssistantTitle;
         AutomationProperties.SetName(CloseAssistant, Strings.AssistantClose);
         ToolTip.SetTip(CloseAssistant, Strings.AssistantClose);
-        AssistantSettingsTab.Content = Strings.TabSettings;
+        AssistantSettingsTab.Content = Strings.AssistantCommands;
         AssistantDiagnosticsTab.Content = Strings.AssistantDiagnostics;
+        DiagnosticsHint.Text = Strings.AssistantDiagnosticsHint;
         AssistantDiagnosticsTab.IsEnabled = canPlan;
         if (!canPlan) AssistantTabs.SelectedIndex = 0;
         AssistantGoal.Watermark = Strings.AssistantGoalHint;

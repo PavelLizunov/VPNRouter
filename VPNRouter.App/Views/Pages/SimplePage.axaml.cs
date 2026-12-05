@@ -90,11 +90,25 @@ public partial class SimplePage : UserControl
     {
         if (!ReferenceEquals(_viewModel, viewModel)) CloseAssistantSheet(restoreFocus: false);
         if (_viewModel != null)
+        {
             _viewModel.PropertyChanged -= OnSourceChanged;
+            _viewModel.ExitPickerRequested -= RevealExitPicker;
+        }
         _viewModel = viewModel;
         if (_viewModel != null)
+        {
             _viewModel.PropertyChanged += OnSourceChanged;
+            _viewModel.ExitPickerRequested += RevealExitPicker;
+        }
         Refresh();
+    }
+
+    private void RevealExitPicker()
+    {
+        Refresh();
+        if (!_picker.IsVisible) return;
+        _changeServer.Focus();
+        _changeServer.BringIntoView();
     }
 
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs args)

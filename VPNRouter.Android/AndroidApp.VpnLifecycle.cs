@@ -70,6 +70,7 @@ public partial class AndroidApp
         MainActivity.ConnectPreparing += owner => PaintCurrentTunnelState(owner, () =>
         {
             if (!MainActivity.IsPreparing(owner)) return;
+            CancelAutoPick();
             ClearTunnelError();
             PaintHomeConnecting();
         });

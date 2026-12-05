@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using VPNRouter.Core.Json;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 
@@ -185,6 +187,52 @@ public sealed class SingBoxJsonSubscriptionTests : IDisposable
         Assert.Equal("ws2.example.com", result[1].Transport.Headers["Host"]);
     }
 
+    [Theory]
+    [InlineData("", null)]
+    [InlineData(",\"early_data_header_name\":\"\"", null)]
+    [InlineData(",\"early_data_header_name\":\"X-Early-Data\"", "X-Early-Data")]
+    public void ParseBody_WsEarlyDataSurvivesJsonAndYamlStorage(string field, string? header)
+    {
+        var ws = "{\"type\":\"ws\",\"path\":\"/ws?token=%2F&ed=literal\",\"max_early_data\":2048" + field + "}";
+        var original = Assert.Single(SubscriptionFetcher.ParseBody(Config(VlessReality(transport: ws))));
+        var android = JsonSerializer.Deserialize(JsonSerializer.Serialize(original, AppJsonContext.Default.VlessServerEntry),
+            AppJsonContext.Default.VlessServerEntry)!;
+        var settings = new AppSettings();
+        settings.App.Subscriptions.Add(new SubscriptionEntry { Servers = [original] });
+        var desktop = Assert.Single(Assert.Single(SettingsLoader.Copy(settings).App.Subscriptions).Servers);
+
+        foreach (var entry in new[] { original, android, desktop })
+        {
+            Assert.Equal("/ws?token=%2F&ed=literal", entry.Transport.Path);
+            Assert.Equal(2048u, entry.Transport.MaxEarlyData);
+            Assert.Equal(header, entry.Transport.EarlyDataHeaderName);
+        }
+    }
+
+    [Theory]
+    [InlineData("{\"type\":\"ws\",\"headers\":{\"Host\":\"cdn.example\",\"Origin\":\"https://origin.example\"}}")]
+    [InlineData("{\"type\":\"ws\",\"max_early_data\":\"2048\"}")]
+    [InlineData("{\"type\":\"ws\",\"max_early_data\":-1}")]
+    [InlineData("{\"type\":\"ws\",\"max_early_data\":2048,\"max_early_data\":1024}")]
+    [InlineData("{\"type\":\"ws\",\"early_data_header_name\":\"\",\"early_data_header_name\":\"X-Early-Data\"}")]
+    [InlineData("{\"type\":\"ws\",\"early_data_header_name\":42}")]
+    public void ParseBody_WsOptionsThatCannotRoundTripDoNotSilentlyChangeConnection(string ws)
+    {
+        var result = SubscriptionFetcher.ParseBody(Config(VlessReality(transport: ws), Hy2()));
+
+        Assert.Equal("hysteria2", Assert.Single(result).Protocol);
+    }
+
+    [Fact]
+    public void ParseBody_VlessWsPinnedTlsIsNotReplacedWithInsecureTls()
+    {
+        var pinned = "{\"type\":\"vless\",\"tag\":\"pinned\",\"server\":\"203.0.113.40\",\"server_port\":443," +
+            "\"uuid\":\"" + Uuid1 + "\",\"transport\":{\"type\":\"ws\"}," +
+            "\"tls\":{\"enabled\":true,\"insecure\":true,\"certificate_public_key_sha256\":[\"fixture-pin\"]}}";
+
+        Assert.Equal("kept", Assert.Single(SubscriptionFetcher.ParseBody(Config(pinned, VlessReality("kept")))).Name);
+    }
+
     [Fact]
     public void ParseBody_VmessAeadTlsWs_MapsStandardFields()
     {
@@ -205,6 +253,30 @@ public sealed class SingBoxJsonSubscriptionTests : IDisposable
         Assert.Equal("ws", e.Transport.Type);
         Assert.Equal("/vm", e.Transport.Path);
         Assert.Equal("cdn.example.com", e.Transport.Headers["Host"]);
+    }
+
+    [Theory]
+    [InlineData("", 0, null)]
+    [InlineData(",\"max_early_data\":1024", 1024, null)]
+    [InlineData(",\"max_early_data\":1024,\"early_data_header_name\":\"X-Early\"", 1024, "X-Early")]
+    public void ParseBody_VmessWebSocket_KeepsTypedEarlyDataAndLiteralPath(string earlyData, int limit, string? header)
+    {
+        const string path = "/vm?ed=product&other=stable";
+        var outbound = Vmess().Replace("\"/vm\"", "\"" + path + "\"" + earlyData);
+        var row = Assert.Single(SubscriptionFetcher.ParseBody(Config(outbound)));
+        Assert.Equal(path, row.Transport.Path);
+        Assert.Equal((uint)limit, row.Transport.MaxEarlyData);
+        Assert.Equal(header, row.Transport.EarlyDataHeaderName);
+    }
+
+    [Theory]
+    [InlineData(",\"max_early_data\":-1")]
+    [InlineData(",\"max_early_data\":1024,\"max_early_data\":2048")]
+    [InlineData(",\"max_early_data\":1024,\"early_data_header_name\":\"invalid header\"")]
+    public void ParseBody_VmessWebSocket_DoesNotDropUnsupportedEarlyDataOptions(string options)
+    {
+        var invalid = Vmess().Replace("\"/vm\"", "\"/vm\"" + options);
+        Assert.Equal("kept", Assert.Single(SubscriptionFetcher.ParseBody(Config(invalid, VlessReality("kept")))).Name);
     }
 
     [Theory]
@@ -254,12 +326,42 @@ public sealed class SingBoxJsonSubscriptionTests : IDisposable
     {
         var body = Config(
             VlessReality("quic", "203.0.113.43", "443", Uuid1, "{\"type\":\"quic\"}"),
-            VlessReality("httpupgrade", "203.0.113.44", "443", Uuid1, "{\"type\":\"httpupgrade\",\"path\":\"/u\"}"),
+            VlessReality("unsupported", "203.0.113.44", "443", Uuid1, "{\"type\":\"http\",\"path\":\"/u\"}"),
             VlessReality("plain", "203.0.113.45"));
 
         var e = Assert.Single(SubscriptionFetcher.ParseBody(body));
 
         Assert.Equal("plain", e.Name);
+    }
+
+    [Theory]
+    [InlineData("\"host\":[]")]
+    [InlineData("\"path\":\"/one\",\"path\":\"/two\"")]
+    [InlineData("\"headers\":{\"Authorization\":[\"fixture\"]}")]
+    [InlineData("\"max_early_data\":2048")]
+    public void HttpUpgradeOptionsThatCannotRoundTripRejectOnlyTheAffectedRow(string option)
+    {
+        var transport = "{\"type\":\"httpupgrade\"," + option + "}";
+        using var body = JsonDocument.Parse(Config(VlessReality(transport: transport), Hy2()));
+
+        var links = SingBoxJsonSubscription.ParseOutboundsToUris(body.RootElement, out var skippedChains,
+            out var rejectedOption);
+
+        Assert.Equal("VLESS HTTPUpgrade options", rejectedOption);
+        Assert.False(skippedChains);
+        Assert.Equal("hysteria2", ServerUriParser.Parse(Assert.Single(links)).Protocol);
+    }
+
+    [Fact]
+    public void AmbiguousNativeVlessTransportCannotFallBackToOrdinaryWebSocket()
+    {
+        var ambiguous = VlessReality(transport: "{\"type\":\"httpupgrade\",\"type\":\"ws\"}");
+        using var body = JsonDocument.Parse(Config(ambiguous, Hy2()));
+
+        var links = SingBoxJsonSubscription.ParseOutboundsToUris(body.RootElement, out _, out var rejectedOption);
+
+        Assert.Equal("VLESS transport type", rejectedOption);
+        Assert.Equal("hysteria2", ServerUriParser.Parse(Assert.Single(links)).Protocol);
     }
 
     [Fact]
@@ -291,6 +393,19 @@ public sealed class SingBoxJsonSubscriptionTests : IDisposable
     }
 
     [Fact]
+    public void ParseBody_Hysteria2_RoundTripsNativePortRangesWithoutScalarPort()
+    {
+        const string json = """
+            {"outbounds":[{"type":"hysteria2","tag":"hopping","server":"edge.example",
+              "server_ports":["8443:8443","20000:20002"],"password":"fixture","tls":{"enabled":true}}]}
+            """;
+
+        var entry = Assert.Single(SubscriptionFetcher.ParseBody(json));
+        Assert.Equal(8443, entry.Port);
+        Assert.Equal("8443:8443,20000:20002", entry.HysteriaPortRanges);
+    }
+
+    [Fact]
     public void ParseBody_Hysteria2_MapsSniInsecureAndBandwidth()
     {
         var ob = "{\"type\":\"hysteria2\",\"tag\":\"hy2-full\",\"server\":\"203.0.113.48\",\"server_port\":443," +
@@ -304,6 +419,19 @@ public sealed class SingBoxJsonSubscriptionTests : IDisposable
         Assert.Equal(50, e.HysteriaUpMbps);
         Assert.Equal(200, e.HysteriaDownMbps);
         Assert.Equal(string.Empty, e.ObfsType);
+    }
+
+    [Theory]
+    [InlineData("\"certificate_public_key_sha256\":[\"fixture-pin\"]")]
+    [InlineData("\"certificate_sha256\":\"fixture-pin\"")]
+    [InlineData("\"certificate\":\"fixture-certificate\"")]
+    [InlineData("\"certificate_path\":\"fixture-path\"")]
+    public void ParseBody_Hysteria2_DoesNotDropExplicitTlsCertificatesOrPins(string tlsOption)
+    {
+        var pinned = "{\"type\":\"hysteria2\",\"tag\":\"pinned\",\"server\":\"203.0.113.48\",\"server_port\":443," +
+            "\"password\":\"fixture\",\"tls\":{\"enabled\":true,\"insecure\":true," + tlsOption + "}}";
+
+        Assert.Equal("unpinned", Assert.Single(SubscriptionFetcher.ParseBody(Config(pinned, Hy2("unpinned")))).Name);
     }
 
     [Fact]
@@ -331,7 +459,8 @@ public sealed class SingBoxJsonSubscriptionTests : IDisposable
     {
         var ob = "{\"type\":\"shadowsocks\",\"tag\":\"ss-node\",\"server\":\"203.0.113.50\",\"server_port\":8388," +
                  "\"method\":\"2022-blake3-aes-128-gcm\",\"password\":\"p@ss:word/1\"," +
-                 "\"plugin\":\"obfs-local\",\"plugin_opts\":\"obfs=http;obfs-host=example.com\"}";
+                 "\"plugin\":\"obfs-local\",\"plugin_opts\":\"obfs=http;obfs-host=example.com\"," +
+                 "\"udp_over_tcp\":{\"enabled\":true,\"version\":1}}";
 
         var e = Assert.Single(SubscriptionFetcher.ParseBody(Config(ob)));
 
@@ -340,6 +469,7 @@ public sealed class SingBoxJsonSubscriptionTests : IDisposable
         Assert.Equal("p@ss:word/1", e.Password);
         Assert.Equal("obfs-local", e.Plugin);
         Assert.Equal("obfs=http;obfs-host=example.com", e.PluginOpts);
+        Assert.Equal((byte)1, e.ShadowsocksUotVersion);
     }
 
     [Fact]

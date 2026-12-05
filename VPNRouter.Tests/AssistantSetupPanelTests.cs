@@ -822,6 +822,7 @@ public sealed class AssistantSetupPanelTests
             {
                 launcher.BringIntoView();
                 Click(launcher);
+                Click(panel.FindControl<ListBoxItem>("AssistantSettingsTab")!);
                 var goal = panel.FindControl<TextBox>("AssistantGoal")!;
                 var run = panel.FindControl<Button>("RunAssistant")!;
                 var status = panel.FindControl<TextBlock>("AssistantStatus")!;

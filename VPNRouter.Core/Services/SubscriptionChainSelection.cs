@@ -12,7 +12,7 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
     internal static SubscriptionChainSelection? Capture(AppConfig app,
         IReadOnlyList<SubscriptionEntry>? registeredFeeds = null)
     {
-        if (!string.Equals(app.ConfigMode, "subscribe", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!string.Equals(app.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase)) return null;
         var preference = SubscriptionServerPreference.For(app);
         if (preference is { CategoryName: not null }) return null;
 
@@ -43,6 +43,11 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
         var feed = feeds.FirstOrDefault(s => s.Enabled && s.Id == FeedId && s.Url == Url);
         if (feed != null && (Target.IsNativeTransport || SubscriptionEntry.RouteKey(successor, feed.Servers) == Route))
             app.SubscriptionPreference = pin with { RowKey = SubscriptionEntry.RowKey(successor) };
+    }
+
+    internal void KeepUnavailablePin(AppConfig app)
+    {
+        app.SubscriptionPreference ??= new() { FeedId = FeedId, RowKey = SubscriptionEntry.RowKey(Target) };
     }
 
     internal VlessServerEntry? Match(SubscriptionEntry? feed, IEnumerable<VlessServerEntry> enabledRows)

@@ -4,7 +4,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
 using VPNRouter.Core.Models;
-using VPNRouter.Core.Platform;
 using VPNRouter.Core.Services;
 using VPNRouter.Headless.Lifecycle;
 
@@ -51,12 +50,7 @@ public sealed class RouterSession : IRouterSession
     {
     }
 
-    private static ILifecycleEngine CreateProductionEngine()
-    {
-        var policy = SingBoxRuntimePolicy.Current ?? (OperatingSystem.IsLinux() ? SingBoxRuntimePolicy.DefaultProduction : null);
-        using var _ = SingBoxRuntimePolicy.EnterScope(policy);
-        return new VpnEngineAdapter(PlatformServices.CreateVpnEngine(Log.Logger));
-    }
+    private static ILifecycleEngine CreateProductionEngine() => new VpnEngineAdapter();
 
     /// <summary>
     /// Test seam constructor allowing injection of fake lifecycle engine, ownership probe, and logger.

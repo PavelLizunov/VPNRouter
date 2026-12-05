@@ -62,6 +62,32 @@ public sealed class ServiceAppCoexistenceTests
         }
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public void CleanupReservation_RequiresAndHoldsWindowsSemaphore(int initialCount, bool expected)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows TUN reservation");
+        using var semaphore = new Semaphore(initialCount, 1);
+        using var reservation = new TunOwnershipLock();
+        SetField(reservation, "_semaphore", semaphore);
+
+        Assert.Equal(expected, reservation.TryReserveForCleanup());
+        Assert.False(semaphore.WaitOne(0));
+    }
+
+    [Fact]
+    public void CleanupReservation_WindowsSemaphoreUnavailable_DoesNotAuthorizeCleanup()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows TUN reservation");
+        using var reservation = new TunOwnershipLock();
+        var semaphore = new Semaphore(1, 1);
+        semaphore.Dispose();
+        SetField(reservation, "_semaphore", semaphore);
+
+        Assert.False(reservation.TryReserveForCleanup());
+    }
+
     private static string? LoadSource(params string[] relativeParts)
     {
         var dir = new DirectoryInfo(Directory.GetCurrentDirectory());

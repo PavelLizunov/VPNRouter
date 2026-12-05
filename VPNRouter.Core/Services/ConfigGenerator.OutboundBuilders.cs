@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using VPNRouter.Core.Models;
 
 namespace VPNRouter.Core.Services;
@@ -13,7 +16,7 @@ public static partial class ConfigGenerator
     }
 
     private static void AddOutboundGroup(List<SingBoxOutbound> outbounds,
-        List<VlessServerEntry> servers, string groupTag, string childPrefix)
+        List<VlessServerEntry> servers, string groupTag, string childPrefix, VlessServerEntry? preferred = null)
     {
         if (servers.Count == 1)
         {
@@ -35,7 +38,10 @@ public static partial class ConfigGenerator
                 while (!usedTags.Add(tag))
                     tag = $"{baseTag}-{suffix++}";
 
-                childTags.Add(tag);
+                if (ReferenceEquals(servers[i], preferred))
+                    childTags.Insert(0, tag);
+                else
+                    childTags.Add(tag);
                 outbounds.Add(BuildVlessOutbound(servers[i], tag));
             }
 
@@ -44,9 +50,9 @@ public static partial class ConfigGenerator
                 Type      = "urltest",
                 Tag       = groupTag,
                 Outbounds = childTags,
-                Url       = "http://www.gstatic.com/generate_204",
+                Url       = UrlTestPolicy.ProbeUrl,
                 Interval  = "3m",
-                Tolerance = 150,
+                Tolerance = UrlTestPolicy.ToleranceMs,
                 InterruptExistConnections = false
             });
         }
@@ -158,39 +164,10 @@ public static partial class ConfigGenerator
         };
     }
 
-    private static List<string> ExtractResolverIps(IEnumerable<string>? resolvers)
-    {
-        var ips = new List<string>();
-        if (resolvers == null) return ips;
-        foreach (var raw in resolvers)
-        {
-            if (string.IsNullOrWhiteSpace(raw)) continue;
-            var s = raw.Trim();
-            string host;
-            if (s.StartsWith("[", StringComparison.Ordinal))
-            {
-                var end = s.IndexOf(']');
-                if (end <= 1) continue;
-                host = s.Substring(1, end - 1);
-            }
-            else
-            {
-                var firstColon = s.IndexOf(':');
-                var lastColon  = s.LastIndexOf(':');
-                host = (firstColon >= 0 && firstColon == lastColon)
-                    ? s.Substring(0, lastColon)
-                    : s;
-            }
-            if (System.Net.IPAddress.TryParse(host, out _) && !ips.Contains(host))
-                ips.Add(host);
-        }
-        return ips;
-    }
-
-    private static SingBoxOutbound BuildVlessOutboundCore(VlessServerEntry entry, string tag)
+    internal static SingBoxOutbound BuildVlessOutboundCore(VlessServerEntry entry, string tag)
     {
         var transport = entry.Transport ?? new VlessTransportConfig();
-        var transportType = transport.Type ?? "tcp";
+        var transportType = (transport.Type ?? "tcp").ToLowerInvariant();
         var tls = BuildTlsConfig(entry);
 
         return new SingBoxOutbound
@@ -203,6 +180,7 @@ public static partial class ConfigGenerator
             Flow       = (string.IsNullOrEmpty(entry.Flow)
                           || transportType.Equals("xhttp", StringComparison.OrdinalIgnoreCase))
                 ? null : entry.Flow,
+            PacketEncoding = entry.PacketEncoding,
             // libbox constructs a TLS dialer whenever VLESS has a TLS object.
             Tls        = tls.Enabled ? tls : null,
             Transport  = transportType.Equals("tcp", StringComparison.OrdinalIgnoreCase)
@@ -251,6 +229,8 @@ public static partial class ConfigGenerator
             {
                 Type = "ws",
                 Path = string.IsNullOrEmpty(path) ? "/" : path,
+                MaxEarlyData = entry.Transport?.MaxEarlyData ?? 0,
+                EarlyDataHeaderName = entry.Transport is { MaxEarlyData: > 0 } ws ? ws.EarlyDataHeaderName : null,
                 Headers = string.IsNullOrWhiteSpace(host)
                     ? null
                     : new Dictionary<string, string> { ["Host"] = host },
@@ -274,7 +254,7 @@ public static partial class ConfigGenerator
         };
     }
 
-    private static SingBoxOutbound BuildHysteria2Outbound(VlessServerEntry entry, string tag)
+    internal static SingBoxOutbound BuildHysteria2Outbound(VlessServerEntry entry, string tag)
     {
         var tls = new TlsConfig
         {
@@ -289,8 +269,11 @@ public static partial class ConfigGenerator
             Type           = "hysteria2",
             Tag            = tag,
             Server         = entry.Server,
+            UpMbps         = entry.HysteriaUpMbps > 0 ? entry.HysteriaUpMbps : null,
+            DownMbps       = entry.HysteriaDownMbps > 0 ? entry.HysteriaDownMbps : null,
             ServerPort     = entry.Port,
             Password       = entry.Password,
+            ServerPorts    = entry.HysteriaPortRanges?.Split(','),
             Tls            = tls,
             DomainResolver = new DomainResolverValue("local-dns", "prefer_ipv4"),
         };
@@ -302,12 +285,6 @@ public static partial class ConfigGenerator
                 Type     = entry.ObfsType,
                 Password = entry.ObfsPassword,
             };
-        }
-
-        if (entry.HysteriaUpMbps > 0 && entry.HysteriaDownMbps > 0)
-        {
-            ob.UpMbps   = entry.HysteriaUpMbps;
-            ob.DownMbps = entry.HysteriaDownMbps;
         }
 
         return ob;
@@ -357,7 +334,7 @@ public static partial class ConfigGenerator
             Type       = "wireguard",
             Tag        = tag,
             System     = false,
-            Mtu        = AwgEndpointMtu,
+            Mtu        = BudgetAwgEndpointMtu(entry.Server, s4, awg.ContentPaddingAddition),
             Address    = awg.Address.Count > 0 ? new List<string>(awg.Address) : new List<string> { "10.13.13.2/32" },
             PrivateKey = awg.PrivateKey,
             Jc = awg.Jc, Jmin = awg.Jmin, Jmax = awg.Jmax,
@@ -384,7 +361,22 @@ public static partial class ConfigGenerator
         };
     }
 
-    private static SingBoxOutbound BuildTuicOutbound(VlessServerEntry entry, string tag)
+    private static int BudgetAwgEndpointMtu(string host, int transportPrefix, string? contentPadding)
+    {
+        var bounds = contentPadding?.Split('-', StringSplitOptions.TrimEntries);
+        if (bounds is null || bounds.Length > 2
+            || !ushort.TryParse(bounds[0], NumberStyles.None, CultureInfo.InvariantCulture, out var minimumPadding)
+            || !ushort.TryParse(bounds[^1], NumberStyles.None, CultureInfo.InvariantCulture, out var maximumPadding)
+            || maximumPadding < minimumPadding)
+            return AwgEndpointMtu;
+
+        var ipHeader = IPAddress.TryParse(host, out var address) && address.AddressFamily == AddressFamily.InterNetwork ? 20 : 40;
+        const int standardUnderlayMtu = 1500, udpHeader = 8, wireGuardHeaderAndTag = 32;
+        var budget = (long)standardUnderlayMtu - ipHeader - udpHeader - wireGuardHeaderAndTag - Math.Max(0, transportPrefix) - maximumPadding;
+        return (int)Math.Clamp(budget, TunSettings.MinimumIpv6Mtu, AwgEndpointMtu);
+    }
+
+    internal static SingBoxOutbound BuildTuicOutbound(VlessServerEntry entry, string tag)
     {
         var tls = new TlsConfig
         {
@@ -409,7 +401,7 @@ public static partial class ConfigGenerator
         };
     }
 
-    private static SingBoxOutbound BuildShadowsocksOutbound(VlessServerEntry entry, string tag)
+    internal static SingBoxOutbound BuildShadowsocksOutbound(VlessServerEntry entry, string tag)
     {
         return new SingBoxOutbound
         {
@@ -421,6 +413,7 @@ public static partial class ConfigGenerator
             Password       = entry.Password,
             Plugin         = string.IsNullOrEmpty(entry.Plugin) ? null : entry.Plugin,
             PluginOpts     = string.IsNullOrEmpty(entry.PluginOpts) ? null : entry.PluginOpts,
+            UdpOverTcp     = entry.ShadowsocksUotVersion is byte version ? new(true, version) : null,
             DomainResolver = "local-dns",
         };
     }
@@ -454,6 +447,7 @@ public static partial class ConfigGenerator
     private static TransportConfig BuildTransportConfig(string type, VlessTransportConfig source)
     {
         var isGrpc = type.Equals("grpc", StringComparison.OrdinalIgnoreCase);
+        var isWebSocket = type.Equals("ws", StringComparison.OrdinalIgnoreCase);
 
         if (type.Equals("xhttp", StringComparison.OrdinalIgnoreCase))
         {
@@ -469,12 +463,41 @@ public static partial class ConfigGenerator
             };
         }
 
+        if (type == "httpupgrade")
+        {
+            var host = source.Host;
+            var headers = new Dictionary<string, string>();
+            if (source.Headers is { } sourceHeaders)
+            {
+                foreach (var header in sourceHeaders)
+                {
+                    if (header.Key.Equals("Host", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (string.IsNullOrEmpty(host)) host = header.Value;
+                    }
+                    else
+                    {
+                        headers.Add(header.Key, header.Value);
+                    }
+                }
+            }
+            return new TransportConfig
+            {
+                Type = "httpupgrade",
+                Path = source.Path,
+                Host = string.IsNullOrEmpty(host) ? null : host,
+                Headers = headers.Count > 0 ? headers : null,
+            };
+        }
+
         return new TransportConfig
         {
             Type        = type,
             Path        = isGrpc ? null : source.Path,
             ServiceName = isGrpc ? source.Path : null,
-            Headers     = isGrpc ? null : (source.Headers?.Count > 0 ? source.Headers : null)
+            Headers     = isGrpc ? null : (source.Headers?.Count > 0 ? source.Headers : null),
+            MaxEarlyData = isWebSocket ? source.MaxEarlyData : 0,
+            EarlyDataHeaderName = isWebSocket && source.MaxEarlyData > 0 ? source.EarlyDataHeaderName : null,
         };
     }
 

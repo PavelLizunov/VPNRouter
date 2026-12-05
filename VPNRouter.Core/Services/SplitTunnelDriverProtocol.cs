@@ -300,6 +300,21 @@ public enum ServiceCollisionAction
         return best;
     }
 
+    internal static NicSnapshot? PickUnambiguousProbeInterface(IReadOnlyList<NicSnapshot> nics)
+    {
+        NicSnapshot? candidate = null;
+        foreach (var nic in nics)
+        {
+            if (!nic.IsUp || nic.Type == NetworkInterfaceType.Loopback || (nic.V4 == null && nic.V6 == null)) continue;
+            if (candidate != null) return null;
+            candidate = nic;
+        }
+
+        return candidate is { HasV4Gateway: true, V4: not null, Index: > 0 } uplink &&
+            TypeRank(uplink.Type) < 2 && !NetworkInterfaceDetector.IsWireGuardName(uplink.Name, uplink.Description)
+                ? uplink : null;
+    }
+
     private static bool Prefer(NicSnapshot candidate, NicSnapshot current)
     {
         int rc = TypeRank(candidate.Type), rr = TypeRank(current.Type);

@@ -11,6 +11,9 @@ public interface ISettingsStore
 
     void Save(AppSettings settings, string? path = null);
 
+    bool TrySave(AppSettings settings, string? path, Func<Action, bool> publish) =>
+        !SafeMode.Enabled && publish(() => Save(settings, path));
+
     string? ResetToDefaults(string? path = null);
 
     string? ConsumeRecoveryNotice();
@@ -31,10 +34,18 @@ public sealed class RealSettingsStore : ISettingsStore
 
     private RealSettingsStore() { }
 
-    public AppSettings Load(string? path = null) => SettingsLoader.Load(path);
+    public AppSettings Load(string? path = null)
+    {
+        var settings = SettingsLoader.Load(path);
+        new SubscriptionRejectionJournal(path ?? AppPaths.ConfigYamlPath).RetireRevokedCaches(settings);
+        return settings;
+    }
 
     public void Save(AppSettings settings, string? path = null) =>
         SettingsLoader.Save(settings, path);
+
+    public bool TrySave(AppSettings settings, string? path, Func<Action, bool> publish) =>
+        SettingsLoader.TrySave(settings, path, publish);
 
     public string? ResetToDefaults(string? path = null) =>
         SettingsLoader.ResetToDefaults(path);

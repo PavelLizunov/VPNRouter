@@ -22,7 +22,7 @@ public sealed class HysteriaBrutalCalibrationTests
     [Fact]
     public void Parse_Hy2Uri_WithoutUpDown_LeavesUnset_BBR()
     {
-        var e = ServerUriParser.Parse("hysteria2://pw@1.2.3.4:8443/?obfs=salamander#HY2");
+        var e = ServerUriParser.Parse("hysteria2://pw@1.2.3.4:8443/?obfs=salamander&obfs-password=x#HY2");
         Assert.Equal(0, e.HysteriaUpMbps);
         Assert.Equal(0, e.HysteriaDownMbps);
     }
@@ -51,6 +51,17 @@ public sealed class HysteriaBrutalCalibrationTests
         var hy2 = cfg.Outbounds.First(o => o.Type == "hysteria2");
         Assert.Null(hy2.UpMbps);
         Assert.Null(hy2.DownMbps);
+    }
+
+    [Theory]
+    [InlineData(1000, 0)]
+    [InlineData(0, 80)]
+    public void Generate_Hy2Server_KeepsEachExplicitBandwidthIndependently(int up, int down)
+    {
+        var config = ConfigGenerator.Generate(MakeProfile(), Array.Empty<string>(), MakeHy2Settings(up, down));
+        var outbound = config.Outbounds.First(row => row.Type == "hysteria2");
+        Assert.Equal(up == 0 ? (int?)null : up, outbound.UpMbps);
+        Assert.Equal(down == 0 ? (int?)null : down, outbound.DownMbps);
     }
 
     private static Profile MakeProfile() => new() { Name = "t", DnsMode = "vpn_only" };

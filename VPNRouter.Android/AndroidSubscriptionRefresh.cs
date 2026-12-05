@@ -67,7 +67,7 @@ internal static class AndroidSubscriptionRefresh
         {
             count = await Task.Run(() => SubscriptionFetcher.RefreshEntryAsync(candidate));
         }
-        catch (UnsupportedSubscriptionChainException)
+        catch (Exception ex) when (ex is UnsupportedSubscriptionChainException or UnsupportedServerOptionException)
         {
             persist(candidate, true);
             throw;
@@ -289,19 +289,26 @@ internal static class AndroidSubscriptionRefresh
 
     internal static bool SaveFeedSelection(SubscriptionEntry source, VlessServerEntry row, string? command,
         List<SubscriptionEntry> subscriptions, Func<string, string?> read,
-        Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options)
+        Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options, bool requireVerifiedSource = false)
+        => TrySaveFeedSelection(source, row, command, subscriptions, read,
+            changes => { commit(changes); return true; }, options, requireVerifiedSource);
+
+    internal static bool TrySaveFeedSelection(SubscriptionEntry source, VlessServerEntry row, string? command,
+        List<SubscriptionEntry> subscriptions, Func<string, string?> read,
+        Func<IReadOnlyDictionary<string, string?>, bool> commit, JsonSerializerOptions options, bool requireVerifiedSource = false)
     {
         if (command != null && !IsCurrentSelection(command, read)) return false;
         var feed = subscriptions.FirstOrDefault(s => s != null && s.Id == source.Id && s.Url == source.Url);
         var identity = RowIdentity(row);
-        if (feed?.Servers == null || !feed.Servers.Any(s => s != null && RowIdentity(s) == identity))
+        if (feed?.Servers == null ||
+            (requireVerifiedSource && (!feed.Enabled || feed.LastRefreshedAt != source.LastRefreshedAt)) ||
+            !feed.Servers.Any(s => s != null && RowIdentity(s) == identity))
             return false;
         feed.Enabled = true;
         var changes = new Dictionary<string, string?> { [Subscriptions] = JsonSerializer.Serialize(subscriptions, options) };
         if (command == null) changes[SupersededSelection] = read(UiCommand);
         SelectFeedRow(changes, feed, row);
-        commit(changes);
-        return true;
+        return commit(changes);
     }
 
     internal static void SaveRegistrations(List<SubscriptionEntry> previous, List<SubscriptionEntry> next, string mode,
@@ -553,6 +560,23 @@ internal static class AndroidSubscriptionRefresh
         subscriptions.Where(feed => feed is { Enabled: true, Servers: not null })
             .SelectMany(feed => feed.Servers.Where(row => row is { IsTurnRelay: false })
                 .Select(row => new FeedRow(feed, row)));
+
+    internal sealed record AutoPickSource(string Mode, string Input, string? FeedId, string? RowKey,
+        DateTimeOffset? FeedRefreshedAt, string? Revision, string DpiMode)
+    {
+        internal static AutoPickSource Capture(string mode, string input, FeedRow? choice, string? revision, string dpiMode) =>
+            new(mode, input, choice?.Feed.Id, choice is null ? null : RowIdentity(choice.Row),
+                choice?.Feed.LastRefreshedAt, revision, dpiMode);
+    }
+
+    internal static AutoPickSource ReadAutoPickSource(Func<string, string?> read,
+        Func<List<SubscriptionEntry>> getFeeds, string dpiMode)
+    {
+        var mode = ReadMode(read);
+        var choice = mode == "subscribe" && ReadRetainedManual(read) == null ? FindFeedRow(getFeeds(), read) : null;
+        var input = SavedServerInput(mode, read, getFeeds);
+        return AutoPickSource.Capture(mode, input, choice, read(ImportRevision), dpiMode);
+    }
 
     internal static bool HasSingleHopOnlyFeed(IReadOnlyList<SubscriptionEntry> subscriptions) =>
         subscriptions is [{ Enabled: true, Servers.Count: > 0 } feed] &&

@@ -51,7 +51,7 @@ Output artifact: `bin\Release\net10.0-android36.0\com.ninitux.vpnrouter-Signed.a
 ## AndroidApp partial-class architecture
 
 - `AndroidApp : Avalonia.Application` is the cross-platform application entry point split across partial files. `AndroidApp.axaml.cs` manages constructor, framework initialization, shared fields, and cross-concern orchestration; partial sibling files own specific feature surfaces.
-- Simple Home layout and actions live in `AndroidApp.SimpleHome.cs`, `AndroidApp.SimpleServerPicker.cs`, `AndroidApp.SimpleAssistant.cs`, `AndroidApp.VpnLifecycle.cs`, and the main view builder. `AndroidSimpleHomeSources` projects the saved source and `AndroidSimpleHomeState` owns the UI state mapping.
+- Simple Home layout and actions live in `AndroidApp.SimpleHome.cs`, `AndroidApp.SimpleServerPicker.cs`, `AndroidApp.SimpleAssistant.cs`, `AndroidApp.VpnLifecycle.cs`, and the main view builder. `AndroidApp.AutoPick.cs` owns the verified server row shared by Home and Subscribe. `AndroidSimpleHomeSources` projects the saved source and `AndroidSimpleHomeState` owns the UI state mapping.
 - The former AndroidApp source-hash characterization test is absent from the current suite. Before a mechanical split, establish an applicable characterization baseline; shared Core unit tests do not prove preservation of the Android UI/member surface. The September 16 test-prune entry in `plans/OPEN-DEFECTS.md` tracks the missing coverage.
 
 ## Java Sources & SingBox Native Runtime

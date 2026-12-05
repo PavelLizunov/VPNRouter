@@ -381,8 +381,7 @@ sealed class Program
         {
             if (OperatingSystem.IsWindows())
             {
-                var fw = new FirewallManager(Serilog.Log.Logger ?? new Serilog.LoggerConfiguration().CreateLogger());
-                fw.CleanupOrphanedRules();
+                CleanupWindowsOrphanedRules();
             }
             else if (OperatingSystem.IsMacOS())
             {
@@ -401,16 +400,20 @@ sealed class Program
             {
                 try
                 {
-                    if (OperatingSystem.IsWindows()
-                        && !VPNRouter.Core.Services.TunOwnershipLock.IsOwnedByAnyone())
-                    {
-                        FirewallManager.TryCleanupOrphanedRulesSafe(Serilog.Log.Logger);
-                    }
+                    if (OperatingSystem.IsWindows())
+                        CleanupWindowsOrphanedRules();
                 }
                 catch { }
             };
         }
         catch { }
+    }
+
+    private static void CleanupWindowsOrphanedRules()
+    {
+        using var reservation = new TunOwnershipLock();
+        if (reservation.TryReserveForCleanup())
+            FirewallManager.TryCleanupOrphanedRulesSafe(Serilog.Log.Logger);
     }
 
 #endif

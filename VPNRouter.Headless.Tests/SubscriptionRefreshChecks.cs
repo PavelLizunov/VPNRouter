@@ -23,10 +23,19 @@ public static class SubscriptionRefreshChecks
         {
             foreach (var scenario in new[] { "http", "transport", "empty", "invalid", "cancel", "partial", "success", "none" })
                 await CheckAsync(Path.Combine(root, scenario), scenario);
-            foreach (var scenario in new[] { "rotated", "removed", "invalid-native" })
+            foreach (var scenario in new[] { "rotated", "strict-rotated", "removed", "invalid-native" })
                 await CheckRequiredDetourAsync(Path.Combine(root, "detour-" + scenario), scenario);
             await CheckRejectedChainAsync(Path.Combine(root, "chain"), refreshAll: false);
             await CheckRejectedChainAsync(Path.Combine(root, "chain-batch"), refreshAll: true);
+            await CheckGeneratedMirrorAsync(Path.Combine(root, "generated-mirror"));
+            await CheckGeneratedMirrorAsync(Path.Combine(root, "independent-ws-scalar"), ScalarProfile.WebSocket);
+            await CheckGeneratedMirrorAsync(Path.Combine(root, "independent-tls-scalar"), ScalarProfile.Tls);
+            await CheckGeneratedMirrorAsync(Path.Combine(root, "legacy-generated-mirror"), layout: CacheLayout.Legacy);
+            await CheckGeneratedMirrorAsync(Path.Combine(root, "same-url-legacy-mirror"), layout: CacheLayout.SameUrl);
+            await CheckExplicitScalarSelectAsync(Path.Combine(root, "explicit-scalar"));
+            await CheckRejectedAliasGenerationsAsync(Path.Combine(root, "alias-generations"));
+            await CheckUnavailablePinAsync(Path.Combine(root, "unavailable-pin"), legacy: false);
+            await CheckUnavailablePinAsync(Path.Combine(root, "unavailable-legacy-pin"), legacy: true);
             foreach (var scenario in new[] { "success", "rejected", "transient" })
                 await CheckLegacyRefreshAsync(Path.Combine(root, "legacy-" + scenario), scenario);
             await CheckLegacyRefreshAsync(Path.Combine(root, "legacy-scalar-only"), "rejected", scalarOnly: true);
@@ -126,18 +135,22 @@ public static class SubscriptionRefreshChecks
         var target = ServerUriParser.Parse(Target("old"));
         var source = Entry("selected");
         source.Servers = [ServerUriParser.Parse(direct), target, ServerUriParser.Parse(Hop("old", 443))];
-        settings.App.Subscriptions = [source];
+        var unrelated = Entry("unrelated-rejected");
+        settings.App.Subscriptions = scenario == "rotated" ? [source, unrelated] : [source];
         settings.App.ConfigMode = "subscribe";
         settings.App.ActiveSubscriptionId = source.Id;
         settings.App.ActiveSubscriptionServer = target.Name;
         settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(target);
+        if (scenario == "strict-rotated")
+            settings.App.SubscriptionPreference = new() { FeedId = source.Id, RowKey = settings.App.ActiveSubscriptionRow };
         storage.SaveSettings(settings, storage.CurrentRevision);
         var revision = storage.CurrentRevision;
         var original = File.ReadAllBytes(storage.ConfigPath);
         var updated = scenario == "rotated";
-        var body = updated ? string.Join("\n", direct, Target("fresh"), Hop("fresh", 8443))
+        var body = scenario is "rotated" or "strict-rotated" ? string.Join("\n", direct, Target("fresh"), Hop("fresh", 8443))
             : scenario == "removed" ? direct : RejectedBody;
-        SubscriptionFetcher.Http = new RefreshHttp((_, _) => Task.FromResult(Reply(body)));
+        SubscriptionFetcher.Http = new RefreshHttp((request, _) => Task.FromResult(Reply(
+            request.Uri.AbsoluteUri == unrelated.Url ? RejectedBody : body)));
         var session = new FakeRouterSession { State = "connected" };
         await using var handler = new RouterBackendHandler(new RouterBackend(session, dir));
         var dispatcher = new ProtocolDispatcher(handler);
@@ -166,6 +179,24 @@ public static class SubscriptionRefreshChecks
             active[0].DetourVia == active[1].OutboundId && active[1].Port == (updated ? 8443 : 443),
             "Recovery must select the registered detour even with an identical direct sibling first");
         if (!updated) return;
+
+        var rejected = await dispatcher.DispatchAsync(new(1, "reject-other", "subscriptions.refresh",
+            JsonSerializer.SerializeToElement(new { revision = storage.CurrentRevision, id = unrelated.Id })), CancellationToken.None);
+        Assert(rejected.Error?.Code == "subscription_chain_unsupported" && session.ApplyCallCount == 1,
+            "Rejecting an unrelated feed must not apply or change the working tunnel");
+        Assert(new ConfigStorage(dir).GetSettings().App.SubscriptionPreference == null,
+            "An unrelated rejection must not promote a working detour to a strict pin");
+
+        body = string.Join("\n", direct, Target("second"), Hop("second", 9443));
+        var rotatedAgain = await dispatcher.DispatchAsync(new(1, "refresh-again", "subscriptions.refresh",
+            JsonSerializer.SerializeToElement(new { revision = storage.CurrentRevision, id = source.Id })), CancellationToken.None);
+        Assert(rotatedAgain.Error == null && session.ApplyCallCount == 2, "A second legacy rotation must reach Apply");
+        saved = new ConfigStorage(dir).GetSettings();
+        VlessServersResolver.Resolve(saved);
+        active = VlessServersResolver.GetActiveServers(saved);
+        Assert(saved.App.SubscriptionPreference == null && active.Count == 2 &&
+            active[0].DetourVia == "second" && active[1].OutboundId == "second" && active[1].Port == 9443,
+            "The second rotation must persist the selected target and its hop without promoting the legacy selection to a pin");
 
         var listed = await dispatcher.DispatchAsync(new(1, "list", "servers.list", JsonSerializer.SerializeToElement(new { })),
             CancellationToken.None);
@@ -217,7 +248,9 @@ public static class SubscriptionRefreshChecks
         settings.App.SubscriptionUrl = refreshAll ? other.Url : rejected.Url;
         settings.App.SubscriptionServers = refreshAll ? Entry("other").Servers : [Flattened()];
         settings.App.ActiveSubscriptionServer = settings.Vless.ActiveServer = "old-target";
-        settings.Vless.Servers = [Flattened(), aliasRow, manual, sameName, shared];
+        var renamed = Flattened();
+        renamed.Name = "renamed copy";
+        settings.Vless.Servers = [Flattened(), renamed, aliasRow, manual, sameName, shared];
         // Older settings mirrored the selected row here without its TLS or transport fields.
         settings.Vless.Server = rejected.Servers[0].Server;
         settings.Vless.Port = rejected.Servers[0].Port;
@@ -256,7 +289,7 @@ public static class SubscriptionRefreshChecks
         Assert(refreshAll ? legacy.Single().Server == other.Servers.Single().Server : legacy.Count == 0,
             "Reload must keep a different feed's legacy cache and evict the rejected feed's mirror");
         Assert(reloaded.Vless.Servers.Select(s => s.Server).SequenceEqual(new[] { manual.Server, sameName.Server, shared.Server }),
-            "Evict both flattened copies and preserve manual rows, including a matching name and a row shared with another URL");
+            "Evict all flattened copies, including a renamed copy, but preserve independent and shared rows");
         Assert(string.IsNullOrEmpty(reloaded.Vless.Server) && string.IsNullOrEmpty(reloaded.Vless.Uuid),
             "The scalar fallback must not retain the evicted destination and credentials");
         Assert(kept.Enabled == other.Enabled && kept.Servers.Single().Server == other.Servers.Single().Server
@@ -268,9 +301,12 @@ public static class SubscriptionRefreshChecks
         Assert(reloaded.App.ActiveSubscriptionServer == (refreshAll ? active : string.Empty),
             $"Rejected chain: wrong subscription selection after reload in {mode} mode");
         Assert(reloaded.Vless.ActiveServer == active, $"Rejected chain: wrong active server after reload in {mode} mode");
+        var journal = new SubscriptionRejectionJournal(storage.ConfigPath);
         var resolved = VlessServersResolver.Resolve(reloaded);
         Assert(resolved.Any(s => s.Name == active) && resolved.All(s => s.Server != "exit.invalid" && s.Server != aliasRow.Server),
             "Offline selection after restart must not return the historical direct target");
+        Assert(journal.CaptureAdmission(reloaded)() && VlessServersResolver.GetActiveServers(reloaded).Any(row => row.Name == active),
+            "A fresh reader must admit the surviving selected route, not an evicted mirror");
     }
 
     private static async Task CheckLegacyRefreshAsync(string dir, string scenario, bool scalarOnly = false)
@@ -356,6 +392,186 @@ public static class SubscriptionRefreshChecks
         Assert(reloaded.App.ConfigMode == "generated" && reloaded.App.ActiveSubscriptionServer == string.Empty
             && reloaded.Vless.ActiveServer == manual.Name && VlessServersResolver.Resolve(reloaded).Single().Server == manual.Server,
             "Legacy rejection must select the surviving manual server");
+    }
+
+    private static async Task CheckRejectedAliasGenerationsAsync(string dir)
+    {
+        var storage = new ConfigStorage(dir);
+        var settings = storage.GetSettings();
+        var disabled = Entry("disabled");
+        disabled.Enabled = false;
+        disabled.LastRefreshedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var enabled = Entry("enabled");
+        enabled.Url = disabled.Url;
+        enabled.LastRefreshedAt = disabled.LastRefreshedAt.Value.AddMinutes(1);
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [disabled, enabled];
+        storage.SaveSettings(settings, storage.CurrentRevision);
+
+        var journal = new SubscriptionRejectionJournal(storage.ConfigPath);
+        var admitted = journal.CaptureAdmission(storage.GetSettings());
+        Assert(admitted(), "The enabled generation must be admissible before the targeted refresh");
+        SubscriptionFetcher.Http = new RefreshHttp((_, _) => Task.FromResult(Reply(RejectedBody)));
+
+        var response = await DispatchRefreshAsync(dir, storage.CurrentRevision, disabled.Id);
+        Assert(response.Error?.Code == "subscription_chain_unsupported", "The disabled registration must report the rejection");
+        Assert(storage.GetSettings().App.Subscriptions.All(feed => feed.CacheRejected && feed.Servers.Count == 0),
+            "The targeted refresh must retire both same-URL caches");
+        Assert(journal.IsCacheRevoked(disabled.Url, disabled.LastRefreshedAt) &&
+            journal.IsCacheRevoked(enabled.Url, enabled.LastRefreshedAt) && !admitted(),
+            "Every evicted generation, including the enabled one already admitted by another reader, must be revoked");
+    }
+
+    private enum ScalarProfile { Mirror, WebSocket, Tls }
+    private enum CacheLayout { Registered, Legacy, SameUrl }
+
+    private static async Task CheckGeneratedMirrorAsync(string dir, ScalarProfile scalarProfile = ScalarProfile.Mirror,
+        CacheLayout layout = CacheLayout.Registered)
+    {
+        var security = scalarProfile == ScalarProfile.Tls ? "none" : "tls";
+        var link = $"vless://00000000-0000-4000-8000-000000000001@exit.invalid:443?security={security}&type=ws";
+        var source = Entry("rejected");
+        var registered = ServerUriParser.Parse(link + "&path=%2Ffeed#feed");
+        source.Servers = [registered];
+        var mirror = ServerUriParser.Parse(link + "&path=%2Ffeed#renamed");
+        var settings = new AppSettings().EnsureSane();
+        settings.App.ConfigMode = "generated";
+        if (layout != CacheLayout.Registered)
+        {
+            settings.App.SubscriptionUrl = source.Url;
+            settings.App.SubscriptionServers = [registered];
+        }
+        if (layout == CacheLayout.SameUrl)
+        {
+            source.Servers = [ServerUriParser.Parse(FreshBody)];
+            source.LastRefreshedAt = DateTimeOffset.UtcNow;
+        }
+        if (layout != CacheLayout.Legacy) settings.App.Subscriptions = [source];
+        settings.Vless.Servers = [mirror];
+        settings.Vless.ActiveServer = mirror.Name;
+        settings.Vless.ActiveServerRow = SubscriptionEntry.RowKey(mirror);
+        settings.Vless.Server = mirror.Server;
+        settings.Vless.Uuid = mirror.Uuid;
+        settings.Vless.Port = mirror.Port;
+        settings.Vless.Security = mirror.Security;
+        if (scalarProfile == ScalarProfile.WebSocket)
+        {
+            var separate = ServerUriParser.Parse(link + "&path=%2Fmanual#manual");
+            settings.Vless.Tls = separate.Tls;
+            settings.Vless.Transport = separate.Transport;
+        }
+        else if (scalarProfile == ScalarProfile.Tls)
+        {
+            settings.Vless.Security = "tls";
+            settings.Vless.Tls = new() { Enabled = true };
+        }
+        var scalarBefore = settings.Vless.GetLegacyScalarServer()!;
+
+        var storage = new ConfigStorage(dir);
+        storage.SaveSettings(settings, storage.CurrentRevision);
+        var journal = new SubscriptionRejectionJournal(storage.ConfigPath);
+        var capturedBeforeRejection = journal.CaptureAdmission(storage.GetSettings());
+        Assert(capturedBeforeRejection(), "The configured mirror must be admitted before its source rejects it");
+        SubscriptionFetcher.Http = new RefreshHttp((_, _) => Task.FromResult(Reply(RejectedBody)));
+        var response = await DispatchRefreshAsync(dir, storage.CurrentRevision, layout == CacheLayout.Legacy ? null : source.Id);
+        Assert(response.Error?.Code == "subscription_chain_unsupported", "The mirror source must be rejected");
+        Assert(!capturedBeforeRejection(), "An older snapshot must not be allowed to start the retired mirror");
+
+        var reopened = new ConfigStorage(dir).GetSettings();
+        Assert(reopened.Vless.Servers.Count == 0 && reopened.App.Subscriptions.Single().CacheRejected,
+            "The saved list mirror must be evicted");
+        var resolved = VlessServersResolver.Resolve(reopened);
+        var admitted = journal.CaptureAdmission(reopened);
+        Assert(scalarProfile != ScalarProfile.Mirror ? admitted() &&
+            SubscriptionEntry.OutboundKey(resolved.Single()) == SubscriptionEntry.OutboundKey(scalarBefore)
+            : resolved.Count == 0 && VlessServersResolver.GetActiveServers(reopened).Count == 0,
+            "Reopening must admit the independent scalar route only, never the retired projection");
+    }
+
+    private static async Task CheckExplicitScalarSelectAsync(string dir)
+    {
+        var storage = new ConfigStorage(dir);
+        var settings = storage.GetSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [Entry("available")];
+        settings.Vless.Servers = [];
+        settings.Vless.Server = "manual-scalar.invalid";
+        settings.Vless.Uuid = "00000000-0000-4000-8000-000000000001";
+        settings.Vless.Security = "none";
+        storage.SaveSettings(settings, storage.CurrentRevision);
+        await using var handler = new RouterBackendHandler(new RouterBackend(new FakeRouterSession(), dir));
+        var dispatcher = new ProtocolDispatcher(handler);
+        var listed = await dispatcher.DispatchAsync(new(1, "list", "servers.list", JsonSerializer.SerializeToElement(new { })),
+            CancellationToken.None);
+        using var list = JsonDocument.Parse(listed.ToUtf8Bytes());
+        var manual = list.RootElement.GetProperty("result").GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("source").GetString() == "manual");
+        var selected = await dispatcher.DispatchAsync(new(1, "select", "servers.select", JsonSerializer.SerializeToElement(
+            new { revision = storage.CurrentRevision, id = manual.GetProperty("id").GetString() })), CancellationToken.None);
+        Assert(selected.Error == null, "The scalar must be selectable by ID");
+
+        var reopened = new ConfigStorage(dir).GetSettings();
+        Assert(reopened.Vless.Servers.Count == 0 && reopened.Vless.ActiveServerRow != null,
+            "The scalar-only selection must have an exact key on disk");
+        VlessServersResolver.Resolve(reopened);
+        Assert(VlessServersResolver.GetActiveServers(reopened).Single().Server == "manual-scalar.invalid",
+            "A populated subscription must not override the selected manual scalar");
+    }
+
+    private static async Task CheckUnavailablePinAsync(string dir, bool legacy)
+    {
+        var storage = new ConfigStorage(dir);
+        var settings = storage.GetSettings();
+        var rejected = Entry("rejected");
+        var pinned = Entry("pinned");
+        var row = pinned.Servers.Single();
+        var key = SubscriptionEntry.RowKey(row);
+        pinned.Servers = [];
+        settings.App.ConfigMode = " subscribe ";
+        settings.App.Subscriptions = [rejected, pinned];
+        settings.App.ActiveSubscriptionId = pinned.Id;
+        settings.App.ActiveSubscriptionRow = key;
+        settings.App.ActiveSubscriptionServer = row.Name;
+        if (!legacy) settings.App.SubscriptionPreference = new() { FeedId = pinned.Id, RowKey = key };
+        settings.Vless.Servers = [new() { Name = row.Name, Server = "neighbor.invalid" },
+            new() { Name = row.Name, Server = "manual.invalid" }];
+        settings.Vless.AutoSelectBestServer = true;
+        storage.SaveSettings(settings, storage.CurrentRevision);
+        SubscriptionFetcher.Http = new RefreshHttp((_, _) => Task.FromResult(Reply(RejectedBody)));
+
+        var response = await DispatchRefreshAsync(dir, storage.CurrentRevision, rejected.Id);
+        Assert(response.Error?.Code == "subscription_chain_unsupported", "The unrelated refresh must report the rejection");
+        var reopened = new ConfigStorage(dir).GetSettings();
+        var preference = SubscriptionServerPreference.For(reopened.App);
+        Assert(preference is { } pin && pin.FeedId == pinned.Id && pin.RowKey == key &&
+            VlessServersResolver.Resolve(reopened).Count == 0 && VlessServersResolver.GetActiveServers(reopened).Count == 0,
+            "An unavailable pin must survive reopening and must not connect through a manual copy or another feed");
+
+        await using var handler = new RouterBackendHandler(new RouterBackend(new FakeRouterSession(), dir));
+        var dispatcher = new ProtocolDispatcher(handler);
+        var listed = await dispatcher.DispatchAsync(new(1, "list", "servers.list", JsonSerializer.SerializeToElement(new { })),
+            CancellationToken.None);
+        using var list = JsonDocument.Parse(listed.ToUtf8Bytes());
+        var manual = list.RootElement.GetProperty("result").GetProperty("items").EnumerateArray()
+            .Where(item => item.GetProperty("source").GetString() == "manual").ToArray();
+        Assert(manual.Length == 2 && manual.All(item => !item.GetProperty("selected").GetBoolean()),
+            "Manual rows with the same name must not look selected");
+        var manualId = manual[1].GetProperty("id").GetString();
+        var selected = await dispatcher.DispatchAsync(new(1, "select", "servers.select", JsonSerializer.SerializeToElement(
+            new { revision = storage.CurrentRevision, id = manualId })), CancellationToken.None);
+        Assert(selected.Error == null, "An explicit manual selection must still succeed");
+        var explicitlySelected = new ConfigStorage(dir).GetSettings();
+        VlessServersResolver.Resolve(explicitlySelected);
+        Assert(SubscriptionServerPreference.For(explicitlySelected.App) == null &&
+            VlessServersResolver.GetActiveServers(explicitlySelected).Single().Server == "manual.invalid",
+            "The explicit ID must select the second manual route after reload");
+        await using var reopenedHandler = new RouterBackendHandler(new RouterBackend(new FakeRouterSession(), dir));
+        var reopenedList = await new ProtocolDispatcher(reopenedHandler).DispatchAsync(new(1, "reopen-list", "servers.list",
+            JsonSerializer.SerializeToElement(new { })), CancellationToken.None);
+        using var reopenedFrame = JsonDocument.Parse(reopenedList.ToUtf8Bytes());
+        var selectedRow = reopenedFrame.RootElement.GetProperty("result").GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("selected").GetBoolean());
+        Assert(selectedRow.GetProperty("id").GetString() == manualId, "Only the requested ID may look selected after reopening");
     }
 
     private static async Task CheckStaleSameUrlResultAsync(string dir, bool rejectNewer)

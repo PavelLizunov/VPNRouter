@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Text.Json;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using Xunit;
@@ -98,6 +99,29 @@ public sealed class AwgDnsAndMtuTests : IDisposable
         var config = Generate(AwgSettings());
         var endpoint = Assert.Single(config.Endpoints!);
         Assert.Equal(ConfigGenerator.AwgEndpointMtu, endpoint.Mtu);
+    }
+
+    [Theory]
+    [InlineData("198.51.100.10", "5-55", 1373)]
+    [InlineData("2001:db8::10", "55", 1353)]
+    [InlineData("peer.example.test", "5-55", 1353)]
+    [InlineData("198.51.100.10", "55-5", 1420)]
+    [InlineData("198.51.100.10", "600", 1280)]
+    public void Awg_ContentPaddingBudgetsEndpointInTunnelAndProbes(string host, string padding, int mtu)
+    {
+        var settings = AwgSettings();
+        var row = Assert.Single(settings.Vless.Servers);
+        row.Server = host;
+        row.Awg!.HeaderProtectionKey = new string('a', 64);
+        row.Awg.ContentPaddingAddition = padding;
+        var config = Generate(settings);
+        Assert.Equal(mtu, Assert.Single(config.Endpoints!).Mtu);
+        Assert.Equal(TunSettings.DefaultMtu, Assert.Single(config.Inbounds, inbound => inbound.Type == "tun").Mtu);
+        foreach (var embedded in new[] { false, true })
+        {
+            using var probe = JsonDocument.Parse(VlessDeepVerifier.BuildSingleOutboundConfig(row, new VerificationProxy(10808), embedded: embedded));
+            Assert.Equal(mtu, probe.RootElement.GetProperty("endpoints")[0].GetProperty("mtu").GetInt32());
+        }
     }
 
     [Fact]

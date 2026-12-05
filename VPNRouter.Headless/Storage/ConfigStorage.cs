@@ -108,6 +108,15 @@ public sealed class ConfigStorage
         }
     }
 
+    internal AppSettings GetSettingsAtRevision(string revision)
+    {
+        lock (_syncLock)
+        {
+            ValidateRevision(revision);
+            return CloneSettings(_cachedSettings!);
+        }
+    }
+
     /// <summary>
     /// Validates that the client-supplied revision matches the current persisted revision on disk.
     /// Throws RouterException("conflict", ...) on mismatch.

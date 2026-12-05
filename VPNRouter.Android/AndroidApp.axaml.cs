@@ -131,9 +131,6 @@ public partial class AndroidApp : Avalonia.Application
     private TextBlock? _updateBannerSubtitle;
     private Avalonia.Controls.Button? _updateBannerAction;
     private Avalonia.Controls.Button? _updateBannerDismiss;
-    private global::VPNRouter.Core.Services.UpdateSources.UpdateSourceInfo? _pendingUpdate;
-    private string? _downloadedApkPath;
-    private bool _updateInFlight;
 
     private Border? _logOverlay;
     private TextBlock? _logViewerContent;
@@ -251,7 +248,7 @@ public partial class AndroidApp : Avalonia.Application
             UpdateConnectionState(MainActivity.IntendedConnected);
             ReloadServerList();
 
-            _ = Task.Run(() => RunUpdateCheckAsync(manual: false));
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => { _ = RunUpdateCheckAsync(manual: false); });
 
             MainActivity.SafeAreaChanged += OnMainActivitySafeAreaChanged;
             MainActivity.ImeChanged += (ime, visible) => Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyImeInset(ime, visible));

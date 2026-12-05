@@ -149,6 +149,18 @@ public static partial class Strings
     internal static string ServerCategoryFilter => Ru ? "Категория серверов" : "Server category";
     public static string SmpAutoInCategory => Ru ? "Авто" : "Auto";
     public static string SmpPinnedServer => Ru ? "Вручную" : "Manual";
+    internal static string SmpAutoPick => Ru ? "Автовыбор" : "Auto-select";
+    internal static string SmpAutoPickHint => Ru ? "Проверит серверы и выберет рабочий" : "Tests servers and picks a working one";
+    internal static string SmpAutoPickChecking => Ru ? "Проверяем серверы…" : "Checking servers…";
+    internal static string SmpAutoPickFailed => Ru ? "Не удалось подтвердить ни один сервер. Выбор не изменён." : "No server could be verified. Your selection is unchanged.";
+    internal static string SmpAutoPickProgress(int completed, int total) => Ru
+        ? $"Проверено {completed} из {total}. Нажмите для отмены."
+        : $"Checked {completed} of {total}. Tap to cancel.";
+    internal static string SmpAutoPickStopping => Ru ? "Останавливаем проверку…" : "Stopping the check…";
+    internal static string SmpAutoPickInterrupted => Ru ? "Проверка прервалась. Попробуйте ещё раз." : "The check was interrupted. Try again.";
+    internal static string SmpAutoPickVpnOff => Ru ? "Для проверки отключите VPN." : "Disconnect the VPN to check servers.";
+    internal static string SmpAutoPickWinner(string name) => Ru ? $"Выбран: {name}" : $"Selected: {name}";
+    internal static string SmpAutoPickLatency(int ms) => Ru ? $"{ms} мс" : $"{ms} ms";
     internal static string SmpPickerRowSelected => Ru ? "Выбран" : "Selected";
     public static string SmpExpandCategory => Ru ? "Показать серверы" : "Show servers";
     public static string SmpCollapseCategory => Ru ? "Скрыть серверы" : "Hide servers";
@@ -234,6 +246,9 @@ public static partial class Strings
         ? "Эта ссылка уже сохранена. Чтобы загрузить изменения, нажмите «Обновить список серверов»."
         : "This link is already saved. Press “Refresh server list” to fetch changes.";
     internal static string SmpTurnRelayBadge => Ru ? "Через TurnRelay" : "Via TurnRelay";
+    internal static string SmpTurnRelayHopRowHint => Ru
+        ? "Звено цепочки. Для подключения выберите выходной сервер."
+        : "Chain hop. Choose an exit server to connect.";
     internal static string SmpTurnRelayTooltip => Ru
         ? "Подключение идёт через промежуточный узел TurnRelay. Выбирается вручную; быстрый пинг и автоподбор недоступны."
         : "Connects through a TurnRelay hop. Select manually; quick ping and auto-selection are not supported.";

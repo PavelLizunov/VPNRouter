@@ -124,7 +124,7 @@ public partial class AndroidApp
         {
             fetchedCount = await RefreshStoredSubscriptionAsync(entry, command);
         }
-        catch (UnsupportedSubscriptionChainException ex)
+        catch (Exception ex) when (ex is UnsupportedSubscriptionChainException or UnsupportedServerOptionException)
         {
             if (AndroidStorage.IsCurrentUiCommand(command)) ShowMenuFeedback(ex.Message);
             return;

@@ -531,6 +531,7 @@ public partial class AndroidApp
         var applyPerApp = _cfgImportApplyPerApp?.IsChecked == true;
 
         var result = AndroidConfigShare.ApplySnapshot(doc, applySettings, applyPerApp);
+        SyncUpdateChannel();
 
         if (!result.Ok)
         {

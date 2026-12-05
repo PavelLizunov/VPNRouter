@@ -307,6 +307,10 @@ public class SingBoxOutbound
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ServerPort { get; set; }
 
+    [JsonPropertyName("server_ports")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? ServerPorts { get; set; }
+
     [JsonPropertyName("uuid")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Uuid { get; set; }
@@ -314,6 +318,10 @@ public class SingBoxOutbound
     [JsonPropertyName("flow")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Flow { get; set; }
+
+    [JsonPropertyName("packet_encoding")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PacketEncoding { get; set; }
 
     [JsonPropertyName("security")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -436,6 +444,10 @@ public class SingBoxOutbound
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PluginOpts { get; set; }
 
+    [JsonPropertyName("udp_over_tcp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UdpOverTcpConfig? UdpOverTcp { get; set; }
+
     [JsonPropertyName("provider")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TurnRelayProvider { get; set; }
@@ -505,6 +517,10 @@ public class Hysteria2Obfs
     [JsonPropertyName("password")]
     public string Password { get; set; } = string.Empty;
 }
+
+public record UdpOverTcpConfig(
+    [property: JsonPropertyName("enabled")] bool Enabled,
+    [property: JsonPropertyName("version")] byte Version);
 
 public class TlsConfig
 {
@@ -583,6 +599,14 @@ public class TransportConfig
     [JsonPropertyName("headers")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? Headers { get; set; }
+
+    [JsonPropertyName("max_early_data")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public uint MaxEarlyData { get; set; }
+
+    [JsonPropertyName("early_data_header_name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EarlyDataHeaderName { get; set; }
 
     [JsonPropertyName("mode")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

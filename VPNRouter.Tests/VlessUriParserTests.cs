@@ -5,6 +5,8 @@ namespace VPNRouter.Tests;
 
 public class VlessUriParserTests
 {
+    private const string WsUri = "vless://00000000-0000-4000-8000-000000000001@edge.example:443?type=ws";
+
     private const string RealityUri =
         "vless://2d54442d-158f-49e2-b225-67ba1a5b77f4@194.87.222.111:443" +
         "?security=reality&sni=yahoo.com&fp=firefox" +
@@ -42,6 +44,76 @@ public class VlessUriParserTests
 
         Assert.Equal("tcp", entry.Transport.Type);
         Assert.Equal("/", entry.Transport.Path);
+    }
+
+    [Theory]
+    [InlineData("", 0u, null)]
+    [InlineData("&ed=0&eh=Sec-WebSocket-Protocol", 0u, null)]
+    [InlineData("&ed=2048", 2048u, null)]
+    [InlineData("&ed=2048&eh=X-Early-Data", 2048u, "X-Early-Data")]
+    public void Parse_WsEarlyDataOptions(string query, uint limit, string? header)
+    {
+        var transport = VlessUriParser.Parse(WsUri + query).Transport;
+
+        Assert.Equal("/", transport.Path);
+        Assert.Equal(limit, transport.MaxEarlyData);
+        Assert.Equal(header, transport.EarlyDataHeaderName);
+    }
+
+    [Theory]
+    [InlineData("", "Sec-WebSocket-Protocol")]
+    [InlineData("&ed=2048&eh=X-Early-Data", "X-Early-Data")]
+    [InlineData("&eh=", null)]
+    public void Parse_WsPathEarlyDataKeepsOtherQueryBytes(string options, string? header)
+    {
+        var path = Uri.EscapeDataString("/ws?first=%2f+%20&ed=2048&first=%2F&raw");
+        var transport = VlessUriParser.Parse($"{WsUri}&spx=%2Freality&path={path}{options}").Transport;
+
+        Assert.Equal("/ws?first=%2f+%20&first=%2F&raw", transport.Path);
+        Assert.Equal(2048u, transport.MaxEarlyData);
+        Assert.Equal(header, transport.EarlyDataHeaderName);
+    }
+
+    [Theory]
+    [InlineData("&ed=")]
+    [InlineData("&ed")]
+    [InlineData("&eh")]
+    [InlineData("&ed=-1")]
+    [InlineData("&ed=4294967296")]
+    [InlineData("&ed=1&ed=1")]
+    [InlineData("&eh=X-Data&eh=X-Data")]
+    [InlineData("&ed=1&eh=Bad%3AHeader")]
+    [InlineData("&ed=1&eh=X-Data%0D%0AInjected")]
+    [InlineData("&path=%2F%3Fed%3D2048%26ed%3D2048")]
+    [InlineData("&path=%2F%3Fed%3D2048&ed=1024")]
+    public void Parse_InvalidWsEarlyDataRejectsProfile(string options) =>
+        Assert.Throws<FormatException>(() => VlessUriParser.Parse(WsUri + options));
+
+    [Fact]
+    public void Parse_HttpUpgradeKeepsItsOwnPathAndHostWithoutWsEarlyData()
+    {
+        const string uri = "vless://00000000-0000-4000-8000-000000000001@edge.example:443" +
+            "?type=httpupgrade&host=cdn.example&spx=%2Freality&path=%2Fup%3Fed%3D2048";
+        var transport = VlessUriParser.Parse(uri).Transport;
+
+        Assert.Equal("httpupgrade", transport.Type);
+        Assert.Equal("/up?ed=2048", transport.Path);
+        Assert.Empty(transport.Host);
+        Assert.Equal("cdn.example", transport.Headers["Host"]);
+        Assert.Equal(0u, transport.MaxEarlyData);
+        Assert.Throws<FormatException>(() => VlessUriParser.Parse(uri + "&ed=2048"));
+    }
+
+    [Fact]
+    public void Parse_HttpUpgradeWithHostKeepsLegacyStoredRowKey()
+    {
+        var cached = VlessUriParser.Parse("vless://00000000-0000-4000-8000-000000000001@edge.example:443" +
+            "?type=ws&host=cdn.example&path=%2Fup#legacy");
+        cached.Transport.Type = "httpupgrade";
+        var refreshed = VlessUriParser.Parse("vless://00000000-0000-4000-8000-000000000001@edge.example:443" +
+            "?type=httpupgrade&host=cdn.example&path=%2Fup#legacy");
+
+        Assert.Equal(SubscriptionEntry.RowKey(cached), SubscriptionEntry.RowKey(refreshed));
     }
 
     [Fact]

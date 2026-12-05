@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
-using VPNRouter.Core.Json;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using VPNRouter.Headless.Storage;
@@ -194,14 +193,13 @@ public sealed class SubscriptionFeature
 
     public async Task RefreshAsync(JsonElement parameters, Action<object>? progress, CancellationToken ct)
     {
-        using var _ = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
+        using var policyScope = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
         RouterBackend.EnsureAllowedProperties(parameters, "revision", "id");
 
         if (!parameters.TryGetProperty("revision", out var revProp) || revProp.ValueKind != JsonValueKind.String)
             throw new RouterException("invalid_argument", "Missing revision parameter");
 
         var revision = revProp.GetString()!;
-        _storage.ValidateRevision(revision);
 
         string? targetId = null;
         if (parameters.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.String)
@@ -209,7 +207,7 @@ public sealed class SubscriptionFeature
             targetId = idProp.GetString();
         }
 
-        var settings = _storage.GetSettings();
+        var settings = _storage.GetSettingsAtRevision(revision);
         var app = settings.App;
         var subs = app.Subscriptions;
         List<SubscriptionEntry> targets;
@@ -235,26 +233,31 @@ public sealed class SubscriptionFeature
         }
 
         var chain = SubscriptionChainSelection.Capture(app);
-        var previousRows = targets.SelectMany(s => s.Servers).ToList();
+        var previousPools = targets.Select(feed => feed.Servers).ToList();
+        var journal = new SubscriptionRejectionJournal(_storage.ConfigPath);
         int done = 0;
         int total = targets.Count;
         foreach (var sub in targets)
         {
             ct.ThrowIfCancellationRequested();
             progress?.Invoke(new { stage = "refresh_subscription", completed = done, total });
-            int count;
+            SubscriptionCacheUpdate update;
             try
             {
-                count = await SubscriptionFetcher.RefreshEntryAsync(sub, _logger, ct);
+                update = await SubscriptionCacheUpdate.FetchAsync(sub, _logger, ct, journal);
             }
-            catch (UnsupportedSubscriptionChainException)
+            catch (UnsupportedServerOptionException)
             {
-                PersistRejectedSubscription(sub, revision);
-                ct.ThrowIfCancellationRequested();
-                throw new RouterException("subscription_chain_unsupported");
+                throw new RouterException("subscription_server_option_unsupported");
             }
             ct.ThrowIfCancellationRequested();
-            if (count == 0)
+            if (update.Failed && update.RejectedOption is { } rejectedOption)
+            {
+                PersistRejectedSubscription(update.Candidate, revision, journal, rejectedOption);
+                throw new RouterException(rejectedOption == SubscriptionFetcher.UnsupportedChainOption
+                    ? "subscription_chain_unsupported" : "subscription_server_option_unsupported");
+            }
+            if (update.Failed || !SubscriptionCacheUpdate.TryPublish([update], subs, chain: null, out _))
                 throw new RouterException("subscription_refresh_failed");
             done++;
             progress?.Invoke(new { stage = "refresh_subscription", completed = done, total });
@@ -267,23 +270,27 @@ public sealed class SubscriptionFeature
                 subs.Where(s => s.Enabled).SelectMany(s => s.Servers));
             if (successor == null) throw new RouterException("subscription_refresh_failed");
         }
-        RemoveRetiredCopies(settings, previousRows, targets.Any(s => s.Url == app.SubscriptionUrl));
-        ReconcileActiveSubscriptionServer(settings);
-        if (successor != null)
+        RemoveRetiredCopies(settings, previousPools, targets.Any(s => s.Url == app.SubscriptionUrl), journal);
+        if (successor != null && chain is { } selection)
         {
+            selection.RebindPin(app, subs, successor);
+            if (SubscriptionServerPreference.For(app) is { } pin && pin.RowKey != SubscriptionEntry.RowKey(successor))
+                throw new RouterException("subscription_refresh_failed");
             app.ActiveSubscriptionServer = settings.Vless.ActiveServer = successor.Name;
-            app.ActiveSubscriptionId = chain!.FeedId;
+            app.ActiveSubscriptionId = selection.FeedId;
             app.ActiveSubscriptionRow = SubscriptionEntry.RowKey(successor);
         }
+        else ReconcileActiveSubscriptionServer(settings);
 
         _storage.SaveSettings(settings, revision);
         _logger.Information("[SubscriptionFeature] Refreshed {Count} subscriptions", targets.Count);
     }
 
-    private void PersistRejectedSubscription(SubscriptionEntry rejected, string revision)
+    private void PersistRejectedSubscription(SubscriptionEntry rejected, string revision,
+        SubscriptionRejectionJournal journal, string rejectedOption)
     {
         // A failed batch must not commit successful candidates from earlier in the loop.
-        var settings = _storage.GetSettings();
+        var settings = _storage.GetSettingsAtRevision(revision);
         var app = settings.App;
         if (app.Subscriptions.Count == 0 && app.SubscriptionUrl == rejected.Url)
             app.Subscriptions.Add(rejected);
@@ -291,109 +298,97 @@ public sealed class SubscriptionFeature
         var fetched = registrations.FirstOrDefault(s => s.Id == rejected.Id);
         if (fetched == null) throw new RouterException("conflict");
 
-        var selectedRegistration = registrations.FirstOrDefault(s => s.Id == app.ActiveSubscriptionId &&
-            s.FindExactRow(app.ActiveSubscriptionServer, app.ActiveSubscriptionRow) != null);
-        if (selectedRegistration != null)
+        var generations = registrations.Where(feed => feed.Servers.Count > 0).Select(feed => feed.LastRefreshedAt).ToList();
+        if (app.SubscriptionUrl == rejected.Url && app.SubscriptionServers.Count > 0) generations.Add(null);
+        try
         {
-            app.ActiveSubscriptionId = null;
-            app.ActiveSubscriptionRow = null;
+            journal.RecordEvictions(rejected.Url, generations, rejectedOption);
         }
-        var evicted = registrations.SelectMany(s => s.Servers).ToList();
+        catch (UnsupportedServerOptionException)
+        {
+            throw new RouterException("subscription_server_option_unsupported");
+        }
+
+        var evicted = registrations.Select(feed => feed.Servers).ToList();
         foreach (var registration in registrations)
         {
-            registration.Servers.Clear();
+            registration.Servers = [];
             registration.LastServerCount = 0;
+            registration.CacheRejected = true;
         }
         fetched.LastRefreshedAt = rejected.LastRefreshedAt;
         fetched.UserInfo = rejected.UserInfo;
 
-        RemoveRetiredCopies(settings, evicted, app.SubscriptionUrl == rejected.Url);
+        if (app.SubscriptionPreference == null && ScopedPreference(app) is { } legacy && legacy.Preferred(app) == null)
+            app.SubscriptionPreference = legacy;
+        RemoveRetiredCopies(settings, evicted, app.SubscriptionUrl == rejected.Url, journal);
         ReconcileActiveSubscriptionServer(settings, activateSubscription: false);
         _storage.SaveSettings(settings, revision);
     }
 
-    private static void RemoveRetiredCopies(AppSettings settings, List<VlessServerEntry> evicted, bool refreshedLegacyUrl)
+    private static void RemoveRetiredCopies(AppSettings settings, List<List<VlessServerEntry>> previousPools,
+        bool refreshedLegacyUrl, SubscriptionRejectionJournal journal)
     {
         var app = settings.App;
-        if (refreshedLegacyUrl && app.SubscriptionServers.Count > 0)
+        var legacyRows = app.SubscriptionServers;
+        var retainedFeeds = app.Subscriptions.Where(feed => feed.Servers.Count > 0 &&
+            !journal.IsCacheRevoked(feed.Url, feed.LastRefreshedAt)).ToList();
+        var retainedPools = retainedFeeds.Select(feed => feed.Servers).ToList();
+        if (refreshedLegacyUrl && legacyRows.Count > 0)
         {
-            evicted.AddRange(app.SubscriptionServers);
-            var sourceKeys = app.Subscriptions.Where(s => s.Url == app.SubscriptionUrl)
-                .SelectMany(s => s.Servers).Select(SavedRowKey).ToHashSet(StringComparer.Ordinal);
-            app.SubscriptionServers.RemoveAll(row => !sourceKeys.Contains(SavedRowKey(row)));
+            previousPools.Add(legacyRows);
+            var owner = new SubscriptionCacheProjection(retainedFeeds.Where(feed => feed.Url == app.SubscriptionUrl)
+                .Select(feed => feed.Servers));
+            app.SubscriptionServers = legacyRows.Where(row => owner.OwnsRoute(row, legacyRows)).ToList();
         }
-        if (evicted.Count == 0) return;
+        if (previousPools.All(pool => pool.Count == 0)) return;
 
-        // Only retire a detached copy once no registration or separately owned legacy feed retains it.
-        var retained = app.Subscriptions.SelectMany(s => s.Servers);
-        if (!string.IsNullOrEmpty(app.SubscriptionUrl))
-            retained = retained.Concat(app.SubscriptionServers);
-        var retainedKeys = retained.Select(SavedRowKey).ToHashSet(StringComparer.Ordinal);
-        evicted.RemoveAll(row => retainedKeys.Contains(SavedRowKey(row)));
-        if (evicted.Count == 0) return;
-        var evictedKeys = evicted.Select(SavedRowKey).ToHashSet(StringComparer.Ordinal);
+        if (!string.IsNullOrEmpty(app.SubscriptionUrl) && !journal.IsCacheRevoked(app.SubscriptionUrl, null))
+            retainedPools.Add(app.SubscriptionServers);
+        var retained = new SubscriptionCacheProjection(retainedPools);
+        var evicted = new SubscriptionCacheProjection(previousPools);
         if (string.IsNullOrEmpty(app.SubscriptionUrl))
-            app.SubscriptionServers.RemoveAll(row => evictedKeys.Contains(SavedRowKey(row)));
+            app.SubscriptionServers = legacyRows.Where(row => !evicted.MatchesMirror(row, legacyRows) ||
+                retained.OwnsRoute(row, legacyRows)).ToList();
 
         var vless = settings.Vless;
-        var selected = vless.Servers.FirstOrDefault(s => string.Equals(s.Name, vless.ActiveServer, StringComparison.OrdinalIgnoreCase));
-        // Older desktop saves copied only the selected row's basic fields and Reality to the scalar fallback.
-        var selectedScalarCopy = selected != null && evictedKeys.Contains(SavedRowKey(selected))
-            && MatchesLegacyVless(vless, selected, desktopProjection: true);
-        if (selected == null && string.Equals(app.ConfigMode, "subscribe", StringComparison.OrdinalIgnoreCase))
-            selectedScalarCopy = evicted.Any(row => string.Equals(row.Name, app.ActiveSubscriptionServer,
-                StringComparison.OrdinalIgnoreCase) && MatchesLegacyVless(vless, row, desktopProjection: true));
-        var removedManualCopy = vless.Servers.RemoveAll(row => evictedKeys.Contains(SavedRowKey(row))) > 0;
-        bool OwnsDirectScalar(VlessServerEntry row) =>
-            string.Equals(row.Protocol, "vless", StringComparison.OrdinalIgnoreCase) &&
-            string.IsNullOrWhiteSpace(row.DetourVia) && !row.IsDnsTunnel && MatchesLegacyVless(vless, row);
-        var removeScalar = (selectedScalarCopy || evicted.Any(row => MatchesLegacyVless(vless, row)))
-            && !vless.Servers.Any(OwnsDirectScalar) && !retained.Any(OwnsDirectScalar);
-        if (removeScalar)
+        var scalar = vless.GetLegacyScalarServer();
+        var legacyKey = evicted.LegacyMirrorKeys(vless);
+        var manualRows = vless.Servers;
+        var selected = vless.FindConfiguredActiveServer(manualRows);
+        vless.Servers = manualRows.Where(row => !evicted.MatchesMirror(row, manualRows, legacyKey) ||
+            retained.OwnsRoute(row, manualRows)).ToList();
+        var removeScalar = scalar != null && evicted.MatchesMirror(scalar, [], legacyKey) &&
+            !retained.OwnsRoute(scalar, []) && !new SubscriptionCacheProjection([vless.Servers]).OwnsRoute(scalar, []);
+        if (removeScalar) vless.ClearLegacyScalarServer();
+        if (selected != null ? !vless.Servers.Contains(selected) : removeScalar)
         {
-            vless.Server = string.Empty;
-            vless.Uuid = string.Empty;
-            vless.Port = 443;
-            vless.Flow = string.Empty;
-            vless.Security = "reality";
-            vless.Tls = new();
-            vless.Reality = new();
-            vless.Transport = new();
-        }
-        if ((removedManualCopy || removeScalar) && evicted.Any(s => string.Equals(s.Name, vless.ActiveServer, StringComparison.OrdinalIgnoreCase))
-            && !vless.Servers.Any(s => string.Equals(s.Name, vless.ActiveServer, StringComparison.OrdinalIgnoreCase)))
             vless.ActiveServer = vless.Servers.FirstOrDefault()?.Name ?? string.Empty;
+            vless.ActiveServerRow = null;
+        }
     }
 
-    // Historical settings can contain a detached copy of a subscription row among
-    // manual servers. Compare the full saved profile, including its name and route.
-    private static string SavedRowKey(VlessServerEntry row) =>
-        JsonSerializer.Serialize(row, AppJsonContext.Default.VlessServerEntry);
-
-    private static bool MatchesLegacyVless(VlessConfig vless, VlessServerEntry row, bool desktopProjection = false)
+    private static SubscriptionServerPreference? ScopedPreference(AppConfig app)
     {
-        if (string.IsNullOrEmpty(vless.Server) || vless.Server != row.Server ||
-            vless.Port != row.Port || vless.Uuid != row.Uuid || vless.Flow != row.Flow ||
-            vless.Security != row.Security) return false;
-        var json = AppJsonContext.Default;
-        if (JsonSerializer.Serialize(vless.Reality, json.VlessRealityConfig) !=
-            JsonSerializer.Serialize(row.Reality, json.VlessRealityConfig)) return false;
-        return desktopProjection ||
-            (JsonSerializer.Serialize(vless.Tls, json.VlessTlsConfig) == JsonSerializer.Serialize(row.Tls, json.VlessTlsConfig) &&
-             JsonSerializer.Serialize(vless.Transport, json.VlessTransportConfig) == JsonSerializer.Serialize(row.Transport, json.VlessTransportConfig));
-    }
-
-    private static bool HasUsableManualServer(AppSettings settings)
-    {
-        var active = settings.Vless?.ActiveServer;
-        return !string.IsNullOrWhiteSpace(active)
-            && (settings.Vless?.Servers ?? new List<VlessServerEntry>()).Any(s =>
-                string.Equals(s.Name, active, StringComparison.OrdinalIgnoreCase)
-                && !string.IsNullOrWhiteSpace(s.Server) && s.Server != "your.server.com");
+        if (!string.Equals(app.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase)) return null;
+        if (app.SubscriptionPreference != null) return app.SubscriptionPreference;
+        if (string.IsNullOrEmpty(app.ActiveSubscriptionId) || string.IsNullOrEmpty(app.ActiveSubscriptionRow)) return null;
+        return new() { FeedId = app.ActiveSubscriptionId, RowKey = app.ActiveSubscriptionRow };
     }
 
     private static void ReconcileActiveSubscriptionServer(AppSettings settings, bool activateSubscription = true)
     {
+        if (ScopedPreference(settings.App) is { } preference)
+        {
+            if (preference.Preferred(settings.App) is { } chosen)
+            {
+                settings.App.ActiveSubscriptionId = chosen.Feed.Id;
+                settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(chosen.Server);
+                settings.App.ActiveSubscriptionServer = settings.Vless.ActiveServer = chosen.Server.Name;
+            }
+            return;
+        }
+
         var subs = settings.App?.Subscriptions ?? new List<SubscriptionEntry>();
         var remainingServers = subs
             .Where(s => s != null && s.Enabled && s.Servers != null)
@@ -401,7 +396,7 @@ public sealed class SubscriptionFeature
             .Where(s => !string.IsNullOrWhiteSpace(s?.Server) && s.Server != "your.server.com")
             .ToList();
 
-        if (string.Equals(settings.App?.ConfigMode, "subscribe", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(settings.App?.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase))
         {
             if (remainingServers.Count == 0)
             {
@@ -430,7 +425,7 @@ public sealed class SubscriptionFeature
                 }
             }
         }
-        else if (activateSubscription && remainingServers.Count > 0 && !HasUsableManualServer(settings)
+        else if (activateSubscription && remainingServers.Count > 0 && !VlessServersResolver.HasActiveManualServer(settings)
                  && !string.Equals(settings.App?.ConfigMode, "custom", StringComparison.OrdinalIgnoreCase))
         {
             // Nothing else to connect with: start using the

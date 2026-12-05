@@ -182,6 +182,29 @@ public class HealthMonitorStrictDnsFailoverTests
     }
 
     [Fact]
+    public void FailOpen_RevokedAfterStop_DoesNotPublishPendingOrAcceptedConfig()
+    {
+        var api = new FakeSingBoxApi { ProxyDelayMs = null };
+        var firewall = new StubFirewall();
+        var hm = BuildHm(api, firewall);
+        hm.ReloadOutcomeHookForTests = _ => ConfigApplyState.LaunchRejectedAfterStop;
+        hm.Start(new Profile { Name = "test" }, Settings(strictDns: true));
+        SetField(hm, "_lastScan", new ScanResult { ProcessNames = ["Discord.exe"] });
+        try
+        {
+            Reconcile(hm);
+            Reconcile(hm);
+
+            Assert.False(GetFailedOver(hm));
+            Assert.Null(GetNullableField<bool>(hm, "_pendingStrictDnsFailOpen"));
+            Assert.Null(GetNullableFieldReference(hm, "_pendingConfigConfirmation"));
+            Assert.Equal(1, firewall.EnableCount);
+            Assert.Equal(0, firewall.DisableCount);
+        }
+        finally { hm.Stop(); hm.Dispose(); }
+    }
+
+    [Fact]
     public void PendingStrictDnsTarget_CommitsOnlyWhenConfigConfirmationArrives()
     {
         var api = new FakeSingBoxApi { ProxyDelayMs = null };

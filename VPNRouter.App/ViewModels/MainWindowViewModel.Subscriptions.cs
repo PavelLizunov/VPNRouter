@@ -10,6 +10,8 @@ namespace VPNRouter.App.ViewModels;
 
 public partial class MainWindowViewModel
 {
+    private bool _deferSubscriptionRefreshApply;
+
     private string SubscriptionDisabledMessage => IsRussian
         ? "Подписка выключена. Включите её в разделе «Подписки»."
         : "This subscription is disabled. Enable it in Subscriptions.";
@@ -293,6 +295,13 @@ public partial class MainWindowViewModel
                 return;
             }
         }
+        catch (UnsupportedServerOptionException ex)
+        {
+            foreach (var row in targets) row.LastRefreshFailed = true;
+            SetSubscriptionRefreshFeedback(null);
+            StatusText = SmpErrorText = Core.Localization.Strings.UnsupportedServerOption(ex.Option);
+            return;
+        }
         finally
         {
             foreach (var row in targets) row.IsRefreshing = false;
@@ -304,13 +313,16 @@ public partial class MainWindowViewModel
         var refreshed = Subscriptions.Where(s => s.Enabled).SelectMany(s =>
             s.UnderlyingEntry.Servers.Select(row => ((string?)s.Id, SubscriptionEntry.RowKey(row))));
         if (!shown.SequenceEqual(refreshed)) RebuildSubscriptionPool();
-        SaveSettings();
+        var hasRejection = updates?.Any(update => update.RejectedOption != null) == true;
+        if (IsConnected && hasRejection) _deferSubscriptionRefreshApply = true;
+        if (!_deferSubscriptionRefreshApply) SaveSettings();
         if (generatedGrant != null)
             _generatedDnsttRefreshKey = DnsttSelectionRefresh.KeyOf(DnsttSelectionRefresh.Capture(_settings));
 
         var selectableAfter = SmpSelectableServerCount;
         var routeChanged = sameSelection && previousRoute != null && previousRoute != SelectedSubscriptionRoute();
-        var willReconnect = routeChanged && generation == _connectionGeneration && IsConnected && IsSubscribeMode &&
+        var willReconnect = routeChanged && !_deferSubscriptionRefreshApply &&
+            generation == _connectionGeneration && IsConnected && IsSubscribeMode &&
             !IsConnecting && !IsApplying && !_isReconnecting;
 
         SubscriptionRefreshFeedbackKind resultKind;
@@ -344,8 +356,11 @@ public partial class MainWindowViewModel
         else await ReconnectAsync(name, ReconnectIntent.Subscription);
     }
 
-    private Task<SubscriptionCacheUpdate[]> FetchSubscriptionRowsAsync(List<SubscriptionViewModel> rows, CancellationToken ct) =>
-        Task.WhenAll(rows.Select(s => SubscriptionCacheUpdate.FetchAsync(s.ToEntry(), _logger, ct)));
+    private Task<SubscriptionCacheUpdate[]> FetchSubscriptionRowsAsync(List<SubscriptionViewModel> rows, CancellationToken ct)
+    {
+        var journal = RejectionJournal;
+        return Task.WhenAll(rows.Select(s => SubscriptionCacheUpdate.FetchAsync(s.ToEntry(), _logger, ct, journal)));
+    }
 
     private readonly record struct SubscriptionPublishResult(
         bool Accepted,
@@ -379,6 +394,7 @@ public partial class MainWindowViewModel
             if (!SubscriptionCacheUpdate.TryPublish(updates, feeds, chain, out var successor))
                 return false;
             if (successor != null) chain?.RebindPin(app, feeds, successor);
+            else chain?.KeepUnavailablePin(app);
             return true;
         }
         bool accepted;
@@ -473,7 +489,7 @@ public partial class MainWindowViewModel
     }
 
     private static bool IsSubscribeConfig(string? mode) =>
-        string.Equals(mode, "subscribe", StringComparison.OrdinalIgnoreCase);
+        string.Equals(mode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase);
 
     private bool CanApplyGeneratedDnsttRefresh(DnsttSelectionRefresh.Binding binding, out ServerViewModel? row)
     {
@@ -727,8 +743,8 @@ public partial class MainWindowViewModel
 
     internal async Task RefreshSubscriptionSilentAsync()
     {
-        if (!IsConnected || _subRefreshCts != null || !SmpCanRefreshSubscriptions || !(_settings.App.ConfigMode ?? "generated")
-            .Equals("subscribe", StringComparison.OrdinalIgnoreCase)) return;
+        if (!IsConnected || _subRefreshCts != null || !SmpCanRefreshSubscriptions ||
+            !IsSubscribeConfig(_settings.App.ConfigMode)) return;
 
         var enabled = Subscriptions.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url)).ToList();
         if (enabled.Count == 0) return;
