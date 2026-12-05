@@ -273,6 +273,13 @@ public partial class AndroidApp : Avalonia.Application
                         {
                             if (e.Property == TopLevel.ClientSizeProperty) Reapply();
                         };
+                        if (!insetsMgr.DisplaysEdgeToEdge)
+                        {
+                            // Android's PointToScreen scales coordinates without adding the native view offset.
+                            // Use a full-window origin and apply insets through the page margins.
+                            view.SetValue(TopLevel.AutoSafeAreaPaddingProperty, false);
+                            insetsMgr.DisplayEdgeToEdgePreference = true;
+                        }
                         Reapply();
                     }
                 }
@@ -533,6 +540,14 @@ public partial class AndroidApp : Avalonia.Application
                          updateBannerFloating, _menuFeedbackFloating, assistantOverlay }
         };
         _pageRoot.BindToken(Grid.BackgroundProperty, "SurfaceAppBrush");
+        // The popup host routes input through this placeholder. Keep it outside the page scrollers.
+        _pageRoot.Children.Add(_kebabPopup!);
+        _pageRoot.SizeChanged += (_, e) =>
+        {
+            // Reopening computes a new anchor after rotation without closing on IME height changes.
+            if (e.WidthChanged && _kebabPopup is { IsOpen: true } popup)
+                popup.Close();
+        };
         return _pageRoot;
     }
 
@@ -605,6 +620,7 @@ public partial class AndroidApp : Avalonia.Application
         _kebabMenuButton.BindToken(Avalonia.Controls.Button.ForegroundProperty, "TextSecondaryBrush");
         AutomationProperties.SetName(_kebabMenuButton, VPNRouter.Core.Localization.Strings.AndroidHomeMenu);
         _kebabMenuButton.Click += OnKebabMenuClicked;
+        RefreshMenuButtonAccessibility();
 
         var isDark = AndroidStorage.GetTheme() == "dark";
         _menuThemeLight = MakeSegmentButton(Localization.MenuSegLight, !isDark, OnMenuThemeLightClicked);
@@ -676,6 +692,8 @@ public partial class AndroidApp : Avalonia.Application
             CornerRadius = new CornerRadius(GetRadius("RadiusXs")),
         };
         _menuVersionItem.Click += OnMenuAboutClicked;
+        // The About row is an icon, a label and a version pill in one grid; name the action, not the layout.
+        AutomationProperties.SetName(_menuVersionItem, Localization.SmpMenuAbout);
 
         var menuStack = new StackPanel
         {
@@ -729,21 +747,22 @@ public partial class AndroidApp : Avalonia.Application
                 Content = menuStack,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                IsScrollChainingEnabled = false,
             },
         };
         menuPanel.BindToken(Border.BackgroundProperty, "SurfaceBaseBrush");
         menuPanel.BindToken(Border.BorderBrushProperty, "BorderDefaultBrush");
         menuPanel.BindToken(Border.BoxShadowProperty, "ShadowMd");
 
-        _kebabPopup = new Popup
+        _kebabPopup = new KebabMenuPopup
         {
             PlacementTarget = _kebabMenuButton,
             Placement = PlacementMode.BottomEdgeAlignedRight,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
             Child = menuPanel,
             IsLightDismissEnabled = true,
         };
-
-        HideSubtreeFromAccessibility(menuPanel);
 
         _quickAddButton = new Avalonia.Controls.Button
         {
@@ -776,7 +795,6 @@ public partial class AndroidApp : Avalonia.Application
         headerRow.Children.Add(brandStack);
         headerRow.Children.Add(_quickAddButton);
         headerRow.Children.Add(_kebabMenuButton);
-        headerRow.Children.Add(_kebabPopup);
 
         return headerRow;
     }
@@ -993,6 +1011,10 @@ public partial class AndroidApp : Avalonia.Application
         IPointer? activePointer = null;
         mainScroller.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
+            // An overlay can route input through a logical parent outside its visual tree.
+            if (e.Source is not Visual source || (source != mainScroller && !mainScroller.IsVisualAncestorOf(source)))
+                return;
+
             var p = e.GetCurrentPoint(mainScroller);
             if (p.Pointer.Type != PointerType.Touch && p.Pointer.Type != PointerType.Pen)
                 return;
@@ -1003,10 +1025,10 @@ public partial class AndroidApp : Avalonia.Application
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         mainScroller.AddHandler(InputElement.PointerMovedEvent, (_, e) =>
         {
-            var p = e.GetCurrentPoint(mainScroller);
-            if (p.Pointer.Type != PointerType.Touch && p.Pointer.Type != PointerType.Pen)
+            if (e.Pointer != activePointer)
                 return;
-            if (activePointer is null) return;
+
+            var p = e.GetCurrentPoint(mainScroller);
             var totalDeltaY = p.Position.Y - dragStartY;
             if (!isDragging)
             {
@@ -1038,6 +1060,9 @@ public partial class AndroidApp : Avalonia.Application
         }, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
         mainScroller.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
         {
+            if (e.Pointer != activePointer)
+                return;
+
             if (isDragging)
             {
                 e.Pointer.Capture(null);
@@ -1398,6 +1423,7 @@ public partial class AndroidApp : Avalonia.Application
         if (_menuResetSettingsItem is not null && !_resetConfirmPending)
             SetMenuItemText(_menuResetSettingsItem, Localization.MenuItemResetSettings);
         if (_menuAboutLabel is not null) _menuAboutLabel.Text = Localization.SmpMenuAbout;
+        if (_menuVersionItem is not null) AutomationProperties.SetName(_menuVersionItem, Localization.SmpMenuAbout);
         if (_menuAdvancedToggleBtn is not null)
             UpdateMenuAdvancedToggle();
         if (_autostartCardTitleText is not null)
@@ -1406,6 +1432,7 @@ public partial class AndroidApp : Avalonia.Application
         if (_menuSectionDiagnostics is not null) _menuSectionDiagnostics.Text = Localization.MenuSectionDiagnostics;
         if (_menuSectionTroubleshooting is not null) _menuSectionTroubleshooting.Text = Localization.MenuSectionTroubleshooting;
         if (_menuSectionAbout is not null) _menuSectionAbout.Text = Localization.MenuSectionAbout;
+        RefreshMenuButtonAccessibility();
         RefreshAdvancedShellStrings();
         if (_menuCheckLeaksItem is not null) SetMenuItemText(_menuCheckLeaksItem, Localization.MenuItemCheckLeaks);
         if (_menuHealthCheckItem is not null) SetMenuItemText(_menuHealthCheckItem, Localization.MenuItemHealthCheck);
