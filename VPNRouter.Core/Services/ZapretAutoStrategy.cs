@@ -27,10 +27,11 @@ public static class ZapretAutoStrategy
     public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan StartupDelay = TimeSpan.FromMilliseconds(1500);
     private static readonly TimeSpan SweepTimeout = TimeSpan.FromMinutes(10);
+    internal const string StopPendingDiagnostic = "stop_pending";
 
     internal static bool IsUsable(int passed, int total) => total > 0 && passed * 100 >= total * 30;
 
-    internal static Func<bool> AnyWinwsRunning { get; set; } = () => ProcessQuery.AnyAlive("winws");
+    internal static Func<bool> AnyWinwsRunning { get; set; } = ZapretManager.AnyHelperRunning;
 
     internal static Func<HttpMessageHandler> CreateHandler { get; set; } = CreateDirectHandler;
 
@@ -170,6 +171,7 @@ public static class ZapretAutoStrategy
                 tested++;
                 progress?.Report(new StrategyProgress(tested, candidates.Count, candidate.Name));
                 int passed = 0;
+                int total = 0;
                 bool started = false;
                 try
                 {
@@ -181,7 +183,10 @@ public static class ZapretAutoStrategy
                         anyStarted = true;
                         var outcomes = await CheckTargetsAsync(logger, token);
                         if (manager.IsRunning)
+                        {
                             passed = outcomes.Count(result => result == ProbeOutcome.Success);
+                            total = outcomes.Length;
+                        }
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -190,24 +195,25 @@ public static class ZapretAutoStrategy
                 }
                 finally
                 {
-                    if (started) manager.Stop();
+                    if (started && !manager.TryStop())
+                        diagnostic = StopPendingDiagnostic;
                 }
 
+                if (diagnostic == StopPendingDiagnostic) break;
                 token.ThrowIfCancellationRequested();
                 if (manager.HasOwnedProcess || AnyWinwsRunning())
                 {
                     diagnostic = "helper_active";
                     break;
                 }
-                int total = DefaultProbeTargets.Count;
                 scores[candidate.Name] = new ZapretStrategyTestResult { Passed = passed, Total = total };
                 progress?.Report(new StrategyProgress(tested, candidates.Count, string.Empty, passed, total));
-                if (passed == total) break;
+                if (total > 0 && passed == total) break;
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            diagnostic = ct.IsCancellationRequested ? "canceled" : "sweep_timeout";
+            diagnostic ??= ct.IsCancellationRequested ? "canceled" : "sweep_timeout";
         }
 
         if (!anyStarted && diagnostic == null) diagnostic = "missing_package";

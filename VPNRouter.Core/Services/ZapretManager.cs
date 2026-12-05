@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using Serilog;
@@ -20,6 +21,7 @@ public class ZapretManager : IDisposable
     internal static IProcessRunner Runner { get; set; } = new ProcessRunner();
 
     internal Func<bool> HasDriverConflict { get; init; } = ZapretActions.HasDriverConflict;
+    internal Func<int?, bool> HasCompetingHelper { get; init; } = CheckCompetingHelper;
 
     internal bool HasOwnedProcess
     {
@@ -33,6 +35,28 @@ public class ZapretManager : IDisposable
     }
 
     public static bool IsWinwsRunning() => WinwsPid.HasValue;
+
+    internal static bool AnyHelperRunning() =>
+        OperatingSystem.IsWindows() && ZapretRuntimeDirectory.TestRoot == null && AnyHelperRunning(null);
+
+    private static bool AnyHelperRunning(int? ownedPid) =>
+        ProcessQuery.AnyAliveExcept("winws", ownedPid) || ProcessQuery.AnyAliveExcept("winws2", ownedPid);
+
+    private static bool CheckCompetingHelper(int? ownedPid)
+    {
+        if (!OperatingSystem.IsWindows() || ZapretRuntimeDirectory.TestRoot != null) return false;
+        if (AnyHelperRunning(ownedPid)) return true;
+        try
+        {
+            using var service = WindowsServiceRegistration.Open(ZapretServiceOwnership.Service, false);
+            // A start-pending service can own the runtime before its PID is visible.
+            return service?.IsActive == true;
+        }
+        catch (Exception ex) when (ex is Win32Exception or UnauthorizedAccessException or IOException)
+        {
+            return true;
+        }
+    }
 
     public static int? WinwsPid
     {
@@ -125,15 +149,27 @@ public class ZapretManager : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (HasDriverConflict())
                 throw new InvalidOperationException(Localization.Strings.ZapretServiceOutcome(ZapretActions.ServiceApply.Conflict));
+            // Both Start entry points hold the same installation lock as SCM changes.
+            int? ownedPid = null;
+            if (_handle is { } owned)
+            {
+                var exited = owned.QueryHasExited();
+                if (exited == null) throw new InvalidOperationException(Localization.Strings.ZapretStopPending);
+                if (exited == false) ownedPid = owned.Pid;
+            }
+            if (HasCompetingHelper(ownedPid))
+                throw new InvalidOperationException(Localization.Strings.ZapretOtherHelper);
             if (!StopOwnedProcess())
                 throw new InvalidOperationException(Localization.Strings.ZapretStopPending);
+            if (ownedPid.HasValue && HasCompetingHelper(null))
+                throw new InvalidOperationException(Localization.Strings.ZapretOtherHelper);
 
+            var startedAt = Stopwatch.GetTimestamp();
             _handle = _runner.Start(new ProcessRequest(exe, arguments, ZapretUpdater.BinDir,
                 EnvironmentOverrides: OperatingSystem.IsWindows() ? ZapretRuntimeDirectory.ProcessEnvironment() : null,
-                CaptureStdout: false, CaptureStderr: false) { ClearInheritedEnvironment = OperatingSystem.IsWindows() });
+                CaptureStdout: false, CaptureStderr: false) { ClearInheritedEnvironment = OperatingSystem.IsWindows() },
+                handle => handle.Exited += (_, code) => DetectImmediateExit(Stopwatch.GetElapsedTime(startedAt), code));
             _restartStrategy = restartStrategy;
-            var startedAt = DateTime.UtcNow;
-            _handle.Exited += (_, code) => DetectImmediateExit(DateTime.UtcNow - startedAt, code);
             _logger.Information("[Zapret] Started winws (PID {Pid})", _handle.Pid);
         }
     }

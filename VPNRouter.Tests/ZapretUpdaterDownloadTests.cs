@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Serilog;
 using VPNRouter.Core;
 using VPNRouter.Core.Services;
@@ -19,8 +20,9 @@ namespace VPNRouter.Tests;
 /// </summary>
 public sealed class ZapretUpdaterDownloadTests : IDisposable
 {
-    private const string ApiUrl = "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases/latest";
-    private const string ZipUrl = "https://github.com/Flowseal/zapret-discord-youtube/releases/download/test/release.zip";
+    private const string ReleaseTag = "1.10.4";
+    private const string ApiUrl = "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases/tags/1.10.4";
+    private const string ZipUrl = "https://github.com/Flowseal/zapret-discord-youtube/releases/download/1.10.4/zapret-discord-youtube-1.10.4.zip";
 
     private static readonly ILogger SilentLogger = new LoggerConfiguration().CreateLogger();
 
@@ -120,22 +122,27 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     }
 
     private static byte[] Package(string prefix = "", string? service = null, string? strategy = null,
-        Func<string, byte[]>? image = null)
+        Func<string, byte[]>? image = null, bool stockOffIpSet = false)
     {
         image ??= PeImage;
-        return ZipBytes((prefix + "bin/winws.exe", image("winws.exe")), (prefix + "bin/WinDivert.dll", image("WinDivert.dll")),
+        List<(string Path, byte[] Content)> entries =
+        [
+            (prefix + "bin/winws.exe", image("winws.exe")), (prefix + "bin/WinDivert.dll", image("WinDivert.dll")),
             (prefix + "bin/cygwin1.dll", image("cygwin1.dll")), (prefix + "bin/WinDivert64.sys", image("WinDivert64.sys")),
             (prefix + "service.bat", Encoding.UTF8.GetBytes(service ?? "@echo off")), (prefix + "utils/test zapret.ps1", "# fixture"u8.ToArray()),
             (prefix + "utils/check_updates.enabled", "enabled"u8.ToArray()), (prefix + "lists/list-general.txt", "example.com"u8.ToArray()),
-            (prefix + "lists/ipset-all.txt", "203.0.113.0/24"u8.ToArray()),
-            (prefix + "general.bat", Encoding.UTF8.GetBytes(strategy ?? "start \"\" \"%BIN%winws.exe\" --wf-tcp=443 --dpi-desync=fake")));
+            (prefix + "lists/ipset-all.txt", (stockOffIpSet ? "203.0.113.113/32\r\n"u8 : "203.0.113.0/24"u8).ToArray()),
+            (prefix + "general.bat", Encoding.UTF8.GetBytes(strategy ?? "start \"\" \"%BIN%winws.exe\" --wf-tcp=443 --dpi-desync=fake"))
+        ];
+        if (stockOffIpSet) entries.Add((prefix + "lists/ipset-all.txt.backup", "203.0.113.0/24"u8.ToArray()));
+        return ZipBytes(entries.ToArray());
     }
 
-    private static string ReleaseJson(string tag, string? zipUrl, byte[]? archive = null, string? zipball = null)
+    private static string ReleaseJson(string? zipUrl, byte[]? archive = null, string? zipball = null, string tag = ReleaseTag)
     {
-        var assets = new List<object> { new { name = "release-notes.txt", browser_download_url = "https://x.test/notes.txt", size = 10 } };
+        var assets = new List<object> { new { name = "release-notes.zip", browser_download_url = "https://x.test/notes.zip", size = 10 } };
         if (zipUrl != null)
-            assets.Add(new { name = "zapret-discord-youtube.zip", browser_download_url = zipUrl, size = archive?.Length,
+            assets.Add(new { name = $"zapret-discord-youtube-{tag}.zip", browser_download_url = zipUrl, size = archive?.Length,
                 digest = archive is null ? null : "sha256:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(archive)) });
         return zipball == null
             ? JsonSerializer.Serialize(new { tag_name = tag, assets })
@@ -150,10 +157,10 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         return (updater, http, status);
     }
 
-    internal static FakeHttpClient ReleaseForGuiUpdate(bool validPackage)
+    internal static FakeHttpClient ReleaseForGuiUpdate(bool validPackage, bool stockOffIpSet = false)
     {
-        var zip = validPackage ? Package() : Zip(("notes.txt", "fixture without a package"));
-        return new FakeHttpClient().Setup("releases/latest", ReleaseJson("candidate", ZipUrl, zip)).SetupStream("release.zip", zip);
+        var zip = validPackage ? Package(stockOffIpSet: stockOffIpSet) : Zip(("notes.txt", "fixture without a package"));
+        return new FakeHttpClient().Setup(ApiUrl, ReleaseJson(ZipUrl, zip)).SetupStream(ZipUrl, zip);
     }
 
     // ---- installation ----
@@ -161,10 +168,10 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     [Fact]
     public async Task Download_ReleaseWithSingleTopFolder_UnwrapsItInstallsFilesAndTakesVersionFromServiceBat()
     {
-        var zip = Package("zapret-discord-youtube-1.9.7/", service: "@echo off\r\nset \"LOCAL_VERSION=1.9.7\"\r\n");
+        var zip = Package("zapret-discord-youtube-1.10.4/", service: "@echo off\r\nset \"LOCAL_VERSION=v1.10.4\"\r\n");
         var http = new FakeHttpClient()
-            .Setup("releases/latest", ReleaseJson("v1.9.7", ZipUrl, zip))
-            .SetupStream("release.zip", zip);
+            .Setup(ApiUrl, ReleaseJson(ZipUrl, zip))
+            .SetupStream(ZipUrl, zip);
         var (updater, _, status) = Create(http);
 
         await updater.DownloadAndExtractAsync(TestContext.Current.CancellationToken);
@@ -172,10 +179,10 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         Assert.True(ZapretUpdater.IsInstalled());
         Assert.Equal("example.com", File.ReadAllText(Path.Combine(ZapretUpdater.ListsDir, "list-general.txt")));
         Assert.True(File.Exists(Path.Combine(ZapretUpdater.ZapretDir, "general.bat")));
-        Assert.Equal("1.9.7", File.ReadAllText(ZapretUpdater.VersionFilePath));
-        Assert.Equal("1.9.7", ZapretUpdater.GetLocalVersion());
+        Assert.Equal("v1.10.4", File.ReadAllText(ZapretUpdater.VersionFilePath));
+        Assert.Equal("v1.10.4", ZapretUpdater.GetLocalVersion());
         Assert.Equal(
-            new[] { "Fetching release info...", "Downloading v1.9.7...", "Extracting...", "Installing...", "Installed 1.9.7" },
+            new[] { "Fetching release info...", "Downloading 1.10.4...", "Extracting...", "Installing...", "Installed v1.10.4" },
             status);
 
         var api = Assert.Single(http.SentRequests);
@@ -191,23 +198,23 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     {
         var zip = Package();
         var http = new FakeHttpClient()
-            .Setup("releases/latest", ReleaseJson("v2.0.0", ZipUrl, zip))
-            .SetupStream("release.zip", zip);
+            .Setup(ApiUrl, ReleaseJson(ZipUrl, zip))
+            .SetupStream(ZipUrl, zip);
         var (updater, _, status) = Create(http);
 
         await updater.DownloadAndExtractAsync(TestContext.Current.CancellationToken);
 
         Assert.True(ZapretUpdater.IsInstalled());
-        Assert.Equal("v2.0.0", File.ReadAllText(ZapretUpdater.VersionFilePath));
-        Assert.Equal("Installed v2.0.0", status[^1]);
+        Assert.Equal(ReleaseTag, File.ReadAllText(ZapretUpdater.VersionFilePath));
+        Assert.Equal("Installed 1.10.4", status[^1]);
     }
 
     // ---- failures before the install step (run everywhere) ----------------------------------------
 
     [Fact]
-    public async Task Download_ReleaseWithoutZipAssetOrZipball_IsInvalidAndDownloadsNothing()
+    public async Task Download_ReleaseWithoutCanonicalZipAsset_IsInvalidAndDownloadsNothing()
     {
-        var http = new FakeHttpClient().Setup("releases/latest", ReleaseJson("v1.9.7", zipUrl: null));
+        var http = new FakeHttpClient().Setup(ApiUrl, ReleaseJson(zipUrl: null));
         var (updater, _, _) = Create(http);
 
         var ex = await Assert.ThrowsAsync<ZapretDownloadException>(
@@ -221,10 +228,10 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     [Fact]
     public async Task Download_UnverifiedZipballIsRejected()
     {
-        const string zipball = "https://api.github.com/repos/Flowseal/zapret-discord-youtube/zipball/v1.9.7";
+        const string zipball = "https://api.github.com/repos/Flowseal/zapret-discord-youtube/zipball/1.10.4";
         var http = new FakeHttpClient()
-            .Setup("releases/latest", ReleaseJson("v1.9.7", zipUrl: null, zipball: zipball))
-            .SetupStream("zipball/v1.9.7", Zip(("docs/readme.md", "no winws in here")));
+            .Setup(ApiUrl, ReleaseJson(zipUrl: null, zipball: zipball))
+            .SetupStream(zipball, Zip(("docs/readme.md", "no winws in here")));
         var (updater, _, _) = Create(http);
 
         var ex = await Assert.ThrowsAsync<ZapretDownloadException>(
@@ -235,12 +242,81 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     }
 
     [Fact]
+    public async Task Download_RejectsTwoPointZeroReleaseBeforeReplacingWorkingPackage()
+    {
+        await InstallFixture();
+        const string incompatibleUrl = "https://github.com/Flowseal/zapret-discord-youtube/releases/download/2.0.0/zapret-discord-youtube-2.0.0.zip";
+        var zip = Zip(("bin/winws2.exe", "incompatible binary fixture"));
+        var http = new FakeHttpClient()
+            .Setup(ApiUrl, ReleaseJson(incompatibleUrl, zip, tag: "2.0.0"))
+            .SetupStream(incompatibleUrl, zip);
+
+        var error = await Assert.ThrowsAsync<ZapretDownloadException>(
+            () => Create(http).Updater.DownloadAndExtractAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(ZapretErrorCategory.Invalid, error.Category);
+        Assert.Contains("release tag", error.Message);
+        Assert.Empty(http.SentStreamingRequests);
+        Assert.Equal(ReleaseTag, ZapretUpdater.GetLocalVersion());
+        Assert.Equal(PeImage("winws.exe"), File.ReadAllBytes(ZapretUpdater.WinwsExePath));
+    }
+
+    [Theory]
+    [InlineData("invalid-json")]
+    [InlineData("invalid-assets")]
+    [InlineData("invalid-asset")]
+    [InlineData("missing-url")]
+    [InlineData("missing-size")]
+    [InlineData("non-numeric-size")]
+    [InlineData("fractional-size")]
+    public async Task Download_RejectsMalformedMetadataBeforeReplacingWorkingPackage(string scenario)
+    {
+        await InstallPreviousFixture();
+        var metadata = JsonNode.Parse(ReleaseJson(ZipUrl, Package()))!.AsObject();
+        var assets = metadata["assets"]!.AsArray();
+        var asset = assets[1]!.AsObject();
+        switch (scenario)
+        {
+            case "invalid-assets": metadata["assets"] = new JsonObject(); break;
+            case "invalid-asset": assets[1] = 42; break;
+            case "missing-url": asset.Remove("browser_download_url"); break;
+            case "missing-size": asset.Remove("size"); break;
+            case "non-numeric-size": asset["size"] = "large"; break;
+            case "fractional-size": asset["size"] = 1.5; break;
+        }
+        var http = new FakeHttpClient().Setup(ApiUrl, scenario == "invalid-json" ? "{" : metadata.ToJsonString());
+
+        var error = await Assert.ThrowsAsync<ZapretDownloadException>(
+            () => Create(http).Updater.DownloadAndExtractAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(ZapretErrorCategory.Invalid, error.Category);
+        Assert.Empty(http.SentStreamingRequests);
+        Assert.Equal("1.9.7", ZapretUpdater.GetLocalVersion());
+        Assert.Equal(PeImage("winws.exe"), File.ReadAllBytes(ZapretUpdater.WinwsExePath));
+    }
+
+    [Theory]
+    [InlineData("https://github.com/Flowseal/zapret-discord-youtube/releases/download/2.0.0/zapret-discord-youtube-1.10.4.zip")]
+    [InlineData("https://github.com/Flowseal/zapret-discord-youtube/releases/download/1.10.4/other.zip")]
+    public async Task Download_RejectsCanonicalAssetNameAtUnexpectedLocation(string url)
+    {
+        var http = new FakeHttpClient().Setup(ApiUrl, ReleaseJson(url, Package()));
+
+        var error = await Assert.ThrowsAsync<ZapretDownloadException>(
+            () => Create(http).Updater.DownloadAndExtractAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(ZapretErrorCategory.Invalid, error.Category);
+        Assert.Contains("asset location", error.Message);
+        Assert.Empty(http.SentStreamingRequests);
+    }
+
+    [Fact]
     public async Task Download_ArchiveWithoutWinws_IsInvalid_ListsWhatItFoundAndInstallsNothing()
     {
         var zip = Zip(("docs/readme.md", "text"), ("lists/list-general.txt", "example.com"));
         var http = new FakeHttpClient()
-            .Setup("releases/latest", ReleaseJson("v1.9.7", ZipUrl, zip))
-            .SetupStream("release.zip", zip);
+            .Setup(ApiUrl, ReleaseJson(ZipUrl, zip))
+            .SetupStream(ZipUrl, zip);
         var (updater, _, _) = Create(http);
 
         var ex = await Assert.ThrowsAsync<ZapretDownloadException>(
@@ -259,8 +335,8 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     {
         var zip = Zip(("release-1.9.7/bin/winws.exe", "MZ"), ("README.txt", "loose file at the archive root"));
         var http = new FakeHttpClient()
-            .Setup("releases/latest", ReleaseJson("v1.9.7", ZipUrl, zip))
-            .SetupStream("release.zip", zip);
+            .Setup(ApiUrl, ReleaseJson(ZipUrl, zip))
+            .SetupStream(ZipUrl, zip);
         var (updater, _, _) = Create(http);
 
         var ex = await Assert.ThrowsAsync<ZapretDownloadException>(
@@ -273,23 +349,20 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     [Fact]
     public async Task Download_IncompleteRuntimeCannotReplaceWorkingPackage()
     {
-        var working = Package();
+        await InstallPreviousFixture();
         var broken = Package(strategy: "rem no launch command");
-        var (first, _, _) = Create(new FakeHttpClient().Setup("releases/latest", ReleaseJson("v1", ZipUrl, working)).SetupStream("release.zip", working));
-        await first.DownloadAndExtractAsync(TestContext.Current.CancellationToken);
-        var (next, _, _) = Create(new FakeHttpClient().Setup("releases/latest", ReleaseJson("v2", ZipUrl, broken)).SetupStream("release.zip", broken));
-        await Assert.ThrowsAsync<ZapretDownloadException>(() => next.DownloadAndExtractAsync(TestContext.Current.CancellationToken));
-        Assert.Equal("v1", ZapretUpdater.GetLocalVersion());
+        await Assert.ThrowsAsync<ZapretDownloadException>(() => InstallFixture(broken));
+        Assert.Equal("1.9.7", ZapretUpdater.GetLocalVersion());
     }
 
     [Fact]
     public async Task Download_UpgradeKeepsDisabledUpdateChecks()
     {
-        await InstallFixture("v1");
+        await InstallPreviousFixture();
         var flag = Path.Combine(ZapretUpdater.ZapretDir, "utils", "check_updates.enabled");
         Assert.True(File.Exists(flag));
         File.Delete(flag);
-        await InstallFixture("v2");
+        await InstallFixture();
         Assert.False(File.Exists(flag));
     }
 
@@ -330,31 +403,38 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
 
     private static async Task AssertRejectedUpdatePreservesComponent(string component, byte[] replacement)
     {
-        await InstallFixture("v1");
+        await InstallPreviousFixture();
         var zip = Package(image: name => name == component ? replacement : PeImage(name));
-        var error = await Assert.ThrowsAsync<ZapretDownloadException>(() => InstallFixture("v2", zip));
+        var error = await Assert.ThrowsAsync<ZapretDownloadException>(() => InstallFixture(zip));
 
         Assert.Equal(ZapretErrorCategory.Invalid, error.Category);
         Assert.Contains(component, error.Message);
-        Assert.Equal("v1", ZapretUpdater.GetLocalVersion());
+        Assert.Equal("1.9.7", ZapretUpdater.GetLocalVersion());
         Assert.Equal(PeImage(component), File.ReadAllBytes(Path.Combine(ZapretUpdater.BinDir, component)));
     }
 
     [Theory]
-    [InlineData(ZapretActions.IpSetMode.None)]
-    [InlineData(ZapretActions.IpSetMode.Any)]
-    public async Task Download_UpgradePreservesTheListForReturningToLoaded(ZapretActions.IpSetMode mode)
+    [InlineData(ZapretActions.IpSetMode.None, true)]
+    [InlineData(ZapretActions.IpSetMode.Any, true)]
+    [InlineData(ZapretActions.IpSetMode.Loaded, true)]
+    [InlineData(ZapretActions.IpSetMode.Loaded, false)]
+    public async Task Download_UpgradePreservesTheListForReturningToLoaded(ZapretActions.IpSetMode mode, bool stockOffIpSet)
     {
-        await InstallFixture("v1");
+        await InstallPreviousFixture();
         const string loaded = "192.0.2.0/24\r\n198.51.100.0/24\r\n";
         var list = Path.Combine(ZapretUpdater.ListsDir, "ipset-all.txt");
         File.WriteAllText(list, loaded);
         ZapretActions.SetIpSetMode(mode);
 
-        await InstallFixture("v2");
+        await InstallFixture(Package(stockOffIpSet: stockOffIpSet));
 
-        Assert.Equal("v2", ZapretUpdater.GetLocalVersion());
+        Assert.Equal(ReleaseTag, ZapretUpdater.GetLocalVersion());
         Assert.Equal(mode, ZapretActions.GetIpSetMode());
+        if (mode == ZapretActions.IpSetMode.Loaded)
+        {
+            Assert.Equal(loaded, File.ReadAllText(list));
+            return;
+        }
         Assert.Equal(mode == ZapretActions.IpSetMode.None ? "203.0.113.113/32" : "", File.ReadAllText(list));
         Assert.Equal(loaded, File.ReadAllText(list + ".backup"));
         ZapretActions.SetIpSetMode(ZapretActions.IpSetMode.Loaded);
@@ -363,12 +443,18 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         Assert.False(File.Exists(list + ".backup"));
     }
 
-    private static Task InstallFixture(string tag, byte[]? zip = null)
+    private static async Task InstallPreviousFixture()
+    {
+        await InstallFixture();
+        File.WriteAllText(ZapretUpdater.VersionFilePath, "1.9.7");
+    }
+
+    private static Task InstallFixture(byte[]? zip = null)
     {
         zip ??= Package();
         var http = new FakeHttpClient()
-            .Setup("releases/latest", ReleaseJson(tag, ZipUrl, zip))
-            .SetupStream("release.zip", zip);
+            .Setup(ApiUrl, ReleaseJson(ZipUrl, zip))
+            .SetupStream(ZipUrl, zip);
         return Create(http).Updater.DownloadAndExtractAsync(TestContext.Current.CancellationToken);
     }
 
@@ -379,8 +465,8 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         var different = (byte[])zip.Clone();
         different[^1] ^= 1;
         var http = new FakeHttpClient()
-            .Setup("releases/latest", ReleaseJson("v1", ZipUrl, zip))
-            .SetupStream("release.zip", different);
+            .Setup(ApiUrl, ReleaseJson(ZipUrl, zip))
+            .SetupStream(ZipUrl, different);
         var (updater, _, _) = Create(http);
 
         var ex = await Assert.ThrowsAsync<ZapretDownloadException>(
@@ -394,8 +480,8 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     {
         var invalidZip = "invalid archive"u8.ToArray();
         var http = new FakeHttpClient()
-            .Setup("releases/latest", ReleaseJson("v1.9.7", ZipUrl, invalidZip))
-            .SetupStream("release.zip", invalidZip);
+            .Setup(ApiUrl, ReleaseJson(ZipUrl, invalidZip))
+            .SetupStream(ZipUrl, invalidZip);
         var (updater, _, _) = Create(http);
 
         var ex = await Assert.ThrowsAsync<ZapretDownloadException>(
@@ -407,7 +493,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     [Fact]
     public async Task Download_GitHubRateLimit_IsRetriedTwiceThenReportedAsRateLimit()
     {
-        var http = new FakeHttpClient().Setup("releases/latest", "{}", statusCode: 403);
+        var http = new FakeHttpClient().Setup(ApiUrl, "{}", statusCode: 403);
         var (updater, _, status) = Create(http);
 
         var ex = await Assert.ThrowsAsync<ZapretDownloadException>(
@@ -446,9 +532,9 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         WriteLegacy("utils/legacy.ps1", "old helper fixture");
         Assert.False(Directory.Exists(ZapretUpdater.PackageDisplayPath));
 
-        await InstallFixture("v1");
+        await InstallFixture(Package(stockOffIpSet: true));
 
-        Assert.Equal("v1", ZapretUpdater.GetLocalVersion());
+        Assert.Equal(ReleaseTag, ZapretUpdater.GetLocalVersion());
         Assert.Equal(ZapretActions.GameFilterMode.TcpOnly, ZapretActions.GetGameFilterMode());
         Assert.Equal(checkUpdates, ZapretActions.IsAutoUpdateCheckEnabled());
         var lists = ZapretUpdater.ListsDir;
@@ -476,9 +562,9 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     {
         WriteLegacy("version.txt", "old");
 
-        await InstallFixture("v1");
+        await InstallFixture();
 
-        Assert.Equal("v1", ZapretUpdater.GetLocalVersion());
+        Assert.Equal(ReleaseTag, ZapretUpdater.GetLocalVersion());
         Assert.False(ZapretActions.IsAutoUpdateCheckEnabled());
         Assert.False(ZapretActions.IsGameFilterConfigured);
         Assert.Equal(ZapretActions.IpSetMode.Any, ZapretActions.GetIpSetMode());
@@ -504,7 +590,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
             Assert.False(ZapretActions.IsAutoUpdateCheckEnabled());
         }
 
-        await InstallFixture("v1");
+        await InstallFixture();
 
         Assert.Equal(disableGame, ZapretActions.IsAutoUpdateCheckEnabled());
         Assert.Equal(!disableGame, ZapretActions.IsGameFilterConfigured);
@@ -529,7 +615,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
             ZapretActions.SetAutoUpdateCheck(true);
         }
 
-        await InstallFixture("v1");
+        await InstallFixture();
 
         Assert.Equal(!enableGame, ZapretActions.IsAutoUpdateCheckEnabled());
         Assert.Equal(enableGame ? ZapretActions.GameFilterMode.TcpOnly : ZapretActions.GameFilterMode.Off, ZapretActions.GetGameFilterMode());
@@ -553,7 +639,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         else File.WriteAllText(Path.Combine(lists, "ipset-all.txt.backup"), "192.0.2.3");
         ZapretActions.SetAutoUpdateCheck(true); // Both protected subdirectories now exist.
 
-        await InstallFixture("v1");
+        await InstallFixture(Package(stockOffIpSet: true));
 
         string Read(string name) => File.ReadAllText(Path.Combine(lists, name)).Trim();
         Assert.Equal(protectInclude ? "" : "old-include.example", Read("list-general-user.txt"));
@@ -578,7 +664,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         ZapretActions.SetIpSetMode(ZapretActions.IpSetMode.Loaded);
         ZapretActions.SetIpSetMode(mode);
 
-        await InstallFixture("v1");
+        await InstallFixture(Package(stockOffIpSet: true));
 
         var list = Path.Combine(ZapretUpdater.ListsDir, "ipset-all.txt");
         Assert.Equal(mode, ZapretActions.GetIpSetMode());
@@ -603,7 +689,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         var list = Path.Combine(ZapretUpdater.ListsDir, "ipset-all.txt");
         if (protectedBackup) File.WriteAllText(list + ".backup", "192.0.2.3");
 
-        await InstallFixture("v1");
+        await InstallFixture(Package(stockOffIpSet: true));
 
         Assert.Equal(ZapretActions.IpSetMode.Loaded, ZapretActions.GetIpSetMode());
         Assert.Equal(expected, File.ReadAllText(list).Trim());
@@ -617,7 +703,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     [InlineData(true, ZapretActions.IpSetMode.Loaded)]
     public async Task ExistingProtectedSettingsTakePrecedenceOverLegacyFiles(bool installed, ZapretActions.IpSetMode mode)
     {
-        if (installed) await InstallFixture("v1");
+        if (installed) await InstallPreviousFixture();
         ZapretActions.SetGameFilterMode(ZapretActions.GameFilterMode.UdpOnly);
         var lists = Directory.CreateDirectory(ZapretUpdater.ListsDir).FullName;
         var userList = Path.Combine(lists, "list-general-user.txt");
@@ -630,15 +716,14 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         WriteLegacy("lists/ipset-all.txt", "");
         WriteLegacy("lists/ipset-all.txt.backup", "198.51.100.0/24");
 
-        await InstallFixture("v2");
+        await InstallFixture();
 
-        Assert.Equal("v2", ZapretUpdater.GetLocalVersion());
+        Assert.Equal(ReleaseTag, ZapretUpdater.GetLocalVersion());
         Assert.Equal(ZapretActions.GameFilterMode.UdpOnly, ZapretActions.GetGameFilterMode());
         Assert.Equal("protected.example", File.ReadAllText(userList));
         Assert.Equal(mode, ZapretActions.GetIpSetMode());
         ZapretActions.SetIpSetMode(ZapretActions.IpSetMode.Loaded);
-        var expected = installed && mode == ZapretActions.IpSetMode.Loaded ? "203.0.113.0/24" : "192.0.2.0/24";
-        Assert.Equal(expected, File.ReadAllText(active));
+        Assert.Equal("192.0.2.0/24", File.ReadAllText(active));
     }
 
     [Fact]
@@ -652,7 +737,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         WriteLegacy("lists/ipset-all.txt.backup", "this is not an address");
         WriteLegacy("utils/game_filter.enabled", "tcp" + new string(' ', 4096));
 
-        await InstallFixture("v1");
+        await InstallFixture();
 
         var lists = ZapretUpdater.ListsDir;
         Assert.Equal("domain.example.abc", File.ReadAllText(Path.Combine(lists, "list-general-user.txt")).Trim());
@@ -661,7 +746,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         Assert.Equal("203.0.113.0/24", File.ReadAllText(Path.Combine(lists, "ipset-all.txt")));
         Assert.False(File.Exists(Path.Combine(lists, "ipset-all.txt.backup")));
         Assert.False(ZapretActions.IsGameFilterConfigured);
-        Assert.Equal("v1", ZapretUpdater.GetLocalVersion());
+        Assert.Equal(ReleaseTag, ZapretUpdater.GetLocalVersion());
     }
 
     [Theory]
@@ -692,7 +777,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
                 break;
         }
 
-        await InstallFixture("v1");
+        await InstallFixture();
 
         Assert.Equal("domain.example.abc", File.ReadAllText(Path.Combine(ZapretUpdater.ListsDir, file)).Trim());
         Assert.Equal("redirected.example", File.ReadAllText(Path.Combine(targetLists, file)));

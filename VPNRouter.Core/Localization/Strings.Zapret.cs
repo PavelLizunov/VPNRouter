@@ -48,8 +48,8 @@ public static partial class Strings
 
     public static string UpdateIpSet => Ru ? "Обновить IPSet список" : "Update IPSet list";
     public static string AutoUpdateCheckLabel => Ru
-        ? "Авто-проверка обновлений Zapret"
-        : "Auto-check Zapret updates";
+        ? "Обновлять Zapret при автонастройке"
+        : "Update Zapret during one-click setup";
 
     public static string RunTestsLabel => Ru ? "Проверить HTTPS-соединения" : "Test HTTPS connectivity";
     public static string ZapretApplyServiceStrategy => Ru
@@ -81,6 +81,28 @@ public static partial class Strings
     internal static string ZapretStopPending => Ru
         ? "Не удалось подтвердить остановку Zapret. Повторите остановку."
         : "Zapret exit is unconfirmed. Try stopping it again.";
+
+    internal static string ZapretStopPendingTitle => Ru ? "Остановка Zapret не подтверждена" : "Zapret stop pending";
+
+    internal static string ZapretRunningProbeScore(int passed, int total) => Ru
+        ? $"HTTPS-проверка: пройдено {passed} из {total} целей."
+        : $"HTTPS probe: {passed} of {total} targets passed.";
+
+    internal static string ZapretSummaryVerified(string strategy) => Ru
+        ? $"Стратегия «{strategy}» прошла проверку"
+        : $"Strategy '{strategy}' passed the probe";
+
+    internal static string ZapretSummaryRecheckFailed => Ru ? "Повторная проверка не пройдена" : "Recheck failed";
+
+    internal static string ZapretSummaryNoWinner => Ru ? "Подходящая стратегия не найдена" : "No usable strategy found";
+
+    internal static string ZapretSummaryAttemptAt(string result, string relativeTime) => Ru
+        ? $"{result} · проверено {relativeTime}"
+        : $"{result} · checked {relativeTime}";
+
+    internal static string ZapretWinws2PackageRetained => Ru
+        ? "Существующий пакет Zapret содержит winws2.exe, который может использоваться службой Windows. Файлы сохранены."
+        : "The existing Zapret package contains winws2.exe, which may be used by a Windows service. Its files were retained.";
 
     internal static string MainServiceOwnerConflict => Ru
         ? "Образ службы не соответствует этой редакции. Для службы в другом каталоге используйте CLI её установки."

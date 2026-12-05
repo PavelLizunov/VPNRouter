@@ -286,6 +286,82 @@ public sealed class ZapretActionsTests : IDisposable
         Assert.Equal(1, service.Changes);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ServiceMenu_RetriesFailedStartForNewOrPreviouslyRunningService(bool existing, bool acceptedBeforeFailure)
+    {
+        var image = MenuImage("--wf-tcp=443");
+        int attempts = 0;
+        var service = new FakeRegistration(new(existing ? MenuImage("--wf-tcp=80") : image, 0x10, 2))
+        {
+            IsActive = existing,
+            OnStart = () =>
+            {
+                if (++attempts == 1 && !acceptedBeforeFailure) throw new System.ComponentModel.Win32Exception(1053);
+            },
+            ConfirmRunning = () => !acceptedBeforeFailure || attempts > 1,
+        };
+        IWindowsRegistration? Open(string name, bool _) => existing && name == "zapret" ? service : null;
+        IWindowsRegistration Create(string _)
+        {
+            Assert.False(existing);
+            existing = true;
+            return service;
+        }
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            ZapretActions.ApplyServiceStrategy(MenuPaths, image, Open, Create));
+
+        if (acceptedBeforeFailure) Assert.Null(error.InnerException);
+        else Assert.IsType<System.ComponentModel.Win32Exception>(error.InnerException);
+        Assert.False(service.IsActive);
+        Assert.Equal(image, service.Config.Image);
+        Assert.Equal(new[] { image, "2" }, Assert.IsType<string[]>(service.ReadValue(ZapretActions.PendingServiceStart)));
+
+        Assert.Equal(ZapretActions.ServiceApply.Running, ZapretActions.ApplyServiceStrategy(MenuPaths, image, Open, Create));
+        Assert.True(service.IsActive);
+        Assert.Equal(2, attempts);
+        Assert.Null(service.ReadValue(ZapretActions.PendingServiceStart));
+    }
+
+    [Fact]
+    public void ServiceMenu_StaleStartIntentDoesNotStartAnExternallyReconfiguredService()
+    {
+        var service = new FakeRegistration(new(MenuImage("--wf-tcp=80"), 0x10, 3));
+        var image = MenuImage("--wf-tcp=443");
+        service.WriteChoice(ZapretActions.PendingServiceStart, [image, "3"]);
+
+        var outcome = ZapretActions.ApplyServiceStrategy(MenuPaths, image,
+            (name, _) => name == "zapret" ? service : null,
+            _ => throw new InvalidOperationException("Unexpected create"));
+
+        Assert.Equal(ZapretActions.ServiceApply.Stopped, outcome);
+        Assert.False(service.IsActive);
+        Assert.Null(service.ReadValue(ZapretActions.PendingServiceStart));
+    }
+
+    [Fact]
+    public void ServiceMenu_RetainsRestartWhenAnotherHelperIsActiveAfterStop()
+    {
+        bool competingHelper = false;
+        var service = new FakeRegistration(new(MenuImage("--wf-tcp=80"), 0x10, 2))
+        {
+            IsActive = true,
+            OnStop = () => competingHelper = true,
+        };
+        var image = MenuImage("--wf-tcp=443");
+
+        Assert.Throws<InvalidOperationException>(() =>
+            ZapretActions.ApplyServiceStrategy(MenuPaths, image, (name, _) => name == "zapret" ? service : null,
+                _ => throw new InvalidOperationException("Unexpected create"), () => competingHelper));
+
+        Assert.False(service.IsActive);
+        Assert.Equal(new[] { image, "2" }, Assert.IsType<string[]>(service.ReadValue(ZapretActions.PendingServiceStart)));
+    }
+
     [Fact]
     public void ServiceMenu_PendingMigrationIsHandledByTheServiceOwner()
     {

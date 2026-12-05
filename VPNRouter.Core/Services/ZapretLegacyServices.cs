@@ -33,7 +33,7 @@ public static class ZapretLegacyServices
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.Warning(ex, "[Zapret] Verified package acquisition failed during migration");
-            return result with { Message = "Verified Zapret package download failed. " + Pending };
+            return result with { Message = "Verified Zapret package download failed. " + result.Message };
         }
         return await migrate().ConfigureAwait(false);
     }
@@ -58,7 +58,8 @@ public static class ZapretLegacyServices
                 // Serialize service restoration with package replacement as well as other migrations.
                 var root = ZapretRuntimeDirectory.Root;
                 using var migrationLock = ZapretRuntimeDirectory.LockInstallation(root);
-                var result = Migrate(paths, WindowsServiceRegistration.Open, InstalledStrategies, selection, HasForeignWinws);
+                var result = Migrate(paths, WindowsServiceRegistration.Open, InstalledStrategies, selection,
+                    HasForeignWinws, ZapretManager.AnyHelperRunning);
                 if (result.Message != null) logger.Warning("[Zapret] {Message}", result.Message);
                 return result;
             }
@@ -102,7 +103,8 @@ public static class ZapretLegacyServices
     }
 
     internal static Result Migrate(ZapretServiceOwnership paths, Func<string, bool, IWindowsRegistration?> open,
-        Func<IReadOnlyList<Strategy>> installed, string? selection = null, Func<ZapretServiceOwnership, bool>? processConflict = null)
+        Func<IReadOnlyList<Strategy>> installed, string? selection = null,
+        Func<ZapretServiceOwnership, bool>? processConflict = null, Func<bool>? helperRunning = null)
     {
         const string service = ZapretServiceOwnership.Service;
         using var lookup = open(service, false);
@@ -146,6 +148,7 @@ public static class ZapretLegacyServices
             }
         }
 
+        Result? pendingDriver = null;
         foreach (var name in ZapretServiceOwnership.DriverNames)
         {
             using var driver = open(name, false);
@@ -154,6 +157,21 @@ public static class ZapretLegacyServices
             var file = ZapretServiceOwnership.FileName(name, config.Image, paths.LegacyBin);
             if (file != null && config.Type == 1)
             {
+                var target = new FileInfo(Path.Combine(paths.ProtectedBin, file));
+                // RetryAsync pins the installation and validates the protected tree before entering Migrate.
+                if (!target.Exists || target.Length == 0 || (target.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    bool canAcquire = file == "WinDivert64.sys"; // Required by the official x64 package.
+                    string message = canAcquire
+                        ? $"The protected {file} is missing or invalid. Run VPNRouter.App.exe --migrate-zapret as administrator to acquire the verified package and retry."
+                        : $"The official Zapret package does not supply {file}. Provide a verified {file} in the protected Zapret bin directory, then run VPNRouter.App.exe --migrate-zapret as administrator.";
+                    bool safeForReboot = (pendingDriver?.SafeForReboot ?? true) && config.Start >= 3;
+                    // A single download can fill the required x64 image before retrying remaining drivers.
+                    pendingDriver = pendingDriver is { NeedsPackage: true } && !canAcquire
+                        ? pendingDriver with { SafeForReboot = safeForReboot }
+                        : new(safeForReboot, message, canAcquire);
+                    continue;
+                }
                 using var writable = open(name, true);
                 if (writable == null || writable.Config != config)
                     throw new IOException("WinDivert configuration changed during migration.");
@@ -161,13 +179,19 @@ public static class ZapretLegacyServices
                 // Redirect future loads of this edition's old driver to the protected location.
                 var saved = writable.ReadValue("VPNRouterPreUpgradeState") as int?;
                 bool disabled = saved is int v ? (v & 15) == 4 : config.Start == 4;
-                writable.Configure(Path.Combine(paths.ProtectedBin, file), disabled ? 4u : 3u);
+                uint driverStart = disabled ? 4u : 3u;
+                writable.Configure(target.FullName, driverStart);
+                var redirected = writable.Config;
+                if (redirected.Type != 1 || redirected.Start != driverStart ||
+                    ZapretServiceOwnership.FileName(name, redirected.Image, paths.ProtectedBin) != file)
+                    return new(false, "The WinDivert driver registration changed before migration finished.");
                 writable.WriteChoice("VPNRouterPreUpgradeState", null);
             }
             else if (!paths.Owns(name, config))
                 return new(false, Conflict);
         }
 
+        if (pendingDriver != null) return pendingDriver;
         if (choice == null || registration == null) return new(true);
         if (ZapretActions.HasDriverConflict(paths, open) || processConflict?.Invoke(paths) == true) return new(false, Conflict);
         if (choice.Length != 4 || choice[0] is not ("2" or "3" or "4") || choice[1] is not ("0" or "1"))
@@ -197,6 +221,8 @@ public static class ZapretLegacyServices
         var current = registration.Config;
         if (!paths.Owns(service, current)) return new(false, "The Zapret service owner changed during migration.");
         uint start = uint.Parse(choice[0], System.Globalization.CultureInfo.InvariantCulture);
+        bool startRequired = start != 4 && choice[1] == "1" && !registration.IsActive;
+        if (startRequired && helperRunning?.Invoke() == true) return new(false, Conflict);
         if (current.Image != image || current.Start != start)
         {
             if (current.Image != parked || current.Start != 4) return new(true, "The Zapret service changed. Review its settings before retrying migration.");
@@ -204,7 +230,16 @@ public static class ZapretLegacyServices
         }
         if (registration.Config != new ServiceConfig(image, 0x10, start))
             return new(false, "The Zapret service changed before migration finished.");
-        if (start != 4 && choice[1] == "1" && !registration.IsActive) registration.Start();
+        if (start != 4 && choice[1] == "1")
+        {
+            if (!registration.IsActive)
+            {
+                if (helperRunning?.Invoke() == true) return new(false, Conflict);
+                registration.Start();
+            }
+            if (!registration.WaitForRunning())
+                return new(false, Localization.Strings.ZapretStartServiceFailed);
+        }
         registration.WriteChoice("VPNRouterPreUpgradeState", null);
         registration.WriteChoice(ChoiceKey, null);
         return new(true);

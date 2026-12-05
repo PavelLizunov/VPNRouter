@@ -137,8 +137,11 @@ public sealed class WindowsInstallerContractTests
     {
         var prepare = Iss[Iss.IndexOf("function PrepareToInstall", StringComparison.Ordinal)..];
         int guard = prepare.IndexOf("PrepareZapretUpgrade('VPNRouter')", StringComparison.Ordinal);
-        Assert.True(guard >= 0 && guard < prepare.IndexOf("Code := StopVpnrouter", StringComparison.Ordinal));
+        int desktopStop = prepare.IndexOf("WizardDirValue, False, True", StringComparison.Ordinal);
+        int serviceStop = prepare.IndexOf("WizardDirValue, False, False", StringComparison.Ordinal);
+        Assert.True(desktopStop >= 0 && desktopStop < guard && guard < serviceStop);
         Assert.Contains("if SystemChangesAllowed then", prepare);
+        Assert.Contains("Code = 11 then Result := CustomMessage('QuitForZapret')", prepare);
         var service = Assert.Single(Section("Run").Split('\n'), line => line.Contains("Tasks: service"));
         Assert.Contains("Check: SystemChangesAllowed", service);
         Assert.Contains("-InstallService", service);

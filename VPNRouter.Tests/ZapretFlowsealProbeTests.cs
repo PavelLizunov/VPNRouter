@@ -108,6 +108,42 @@ public sealed class ZapretFlowsealProbeTests : IDisposable
         Assert.Equal(1, Assert.Single(_children).KillCallCount);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CanceledWithUnconfirmedTrialStop_RetainsOwnedChild(bool exitQueryUnavailable)
+    {
+        Install("general", "general (ALT)");
+        using var cancel = new CancellationTokenSource();
+        ZapretAutoStrategy.CreateHandler = () => new ZapretTestHandler(_ =>
+        {
+            var child = _children[0];
+            child.ExitQueryUnavailable = exitQueryUnavailable;
+            child.RefuseKill = !exitQueryUnavailable;
+            cancel.Cancel();
+            return HttpStatusCode.OK;
+        });
+
+        try
+        {
+            var result = await Sweep(cancel.Token);
+
+            Assert.Null(result.Winner);
+            Assert.Equal(ZapretAutoStrategy.StopPendingDiagnostic, result.Diagnostic);
+            Assert.True(_manager.HasOwnedProcess);
+            Assert.Equal(0, Assert.Single(_children).DisposeCallCount);
+            Assert.Single(_runner.StartCalls);
+        }
+        finally
+        {
+            foreach (var child in _children)
+            {
+                child.ExitQueryUnavailable = false;
+                child.SignalExit(0);
+            }
+        }
+    }
+
     [Fact]
     public async Task CandidateExitingDuringChecks_CannotClaimSuccessfulResponses()
     {

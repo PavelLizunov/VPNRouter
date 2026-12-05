@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.ComponentModel;
@@ -637,7 +638,7 @@ public static class ZapretActions
             {
                 image = ServiceImage(ZapretUpdater.WinwsExePath, ZapretManager.ResolveInstalledStrategyArguments(path));
                 outcome = ApplyServiceStrategy(ZapretServiceOwnership.Current(), image,
-                    WindowsServiceRegistration.Open, CreateZapretService);
+                    WindowsServiceRegistration.Open, CreateZapretService, ZapretManager.AnyHelperRunning);
             }
         }
         if (outcome == ServiceApply.Migrate)
@@ -675,8 +676,11 @@ public static class ZapretActions
         return image;
     }
 
+    internal const string PendingServiceStart = "VPNRouterPendingZapretStartV1";
+
     internal static ServiceApply ApplyServiceStrategy(ZapretServiceOwnership paths, string image,
-        Func<string, bool, IWindowsRegistration?> open, Func<string, IWindowsRegistration?> create)
+        Func<string, bool, IWindowsRegistration?> open, Func<string, IWindowsRegistration?> create,
+        Func<bool>? helperRunning = null)
     {
         const string name = ZapretServiceOwnership.Service;
         if (!ZapretServiceOwnership.Matches(name, image, paths.ProtectedBin)) return ServiceApply.Conflict;
@@ -688,6 +692,9 @@ public static class ZapretActions
         if (HasDriverConflict(paths, open, allowLegacy: migrate)) return ServiceApply.Conflict;
         if (migrate) return ServiceApply.Migrate;
 
+        if (previous == null && helperRunning?.Invoke() == true)
+            throw new InvalidOperationException(Text.ZapretOtherHelper);
+
         using var service = previous == null ? create(image) : open(name, true);
         if (service == null) return ServiceApply.Conflict;
         var config = service.Config;
@@ -697,19 +704,31 @@ public static class ZapretActions
 
         // Replace the registered arguments before restarting. Never replay the old command line.
         bool wasRunning = service.IsActive;
+        var startMode = config.Start.ToString(CultureInfo.InvariantCulture);
+        var pending = service.ReadValue(PendingServiceStart);
+        bool retryStart = pending is string[] { Length: 2 } choice && choice[0] == config.Image && choice[1] == startMode;
+        bool start = config.Start != 4 && (previous == null || wasRunning || retryStart);
         if (config.Image != image) service.Configure(image, config.Start);
         var expected = config with { Image = image };
         if (service.Config != expected) return ServiceApply.Conflict;
-        if (wasRunning && config.Start != 4) service.Stop();
-        if ((previous == null || wasRunning) && config.Start != 4)
+        if (start)
         {
+            service.WriteChoice(PendingServiceStart, [image, startMode]);
+            if (wasRunning) service.Stop();
             if (service.Config != expected) return ServiceApply.Conflict;
-            try { service.Start(); }
+            if (helperRunning?.Invoke() == true) throw new InvalidOperationException(Text.ZapretOtherHelper);
+            try
+            {
+                service.Start();
+                if (!service.WaitForRunning()) throw new InvalidOperationException(Text.ZapretStartServiceFailed);
+            }
             catch (Win32Exception ex)
             {
                 throw new InvalidOperationException($"{Text.ZapretStartServiceFailed} ({ex.NativeErrorCode})", ex);
             }
+            service.WriteChoice(PendingServiceStart, null);
         }
+        else if (pending != null) service.WriteChoice(PendingServiceStart, null);
         if (previous == null) return ServiceApply.Created;
         if (config.Start == 4) return ServiceApply.Disabled;
         return service.IsActive ? ServiceApply.Running : ServiceApply.Stopped;
@@ -744,7 +763,6 @@ public static class ZapretActions
     [SupportedOSPlatform("windows")]
     private static IWindowsRegistration? CreateZapretService(string image)
     {
-        if (ZapretAutoStrategy.AnyWinwsRunning()) throw new InvalidOperationException(Text.ZapretOtherHelper);
         const string name = ZapretServiceOwnership.Service;
         var scm = Native.OpenSCManager(null, null, 2); // SC_MANAGER_CREATE_SERVICE
         if (scm == IntPtr.Zero) throw new Win32Exception();

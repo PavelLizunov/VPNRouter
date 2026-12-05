@@ -8,7 +8,7 @@ $loader = $ast.Find({ param($node) $node -is [Management.Automation.Language.Fun
 # Verify checkout pins as data. Only the synthetic policy below is ever executed.
 $installerHelpers = Join-Path $root 'packaging/windows/installer'
 $references = [regex]::Matches($installer, "Get-InstallerHelper '(__[A-Z_0-9]+__)' '([a-z-]+\.ps1)' '([a-f0-9]{64})'")
-if ($references.Count -ne 3) { throw 'Missing local installer source digests.' }
+if ($references.Count -ne 4) { throw 'Missing local installer source digests.' }
 foreach ($match in $references) {
     $reference = Get-InstallerHelper $match.Groups[1].Value $match.Groups[2].Value $match.Groups[3].Value
     if (!$reference.Length) { throw 'Missing installer helper source.' }
@@ -18,12 +18,45 @@ $first = $installer.IndexOf('$canRestoreZapret = [IO.File]::Exists(')
 $last = $installer.IndexOf('$svc = Get-Service -Name VPNRouter', $first)
 if ($first -lt 0 -or $last -le $first) { throw 'Missing standalone preparation before service shutdown.' }
 $prepareBody = $installer.Substring($first, $last - $first)
+$stopFirst = $installer.IndexOf('$stopBytes = Get-InstallerHelper ')
+if ($stopFirst -lt 0) { throw 'Missing guarded Desktop stop.' }
+$stopLast = $installer.IndexOf("# Capture the old service's start mode", $stopFirst)
+if ($stopLast -le $stopFirst -or $stopLast -ge $first) { throw 'Desktop stop must precede Prepare.' }
+$desktopStopBody = $installer.Substring($stopFirst, $stopLast - $stopFirst)
 $stagingDir = Join-Path ([IO.Path]::GetTempPath()) ('installer-prepare-test-' + [guid]::NewGuid().ToString('N'))
 $payloadDir = Join-Path $stagingDir 'payload'
 $app = Join-Path $payloadDir 'app'
 $WindowsPowerShell = (Get-Process -Id $PID).Path
 try {
     [IO.Directory]::CreateDirectory($app) | Out-Null
+    $InstallRoot = $stagingDir
+    $AppDir = $app
+    $DataRoot = $stagingDir
+    $stopStub = 'param($InstallDir,$ApplicationDir,$DataDir,[switch]$DesktopOnly); if (!$DesktopOnly) { exit 9 }; exit 11'
+    $stopEmbedded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($stopStub))
+    $blocked = $false
+    try { . ([scriptblock]::Create($desktopStopBody.Replace('__VPNROUTER_STOP_BASE64__', $stopEmbedded))) }
+    catch { $blocked = $_.Exception.Message -like 'Quit VPNRouter Desktop*' }
+    if (!$blocked) { throw 'An active Desktop helper must stop the standalone install before Prepare.' }
+
+    $serviceFirst = $installer.IndexOf('$svcWasRunning = $false')
+    if ($serviceFirst -lt 0) { throw 'Missing service shutdown gate.' }
+    $serviceLast = $installer.IndexOf('$stopped = @()', $serviceFirst)
+    if ($serviceLast -le $serviceFirst) { throw 'Missing end of service shutdown gate.' }
+    $serviceStop = [scriptblock]::Create($installer.Substring($serviceFirst, $serviceLast - $serviceFirst))
+    function Say($message) { }
+    function Test-OwnService { $true }
+    function Stop-Service { throw 'Stop already pending; must only wait.' }
+    $svc = [pscustomobject]@{ Status = 'StopPending'; ServiceHandle = 1; Waited = $false; Closed = $false }
+    $svc | Add-Member ScriptMethod Refresh { return }
+    $svc | Add-Member ScriptMethod WaitForStatus { param($status,$timeout) $this.Waited = $true; throw 'Still stopping.' }
+    $svc | Add-Member ScriptMethod Dispose { $this.Closed = $true }
+    $stopError = $null
+    try { . $serviceStop } catch { $stopError = $_.Exception.Message }
+    if ($stopError -notlike '*Still stopping.*' -or !$svc.Waited -or !$svc.Closed) {
+        throw "A service with unconfirmed shutdown must block installation. Service stop result: $stopError"
+    }
+
     $marker = Join-Path $stagingDir 'called.txt'
     $stub = 'param($Edition,$Operation)' + [Environment]::NewLine +
         "[IO.File]::WriteAllText('" + $marker.Replace("'","''") + "', (`$Edition + ':' + `$Operation))"

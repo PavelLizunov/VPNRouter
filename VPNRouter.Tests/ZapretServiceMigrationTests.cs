@@ -3,14 +3,22 @@ using VPNRouter.Tests.Fakes;
 
 namespace VPNRouter.Tests;
 
-public sealed class ZapretServiceMigrationTests
+public sealed class ZapretServiceMigrationTests : IDisposable
 {
-    private readonly ZapretServiceOwnership _paths = new(
-        Path.Combine(Path.GetTempPath(), "legacy edition", "bin"), Path.Combine(Path.GetTempPath(), "protected edition", "bin"));
+    private readonly string _root = Directory.CreateTempSubdirectory("vpnrouter-zapret-migration-").FullName;
+    private ZapretServiceOwnership _paths => new(Path.Combine(_root, "legacy edition", "bin"),
+        Path.Combine(_root, "protected edition", "bin"));
     private readonly Dictionary<string, FakeRegistration> _services = [];
     private IReadOnlyList<ZapretLegacyServices.Strategy> _catalogue = [];
     private IWindowsRegistration? Open(string name, bool writable) => _services.GetValueOrDefault(name);
     private ZapretLegacyServices.Result Migrate(string? selection = null) => ZapretLegacyServices.Migrate(_paths, Open, () => _catalogue, selection);
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private void WriteProtectedDriver(string name, string contents = "driver fixture")
+    {
+        Directory.CreateDirectory(_paths.ProtectedBin);
+        File.WriteAllText(Path.Combine(_paths.ProtectedBin, name), contents);
+    }
 
     private FakeRegistration Old(string? label, uint start = 2, bool active = true)
     {
@@ -154,6 +162,7 @@ public sealed class ZapretServiceMigrationTests
         service.Values["VPNRouterMigrationV1"] = choice;
         var driver = new FakeRegistration(new(Path.Combine(_paths.LegacyBin, "WinDivert64.sys"), 1, 2)) { IsActive = true };
         _services["WinDivert"] = driver;
+        WriteProtectedDriver("WinDivert64.sys");
         var foreign = new FakeRegistration(new("other-edition.sys", 1, 3)) { IsActive = true };
         _services["WinDivert15"] = foreign;
         Task<ZapretLegacyServices.Result> Attempt() => Task.FromResult(ZapretLegacyServices.Migrate(_paths, (name, writable) =>
@@ -187,15 +196,145 @@ public sealed class ZapretServiceMigrationTests
     }
 
     [Fact]
+    public void CompetingProtectedHelperKeepsLegacyServiceParkedUntilRetry()
+    {
+        var old = Old("general");
+        _catalogue = [new("general", () => ["--wf-tcp=443"])];
+
+        var blocked = ZapretLegacyServices.Migrate(_paths, Open, () => _catalogue, helperRunning: () => true);
+
+        Assert.False(blocked.SafeForReboot);
+        Assert.Contains("conflict", blocked.Message);
+        Assert.Equal(4u, old.Config.Start);
+        Assert.False(old.IsActive);
+        Assert.True(old.Values.ContainsKey("VPNRouterMigrationV1"));
+
+        Assert.Null(Migrate().Message);
+        Assert.Equal(2u, old.Config.Start);
+        Assert.True(old.IsActive);
+        Assert.False(old.Values.ContainsKey("VPNRouterMigrationV1"));
+    }
+
+    [Fact]
+    public void AcceptedStartThatDoesNotReachRunningRetainsTheMigrationChoice()
+    {
+        int checks = 0;
+        var image = $"\"{Path.Combine(_paths.LegacyBin, "winws.exe")}\" --wf-tcp=80";
+        var service = new FakeRegistration(new(image, 0x10, 2))
+        {
+            IsActive = true,
+            ConfirmRunning = () => ++checks > 1,
+        };
+        service.Values["zapret-discord-youtube"] = "general";
+        _services["zapret"] = service;
+        _catalogue = [new("general", () => ["--wf-tcp=443"])];
+
+        var failed = Migrate();
+
+        Assert.False(failed.SafeForReboot);
+        Assert.False(service.IsActive);
+        Assert.True(service.Values.ContainsKey("VPNRouterMigrationV1"));
+        Assert.Null(Migrate().Message);
+        Assert.True(service.IsActive);
+        Assert.False(service.Values.ContainsKey("VPNRouterMigrationV1"));
+    }
+
+    [Fact]
     public void RedirectsOnlyTheVerifiedLegacyDriverWithoutUnloadingIt()
     {
         var driver = new FakeRegistration(new(@"\??\" + Path.Combine(_paths.LegacyBin, "WinDivert64.sys"), 1, 4))
             { IsActive = true, OnStop = () => throw new InvalidOperationException("Shared driver must stay loaded") };
         driver.Values["VPNRouterPreUpgradeState"] = 18;
         _services["WinDivert"] = driver;
-        Migrate();
+        WriteProtectedDriver("WinDivert64.sys");
+        Assert.Null(Migrate().Message);
         Assert.Equal(Path.Combine(_paths.ProtectedBin, "WinDivert64.sys"), driver.Config.Image);
         Assert.Equal(3u, driver.Config.Start);
+        Assert.True(driver.IsActive);
+        Assert.False(driver.Values.ContainsKey("VPNRouterPreUpgradeState"));
+        Assert.Null(Migrate().Message);
+        Assert.Equal(1, driver.Changes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingOrEmptyDriverImagePreservesRegistrationUntilRepairAcquiresIt(bool emptyFile)
+    {
+        const string image = "WinDivert64.sys";
+        const string snapshot = "VPNRouterPreUpgradeState";
+        var original = new ServiceConfig(Path.Combine(_paths.LegacyBin, image), 1, 4);
+        var driver = new FakeRegistration(original) { IsActive = true };
+        driver.Values[snapshot] = 18;
+        _services["WinDivert"] = driver;
+        if (emptyFile) WriteProtectedDriver(image, "");
+
+        var pending = Migrate();
+        Assert.True(pending.SafeForReboot);
+        Assert.True(pending.NeedsPackage);
+        Assert.Contains(image, pending.Message);
+        int downloads = 0;
+        var repaired = await ZapretLegacyServices.RepairAsync(() => Task.FromResult(Migrate()), () =>
+        {
+            downloads++;
+            Assert.Equal(0, driver.Changes);
+            Assert.Equal(original, driver.Config);
+            Assert.Equal(18, driver.Values[snapshot]);
+            Assert.True(driver.IsActive);
+            WriteProtectedDriver(image);
+            return Task.CompletedTask;
+        }, Serilog.Log.Logger);
+        Assert.Equal(1, downloads);
+        Assert.Null(repaired.Message);
+        Assert.Equal(new ServiceConfig(Path.Combine(_paths.ProtectedBin, image), 1, 3), driver.Config);
+        Assert.False(driver.Values.ContainsKey(snapshot));
+        Assert.True(driver.IsActive);
+    }
+
+    [Fact]
+    public void MissingDriverThatStillLoadsAtBootDoesNotReportRebootSafe()
+    {
+        var original = new ServiceConfig(Path.Combine(_paths.LegacyBin, "WinDivert64.sys"), 1, 2);
+        var driver = new FakeRegistration(original) { IsActive = true };
+        _services["WinDivert"] = driver;
+
+        var result = Migrate();
+        Assert.False(result.SafeForReboot);
+        Assert.True(result.NeedsPackage);
+        Assert.Equal(original, driver.Config);
+        Assert.Equal(0, driver.Changes);
+        Assert.True(driver.IsActive);
+    }
+
+    [Fact]
+    public async Task DriverAbsentFromTheOfficialPackageRemainsPendingWithoutDownloading()
+    {
+        const string image = "WinDivert32.sys";
+        const string snapshot = "VPNRouterPreUpgradeState";
+        var original = new ServiceConfig(Path.Combine(_paths.LegacyBin, image), 1, 4);
+        var driver = new FakeRegistration(original) { IsActive = true };
+        driver.Values[snapshot] = 4;
+        _services["WinDivert14"] = driver;
+        WriteProtectedDriver("WinDivert64.sys");
+        int downloads = 0;
+        var result = await ZapretLegacyServices.RepairAsync(() => Task.FromResult(Migrate()), () =>
+        {
+            downloads++;
+            return Task.CompletedTask;
+        }, Serilog.Log.Logger);
+        Assert.True(result.SafeForReboot);
+        Assert.False(result.NeedsPackage);
+        Assert.Contains("official Zapret package does not supply WinDivert32.sys", result.Message);
+        Assert.Equal(0, downloads);
+        Assert.Equal(0, driver.Changes);
+        Assert.Equal(original, driver.Config);
+        Assert.Equal(4, driver.Values[snapshot]);
+        Assert.True(driver.IsActive);
+
+        WriteProtectedDriver(image);
+        Assert.Null(Migrate().Message);
+        Assert.Equal(new ServiceConfig(Path.Combine(_paths.ProtectedBin, image), 1, 4), driver.Config);
+        Assert.False(driver.Values.ContainsKey(snapshot));
         Assert.True(driver.IsActive);
     }
 

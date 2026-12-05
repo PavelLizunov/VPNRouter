@@ -325,6 +325,13 @@ if ($RepairApplicationDir) {
 }
 if ($Repair) { $repairMarker = Open-TargetFailureMarker $AppDir }
 
+$stopBytes = Get-InstallerHelper '__VPNROUTER_STOP_BASE64__' 'stop-vpnrouter.ps1' '5e3f81f995242911fc6eacb14f0d5140ed9b1d8b79f2ea5c1a3b2680ebfe1a45'
+$stopDesktop = Join-Path $stagingDir 'stop-vpnrouter.ps1'
+[IO.File]::WriteAllBytes($stopDesktop, $stopBytes)
+& $WindowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $stopDesktop -InstallDir $InstallRoot -ApplicationDir $AppDir -DataDir $DataRoot -DesktopOnly
+if ($LASTEXITCODE -eq 11) { throw 'Quit VPNRouter Desktop from the tray to stop its Zapret helper, then retry.' }
+if ($LASTEXITCODE -ne 0) { throw 'Could not stop VPNRouter Desktop safely.' }
+
 # Capture the old service's start mode and running state before stopping the old app.
 $canRestoreZapret = [IO.File]::Exists((Join-Path $payloadDir 'app\zapret-maintenance.ps1'))
 # Prepare belongs to the running installer even if the selected release contains an older helper.
@@ -352,24 +359,25 @@ function Start-OwnService {
         Start-Service -InputObject $controller -ErrorAction Stop
     } finally { $controller.Dispose() }
 }
-$svcWasRunning = ($svc -and $svc.Status -eq 'Running' -and (Test-OwnService))
-
-if ($svcWasRunning) {
-    Say "Stopping VPNRouter service (was running) before file replacement..."
-    $null = $svc.ServiceHandle
-    if (!(Test-OwnService)) { throw 'The VPNRouter service owner changed before upgrade.' }
-    Stop-Service -InputObject $svc -ErrorAction Stop
-    $tries = 0
-    while ($tries -lt 20) {
-        $svc.Refresh()
-        if ($svc.Status -eq 'Stopped') { break }
-        Start-Sleep -Milliseconds 500
-        $tries++
-    }
+$svcWasRunning = $false
+if ($svc) {
+    try {
+        if (Test-OwnService) {
+            $null = $svc.ServiceHandle
+            if (!(Test-OwnService)) { throw 'The VPNRouter service owner changed before upgrade.' }
+            $svc.Refresh()
+            $svcWasRunning = $svc.Status -in @('Running', 'StartPending', 'Paused')
+            if ($svc.Status -ne 'Stopped') {
+                Say "Waiting for the VPNRouter service to stop before file replacement..."
+                if ($svc.Status -ne 'StopPending') { Stop-Service -InputObject $svc -ErrorAction Stop }
+                $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(10))
+            }
+        }
+    } finally { $svc.Dispose() }
 }
 
 $stopped = @()
-foreach ($name in @("VPNRouter.App", "VPNRouter.CLI", "VPNRouter.Service", "VPNRouter.GUI", "sing-box")) {
+foreach ($name in @("VPNRouter.CLI", "VPNRouter.GUI", "sing-box")) {
     $procs = Get-Process -Name $name -ErrorAction SilentlyContinue
     foreach ($p in $procs) {
         try {
@@ -439,8 +447,8 @@ Set-RepairEnvironment (Resolve-RepairApplication $AppDir $repairLock)
 
 if ($canRestoreZapret) {
     $migration = Start-Process -FilePath (Join-Path $AppDir 'VPNRouter.App.exe') -ArgumentList '--migrate-zapret' -WorkingDirectory $AppDir -Wait -PassThru
-    if ($migration.ExitCode -notin @(0, 2)) { throw 'Zapret service migration failed. Rerun VPNRouter.App.exe --migrate-zapret as administrator before restarting Windows.' }
-    if ($migration.ExitCode -eq 2) { Warn 'Zapret service choice saved. Run VPNRouter.App.exe --migrate-zapret as administrator to retry the verified download and restore the service.' }
+    if ($migration.ExitCode -notin @(0, 2)) { throw 'Zapret migration failed. Rerun VPNRouter.App.exe --migrate-zapret as administrator before restarting Windows.' }
+    if ($migration.ExitCode -eq 2) { Warn 'Zapret migration remains pending. Run VPNRouter.App.exe --migrate-zapret as administrator for details.' }
 } elseif ($null -ne (Get-ItemPropertyValue -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\zapret' -Name VPNRouterPreUpgradeState -ErrorAction SilentlyContinue)) {
     Warn 'The previous Zapret service choice is saved. Install a migration-capable version and run VPNRouter.App.exe --migrate-zapret as administrator.'
 }

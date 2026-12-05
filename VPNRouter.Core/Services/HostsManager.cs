@@ -1,6 +1,7 @@
 #nullable enable
 using System.Net.Http;
 using Serilog;
+using VPNRouter.Core.Localization;
 
 namespace VPNRouter.Core.Services;
 
@@ -68,13 +69,13 @@ public sealed class HostsManager
     {
         try
         {
-            if (IsInstalledInstance())
+            var allLines = ReadHostsLines();
+            var (discord, flowseal) = ValidateManagedBlocks(allLines);
+            if (discord)
             {
                 logger?.Information("[Hosts] Discord entries already installed");
                 return (true, "Already installed");
             }
-
-            PruneFlowsealDiscordMediaDuplicates(logger);
 
             var lines = new List<string>
             {
@@ -88,7 +89,19 @@ public sealed class HostsManager
             }
             lines.Add(MarkerEnd);
 
-            _fs.AppendAllLines(_hostsPath, lines);
+            var (pruned, removed) = flowseal ? PruneFlowsealDiscordMediaDuplicates(allLines) : (allLines, 0);
+            if (removed > 0)
+            {
+                pruned.AddRange(lines);
+                _fs.WriteAllLines(_hostsPath, pruned);
+                logger?.Information(
+                    "[Hosts] Stripped {Count} *.discord.media line(s) from existing Flowseal block (Discord block is canonical owner)",
+                    removed);
+            }
+            else
+            {
+                _fs.AppendAllLines(_hostsPath, lines);
+            }
             FlushDns(logger);
 
             logger?.Information("[Hosts] Installed {Count} Discord voice entries", FinlandEnd - FinlandStart + 1);
@@ -110,13 +123,13 @@ public sealed class HostsManager
     {
         try
         {
-            if (!IsInstalledInstance())
+            var allLines = ReadHostsLines();
+            if (!ValidateManagedBlocks(allLines).discord)
             {
                 logger?.Information("[Hosts] Discord entries not found, nothing to remove");
                 return (true, "Not installed");
             }
 
-            var allLines = _fs.ReadAllLines(_hostsPath).ToList();
             var newLines = StripBlock(allLines, MarkerStart, MarkerEnd);
 
             _fs.WriteAllLines(_hostsPath, newLines);
@@ -151,7 +164,7 @@ public sealed class HostsManager
     {
         try
         {
-            if (IsFlowsealInstalledInstance())
+            if (ValidateManagedBlocks(ReadHostsLines()).flowseal)
                 return (true, "Already installed");
 
             var rawResponse = await _http.SendAsync(
@@ -167,7 +180,12 @@ public sealed class HostsManager
                 .Where(l => !string.IsNullOrWhiteSpace(l) && !l.TrimStart().StartsWith("#"))
                 .ToList();
 
-            if (IsInstalledInstance())
+            // The hosts file may have changed while the download was in progress.
+            var (discord, flowseal) = ValidateManagedBlocks(ReadHostsLines());
+            if (flowseal)
+                return (true, "Already installed");
+
+            if (discord)
             {
                 var before = hostLines.Count;
                 hostLines = hostLines.Where(l => !IsDiscordMediaHostLine(l)).ToList();
@@ -208,10 +226,10 @@ public sealed class HostsManager
     {
         try
         {
-            if (!IsFlowsealInstalledInstance())
+            var allLines = ReadHostsLines();
+            if (!ValidateManagedBlocks(allLines).flowseal)
                 return (true, "Not installed");
 
-            var allLines = _fs.ReadAllLines(_hostsPath).ToList();
             var newLines = StripBlock(allLines, FlowsealMarkerStart, FlowsealMarkerEnd);
 
             _fs.WriteAllLines(_hostsPath, newLines);
@@ -230,19 +248,56 @@ public sealed class HostsManager
         }
     }
 
-    internal static List<string> StripBlock(List<string> allLines, string markerStart, string markerEnd)
+    private List<string> ReadHostsLines() => _fs.FileExists(_hostsPath) ? _fs.ReadAllLines(_hostsPath).ToList() : [];
+
+    private static (bool discord, bool flowseal) ValidateManagedBlocks(IEnumerable<string> lines)
+    {
+        var discord = false;
+        var flowseal = false;
+        string? expectedEnd = null;
+
+        foreach (var line in lines)
+        {
+            var marker = line.TrimEnd();
+            switch (marker)
+            {
+                case MarkerStart:
+                case FlowsealMarkerStart:
+                    if (expectedEnd is not null)
+                        throw new InvalidDataException(Strings.HostsManagedBlockInvalid);
+                    expectedEnd = marker == MarkerStart ? MarkerEnd : FlowsealMarkerEnd;
+                    break;
+                case MarkerEnd:
+                case FlowsealMarkerEnd:
+                    if (marker != expectedEnd)
+                        throw new InvalidDataException(Strings.HostsManagedBlockInvalid);
+                    discord |= marker == MarkerEnd;
+                    flowseal |= marker == FlowsealMarkerEnd;
+                    expectedEnd = null;
+                    break;
+            }
+        }
+
+        if (expectedEnd is not null)
+            throw new InvalidDataException(Strings.HostsManagedBlockInvalid);
+
+        return (discord, flowseal);
+    }
+
+    private static List<string> StripBlock(List<string> allLines, string markerStart, string markerEnd)
     {
         var newLines = new List<string>();
         bool skipping = false;
 
         foreach (var line in allLines)
         {
-            if (line.TrimEnd() == markerStart)
+            var marker = line.TrimEnd();
+            if (marker == markerStart)
             {
                 skipping = true;
                 continue;
             }
-            if (line.TrimEnd() == markerEnd)
+            if (marker == markerEnd)
             {
                 skipping = false;
                 continue;
@@ -250,9 +305,6 @@ public sealed class HostsManager
             if (!skipping)
                 newLines.Add(line);
         }
-
-        while (newLines.Count > 0 && string.IsNullOrWhiteSpace(newLines[^1]))
-            newLines.RemoveAt(newLines.Count - 1);
 
         return newLines;
     }
@@ -298,8 +350,7 @@ public sealed class HostsManager
         return result;
     }
 
-    internal static (List<string> lines, int removed) PruneBlockLines(
-        List<string> allLines, string markerStart, string markerEnd, Func<string, bool> predicate)
+    private static (List<string> lines, int removed) PruneFlowsealDiscordMediaDuplicates(List<string> allLines)
     {
         var result = new List<string>(allLines.Count);
         bool inBlock = false;
@@ -308,41 +359,25 @@ public sealed class HostsManager
         foreach (var line in allLines)
         {
             var trimmed = line.TrimEnd();
-            if (trimmed == markerStart) { inBlock = true; result.Add(line); continue; }
-            if (trimmed == markerEnd) { inBlock = false; result.Add(line); continue; }
-            if (inBlock && predicate(line)) { removed++; continue; }
+            if (trimmed == FlowsealMarkerStart) { inBlock = true; result.Add(line); continue; }
+            if (trimmed == FlowsealMarkerEnd) { inBlock = false; result.Add(line); continue; }
+            if (inBlock && IsDiscordMediaHostLine(line)) { removed++; continue; }
             result.Add(line);
         }
 
         return (result, removed);
     }
 
-    private void PruneFlowsealDiscordMediaDuplicates(ILogger? logger)
-    {
-        if (!IsFlowsealInstalledInstance()) return;
-
-        var allLines = _fs.ReadAllLines(_hostsPath).ToList();
-        var (pruned, removed) = PruneBlockLines(
-            allLines, FlowsealMarkerStart, FlowsealMarkerEnd, IsDiscordMediaHostLine);
-        if (removed > 0)
-        {
-            _fs.WriteAllLines(_hostsPath, pruned);
-            logger?.Information(
-                "[Hosts] Stripped {Count} *.discord.media line(s) from existing Flowseal block (Discord block is canonical owner)",
-                removed);
-        }
-    }
-
     public (bool changed, string message) ReconcileDiscordDuplicatesInstance(ILogger? logger = null)
     {
         try
         {
-            if (!IsInstalledInstance() || !IsFlowsealInstalledInstance())
+            var allLines = ReadHostsLines();
+            var (discord, flowseal) = ValidateManagedBlocks(allLines);
+            if (!discord || !flowseal)
                 return (false, "Nothing to reconcile");
 
-            var allLines = _fs.ReadAllLines(_hostsPath).ToList();
-            var (pruned, removed) = PruneBlockLines(
-                allLines, FlowsealMarkerStart, FlowsealMarkerEnd, IsDiscordMediaHostLine);
+            var (pruned, removed) = PruneFlowsealDiscordMediaDuplicates(allLines);
             if (removed == 0)
                 return (false, "No duplicates");
 

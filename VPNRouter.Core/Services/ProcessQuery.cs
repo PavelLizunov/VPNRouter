@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 
 namespace VPNRouter.Core.Services;
@@ -9,14 +10,19 @@ public static class ProcessQuery
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _lastKnownAlivePids =
         new(StringComparer.OrdinalIgnoreCase);
 
-    public static bool AnyAlive(string? processName)
+    public static bool AnyAlive(string? processName) => AnyAlive(processName, null, blockOnQueryFailure: false);
+
+    internal static bool AnyAliveExcept(string processName, int? excludedPid) =>
+        AnyAlive(processName, excludedPid, blockOnQueryFailure: true);
+
+    private static bool AnyAlive(string? processName, int? excludedPid, bool blockOnQueryFailure)
     {
         if (string.IsNullOrWhiteSpace(processName)) return false;
 
         if (string.Equals(processName, "winws", StringComparison.OrdinalIgnoreCase) && !OperatingSystem.IsWindows())
             return false;
 
-        if (_lastKnownAlivePids.TryGetValue(processName, out var lastPid))
+        if (_lastKnownAlivePids.TryGetValue(processName, out var lastPid) && lastPid != excludedPid)
         {
             try
             {
@@ -34,9 +40,10 @@ public static class ProcessQuery
         try
         {
             procs = Process.GetProcessesByName(processName);
-            if (procs.Length > 0)
+            foreach (var process in procs)
             {
-                try { _lastKnownAlivePids[processName] = procs[0].Id; } catch { }
+                if (process.Id == excludedPid || !IsPotentiallyAlive(process)) continue;
+                _lastKnownAlivePids[processName] = process.Id;
                 return true;
             }
             _lastKnownAlivePids.TryRemove(processName, out _);
@@ -44,12 +51,19 @@ public static class ProcessQuery
         }
         catch
         {
-            return false;
+            return blockOnQueryFailure;
         }
         finally
         {
             DisposeAll(procs);
         }
+    }
+
+    private static bool IsPotentiallyAlive(Process process)
+    {
+        try { return !process.HasExited; }
+        catch (InvalidOperationException) { return false; } // The snapshot's process is gone.
+        catch (Win32Exception) { return true; } // Windows may deny status for a live process.
     }
 
     public static bool AnyAlive(params string[]? processNames)

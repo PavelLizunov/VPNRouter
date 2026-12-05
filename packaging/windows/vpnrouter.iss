@@ -69,6 +69,7 @@ english.TaskGroupSecurity=Antivirus:
 english.TaskDefender=Add Microsoft Defender exclusions for VPNRouter (recommended until the program is code-signed)
 english.CleanupWarning=VPNRouter could not remove everything it added to Windows (see the log). You can run "VPNRouter.CLI.exe cleanup" later.
 english.AskDeleteData=Also delete VPNRouter settings, profiles and logs (%ProgramData%\VPNRouter)?
+english.QuitForZapret=Quit VPNRouter Desktop from the tray to stop its Zapret helper, then retry.
 russian.TaskGroupStartup=Запуск:
 russian.TaskAutostart=Запускать VPNRouter при входе в систему
 russian.TaskService=Установить службу Windows VPNRouter (запускается вместе с Windows)
@@ -76,6 +77,7 @@ russian.TaskGroupSecurity=Антивирус:
 russian.TaskDefender=Добавить исключения Microsoft Defender для VPNRouter (рекомендуется, пока программа не подписана)
 russian.CleanupWarning=VPNRouter не смог убрать из Windows всё, что добавил (см. журнал). Позже можно выполнить "VPNRouter.CLI.exe cleanup".
 russian.AskDeleteData=Удалить также настройки, профили и журналы VPNRouter (%ProgramData%\VPNRouter)?
+russian.QuitForZapret=Завершите работу VPNRouter через значок в области уведомлений, чтобы остановить Zapret, и повторите попытку.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -160,7 +162,7 @@ begin
 end;
 
 { Stops VPNRouter, but only what runs from the install folder (and the data folder on a normal install). }
-function StopVpnrouter(const ScriptPath, InstallDir: string; RemoveService: Boolean): Integer;
+function StopVpnrouter(const ScriptPath, InstallDir: string; RemoveService, DesktopOnly: Boolean): Integer;
 var
   Params: string;
   Code: Integer;
@@ -170,6 +172,8 @@ begin
     Params := Params + ' -DataDir "' + DataDirectory + '"';
   if RemoveService then
     Params := Params + ' -RemoveService';
+  if DesktopOnly then
+    Params := Params + ' -DesktopOnly';
   if Exec(ExpandConstant(PowerShellExe), Params, '', SW_HIDE, ewWaitUntilTerminated, Code) then
     Result := Code
   else
@@ -180,15 +184,22 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
 begin
+  ExtractTemporaryFile('stop-vpnrouter.ps1');
+  Code := StopVpnrouter(ExpandConstant('{tmp}\stop-vpnrouter.ps1'), WizardDirValue, False, True);
+  if Code <> 0 then begin
+    if Code = 11 then Result := CustomMessage('QuitForZapret')
+    else Result := 'Could not stop VPNRouter Desktop safely.';
+    Exit;
+  end;
   if SystemChangesAllowed then
     if not PrepareZapretUpgrade('VPNRouter') then begin
       Result := 'Could not secure the legacy Zapret service before upgrade.';
       Exit;
     end;
-  ExtractTemporaryFile('stop-vpnrouter.ps1');
-  Code := StopVpnrouter(ExpandConstant('{tmp}\stop-vpnrouter.ps1'), WizardDirValue, False);
+  Code := StopVpnrouter(ExpandConstant('{tmp}\stop-vpnrouter.ps1'), WizardDirValue, False, False);
   ServiceWasRunning := (Code = 10);
   if (Code = 0) or ServiceWasRunning then Result := ''
+  else if Code = 11 then Result := CustomMessage('QuitForZapret')
   else Result := 'Could not stop the installed VPNRouter processes safely.';
 end;
 
@@ -231,7 +242,9 @@ end;
 function InitializeUninstall: Boolean;
 var Code: Integer;
 begin
-  Code := StopVpnrouter(ExpandConstant('{app}\installer\stop-vpnrouter.ps1'), ExpandConstant('{app}'), SystemChangesAllowed);
+  Code := StopVpnrouter(ExpandConstant('{app}\installer\stop-vpnrouter.ps1'), ExpandConstant('{app}'), SystemChangesAllowed, False);
+  if Code = 11 then
+    SuppressibleMsgBox(CustomMessage('QuitForZapret'), mbInformation, MB_OK, IDOK);
   Result := (Code = 0) or (Code = 10);
 end;
 
