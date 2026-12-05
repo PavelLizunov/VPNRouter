@@ -678,7 +678,7 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
             {
                 Assert.False(vm.ZapretEnabled);
                 Assert.Equal(1, _handle.DisposeCallCount);
-                Assert.Equal("candidate", ZapretUpdater.GetLocalVersion());
+                Assert.Equal("1.10.4", ZapretUpdater.GetLocalVersion());
             }
             else
             {
@@ -695,11 +695,79 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
     }
 
     [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OneClickFirstInstallHonorsExplicitGameFilterOff(bool chooseOff)
+    [InlineData("1.10.4", false)]
+    [InlineData("v1.10.4", false)]
+    [InlineData("v2.0.0", false)]
+    [InlineData(null, false)]
+    [InlineData("1.9.7b", true)]
+    public async Task OneClickProbesInstalledPackageAndOnlyUpdatesOlderVersions(string? localVersion, bool shouldUpdate)
+    {
+        var vm = NewVm("general");
+        if (localVersion != null) WriteZapretFile(localVersion, "version.txt");
+        vm.DiscordHostsInstalled = true;
+        vm.FlowsealHostsInstalled = true;
+        SweepReturns(Sweep(null));
+        var http = ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true);
+        int updaterCreations = 0;
+        vm.CreateZapretUpdater = logger =>
+        {
+            updaterCreations++;
+            return new ZapretUpdater(logger, http);
+        };
+
+        // A fresh cache entry exposes the old latest-release decision without contacting GitHub.
+        Directory.CreateDirectory(AppPaths.CacheDir);
+        var cachedLatest = new Dictionary<string, RemoteVersionCacheEntry>
+        {
+            ["Flowseal/zapret-discord-youtube"] = new() { LatestTag = "2.0.0", LastCheckUtc = DateTime.UtcNow },
+        };
+        File.WriteAllText(Path.Combine(AppPaths.CacheDir, "remote_versions.json"), JsonSerializer.Serialize(cachedLatest));
+
+        await vm.ZapretOneClickCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, _probeCalls);
+        Assert.Equal(shouldUpdate ? 1 : 0, updaterCreations);
+        Assert.Equal(updaterCreations, http.SentRequests.Count);
+        Assert.Equal(updaterCreations, http.SentStreamingRequests.Count);
+        Assert.Equal(shouldUpdate ? "1.10.4" : localVersion, ZapretUpdater.GetLocalVersion());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, false, 1)]
+    [InlineData(false, false, 0)]
+    [InlineData(true, true, 0)]
+    public async Task OneClickOnUnavailableReleaseOnlyProbesAnInstalledPackageWithoutDriverConflict(
+        bool installed, bool driverConflict, int expectedProbes)
+    {
+        var vm = NewVm(installed, "general");
+        if (installed) WriteZapretFile("1.9.7b", "version.txt");
+        vm.DiscordHostsInstalled = true;
+        vm.FlowsealHostsInstalled = true;
+        SetField(vm, "_zapret", new ZapretManager(runner: _runner) { HasDriverConflict = () => driverConflict });
+        SweepReturns(Sweep(null));
+        var http = new FakeHttpClient().Setup("/releases/tags/1.10.4", "{}", statusCode: 404);
+        vm.CreateZapretUpdater = logger => new ZapretUpdater(logger, http);
+
+        await vm.ZapretOneClickCommand.ExecuteAsync(null);
+
+        Assert.Equal(driverConflict ? 0 : 1, http.SentRequests.Count);
+        Assert.Empty(http.SentStreamingRequests);
+        Assert.Equal(expectedProbes, _probeCalls);
+        Assert.Equal(installed ? "1.9.7b" : null, ZapretUpdater.GetLocalVersion());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task OneClickMissingOrUnsupportedPackageInstallsPinAndHonorsGameFilterOff(bool chooseOff, bool hasWinws2)
     {
         var vm = NewVm(installed: false);
+        if (hasWinws2)
+        {
+            WriteZapretFile("incompatible binary fixture", "bin", "winws2.exe");
+            WriteZapretFile("2.0.0", "version.txt");
+        }
         var page = new VPNRouter.App.Views.Pages.DpiBypassPage { DataContext = vm };
         var window = new Window { Content = page };
         window.Show();
@@ -725,7 +793,7 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
 
         await vm.ZapretOneClickCommand.ExecuteAsync(null);
 
-        Assert.Equal("candidate", ZapretUpdater.GetLocalVersion());
+        Assert.Equal("1.10.4", ZapretUpdater.GetLocalVersion());
         Assert.Equal(1, _probeCalls);
         Assert.Equal(chooseOff ? ZapretActions.GameFilterMode.Off : ZapretActions.GameFilterMode.All,
             ZapretActions.GetGameFilterMode());

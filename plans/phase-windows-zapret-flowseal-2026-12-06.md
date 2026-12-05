@@ -34,5 +34,18 @@ files are AMD64, and `service.bat` declares `1.10.4`.
 
 ## Outcome
 
-Version and asset layout confirmed from the official upstream release.
-Implementation and CI evidence pending.
+The updater requests the official `1.10.4` tag and checks the canonical ZIP
+name, exact URL, metadata digest, and downloaded payload before publication.
+OneTap installs the pin when the package is missing or its recognized version
+is older. A usable package at `1.10.4`, a newer version, or an unknown version
+goes straight to the existing strategy probe.
+
+Static archive and PE checks passed on the official asset. The tests cover
+first install, unsupported layout, existing-version decisions, and preservation
+of the installed package when metadata names `2.0.0`. WINBRAT was offline at
+the preflight. The Windows build and runtime regression tests use hosted CI.
+
+Independent review found that a failed upgrade request would prevent OneTap
+from using an older installed package. The fallback checks that the package
+still exists and that the driver remains available. A first install continues
+to require a successful download.

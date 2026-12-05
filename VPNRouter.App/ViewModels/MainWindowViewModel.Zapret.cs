@@ -638,36 +638,31 @@ public partial class MainWindowViewModel
             return;
         }
 
-        if (!VPNRouter.Core.Services.ZapretUpdater.IsInstalled())
+        if (!ZapretUpdater.IsInstalled())
         {
             ZapretStatus = Strings.ZapretOneTapDownloading;
             if (!await TryUpdateZapretAsync()) return;
-            if (!VPNRouter.Core.Services.ZapretUpdater.IsInstalled()) return;
+            if (!ZapretUpdater.IsInstalled()) return;
         }
         else
         {
-            try
+            var localTag = ZapretUpdater.GetLocalVersion();
+            if (ZapretUpdater.ShouldUpdateToCompatibleRelease(localTag))
             {
-                var remoteTag = await VPNRouter.Core.Services.RemoteVersionChecker.GetLatestTagAsync(
-                    VPNRouter.Core.Services.ZapretUpdater.FlowsealRepoPublic,
-                    userAgent: $"VPNRouter/{VPNRouter.Core.AppVersion.Version}",
-                    _logger,
-                    System.Threading.CancellationToken.None);
-                var localTag = VPNRouter.Core.Services.ZapretUpdater.GetLocalVersion();
-                if (VPNRouter.Core.Services.RemoteVersionChecker.IsNewer(remoteTag, localTag))
+                const string targetTag = ZapretUpdater.CompatibleReleaseTag;
+                _logger.Information(
+                    "[VM] OneTap: Zapret update available {Local} → {Remote}, auto-applying",
+                    localTag, targetTag);
+                ZapretStatus = IsRussian
+                    ? $"Обновление Zapret до {targetTag}…"
+                    : $"Updating Zapret to {targetTag}…";
+                if (!await TryUpdateZapretAsync())
                 {
-                    _logger.Information(
-                        "[VM] OneTap: Zapret update available {Local} → {Remote}, auto-applying",
-                        localTag, remoteTag);
-                    ZapretStatus = IsRussian
-                        ? $"Обновление Zapret до {remoteTag}…"
-                        : $"Updating Zapret to {remoteTag}…";
-                    if (!await TryUpdateZapretAsync()) return;
+                    if (_disposed || _restartReserved || !ZapretUpdater.IsInstalled()
+                        || _zapret?.HasDriverConflict() == true)
+                        return;
+                    _logger.Information("[VM] OneTap: continuing with installed Zapret after update failure");
                 }
-            }
-            catch (Exception ex)
-            {
-                _logger.Debug(ex, "[VM] OneTap: Zapret remote version check failed (non-fatal)");
             }
         }
 

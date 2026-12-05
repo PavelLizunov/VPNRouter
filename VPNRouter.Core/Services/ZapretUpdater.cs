@@ -32,6 +32,8 @@ public enum ZapretErrorCategory
 public class ZapretUpdater
 {
     private const string FlowsealRepo = "Flowseal/zapret-discord-youtube";
+    internal const string CompatibleReleaseTag = "1.10.4";
+    private const string CompatibleAssetName = $"zapret-discord-youtube-{CompatibleReleaseTag}.zip";
 
     public const string FlowsealRepoPublic = FlowsealRepo;
     private const int MaxArchiveBytes = 64 * 1024 * 1024;
@@ -109,6 +111,13 @@ public class ZapretUpdater
         return null;
     }
 
+    internal static bool ShouldUpdateToCompatibleRelease(string? localTag)
+    {
+        // Older Flowseal releases can have a letter suffix, such as 1.9.7b.
+        var localVersion = Regex.Replace(RemoteVersionChecker.NormalizeTag(localTag), @"[A-Za-z]+\z", "");
+        return Version.TryParse(localVersion, out var version) && version < Version.Parse(CompatibleReleaseTag);
+    }
+
     public Task DownloadAndExtractAsync(CancellationToken ct) => DownloadAndExtractAsync(ct, null);
 
     internal async Task DownloadAndExtractAsync(CancellationToken ct, ZapretManager? owner)
@@ -123,9 +132,9 @@ public class ZapretUpdater
         try
         {
             StatusChanged?.Invoke("Fetching release info...");
-            _logger.Information("[ZapretUpdater] Checking latest release");
+            _logger.Information("[ZapretUpdater] Checking Flowseal release {Tag}", CompatibleReleaseTag);
 
-            var apiUrl = $"{GitHubApiBase}/{FlowsealRepo}/releases/latest";
+            var apiUrl = $"{GitHubApiBase}/{FlowsealRepo}/releases/tags/{CompatibleReleaseTag}";
             string resp;
             try
             {
@@ -172,16 +181,16 @@ public class ZapretUpdater
 
             using var doc = JsonDocument.Parse(resp);
             var root = doc.RootElement;
-            var tagName = root.GetProperty("tag_name").GetString() ?? "unknown";
-            _logger.Information("[ZapretUpdater] Latest release: {Tag}", tagName);
+            if (!root.TryGetProperty("tag_name", out var tag) || tag.ValueKind != JsonValueKind.String
+                || tag.GetString() != CompatibleReleaseTag)
+                throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Unexpected Flowseal release tag.");
 
             string? zipUrl = null;
             string? digest = null;
             long? expectedSize = null;
             foreach (var asset in root.GetProperty("assets").EnumerateArray())
             {
-                var name = asset.GetProperty("name").GetString() ?? "";
-                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                if (asset.GetProperty("name").GetString() == CompatibleAssetName)
                 {
                     zipUrl = asset.GetProperty("browser_download_url").GetString();
                     if (asset.TryGetProperty("digest", out var digestProperty) && digestProperty.ValueKind == JsonValueKind.String)
@@ -196,12 +205,13 @@ public class ZapretUpdater
             {
                 throw new ZapretDownloadException(
                     ZapretErrorCategory.Invalid,
-                    "No ZIP asset found in the Flowseal release — upstream changed their release format.");
+                    "No ZIP asset with the expected name was found in the Flowseal release.");
             }
 
             if (!Uri.TryCreate(zipUrl, UriKind.Absolute, out var assetUri) || assetUri.Scheme != Uri.UriSchemeHttps
                 || !assetUri.IsDefaultPort || assetUri.UserInfo.Length != 0 || assetUri.Host != "github.com"
-                || !assetUri.AbsolutePath.StartsWith("/" + FlowsealRepo + "/releases/download/", StringComparison.OrdinalIgnoreCase))
+                || assetUri.AbsolutePath != $"/{FlowsealRepo}/releases/download/{CompatibleReleaseTag}/{CompatibleAssetName}"
+                || assetUri.Query.Length != 0 || assetUri.Fragment.Length != 0)
                 throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Unexpected Zapret release asset location.");
 
             if (digest is null || !Regex.IsMatch(digest, @"^(?i:sha256):[a-fA-F0-9]{64}\z"))
@@ -211,7 +221,7 @@ public class ZapretUpdater
                 throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Unexpected Zapret archive size.");
             var runtimeRoot = ZapretRuntimeDirectory.Root;
             using var installLock = OpenInstallLock(runtimeRoot);
-            StatusChanged?.Invoke($"Downloading {tagName}...");
+            StatusChanged?.Invoke($"Downloading {CompatibleReleaseTag}...");
             _logger.Information("[ZapretUpdater] Downloading: {Url} (expected {Size} bytes)",
                 zipUrl, expectedSize?.ToString() ?? "unknown");
 
@@ -319,7 +329,7 @@ public class ZapretUpdater
                     ValidatePackage(extractedRoot);
 
                     StatusChanged?.Invoke("Installing...");
-                    var version = ParseVersionFromServiceBat(extractedRoot) ?? tagName;
+                    var version = ParseVersionFromServiceBat(extractedRoot) ?? CompatibleReleaseTag;
                     File.WriteAllText(Path.Combine(extractedRoot, "version.txt"), version);
                     ct.ThrowIfCancellationRequested();
                     PublishVerifiedPackage(extractedRoot, owner: owner);
