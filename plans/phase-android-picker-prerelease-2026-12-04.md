@@ -320,3 +320,24 @@ original hashes. A WMI observer detected a sing-box version control
 process and zero sing-box starts during the entry-point scenarios.
 No system TUN was created. This covers console-path startup admission.
 Live SCM settings, watcher, and nested rollback scenarios remain open.
+
+## Windows Desktop legacy migration rejection
+
+WINBRAT built exact `3a3d5497` with SDK 10.0.404 and a scratch-only
+Avalonia headless probe. Preflight recorded eight logical CPUs at 1%
+load, 13,611 MiB available RAM, no pagefile use, 23.95 GiB free and no
+competing job. Each case used its own test process, data directory and
+loopback port.
+
+The actual Desktop view model loaded a legacy single-feed file. Its
+normal shutdown saved the generated registration via the real settings
+store, with the cached row and no refresh timestamp. A CLI dry-run
+resolved that cache on 503. A fresh CLI Start in one case and the
+Service console autostart in the other rejected the unsupported option
+on HTTP 200 and wrote the zero-byte marker for the exact unversioned
+feed. The opposite entry point refused the marker on 503. Both files
+kept their migrated hashes through the native consumer checks. Fresh
+headless Desktop instances refused to probe or launch the same saved
+row on a subsequent 503. Each feed received 503, 200, 503 and 503 in
+order. WMI observed its positive process-start control and zero
+sing-box starts in either case. The live SCM cases remain open.
