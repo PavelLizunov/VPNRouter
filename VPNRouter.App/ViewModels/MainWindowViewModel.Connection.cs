@@ -210,6 +210,7 @@ public partial class MainWindowViewModel
         CancellationToken cancellationToken = default,
         bool manual = false)
     {
+        if (BlockConnectionChangeDuringNinaRepair()) return;
         var toggle = ConnectionSyncPolicy.DecideToggle(
             IsConnected,
             inTransition: IsConnecting || IsApplying || _isReconnecting,
@@ -702,7 +703,7 @@ public partial class MainWindowViewModel
     private async Task ReconnectAsync(string configName, ReconnectIntent intent = ReconnectIntent.Follow, bool selectionSaved = false,
         Func<AppSettings, bool>? verifySelection = null)
     {
-        if (_isReconnecting) return;
+        if (_isReconnecting || BlockConnectionChangeDuringNinaRepair()) return;
         if (IsServiceManagedVpn)
         {
             WarnServiceManagedReconnect(configName, selectionSaved);

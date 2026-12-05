@@ -588,7 +588,7 @@ public partial class MainWindowViewModel
 
     private async Task PrepareSubscriptionConnectionAsync(bool useSimpleInput)
     {
-        if (SimpleCtaIsConnecting || _isReconnecting) return;
+        if (SimpleCtaIsConnecting || _isReconnecting || BlockConnectionChangeDuringNinaRepair()) return;
         SmpErrorText = string.Empty;
 
         if (IsConnected)
