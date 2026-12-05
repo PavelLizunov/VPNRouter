@@ -239,3 +239,27 @@ tests (546 passed, seven skipped). All 18 targeted packaging and embedded
 capability cases passed. The worker ran the hook in a separate checkout while
 the owner's existing Windows preview remained connected and retained its
 running core. The final amendment changes only this receipt.
+
+## WINBRAT release verification at cde3e259
+
+The disconnected owner preview received the SHA-256-verified
+`1.14.7-vpnctl.1` executable in both isolated runtime locations.
+Auto-select showed a verified row. Connect brought up the test TUN with
+that core version, and Disconnect retired the core and TUN.
+
+The exact `cde3e259` Release solution build passed. Preflight recorded
+eight logical CPUs at 2% load, 13,512 MiB available RAM, 636 MiB pagefile
+use, 24.25 GiB free, no competing job, and SDK 10.0.404. The full run
+with native runtime fixtures passed 5,626 tests, skipped 23 and failed
+11. Nine packaging fixture failures disappeared with process-scoped
+PowerShell script execution enabled. Schannel rejected the ephemeral TLS
+fixture key. The installer-repair fixture still failed in temporary
+directory cleanup on a focused retry.
+
+The separate-process Headless scenarios used a synthetic loopback feed
+returning an unsupported proxy chain. A real Headless writer refreshed
+the feed while a separate Core process held the earlier admission. The
+renamed scalar mirror and the disabled registration with a different
+same-URL generation both lost admission. The live and reopened Headless
+readers omitted the rejected rows. Both journal generations were present
+on disk in the alias case. These runs did not start a tunnel.
