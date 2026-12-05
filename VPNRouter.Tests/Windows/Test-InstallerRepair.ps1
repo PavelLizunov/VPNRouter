@@ -36,7 +36,7 @@ $script:waited = $false
     $expected = if ($repairMode) { 23 } else { 0 }
     if ($LASTEXITCODE -ne $expected) { throw 'Installer did not return the expected elevation result.' }
 }
-$acquire = [scriptblock]::Create((Get-InstallerSlice '$repairLock = Open-InstallerLock' '# Capture the old service'))
+$acquire = [scriptblock]::Create((Get-InstallerSlice '$repairLock = Open-InstallerLock' '$stopBytes = Get-InstallerHelper'))
 $wipe = [scriptblock]::Create((Get-InstallerSlice 'if (!$Repair) {' ('try {' + "`n" + '    if ($RepairApplicationDir')))
 $copy = [scriptblock]::Create((Get-InstallerSlice '    if ($RepairApplicationDir -or $AppDir -eq $InstallRoot)' '} catch {'))
 $complete = $ast.Find({ param($n) $n -is [Management.Automation.Language.IfStatementAst] -and

@@ -95,6 +95,13 @@ worker was clean, the lease was released, and VM 100 was stopped.
   one failed. The failing assertion still expected the stock IPSet list to
   replace a protected custom active list. The follow-up asserts that the
   protected list is retained in each of the four setup and upgrade cases.
+- On `f28cf969`, Linux reported 5,330 passed and 108 skipped. All four
+  protected IPSet cases passed. Windows Update passed, while characterization
+  reported 5,582 passed, 47 skipped and three failed installer fixtures.
+  The test-only follow-up narrows the repair fixture's lock slice, supplies
+  the installer log stub, and selects the SCM shutdown AST by its body.
+  All three fixtures and the publisher fixture passed under PowerShell 7.5.4
+  on Linux. The exact-head hosted Windows result is pending.
 - The owner authorized merging PR #777 after green CI and successful live
   Windows start and Stop. Publication of `v2.51.4-r3` also requires an in-place
   update from `v2.51.3` on native Android ARM64 with settings retained. The

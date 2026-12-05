@@ -27,7 +27,8 @@ foreach ($name in @('Get-InstallProcessImages','Test-ProcessImage','Test-Service
 $mainServiceStop = $stopAst.Find({
     param($node)
     $node -is [Management.Automation.Language.IfStatementAst] -and
-        $node.Clauses[0].Item1.Extent.Text -ceq '$DataDir'
+        $node.Clauses[0].Item1.Extent.Text -ceq '$DataDir' -and
+        $node.Clauses[0].Item2.Extent.Text.Contains('$owned = Get-OwnMainService')
 }, $false)
 if (!$mainServiceStop) { throw 'Missing main service stop decision.' }
 $mainServiceDecision = [scriptblock]::Create($mainServiceStop.Extent.Text)

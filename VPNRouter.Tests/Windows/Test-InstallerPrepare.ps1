@@ -44,15 +44,18 @@ try {
     $serviceLast = $installer.IndexOf('$stopped = @()', $serviceFirst)
     if ($serviceLast -le $serviceFirst) { throw 'Missing end of service shutdown gate.' }
     $serviceStop = [scriptblock]::Create($installer.Substring($serviceFirst, $serviceLast - $serviceFirst))
+    function Say($message) { }
     function Test-OwnService { $true }
     function Stop-Service { throw 'Stop already pending; must only wait.' }
     $svc = [pscustomobject]@{ Status = 'StopPending'; ServiceHandle = 1; Waited = $false; Closed = $false }
     $svc | Add-Member ScriptMethod Refresh { return }
     $svc | Add-Member ScriptMethod WaitForStatus { param($status,$timeout) $this.Waited = $true; throw 'Still stopping.' }
     $svc | Add-Member ScriptMethod Dispose { $this.Closed = $true }
-    $blocked = $false
-    try { . $serviceStop } catch { $blocked = $_.Exception.Message -like '*Still stopping.*' }
-    if (!$blocked -or !$svc.Waited -or !$svc.Closed) { throw 'A service with unconfirmed shutdown must block installation.' }
+    $stopError = $null
+    try { . $serviceStop } catch { $stopError = $_.Exception.Message }
+    if ($stopError -notlike '*Still stopping.*' -or !$svc.Waited -or !$svc.Closed) {
+        throw "A service with unconfirmed shutdown must block installation. Service stop result: $stopError"
+    }
 
     $marker = Join-Path $stagingDir 'called.txt'
     $stub = 'param($Edition,$Operation)' + [Environment]::NewLine +
