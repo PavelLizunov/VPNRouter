@@ -278,3 +278,24 @@ available RAM, no pagefile use, 24.25 GiB free, no competing job, and SDK
 with 546 tests and seven skips. The Release solution build and standard
 Windows suite passed with 5,613 tests, 47 skips and zero failures.
 The optional native-runtime Schannel fixture remains open.
+
+## Android HTTPUpgrade device verification
+
+WINBRAT built the test-signed x86_64 APK from exact `de945dfb` using SDK
+10.0.404, the installed API 36 workload manifests and packs, and JDK 17.
+The isolated lab build used JIT. Preflight recorded eight logical CPUs at
+1% load, 13,625 MiB available RAM, no pagefile use, 24.09 GiB free, and
+no competing job. The installed APK SHA-256 was
+`79fb6ad0d6f8604a0835139990e544123cf5f3e9945f865fd3ce73255c030d61`.
+Its only native ABI was x86_64. Its libbox matched the pinned
+`1.14.7-vpnctl.1` AAR byte for byte.
+
+Android 16 fetched the synthetic Clash VLESS row again on the new APK.
+The VPN connected through a relay that accepted only HTTPUpgrade.
+The HTTPS probe verified the independent origin certificate and hostname,
+HTTP 200, and the expected body. The UDP probe received the origin echo.
+The relay attributed both exact requests to its VLESS inbound.
+Each origin counter incremented once while connected. Both counters
+stayed fixed with VPN off before and after the run. The HTTPS runner
+printed its validated result and remained alive until the wrapper timeout.
+The production-signed ARM64 upgrade remains a separate prepublication gate.
