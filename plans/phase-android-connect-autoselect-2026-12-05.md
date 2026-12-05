@@ -69,3 +69,8 @@ second selected radio in search results, which now follow the saved mode.
 
 Real mobile LTE and the signed ARM64 upgrade were outside the lab scenario.
 GitHub PR CI provides the standard ARM64 APK and remaining cross-platform checks.
+
+The first Android CI run for PR #776 stopped before APK compilation. The Java
+lifecycle fixture expected Connect to evaluate the input edit at the manual
+save branch. The updated fixture checks the shared edit decision, import path,
+and command ownership before resolving the outbound after a cold refresh.
