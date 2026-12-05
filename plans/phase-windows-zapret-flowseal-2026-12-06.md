@@ -90,6 +90,12 @@ game filter, IPSet and update flag from the installed package. The final
 source review also added coverage for a missing strategy input, a previous
 Winws2 directory without an active package, and an imported game filter.
 
+Windows CI at `afd9bd99` passed 296 Zapret cases and failed one assertion in
+the legacy filter fixture. A missing legacy IPSet list and update flag mean
+`Any` and disabled, respectively. The test now distinguishes those migrated
+settings from clean-install defaults and still requires the imported `TcpOnly`
+selection in the picker and on disk. Product code is unchanged by this fix.
+
 The next candidate tag is provisionally `v2.51.4-r3`. The visible T3 Android
 inventory contains two x86_64 devices. The native ARM64 upgrade remains an
 open release-ledger item; the owner waiver applied to r2 only.

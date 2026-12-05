@@ -899,10 +899,10 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
 
         Assert.Equal("1.10.4", ZapretUpdater.GetLocalVersion());
         Assert.Equal(1, _probeCalls);
-        Assert.Equal((int)ZapretActions.IpSetMode.None, vm.IpSetModeIndex);
-        Assert.True(vm.ZapretAutoUpdateCheck);
-        Assert.Equal("203.0.113.113/32\r\n", File.ReadAllText(ZapretPath("lists", "ipset-all.txt")));
-        Assert.Equal("enabled", File.ReadAllText(ZapretPath("utils", "check_updates.enabled")));
+        Assert.Equal((int)(hasLegacyChoice ? ZapretActions.IpSetMode.Any : ZapretActions.IpSetMode.None), vm.IpSetModeIndex);
+        Assert.Equal(!hasLegacyChoice, vm.ZapretAutoUpdateCheck);
+        Assert.Equal(hasLegacyChoice ? "" : "203.0.113.113/32\r\n", File.ReadAllText(ZapretPath("lists", "ipset-all.txt")));
+        Assert.Equal(!hasLegacyChoice, File.Exists(ZapretPath("utils", "check_updates.enabled")));
         Assert.Equal(expectedGameFilter, ZapretActions.GetGameFilterMode());
         Assert.Equal((int)expectedGameFilter, vm.GameFilterModeIndex);
     }
