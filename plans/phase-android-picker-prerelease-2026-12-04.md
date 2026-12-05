@@ -299,3 +299,24 @@ Each origin counter incremented once while connected. Both counters
 stayed fixed with VPN off before and after the run. The HTTPS runner
 printed its validated result and remained alive until the wrapper timeout.
 The production-signed ARM64 upgrade remains a separate prepublication gate.
+
+## Windows CLI and Service rejection
+
+WINBRAT built the real CLI and Service binaries from exact `9e32332f`
+using SDK 10.0.404. Preflight recorded eight logical CPUs at 3% load,
+12,763 MiB available RAM, no pagefile use, 23.95 GiB free and no competing
+VPN or build process.
+
+An isolated legacy single-feed file contained an unpinned Hysteria2 row
+in the feed cache and generated fallback. A CLI dry-run against an HTTP
+503 resolved that row before rejection. The loopback feed then returned
+an explicit unsupported pin. Real CLI Start refused and persisted the
+unversioned journal marker. Fresh CLI and Service console processes each
+refused the cached row when the same feed subsequently returned 503.
+A second fixture reversed roles. Service started in console mode,
+recorded the rejection and skipped VPN autostart. The test stopped the
+console process. A new CLI Start then refused its marker on 503. Both fixture files retained their
+original hashes. A WMI observer detected a sing-box version control
+process and zero sing-box starts during the entry-point scenarios.
+No system TUN was created. This covers console-path startup admission.
+Live SCM settings, watcher, and nested rollback scenarios remain open.
