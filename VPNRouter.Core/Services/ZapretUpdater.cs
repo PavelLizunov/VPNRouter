@@ -685,7 +685,8 @@ public class ZapretUpdater
 
     private static void SeedUserLists(string staged, string package)
     {
-        var installed = HasInstalledPackage(package);
+        // A published package can lose its executable and still have user settings.
+        var installed = HasInstalledPackage(package) || File.Exists(Path.Combine(package, "version.txt"));
         using var legacy = installed ? null : OpenLegacyDirectory(package);
         var lists = Directory.CreateDirectory(Path.Combine(staged, "lists")).FullName;
         var oldLists = Path.Combine(package, "lists");

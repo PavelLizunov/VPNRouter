@@ -24,6 +24,14 @@ foreach ($name in @('Get-InstallProcessImages','Test-ProcessImage','Test-Service
     . ([scriptblock]::Create($fn.Extent.Text))
 }
 
+$mainServiceStop = $stopAst.Find({
+    param($node)
+    $node -is [Management.Automation.Language.IfStatementAst] -and
+        $node.Clauses[0].Item1.Extent.Text -ceq '$DataDir'
+}, $false)
+if (!$mainServiceStop) { throw 'Missing main service stop decision.' }
+$mainServiceDecision = [scriptblock]::Create($mainServiceStop.Extent.Text)
+
 # Use a literal Windows path join independently of the host operating system.
 function Join-Path([string]$Path, [string]$ChildPath) { $Path.TrimEnd('\') + '\' + $ChildPath }
 function Check([bool]$value, [string]$label) { if (!$value) { throw $label } }
@@ -82,6 +90,33 @@ function Test-DesktopStop {
     Check (Stop-InstallProcess $target) 'Desktop can be stopped when no helper is active'
     Check ($state.Kills -eq 2 -and !$state.LockHeld -and $state.Disposals -eq 7) 'stop and handle disposal are scoped to verified Desktop'
 }
+
+function Test-MainServiceStop {
+    $DataDir = 'D:\Program Data\VPNRouter'
+    $RemoveService = $false
+    function Get-OwnMainService { return $controller }
+    function Stop-Service {
+        param($InputObject)
+        $InputObject.StopCalls++
+    }
+    foreach ($state in @('Running', 'StopPending', 'Stopped')) {
+        $controller = [pscustomobject]@{ Status = $state; StopCalls = 0; WaitCalls = 0; Disposed = $false }
+        $controller | Add-Member ScriptMethod WaitForStatus {
+            param($status, $timeout)
+            if ($status -ne 'Stopped' -or $timeout -le [TimeSpan]::Zero) { throw 'Unexpected service wait.' }
+            $this.WaitCalls++
+        }
+        $controller | Add-Member ScriptMethod Dispose { $this.Disposed = $true }
+        $restartAfterInstall = $false
+        . $mainServiceDecision
+        Check ($controller.StopCalls -eq [int]($state -eq 'Running')) "stop request for $state"
+        Check ($controller.WaitCalls -eq [int]($state -ne 'Stopped')) "wait for $state"
+        Check ($restartAfterInstall -eq ($state -eq 'Running')) "restart decision for $state"
+        Check $controller.Disposed "controller disposal for $state"
+    }
+}
+
+Test-MainServiceStop
 
 # Exercise the same orchestration used by a silent upgrade with in-memory registry and SCM objects.
 function Test-PrepareSequence {

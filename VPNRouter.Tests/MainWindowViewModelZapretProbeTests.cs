@@ -902,15 +902,17 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         Assert.Equal(shouldUpdate ? "1.10.4" : localVersion, ZapretUpdater.GetLocalVersion());
     }
 
-    [AvaloniaFact]
-    public async Task OneClickRepairsDamagedCurrentPackageWithAutomaticUpdatesOff()
+    [AvaloniaTheory]
+    [InlineData("WinDivert.dll")]
+    [InlineData("winws.exe")]
+    public async Task OneClickRepairsDamagedCurrentPackageWithAutomaticUpdatesOff(string component)
     {
         await InstallZapretFixtureAsync();
         var vm = NewVm(installed: false);
         vm.ZapretAutoUpdateCheck = false;
         vm.DiscordHostsInstalled = vm.FlowsealHostsInstalled = true;
-        var dll = ZapretPath("bin", "WinDivert.dll");
-        File.Delete(dll);
+        var missing = ZapretPath("bin", component);
+        File.Delete(missing);
         var http = ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true);
         vm.CreateZapretUpdater = logger => new ZapretUpdater(logger, http);
         SweepReturns(Sweep(null));
@@ -920,7 +922,8 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         Assert.Single(http.SentStreamingRequests);
         Assert.Equal(1, _probeCalls);
         Assert.Equal("1.10.4", ZapretUpdater.GetLocalVersion());
-        Assert.True(File.Exists(dll));
+        Assert.True(File.Exists(missing));
+        Assert.False(ZapretActions.IsAutoUpdateCheckEnabled());
         Assert.False(vm.ZapretAutoUpdateCheck);
     }
 

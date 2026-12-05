@@ -107,7 +107,7 @@ function Get-OwnMainService {
     $controller.Dispose()
 }
 
-$serviceStopped = $false
+$restartAfterInstall = $false
 if ($InstallService -or $RestartService) {
     if ($InstallService -and !(Get-CimInstance Win32_Service -Filter "Name='VPNRouter'")) {
         & (Join-Path $app 'VPNRouter.CLI.exe') service install
@@ -143,10 +143,11 @@ if ($DataDir) {
     $owned = Get-OwnMainService
     if ($owned) {
         try {
-            if ($owned.Status -ne 'Stopped') {
-                if ($owned.Status -ne 'StopPending') { Stop-Service -InputObject $owned }
+            $status = $owned.Status
+            if ($status -ne 'Stopped') {
+                $restartAfterInstall = $status -ne 'StopPending'
+                if ($restartAfterInstall) { Stop-Service -InputObject $owned }
                 $owned.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(10))
-                $serviceStopped = $true
             }
             if ($RemoveService) {
                 $current = Get-CimInstance Win32_Service -Filter "Name='VPNRouter'"
@@ -180,5 +181,5 @@ if ($DataDir -and $driver -and $driver.State -ne 'Stopped' -and ((([string]$driv
     }
 }
 
-if ($serviceStopped) { exit 10 }
+if ($restartAfterInstall) { exit 10 }
 exit 0

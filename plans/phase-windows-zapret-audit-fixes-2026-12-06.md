@@ -85,6 +85,16 @@ worker was clean, the lease was released, and VM 100 was stopped.
 - Four jobs on `6d6ab3aa` stopped before tests with compiler error CS0136.
   The driver and service startup-mode locals in `Migrate` shared the name
   `start`. The follow-up uses `driverStart` for the driver registration.
+- Astra's follow-up found two remaining regressions. A service already in
+  `StopPending` can be restarted by the publisher after it finishes
+  stopping. A previously published package without `winws.exe` can
+  regain the stock update flag during repair. The publisher only requests a
+  restart when it initiated the stop. Repair uses the published version marker
+  to recognize the prior package and preserve settings without its executable.
+- The Linux test artifact for `a40cc0a8` reported 5,329 passed, 108 skipped and
+  one failed. The failing assertion still expected the stock IPSet list to
+  replace a protected custom active list. The follow-up asserts that the
+  protected list is retained in each of the four setup and upgrade cases.
 - The owner authorized merging PR #777 after green CI and successful live
   Windows start and Stop. Publication of `v2.51.4-r3` also requires an in-place
   update from `v2.51.3` on native Android ARM64 with settings retained. The

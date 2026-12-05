@@ -723,8 +723,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         Assert.Equal("protected.example", File.ReadAllText(userList));
         Assert.Equal(mode, ZapretActions.GetIpSetMode());
         ZapretActions.SetIpSetMode(ZapretActions.IpSetMode.Loaded);
-        var expected = installed && mode == ZapretActions.IpSetMode.Loaded ? "203.0.113.0/24" : "192.0.2.0/24";
-        Assert.Equal(expected, File.ReadAllText(active));
+        Assert.Equal("192.0.2.0/24", File.ReadAllText(active));
     }
 
     [Fact]
