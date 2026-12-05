@@ -179,10 +179,10 @@ public static class ZapretLegacyServices
                 // Redirect future loads of this edition's old driver to the protected location.
                 var saved = writable.ReadValue("VPNRouterPreUpgradeState") as int?;
                 bool disabled = saved is int v ? (v & 15) == 4 : config.Start == 4;
-                uint start = disabled ? 4u : 3u;
-                writable.Configure(target.FullName, start);
+                uint driverStart = disabled ? 4u : 3u;
+                writable.Configure(target.FullName, driverStart);
                 var redirected = writable.Config;
-                if (redirected.Type != 1 || redirected.Start != start ||
+                if (redirected.Type != 1 || redirected.Start != driverStart ||
                     ZapretServiceOwnership.FileName(name, redirected.Image, paths.ProtectedBin) != file)
                     return new(false, "The WinDivert driver registration changed before migration finished.");
                 writable.WriteChoice("VPNRouterPreUpgradeState", null);

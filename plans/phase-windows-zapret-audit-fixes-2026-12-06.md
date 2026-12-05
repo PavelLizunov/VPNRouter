@@ -82,6 +82,9 @@ worker was clean, the lease was released, and VM 100 was stopped.
 - Source checks and exact-head CI for this increment are separate from the
   earlier compatibility results. Repeat the native start and Stop scenario on
   WINBRAT and record the resulting process counts and sanitized state.
+- Four jobs on `6d6ab3aa` stopped before tests with compiler error CS0136.
+  The driver and service startup-mode locals in `Migrate` shared the name
+  `start`. The follow-up uses `driverStart` for the driver registration.
 - The owner authorized merging PR #777 after green CI and successful live
   Windows start and Stop. Publication of `v2.51.4-r3` also requires an in-place
   update from `v2.51.3` on native Android ARM64 with settings retained. The
