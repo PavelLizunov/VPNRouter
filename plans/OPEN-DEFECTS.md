@@ -16,6 +16,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [ ] **P2** - Android Connect can reuse a stale subscription after an app upgrade. Implicit subscription selections skip verified Auto-select, and losing its transient network measurement clears the selected Home row. [Android Connect plan](phase-android-connect-autoselect-2026-12-05.md).
+
 - [x] **P1** - Exact draft `8f60c946` lost the SCM-owned TUN child during Desktop startup when the interactive ownership probe returned `Unavailable`. On WINBRAT, the canonical Desktop and LocalSystem Service from exact `b7d343b1` preserved the owned child and Up TUN on open, ordinary save and stale Apply, and a fresh Apply replaced only the child and set MTU 1412. This closes the cleanup-reservation case, not packet enforcement during late revocation. [WINBRAT acceptance evidence](phase-vpnrouter-acceptance-2026-12-02.md#canonical-same-head-windows-verification).
 - [ ] **P2** - On macOS, managed `TunOwnershipLock` attempts a named semaphore unsupported by the bundled .NET Unix runtime and returns success without ownership. The privileged helper has separate launch arbitration; the managed failure does not establish the cause of the reported UI ownership or readiness incident. [macOS acceptance plan](phase-vpnrouter-acceptance-2026-12-02.md#macos-readiness-and-process-ownership).
 - [ ] **P2** - The fixed WireGuard endpoint MTU did not budget for configured data padding. An isolated A/B/A timed out at 1420, passed at 1373, then timed out at 1420. Exact draft `8f60c946` passed the 1392-byte full-tunnel boundary on WINBRAT; production release remains open. [Boundary evidence](phase-vpnrouter-acceptance-2026-12-02.md#padded-wireguard-udp-boundary).
