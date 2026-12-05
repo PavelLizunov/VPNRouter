@@ -263,3 +263,18 @@ renamed scalar mirror and the disabled registration with a different
 same-URL generation both lost admission. The live and reopened Headless
 readers omitted the rejected rows. Both journal generations were present
 on disk in the alias case. These runs did not start a tunnel.
+
+## Installer-repair fixture cleanup
+
+On WINBRAT the installer cases reach cleanup, where Windows PowerShell
+retains handles in the fixture tree. Scoped deletion succeeds after the
+fixture exits. Release pending handles before deleting this fixture tree
+and repeat the standalone fixture, the Windows maintenance test group and
+the normal hook. Keep the installer and all assertions intact.
+
+WINBRAT preflight recorded eight logical CPUs at 0% load, 13,596 MiB
+available RAM, no pagefile use, 24.25 GiB free, no competing job, and SDK
+10.0.404. Five standalone patched runs passed. The normal hook passed
+with 546 tests and seven skips. The Release solution build and standard
+Windows suite passed with 5,613 tests, 47 skips and zero failures.
+The optional native-runtime Schannel fixture remains open.

@@ -185,5 +185,10 @@ try {
             if (![IO.File]::Exists($repairLock.Name) -or ![IO.File]::Exists((Join-Path $AppDir 'VPNRouter.App.exe'))) { throw 'Initial installation failed.' }
         } finally { if ($repairLock) { $repairLock.Dispose() } }
     }
-} finally { [IO.Directory]::Delete($root,$true) }
+} finally {
+    # Windows PowerShell file-provider handles can outlive the fixture's copy loops.
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
+    [IO.Directory]::Delete($root,$true)
+}
 'Default/targeted repair and reinstall: flat/nested contention, initial publication, lock preservation, marker ownership, service state, doctor 0/1/2 and abnormal exit with/without launch passed.'
