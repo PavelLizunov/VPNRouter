@@ -1076,7 +1076,7 @@ public partial class AndroidApp
 
     private bool ApplyServerSelection(SubscriptionEntry source, VlessServerEntry srv,
         (int LatencyMs, (long Handle, long Generation) Network, string DpiMode, string? Revision)? verification = null,
-        Func<bool>? canCommitVerified = null)
+        Func<bool>? canCommitVerified = null, string? connectCommand = null)
     {
         if (srv.IsTurnRelay)
         {
@@ -1088,7 +1088,7 @@ public partial class AndroidApp
         var activity = MainActivity.Instance;
         bool reconnect = activity != null && MainActivity.IntendedConnected;
         if (reconnect && verification != null) return false;
-        var command = reconnect ? ReserveConnectCommand() : null;
+        var command = reconnect ? ReserveConnectCommand() : connectCommand;
         if (reconnect && command == null) return false;
         try
         {
@@ -1106,7 +1106,7 @@ public partial class AndroidApp
         }
         _autoPickResult = verification is { } measured
             ? new(AndroidSubscriptionRefresh.AutoPickSource.Capture("subscribe", source.Url, new(source, srv),
-                measured.Revision, measured.DpiMode), srv, measured.LatencyMs, measured.Network)
+                measured.Revision, measured.DpiMode), measured.LatencyMs, measured.Network)
             : null;
         _homeAutoPickStatus = _subscribeAutoPickStatus = AutoPickStatus.Idle;
         RefreshConfigModeUiFromStorage();

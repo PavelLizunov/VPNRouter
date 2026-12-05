@@ -770,7 +770,8 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         if (!ReferenceEquals(Instance, this)) return;
         if (reserved != null && !AndroidStorage.IsCurrentUiCommand(reserved)) return;
         var (owner, pending) = _consentGate.Requests;
-        if (reserved == null && (AndroidStorage.IsCurrentUiCommand(owner) || AndroidStorage.IsCurrentUiCommand(pending)))
+        if (reserved == null && (AndroidStorage.IsCurrentUiCommand(owner) || AndroidStorage.IsCurrentUiCommand(pending) ||
+            (ReadTunnelEvent() is { } current && IsPreparing(current))))
             return; // A second tap belongs to the outstanding request.
         var command = reserved ?? AndroidStorage.BeginUiCommand();
         if (command == null)
@@ -1187,6 +1188,17 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             }
             else
             {
+                if (!IntendedConnected && !VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel() &&
+                    Avalonia.Application.Current is AndroidApp app)
+                {
+                    var error = await app.PrepareSubscriptionConnectAsync(command);
+                    if (!AndroidStorage.IsCurrentUiCommand(command)) return;
+                    if (error != null)
+                    {
+                        ShowPreparationError(error);
+                        return;
+                    }
+                }
                 var resolved = AndroidStorage.GetActiveServer(command);
                 if (resolved is null)
                 {

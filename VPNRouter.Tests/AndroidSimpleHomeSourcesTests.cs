@@ -7,6 +7,43 @@ namespace VPNRouter.Tests;
 
 public sealed class AndroidSimpleHomeSourcesTests
 {
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    public void Read_distinguishes_a_saved_auto_winner_from_a_manual_or_legacy_pin(
+        bool legacyPin, bool verified, bool expectedAuto)
+    {
+        var first = Server("Одинаковое имя", "first.example");
+        var second = Server("Одинаковое имя", "second.example");
+        var feed = Feed("active", "https://example.org/feed", first, second);
+        var prefs = new Dictionary<string, string?>
+        {
+            [AndroidSubscriptionRefresh.ConfigMode] = "subscribe",
+            [AndroidSubscriptionRefresh.SelectedFeedId] = feed.Id,
+            [AndroidSubscriptionRefresh.SelectedFeedRow] = AndroidSubscriptionRefresh.RowIdentity(second),
+            [AndroidSubscriptionRefresh.SubscriptionUrl] = feed.Url,
+        };
+        var migrated = AndroidSimpleHomeSources.Read([], [feed], prefs.GetValueOrDefault,
+            JsonSerializerOptions.Default, legacyPin);
+        Assert.Equal(!legacyPin, migrated.AutoPickSelected);
+        Assert.Null(migrated.AutoPickedServer);
+        if (!legacyPin) return;
+
+        Assert.True(AndroidSubscriptionRefresh.SaveFeedSelection(feed, second, null, [feed],
+            prefs.GetValueOrDefault, changes =>
+            {
+                foreach (var entry in changes) prefs[entry.Key] = entry.Value;
+            }, JsonSerializerOptions.Default, requireVerifiedSource: verified));
+        var reloaded = JsonSerializer.Deserialize<List<SubscriptionEntry>>(prefs[AndroidSubscriptionRefresh.Subscriptions]!)!;
+        var home = AndroidSimpleHomeSources.Read([], reloaded, prefs.GetValueOrDefault,
+            JsonSerializerOptions.Default, legacyPin: true);
+
+        Assert.Equal(expectedAuto, home.AutoPickSelected);
+        Assert.Equal(expectedAuto ? second.Server : null, home.AutoPickedServer?.Server);
+        Assert.Equal(second.Server, home.Selected?.Row.Server);
+    }
+
     [Fact]
     public void Read_tracks_the_exact_selected_feed_row_across_a_storage_reload()
     {

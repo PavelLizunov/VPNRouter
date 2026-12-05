@@ -109,7 +109,7 @@ public partial class AndroidApp
         if (!_homePickerOpen) return;
 
         var selected = sources.Selected?.Row;
-        var auto = CurrentAutoPickResult() != null;
+        var auto = sources.AutoPickSelected;
         _homePickerSelection!.IsVisible = !auto;
         _homePickerSelection.Text = selected is null ? string.Empty : AndroidStorage.GetAutoSelectBestServer()
             ? ServerDisplayName(selected)
@@ -127,7 +127,7 @@ public partial class AndroidApp
             var matches = sources.Rows.Where(choice => HomeServerMatches(choice, query))
                 .OrderByDescending(choice => ReferenceEquals(choice.Row, selected)).ToArray();
             var results = new StackPanel();
-            foreach (var choice in matches) results.Children.Add(BuildHomePickerRow(choice, selected));
+            foreach (var choice in matches) results.Children.Add(BuildHomePickerRow(choice, auto ? null : selected));
             _homeServerGroups.Children.Add(results);
             _homeServerCount.Text = matches.Length == 0 ? Strings.SmpNoMatchingServers : Strings.SmpKindServers(matches.Length);
             return;

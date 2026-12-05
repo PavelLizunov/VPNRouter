@@ -479,7 +479,7 @@ public partial class AndroidApp
         var groups = ProtocolGroups.Group(AggregatedSubscriptionExits(), row => row.Row);
         RefreshAutoPickRow(_subscribeAutoPick, home: false, visible: groups.SelectMany(group => group)
             .Any(choice => SubscriptionServerPreference.CanAutoSelect(choice.Row)));
-        var auto = CurrentAutoPickResult() != null;
+        var auto = _homeSources?.AutoPickSelected == true;
         var categories = groups.Select(group => group.Key).ToHashSet();
         foreach (var key in _subsAggGroups.Keys.Where(key => !categories.Contains(key)).ToArray())
         {

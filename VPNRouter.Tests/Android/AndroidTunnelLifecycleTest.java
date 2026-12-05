@@ -251,9 +251,14 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(free, "AndroidStorage.SelectSingleServer(", "RefreshConfigModeUiFromStorage();",
                 "RequestConnect(command);");
         String simple = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.VpnLifecycle.cs"));
-        requireOrdered(simple, "if (AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput()))", "command = ReserveConnectCommand();",
-                "!TrySaveServerInput(command)",
+        String connect = simple.substring(simple.indexOf("private async void OnConnectClicked("),
+                simple.indexOf("private void OnIntentChanged("));
+        requireOrdered(connect, "AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput())",
+                "AndroidStorage.SubscriptionToRefresh(input)", "await ApplyScannedSubscriptionUrlAsync(subscriptionUrl);",
+                "if (edited)", "command = ReserveConnectCommand();", "!TrySaveServerInput(command)",
                 "activity.RequestConnect(command);");
+        requireOrdered(activity, "await app.PrepareSubscriptionConnectAsync(command);",
+                "if (!AndroidStorage.IsCurrentUiCommand(command)) return;", "AndroidStorage.GetActiveServer(command);");
         requireOrdered(simple, "private string? ReserveConnectCommand()", "AndroidStorage.BeginUiCommand();",
                 "if (command == null) ShowMenuFeedback(Localization.TunnelError(\"command-unavailable\"));", "return command;");
         String external = Files.readString(root.resolve("VPNRouter.Android/VpnControlReceiver.cs"));
