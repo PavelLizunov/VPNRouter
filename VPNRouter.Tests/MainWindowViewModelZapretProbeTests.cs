@@ -91,6 +91,10 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         WriteZapretFile(
             $"start \"\" \"%BIN%winws.exe\" {string.Format(StrategyArgs, name)}", name + ".bat");
 
+    private static Task InstallZapretFixtureAsync() =>
+        new ZapretUpdater(Serilog.Log.Logger, ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true))
+            .DownloadAndExtractAsync(TestContext.Current.CancellationToken);
+
     private MainWindowViewModel NewVm(params string[] strategyNames) => NewVm(true, strategyNames);
 
     private MainWindowViewModel NewVm(bool installed, params string[] strategyNames)
@@ -111,7 +115,7 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         var method = typeof(MainWindowViewModel).GetMethod(
             "ProbeAndStartZapretAsync", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
-        return (Task)method!.Invoke(vm, null)!;
+        return (Task)method!.Invoke(vm, [false])!;
     }
 
     private static void SetField(MainWindowViewModel vm, string name, object? value)
@@ -678,7 +682,7 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
             {
                 Assert.False(vm.ZapretEnabled);
                 Assert.Equal(1, _handle.DisposeCallCount);
-                Assert.Equal("candidate", ZapretUpdater.GetLocalVersion());
+                Assert.Equal("1.10.4", ZapretUpdater.GetLocalVersion());
             }
             else
             {
@@ -695,11 +699,179 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
     }
 
     [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OneClickFirstInstallHonorsExplicitGameFilterOff(bool chooseOff)
+    [InlineData("1.10.4", false)]
+    [InlineData("v1.10.4", false)]
+    [InlineData("v2.0.0", false)]
+    [InlineData(null, false)]
+    [InlineData("1.9.7b", true)]
+    public async Task OneClickProbesInstalledPackageAndOnlyUpdatesOlderVersions(string? localVersion, bool shouldUpdate)
+    {
+        var vm = NewVm("general");
+        if (localVersion != null) WriteZapretFile(localVersion, "version.txt");
+        vm.DiscordHostsInstalled = true;
+        vm.FlowsealHostsInstalled = true;
+        SweepReturns(Sweep(null));
+        var http = ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true);
+        int updaterCreations = 0;
+        vm.CreateZapretUpdater = logger =>
+        {
+            updaterCreations++;
+            return new ZapretUpdater(logger, http);
+        };
+
+        // A fresh cache entry exposes the old latest-release decision without contacting GitHub.
+        Directory.CreateDirectory(AppPaths.CacheDir);
+        var cachedLatest = new Dictionary<string, RemoteVersionCacheEntry>
+        {
+            ["Flowseal/zapret-discord-youtube"] = new() { LatestTag = "2.0.0", LastCheckUtc = DateTime.UtcNow },
+        };
+        File.WriteAllText(Path.Combine(AppPaths.CacheDir, "remote_versions.json"), JsonSerializer.Serialize(cachedLatest));
+
+        await vm.ZapretOneClickCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, _probeCalls);
+        Assert.Equal(shouldUpdate ? 1 : 0, updaterCreations);
+        Assert.Equal(updaterCreations, http.SentRequests.Count);
+        Assert.Equal(updaterCreations, http.SentStreamingRequests.Count);
+        Assert.Equal(shouldUpdate ? "1.10.4" : localVersion, ZapretUpdater.GetLocalVersion());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, false, 1)]
+    [InlineData(false, false, 0)]
+    [InlineData(true, true, 0)]
+    public async Task OneClickOnUnavailableReleaseOnlyProbesAnInstalledPackageWithoutDriverConflict(
+        bool installed, bool driverConflict, int expectedProbes)
+    {
+        if (installed) await InstallZapretFixtureAsync();
+        var vm = NewVm(installed: false);
+        if (installed) WriteZapretFile("1.9.7b", "version.txt");
+        vm.DiscordHostsInstalled = true;
+        vm.FlowsealHostsInstalled = true;
+        SetField(vm, "_zapret", new ZapretManager(runner: _runner) { HasDriverConflict = () => driverConflict });
+        SweepReturns(Sweep(null));
+        var http = new FakeHttpClient().Setup("/releases/tags/1.10.4", "{}", statusCode: 404);
+        vm.CreateZapretUpdater = logger => new ZapretUpdater(logger, http);
+
+        await vm.ZapretOneClickCommand.ExecuteAsync(null);
+
+        if (driverConflict) Assert.Empty(http.SentRequests);
+        else Assert.NotEmpty(http.SentRequests);
+        Assert.Empty(http.SentStreamingRequests);
+        Assert.Equal(expectedProbes, _probeCalls);
+        Assert.Equal(installed ? "1.9.7b" : null, ZapretUpdater.GetLocalVersion());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, "Download already in progress — wait for it to finish.")]
+    [InlineData(false, "No ZIP asset with the expected name was found in the Flowseal release.")]
+    public async Task OneClickReturnsWithoutWaitingWhenAnExternalLockAppearsAfterSelection(bool validMetadata, string expectedStatus)
+    {
+        await InstallZapretFixtureAsync();
+        var vm = NewVm(installed: false);
+        WriteZapretFile("1.9.7b", "version.txt");
+        vm.DiscordHostsInstalled = true;
+        vm.FlowsealHostsInstalled = true;
+        var http = validMetadata ? ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true)
+            : new FakeHttpClient().Setup("/releases/tags/1.10.4", """{"tag_name":"1.10.4","assets":[]}""");
+        FileStream? otherInstaller = null;
+        vm.CreateZapretUpdater = logger =>
+        {
+            var updater = new ZapretUpdater(logger, http);
+            updater.StatusChanged += status =>
+            {
+                if (status == "Fetching release info...")
+                    otherInstaller = File.Open(Path.Combine(ZapretRuntimeDirectory.Root, "install.lock"),
+                        FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            };
+            return updater;
+        };
+
+        var originalObserver = ZapretRuntimeDirectory.TestLockContended;
+        // Release the lock if a regression enters the retry loop, so the test fails promptly.
+        ZapretRuntimeDirectory.TestLockContended = () => Interlocked.Exchange(ref otherInstaller, null)?.Dispose();
+        try
+        {
+            await vm.ZapretOneClickCommand.ExecuteAsync(null);
+
+            Assert.NotNull(otherInstaller);
+            Assert.Equal(expectedStatus, vm.ZapretStatus);
+            Assert.Single(http.SentRequests);
+            Assert.Empty(http.SentStreamingRequests);
+            Assert.Equal(0, _probeCalls);
+            Assert.Empty(_runner.StartCalls);
+        }
+        finally
+        {
+            otherInstaller?.Dispose();
+            ZapretRuntimeDirectory.TestLockContended = originalObserver;
+        }
+        Assert.Null(ZapretActions.GetConfiguredGameFilterMode());
+        Assert.Equal("1.9.7b", ZapretUpdater.GetLocalVersion());
+    }
+
+    [AvaloniaTheory]
+    [InlineData("exe-only")]
+    [InlineData("no-strategy")]
+    [InlineData("invalid-strategy")]
+    [InlineData("missing-strategy-file")]
+    [InlineData("publish-conflict")]
+    [InlineData("aborted")]
+    public async Task OneClickKeepsUpdateErrorWhenFallbackCannotProceed(string scenario)
+    {
+        if (scenario != "exe-only") await InstallZapretFixtureAsync();
+        if (scenario == "no-strategy") File.Delete(ZapretPath("general.bat"));
+        if (scenario == "invalid-strategy") WriteZapretFile("start \"\" \"%BIN%winws.exe\" --help", "general.bat");
+        if (scenario == "missing-strategy-file")
+            WriteZapretFile("start \"\" \"%BIN%winws.exe\" --wf-tcp=443 --hostlist=\"%LISTS%missing.txt\" --dpi-desync=fake", "general.bat");
+        var vm = NewVm(installed: scenario == "exe-only");
+        WriteZapretFile("1.9.7b", "version.txt");
+        vm.DiscordHostsInstalled = true;
+        vm.FlowsealHostsInstalled = true;
+        var driverChecks = 0;
+        SetField(vm, "_zapret", new ZapretManager(runner: _runner)
+        {
+            HasDriverConflict = () => scenario == "publish-conflict" && ++driverChecks == 2
+        });
+        const string metadata = "/releases/tags/1.10.4";
+        var http = scenario switch
+        {
+            "publish-conflict" => ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true),
+            "aborted" => new FakeHttpClient().ThrowOn(metadata, new OperationCanceledException("release fetch aborted")),
+            _ => new FakeHttpClient().Setup(metadata, """{"tag_name":"1.10.4","assets":[]}""")
+        };
+        vm.CreateZapretUpdater = logger => new ZapretUpdater(logger, http);
+
+        await vm.ZapretOneClickCommand.ExecuteAsync(null);
+
+        Assert.Equal(0, _probeCalls);
+        Assert.Empty(_runner.StartCalls);
+        Assert.Null(ZapretActions.GetConfiguredGameFilterMode());
+        Assert.Equal("1.9.7b", ZapretUpdater.GetLocalVersion());
+        var expectedStatus = scenario switch
+        {
+            "publish-conflict" => VPNRouter.Core.Localization.Strings.ZapretServiceOutcome(ZapretActions.ServiceApply.Conflict),
+            "aborted" => "release fetch aborted",
+            _ => "No ZIP asset with the expected name was found in the Flowseal release."
+        };
+        Assert.Contains(expectedStatus, vm.ZapretStatus);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false, ZapretActions.GameFilterMode.All)]
+    [InlineData(true, false, ZapretActions.GameFilterMode.Off)]
+    [InlineData(false, true, ZapretActions.GameFilterMode.TcpOnly)]
+    public async Task OneClickFirstInstallHonorsGameFilterChoiceAndRefreshesPackageSettings(
+        bool chooseOff, bool hasLegacyChoice, ZapretActions.GameFilterMode expectedGameFilter)
     {
         var vm = NewVm(installed: false);
+        if (hasLegacyChoice)
+        {
+            var legacyUtils = Directory.CreateDirectory(Path.Combine(AppPaths.DataDir, "zapret", "utils")).FullName;
+            File.WriteAllText(Path.Combine(legacyUtils, "game_filter.enabled"), "tcp");
+        }
+        Assert.Equal((int)ZapretActions.IpSetMode.Any, vm.IpSetModeIndex);
+        Assert.False(vm.ZapretAutoUpdateCheck);
         var page = new VPNRouter.App.Views.Pages.DpiBypassPage { DataContext = vm };
         var window = new Window { Content = page };
         window.Show();
@@ -719,16 +891,49 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         finally { window.Close(); }
         vm.DiscordHostsInstalled = true;
         vm.FlowsealHostsInstalled = true;
-        var http = ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true);
+        var http = ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true, stockOffIpSet: true);
         vm.CreateZapretUpdater = logger => new ZapretUpdater(logger, http);
         SweepReturns(Sweep(null));
 
         await vm.ZapretOneClickCommand.ExecuteAsync(null);
 
-        Assert.Equal("candidate", ZapretUpdater.GetLocalVersion());
+        Assert.Equal("1.10.4", ZapretUpdater.GetLocalVersion());
         Assert.Equal(1, _probeCalls);
-        Assert.Equal(chooseOff ? ZapretActions.GameFilterMode.Off : ZapretActions.GameFilterMode.All,
-            ZapretActions.GetGameFilterMode());
+        Assert.Equal((int)(hasLegacyChoice ? ZapretActions.IpSetMode.Any : ZapretActions.IpSetMode.None), vm.IpSetModeIndex);
+        Assert.Equal(!hasLegacyChoice, vm.ZapretAutoUpdateCheck);
+        Assert.Equal(hasLegacyChoice ? "" : "203.0.113.113/32\r\n", File.ReadAllText(ZapretPath("lists", "ipset-all.txt")));
+        Assert.Equal(!hasLegacyChoice, File.Exists(ZapretPath("utils", "check_updates.enabled")));
+        Assert.Equal(expectedGameFilter, ZapretActions.GetGameFilterMode());
+        Assert.Equal((int)expectedGameFilter, vm.GameFilterModeIndex);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task UpdateAndOneClickRetainTheProtectedWinws2Package(bool oneClick, bool hasWinws)
+    {
+        var vm = NewVm(installed: hasWinws);
+        WriteZapretFile("incompatible binary fixture", "bin", "winws2.exe");
+        WriteZapretFile("2.0.0", "version.txt");
+        WriteZapretFile("existing list", "lists", "list-general-user.txt");
+        vm.DiscordHostsInstalled = true;
+        vm.FlowsealHostsInstalled = true;
+        vm.CreateZapretUpdater = logger => new ZapretUpdater(logger, ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true));
+
+        await (oneClick ? vm.ZapretOneClickCommand : vm.UpdateZapretCommand).ExecuteAsync(null);
+
+        Assert.Contains("winws2.exe", vm.ZapretStatus);
+        Assert.Equal("2.0.0", ZapretUpdater.GetLocalVersion());
+        Assert.Equal("incompatible binary fixture", File.ReadAllText(ZapretPath("bin", "winws2.exe")));
+        Assert.Equal("existing list", File.ReadAllText(ZapretPath("lists", "list-general-user.txt")));
+        if (hasWinws) Assert.Equal("stub winws for tests", File.ReadAllText(ZapretUpdater.WinwsExePath));
+        else Assert.False(File.Exists(ZapretUpdater.WinwsExePath));
+        Assert.False(Directory.Exists(ZapretUpdater.PackageDisplayPath + ".previous"));
+        Assert.Null(ZapretActions.GetConfiguredGameFilterMode());
+        Assert.Equal(0, _probeCalls);
+        Assert.Empty(_runner.StartCalls);
     }
 
     [AvaloniaFact]

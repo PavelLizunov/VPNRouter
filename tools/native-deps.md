@@ -10,7 +10,7 @@ VPNRouter runs several third-party native components. They are not NuGet package
 | upstream sing-box desktop fallback | SagerNet `1.13.14`; historical local fallback | `build.ps1` (`SingBoxVersion`) | bump only after generated-config and packaging checks; current release packaging uses the sing-box-vpnctl pin below |
 | sing-box-vpnctl core release (desktop shipment) | `PavelLizunov/sing-box-vpnctl` `v1.14.7-vpnctl.1`; archive SHA256 from the release's `SHA256SUMS` | `build.ps1` (`SingBoxVersion`, `SingBoxSha256`), `build-mac.sh` (`SB_DARWIN_VER`, `SB_DARWIN_SHA256`), `.github/workflows/build-linux.yml` (`SINGBOX_VPNCTL_VER`, `SINGBOX_VPNCTL_SHA256`), `test-windows-update.yml` cache key | take the new release's `SHA256SUMS`, run `gh attestation verify` on the archives, bump the pins together, then run the Windows update test and the packaging tests |
 | libbox.aar (Android shipment) | `libbox-legacy-1.14.7-vpnctl.1.aar` (API 21, no naive) from the same core release; SHA256 `9bce1ce11491cf08c8f5b5759e49724745a36f4f4e9f563962085ca6f1f494fe` | `.github/workflows/build-android.yml` and `android-compile.yml` (`LIBBOX_SOURCE_REPO`, `LIBBOX_RELEASE_TAG`, `LIBBOX_ASSET`, `LIBBOX_AAR_SHA256`) | bump tag, asset and SHA256 together in both workflows; the workflows also run `gh attestation verify`; older tags keep using `tooling-libbox-singbox-1.13.10` |
-| Zapret / winws | latest Flowseal release, fetched on demand | `ZapretUpdater` | upstream auto-resolved at runtime |
+| Zapret / winws | `Flowseal/zapret-discord-youtube` `1.10.4`, fetched on demand | `ZapretUpdater.CompatibleReleaseTag` | verify the next archive's layout, SHA256, Windows runtime, and upgrade behavior before changing the pin |
 | Telegram proxy (tg-ws-proxy) | Flowseal v1.10.0, CPython 3.14.10 embeddable x64, cffi 2.1.1 (cp314), cryptography 50.0.2 (cp311-abi3), certifi 2026.11.20 and pycparser 3.0 | `TgProxyUpdater` | pin the source archive, interpreter and exact wheel filenames by SHA256 and verify fresh and upgraded installations on Windows |
 
 ## Local sing-box-lx build helpers
@@ -34,7 +34,7 @@ Several components fetch or run executable code under the user's account, so int
 - **Desktop sing-box-lx** is built from immutable LX and AmneziaWG commits. Build metadata and config checks prove feature tags; release artifacts still require the normal release checksum and platform gates.
 - **libbox.aar** has a hard SHA256 CI gate and a build attestation check against the `sing-box-vpnctl` repository. Keep `LIBBOX_RELEASE_TAG`, `LIBBOX_ASSET` and `LIBBOX_AAR_SHA256` in lockstep; a mismatch is a hard failure.
 - **tg-ws-proxy, Python, and wheels** fail closed on SHA256 at install time. The client pins the GitHub source archive, python.org interpreter archive and each wheel digest. PyPI metadata must also match the pinned wheel name and digest.
-- **Zapret / winws** checks the GitHub release asset size and SHA256 before extraction and validates the required PE and driver files. The resolved release still depends on the upstream account. Record its tag, archive digest and installed winws.exe digest during acceptance.
+- **Zapret / winws** selects the canonical ZIP from the pinned immutable GitHub release, verifies its asset SHA256 before extraction, and validates the required PE and driver files. Record the tag, archive digest, and installed winws.exe digest during acceptance.
 
 ## 1.14 readiness
 
