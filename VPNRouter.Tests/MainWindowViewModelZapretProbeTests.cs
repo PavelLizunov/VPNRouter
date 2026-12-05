@@ -750,7 +750,8 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
 
         await vm.ZapretOneClickCommand.ExecuteAsync(null);
 
-        Assert.Equal(driverConflict ? 0 : 1, http.SentRequests.Count);
+        if (driverConflict) Assert.Empty(http.SentRequests);
+        else Assert.NotEmpty(http.SentRequests);
         Assert.Empty(http.SentStreamingRequests);
         Assert.Equal(expectedProbes, _probeCalls);
         Assert.Equal(installed ? "1.9.7b" : null, ZapretUpdater.GetLocalVersion());

@@ -49,3 +49,8 @@ Independent review found that a failed upgrade request would prevent OneTap
 from using an older installed package. The fallback checks that the package
 still exists and that the driver remains available. A first install continues
 to require a successful download.
+
+Hosted Windows CI reached the regression tests at `5a3240de`. Two cases
+expected a single metadata request, but the existing retry policy makes three
+attempts. The fixture now checks whether a request was made and asserts the
+package, probe, and driver-conflict outcomes independently of the retry count.
