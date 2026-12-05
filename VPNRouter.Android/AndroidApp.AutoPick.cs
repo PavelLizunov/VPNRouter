@@ -17,7 +17,7 @@ public partial class AndroidApp
 
     private sealed record AutoPickControls(Button Button, ContentControl Radio, TextBlock Title,
         TextBlock Detail, Border Badge, TextBlock Latency);
-    private sealed record AutoPickResult(AndroidSubscriptionRefresh.AutoPickSource Source, VlessServerEntry Row, int LatencyMs,
+    private sealed record AutoPickResult(AndroidSubscriptionRefresh.AutoPickSource Source, int LatencyMs,
         (long Handle, long Generation) Network);
 
     private AutoPickControls? _homeAutoPick;
@@ -25,6 +25,8 @@ public partial class AndroidApp
     private AutoPickStatus _homeAutoPickStatus;
     private AutoPickStatus _subscribeAutoPickStatus;
     private CancellationTokenSource? _autoPickRequest;
+    private TaskCompletionSource? _autoPickFinished;
+    private bool _autoPickForConnect;
     private bool _autoPickFromHome;
     private (int Checked, int Total) _autoPickProgress;
     private AutoPickResult? _autoPickResult;
@@ -91,13 +93,15 @@ public partial class AndroidApp
         controls.Button.IsVisible = visible;
         if (!visible) return;
         var result = CurrentAutoPickResult();
+        var saved = _homeSources?.AutoPickedServer;
+        var selected = _homeSources?.AutoPickSelected == true;
         var running = _autoPickRequest != null && _autoPickFromHome == home;
         var checking = running && _autoPickRequest is { IsCancellationRequested: false };
         var status = home ? _homeAutoPickStatus : _subscribeAutoPickStatus;
-        controls.Button.IsEnabled = _autoPickRequest == null || checking;
-        controls.Button.Classes.Set("home-picker-selected", result != null);
-        controls.Button.BorderThickness = new Thickness(result == null ? 0 : 1);
-        controls.Radio.Content = BuildHomePickerRadio(result != null);
+        controls.Button.IsEnabled = _autoPickRequest == null || (checking && !_autoPickForConnect);
+        controls.Button.Classes.Set("home-picker-selected", selected);
+        controls.Button.BorderThickness = new Thickness(selected ? 1 : 0);
+        controls.Radio.Content = BuildHomePickerRadio(selected);
         controls.Title.Text = Strings.SmpAutoPick;
         var detail = checking ? Strings.SmpAutoPickProgress(_autoPickProgress.Checked, _autoPickProgress.Total)
             : running ? Strings.SmpAutoPickStopping : status switch
@@ -105,10 +109,11 @@ public partial class AndroidApp
             AutoPickStatus.Failed => Strings.SmpAutoPickFailed,
             AutoPickStatus.Interrupted => Strings.SmpAutoPickInterrupted,
             AutoPickStatus.VpnActive => Strings.SmpAutoPickVpnOff,
-            _ => result is { } verified ? Strings.SmpAutoPickWinner(ServerDisplayName(verified.Row)) : Strings.SmpAutoPickHint,
+            _ when saved != null => Strings.SmpAutoPickWinner(ServerDisplayName(saved)),
+            _ => selected ? Strings.SmpAutoPickOnConnect : Strings.SmpAutoPickHint,
         };
         controls.Detail.Text = detail;
-        controls.Badge.IsVisible = !running && status == AutoPickStatus.Idle && result != null;
+        controls.Badge.IsVisible = selected && !running && status == AutoPickStatus.Idle && result != null;
         controls.Latency.Text = result is { } measured ? Strings.SmpAutoPickLatency(measured.LatencyMs) : string.Empty;
         AutomationProperties.SetName(controls.Button, $"{Strings.SmpAutoPick}. {detail}");
     }
@@ -131,51 +136,59 @@ public partial class AndroidApp
 
     private void CancelAutoPick(bool? home = null)
     {
-        if (home == null || _autoPickFromHome == home) _autoPickRequest?.Cancel();
+        if (home == null || (!_autoPickForConnect && _autoPickFromHome == home)) _autoPickRequest?.Cancel();
     }
 
-    private async Task PickVerifiedServerAsync(bool home)
+    private async Task<bool> PickVerifiedServerAsync(bool home, string? connectCommand = null, SubscriptionEntry? feed = null)
     {
-        if (!IsAutoPickSurfaceVisible(home)) return;
+        bool forConnect = connectCommand != null;
+        if (!forConnect && (_subscriptionConnectCommand != null || !IsAutoPickSurfaceVisible(home))) return false;
         if (_autoPickRequest != null)
         {
             CancelAutoPick(home);
             RefreshAutoPickProgress(home);
-            return;
+            return false;
         }
         if (!CanRunAutoPick())
         {
             SetAutoPickStatus(home, AutoPickStatus.VpnActive);
-            return;
+            return false;
         }
 
         var source = AndroidStorage.ReadAutoPickSource();
-        var candidates = AndroidSubscriptionRefresh.EnabledFeedExits(AndroidStorage.GetSubscriptions())
-            .Where(choice => SubscriptionServerPreference.CanAutoSelect(choice.Row)).ToArray();
-        if (candidates.Length == 0) return;
-        var command = MainActivity.ReadTunnelEvent();
-        if (command == null || MainActivity.ReadAutoPickNetwork() is not { } network)
+        List<SubscriptionEntry> feeds = feed == null ? AndroidStorage.GetSubscriptions() : [feed];
+        var candidates = AndroidSubscriptionRefresh.EnabledFeedExits(feeds)
+            .Where(choice => SubscriptionServerPreference.CanAutoSelect(choice.Row))
+            .OrderByDescending(choice => forConnect && choice.Feed.Id == source.FeedId &&
+                AndroidSubscriptionRefresh.RowIdentity(choice.Row) == source.RowKey).ToArray();
+        if (candidates.Length == 0) return false;
+        if (MainActivity.ReadTunnelEvent() is not { } command || (forConnect && !command.OwnsCommand(connectCommand)) ||
+            MainActivity.ReadAutoPickNetwork() is not { } network)
         {
             SetAutoPickStatus(home, AutoPickStatus.Interrupted);
-            return;
+            return false;
         }
         using var request = new CancellationTokenSource();
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _autoPickFinished = finished;
         _autoPickRequest = request;
         _autoPickFromHome = home;
+        _autoPickForConnect = forConnect;
         _autoPickProgress = (0, candidates.Length);
-        SetAutoPickStatus(home, AutoPickStatus.Idle);
         var status = AutoPickStatus.Failed;
 
-        bool StillOwnsChoice() => !request.IsCancellationRequested && IsAutoPickSurfaceVisible(home) &&
+        bool StillOwnsChoice() => !request.IsCancellationRequested && (forConnect || IsAutoPickSurfaceVisible(home)) &&
             command == MainActivity.ReadTunnelEvent() && source == AndroidStorage.ReadAutoPickSource();
         bool CanVerifyOnNetwork() => CanRunAutoPick() && network == MainActivity.ReadAutoPickNetwork();
         bool CanContinue() => StillOwnsChoice() && CanVerifyOnNetwork();
 
         try
         {
+            SetAutoPickStatus(home, AutoPickStatus.Idle);
+            RefreshAutoPickProgress(home);
             foreach (var candidate in candidates)
             {
-                if (!CanContinue()) return;
+                if (!CanContinue()) return false;
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(request.Token);
                 attempt.CancelAfter(TimeSpan.FromSeconds(6));
                 (bool ok, int latencyMs, string? err) result = default;
@@ -188,10 +201,11 @@ public partial class AndroidApp
                 _autoPickProgress.Checked++;
                 if (result.ok && result.latencyMs > 0 && !attempt.IsCancellationRequested && CanContinue() &&
                     ApplyServerSelection(candidate.Feed, candidate.Row,
-                        (result.latencyMs, network, source.DpiMode, source.Revision), CanContinue))
+                        (result.latencyMs, network, source.DpiMode, source.Revision), CanContinue, connectCommand))
                 {
                     status = AutoPickStatus.Idle;
-                    return;
+                    global::Android.Util.Log.Info("VpnRouter", $"Auto-select verified a server after {_autoPickProgress.Checked}/{candidates.Length} checks");
+                    return true;
                 }
                 RefreshAutoPickProgress(home);
             }
@@ -205,16 +219,23 @@ public partial class AndroidApp
         finally
         {
             _autoPickRequest = null;
+            _autoPickForConnect = false;
+            _autoPickFinished = null;
+            finished.SetResult();
             if (status != AutoPickStatus.Idle && !CanContinue())
-                status = AutoPickStatus.Idle;
+                status = forConnect && !request.IsCancellationRequested && command == MainActivity.ReadTunnelEvent()
+                    ? AutoPickStatus.Interrupted : AutoPickStatus.Idle;
             if (status is AutoPickStatus.Failed or AutoPickStatus.Interrupted)
                 global::Android.Util.Log.Info("VpnRouter", $"Auto-select checked {_autoPickProgress.Checked}/{candidates.Length} candidates ({status})");
             SetAutoPickStatus(home, status);
         }
+        return false;
     }
 
     private void RefreshAutoPickProgress(bool home)
     {
+        if (_autoPickForConnect) SetSubscriptionConnectProgress(
+            Strings.SmpAutoPickProgress(_autoPickProgress.Checked, _autoPickProgress.Total));
         var controls = home ? _homeAutoPick : _subscribeAutoPick;
         if (controls?.Button.IsVisible == true)
             RefreshAutoPickRow(controls, home, visible: true);

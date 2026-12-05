@@ -9,6 +9,8 @@ internal sealed record AndroidSimpleHomeSources(
     bool HasSubscription,
     VlessServerEntry? Server,
     AndroidSubscriptionRefresh.FeedRow? Selected,
+    bool AutoPickSelected,
+    VlessServerEntry? AutoPickedServer,
     IReadOnlyList<AndroidSubscriptionRefresh.FeedRow> Rows,
     bool HasRefreshableSubscriptions,
     bool HasOnlyHops,
@@ -20,29 +22,25 @@ internal sealed record AndroidSimpleHomeSources(
 
     internal static AndroidSimpleHomeSources Read(
         List<VlessServerEntry> standalone, List<SubscriptionEntry> feeds,
-        Func<string, string?> read, JsonSerializerOptions options)
+        Func<string, string?> read, JsonSerializerOptions options, bool legacyPin = false)
     {
         var mode = AndroidSubscriptionRefresh.ReadMode(read);
-        var hasSubscription = AndroidSubscriptionRefresh.HasActiveSubscription(read, () => feeds);
+        var activeFeed = mode == "subscribe" ? AndroidSubscriptionRefresh.ActiveFeed(read, feeds) : null;
+        var hasSubscription = activeFeed != null;
         var selected = hasSubscription ? AndroidSubscriptionRefresh.FindFeedRow(feeds, read) : null;
+        var autoPickSelected = AndroidSubscriptionRefresh.IsAutoPickSelected(activeFeed, selected, read, legacyPin);
+        var autoPickedServer = autoPickSelected && AndroidSubscriptionRefresh.HasAutoPickedRow(read) ? selected?.Row : null;
         var server = mode != "subscribe" || selected == null
             ? AndroidSubscriptionRefresh.ResolveActiveServer(standalone, feeds, mode, read, null, options)
             : selected.Row;
         var rows = AndroidSubscriptionRefresh.EnabledFeedExits(feeds)
             .Where(row => !string.IsNullOrWhiteSpace(row.Row.Server)).ToArray();
-        var id = read(AndroidSubscriptionRefresh.SelectedFeedId);
-        var activeFeedId = selected?.Feed.Id;
-        if (activeFeedId == null && hasSubscription)
-        {
-            var url = read(AndroidSubscriptionRefresh.SubscriptionUrl);
-            activeFeedId = feeds.Find(feed => feed is { Enabled: true } && feed.Url == url &&
-                (id == null || feed.Id == id))?.Id;
-        }
         var eligible = feeds.Where(IsAssistantEligible).ToArray();
-        return new(mode, hasSubscription || (mode == "subscribe" && server == null), server, selected, rows,
+        return new(mode, hasSubscription || (mode == "subscribe" && server == null), server, selected,
+            autoPickSelected, autoPickedServer, rows,
             feeds.Any(feed => feed is { Enabled: true } && !string.IsNullOrWhiteSpace(feed.Url)),
             AndroidSubscriptionRefresh.HasSingleHopOnlyFeed(feeds),
-            eligible.Length > 0, PickAssistantFeed(eligible, activeFeedId));
+            eligible.Length > 0, PickAssistantFeed(eligible, activeFeed?.Id));
     }
 
     private static bool IsAssistantEligible(SubscriptionEntry feed) =>

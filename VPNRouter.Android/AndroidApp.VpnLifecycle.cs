@@ -3,8 +3,10 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
 using System;
+using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using UiIcons = VPNRouter.Core.Services.UiIcons;
+using Strings = VPNRouter.Core.Localization.Strings;
 
 namespace VPNRouter.Android;
 
@@ -12,6 +14,73 @@ public partial class AndroidApp
 {
     private bool _lifecycleEventsAttached;
     private VpnConnectionState _homeHeroState;
+    private readonly DateTimeOffset _subscriptionConnectSessionStart = DateTimeOffset.UtcNow;
+    private string? _subscriptionConnectCommand;
+    private string? _subscriptionConnectProgress;
+
+    internal async Task<string?> PrepareSubscriptionConnectAsync(string command)
+    {
+        var (feed, revision) = AndroidStorage.ReadConnectSubscription();
+        if (_autoPickFinished is { } previousScan) await previousScan.Task;
+        if (feed == null || !AndroidStorage.IsCurrentUiCommand(command)) return null;
+
+        _subscriptionConnectCommand = command;
+        try
+        {
+            if (AndroidSubscriptionRefresh.ShouldRefreshOnConnect(feed, _subscriptionConnectSessionStart, DateTimeOffset.UtcNow))
+            {
+                SetSubscriptionConnectProgress(Localization.SmpQrSubscriptionFetching);
+                int count = await RefreshStoredSubscriptionAsync(feed, selectingCommand: null, importRevision: revision);
+                global::Android.Util.Log.Info("VpnRouter", count > 0
+                    ? $"Subscription Connect refreshed {count} server(s)" : "Subscription Connect kept the cached list");
+                UpdateConfigSummary();
+                RebuildSubsList();
+            }
+
+            if (!AndroidStorage.IsCurrentUiCommand(command)) return null;
+            var (currentFeed, currentRevision) = AndroidStorage.ReadConnectSubscription();
+            if (currentFeed == null || currentFeed.Id != feed.Id || currentFeed.Url != feed.Url || currentRevision != revision)
+                return Localization.TunnelError("config-invalid");
+            var sources = AndroidStorage.ReadSimpleHomeSources();
+            if (!sources.AutoPickSelected || currentFeed.Servers?.Any(SubscriptionServerPreference.CanAutoSelect) != true ||
+                !CanRunAutoPick() || CurrentAutoPickResult() != null)
+                return null;
+
+            if (await PickVerifiedServerAsync(home: true, connectCommand: command, feed: currentFeed)) return null;
+            return _homeAutoPickStatus == AutoPickStatus.Interrupted ? Strings.SmpAutoPickInterrupted : Strings.SmpAutoPickFailed;
+        }
+        catch (Exception ex) when (ex is UnsupportedSubscriptionChainException or UnsupportedServerOptionException)
+        {
+            UpdateConfigSummary();
+            RebuildSubsList();
+            return ex.Message;
+        }
+        finally
+        {
+            if (_subscriptionConnectCommand == command)
+            {
+                _subscriptionConnectCommand = null;
+                SetSubscriptionConnectProgress(null);
+            }
+        }
+    }
+
+    private void SetSubscriptionConnectProgress(string? progress)
+    {
+        _subscriptionConnectProgress = progress;
+        if (_ctaConnecting == null) return;
+        bool canCancel = progress != null;
+        _ctaConnecting.Content = canCancel ? $"{progress}  ·  {Strings.SmpCtaCancel}" : Strings.SmpCtaWait;
+        _ctaConnecting.IsEnabled = _ctaConnecting.IsHitTestVisible = _ctaConnecting.Focusable = canCancel;
+    }
+
+    private void CancelSubscriptionConnect()
+    {
+        if (_subscriptionConnectCommand is not { } command || !AndroidStorage.IsCurrentUiCommand(command)) return;
+        CancelAutoPick();
+        SetSubscriptionConnectProgress(null);
+        MainActivity.Instance?.RequestDisconnect();
+    }
 
     private string? ReserveConnectCommand()
     {
@@ -32,7 +101,9 @@ public partial class AndroidApp
         {
             BindSimpleInput(preserveEdit: true);
             var input = (_serverInput?.Text ?? string.Empty).Trim();
-            if (AndroidStorage.SubscriptionToRefresh(input) is { } subscriptionUrl)
+            var edited = AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput());
+            if ((edited || !AndroidStorage.HasActiveSubscription()) &&
+                AndroidStorage.SubscriptionToRefresh(input) is { } subscriptionUrl)
             {
                 if (_serverInputError != null) _serverInputError.IsVisible = false;
                 await ApplyScannedSubscriptionUrlAsync(subscriptionUrl);
@@ -40,7 +111,7 @@ public partial class AndroidApp
             }
 
             string? command = null;
-            if (AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput()))
+            if (edited)
             {
                 command = ReserveConnectCommand();
                 if (command == null || !TrySaveServerInput(command)) return;

@@ -17,6 +17,10 @@ internal static class AndroidSubscriptionRefresh
     internal const string SubscriptionUrl = "subscription_url";
     internal const string SelectedFeedId = "selected_subscription_id";
     internal const string SelectedFeedRow = "selected_subscription_row";
+    internal const string FeedSelection = "subscription_selection_mode";
+    private const string DefaultSelection = "default";
+    private const string ManualSelection = "manual";
+    private const string AutomaticSelection = "auto";
     internal const string ManualUri = "vless_uri";
     internal const string ConfigMode = "config_mode";
     private const string ResolvedCommand = "vpn_resolved_server_command";
@@ -79,7 +83,7 @@ internal static class AndroidSubscriptionRefresh
     // The caller holds the preference transaction through read, selection check and commit.
     internal static bool Save(SubscriptionEntry refreshed, bool rejected, string? selectingCommand,
         Func<string, string?> read, Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options,
-        string? importRevision)
+        string? importRevision, bool legacyPin = false)
     {
         if (read(ImportRevision) != importRevision)
             throw new InvalidOperationException("Subscription changed during refresh.");
@@ -110,6 +114,10 @@ internal static class AndroidSubscriptionRefresh
         var retained = prepared && resolvedFeed == null ? ReadRetainedManual(read) : null;
         var oldRows = affected.SelectMany(s => s.Servers ?? []).Where(row => row != null).ToList();
         var previousRows = affected[0].Servers ?? [];
+        var migrated = selectingCommand == null && legacyPin && read(FeedSelection) == null &&
+            (read(SelectedFeedRow) != null || !string.IsNullOrEmpty(read(SelectedName))) &&
+            ReadMode(read) == "subscribe" && ReadRetainedManual(read) == null &&
+            FindFeedRow(subscriptions, read) is { } legacy && affected.Contains(legacy.Feed) ? legacy : null;
         foreach (var current in affected) CopyCache(refreshed, current);
 
         var updates = new Dictionary<string, string?>();
@@ -117,16 +125,22 @@ internal static class AndroidSubscriptionRefresh
         bool superseded = selectingCommand != null && !IsCurrentSelection(selectingCommand, read);
         RemoveSupersededCopies(refreshed.Url, oldRows, subscriptions, read, options, updates,
             preserveSelection: superseded && !rejected, rejected: rejected);
+        if (migrated != null)
+        {
+            BindFeed(updates, migrated.Feed, migrated.Row);
+            updates[FeedSelection] = ManualSelection;
+        }
         bool selected = !rejected && selectingCommand != null && !superseded;
         if (selected)
         {
             affected[0].Enabled = true;
             SelectFeedRow(updates, affected[0], refreshed.Servers.FirstOrDefault(row => !row.IsTurnRelay));
         }
-        else if (!rejected && !superseded && ReadMode(read) == "subscribe" && read(SelectedFeedId) == refreshed.Id &&
-            read(SubscriptionUrl) == refreshed.Url && ReadRetainedManual(read) == null)
+        else if (!rejected && !superseded && ReadMode(read) == "subscribe" &&
+            (migrated != null || (read(SelectedFeedId) == refreshed.Id && read(SubscriptionUrl) == refreshed.Url)) &&
+            ReadRetainedManual(read) == null)
         {
-            var identity = read(SelectedFeedRow);
+            var identity = migrated == null ? read(SelectedFeedRow) : RowIdentity(migrated.Row);
             if (!refreshed.Servers.Any(row => RowIdentity(row) == identity))
             {
                 var previous = identity == null ? null : previousRows.Find(row => row != null && RowIdentity(row) == identity);
@@ -137,7 +151,8 @@ internal static class AndroidSubscriptionRefresh
                     : route == null ? null : refreshed.Servers.FirstOrDefault(row => SubscriptionEntry.RouteKey(row, refreshed.Servers) == route);
                 if (equivalent != null)
                     BindFeed(updates, affected[0], equivalent);
-                else if (identity?.StartsWith(DnsttRowPrefix, StringComparison.Ordinal) != true &&
+                else if (migrated == null && read(FeedSelection) is not (ManualSelection or AutomaticSelection) &&
+                    identity?.StartsWith(DnsttRowPrefix, StringComparison.Ordinal) != true &&
                     previous?.IsNativeTransport != true && string.IsNullOrEmpty(previous?.DetourVia))
                 {
                     var name = read(SelectedName);
@@ -206,6 +221,7 @@ internal static class AndroidSubscriptionRefresh
         var target = servers[targetIndex];
         updates[SelectedFeedId] = null;
         updates[SelectedFeedRow] = null;
+        updates[FeedSelection] = null;
         updates[StandaloneServers] = JsonSerializer.Serialize(servers, options);
         updates[SelectedName] = target.Name;
         updates[ManualUri] = targetUri;
@@ -257,6 +273,7 @@ internal static class AndroidSubscriptionRefresh
         var index = VPNRouter.Core.Services.FreeConfigs.FreeConfigSelection.SelectOrAdd(servers, server);
         updates[SelectedFeedId] = null;
         updates[SelectedFeedRow] = null;
+        updates[FeedSelection] = null;
         updates[StandaloneServers] = JsonSerializer.Serialize(servers, options);
         updates[SelectedName] = servers[index].Name;
         updates[ManualUri] = uri;
@@ -279,9 +296,11 @@ internal static class AndroidSubscriptionRefresh
         updates[SubscriptionUrl] = feed?.Url;
     }
 
-    private static void SelectFeedRow(Dictionary<string, string?> updates, SubscriptionEntry feed, VlessServerEntry? row)
+    private static void SelectFeedRow(Dictionary<string, string?> updates, SubscriptionEntry feed, VlessServerEntry? row,
+        string selection = DefaultSelection)
     {
         BindFeed(updates, feed, row);
+        updates[FeedSelection] = selection;
         updates[ManualUri] = null;
         updates[LegacyManualOwner] = null;
         updates[ConfigMode] = "subscribe";
@@ -307,7 +326,7 @@ internal static class AndroidSubscriptionRefresh
         feed.Enabled = true;
         var changes = new Dictionary<string, string?> { [Subscriptions] = JsonSerializer.Serialize(subscriptions, options) };
         if (command == null) changes[SupersededSelection] = read(UiCommand);
-        SelectFeedRow(changes, feed, row);
+        SelectFeedRow(changes, feed, row, requireVerifiedSource ? AutomaticSelection : ManualSelection);
         return commit(changes);
     }
 
@@ -353,6 +372,7 @@ internal static class AndroidSubscriptionRefresh
                     var target = same ?? next.Find(f => f is { Enabled: true, Servers.Count: > 0 })
                         ?? next.Find(f => f is { Enabled: true });
                     BindFeed(changes, target, target?.Servers?.FirstOrDefault(row => !row.IsTurnRelay));
+                    changes[FeedSelection] = DefaultSelection;
                     changes[SupersededSelection] = read(UiCommand);
                     if (retainedManual != null)
                     {
@@ -377,7 +397,7 @@ internal static class AndroidSubscriptionRefresh
             [SupersededSelection] = read(UiCommand),
             [ConfigMode] = mode,
             [Subscriptions] = JsonSerializer.Serialize(feeds, options),
-            [SelectedName] = null, [SelectedFeedId] = null, [SelectedFeedRow] = null,
+            [SelectedName] = null, [SelectedFeedId] = null, [SelectedFeedRow] = null, [FeedSelection] = null,
             [SubscriptionUrl] = null, [LegacyManualOwner] = null, [ManualUri] = null
         };
         if (mode == "manual")
@@ -396,7 +416,8 @@ internal static class AndroidSubscriptionRefresh
                 ?? enabled.Find(f => read(SubscriptionUrl) == f.Url) ?? enabled.FirstOrDefault();
             if (source != null)
             {
-                SelectFeedRow(changes, source, choice?.Row ?? source.Servers.FirstOrDefault(row => !row.IsTurnRelay));
+                SelectFeedRow(changes, source, choice?.Row ?? source.Servers.FirstOrDefault(row => !row.IsTurnRelay),
+                    choice == null ? DefaultSelection : read(FeedSelection) ?? ManualSelection);
             }
             else changes[SubscriptionUrl] = feeds.FirstOrDefault(f => f?.Enabled == true)?.Url;
         }
@@ -427,6 +448,7 @@ internal static class AndroidSubscriptionRefresh
             if (retired != null) changes[ManualUri] = null;
         }
         BindFeed(changes, null, null);
+        changes[FeedSelection] = null;
         commit(changes);
     }
 
@@ -599,21 +621,43 @@ internal static class AndroidSubscriptionRefresh
         _ => string.IsNullOrEmpty(read(SubscriptionUrl)) ? "manual" : "subscribe"
     };
 
-    internal static bool HasActiveSubscription(Func<string, string?> read, Func<List<SubscriptionEntry>> getFeeds)
+    internal static bool HasActiveSubscription(Func<string, string?> read, Func<List<SubscriptionEntry>> getFeeds) =>
+        ActiveSubscription(read, getFeeds) != null;
+
+    internal static SubscriptionEntry? ActiveSubscription(Func<string, string?> read,
+        Func<List<SubscriptionEntry>> getFeeds) =>
+        ReadMode(read) == "subscribe" ? ActiveFeed(read, getFeeds()) : null;
+
+    internal static SubscriptionEntry? ActiveFeed(Func<string, string?> read, List<SubscriptionEntry> feeds)
     {
-        if (ReadMode(read) != "subscribe") return false;
         var name = read(SelectedName);
         if (ReadRetainedManual(read) is { } manual &&
             (string.IsNullOrEmpty(name) || string.Equals(name, manual.Name, StringComparison.OrdinalIgnoreCase)))
-            return false;
+            return null;
 
-        var feeds = getFeeds();
-        if (FindFeedRow(feeds, read) != null) return true;
+        if (FindFeedRow(feeds, read) is { } choice) return choice.Feed;
         var url = read(SubscriptionUrl);
         var id = read(SelectedFeedId);
-        return !string.IsNullOrWhiteSpace(url) &&
-            feeds.Exists(feed => feed is { Enabled: true } && feed.Url == url && (id == null || feed.Id == id));
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        return feeds.Find(feed => feed is { Enabled: true } && feed.Url == url && (id == null || feed.Id == id));
     }
+
+    internal static bool ShouldRefreshOnConnect(SubscriptionEntry feed, DateTimeOffset sessionStart, DateTimeOffset now) =>
+        feed.Servers is not { Count: > 0 } || feed.LastRefreshedAt is not { } last ||
+        last < sessionStart || now - last >= TimeSpan.FromMinutes(5);
+
+    internal static bool IsAutoPickSelected(SubscriptionEntry? feed, FeedRow? selected, Func<string, string?> read,
+        bool legacyPin) =>
+        feed != null && (read(FeedSelection) switch
+        {
+            AutomaticSelection => true,
+            ManualSelection => false,
+            _ => !(legacyPin && read(FeedSelection) == null && selected != null) &&
+                (selected == null || SubscriptionServerPreference.CanAutoSelect(selected.Row)) &&
+                feed.Servers?.Any(SubscriptionServerPreference.CanAutoSelect) == true,
+        });
+
+    internal static bool HasAutoPickedRow(Func<string, string?> read) => read(FeedSelection) == AutomaticSelection;
 
     internal static string? SubscriptionToRefresh(string input, string mode, Func<string, string?> read,
         Func<List<SubscriptionEntry>> getFeeds)

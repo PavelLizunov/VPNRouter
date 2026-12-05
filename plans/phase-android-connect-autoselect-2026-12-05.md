@@ -35,4 +35,37 @@ tunnel log; selection progress is recorded in Android Logcat.
 
 ## Outcome
 
-Pending implementation and verification.
+Cold app Connect refreshes its active registration before resolving the command.
+A cache fetched in the current process can be reused for five minutes. A
+transient fetch failure retains the previous cache. An authoritative rejection
+evicts it. A superseded command cannot save the verified winner or start the
+tunnel. A saved legacy pin with ambiguous provenance is retained, and a removed
+pin stays unavailable until the user chooses another server.
+
+The standard WINBRAT pre-commit hook passed on the staged implementation.
+The Release solution build reported zero errors, the hook passed 555 tests
+with seven skips, and the focused Android subscription and Home suite passed
+99 of 99. The worker had eight logical CPUs at 1% load, 12,810 MiB free RAM,
+zero MiB pagefile use, 23.91 GiB free disk, and no competing build. SDK 10.0.404
+and the installed Android 36 packs produced the x86_64 Release lab APK with
+zero errors. The packaged libbox matched the pinned 1.14.7 AAR. The worker
+checkout and scratch SDK were removed and its lease was released.
+
+The Android 16 lab accepted an in-place installation over its earlier
+test-signed build and retained settings. A two-row synthetic feed with one
+working relay verified the second candidate without an Auto-select tap.
+The connected Home showed a selected radio and the chosen name without
+a stale latency badge. Reopening the app preserved that indicator. On the
+next Connect, the feed returned two rows in reverse order and renamed the
+working row. The app fetched the list before checking candidates, verified
+the renamed row, and connected with the updated label visible. After choosing
+that row manually, a further restart and refresh preserved its exact endpoint,
+updated its display name, and connected without invoking the scanner.
+
+The independent review caught a legacy pin falling through to a same-name
+neighbor. The refresh transaction now stores the manual pin and the tests
+exercise both name-only and exact legacy preferences. The review also found a
+second selected radio in search results, which now follow the saved mode.
+
+Real mobile LTE and the signed ARM64 upgrade were outside the lab scenario.
+GitHub PR CI provides the standard ARM64 APK and remaining cross-platform checks.

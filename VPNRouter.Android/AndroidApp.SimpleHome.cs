@@ -211,7 +211,7 @@ public partial class AndroidApp
         _homeSourceButton.IsVisible = hasConfig;
         var custom = sources.Mode == "custom";
         var subscription = sources.HasSubscription;
-        _homeSourceKind!.Text = CurrentAutoPickResult() != null ? Strings.SmpAutoPick : custom ? Strings.SmpKindCustom :
+        _homeSourceKind!.Text = sources.AutoPickedServer != null ? Strings.SmpAutoPick : custom ? Strings.SmpKindCustom :
             subscription ? $"{Strings.SmpKindSubscription} · {Strings.SmpKindServers(sources.Rows.Count)}" :
             Strings.SmpKindServer;
         var customName = custom ? AndroidStorage.GetCustomConfigName() : null;

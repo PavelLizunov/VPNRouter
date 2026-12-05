@@ -21,6 +21,136 @@ public class AndroidSubscriptionRefreshTests
         """;
 
     [Theory]
+    [InlineData(200, false, false)]
+    [InlineData(503, false, false)]
+    [InlineData(200, true, false)]
+    [InlineData(200, false, true)]
+    public async Task ColdConnect_refreshes_the_active_registration_before_resolving_the_exact_pin(
+        int status, bool rejected, bool superseded)
+    {
+        var first = VlessUriParser.Parse(OldTargetUri);
+        var secondUri = FreshUri.Replace("#fresh", "#old%20target", StringComparison.Ordinal);
+        var second = VlessUriParser.Parse(secondUri);
+        var feed = new SubscriptionEntry { Id = "active", Url = Feed, Servers = [first, second] };
+        var other = new SubscriptionEntry { Id = "other", Url = Feed, Servers = [first] };
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { other, feed }),
+        });
+        prefs.Select(feed, second);
+        const string command = "connect";
+        prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = command });
+        var active = Assert.IsType<SubscriptionEntry>(AndroidSubscriptionRefresh.ActiveSubscription(prefs.Read, () => prefs.Feeds));
+        Assert.Equal(feed.Id, active.Id);
+
+        var body = rejected ? UnsupportedBody : $"{secondUri}\n{OldTargetUri}";
+        var reply = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var previous = SubscriptionFetcher.Http;
+        SubscriptionFetcher.Http = superseded ? new OrderedHttp(_ => reply.Task) : new FakeHttpClient().Setup(Feed, body, status);
+        try
+        {
+            var refresh = AndroidSubscriptionRefresh.RefreshAsync(active, prefs.ImportRevision, (updated, reject, revision) =>
+                AndroidSubscriptionRefresh.Save(updated, reject, null, prefs.Read, prefs.Commit,
+                    JsonSerializerOptions.Default, revision));
+            if (superseded)
+            {
+                prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "stop" });
+                reply.SetResult(body);
+            }
+            if (rejected)
+                await Assert.ThrowsAsync<UnsupportedSubscriptionChainException>(() => refresh);
+            else
+                Assert.Equal(status == 200 ? 2 : 0, await refresh);
+        }
+        finally
+        {
+            reply.TrySetResult(body);
+            SubscriptionFetcher.Http = previous;
+        }
+
+        Assert.Equal(rejected || superseded ? null : second.Server, prefs.Resolve(command)?.Server);
+        if (!rejected && !superseded)
+        {
+            var cache = prefs.Feeds.Single(f => f.Id == active.Id);
+            Assert.Equal(status == 200 ? second.Server : first.Server, cache.Servers[0].Server);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ColdConnect_keeps_an_unavailable_legacy_pin_instead_of_using_its_same_name_neighbor(bool exact)
+    {
+        var pinned = VlessUriParser.Parse(OldTargetUri);
+        var replacement = VlessUriParser.Parse(FreshUri);
+        replacement.Name = pinned.Name;
+        var saved = new SubscriptionEntry { Id = "active", Url = Feed, Servers = [pinned] };
+        var initial = new Dictionary<string, string>
+        {
+            [AndroidSubscriptionRefresh.ConfigMode] = "subscribe",
+            [AndroidSubscriptionRefresh.SubscriptionUrl] = saved.Url,
+            [AndroidSubscriptionRefresh.SelectedName] = pinned.Name,
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { saved }),
+        };
+        if (exact)
+        {
+            initial[AndroidSubscriptionRefresh.SelectedFeedId] = saved.Id;
+            initial[AndroidSubscriptionRefresh.SelectedFeedRow] = AndroidSubscriptionRefresh.RowIdentity(pinned);
+        }
+        using var prefs = new PreferenceFile(initial);
+        var refreshed = new SubscriptionEntry { Id = saved.Id, Url = saved.Url, Servers = [replacement] };
+
+        AndroidSubscriptionRefresh.Save(refreshed, false, null, prefs.Read, prefs.Commit,
+            JsonSerializerOptions.Default, prefs.ImportRevision, legacyPin: true);
+
+        var home = AndroidSimpleHomeSources.Read([], prefs.Feeds, prefs.Read, JsonSerializerOptions.Default, legacyPin: true);
+        Assert.False(home.AutoPickSelected);
+        Assert.Null(prefs.Resolve("qr-command"));
+        Assert.Equal(AndroidSubscriptionRefresh.RowIdentity(pinned), prefs.Read(AndroidSubscriptionRefresh.SelectedFeedRow));
+    }
+
+    [Fact]
+    public void ColdConnect_does_not_reuse_a_freshness_timestamp_from_an_earlier_app_process()
+    {
+        var opened = DateTimeOffset.UtcNow;
+        var feed = new SubscriptionEntry { Servers = [VlessUriParser.Parse(OldTargetUri)] };
+
+        feed.LastRefreshedAt = opened.AddSeconds(-1);
+        Assert.True(AndroidSubscriptionRefresh.ShouldRefreshOnConnect(feed, opened, opened));
+        feed.LastRefreshedAt = opened;
+        Assert.False(AndroidSubscriptionRefresh.ShouldRefreshOnConnect(feed, opened, opened.AddMinutes(1)));
+        Assert.True(AndroidSubscriptionRefresh.ShouldRefreshOnConnect(feed, opened, opened.AddMinutes(5)));
+        feed.Servers.Clear();
+        Assert.True(AndroidSubscriptionRefresh.ShouldRefreshOnConnect(feed, opened, opened.AddMinutes(1)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AutoSelect_for_connect_publishes_only_for_the_owning_command(bool superseded)
+    {
+        var old = VlessUriParser.Parse(OldTargetUri);
+        var winner = VlessUriParser.Parse(FreshUri);
+        var feed = new SubscriptionEntry { Id = "active", Url = Feed, Servers = [old, winner] };
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.ConfigMode] = "subscribe",
+            [AndroidSubscriptionRefresh.SubscriptionUrl] = feed.Url,
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed }),
+        });
+        const string command = "qr-command";
+        if (superseded)
+            prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "stop" });
+
+        var saved = AndroidSubscriptionRefresh.SaveFeedSelection(feed, winner, command, prefs.Feeds, prefs.Read,
+            prefs.Commit, JsonSerializerOptions.Default, requireVerifiedSource: true);
+
+        Assert.Equal(!superseded, saved);
+        Assert.Equal(superseded ? null : winner.Server, prefs.Resolve(command)?.Server);
+        Assert.Equal(!superseded, AndroidSubscriptionRefresh.HasAutoPickedRow(prefs.Read));
+    }
+
+    [Theory]
     [InlineData(null, true, true, true)]
     [InlineData(null, false, true, false)]
     [InlineData("subscribe", true, true, true)]

@@ -128,6 +128,7 @@ public static class AndroidStorage
             if (previous != null) editor.PutString(KeySubscriptions, JsonSerializer.Serialize(previous, JsonOptions));
             editor.Remove(AndroidSubscriptionRefresh.SelectedFeedId);
             editor.Remove(AndroidSubscriptionRefresh.SelectedFeedRow);
+            editor.Remove(AndroidSubscriptionRefresh.FeedSelection);
             if (string.IsNullOrWhiteSpace(value)) editor.Remove(KeySubscriptionUrl);
             else editor.PutString(KeySubscriptionUrl, value);
             return editor.Commit();
@@ -218,7 +219,11 @@ public static class AndroidStorage
 
     internal static bool SaveSubscriptionRefresh(SubscriptionEntry entry, bool rejected, string? selectingCommand, string? importRevision) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.Save(entry, rejected, selectingCommand,
-            key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions, importRevision));
+            key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions, importRevision,
+            legacyPin: HasLegacySubscriptionPin(prefs)));
+
+    private static bool HasLegacySubscriptionPin(ISharedPreferences prefs) =>
+        prefs.Contains(KeyAutoSelectBest) && !prefs.GetBoolean(KeyAutoSelectBest, false);
 
     internal static void PruneSubServerDuplicatesOnce()
     {
@@ -456,7 +461,16 @@ public static class AndroidStorage
 
     internal static AndroidSimpleHomeSources ReadSimpleHomeSources() =>
         WithCommandPreferences(prefs => AndroidSimpleHomeSources.Read(GetServers(), GetSubscriptions(),
-            key => prefs.GetString(key, null), JsonOptions));
+            key => prefs.GetString(key, null), JsonOptions,
+            legacyPin: HasLegacySubscriptionPin(prefs)));
+
+    internal static (SubscriptionEntry? Feed, string? ImportRevision) ReadConnectSubscription() =>
+        WithCommandPreferences(prefs =>
+        {
+            string? Read(string key) => prefs.GetString(key, null);
+            return (AndroidSubscriptionRefresh.ActiveSubscription(Read, GetSubscriptions),
+                Read(AndroidSubscriptionRefresh.ImportRevision));
+        });
 
     internal static bool HasActiveSubscription() =>
         WithCommandPreferences(prefs =>
@@ -1042,7 +1056,7 @@ public static class AndroidStorage
             {
                 KeyVlessUri, KeySubscriptionUrl, KeyServersJson, AndroidSubscriptionRefresh.LegacyManualOwner,
                 KeySelectedServerName, AndroidSubscriptionRefresh.SelectedFeedId, AndroidSubscriptionRefresh.SelectedFeedRow,
-                AndroidSubscriptionRefresh.ImportRevision,
+                AndroidSubscriptionRefresh.ImportRevision, AndroidSubscriptionRefresh.FeedSelection,
                 AndroidSubscriptionRefresh.SupersededSelection, KeyLanguage, KeyTheme,
                 KeySubscriptions, KeyPerAppMode, KeyPerAppPackages,
                 KeyPerAppLastMode, KeyRoutingMode, KeyBypassRussianTraffic,

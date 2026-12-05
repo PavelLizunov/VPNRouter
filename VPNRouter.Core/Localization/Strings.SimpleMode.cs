@@ -151,6 +151,7 @@ public static partial class Strings
     public static string SmpPinnedServer => Ru ? "Вручную" : "Manual";
     internal static string SmpAutoPick => Ru ? "Автовыбор" : "Auto-select";
     internal static string SmpAutoPickHint => Ru ? "Проверит серверы и выберет рабочий" : "Tests servers and picks a working one";
+    internal static string SmpAutoPickOnConnect => Ru ? "Выберет сервер при подключении" : "Picks a server when you connect";
     internal static string SmpAutoPickChecking => Ru ? "Проверяем серверы…" : "Checking servers…";
     internal static string SmpAutoPickFailed => Ru ? "Не удалось подтвердить ни один сервер. Выбор не изменён." : "No server could be verified. Your selection is unchanged.";
     internal static string SmpAutoPickProgress(int completed, int total) => Ru
