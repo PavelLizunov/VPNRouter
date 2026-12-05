@@ -180,26 +180,32 @@ public class ZapretUpdater
                     hre);
             }
 
-            using var doc = JsonDocument.Parse(resp);
+            using var doc = ParseReleaseMetadata(resp);
             var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("assets", out var assets)
+                || assets.ValueKind != JsonValueKind.Array)
+                throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Invalid Flowseal release metadata.");
             if (!root.TryGetProperty("tag_name", out var tag) || tag.ValueKind != JsonValueKind.String
                 || tag.GetString() != CompatibleReleaseTag)
                 throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Unexpected Flowseal release tag.");
 
             string? zipUrl = null;
             string? digest = null;
-            long? expectedSize = null;
-            foreach (var asset in root.GetProperty("assets").EnumerateArray())
+            long expectedSize = 0;
+            foreach (var asset in assets.EnumerateArray())
             {
-                if (asset.GetProperty("name").GetString() == CompatibleAssetName)
-                {
-                    zipUrl = asset.GetProperty("browser_download_url").GetString();
-                    if (asset.TryGetProperty("digest", out var digestProperty) && digestProperty.ValueKind == JsonValueKind.String)
-                        digest = digestProperty.GetString();
-                    if (asset.TryGetProperty("size", out var sizeProp) && sizeProp.ValueKind == JsonValueKind.Number)
-                        expectedSize = sizeProp.GetInt64();
-                    break;
-                }
+                if (asset.ValueKind != JsonValueKind.Object || !asset.TryGetProperty("name", out var name)
+                    || name.ValueKind != JsonValueKind.String)
+                    throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Invalid Flowseal release asset metadata.");
+                if (name.GetString() != CompatibleAssetName) continue;
+                if (!asset.TryGetProperty("browser_download_url", out var downloadUrl) || downloadUrl.ValueKind != JsonValueKind.String)
+                    throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Unexpected Zapret release asset location.");
+                zipUrl = downloadUrl.GetString();
+                if (asset.TryGetProperty("digest", out var digestProperty) && digestProperty.ValueKind == JsonValueKind.String)
+                    digest = digestProperty.GetString();
+                if (asset.TryGetProperty("size", out var sizeProp) && sizeProp.ValueKind == JsonValueKind.Number)
+                    sizeProp.TryGetInt64(out expectedSize);
+                break;
             }
 
             if (zipUrl == null)
@@ -224,7 +230,7 @@ public class ZapretUpdater
             using var installLock = OpenInstallLock(runtimeRoot);
             StatusChanged?.Invoke($"Downloading {CompatibleReleaseTag}...");
             _logger.Information("[ZapretUpdater] Downloading: {Url} (expected {Size} bytes)",
-                zipUrl, expectedSize?.ToString() ?? "unknown");
+                zipUrl, expectedSize);
 
             var tempZip = Path.Combine(runtimeRoot, $"vpnr-zapret-{Guid.NewGuid():N}.zip");
             try
@@ -253,21 +259,18 @@ public class ZapretUpdater
                             int read;
                             while ((read = await response.Body.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
                             {
-                                if (file.Position + read > (expectedSize ?? MaxArchiveBytes))
+                                if (file.Position + read > expectedSize)
                                     throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "The Zapret archive exceeded its expected size.");
                                 await file.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
                             }
                         }
 
-                        if (expectedSize.HasValue)
+                        var actualSize = new FileInfo(tempZip).Length;
+                        if (actualSize != expectedSize)
                         {
-                            var actualSize = new FileInfo(tempZip).Length;
-                            if (actualSize != expectedSize.Value)
-                            {
-                                throw new IOException(
-                                    $"Partial download: got {actualSize} bytes, expected {expectedSize.Value}. " +
-                                    "Network likely dropped mid-transfer.");
-                            }
+                            throw new IOException(
+                                $"Partial download: got {actualSize} bytes, expected {expectedSize}. " +
+                                "Network likely dropped mid-transfer.");
                         }
                         return true;
                     },
@@ -377,6 +380,15 @@ public class ZapretUpdater
         finally
         {
             _downloadLock.Release();
+        }
+    }
+
+    private static JsonDocument ParseReleaseMetadata(string json)
+    {
+        try { return JsonDocument.Parse(json); }
+        catch (JsonException ex)
+        {
+            throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Invalid Flowseal release metadata.", ex);
         }
     }
 
@@ -760,9 +772,7 @@ public class ZapretUpdater
         if (installed)
         {
             if (!hasActive) File.WriteAllText(target, "");
-            else if (mode != ZapretActions.IpSetMode.Loaded || !File.Exists(target) ||
-                     ZapretActions.ClassifyIpSet(File.ReadAllText(target)) != mode)
-                File.Copy(source, target, overwrite: true);
+            else File.Copy(source, target, overwrite: true);
             return;
         }
 

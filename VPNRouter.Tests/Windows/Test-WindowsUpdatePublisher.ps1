@@ -22,7 +22,10 @@ $SkipRelaunch = $true
 $state = @{ LiveChanges = $false }
 $events = [Collections.Generic.List[string]]::new()
 function Invoke-FixtureShell {
-    if ($args -contains 'Prepare') {
+    if ($args -contains '-DesktopOnly') {
+        $events.Add('desktop')
+        $global:LASTEXITCODE = $desktopResult
+    } elseif ($args -contains 'Prepare') {
         $events.Add('prepare')
         $global:LASTEXITCODE = $prepareResult
     } elseif ($args -contains '-RestartService') {
@@ -80,21 +83,28 @@ try {
         if ($LASTEXITCODE -ne 1 -or [IO.File]::Exists($log) -or [IO.File]::Exists((Join-Path $destination '.update-failed')) -or
             [IO.File]::ReadAllText((Join-Path $destination 'payload.dll')) -ne 'previous') { throw 'Contended publisher touched live state.' }
     } finally { $held.Dispose() }
+    $desktopResult = 11
+    $blocked = $false
+    try { Invoke-WindowsPublication } catch { $blocked = $_.Exception.Message -like 'Quit VPNRouter Desktop*' }
+    if (!$blocked -or ($events -join ',') -ne 'desktop' -or $state.LiveChanges -or
+        [IO.File]::ReadAllText((Join-Path $destination 'payload.dll')) -ne 'previous') { throw 'Desktop guard must precede Prepare and copy.' }
+    $events.Clear()
+    $desktopResult = 0
     $prepareResult = 1
     $failed = $false
     try { Invoke-WindowsPublication } catch { $failed = $true }
-    if (!$failed -or ($events -join ',') -ne 'prepare' -or $state.LiveChanges -or
+    if (!$failed -or ($events -join ',') -ne 'desktop,prepare' -or $state.LiveChanges -or
         [IO.File]::ReadAllText((Join-Path $destination 'payload.dll')) -ne 'previous') { throw 'Prepare must precede publication.' }
     $events.Clear()
     $prepareResult = 0
     Invoke-WindowsPublication
-    if (($events -join ',') -ne 'prepare,stop,copy,environment,restore,restart' -or
+    if (($events -join ',') -ne 'desktop,prepare,stop,copy,environment,restore,restart' -or
         [IO.File]::ReadAllText((Join-Path $destination 'payload.dll')) -ne 'release') { throw 'Upgrade order or content is incorrect.' }
     $events.Clear()
     $SkipRelaunch = $false
     [IO.File]::Delete((Join-Path $Source 'zapret-maintenance.ps1'))
     Invoke-WindowsPublication
-    if (($events -join ',') -ne 'prepare,stop,copy,environment,restart,gui') { throw 'Older release was passed an unsupported migration switch.' }
+    if (($events -join ',') -ne 'desktop,prepare,stop,copy,environment,restart,gui') { throw 'Older release was passed an unsupported migration switch.' }
     $events.Clear()
     $SkipRelaunch = $true
     $Fixture = $true
@@ -108,7 +118,7 @@ try {
     if (($events -join ',') -ne 'copy') { throw 'Did not exercise publication under lock.' }
     $probe = [IO.File]::Open((Join-Path $InstallDir '.update-backup.lock'), 'Open', 'ReadWrite', 'None')
     $probe.Dispose()
-    'Windows publisher: 4 publication cases, cross-process contention, and lock held during copy then released passed.'
+    'Windows publisher: 5 publication cases, cross-process contention, and lock held during copy then released passed.'
 } finally {
     [IO.Directory]::Delete($InstallDir, $true)
 }

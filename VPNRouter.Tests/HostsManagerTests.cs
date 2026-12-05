@@ -19,8 +19,8 @@ public sealed class HostsManagerTests
     private const int FinlandCount = FinlandRangeEnd - FinlandRangeStart + 1;
     private const string DiscordIp = "104.25.158.178";
 
-    private static HostsManager NewManager(InMemoryFileSystem fs)
-        => new(fs, FakeHostsPath);
+    private static HostsManager NewManager(IFileSystem fs, FakeProcessRunner? runner = null, IHttpClient? http = null)
+        => new(fs, FakeHostsPath, http, runner ?? StubRunner()) { SystemDirectory = Path.GetTempPath() };
 
     [Fact]
     public void Install_FreshHostsFile_AppendsSignedDiscordBlock()
@@ -104,7 +104,7 @@ public sealed class HostsManagerTests
             ThrowOnAppendAllLines = new IOException("simulated disk full")
         };
         fs.Seed(FakeHostsPath, "127.0.0.1 localhost\n");
-        var sut = new HostsManager(fs, FakeHostsPath);
+        var sut = NewManager(fs);
 
         var (ok, msg) = sut.InstallInstance();
 
@@ -121,7 +121,7 @@ public sealed class HostsManagerTests
             ThrowOnAppendAllLines = new UnauthorizedAccessException("denied")
         };
         fs.Seed(FakeHostsPath, "127.0.0.1 localhost\n");
-        var sut = new HostsManager(fs, FakeHostsPath);
+        var sut = NewManager(fs);
 
         var (ok, msg) = sut.InstallInstance();
 
@@ -215,28 +215,73 @@ public sealed class HostsManagerTests
         Assert.DoesNotContain("finland", after);
     }
 
-    [Fact]
-    public void StripBlock_RemovesOnlyMarkedRange()
+    [Theory]
+    [InlineData(false, DiscordMarkerStart)]
+    [InlineData(true, FlowsealMarkerStart)]
+    [InlineData(false, DiscordMarkerStart + "\n" + DiscordMarkerStart + "\n" + DiscordMarkerEnd)]
+    [InlineData(true, FlowsealMarkerStart + "\n" + FlowsealMarkerStart + "\n" + FlowsealMarkerEnd)]
+    [InlineData(false, DiscordMarkerEnd)]
+    [InlineData(true, FlowsealMarkerEnd)]
+    [InlineData(false, DiscordMarkerStart + "\n" + FlowsealMarkerEnd + "\n" + DiscordMarkerEnd)]
+    [InlineData(true, FlowsealMarkerStart + "\n" + DiscordMarkerEnd + "\n" + FlowsealMarkerEnd)]
+    [InlineData(false, DiscordMarkerStart + "\n" + FlowsealMarkerStart + "\n" + FlowsealMarkerEnd + "\n" + DiscordMarkerEnd)]
+    [InlineData(true, FlowsealMarkerStart + "\n" + DiscordMarkerStart + "\n" + DiscordMarkerEnd + "\n" + FlowsealMarkerEnd)]
+    [InlineData(false, DiscordMarkerStart + "\n" + DiscordMarkerEnd + "\n" + FlowsealMarkerStart)]
+    [InlineData(true, FlowsealMarkerStart + "\n" + FlowsealMarkerEnd + "\n" + DiscordMarkerStart)]
+    public void Uninstall_MalformedManagedMarkers_LeavesHostsAndDnsUntouched(bool removeFlowseal, string markers)
     {
-        var input = new List<string>
+        var original = $"127.0.0.1 localhost\r\n{markers.Replace("\n", "\r\n")}\r\n10.0.0.1 keep-me";
+        var fs = new InMemoryFileSystem();
+        fs.Seed(FakeHostsPath, original);
+        var runner = StubRunner();
+        var sut = NewManager(fs, runner);
+
+        var (ok, message) = removeFlowseal ? sut.UninstallFlowsealInstance() : sut.UninstallInstance();
+
+        Assert.False(ok);
+        Assert.Contains("VPNRouter", message, StringComparison.Ordinal);
+        AssertHostsUntouched(fs, runner, original);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Uninstall_CompleteManagedBlocks_RemovesOnlyRequestedRanges(bool removeFlowseal)
+    {
+        var (start, end, keepStart, keepEnd) = removeFlowseal
+            ? (FlowsealMarkerStart, FlowsealMarkerEnd, DiscordMarkerStart, DiscordMarkerEnd)
+            : (DiscordMarkerStart, DiscordMarkerEnd, FlowsealMarkerStart, FlowsealMarkerEnd);
+        var fs = new InMemoryFileSystem();
+        fs.Seed(FakeHostsPath, string.Join('\n', new[]
         {
             "127.0.0.1 localhost",
-            "",
-            DiscordMarkerStart,
+            start + "  ",
             "104.25.158.178 finland10000.discord.media",
+            end,
+            "10.0.0.2 between-blocks",
+            keepStart,
+            "192.0.2.1 other-managed-block.example",
+            keepEnd,
+            start,
             "104.25.158.178 finland10001.discord.media",
-            DiscordMarkerEnd,
-            "10.0.0.1 keep-me-too"
-        };
+            end + "\t",
+            "10.0.0.1 keep-me-too",
+            "",
+            " \t"
+        }));
+        var runner = StubRunner();
+        var sut = NewManager(fs, runner);
 
-        var result = HostsManager.StripBlock(input, DiscordMarkerStart, DiscordMarkerEnd);
+        var (ok, _) = removeFlowseal ? sut.UninstallFlowsealInstance() : sut.UninstallInstance();
 
-        Assert.Contains("127.0.0.1 localhost", result);
-        Assert.Contains("10.0.0.1 keep-me-too", result);
-        Assert.DoesNotContain(DiscordMarkerStart, result);
-        Assert.DoesNotContain(DiscordMarkerEnd, result);
-        Assert.DoesNotContain("104.25.158.178 finland10000.discord.media", result);
-        Assert.DoesNotContain("104.25.158.178 finland10001.discord.media", result);
+        Assert.True(ok);
+        Assert.Equal(new[]
+        {
+            "127.0.0.1 localhost", "10.0.0.2 between-blocks", keepStart,
+            "192.0.2.1 other-managed-block.example", keepEnd, "10.0.0.1 keep-me-too",
+            "", " \t"
+        }, fs.ReadAllLines(FakeHostsPath));
+        Assert.Single(runner.RunCalls);
     }
 
     [Fact]
@@ -290,25 +335,91 @@ public sealed class HostsManagerTests
     [Fact]
     public void Reconcile_PreDuplicatedFile_StripsFlowsealCopyKeepsNativeOwner()
     {
+        const string userEntry = "192.0.2.7 custom.discord.media\n";
         var fs = new InMemoryFileSystem();
-        fs.Seed(FakeHostsPath, BuildPreDuplicatedHostsFile());
-        var sut = NewManagerWithRunner(fs);
+        fs.Seed(FakeHostsPath, BuildPreDuplicatedHostsFile() + userEntry);
+        var runner = StubRunner();
+        var sut = NewManager(fs, runner);
 
-        Assert.Equal(FinlandCount * 2, CountDiscordMediaHostLines(fs.ReadAllText(FakeHostsPath)));
+        Assert.Equal(FinlandCount * 2 + 1, CountDiscordMediaHostLines(fs.ReadAllText(FakeHostsPath)));
 
         var (changed, _) = sut.ReconcileDiscordDuplicatesInstance();
 
         Assert.True(changed);
         var content = fs.ReadAllText(FakeHostsPath);
         AssertNoDiscordMediaDuplicates(content);
-        Assert.Equal(FinlandCount, CountDiscordMediaHostLines(content));
+        Assert.Equal(FinlandCount + 1, CountDiscordMediaHostLines(content));
         Assert.Contains(DiscordMarkerStart, content);
         Assert.Contains(DiscordMarkerEnd, content);
         Assert.Contains(FlowsealMarkerStart, content);
         Assert.Contains(FlowsealMarkerEnd, content);
         Assert.Contains("www.youtube.com", content);
+        Assert.EndsWith(userEntry.TrimEnd() + Environment.NewLine, content);
 
         Assert.False(sut.ReconcileDiscordDuplicatesInstance().changed);
+        Assert.Single(runner.RunCalls);
+    }
+
+    [Theory]
+    [InlineData(FlowsealMarkerStart)]
+    [InlineData(FlowsealMarkerStart + "\n" + FlowsealMarkerStart + "\n" + FlowsealMarkerEnd)]
+    [InlineData(FlowsealMarkerStart + "\n" + DiscordMarkerEnd + "\n" + FlowsealMarkerEnd)]
+    [InlineData(FlowsealMarkerEnd + "\n" + FlowsealMarkerStart + "\n" + FlowsealMarkerEnd)]
+    [InlineData(FlowsealMarkerStart + "\n" + FlowsealMarkerEnd + "\n" + DiscordMarkerStart)]
+    public void Reconcile_MalformedManagedMarkers_LeavesHostsAndDnsUntouched(string markers)
+    {
+        const string duplicate = DiscordIp + " finland10000.discord.media";
+        var flowseal = markers.Replace(FlowsealMarkerStart, $"{FlowsealMarkerStart}\n{duplicate}", StringComparison.Ordinal);
+        var original = $"127.0.0.1 localhost\n{DiscordMarkerStart}\n{duplicate}\n" +
+            $"{DiscordMarkerEnd}\n{flowseal}\n192.0.2.7 custom.discord.media\n10.0.0.1 keep-me\n";
+        var fs = new InMemoryFileSystem();
+        fs.Seed(FakeHostsPath, original);
+        var runner = StubRunner();
+        var sut = NewManager(fs, runner);
+
+        var (changed, message) = sut.ReconcileDiscordDuplicatesInstance();
+
+        Assert.False(changed);
+        Assert.Contains("VPNRouter", message, StringComparison.Ordinal);
+        AssertHostsUntouched(fs, runner, original);
+    }
+
+    [Fact]
+    public void InstallDiscord_UnclosedFlowsealBlock_LeavesHostsAndDnsUntouched()
+    {
+        var original = $"127.0.0.1 localhost\n{FlowsealMarkerStart}\n192.0.2.7 custom.discord.media\n10.0.0.1 keep-me\n";
+        var fs = new InMemoryFileSystem();
+        fs.Seed(FakeHostsPath, original);
+        var runner = StubRunner();
+        var sut = NewManager(fs, runner);
+
+        var (ok, message) = sut.InstallInstance();
+
+        Assert.False(ok);
+        Assert.Contains("VPNRouter", message, StringComparison.Ordinal);
+        AssertHostsUntouched(fs, runner, original);
+    }
+
+    [Fact]
+    public async Task InstallFlowseal_MarkersChangeDuringFetch_LeavesHostsAndDnsUntouched()
+    {
+        var fs = new InMemoryFileSystem();
+        fs.Seed(FakeHostsPath, "127.0.0.1 localhost\n");
+        var runner = StubRunner();
+        var http = new PendingFlowsealDownload();
+        var sut = NewManager(fs, runner, http);
+
+        var install = sut.InstallFlowsealInstanceAsync();
+        var edited = $"127.0.0.1 localhost\n{DiscordMarkerStart}\n10.0.0.1 keep-me\n";
+        fs.Seed(FakeHostsPath, edited);
+        http.Download.SetResult(new HttpResponse(200, new Dictionary<string, string>(),
+            Encoding.UTF8.GetBytes("192.0.2.2 flowseal.example\n"), TimeSpan.Zero));
+
+        var (ok, message) = await install;
+
+        Assert.False(ok);
+        Assert.Contains("VPNRouter", message, StringComparison.Ordinal);
+        AssertHostsUntouched(fs, runner, edited);
     }
 
     [Fact]
@@ -316,7 +427,7 @@ public sealed class HostsManagerTests
     {
         var fs = new InMemoryFileSystem();
         fs.Seed(FakeHostsPath, "127.0.0.1 localhost\n");
-        var sut = NewManagerWithRunner(fs);
+        var sut = NewManager(fs);
         Assert.True(sut.InstallInstance().success);
 
         var (changed, msg) = sut.ReconcileDiscordDuplicatesInstance();
@@ -422,11 +533,26 @@ public sealed class HostsManagerTests
     private static HostsManager NewManagerWithFlowseal(InMemoryFileSystem fs, string flowsealBody)
     {
         var http = new FakeHttpClient().Setup("Flowseal/zapret-discord-youtube", flowsealBody);
-        return new HostsManager(fs, FakeHostsPath, http, StubRunner());
+        return NewManager(fs, http: http);
     }
 
-    private static HostsManager NewManagerWithRunner(InMemoryFileSystem fs)
-        => new(fs, FakeHostsPath, http: null, runner: StubRunner());
+    private static void AssertHostsUntouched(InMemoryFileSystem fs, FakeProcessRunner runner, string original)
+    {
+        Assert.Equal(original, fs.ReadAllText(FakeHostsPath));
+        Assert.DoesNotContain(fs.AccessLog, call => call.StartsWith("Write", StringComparison.Ordinal)
+            || call.StartsWith("Append", StringComparison.Ordinal));
+        Assert.Empty(runner.RunCalls);
+    }
+
+    private sealed class PendingFlowsealDownload : IHttpClient
+    {
+        public TaskCompletionSource<HttpResponse> Download { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<HttpResponse> SendAsync(HttpRequest request, CancellationToken ct = default) => Download.Task;
+
+        public Task<IHttpStreamingResponse> SendStreamingAsync(HttpRequest request, CancellationToken ct = default)
+            => throw new NotSupportedException();
+    }
 
     private static FakeProcessRunner StubRunner()
     {

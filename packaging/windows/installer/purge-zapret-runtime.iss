@@ -17,9 +17,9 @@ var Code: Integer;
 begin
   if not Exec(ExpandConstant('{app}\app\VPNRouter.App.exe'), '--migrate-zapret',
     ExpandConstant('{app}\app'), SW_HIDE, ewWaitUntilTerminated, Code) or ((Code <> 0) and (Code <> 2)) then
-    RaiseException('Could not migrate the Zapret service. Run VPNRouter.App.exe --migrate-zapret as administrator before restarting.');
+    RaiseException('Could not migrate the Zapret configuration. Run VPNRouter.App.exe --migrate-zapret as administrator before restarting.');
   if Code = 2 then
-    Log('Zapret choice retained. Run VPNRouter.App.exe --migrate-zapret as administrator to retry verified package acquisition and restore the service.');
+    Log('Zapret migration remains pending. Run VPNRouter.App.exe --migrate-zapret as administrator for details.');
 end;
 
 procedure PurgeZapretData(const Edition, Operation: string);

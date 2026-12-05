@@ -119,14 +119,93 @@ public sealed class ZapretManagerProcessRunnerTests : IDisposable
         finally { if (installed) File.Delete(bat); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompetingHelperPreservesOwnedHandleOnManualOrInstalledStrategyRestart(bool installed)
+    {
+        var runner = new FakeProcessRunner();
+        var handle = new FakeProcessHandle(pid: 88008);
+        runner.OnStart(_ => true, _ => handle);
+        bool otherRunning = false;
+        var excludedPids = new List<int?>();
+        using var manager = new ZapretManager(runner: runner)
+        {
+            HasCompetingHelper = pid =>
+            {
+                excludedPids.Add(pid);
+                return otherRunning;
+            }
+        };
+        manager.Start("--wf-tcp=443");
+        otherRunning = true;
+
+        string bat = Path.Combine(ZapretUpdater.ZapretDir, $"general (test-{Guid.NewGuid():N}).bat");
+        try
+        {
+            if (installed) File.WriteAllText(bat, "start \"\" \"%BIN%winws.exe\" --wf-tcp=443");
+            var error = Assert.Throws<InvalidOperationException>(() =>
+            {
+                if (installed) manager.StartFromBat(bat, "ignored");
+                else manager.Start("--wf-tcp=80");
+            });
+            Assert.Equal(VPNRouter.Core.Localization.Strings.ZapretOtherHelper, error.Message);
+            Assert.Equal(new int?[] { null, handle.Pid }, excludedPids);
+            Assert.Single(runner.StartCalls);
+            Assert.Equal(0, handle.KillCallCount);
+            Assert.Equal(handle.Pid, manager.Pid);
+        }
+        finally { if (installed) File.Delete(bat); }
+    }
+
     [Fact]
-    public async Task Start_HandleExitsWithin2sNonZero_FiresImmediateExitEvent()
+    public async Task ConcurrentManagersCheckOwnershipBeforeLaunchingAnotherHelper()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var timeout = TimeSpan.FromSeconds(5);
+        var spawning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var contended = new ManualResetEventSlim();
+        var owner = new FakeProcessHandle(pid: 88009);
+        var ownerStarted = 0;
+        var ownerRunner = new FakeProcessRunner().OnStart(_ => true, _ =>
+        {
+            spawning.SetResult();
+            Assert.True(contended.Wait(timeout, ct));
+            Volatile.Write(ref ownerStarted, 1);
+            return owner;
+        });
+        var otherRunner = new FakeProcessRunner();
+        using var first = new ZapretManager(runner: ownerRunner);
+        using var second = new ZapretManager(runner: otherRunner)
+        {
+            HasCompetingHelper = _ => Volatile.Read(ref ownerStarted) != 0 && !owner.HasExited
+        };
+        var previousObserver = ZapretRuntimeDirectory.TestLockContended;
+        ZapretRuntimeDirectory.TestLockContended = contended.Set;
+        try
+        {
+            var initialStart = Task.Run(() => first.Start("--wf-tcp=443"), ct);
+            await spawning.Task.WaitAsync(timeout, ct);
+            var concurrentStart = Task.Run(() => Record.Exception(() => second.Start("--wf-tcp=80")), ct);
+            await Task.WhenAll(initialStart, concurrentStart).WaitAsync(timeout, ct);
+
+            var error = Assert.IsType<InvalidOperationException>(await concurrentStart);
+            Assert.Equal(VPNRouter.Core.Localization.Strings.ZapretOtherHelper, error.Message);
+            Assert.Empty(otherRunner.StartCalls);
+            Assert.Equal(owner.Pid, first.Pid);
+        }
+        finally { ZapretRuntimeDirectory.TestLockContended = previousObserver; }
+    }
+
+    [Fact]
+    public void Start_HandleExitsBeforeRunnerReturns_FiresImmediateExitEvent()
     {
         if (!SeededOrRealExe()) return;
 
         var fake = new FakeProcessRunner();
         var handle = new FakeProcessHandle(pid: 88002);
         fake.OnStart(_ => true, _ => handle);
+        fake.AfterObserversAttached = (_, started) => started.SignalExit(-1);
 
         var sut = new ZapretManager(logger: null, runner: fake);
         var immediateExitFired = 0;
@@ -135,12 +214,8 @@ public sealed class ZapretManagerProcessRunnerTests : IDisposable
         try
         {
             sut.Start("--wf-tcp=443");
-
-            handle.SignalExit(-1);
-
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-
             Assert.Equal(1, immediateExitFired);
+            Assert.False(sut.IsRunning);
         }
         finally
         {

@@ -1,13 +1,14 @@
 #requires -Version 5.1
 # Stop this installation's known executable images. Exit 10 records a running main service
-# for the upgrade restart. WinDivert registrations can be shared across installations.
+# for the upgrade restart. Exit 11 asks the user to quit Desktop before retrying.
 param(
     [Parameter(Mandatory)][string]$InstallDir,
     [string]$DataDir = '',
     [string]$ApplicationDir = '',
     [switch]$RestartService,
     [switch]$InstallService,
-    [switch]$RemoveService
+    [switch]$RemoveService,
+    [switch]$DesktopOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,6 +16,13 @@ $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
 $InstallDir = [IO.Path]::GetFullPath($InstallDir)
 $app = if ($ApplicationDir) { [IO.Path]::GetFullPath($ApplicationDir) } else { Join-Path $InstallDir 'app' }
 $serviceExe = Join-Path $app 'VPNRouter.Service.exe'
+$desktopExe = Join-Path $app 'VPNRouter.App.exe'
+$runtime = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'VPNRouter Zapret Runtime'
+$editionData = if ($DataDir) { [IO.Path]::GetFullPath($DataDir) } else {
+    Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'VPNRouter'
+}
+$legacyWinws = Join-Path $editionData 'zapret\bin\winws.exe'
+$protectedWinws = Join-Path $runtime 'zapret\bin\winws.exe'
 
 function Get-InstallProcessImages($appDirectory, $dataDirectory) {
     $appImages = @('VPNRouter.App.exe','VPNRouter.CLI.exe','VPNRouter.GUI.exe','VPNRouter.Service.exe',
@@ -27,7 +35,58 @@ function Get-InstallProcessImages($appDirectory, $dataDirectory) {
 $images = Get-InstallProcessImages $app $DataDir
 
 function Test-ProcessImage([string]$path) {
-    return ($path -and $path -in $images)
+    foreach ($image in $images) {
+        if ([string]::Equals($path, $image, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+
+function Open-ZapretLaunchLock {
+    # Use the same exclusive file as the protected runtime's WithPackage during winws launch.
+    $path = $runtime + '.install.lock'
+    $attributes = [IO.FileInfo]::new($path).Attributes
+    if ([int]$attributes -ne -1 -and ($attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'The Zapret installer lock is redirected.'
+    }
+    try { return [IO.File]::Open($path, 'OpenOrCreate', 'ReadWrite', 'None') }
+    catch [IO.IOException] {
+        if (($_.Exception.GetBaseException().HResult -band 65535) -notin @(32, 33)) { throw }
+    }
+}
+
+function Test-DesktopZapretHelper($desktop) {
+    foreach ($helper in Get-CimInstance Win32_Process -Filter "Name='winws.exe'") {
+        if ($helper.ParentProcessId -ne $desktop.Id) { continue }
+        if ($helper.CreationDate -and $helper.CreationDate -lt $desktop.StartTime) { continue }
+        $image = $helper.ExecutablePath
+        if (!$image -or [string]::Equals($image, $protectedWinws, [StringComparison]::OrdinalIgnoreCase) -or
+            [string]::Equals($image, $legacyWinws, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+
+function Stop-InstallProcess($target) {
+    $live = Get-Process -Id $target.ProcessId -ErrorAction SilentlyContinue
+    if (!$live) { return $true }
+    $launchLock = $null
+    try {
+        $null = $live.Handle
+        if (!(Test-ProcessImage $target.ExecutablePath) -or
+            ![string]::Equals($live.MainModule.FileName, $target.ExecutablePath, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+        $isDesktop = [string]::Equals($target.ExecutablePath, $desktopExe, [StringComparison]::OrdinalIgnoreCase)
+        if ($isDesktop) {
+            $launchLock = Open-ZapretLaunchLock
+            if (!$launchLock -or (Test-DesktopZapretHelper $live)) { return $false }
+        }
+        Write-Host ("Stopping {0} (PID {1})" -f $target.Name, $target.ProcessId)
+        $live.Kill()
+        if ($isDesktop -and !$live.WaitForExit(10000)) { throw 'Timed out waiting for VPNRouter Desktop to exit.' }
+        return $true
+    } catch [System.InvalidOperationException] { return $true }
+    finally {
+        if ($launchLock) { $launchLock.Dispose() }
+        $live.Dispose()
+    }
 }
 
 function Test-ServiceImage([string]$image, [string]$exe) {
@@ -63,12 +122,29 @@ if ($InstallService -or $RestartService) {
     exit 0
 }
 
+$self = $PID
+$targets = Get-CimInstance Win32_Process | Where-Object {
+    $_.ProcessId -ne $self -and
+    $_.Name -notmatch '^(unins\d*|VPNRouter-Setup.*)\.(exe|tmp)$' -and
+    (Test-ProcessImage $_.ExecutablePath)
+}
+
+foreach ($p in $targets) {
+    if (![string]::Equals($p.ExecutablePath, $desktopExe, [StringComparison]::OrdinalIgnoreCase)) { continue }
+    if (!(Stop-InstallProcess $p)) {
+        Write-Warning 'Quit VPNRouter Desktop from the tray to stop its Zapret helper, then retry.'
+        exit 11
+    }
+}
+
+if ($DesktopOnly) { exit 0 }
+
 if ($DataDir) {
     $owned = Get-OwnMainService
     if ($owned) {
         try {
             if ($owned.Status -ne 'Stopped') {
-                Stop-Service -InputObject $owned
+                if ($owned.Status -ne 'StopPending') { Stop-Service -InputObject $owned }
                 $owned.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(10))
                 $serviceStopped = $true
             }
@@ -83,22 +159,10 @@ if ($DataDir) {
     }
 }
 
-$self = $PID
-$targets = Get-CimInstance Win32_Process | Where-Object {
-    $_.ProcessId -ne $self -and
-    $_.Name -notmatch '^(unins\d*|VPNRouter-Setup.*)\.(exe|tmp)$' -and
-    (Test-ProcessImage $_.ExecutablePath)
-}
-
 foreach ($p in $targets) {
-    Write-Output ("Stopping {0} (PID {1})" -f $p.Name, $p.ProcessId)
-    $live = Get-Process -Id $p.ProcessId -ErrorAction SilentlyContinue
-    if ($live) {
-        try {
-            $null = $live.Handle
-            if ($live.MainModule.FileName -eq $p.ExecutablePath -and (Test-ProcessImage $p.ExecutablePath)) { $live.Kill() }
-        } catch [System.InvalidOperationException] { } finally { $live.Dispose() }
-    }
+    if ([string]::Equals($p.ExecutablePath, $desktopExe, [StringComparison]::OrdinalIgnoreCase) -or
+        [string]::Equals($p.ExecutablePath, $serviceExe, [StringComparison]::OrdinalIgnoreCase)) { continue }
+    $null = Stop-InstallProcess $p
 }
 
 if ($targets) { Start-Sleep -Milliseconds 800 }

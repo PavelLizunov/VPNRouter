@@ -53,7 +53,9 @@ public partial class MainWindowViewModel
     public string VpnBadgeTooltip     => SmpStopUnconfirmed
         ? Strings.TunnelStopUnconfirmed
         : FormatTooltip(Strings.BadgeTooltipVpn, VpnRuntimeStatus);
-    public string ZapretBadgeTooltip  => FormatTooltip(Strings.BadgeTooltipZapret, ZapretRuntimeStatus);
+    public string ZapretBadgeTooltip  => _zapretStopPending
+        ? Core.Localization.Strings.ZapretStopPending
+        : FormatTooltip(Strings.BadgeTooltipZapret, ZapretRuntimeStatus);
     public string TgProxyBadgeTooltip => FormatTooltip(Strings.BadgeTooltipTgProxy, TgProxyRuntimeStatus);
 
     private void StartRuntimeStatusPolling()
@@ -115,14 +117,12 @@ public partial class MainWindowViewModel
             }
 
             var nextVpn      = vpnRunning    ? ComponentRuntimeStatus.Running : ComponentRuntimeStatus.Idle;
-            var nextZapret   = zapretRunning ? ComponentRuntimeStatus.Running : ComponentRuntimeStatus.Idle;
             var nextTgProxy  = tgProxyRunning? ComponentRuntimeStatus.Running : ComponentRuntimeStatus.Idle;
 
             if (VpnRuntimeStatus != ComponentRuntimeStatus.Failed || nextVpn == ComponentRuntimeStatus.Running)
                 VpnRuntimeStatus = nextVpn;
 
-            if (ZapretRuntimeStatus != ComponentRuntimeStatus.Failed || nextZapret == ComponentRuntimeStatus.Running)
-                ZapretRuntimeStatus = nextZapret;
+            SyncZapretWithRuntime(zapretRunning);
 
             if (TgProxyRuntimeStatus != ComponentRuntimeStatus.Failed || nextTgProxy == ComponentRuntimeStatus.Running)
                 TgProxyRuntimeStatus = nextTgProxy;
@@ -146,6 +146,21 @@ public partial class MainWindowViewModel
         _runtimeIdleStreak = 0;
         _runtimeSkipRemaining = 0;
         UpdateRuntimeStatus();
+    }
+
+    internal void SyncZapretWithRuntime(bool zapretRunning)
+    {
+#if PLATFORM_WINDOWS
+        if (!_disposed && IsZapretMagicButtonEnabled
+            && !ToggleZapretCommand.IsRunning && !StartZapretWithSelectedStrategyCommand.IsRunning)
+        {
+            ReconcileOwnedZapretExit();
+        }
+        zapretRunning |= _zapret?.IsRunning == true;
+#endif
+        var next = zapretRunning ? ComponentRuntimeStatus.Running : ComponentRuntimeStatus.Idle;
+        if (ZapretRuntimeStatus != ComponentRuntimeStatus.Failed || next == ComponentRuntimeStatus.Running)
+            ZapretRuntimeStatus = next;
     }
 
     internal void SyncConnectedWithVpnRuntime(bool vpnRunning)

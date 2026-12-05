@@ -57,7 +57,7 @@ public sealed class ZapretProbeCacheTests : IDisposable
     [Fact]
     public void RecordSuccess_FreshEntry_PersistsWithCountOne()
     {
-        ZapretProbeCache.RecordSuccess("general (ALT3)");
+        ZapretProbeCache.RecordSuccess("general (ALT3)", 4, 5);
         var loaded = ZapretProbeCache.TryLoad();
         Assert.NotNull(loaded);
         Assert.Equal("general (ALT3)", loaded!.Strategy);
@@ -68,8 +68,8 @@ public sealed class ZapretProbeCacheTests : IDisposable
     [Fact]
     public void RecordSuccess_SameStrategyTwice_BumpsCount()
     {
-        ZapretProbeCache.RecordSuccess("general (ALT3)");
-        ZapretProbeCache.RecordSuccess("general (ALT3)");
+        ZapretProbeCache.RecordSuccess("general (ALT3)", 4, 5);
+        ZapretProbeCache.RecordSuccess("general (ALT3)", 4, 5);
         var loaded = ZapretProbeCache.TryLoad();
         Assert.Equal(2, loaded!.SuccessRunCount);
         Assert.Equal(0, loaded.LastFailureCount);
@@ -78,9 +78,9 @@ public sealed class ZapretProbeCacheTests : IDisposable
     [Fact]
     public void RecordSuccess_DifferentStrategy_ResetsCount()
     {
-        ZapretProbeCache.RecordSuccess("general (ALT3)");
-        ZapretProbeCache.RecordSuccess("general (ALT3)");
-        ZapretProbeCache.RecordSuccess("general (FAKE TLS AUTO)");
+        ZapretProbeCache.RecordSuccess("general (ALT3)", 4, 5);
+        ZapretProbeCache.RecordSuccess("general (ALT3)", 4, 5);
+        ZapretProbeCache.RecordSuccess("general (FAKE TLS AUTO)", 4, 5);
         var loaded = ZapretProbeCache.TryLoad();
         Assert.Equal("general (FAKE TLS AUTO)", loaded!.Strategy);
         Assert.Equal(1, loaded.SuccessRunCount);
@@ -89,13 +89,13 @@ public sealed class ZapretProbeCacheTests : IDisposable
     [Fact]
     public void RecordSuccess_AfterFailure_ResetsFailureCount()
     {
-        ZapretProbeCache.RecordSuccess("general (ALT3)");
+        ZapretProbeCache.RecordSuccess("general (ALT3)", 4, 5);
         ZapretProbeCache.RecordFailure("general (ALT3)");
         ZapretProbeCache.RecordFailure("general (ALT3)");
         var beforeRecover = ZapretProbeCache.TryLoad();
         Assert.Equal(2, beforeRecover!.LastFailureCount);
 
-        ZapretProbeCache.RecordSuccess("general (ALT3)");
+        ZapretProbeCache.RecordSuccess("general (ALT3)", 4, 5);
         var loaded = ZapretProbeCache.TryLoad();
         Assert.Equal(0, loaded!.LastFailureCount);
         Assert.Equal(2, loaded.SuccessRunCount);
@@ -104,7 +104,7 @@ public sealed class ZapretProbeCacheTests : IDisposable
     [Fact]
     public void RecordSuccess_EmptyStrategy_NoOp()
     {
-        ZapretProbeCache.RecordSuccess("");
+        ZapretProbeCache.RecordSuccess("", 4, 5);
         Assert.Null(ZapretProbeCache.TryLoad());
     }
 
@@ -118,7 +118,7 @@ public sealed class ZapretProbeCacheTests : IDisposable
     [Fact]
     public void RecordFailure_DifferentStrategy_NoOp()
     {
-        ZapretProbeCache.RecordSuccess("general (ALT3)");
+        ZapretProbeCache.RecordSuccess("general (ALT3)", 4, 5);
         ZapretProbeCache.RecordFailure("general (FAKE TLS AUTO)");
         var loaded = ZapretProbeCache.TryLoad();
         Assert.Equal("general (ALT3)", loaded!.Strategy);
@@ -128,7 +128,7 @@ public sealed class ZapretProbeCacheTests : IDisposable
     [Fact]
     public void RecordFailure_SameStrategy_BumpsFailureCount()
     {
-        ZapretProbeCache.RecordSuccess("general (ALT3)");
+        ZapretProbeCache.RecordSuccess("general (ALT3)", 4, 5);
         ZapretProbeCache.RecordFailure("general (ALT3)");
         var loaded = ZapretProbeCache.TryLoad();
         Assert.Equal(1, loaded!.LastFailureCount);
@@ -142,7 +142,9 @@ public sealed class ZapretProbeCacheTests : IDisposable
             Strategy = "general (ALT3)",
             SuccessRunCount = 1,
             LastFailureCount = 0,
-            LastSweepAt = DateTime.UtcNow.AddMinutes(-5),
+            LastSuccessAt = DateTime.UtcNow.AddMinutes(-5),
+            TargetsPassed = 4,
+            TargetsTotal = 5,
         };
         Assert.True(entry.IsRecentAndReliable());
     }
@@ -155,7 +157,9 @@ public sealed class ZapretProbeCacheTests : IDisposable
             Strategy = "general (ALT3)",
             SuccessRunCount = 5,
             LastFailureCount = 0,
-            LastSweepAt = DateTime.UtcNow.AddDays(-8),
+            LastSuccessAt = DateTime.UtcNow.AddDays(-8),
+            TargetsPassed = 4,
+            TargetsTotal = 5,
         };
         Assert.False(entry.IsRecentAndReliable());
     }
@@ -168,7 +172,9 @@ public sealed class ZapretProbeCacheTests : IDisposable
             Strategy = "general (ALT3)",
             SuccessRunCount = 0,
             LastFailureCount = 0,
-            LastSweepAt = DateTime.UtcNow,
+            LastSuccessAt = DateTime.UtcNow,
+            TargetsPassed = 4,
+            TargetsTotal = 5,
         };
         Assert.False(entry.IsRecentAndReliable());
     }
@@ -181,7 +187,9 @@ public sealed class ZapretProbeCacheTests : IDisposable
             Strategy = "general (ALT3)",
             SuccessRunCount = 5,
             LastFailureCount = 3,
-            LastSweepAt = DateTime.UtcNow,
+            LastSuccessAt = DateTime.UtcNow,
+            TargetsPassed = 4,
+            TargetsTotal = 5,
         };
         Assert.False(entry.IsRecentAndReliable());
     }
@@ -194,7 +202,9 @@ public sealed class ZapretProbeCacheTests : IDisposable
             Strategy = "general (ALT3)",
             SuccessRunCount = 5,
             LastFailureCount = 2,
-            LastSweepAt = DateTime.UtcNow,
+            LastSuccessAt = DateTime.UtcNow,
+            TargetsPassed = 4,
+            TargetsTotal = 5,
         };
         Assert.True(entry.IsRecentAndReliable());
     }
@@ -207,7 +217,9 @@ public sealed class ZapretProbeCacheTests : IDisposable
             Strategy = "",
             SuccessRunCount = 5,
             LastFailureCount = 0,
-            LastSweepAt = DateTime.UtcNow,
+            LastSuccessAt = DateTime.UtcNow,
+            TargetsPassed = 4,
+            TargetsTotal = 5,
         };
         Assert.False(entry.IsRecentAndReliable());
     }
@@ -215,7 +227,7 @@ public sealed class ZapretProbeCacheTests : IDisposable
     [Fact]
     public void Clear_RemovesCacheFile()
     {
-        ZapretProbeCache.RecordSuccess("general (ALT3)");
+        ZapretProbeCache.RecordSuccess("general (ALT3)", 4, 5);
         Assert.NotNull(ZapretProbeCache.TryLoad());
         ZapretProbeCache.Clear();
         Assert.Null(ZapretProbeCache.TryLoad());
@@ -229,18 +241,15 @@ public sealed class ZapretProbeCacheTests : IDisposable
         Assert.NotNull(loaded);
         Assert.Equal(4, loaded!.TargetsPassed);
         Assert.Equal(5, loaded.TargetsTotal);
-        Assert.Equal(2, loaded.SchemaVersion);
+        Assert.Equal(4, loaded.SchemaVersion);
         Assert.True(loaded.HasTargetScore());
     }
 
     [Fact]
-    public void RecordSuccess_NoScoreOverload_DoesNotSetTargets()
+    public void RecordSuccess_UnmeasuredStart_DoesNotCreateVerification()
     {
-        ZapretProbeCache.RecordSuccess("general (ALT3)");
-        var loaded = ZapretProbeCache.TryLoad();
-        Assert.Equal(0, loaded!.TargetsPassed);
-        Assert.Equal(0, loaded.TargetsTotal);
-        Assert.False(loaded.HasTargetScore());
+        ZapretProbeCache.RecordSuccess("general (ALT3)", 0, 0);
+        Assert.Null(ZapretProbeCache.TryLoad());
     }
 
     [Fact]
@@ -249,7 +258,10 @@ public sealed class ZapretProbeCacheTests : IDisposable
         var entry = new ZapretProbeCacheEntry
         {
             Strategy = "general (ALT3)",
-            LastSweepAt = DateTime.UtcNow.AddDays(-8),
+            LastSuccessAt = DateTime.UtcNow.AddDays(-8),
+            SuccessRunCount = 1,
+            TargetsPassed = 4,
+            TargetsTotal = 5,
         };
         Assert.True(entry.IsStale());
     }
@@ -260,7 +272,10 @@ public sealed class ZapretProbeCacheTests : IDisposable
         var entry = new ZapretProbeCacheEntry
         {
             Strategy = "general (ALT3)",
-            LastSweepAt = DateTime.UtcNow.AddMinutes(-30),
+            LastSuccessAt = DateTime.UtcNow.AddMinutes(-30),
+            SuccessRunCount = 1,
+            TargetsPassed = 4,
+            TargetsTotal = 5,
         };
         Assert.False(entry.IsStale());
     }
@@ -271,7 +286,10 @@ public sealed class ZapretProbeCacheTests : IDisposable
         var entry = new ZapretProbeCacheEntry
         {
             Strategy = "",
-            LastSweepAt = DateTime.UtcNow.AddDays(-30),
+            LastSuccessAt = DateTime.UtcNow.AddDays(-30),
+            SuccessRunCount = 1,
+            TargetsPassed = 4,
+            TargetsTotal = 5,
         };
         Assert.False(entry.IsStale());
     }
@@ -309,5 +327,82 @@ public sealed class ZapretProbeCacheTests : IDisposable
         Assert.Equal(0, loaded.TargetsPassed);
         Assert.Equal(0, loaded.TargetsTotal);
         Assert.False(loaded.HasTargetScore());
+        Assert.False(loaded.IsRecentAndReliable());
+        Assert.Equal(ZapretProbeAttempt.None, loaded.LastAttempt);
+    }
+
+    [Fact]
+    public void TryLoad_LegacyFailedWarmCheck_UsesLastSuccessForVerificationAge()
+    {
+        Directory.CreateDirectory(AppPaths.CacheDir);
+        var verifiedAt = DateTime.UtcNow.AddDays(-8);
+        var attemptedAt = DateTime.UtcNow;
+        File.WriteAllText(Path.Combine(AppPaths.CacheDir, "zapret_probe.json"), $$"""
+            {
+              "Strategy": "general",
+              "LastSuccessAt": "{{verifiedAt:O}}",
+              "LastSweepAt": "{{attemptedAt:O}}",
+              "SuccessRunCount": 2,
+              "LastFailureCount": 1,
+              "TargetsPassed": 8,
+              "TargetsTotal": 8,
+              "SchemaVersion": 2
+            }
+            """);
+
+        var entry = Assert.IsType<ZapretProbeCacheEntry>(ZapretProbeCache.TryLoad());
+        Assert.Equal(ZapretProbeAttempt.WarmCheckFailed, entry.LastAttempt);
+        Assert.Equal(verifiedAt, entry.LastSuccessAt);
+        Assert.Equal(attemptedAt, entry.LastAttemptAt);
+        Assert.True(entry.IsStale());
+        Assert.False(entry.IsRecentAndReliable());
+    }
+
+    [Fact]
+    public void RecordWarmCheck_PreservesSweepEvidenceAndFailedCheckDoesNotRefreshScore()
+    {
+        ZapretProbeCache.RecordSweepResults("general", new Dictionary<string, ZapretStrategyTestResult>
+        {
+            ["general"] = new() { Passed = 8, Total = 8 },
+            ["general (ALT)"] = new() { Passed = 0, Total = 8 },
+        });
+        var sweep = ZapretProbeCache.TryLoad()!;
+        ZapretProbeCache.RecordSuccess("general", 3, 8);
+        var success = ZapretProbeCache.TryLoad()!;
+        ZapretProbeCache.RecordFailure("general");
+        var failure = ZapretProbeCache.TryLoad()!;
+
+        Assert.Equal(sweep.LastSweepAt, success.LastSweepAt);
+        Assert.Equal(ZapretProbeAttempt.Verified, success.LastAttempt);
+        Assert.Equal(success.LastSuccessAt, failure.LastSuccessAt);
+        Assert.Equal(sweep.LastSweepAt, failure.LastSweepAt);
+        Assert.Equal((3, 8), (failure.TargetsPassed, failure.TargetsTotal));
+        Assert.Equal(8, failure.PerStrategyResults["general"].Passed);
+        Assert.Equal(0, failure.PerStrategyResults["general (ALT)"].Passed);
+        Assert.Equal(ZapretProbeAttempt.WarmCheckFailed, failure.LastAttempt);
+        Assert.True(failure.LastAttemptAt >= failure.LastSuccessAt);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecordSweepWithoutWinner_PublishesResultsAndDisqualifiesHistoricalWinner(bool hasPreviousWinner)
+    {
+        if (hasPreviousWinner) ZapretProbeCache.RecordSuccess("general", 8, 8);
+        var before = ZapretProbeCache.TryLoad();
+        ZapretProbeCache.RecordSweepResults(null, new Dictionary<string, ZapretStrategyTestResult>
+        {
+            ["general"] = new() { Passed = 0, Total = 8 },
+            ["general (ALT)"] = new() { Passed = 2, Total = 8 },
+        });
+
+        var entry = Assert.IsType<ZapretProbeCacheEntry>(ZapretProbeCache.TryLoad());
+        Assert.Equal(ZapretProbeAttempt.SweepWithoutWinner, entry.LastAttempt);
+        Assert.Equal(entry.LastSweepAt, entry.LastAttemptAt);
+        Assert.Equal(before?.LastSuccessAt ?? DateTime.MinValue, entry.LastSuccessAt);
+        Assert.Equal(before?.TargetsPassed ?? 0, entry.TargetsPassed);
+        Assert.Equal(0, entry.PerStrategyResults["general"].Passed);
+        Assert.Equal(2, entry.PerStrategyResults["general (ALT)"].Passed);
+        Assert.False(entry.IsRecentAndReliable());
     }
 }

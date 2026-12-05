@@ -13,7 +13,7 @@ public class VPNRouterService : BackgroundService
     private readonly ISettingsStore _store;
     private VpnEngine? _engine;
     private readonly ZapretManager _zapret;
-    private readonly Action<string, EventLogEntryType> _writeStopEvent;
+    private readonly Action<string, EventLogEntryType> _writeLifecycleEvent;
     private readonly CancellationTokenRegistration _stoppingRegistration;
     private TgProxyManager? _tgProxy;
 
@@ -36,10 +36,10 @@ public class VPNRouterService : BackgroundService
     }
 
     internal VPNRouterService(ILogger<VPNRouterService> logger, ISettingsStore? store, CancellationToken stopping,
-        ZapretManager zapret, Action<string, EventLogEntryType> writeStopEvent)
+        ZapretManager zapret, Action<string, EventLogEntryType> writeLifecycleEvent)
     {
         _zapret = zapret;
-        _writeStopEvent = writeStopEvent;
+        _writeLifecycleEvent = writeLifecycleEvent;
         _logger = logger;
         _store = store ?? RealSettingsStore.Instance;
         // WindowsServiceLifetime signals ApplicationStopping synchronously in its SCM stop handler.
@@ -248,7 +248,7 @@ public class VPNRouterService : BackgroundService
         }
     }
 
-    private async Task AutostartZapretAsync(AppSettings settings, CancellationToken ct)
+    internal async Task AutostartZapretAsync(AppSettings settings, CancellationToken ct, int[]? backoffSeconds = null)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct, _reloadLifetime.Token);
         ct = lifetime.Token;
@@ -282,25 +282,31 @@ public class VPNRouterService : BackgroundService
 
             var started = await ResilientStarter.StartWithBackoffAsync(
                 componentName: "Zapret",
-                startFn: () =>
+                startFn: async token =>
                 {
                     if (installedStrategy?.BatPath is string path) _zapret.StartFromBat(path, args);
                     else _zapret.Start(args);
+                    if (_zapret.IsRunning)
+                        await Task.Delay(ZapretManager.ImmediateExitWindow, token);
+                    if (!_zapret.IsRunning)
+                        throw new InvalidOperationException("Zapret startup could not confirm a running helper.");
                 },
+                backoffSeconds: backoffSeconds,
                 logger: Serilog.Log.Logger,
                 ct: ct);
 
-            if (started)
+            ct.ThrowIfCancellationRequested();
+            if (started && _zapret.Pid is int pid)
             {
                 _logger.LogInformation("[Service] Zapret started [{Strategy}] (PID {Pid})",
-                    strategyName, _zapret.Pid);
-                WriteEventLog($"Zapret started: {strategyName}", EventLogEntryType.Information);
+                    strategyName, pid);
+                _writeLifecycleEvent($"Zapret started: {strategyName}", EventLogEntryType.Information);
             }
             else
             {
-                _logger.LogError("[Service] Zapret autostart failed after retries");
-                WriteEventLog(
-                    $"Zapret autostart failed after retries ({strategyName})",
+                _logger.LogError("[Service] Zapret autostart could not confirm a running helper");
+                _writeLifecycleEvent(
+                    $"Zapret autostart could not confirm a running helper ({strategyName})",
                     EventLogEntryType.Error);
             }
         }
@@ -443,7 +449,7 @@ public class VPNRouterService : BackgroundService
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _logger.LogInformation("[Service] Stopping...");
-        _writeStopEvent("VPN Router service stopping", EventLogEntryType.Information);
+        _writeLifecycleEvent("VPN Router service stopping", EventLogEntryType.Information);
 
         _reloadLifetime.Cancel();
         var zapretStopped = _zapret.StopForServiceAsync();
@@ -467,7 +473,7 @@ public class VPNRouterService : BackgroundService
 
         await base.StopAsync(cancellationToken);
         _logger.LogInformation("[Service] Stopped");
-        _writeStopEvent("VPN Router service stopped", EventLogEntryType.Information);
+        _writeLifecycleEvent("VPN Router service stopped", EventLogEntryType.Information);
     }
 
     private void WaitForZapretShutdown() => _zapret.StopForServiceAsync().GetAwaiter().GetResult();

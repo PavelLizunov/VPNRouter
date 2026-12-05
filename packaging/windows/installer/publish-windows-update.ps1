@@ -24,9 +24,13 @@ $state = @{ LiveChanges = $false }
 function Invoke-WindowsPublication {
     $restart = $false
     if (!$Fixture) {
+        & $systemShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $stop -InstallDir $InstallDir -ApplicationDir $destination -DataDir $DataDir -DesktopOnly
+        if ($LASTEXITCODE -eq 11) { throw 'Quit VPNRouter Desktop from the tray to stop its Zapret helper, then retry.' }
+        if ($LASTEXITCODE -ne 0) { throw 'Could not stop VPNRouter Desktop safely.' }
         & $systemShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $maintenance -Edition VPNRouter -Operation Prepare
         if ($LASTEXITCODE -ne 0) { throw 'Could not prepare legacy Zapret for upgrade.' }
         & $systemShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $stop -InstallDir $InstallDir -ApplicationDir $destination -DataDir $DataDir
+        if ($LASTEXITCODE -eq 11) { throw 'Quit VPNRouter Desktop from the tray to stop its Zapret helper, then retry.' }
         if ($LASTEXITCODE -notin @(0, 10)) { throw 'Could not stop the installed VPNRouter.' }
         $restart = $LASTEXITCODE -eq 10
     }
@@ -38,7 +42,12 @@ function Invoke-WindowsPublication {
     if (!$Fixture) { Set-RepairEnvironment $destination }
     if (!$Fixture -and [IO.File]::Exists((Join-Path $Source 'zapret-maintenance.ps1'))) {
         $process = Start-Process -FilePath (Join-Path $destination 'VPNRouter.App.exe') -ArgumentList '--migrate-zapret' -WorkingDirectory $destination -Wait -PassThru
-        try { if ($process.ExitCode -notin @(0, 2)) { throw 'Could not restore Zapret configuration.' } }
+        try {
+            if ($process.ExitCode -notin @(0, 2)) { throw 'Could not restore Zapret configuration.' }
+            if ($process.ExitCode -eq 2) {
+                [IO.File]::AppendAllText($log, 'Zapret migration remains pending. Run VPNRouter.App.exe --migrate-zapret as administrator for details.' + [Environment]::NewLine)
+            }
+        }
         finally { $process.Dispose() }
     }
     if ($restart) {

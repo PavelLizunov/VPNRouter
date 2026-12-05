@@ -115,8 +115,8 @@ public static partial class Strings
         ? $"Тестирую ({index}/{total}): {strategy} — {pass}/{totalProbes} ok"
         : $"Probing ({index}/{total}): {strategy} — {pass}/{totalProbes} ok";
     public static string ZapretOneTapLedeRunning => Ru
-        ? "YouTube, Discord и другие заблокированные сервисы должны открываться через локальный bypass."
-        : "YouTube, Discord and other blocked services should work via the local bypass.";
+        ? "Zapret запущен."
+        : "Zapret is running.";
     public static string ZapretOneTapLedeFallback => Ru
         ? "Ни одна стратегия не подошла. Открой «Тонкую настройку» — там полный список + диагностика."
         : "No strategy matched. Open \"Advanced settings\" for the full list and diagnostics.";

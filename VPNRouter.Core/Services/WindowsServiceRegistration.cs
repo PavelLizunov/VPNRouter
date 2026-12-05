@@ -17,6 +17,7 @@ internal interface IWindowsRegistration : IDisposable
     void Configure(string image, uint start);
     void Stop();
     void Start();
+    bool WaitForRunning();
     void Delete();
 }
 
@@ -25,6 +26,9 @@ internal interface IWindowsRegistration : IDisposable
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsServiceRegistration(string name, IntPtr handle) : IWindowsRegistration
 {
+    private const uint StartPending = 2;
+    private const uint Running = 4;
+
     internal static IWindowsRegistration? Open(string name, bool writable) =>
         OpenWithAccess(name, writable ? 2u | 16u | 32u | 0x10000u : 0u);
 
@@ -61,13 +65,12 @@ internal sealed class WindowsServiceRegistration(string name, IntPtr handle) : I
         }
     }
 
-    public bool IsActive
+    public bool IsActive => CurrentState() != Native.SERVICE_STOPPED;
+
+    private uint CurrentState()
     {
-        get
-        {
-            if (!Native.QueryServiceStatus(handle, out var status)) throw new Win32Exception();
-            return status.dwCurrentState != Native.SERVICE_STOPPED;
-        }
+        if (!Native.QueryServiceStatus(handle, out var status)) throw new Win32Exception();
+        return status.dwCurrentState;
     }
 
     private RegistryKey OpenKey(bool writable) =>
@@ -113,6 +116,13 @@ internal sealed class WindowsServiceRegistration(string name, IntPtr handle) : I
             var error = Marshal.GetLastWin32Error();
             if (error != Native.ERROR_SERVICE_ALREADY_RUNNING) throw new Win32Exception(error);
         }
+    }
+
+    public bool WaitForRunning()
+    {
+        uint state = StartPending;
+        return SpinWait.SpinUntil(() => (state = CurrentState()) != StartPending, TimeSpan.FromSeconds(5))
+            && state == Running;
     }
 
     public void Delete()

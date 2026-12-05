@@ -324,6 +324,7 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         Assert.Equal(vm.ZapretStrategies.IndexOf("general"), vm.ZapretStrategyIndex);
         Assert.Equal(1, vm.ZapretStrategies.IndexOf("general"));
         Assert.Equal((7, 9), (vm.ZapretProbePassCount, vm.ZapretProbeTotalCount));
+        Assert.Equal("HTTPS probe: 7 of 9 targets passed.", vm.LblZapretHeroLede);
 
         var cache = ZapretProbeCache.TryLoad();
         Assert.NotNull(cache);
@@ -372,13 +373,18 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         Assert.Null(ZapretProbeCache.TryLoad());
     }
 
-    [AvaloniaFact]
-    public async Task Winner_ThatExitsImmediately_ReportsItDidNotStart_AndWritesNothing()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Winner_ThatExitsImmediately_ReportsFailedLaunchAndRetainsAnyMeasuredScore(bool measured)
     {
         var vm = NewVm("general");
         var savesBefore = _store.SaveCount;
         _handle.SignalExit(1);
-        SweepReturns(Sweep("general"));
+        SweepReturns(Sweep("general", perStrategy: measured ? new Dictionary<string, ZapretStrategyTestResult>
+        {
+            ["general"] = new() { Passed = 7, Total = 8 },
+        } : null));
 
         await Run(vm);
 
@@ -387,7 +393,11 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         Assert.True(vm.IsZapretFallback);
         Assert.Equal("Strategy general failed to start", vm.ZapretStatus);
         Assert.Equal(string.Empty, vm.ZapretWinningStrategy);
-        Assert.Null(ZapretProbeCache.TryLoad());
+        var evidence = ZapretProbeCache.TryLoad();
+        if (measured)
+            Assert.Equal(7, evidence!.TargetsPassed);
+        else
+            Assert.Null(evidence);
         Assert.Equal(savesBefore, _store.SaveCount);
     }
 
@@ -477,6 +487,33 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         Assert.Equal(@"C:\logs\zapret-probe-1.log", vm.LastProbeLogPath);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false, "✗ 0/8", "⚠ 2/8")]
+    [InlineData(true, "◌", "◌")]
+    public async Task CompletedSweepWithoutWinner_ReplacesTheVerifiedBadgeWithTheLatestResults(
+        bool helpersDidNotStart, string generalGlyph, string altGlyph)
+    {
+        SeedCache("general", passed: 8, total: 8);
+        var vm = NewVm("general", "general (ALT)");
+        Assert.Equal("✓ 8/8", vm.ZapretStrategiesDisplay.Single(item => item.NameText == "general").Glyph);
+        var total = helpersDidNotStart ? 0 : 8;
+        SweepReturns(Sweep(null, diagnostic: helpersDidNotStart ? "missing_package" : null,
+            perStrategy: new Dictionary<string, ZapretStrategyTestResult>
+        {
+            ["general"] = new() { Passed = 0, Total = total },
+            ["general (ALT)"] = new() { Passed = helpersDidNotStart ? 0 : 2, Total = total },
+        }));
+
+        await vm.ForceFreshProbeCommand.ExecuteAsync(null);
+
+        Assert.True(vm.IsZapretSummaryVisible);
+        Assert.StartsWith("No usable strategy found", vm.LblZapretSummarySubtext);
+        Assert.Equal(generalGlyph, vm.ZapretStrategiesDisplay.Single(item => item.NameText == "general").Glyph);
+        Assert.Equal(altGlyph, vm.ZapretStrategiesDisplay.Single(item => item.NameText == "general (ALT)").Glyph);
+        Assert.False(vm.ZapretEnabled);
+        Assert.Empty(_runner.StartCalls);
+    }
+
     [AvaloniaFact]
     public async Task CancelCommand_DuringTheSweep_CancelsItsToken_AndTheCanceledDiagnosticIsShown()
     {
@@ -499,6 +536,45 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         Assert.True(vm.IsZapretFallback);
         Assert.False(vm.IsZapretProbing);
         Assert.Null(GetField<CancellationTokenSource>(vm, "_zapretProbeCts"));
+    }
+
+    [AvaloniaFact]
+    public async Task CancelCommand_WithUnconfirmedTrialExit_KeepsStopPendingUntilExitIsConfirmed()
+    {
+        var vm = NewVm("general", "general (ALT)");
+        _probeImpl = (manager, progress, ct) =>
+            ZapretAutoStrategy.ProbeInstalledStrategiesAsync(manager, progress, null, TimeSpan.Zero, ct);
+        ZapretAutoStrategy.CreateHandler = () => new ZapretTestHandler(_ =>
+        {
+            _handle.ExitQueryUnavailable = true;
+            vm.CancelZapretProbeCommand.Execute(null);
+            return HttpStatusCode.OK;
+        });
+
+        try
+        {
+            await Run(vm);
+            vm.SyncZapretWithRuntime(zapretRunning: false);
+
+            Assert.False(vm.IsZapretProbing);
+            Assert.False(vm.ZapretEnabled);
+            Assert.False(vm.IsZapretFallback);
+            Assert.Equal(VPNRouter.Core.Localization.Strings.ZapretStopPending, vm.ZapretStatus);
+            Assert.Equal(vm.ZapretStatus, vm.ZapretBadgeTooltip);
+            Assert.Equal(Strings.ZapretOneTapStopButton, vm.LblZapretMagicButton);
+            Assert.Equal(0, _handle.DisposeCallCount);
+            Assert.Single(_runner.StartCalls);
+            Assert.Null(ZapretProbeCache.TryLoad());
+        }
+        finally
+        {
+            _handle.SignalExit(0);
+            _handle.ExitQueryUnavailable = false;
+        }
+
+        vm.SyncZapretWithRuntime(zapretRunning: false);
+        Assert.Equal(Strings.Stopped, vm.ZapretStatus);
+        Assert.Equal(Strings.ZapretOneTapStartButton, vm.LblZapretMagicButton);
     }
 
     [AvaloniaFact]
@@ -562,6 +638,7 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
     {
         var vm = NewVm("general");
         SeedCache("general", successRunCount: 3, failureCount: 0, passed: 4, total: 5);
+        var previous = ZapretProbeCache.TryLoad()!;
         SetProbeResponse(HttpStatusCode.ServiceUnavailable);
         SweepReturns(Sweep(null));
 
@@ -573,6 +650,9 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         Assert.Equal("general", cache.Strategy);
         Assert.Equal(1, cache.LastFailureCount);
         Assert.Equal(3, cache.SuccessRunCount);
+        Assert.Equal(previous.LastSuccessAt, cache.LastSuccessAt);
+        Assert.Equal((4, 5), (cache.TargetsPassed, cache.TargetsTotal));
+        Assert.StartsWith("Recheck failed", vm.LblZapretSummarySubtext);
         Assert.False(vm.ZapretEnabled);
         Assert.True(vm.IsZapretFallback);
     }
@@ -596,7 +676,10 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
     {
         var vm = NewVm("general", "general (ALT)");
         SeedCache("general (REMOVED)", successRunCount: 5);
-        SweepReturns(Sweep("general (ALT)"));
+        SweepReturns(Sweep("general (ALT)", perStrategy: new Dictionary<string, ZapretStrategyTestResult>
+        {
+            ["general (ALT)"] = new() { Passed = 8, Total = 8 },
+        }));
 
         await Run(vm);
 
@@ -623,6 +706,85 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         Assert.Equal(1, _probeCalls);
         Assert.Empty(_runner.StartCalls);
         Assert.Equal(Strings.ZapretOneTapAllFailedToast, vm.ZapretStatus);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ManualStart_SavesTheSelectionWithoutChangingProbeEvidence(bool hasPreviousScan)
+    {
+        if (hasPreviousScan)
+        {
+            ZapretProbeCache.RecordSweepResults("general", new Dictionary<string, ZapretStrategyTestResult>
+            {
+                ["general"] = new() { Passed = 8, Total = 8 },
+                ["general (ALT)"] = new() { Passed = 2, Total = 8 },
+            });
+        }
+        var before = JsonSerializer.Serialize(ZapretProbeCache.TryLoad());
+        var vm = NewVm("general", "general (ALT)");
+        vm.ZapretStrategyIndex = vm.ZapretStrategies.IndexOf("general (ALT)");
+
+        await vm.StartZapretWithSelectedStrategyCommand.ExecuteAsync(null);
+
+        Assert.True(vm.ZapretEnabled);
+        Assert.Equal("general (ALT)", _store.LastSave!.Value.Settings.App.ZapretStrategy);
+        Assert.Equal(before, JsonSerializer.Serialize(ZapretProbeCache.TryLoad()));
+        Assert.Equal(hasPreviousScan ? "⚠ 2/8" : "◌", vm.ZapretStrategiesDisplay.Single(item => item.NameText == "general (ALT)").Glyph);
+        Assert.Equal("Zapret is running.", vm.LblZapretHeroLede);
+    }
+
+    [AvaloniaFact]
+    public async Task LateOwnedExit_TheNextTapStartsAgainEvenBeforeRuntimePolling()
+    {
+        await InstallZapretFixtureAsync();
+        var vm = NewVm(installed: false);
+        var next = new FakeProcessHandle(FakeWinwsPid + 1);
+        var processes = new Queue<FakeProcessHandle>(new[] { _handle, next });
+        var runner = new FakeProcessRunner().OnStart(_ => true, _ => processes.Dequeue());
+        SetField(vm, "_zapret", new ZapretManager(runner: runner));
+        vm.DiscordHostsInstalled = vm.FlowsealHostsInstalled = true;
+        await vm.StartZapretWithSelectedStrategyCommand.ExecuteAsync(null);
+        _handle.SignalExit(0);
+        SweepReturns(Sweep("general", perStrategy: new Dictionary<string, ZapretStrategyTestResult>
+        {
+            ["general"] = new() { Passed = 8, Total = 8 },
+        }));
+
+        await vm.ZapretOneClickCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, runner.StartCalls.Count);
+        Assert.True(vm.ZapretEnabled);
+        Assert.Equal($"Running [general] (PID {FakeWinwsPid + 1})", vm.ZapretStatus);
+        Assert.Equal(0, _handle.KillCallCount);
+    }
+
+    [AvaloniaFact]
+    public async Task RuntimeSync_ClearsOnlyAConfirmedOwnedExitAndKeepsTheServiceRuntimeRunning()
+    {
+        var vm = NewVm("general");
+        await vm.StartZapretWithSelectedStrategyCommand.ExecuteAsync(null);
+        _handle.ExitQueryUnavailable = true;
+        vm.SyncZapretWithRuntime(zapretRunning: false);
+        Assert.True(vm.ZapretEnabled);
+
+        _handle.SignalExit(0);
+        _handle.ExitQueryUnavailable = false;
+        vm.IsZapretProbing = true;
+        vm.SyncZapretWithRuntime(zapretRunning: false);
+        Assert.True(vm.ZapretEnabled);
+
+        vm.IsZapretProbing = false;
+        vm.SyncZapretWithRuntime(zapretRunning: true);
+        Assert.False(vm.ZapretEnabled);
+        Assert.Equal(Strings.Stopped, vm.ZapretStatus);
+        Assert.Equal(ComponentRuntimeStatus.Running, vm.ZapretRuntimeStatus);
+        Assert.Equal(0, _handle.KillCallCount);
+
+        vm.ZapretEnabled = true;
+        vm.SyncZapretWithRuntime(zapretRunning: true);
+        Assert.True(vm.ZapretEnabled);
+        Assert.Equal(ComponentRuntimeStatus.Running, vm.ZapretRuntimeStatus);
     }
 
     [AvaloniaFact]
@@ -704,10 +866,14 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
     [InlineData("v2.0.0", false)]
     [InlineData(null, false)]
     [InlineData("1.9.7b", true)]
-    public async Task OneClickProbesInstalledPackageAndOnlyUpdatesOlderVersions(string? localVersion, bool shouldUpdate)
+    [InlineData("1.9.7b", false)]
+    public async Task OneClickProbesInstalledPackageAndOnlyUpdatesOlderVersionsWhenEnabled(string? localVersion, bool shouldUpdate)
     {
-        var vm = NewVm("general");
-        if (localVersion != null) WriteZapretFile(localVersion, "version.txt");
+        await InstallZapretFixtureAsync();
+        var vm = NewVm(installed: false);
+        if (localVersion == null) File.Delete(ZapretUpdater.VersionFilePath);
+        else WriteZapretFile(localVersion, "version.txt");
+        vm.ZapretAutoUpdateCheck = shouldUpdate;
         vm.DiscordHostsInstalled = true;
         vm.FlowsealHostsInstalled = true;
         SweepReturns(Sweep(null));
@@ -734,6 +900,28 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         Assert.Equal(updaterCreations, http.SentRequests.Count);
         Assert.Equal(updaterCreations, http.SentStreamingRequests.Count);
         Assert.Equal(shouldUpdate ? "1.10.4" : localVersion, ZapretUpdater.GetLocalVersion());
+    }
+
+    [AvaloniaFact]
+    public async Task OneClickRepairsDamagedCurrentPackageWithAutomaticUpdatesOff()
+    {
+        await InstallZapretFixtureAsync();
+        var vm = NewVm(installed: false);
+        vm.ZapretAutoUpdateCheck = false;
+        vm.DiscordHostsInstalled = vm.FlowsealHostsInstalled = true;
+        var dll = ZapretPath("bin", "WinDivert.dll");
+        File.Delete(dll);
+        var http = ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true);
+        vm.CreateZapretUpdater = logger => new ZapretUpdater(logger, http);
+        SweepReturns(Sweep(null));
+
+        await vm.ZapretOneClickCommand.ExecuteAsync(null);
+
+        Assert.Single(http.SentStreamingRequests);
+        Assert.Equal(1, _probeCalls);
+        Assert.Equal("1.10.4", ZapretUpdater.GetLocalVersion());
+        Assert.True(File.Exists(dll));
+        Assert.False(vm.ZapretAutoUpdateCheck);
     }
 
     [AvaloniaTheory]
@@ -872,6 +1060,12 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         }
         Assert.Equal((int)ZapretActions.IpSetMode.Any, vm.IpSetModeIndex);
         Assert.False(vm.ZapretAutoUpdateCheck);
+        Assert.Equal("Download", vm.LblUpdateZapret);
+        string? downloadLabel = null;
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(vm.LblUpdateZapret)) downloadLabel = vm.LblUpdateZapret;
+        };
         var page = new VPNRouter.App.Views.Pages.DpiBypassPage { DataContext = vm };
         var window = new Window { Content = page };
         window.Show();
@@ -898,6 +1092,7 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         await vm.ZapretOneClickCommand.ExecuteAsync(null);
 
         Assert.Equal("1.10.4", ZapretUpdater.GetLocalVersion());
+        Assert.Equal("Update", downloadLabel);
         Assert.Equal(1, _probeCalls);
         Assert.Equal((int)(hasLegacyChoice ? ZapretActions.IpSetMode.Any : ZapretActions.IpSetMode.None), vm.IpSetModeIndex);
         Assert.Equal(!hasLegacyChoice, vm.ZapretAutoUpdateCheck);

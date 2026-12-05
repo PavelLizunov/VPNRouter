@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Serilog;
 using VPNRouter.Core;
 using VPNRouter.Core.Services;
@@ -261,6 +262,40 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     }
 
     [Theory]
+    [InlineData("invalid-json")]
+    [InlineData("invalid-assets")]
+    [InlineData("invalid-asset")]
+    [InlineData("missing-url")]
+    [InlineData("missing-size")]
+    [InlineData("non-numeric-size")]
+    [InlineData("fractional-size")]
+    public async Task Download_RejectsMalformedMetadataBeforeReplacingWorkingPackage(string scenario)
+    {
+        await InstallPreviousFixture();
+        var metadata = JsonNode.Parse(ReleaseJson(ZipUrl, Package()))!.AsObject();
+        var assets = metadata["assets"]!.AsArray();
+        var asset = assets[1]!.AsObject();
+        switch (scenario)
+        {
+            case "invalid-assets": metadata["assets"] = new JsonObject(); break;
+            case "invalid-asset": assets[1] = 42; break;
+            case "missing-url": asset.Remove("browser_download_url"); break;
+            case "missing-size": asset.Remove("size"); break;
+            case "non-numeric-size": asset["size"] = "large"; break;
+            case "fractional-size": asset["size"] = 1.5; break;
+        }
+        var http = new FakeHttpClient().Setup(ApiUrl, scenario == "invalid-json" ? "{" : metadata.ToJsonString());
+
+        var error = await Assert.ThrowsAsync<ZapretDownloadException>(
+            () => Create(http).Updater.DownloadAndExtractAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(ZapretErrorCategory.Invalid, error.Category);
+        Assert.Empty(http.SentStreamingRequests);
+        Assert.Equal("1.9.7", ZapretUpdater.GetLocalVersion());
+        Assert.Equal(PeImage("winws.exe"), File.ReadAllBytes(ZapretUpdater.WinwsExePath));
+    }
+
+    [Theory]
     [InlineData("https://github.com/Flowseal/zapret-discord-youtube/releases/download/2.0.0/zapret-discord-youtube-1.10.4.zip")]
     [InlineData("https://github.com/Flowseal/zapret-discord-youtube/releases/download/1.10.4/other.zip")]
     public async Task Download_RejectsCanonicalAssetNameAtUnexpectedLocation(string url)
@@ -379,10 +414,11 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ZapretActions.IpSetMode.None)]
-    [InlineData(ZapretActions.IpSetMode.Any)]
-    [InlineData(ZapretActions.IpSetMode.Loaded)]
-    public async Task Download_UpgradePreservesTheListForReturningToLoaded(ZapretActions.IpSetMode mode)
+    [InlineData(ZapretActions.IpSetMode.None, true)]
+    [InlineData(ZapretActions.IpSetMode.Any, true)]
+    [InlineData(ZapretActions.IpSetMode.Loaded, true)]
+    [InlineData(ZapretActions.IpSetMode.Loaded, false)]
+    public async Task Download_UpgradePreservesTheListForReturningToLoaded(ZapretActions.IpSetMode mode, bool stockOffIpSet)
     {
         await InstallPreviousFixture();
         const string loaded = "192.0.2.0/24\r\n198.51.100.0/24\r\n";
@@ -390,7 +426,7 @@ public sealed class ZapretUpdaterDownloadTests : IDisposable
         File.WriteAllText(list, loaded);
         ZapretActions.SetIpSetMode(mode);
 
-        await InstallFixture(Package(stockOffIpSet: true));
+        await InstallFixture(Package(stockOffIpSet: stockOffIpSet));
 
         Assert.Equal(ReleaseTag, ZapretUpdater.GetLocalVersion());
         Assert.Equal(mode, ZapretActions.GetIpSetMode());

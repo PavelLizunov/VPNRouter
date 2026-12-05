@@ -723,6 +723,9 @@ public static partial class Strings
     public static string ZapretHostsHint => Ru
         ? "Записи Flowseal в hosts для доступа к YouTube/Discord и т.п."
         : "Flowseal entries in the hosts file for YouTube/Discord/etc.";
+    internal static string HostsManagedBlockInvalid => Ru
+        ? "Некорректные границы блока VPNRouter в файле hosts."
+        : "Invalid VPNRouter block markers in the hosts file.";
     public static string AppsGroupEmpty => Ru
         ? "В этой группе пока нет приложений."
         : "No apps in this group yet.";
@@ -941,8 +944,8 @@ public static partial class Strings
         : "Block known ad/tracker domains at the VPN DNS layer";
 
     public static string TipZapretAutoUpdate => Ru
-        ? "Каждые 24 часа проверять обновление Zapret"
-        : "Check for Zapret updates every 24 hours";
+        ? "При автонастройке обновлять установленный Zapret до совместимой версии, если он устарел."
+        : "During one-click setup, update an older Zapret installation to the compatible version.";
 
     public static string TipFcFastScan => Ru
         ? "Только TCP-проверка (без TLS) — быстрее, но больше ложных «Ok»"

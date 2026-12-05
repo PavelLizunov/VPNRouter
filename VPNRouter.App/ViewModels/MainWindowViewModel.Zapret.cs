@@ -31,6 +31,53 @@ public partial class MainWindowViewModel
         && ZapretStrategies[ZapretStrategyIndex] == "custom";
     [ObservableProperty] private string _zapretCustomArgs = string.Empty;
     [ObservableProperty] private string _zapretStatus = Strings.Stopped;
+    private bool _zapretStopPending = false;
+#if PLATFORM_WINDOWS
+    private ZapretManager? _activeZapretOwner;
+
+    partial void OnZapretEnabledChanged(bool value)
+    {
+        _activeZapretOwner = value && _zapret?.HasOwnedProcess == true ? _zapret : null;
+    }
+
+    private void MarkOwnedZapretActive()
+    {
+        SetZapretStopPending(false);
+        ZapretEnabled = true;
+        _activeZapretOwner = _zapret;
+    }
+
+    private void ReconcileOwnedZapretExit()
+    {
+        var owner = _zapret;
+        if (owner == null || (!_zapretStopPending && !ReferenceEquals(_activeZapretOwner, owner))
+            || owner.HasOwnedProcess)
+            return;
+
+        ClearZapretRunningState();
+    }
+
+    private void ClearZapretRunningState()
+    {
+        SetZapretStopPending(false);
+        ZapretEnabled = false;
+        ZapretWinningStrategy = string.Empty;
+        ZapretProbePassCount = ZapretProbeTotalCount = 0;
+        IsZapretFallback = false;
+        ZapretStatus = Strings.Stopped;
+    }
+
+    private void SetZapretStopPending(bool pending)
+    {
+        if (pending) ZapretStatus = Core.Localization.Strings.ZapretStopPending;
+        if (_zapretStopPending == pending) return;
+        _zapretStopPending = pending;
+        OnPropertyChanged(nameof(LblZapretMagicButton));
+        OnPropertyChanged(nameof(LblZapretHeroTitle));
+        OnPropertyChanged(nameof(LblZapretHeroLede));
+        OnPropertyChanged(nameof(ZapretBadgeTooltip));
+    }
+#endif
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LblDiscordHosts))]
     private bool _discordHostsInstalled = false;
@@ -229,9 +276,10 @@ public partial class MainWindowViewModel
 #if PLATFORM_WINDOWS
         if (_zapret?.TryStop() == false)
         {
-            ZapretStatus = Core.Localization.Strings.ZapretStopPending;
+            SetZapretStopPending(true);
             return false;
         }
+        SetZapretStopPending(false);
 #endif
         return true;
     }
@@ -250,7 +298,8 @@ public partial class MainWindowViewModel
         var names = new List<string>();
 
 #if PLATFORM_WINDOWS
-        if (VPNRouter.Core.Services.ZapretUpdater.IsInstalled())
+        var zapretActuallyInstalled = ZapretUpdater.IsInstalled();
+        if (zapretActuallyInstalled)
         {
             _parsedStrategies = VPNRouter.Core.Services.ZapretUpdater.ParseStrategies();
             names.AddRange(_parsedStrategies.Select(s => s.Name));
@@ -261,9 +310,6 @@ public partial class MainWindowViewModel
             _parsedStrategies = new();
             ZapretVersionText = IsRussian ? "Не установлен" : "Not installed";
         }
-#endif
-#if PLATFORM_WINDOWS
-        var zapretActuallyInstalled = VPNRouter.Core.Services.ZapretUpdater.IsInstalled();
 #else
         var zapretActuallyInstalled = false;
 #endif
@@ -325,99 +371,47 @@ public partial class MainWindowViewModel
 
     private void RefreshZapretStrategiesDisplay()
     {
-        var display = new System.Collections.ObjectModel.ObservableCollection<string>();
-        VPNRouter.Core.Services.ZapretProbeCacheEntry? cached = null;
+        ZapretProbeCacheEntry? cached = null;
 #if PLATFORM_WINDOWS
-        try { cached = VPNRouter.Core.Services.ZapretProbeCache.TryLoad(_logger); }
-        catch (Exception ex)
-        {
-            _logger.Debug(ex, "[VM] RefreshZapretStrategiesDisplay: probe cache load failed");
-        }
+        cached = ZapretProbeCache.TryLoad(_logger);
 #endif
 
-        var winnerName = cached?.Strategy;
-        var winnerOk = cached?.IsRecentAndReliable() ?? false;
-        var winnerStale = cached?.IsStale() ?? false;
-        var hasScore = cached?.HasTargetScore() ?? false;
-        var passed = cached?.TargetsPassed ?? 0;
-        var total = cached?.TargetsTotal ?? 0;
-
-        var perStrategy = cached?.PerStrategyResults
-            ?? new System.Collections.Generic.Dictionary<string, VPNRouter.Core.Services.ZapretStrategyTestResult>(StringComparer.Ordinal);
-
-        var newDisplay = new System.Collections.ObjectModel.ObservableCollection<ZapretStrategyDisplayItem>();
+        var newDisplay = new ObservableCollection<ZapretStrategyDisplayItem>();
         foreach (var name in ZapretStrategies)
         {
-            if (!string.IsNullOrEmpty(winnerName)
-                && string.Equals(name, winnerName, StringComparison.Ordinal))
+            if (cached == null)
             {
-                if (winnerOk)
-                {
-                    newDisplay.Add(new ZapretStrategyDisplayItem
-                    {
-                        Glyph = hasScore ? $"✓ {passed}/{total}" : "✓",
-                        NameText = name,
-                        Kind = ZapretStrategyDisplayKind.Success,
-                    });
-                }
-                else if (winnerStale)
-                {
-                    newDisplay.Add(new ZapretStrategyDisplayItem
-                    {
-                        Glyph = "⏱",
-                        NameText = name,
-                        Kind = ZapretStrategyDisplayKind.Stale,
-                    });
-                }
-                else
-                {
-                    newDisplay.Add(new ZapretStrategyDisplayItem
-                    {
-                        Glyph = "◌",
-                        NameText = name,
-                        Kind = ZapretStrategyDisplayKind.Muted,
-                    });
-                }
-                continue;
+                newDisplay.Add(FormatZapretStrategyScore(name, 0, 0));
             }
-
-            if (perStrategy.TryGetValue(name, out var result) && result.Total > 0)
+            else if (name == cached.Strategy && cached.LastAttempt == ZapretProbeAttempt.Verified)
             {
-                ZapretStrategyDisplayKind kind;
-                string glyph;
-                if (result.Passed == result.Total)
-                {
-                    kind = ZapretStrategyDisplayKind.Success;
-                    glyph = $"✓ {result.Passed}/{result.Total}";
-                }
-                else if (result.Passed == 0)
-                {
-                    kind = ZapretStrategyDisplayKind.Danger;
-                    glyph = $"✗ 0/{result.Total}";
-                }
-                else
-                {
-                    kind = ZapretStrategyDisplayKind.Warning;
-                    glyph = $"⚠ {result.Passed}/{result.Total}";
-                }
-                newDisplay.Add(new ZapretStrategyDisplayItem
-                {
-                    Glyph = glyph,
-                    NameText = name,
-                    Kind = kind,
-                });
+                newDisplay.Add(cached.IsStale()
+                    ? new ZapretStrategyDisplayItem { NameText = name, Glyph = "⏱", Kind = ZapretStrategyDisplayKind.Stale }
+                    : FormatZapretStrategyScore(name, cached.TargetsPassed, cached.TargetsTotal));
+            }
+            else if ((name != cached.Strategy || cached.LastAttempt == ZapretProbeAttempt.SweepWithoutWinner)
+                && cached.PerStrategyResults.TryGetValue(name, out var result))
+            {
+                newDisplay.Add(FormatZapretStrategyScore(name, result.Passed, result.Total));
             }
             else
             {
-                newDisplay.Add(new ZapretStrategyDisplayItem
-                {
-                    Glyph = "◌",
-                    NameText = name,
-                    Kind = ZapretStrategyDisplayKind.Muted,
-                });
+                newDisplay.Add(FormatZapretStrategyScore(name, 0, 0));
             }
         }
         ZapretStrategiesDisplay = newDisplay;
+    }
+
+    private static ZapretStrategyDisplayItem FormatZapretStrategyScore(string name, int passed, int total)
+    {
+        var (glyph, kind) = (passed, total) switch
+        {
+            (_, <= 0) => ("◌", ZapretStrategyDisplayKind.Muted),
+            (0, _) => ($"✗ 0/{total}", ZapretStrategyDisplayKind.Danger),
+            _ when passed == total => ($"✓ {passed}/{total}", ZapretStrategyDisplayKind.Success),
+            _ => ($"⚠ {passed}/{total}", ZapretStrategyDisplayKind.Warning),
+        };
+        return new ZapretStrategyDisplayItem { NameText = name, Glyph = glyph, Kind = kind };
     }
 
 #if PLATFORM_WINDOWS
@@ -467,6 +461,7 @@ public partial class MainWindowViewModel
                     return ZapretUpdateOutcome.Blocked;
                 }
                 LoadZapretStrategies();
+                OnPropertyChanged(nameof(LblUpdateZapret));
                 SetProperty(ref _gameFilterModeIndex, (int?)ZapretActions.GetConfiguredGameFilterMode() ?? -1, nameof(GameFilterModeIndex));
                 SetProperty(ref _ipSetModeIndex, (int)ZapretActions.GetIpSetMode(), nameof(IpSetModeIndex));
                 SetProperty(ref _zapretAutoUpdateCheck, ZapretActions.IsAutoUpdateCheckEnabled(), nameof(ZapretAutoUpdateCheck));
@@ -545,11 +540,11 @@ public partial class MainWindowViewModel
     {
 #if PLATFORM_WINDOWS
         if (!IsZapretMagicButtonEnabled || _disposed) return;
+        ReconcileOwnedZapretExit();
         if (ZapretEnabled || IsZapretRunning())
         {
             if (!StopZapret()) return;
-            ZapretEnabled = false;
-            ZapretStatus = Strings.Stopped;
+            ClearZapretRunningState();
             SaveSettings();
             return;
         }
@@ -595,14 +590,15 @@ public partial class MainWindowViewModel
             await Task.Delay(1500);
             if (_zapret.Pid is int pid)
             {
-                ZapretEnabled = true;
+                MarkOwnedZapretActive();
+                ZapretWinningStrategy = strategyName;
                 ZapretStatus = IsRussian
                     ? $"Работает [{strategyName}] (PID {pid})"
                     : $"Running [{strategyName}] (PID {pid})";
             }
             else if (_zapret.HasOwnedProcess)
             {
-                ZapretStatus = Core.Localization.Strings.ZapretStopPending;
+                SetZapretStopPending(true);
             }
             else
             {
@@ -622,7 +618,7 @@ public partial class MainWindowViewModel
 #endif
     }
 
-    public string LblZapretMagicButton => ZapretEnabled
+    public string LblZapretMagicButton => ZapretEnabled || _zapretStopPending
         ? Strings.ZapretOneTapStopButton
         : Strings.ZapretOneTapStartButton;
 
@@ -648,21 +644,19 @@ public partial class MainWindowViewModel
     {
 #if PLATFORM_WINDOWS
         if (!IsZapretMagicButtonEnabled || _disposed) return;
+        ReconcileOwnedZapretExit();
         if (ReportOtherZapretInstance()) return;
         if (ZapretEnabled || IsZapretRunning())
         {
             if (!StopZapret()) return;
-            ZapretEnabled = false;
-            ZapretWinningStrategy = string.Empty;
-            ZapretProbePassCount = 0;
-            ZapretProbeTotalCount = 0;
-            IsZapretFallback = false;
-            ZapretStatus = Strings.Stopped;
+            ClearZapretRunningState();
             SaveSettings();
             return;
         }
 
         bool installed = false;
+        bool needsRepair = false;
+        bool updateOlderPackage = false;
         string? localTag = null;
         try
         {
@@ -675,8 +669,19 @@ public partial class MainWindowViewModel
                     ZapretStatus = ZapretDownloadBusyStatus;
                     return;
                 }
+                if (ZapretRuntimeDirectory.HasWinws2(root))
+                {
+                    ZapretStatus = Core.Localization.Strings.ZapretWinws2PackageRetained;
+                    return;
+                }
                 installed = ZapretUpdater.IsInstalled();
-                if (installed) localTag = ZapretUpdater.GetLocalVersion();
+                if (installed)
+                {
+                    needsRepair = !ZapretRuntimeDirectory.WithPackage(ZapretUpdater.HasUsableInstalledPackage);
+                    localTag = ZapretUpdater.GetLocalVersion();
+                    updateOlderPackage = ZapretUpdater.ShouldUpdateToCompatibleRelease(localTag)
+                        && ZapretActions.IsAutoUpdateCheckEnabled();
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -691,11 +696,13 @@ public partial class MainWindowViewModel
             ZapretStatus = Strings.ZapretOneTapDownloading;
             if (await TryUpdateZapretAsync() != ZapretUpdateOutcome.Installed) return;
         }
-        else if (ZapretUpdater.ShouldUpdateToCompatibleRelease(localTag))
+        else if (needsRepair || updateOlderPackage)
         {
             const string targetTag = ZapretUpdater.CompatibleReleaseTag;
-            _logger.Information("[VM] OneTap: Zapret update available {Local} → {Remote}, auto-applying", localTag, targetTag);
-            ZapretStatus = IsRussian ? $"Обновление Zapret до {targetTag}…" : $"Updating Zapret to {targetTag}…";
+            _logger.Information("[VM] OneTap: acquiring Zapret {Target} for installed version {Local}, repair={Repair}",
+                targetTag, localTag, needsRepair);
+            ZapretStatus = needsRepair ? Strings.ZapretOneTapDownloading
+                : IsRussian ? $"Обновление Zapret до {targetTag}…" : $"Updating Zapret to {targetTag}…";
             outcome = await TryUpdateZapretAsync();
         }
 
@@ -812,6 +819,8 @@ public partial class MainWindowViewModel
         }
 
         if (!IsZapretMagicButtonEnabled || _disposed) return;
+        ReconcileOwnedZapretExit();
+        if (_zapretStopPending) return;
         if (_zapret == null)
         {
             _zapret = new ZapretManager(_logger);
@@ -850,19 +859,17 @@ public partial class MainWindowViewModel
             await Task.Delay(1500);
             if (_zapret.Pid is int pid)
             {
-                ZapretEnabled = true;
+                MarkOwnedZapretActive();
                 ZapretWinningStrategy = strategyName;
                 ZapretProbePassCount = 0;
                 ZapretProbeTotalCount = 0;
                 IsZapretFallback = false;
                 ZapretStatus = Strings.ZapretRunningSelected(strategyName, pid);
-                VPNRouter.Core.Services.ZapretProbeCache.RecordSuccess(strategyName, _logger);
-                RefreshZapretStrategiesDisplay();
                 SaveSettings();
             }
             else if (_zapret.HasOwnedProcess)
             {
-                ZapretStatus = Core.Localization.Strings.ZapretStopPending;
+                SetZapretStopPending(true);
             }
             else
             {
@@ -921,6 +928,12 @@ public partial class MainWindowViewModel
         OnPropertyChanged(nameof(LblZapretCacheStatus));
     }
 
+    private void RefreshZapretProbeEvidence()
+    {
+        RefreshZapretStrategiesDisplay();
+        NotifyZapretSummaryChanged();
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsZapretTab0))]
     [NotifyPropertyChangedFor(nameof(IsZapretTab1))]
@@ -968,8 +981,8 @@ public partial class MainWindowViewModel
         try
         {
             VPNRouter.Core.Services.ZapretProbeCache.Clear(_logger);
-            NotifyZapretSummaryChanged();
-            ZapretStatus = Strings.ZapretCacheCleared;
+            RefreshZapretProbeEvidence();
+            if (!_zapretStopPending) ZapretStatus = Strings.ZapretCacheCleared;
         }
         catch (Exception ex)
         {
@@ -1063,9 +1076,12 @@ public partial class MainWindowViewModel
                 if (await TryApplyCachedWinnerAsync(cached.Strategy, ct))
                 {
                     ZapretProbeCache.RecordSuccess(cached.Strategy, ZapretProbePassCount, ZapretProbeTotalCount, _logger);
+                    RefreshZapretProbeEvidence();
                     return;
                 }
                 ZapretProbeCache.RecordFailure(cached.Strategy, _logger);
+                RefreshZapretProbeEvidence();
+                if (_zapretStopPending) return;
             }
 
             var progress = new Progress<ZapretAutoStrategy.StrategyProgress>(p =>
@@ -1079,7 +1095,17 @@ public partial class MainWindowViewModel
             });
             var sweep = await InstalledProbe(_zapret, progress, _logger, ct);
             LastProbeLogPath = sweep.ProbeLogPath;
+            if (sweep.Diagnostic == ZapretAutoStrategy.StopPendingDiagnostic)
+            {
+                SetZapretStopPending(true);
+                return;
+            }
             ct.ThrowIfCancellationRequested();
+            if ((sweep.Diagnostic is null or "missing_package") && sweep.PerStrategyResults is { Count: > 0 } scores)
+            {
+                ZapretProbeCache.RecordSweepResults(sweep.Winner, scores, _logger);
+                RefreshZapretProbeEvidence();
+            }
             if (sweep.Winner != null)
                 await StartSweepWinnerAsync(sweep, ct);
             else
@@ -1092,6 +1118,7 @@ public partial class MainWindowViewModel
         catch (Exception ex)
         {
             _logger.Error(ex, "[VM] Zapret strategy probe failed");
+            if (_zapretStopPending) return;
             if (!IsZapretRunning())
             {
                 ZapretEnabled = false;
@@ -1107,6 +1134,8 @@ public partial class MainWindowViewModel
             ZapretProbeIndex = ZapretProbeTotal = 0;
             ZapretProbeStrategy = string.Empty;
             StopZapretProbeElapsedTimer();
+            if (_zapretStopPending || !ZapretEnabled)
+                ZapretProbePassCount = ZapretProbeTotalCount = 0;
         }
     }
 
@@ -1137,7 +1166,7 @@ public partial class MainWindowViewModel
             {
                 if (_zapret.HasOwnedProcess)
                 {
-                    ZapretStatus = Core.Localization.Strings.ZapretStopPending;
+                    SetZapretStopPending(true);
                     return;
                 }
                 IsZapretFallback = true;
@@ -1148,20 +1177,16 @@ public partial class MainWindowViewModel
                 return;
             }
 
-            ZapretEnabled = true;
+            MarkOwnedZapretActive();
             ZapretWinningStrategy = parsed.Name;
             ZapretStatus = IsRussian
                 ? $"Работает [{parsed.Name}] (PID {pid})"
                 : $"Running [{parsed.Name}] (PID {pid})";
             ZapretStrategyIndex = ZapretStrategies.IndexOf(parsed.Name);
-            var scores = sweep.PerStrategyResults?.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal)
-                ?? new Dictionary<string, ZapretStrategyTestResult>(StringComparer.Ordinal);
-            scores.TryGetValue(parsed.Name, out var winnerScore);
-            ZapretProbePassCount = winnerScore?.Passed ?? 0;
-            ZapretProbeTotalCount = winnerScore?.Total ?? 0;
-            ZapretProbeCache.RecordSweepResults(parsed.Name, ZapretProbePassCount, ZapretProbeTotalCount, scores, _logger);
-            RefreshZapretStrategiesDisplay();
-            NotifyZapretSummaryChanged();
+            if (sweep.PerStrategyResults?.TryGetValue(parsed.Name, out var winnerScore) == true)
+                (ZapretProbePassCount, ZapretProbeTotalCount) = (winnerScore.Passed, winnerScore.Total);
+            else
+                ZapretProbePassCount = ZapretProbeTotalCount = 0;
             SaveSettings();
         }
         catch
@@ -1173,6 +1198,12 @@ public partial class MainWindowViewModel
 
     private void ReportSweepWithoutWinner(string? diagnostic)
     {
+        if (_zapretStopPending) return;
+        if (diagnostic == "helper_active" && IsZapretRunning())
+        {
+            SetZapretStopPending(true);
+            return;
+        }
         if (!IsZapretRunning())
         {
             IsZapretFallback = true;
@@ -1187,7 +1218,7 @@ public partial class MainWindowViewModel
                 ? "Подбор стратегии превысил 10 минут. Проверьте интернет и попробуйте ещё раз."
                 : "Strategy probe exceeded 10 min cap. Check network and retry.",
             "missing_package" => Core.Localization.Strings.ZapretRepairPackage,
-            "helper_active" => IsZapretRunning() ? Core.Localization.Strings.ZapretStopPending : Core.Localization.Strings.ZapretOtherHelper,
+            "helper_active" => Core.Localization.Strings.ZapretOtherHelper,
             "driver_conflict" => Core.Localization.Strings.ZapretServiceOutcome(ZapretActions.ServiceApply.Conflict),
             "canceled" => IsRussian ? "Подбор отменён." : "Probe canceled.",
             _ => Strings.ZapretOneTapAllFailedToast,
@@ -1216,7 +1247,7 @@ public partial class MainWindowViewModel
                 if (_zapret.Pid is int pid && ZapretAutoStrategy.IsUsable(passed, results.Length))
                 {
                     ZapretWinningStrategy = strategy;
-                    ZapretEnabled = true;
+                    MarkOwnedZapretActive();
                     ZapretProbePassCount = passed;
                     ZapretProbeTotalCount = results.Length;
                     ZapretStatus = IsRussian
@@ -1438,6 +1469,7 @@ public partial class MainWindowViewModel
         get
         {
             if (IsZapretProbing) return Strings.ZapretOneTapTitleProbing;
+            if (_zapretStopPending) return Core.Localization.Strings.ZapretStopPendingTitle;
             if (ZapretEnabled && !string.IsNullOrEmpty(ZapretWinningStrategy))
                 return Strings.ZapretOneTapTitleRunning(ZapretWinningStrategy);
             if (IsZapretFallback) return Strings.ZapretOneTapTitleFallback;
@@ -1459,7 +1491,11 @@ public partial class MainWindowViewModel
                 return Strings.ZapretOneTapLedeProbing(
                     ZapretProbeIndex + 1, ZapretProbeTotal, name);
             }
-            if (ZapretEnabled) return Strings.ZapretOneTapLedeRunning;
+            if (_zapretStopPending) return Core.Localization.Strings.ZapretStopPending;
+            if (ZapretEnabled)
+                return ZapretProbeTotalCount > 0
+                    ? Core.Localization.Strings.ZapretRunningProbeScore(ZapretProbePassCount, ZapretProbeTotalCount)
+                    : Strings.ZapretOneTapLedeRunning;
             if (IsZapretFallback) return Strings.ZapretOneTapLedeFallback;
             return Strings.ZapretOneTapLedeStopped;
         }
@@ -1503,7 +1539,9 @@ public partial class MainWindowViewModel
         get
         {
             var entry = VPNRouter.Core.Services.ZapretProbeCache.TryLoad(_logger);
-            if (entry == null || string.IsNullOrEmpty(entry.Strategy))
+            if (entry?.LastAttempt == ZapretProbeAttempt.SweepWithoutWinner)
+                return Core.Localization.Strings.ZapretSummaryNoWinner;
+            if (entry?.HasVerifiedScore() != true)
                 return Strings.ZapretCacheEmpty;
             return Strings.ZapretCacheInfo(entry.Strategy, entry.SuccessRunCount);
         }
@@ -1514,7 +1552,7 @@ public partial class MainWindowViewModel
         get
         {
             var e = VPNRouter.Core.Services.ZapretProbeCache.TryLoad(_logger);
-            return e != null && !string.IsNullOrEmpty(e.Strategy);
+            return e != null && e.LastAttempt != ZapretProbeAttempt.None;
         }
     }
 
@@ -1523,7 +1561,7 @@ public partial class MainWindowViewModel
         get
         {
             var e = VPNRouter.Core.Services.ZapretProbeCache.TryLoad(_logger);
-            return e != null && e.IsStale();
+            return e?.LastAttempt == ZapretProbeAttempt.Verified && e.IsStale();
         }
     }
 
@@ -1532,10 +1570,14 @@ public partial class MainWindowViewModel
         get
         {
             var e = VPNRouter.Core.Services.ZapretProbeCache.TryLoad(_logger);
-            if (e == null || string.IsNullOrEmpty(e.Strategy)) return string.Empty;
-            return e.IsStale()
-                ? Strings.ZapretSummaryHeaderStale(e.Strategy)
-                : Strings.ZapretSummaryHeaderFresh(e.Strategy);
+            return e?.LastAttempt switch
+            {
+                ZapretProbeAttempt.Verified when e.IsStale() => Strings.ZapretSummaryHeaderStale(e.Strategy),
+                ZapretProbeAttempt.Verified => Core.Localization.Strings.ZapretSummaryVerified(e.Strategy),
+                ZapretProbeAttempt.WarmCheckFailed => Core.Localization.Strings.ZapretSummaryRecheckFailed,
+                ZapretProbeAttempt.SweepWithoutWinner => Core.Localization.Strings.ZapretSummaryNoWinner,
+                _ => string.Empty,
+            };
         }
     }
 
@@ -1544,11 +1586,16 @@ public partial class MainWindowViewModel
         get
         {
             var e = VPNRouter.Core.Services.ZapretProbeCache.TryLoad(_logger);
-            if (e == null) return string.Empty;
-            var rel = FormatRelativeTime(e.LastSweepAt);
-            return e.HasTargetScore()
-                ? Strings.ZapretSummarySubtextWithScore(e.TargetsPassed, e.TargetsTotal, rel)
-                : Strings.ZapretSummarySubtextNoScore(rel);
+            return e?.LastAttempt switch
+            {
+                ZapretProbeAttempt.Verified => Strings.ZapretSummarySubtextWithScore(
+                    e.TargetsPassed, e.TargetsTotal, FormatRelativeTime(e.LastSuccessAt)),
+                ZapretProbeAttempt.WarmCheckFailed => Core.Localization.Strings.ZapretSummaryAttemptAt(
+                    Core.Localization.Strings.ZapretSummaryRecheckFailed, FormatRelativeTime(e.LastAttemptAt)),
+                ZapretProbeAttempt.SweepWithoutWinner => Core.Localization.Strings.ZapretSummaryAttemptAt(
+                    Core.Localization.Strings.ZapretSummaryNoWinner, FormatRelativeTime(e.LastAttemptAt)),
+                _ => string.Empty,
+            };
         }
     }
 }
