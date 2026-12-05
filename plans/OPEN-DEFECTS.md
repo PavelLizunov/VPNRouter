@@ -364,6 +364,10 @@ Historical source-verified findings, not live reproductions; full evidence, boun
 
 ## Resolved (history)
 
+- [x] **P2** - PR #766 at f6b6423 failed 164 test discoveries because xUnit 4 removed the overload used by AvaloniaFactDiscoverer. Restored xUnit 3.2.2 in the prepared fix. Hosted confirmation and attribution of additional failures are pending. [Dependency update](phase-update-dependencies-2026-12-01.md).
+
+- [x] **P2** - PR #766 at e80b1629 failed Android Release dexing because newer AndroidX Core and older Core.Ktx both supplied the same Java classes. Aligned both NuGet references at 1.19.1 in #766 and confirmed the published AARs have no duplicate classes. Hosted validation is pending.
+
 - [x] **P2** - Dependabot #754 at 704a694d failed the hosted Linux and Windows compile gates with CS0507 after Spectre.Console.Cli 0.57.2 made command execution overrides public. Updated all 14 affected overrides in #754. Runtime verification is tracked by the PR checks.
 
 - [x] **P1** - PR #740 updates the stale SignPath workflow assertion to require shared stamping, tag identity and exact HEAD.
