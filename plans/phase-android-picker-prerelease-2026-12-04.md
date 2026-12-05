@@ -341,3 +341,20 @@ headless Desktop instances refused to probe or launch the same saved
 row on a subsequent 503. Each feed received 503, 200, 503 and 503 in
 order. WMI observed its positive process-start control and zero
 sing-box starts in either case. The live SCM cases remain open.
+
+## Windows Auto-pick revocation before replacement
+
+WINBRAT built the CLI and an isolated Avalonia headless fixture from exact
+`9a2db81c` with SDK 10.0.404. Preflight recorded eight logical CPUs at
+0% load, 12,708 MiB available RAM, no pagefile use, 23.94 GiB free, and
+no competing job.
+
+The fixture exercised Desktop Auto-pick with the real settings store and
+VpnEngine, a deterministic probe and a simulated core process. It held the
+engine lifecycle gate after Desktop confirmed and saved the second row.
+The real CLI ran in a separate process, fetched an unsupported option on
+loopback, and persisted the exact rejection marker before the gate reopened.
+The engine kept the original accepted tunnel and its config, started no
+replacement, and Desktop cleared the verification badge while retaining the
+saved row identity. The matched control released the gate without revocation
+and replaced the original handle with the selected row. Both cases passed.
