@@ -230,7 +230,7 @@ public sealed class ServerFeature
         }
     }
 
-    internal async Task AutoSelectAsync(JsonElement parameters, Func<string> sessionState, CancellationToken ct)
+    internal async Task<string> AutoSelectAsync(JsonElement parameters, Func<string> sessionState, CancellationToken ct)
     {
         using var _ = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
         RouterBackend.EnsureAllowedProperties(parameters, "revision");
@@ -296,6 +296,7 @@ public sealed class ServerFeature
             (uplink != null && uplink != NetworkInterfaceDetector.GetInternetInterfaceName(settings.Tun.InterfaceName, _logger)))
             throw new RouterException("conflict", "The network or VPN session changed during server verification");
 
+        using var publication = journal.EnterSpawnOrder();
         var best = Enumerable.Range(0, candidates.Count)
             .Where(index => results[index] is { Ok: true, HttpLatencyMs: > 0 } && IsCurrent(candidates[index].Feed))
             .OrderBy(index => results[index]!.HttpLatencyMs)
@@ -306,8 +307,13 @@ public sealed class ServerFeature
         ct.ThrowIfCancellationRequested();
         var winner = candidates[best];
         SetSelectedServer(settings, winner.Row, isSubscription: true, subscriptionId: winner.Feed.Id);
+        settings.App.SubscriptionPreference = new SubscriptionServerPreference
+        {
+            FeedId = winner.Feed.Id,
+            RowKey = settings.App.ActiveSubscriptionRow
+        };
         settings.Vless.AutoSelectBestServer = false;
-        _storage.SaveSettings(settings, revision);
+        return _storage.SaveSettingsAndGetRevision(settings, revision, ct);
     }
 
     public void Remove(JsonElement parameters)

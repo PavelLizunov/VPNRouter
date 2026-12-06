@@ -170,9 +170,11 @@ Clients can discover it through `snapshot.capabilities.serverAutoSelect`.
 It runs up to two simultaneous HTTPS probes for eligible servers from enabled
 subscriptions, with a 20-second probe budget. It selects the exact server with
 the lowest successful HTTPS latency measured in that window. A cancelled
-operation, stale revision, or `no_verified_server` result preserves the selection.
-When the VPN is connected, the new selection uses the same apply and rollback
-path as `servers.select`. Use `servers.list` to read the selected row.
+probe, stale revision, or `no_verified_server` result preserves the selection.
+Cancellation ends at the atomic settings commit. When the VPN is connected,
+the new selection uses the same apply and rollback path as `servers.select`.
+Connected probes require a detectable IPv4 uplink to bind outside the tunnel.
+Use `servers.list` to read the selected row.
 
 `servers.test` returns `requiresTunnel: true`, `reachable: false`, and
 `latencyMs: null` for a required detour or DNSTT profile without contacting any

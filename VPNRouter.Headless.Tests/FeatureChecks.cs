@@ -93,8 +93,8 @@ public static class FeatureChecks
         catch (RouterException ex) when (ex.Code == "no_verified_server") { }
 
         const string feedId = "auto-select-fixture";
-        VlessServerEntry slower = new() { Name = "Duplicate", Server = "192.0.2.1", Port = 443 };
-        VlessServerEntry faster = new() { Name = "Duplicate", Server = "192.0.2.2", Port = 443 };
+        VlessServerEntry slower = new() { Name = "Duplicate", Server = "192.0.2.1", Port = 8443, Flow = "xtls-rprx-vision" };
+        VlessServerEntry faster = new() { Name = "Duplicate", Server = "192.0.2.1", Port = 443 };
         VlessServerEntry failed = new() { Name = "Failed", Server = "192.0.2.3", Port = 443 };
         VlessServerEntry detour = new() { Name = "Chained", Server = "192.0.2.4", Port = 443, DetourVia = "fixture" };
         var settings = storage.GetSettings();
@@ -115,8 +115,7 @@ public static class FeatureChecks
         {
             SelectionProbe = (row, _, _, _) => Task.FromResult(row.Server switch
             {
-                "192.0.2.1" => new DeepVerifyResult(true, 200, null, null),
-                "192.0.2.2" => new DeepVerifyResult(true, 50, null, null),
+                "192.0.2.1" => new DeepVerifyResult(true, row.Port == 443 ? 50 : 200, null, null),
                 "192.0.2.3" => new DeepVerifyResult(false, 1, null, "synthetic"),
                 _ => throw new InvalidOperationException("Detour rows must not be probed")
             })
@@ -133,7 +132,11 @@ public static class FeatureChecks
         Assert(selected.GetProperty("id").GetString() == duplicateIds[1],
             "The fastest successful row must be selected even when its name is duplicated");
         var winnerKey = SubscriptionEntry.RowKey(faster);
-        Assert(storage.GetSettings().App.ActiveSubscriptionRow == winnerKey, "Exact winning row must survive reload");
+        var savedWinner = new ConfigStorage(dir).GetSettings();
+        Assert(savedWinner.App.ActiveSubscriptionRow == winnerKey, "Exact winning row must survive reload");
+        VlessServersResolver.Resolve(savedWinner);
+        Assert(VlessServersResolver.GetActiveServers(savedWinner).Single().Port == faster.Port,
+            "Tunnel generation must exclude the unselected row sharing the winning host");
 
         var winnerRevision = storage.CurrentRevision;
         args = ToJsonElement(new { revision = winnerRevision });
@@ -190,6 +193,27 @@ public static class FeatureChecks
         var persisted = storage.GetSettings();
         Assert(persisted.App.ActiveSubscriptionRow == winnerKey && persisted.App.RoutingAppsMode == "exclude",
             "A revision conflict must preserve the selected row and the external edit");
+
+        var feed = persisted.App.Subscriptions.Single();
+        var journal = new SubscriptionRejectionJournal(storage.ConfigPath);
+        var revoked = 0;
+        var revokingFeature = new ServerFeature(storage)
+        {
+            SelectionProbe = (_, _, _, _) =>
+            {
+                if (Interlocked.Exchange(ref revoked, 1) == 0)
+                    journal.RecordEvictions(feed.Url, [feed.LastRefreshedAt], "fixture");
+                return Task.FromResult(new DeepVerifyResult(true, 1, null, null));
+            }
+        };
+        var beforeRevocation = storage.CurrentRevision;
+        try
+        {
+            await revokingFeature.AutoSelectAsync(ToJsonElement(new { revision = beforeRevocation }), State, CancellationToken.None);
+            throw new InvalidOperationException("A revoked subscription row must never win");
+        }
+        catch (RouterException ex) when (ex.Code == "no_verified_server") { }
+        Assert(storage.CurrentRevision == beforeRevocation, "A rejected cache must not change the configuration revision");
     }
 
     private static async Task CheckServerProbesRespectRouteAsync(string baseDir)
