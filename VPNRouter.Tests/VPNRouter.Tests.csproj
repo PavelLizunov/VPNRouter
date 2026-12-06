@@ -86,6 +86,7 @@
     <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeState.cs" Link="Linked\AndroidSimpleHomeState.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeSources.cs" Link="Linked\AndroidSimpleHomeSources.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSubscriptionRefresh.cs" Link="Linked\AndroidSubscriptionRefresh.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidUpdatePackage.cs" Link="Linked\AndroidUpdatePackage.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidUpdateSession.cs" Link="Linked\AndroidUpdateSession.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidVerificationSession.cs" Link="Linked\AndroidVerificationSession.cs" />
     <Compile Include="..\VPNRouter.CLI\Helpers\StateFile.cs" Link="Linked\StateFile.cs" />

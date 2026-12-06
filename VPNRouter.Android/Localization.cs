@@ -705,6 +705,8 @@ internal static class Localization
     public static string UpdateButtonGrantPermission => global::VPNRouter.Core.Localization.Strings.UpdateButtonGrantPermission;
     public static string UpdateDownloadDone => global::VPNRouter.Core.Localization.Strings.UpdateDownloadDone;
     public static string UpdateDownloadFailed => global::VPNRouter.Core.Localization.Strings.UpdateDownloadFailed;
+    public static string UpdateSignerMismatch => global::VPNRouter.Core.Localization.Strings.UpdateSignerMismatch;
+    public static string UpdateInvalidPackage => global::VPNRouter.Core.Localization.Strings.UpdateInvalidPackage;
     public static string UpdateInstallPermissionNeeded => global::VPNRouter.Core.Localization.Strings.UpdateInstallPermissionNeeded;
     public static string UpdateInstallPermissionGranted => global::VPNRouter.Core.Localization.Strings.UpdateInstallPermissionGranted;
     public static string UpdateInstallLaunchFailed => global::VPNRouter.Core.Localization.Strings.UpdateInstallLaunchFailed;

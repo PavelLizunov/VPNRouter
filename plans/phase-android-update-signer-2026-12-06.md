@@ -24,4 +24,10 @@ Read the running package and verified APK identities through PackageManager, usi
 
 ## Outcome
 
-Pending implementation.
+- Status: PARTIAL. Implementation and static verification are complete. CI and device acceptance are pending at handoff.
+- Build: PENDING. The existing Android compile workflow is configured to check out the PR head and build the ARM64 APK.
+- Tests: PENDING. Added 15 xUnit cases for exact signers, forward rotation, unrelated and partial signer sets, and invalid package identity. The PR test workflow includes the new class.
+- Docs: PASS. Recorded the reproduced failure and verification limits. `git diff --check` passed, the project XML parsed and the linked test source resolved.
+- Review: Source inspection confirmed that Android 9 and 10 need the legacy `Signatures` flag for archive certificate collection even when reading `SigningInfo`. Also traced the checksum, staging, permission and installer call sites. Independent review is with the parent.
+- Device: PENDING. The parent owns the lab scenario. No SDK installations, builds or device operations ran on the workstation.
+- Integration: The guard runs after the sideload download returns and before staging. A rejected archive leaves the offer un-staged and shows one of the two localized messages. Android still decides whether to install an eligible archive.

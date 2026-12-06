@@ -197,6 +197,7 @@ public partial class AndroidApp
 
         if (string.Equals(label, Localization.UpdateButtonGrantPermission, StringComparison.Ordinal))
         {
+            if (offer.ApkPath is null) return;
             if (AndroidUpdater.CanRequestInstall())
             {
                 if (_updateBannerAction is not null)
@@ -232,6 +233,7 @@ public partial class AndroidApp
 
         var reportProgress = true;
         string? apkPath = null;
+        var packageStatus = AndroidUpdatePackageStatus.InvalidPackage;
         Exception? failure = null;
         try
         {
@@ -249,6 +251,7 @@ public partial class AndroidApp
 
             var source = GetOrBuildUpdateSource();
             apkPath = await source.DownloadAsync(offer.Info, progress).ConfigureAwait(false);
+            packageStatus = AndroidUpdater.CheckPackageCompatibility(apkPath);
         }
         catch (Exception ex)
         {
@@ -263,10 +266,18 @@ public partial class AndroidApp
                 _updateBannerAction.IsEnabled = true;
             if (!_updates.IsCurrent(offer)) return;
 
-            if (failure is not null)
+            var error = failure is not null
+                ? string.Format(Localization.UpdateDownloadFailed, failure.Message)
+                : packageStatus switch
+                {
+                    AndroidUpdatePackageStatus.Eligible => null,
+                    AndroidUpdatePackageStatus.SignerMismatch => Localization.UpdateSignerMismatch,
+                    _ => Localization.UpdateInvalidPackage,
+                };
+            if (error is not null)
             {
                 if (_updateBannerTitle is not null)
-                    _updateBannerTitle.Text = string.Format(Localization.UpdateDownloadFailed, failure.Message);
+                    _updateBannerTitle.Text = error;
                 if (_updateBannerAction is not null)
                     _updateBannerAction.Content = Localization.UpdateButtonRetry;
                 return;

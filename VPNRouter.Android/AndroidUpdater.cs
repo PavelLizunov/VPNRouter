@@ -78,6 +78,50 @@ internal static class AndroidUpdater
         return apkPath;
     }
 
+    public static AndroidUpdatePackageStatus CheckPackageCompatibility(string apkPath)
+    {
+        try
+        {
+            var context = Application.Context;
+            var packageManager = context.PackageManager;
+            var packageName = context.PackageName;
+            if (packageManager is null || string.IsNullOrEmpty(packageName))
+                return AndroidUpdatePackageStatus.InvalidPackage;
+
+#pragma warning disable CA1422, CS0618 // Use the overloads available on API 23.
+            // Android 9 and 10 only collect archive certificates when Signatures is set.
+            var flags = PackageInfoFlags.Signatures;
+            if (OperatingSystem.IsAndroidVersionAtLeast(28))
+                flags |= PackageInfoFlags.SigningCertificates;
+
+            using var archive = packageManager.GetPackageArchiveInfo(apkPath, flags);
+            if (archive is null)
+                return AndroidUpdatePackageStatus.InvalidPackage;
+
+            using var installed = packageManager.GetPackageInfo(packageName, flags);
+            if (OperatingSystem.IsAndroidVersionAtLeast(28))
+            {
+                using var installedSigning = installed?.SigningInfo;
+                using var archiveSigning = archive.SigningInfo;
+                return AndroidUpdatePackage.Evaluate(packageName, archive.PackageName,
+                    ReadSignerIds(installedSigning?.GetApkContentsSigners()),
+                    ReadSignerIds(archiveSigning?.GetApkContentsSigners()),
+                    ReadSignerIds(archiveSigning?.GetSigningCertificateHistory()));
+            }
+
+            return AndroidUpdatePackage.Evaluate(packageName, archive.PackageName,
+                ReadSignerIds(installed?.Signatures), ReadSignerIds(archive.Signatures));
+#pragma warning restore CA1422, CS0618
+        }
+        catch (Exception)
+        {
+            return AndroidUpdatePackageStatus.InvalidPackage;
+        }
+    }
+
+    private static string?[]? ReadSignerIds(Signature[]? signers) =>
+        signers?.Select(signer => signer?.ToCharsString()).ToArray();
+
     public static bool BeginInstall(string apkPath)
     {
         try
