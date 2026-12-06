@@ -31,3 +31,4 @@ Read the running package and verified APK identities through PackageManager, usi
 - Review: Source inspection confirmed that Android 9 and 10 need the legacy `Signatures` flag for archive certificate collection even when reading `SigningInfo`. Also traced the checksum, staging, permission and installer call sites. Independent review is with the parent.
 - Device: PENDING. The parent owns the lab scenario. No SDK installations, builds or device operations ran on the workstation.
 - Integration: The guard runs after the sideload download returns and before staging. A rejected archive leaves the offer un-staged and shows one of the two localized messages. Android still decides whether to install an eligible archive.
+- The first Android compile found that the legacy binding exposes signatures as an `IList<Signature>`. The reader now accepts `IEnumerable<Signature>` for both the legacy list and the arrays returned by `SigningInfo`.

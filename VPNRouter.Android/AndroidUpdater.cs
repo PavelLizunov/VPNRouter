@@ -119,7 +119,7 @@ internal static class AndroidUpdater
         }
     }
 
-    private static string?[]? ReadSignerIds(Signature[]? signers) =>
+    private static string?[]? ReadSignerIds(IEnumerable<Signature>? signers) =>
         signers?.Select(signer => signer?.ToCharsString()).ToArray();
 
     public static bool BeginInstall(string apkPath)
