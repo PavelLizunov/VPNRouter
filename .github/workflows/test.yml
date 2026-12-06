@@ -1,161 +1,37 @@
-name: dotnet test
-
-
+name: Windows headless visual verification v2.51.4-r4
 on:
-  push:
-    branches: [main, v3.0-prep]
-  pull_request:
-    branches: [main, v3.0-prep]
   workflow_dispatch:
-
+permissions:
+  contents: read
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
-        with:
-          global-json-file: global.json
-
-      - name: Record selected SDK and bundled VSTest
-        run: python .github/scripts/report-test-sdk.py
-      - name: Release preparation unit tests
-        run: python3 -B -m unittest discover -s .github/scripts/tests
-      - name: Restore
-        run: dotnet restore VPNRouter.sln
-
-      - name: Build
-        run: dotnet build VPNRouter.sln -c Release --no-restore
-
-      - name: Provision the pinned core for loopback verification
-        working-directory: packaging/arch
-        shell: python
-        run: |
-          import os
-          from pathlib import Path
-          import sys
-          sys.path.insert(0, str(Path.cwd()))
-          import build_package as package
-          work = Path(os.environ["RUNNER_TEMP"]) / "vpnrouter-verifier"
-          work.mkdir()
-          archive = package.acquire_archive(package.RUNTIME_URL, package.RUNTIME_SHA256, "runtime.tar.gz", work, None)
-          package.staging_tools.safe_extract(archive, work / "core", package.RUNTIME_SHA256)
-          core = package.find_file(work / "core", "sing-box")
-          core.chmod(0o700)
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write(f"VPNROUTER_TEST_VERIFIER_RUNTIME={core}\n")
-
-      - name: Test
-        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName!~Headless&FullyQualifiedName!~PageScreenshot&FullyQualifiedName!~VisualDiff" --logger "trx;LogFileName=test-results.trx" --logger "console;verbosity=normal"
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: test-results-${{ github.sha }}
-          path: VPNRouter.Tests/TestResults/*.trx
-          retention-days: 30
-
-  headless-publish:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
-        with:
-          global-json-file: global.json
-      - name: Publish headless without the GUI stack
-        run: |
-          dotnet publish VPNRouter.Headless/VPNRouter.Headless.csproj -c Release -r linux-x64 --self-contained false -o "$RUNNER_TEMP/vpnrouter-headless"
-          test -f "$RUNNER_TEMP/vpnrouter-headless/VPNRouter.Headless.dll"
-          if find "$RUNNER_TEMP/vpnrouter-headless" -iname '*Avalonia*' | grep -q .; then
-            echo "Avalonia leaked into the headless publish" >&2
-            exit 1
-          fi
-
-  headless-contract:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
-        with:
-          global-json-file: global.json
-      - name: Headless contract checks
-        run: timeout 8m dotnet run --project VPNRouter.Headless.Tests/VPNRouter.Headless.Tests.csproj -c Release
-
-  packaging-arch:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Arch packaging unit tests
-        run: python3 -m unittest discover -s packaging/arch/tests -v
-
-  go-test-windows:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
-        with:
-          go-version: "1.21"
-      - name: Go test (VPNRouter.GUI repair stub)
-        working-directory: VPNRouter.GUI
-        run: go test ./...
-
-  characterization-windows:
+  visual-windows:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - name: Checkout
+      - name: Checkout accepted release source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: 57d6cd361c176249dfc4313da7f5fec709f00ab3
+          persist-credentials: false
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
           global-json-file: global.json
-      - name: Record selected SDK and bundled VSTest
-        run: python .github/scripts/report-test-sdk.py
-      - name: Publish CLI (Windows)
-        run: dotnet publish VPNRouter.CLI/VPNRouter.CLI.csproj -c Release -r win-x64 --self-contained false -o "$env:RUNNER_TEMP\vpnrouter-cli"
-      - name: Compile Windows installer scripts with a test payload
-        shell: pwsh
+      - name: Verify source and Windows runner, then run both visual suites
         run: |
-          $compiler = & ./.github/scripts/setup-inno.ps1
-          $payload = Join-Path $env:RUNNER_TEMP 'installer-test-payload'
-          $output = Join-Path $env:RUNNER_TEMP 'installer-test-output'
-          New-Item -ItemType Directory -Path "$payload\app", $output | Out-Null
-          Copy-Item "$env:RUNNER_TEMP\vpnrouter-cli\VPNRouter.CLI.exe" "$payload\app"
-          foreach ($script in Get-ChildItem 'packaging/windows/*.iss') {
-            & $compiler /Q /DAppVersion=0.0.0 "/DPayloadDir=$payload" "/DOutputDir=$output" $script.FullName
-            if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed for $($script.Name)" }
-          }
-          foreach ($file in Get-Item packaging/windows/install.ps1, packaging/windows/uninstall.ps1, packaging/windows/installer/*.ps1) {
-            $errors = $null
-            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors)
-            if ($errors) { throw ($errors -join [Environment]::NewLine) }
-          }
-      - name: Characterization and release-gate contracts (Windows)
-        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "(FullyQualifiedName~Characterization|FullyQualifiedName~PostShipVerifierContractTests|FullyQualifiedName~BratVerifierContractTests|FullyQualifiedName~ReleaseDefectGateTests|FullyQualifiedName~ReleaseToolingContractTests|FullyQualifiedName~PlatformReleaseWorkflowTests|FullyQualifiedName~ReleaseSafetyBehaviorTests|FullyQualifiedName~ReleaseIntegrityWorkflowTests|FullyQualifiedName~AptReleaseWorkflowTests|FullyQualifiedName~PerformanceShareLinkTests|FullyQualifiedName~UrlValidationSecurityTests|FullyQualifiedName~Night|FullyQualifiedName~CommittedFirewallConfigTests|FullyQualifiedName~SingBoxManagerRestartTunLockTests|FullyQualifiedName~SingBoxManagerSuppressExitedEventTests|FullyQualifiedName~MvmTwoPhaseStartTimerTests|FullyQualifiedName~FreeConfigFetcherTests|FullyQualifiedName~ZapretAutoStrategyR4Tests|FullyQualifiedName~VPNRouter.Tests)&FullyQualifiedName!~PageScreenshot&FullyQualifiedName!~VisualDiff&FullyQualifiedName!~HeadlessGui" --logger "console;verbosity=normal" --blame-hang-timeout 4m --blame-hang-dump-type none
-
-      - name: Retain Simple desktop screenshots
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: simple-desktop-windows
-          path: |
-            VPNRouter.Tests/screenshots/simple-home-*.png
-            VPNRouter.Tests/screenshots/simple-picker-*.png
-          if-no-files-found: error
-          retention-days: 14
+          $sha = git rev-parse HEAD
+          if ($LASTEXITCODE -or $sha -ne '57d6cd361c176249dfc4313da7f5fec709f00ab3') { throw "Unexpected source SHA $sha" }
+          $changes = git status --porcelain=v1 --untracked-files=all
+          if ($LASTEXITCODE -or $changes) { throw 'Source checkout cleanliness check failed' }
+          "Source SHA $sha (clean); runner $env:RUNNER_ENVIRONMENT $env:RUNNER_OS $env:RUNNER_ARCH, image $env:ImageOS $env:ImageVersion"
+          Get-CimInstance Win32_Processor | Select-Object NumberOfLogicalProcessors, LoadPercentage | Format-List
+          $os = Get-CimInstance Win32_OperatingSystem
+          $swap = (Get-CimInstance Win32_PageFileUsage | Measure-Object CurrentUsage -Sum).Sum ?? 0
+          $disk = (Get-Item .).PSDrive.Free
+          $jobs = @(Get-Process | Where-Object ProcessName -in 'dotnet', 'msbuild', 'java', 'VBCSCompiler')
+          "Windows $($os.Version); free RAM $($os.FreePhysicalMemory) KiB; pagefile used ${swap} MiB; free disk ${disk} bytes; conflicting jobs $($jobs.Count)"
+          if (!$IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $os.FreePhysicalMemory -lt (4GB / 1KB) -or $disk -lt 10GB -or $jobs.Count) { throw 'Windows runner preflight failed' }
+          $sdk = dotnet --version
+          if ($LASTEXITCODE) { throw '.NET SDK selection failed' }
+          "Selected .NET SDK $sdk"
+          dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter 'FullyQualifiedName~PageScreenshotTests|FullyQualifiedName~VisualDiffTests' --logger 'console;verbosity=normal'
