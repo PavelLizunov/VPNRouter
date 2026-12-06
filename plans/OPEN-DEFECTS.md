@@ -16,7 +16,7 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
-- [ ] **P3** - The idle sing-box `Stop` and `Dispose` facts duplicate the first call in their idempotency facts. Preserve each first-call state assertion during consolidation. [Task brief](phase-singbox-idempotency-tests-2026-12-06.md).
+- [x] **P3** - The idle sing-box `Stop` and `Dispose` facts duplicated the first call in their idempotency facts. Consolidated with both first-call and second-call state assertions preserved. [Task brief](phase-singbox-idempotency-tests-2026-12-06.md).
 
 - [x] **P2** - Android Connect reused a stale subscription after an app upgrade. Implicit subscription selections skipped verified Auto-select, and losing its network measurement cleared the selected Home row. Resolved and verified on the Android x86_64 lab. [Android Connect plan](phase-android-connect-autoselect-2026-12-05.md).
 
