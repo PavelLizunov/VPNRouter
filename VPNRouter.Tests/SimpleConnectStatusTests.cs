@@ -3,6 +3,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -2193,6 +2194,11 @@ public sealed class SimpleConnectStatusTests
 
     private static void AssertAutoPickTextFits(Button button, TextBlock detail)
     {
+        var viewport = button.GetVisualAncestors().OfType<ScrollContentPresenter>().First();
+        var row = BoundsIn(button, viewport);
+        Assert.InRange(row.Left, -1, viewport.Bounds.Width);
+        Assert.InRange(row.Right, 1, viewport.Bounds.Width + 1);
+
         var bounds = BoundsIn(detail, button);
         Assert.InRange(bounds.Right, 1, button.Bounds.Width + 1);
         Assert.InRange(bounds.Bottom, 1, button.Bounds.Height + 1);

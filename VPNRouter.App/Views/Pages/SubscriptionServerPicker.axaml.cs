@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -53,10 +54,6 @@ public partial class SubscriptionServerPicker : UserControl
         _serverCount = this.FindControl<TextBlock>("SimpleServerCount")!;
         _serverResults.ConfirmSelection = ConfirmServer;
         _serverSearch.TextChanging += (_, _) => RefreshServerPicker();
-        _autoPickButton.IsEffectivelyVisibleChanged += (_, _) =>
-        {
-            if (!_autoPickButton.IsEffectivelyVisible) _autoPickRequest?.Cancel();
-        };
         this.FindControl<StackPanel>("SimpleServerPanel")!.KeyDown += OnPickerKeyDown;
         AttachedToVisualTree += (_, _) => Bind(DataContext as MainWindowViewModel);
         DetachedFromVisualTree += (_, _) => Bind(null);
@@ -330,15 +327,27 @@ public partial class SubscriptionServerPicker : UserControl
         using var request = new CancellationTokenSource();
         _autoPickRequest = request;
         _autoPickFailed = false;
-        RefreshServerPicker();
+        // Deferred pages can hide a picker without detaching it.
+        var visibilityChain = _autoPickButton.GetVisualAncestors().Prepend(_autoPickButton).ToArray();
+        void CancelWhenHidden(object? source, AvaloniaPropertyChangedEventArgs change)
+        {
+            if (change.Property == IsVisibleProperty && source is Visual { IsVisible: false })
+                request.Cancel();
+        }
+
+        foreach (var visual in visibilityChain)
+            visual.PropertyChanged += CancelWhenHidden;
         try
         {
+            RefreshServerPicker();
             var result = await vm.ConfirmVerifiedServerAsync(request.Token);
             _autoPickFailed = !request.IsCancellationRequested && ReferenceEquals(vm, _viewModel) && result == null;
         }
         catch (OperationCanceledException) { }
         finally
         {
+            foreach (var visual in visibilityChain)
+                visual.PropertyChanged -= CancelWhenHidden;
             _autoPickRequest = null;
             RefreshServerPicker();
         }
