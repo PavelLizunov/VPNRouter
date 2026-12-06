@@ -172,8 +172,8 @@ public partial class MainWindowViewModel
         var keepSelection = IsSubscribeConfig(app.ConfigMode) &&
             (preference?.FeedId ?? app.ActiveSubscriptionId) == feed.Id;
         var keepRetiredSelection = IsSubscribeConfig(app.ConfigMode) &&
-            (keepSelection || (preference?.FeedId ?? app.ActiveSubscriptionId) == null) &&
-            VlessServersResolver.HasRetiredSubscriptionSelection(app, settings.Vless.ActiveServer);
+            VlessServersResolver.FindRetiredSubscriptionSelection(app, settings.Vless.ActiveServer) is { } retired &&
+            (retired.Feed?.Id == feed.Id || retired.Feed == null && SimpleConnectPolicy.SameUrl(app.SubscriptionUrl, feed.Url));
         var selected = keepSelection && preference != null ? preference.Preferred(app, [feed])?.Server
             : keepSelection ? feed.FindExactRow(app.ActiveSubscriptionServer, app.ActiveSubscriptionRow) : null;
         if (selected == null || selected.IsTurnRelay || selected.IsRetiredDnsTunnel())

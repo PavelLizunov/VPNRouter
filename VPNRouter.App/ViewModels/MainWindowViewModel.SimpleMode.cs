@@ -996,10 +996,9 @@ public partial class MainWindowViewModel
         if (action == SubscriptionInputAction.Disabled) return action;
         var currentFeed = SelectedSubscriptionServer?.SubscriptionId ??
             (SimpleServerPreference is { } preference ? preference.FeedId ?? _settings.App.ActiveSubscriptionId : null);
-        if (currentFeed == null && IsSubscribeConfig(_settings.App.ConfigMode) &&
-            VlessServersResolver.HasRetiredSubscriptionSelection(_settings.App, _settings.Vless.ActiveServer))
-            currentFeed = _settings.App.ActiveSubscriptionId ??
-                Subscriptions.FirstOrDefault(s => s.Enabled && SimpleConnectPolicy.SameUrl(s.Url, input))?.Id;
+        if (currentFeed == null && IsSubscribeConfig(_settings.App.ConfigMode))
+            currentFeed = VlessServersResolver.FindRetiredSubscriptionSelection(
+                _settings.App, _settings.Vless.ActiveServer)?.Feed?.Id;
         if (action == SubscriptionInputAction.Replace)
         {
             var entry = new SubscriptionEntry

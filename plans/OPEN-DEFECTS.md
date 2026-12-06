@@ -16,6 +16,10 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [ ] **P1** - A background Android refresh of another feed can resolve a retired name-only pin to a different server with the same name when the saved URL is stale. Confirmed in `33d8c772` (`AndroidSubscriptionRefresh.Save` and `FindFeedRow`). [Retirement review](phase-retire-slipstream-2026-12-07.md#review-follow-up).
+- [ ] **P1** - Saving a different supported subscription on Desktop can report success while keeping a retired name-only selection active. Confirmed in `33d8c772` (`SelectSavedSimpleFeed` and `ApplySimpleSubscriptionInput`). [Retirement review](phase-retire-slipstream-2026-12-07.md#review-follow-up).
+- [ ] **P1** - An Android Quick Settings start can restore an earlier supported route after an upgrade if the current saved selection is retired. Confirmed in `33d8c772` (`VpnTileService.OnClick` and service restore). [Retirement review](phase-retire-slipstream-2026-12-07.md#review-follow-up).
+- [ ] **P1** - A rejected Headless feed refresh can erase a retired name-only selection and select another server. The list can also present a supported same-name row as selected while the old route is still active in settings. Confirmed in `965f9afe` (`SubscriptionFeature.PersistRejectedSubscription` and `ServerFeature.List`). [Retirement review](phase-retire-slipstream-2026-12-07.md#review-follow-up).
 - [ ] **P2** - A clean r4 install can import a legacy dns-tunnel link that requires a missing Slipstream helper. Windows release CI explicitly skipped the helper. The owner chose to retire the transport. [Retirement plan](phase-retire-slipstream-2026-12-07.md) and [Windows release job](https://github.com/PavelLizunov/VPNRouter/actions/runs/47665310280/job/146131817252).
 
 - [x] **P2** - Android Connect reused a stale subscription after an app upgrade. Implicit subscription selections skipped verified Auto-select, and losing its network measurement cleared the selected Home row. Resolved and verified on the Android x86_64 lab. [Android Connect plan](phase-android-connect-autoselect-2026-12-05.md).

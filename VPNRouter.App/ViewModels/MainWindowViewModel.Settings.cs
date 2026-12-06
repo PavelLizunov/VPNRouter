@@ -758,12 +758,9 @@ public partial class MainWindowViewModel
         RebuildSubscriptionPool();
         if (IsSubscribeMode && SelectedSubscriptionServer?.SubscriptionId is { } id)
             SmpInput = Subscriptions.First(s => s.Id == id).Url;
-        else if (IsSubscribeMode &&
-            VlessServersResolver.HasRetiredSubscriptionSelection(_settings.App, _settings.Vless.ActiveServer))
-        {
-            var savedFeed = SimpleServerPreference?.FeedId ?? _settings.App.ActiveSubscriptionId;
-            SmpInput = Subscriptions.FirstOrDefault(feed => feed.Id == savedFeed)?.Url ?? string.Empty;
-        }
+        else if (IsSubscribeMode && VlessServersResolver.FindRetiredSubscriptionSelection(
+                     _settings.App, _settings.Vless.ActiveServer) is { } retired)
+            SmpInput = retired.Feed?.Url ?? _settings.App.SubscriptionUrl ?? string.Empty;
     }
 
     private void LoadCustomConfigsIntoUI()

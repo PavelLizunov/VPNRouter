@@ -477,8 +477,19 @@ public static class AndroidStorage
             AndroidSubscriptionRefresh.HasActiveSubscription(key => prefs.GetString(key, null), GetSubscriptions));
 
     internal static bool HasRetiredSelection() =>
-        WithCommandPreferences(prefs => AndroidSubscriptionRefresh.HasRetiredSelection(GetServers(), GetSubscriptions(),
-            GetConfigMode(), key => prefs.GetString(key, null)));
+        WithCommandPreferences(prefs => HasRetiredSelection(prefs));
+
+    private static bool HasRetiredSelection(ISharedPreferences prefs) =>
+        AndroidSubscriptionRefresh.HasRetiredSelection(GetServers(), GetSubscriptions(),
+            GetConfigMode(), key => prefs.GetString(key, null));
+
+    internal static bool TryDispatchTileStart(Action<string> dispatch) =>
+        WithCommandPreferences(prefs =>
+        {
+            if (HasRetiredSelection(prefs)) return false;
+            if (BeginUiCommand() is { } command) dispatch(command);
+            return true;
+        });
 
     internal static VlessServerEntry? GetActiveServer(string command) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.ResolveForConnect(command, GetServers(), GetSubscriptions(),

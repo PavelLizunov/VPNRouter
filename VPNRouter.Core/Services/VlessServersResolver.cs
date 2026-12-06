@@ -133,36 +133,47 @@ public static class VlessServersResolver
         row != null && !row.IsRetiredDnsTunnel() && !string.IsNullOrWhiteSpace(row.Server) && row.Server != "your.server.com";
 
     internal static bool HasRetiredManualSelection(VlessConfig config) =>
-        SelectsRetiredRow(config.GetEffectiveServers(), config.ActiveServer, config.ActiveServerRow);
+        FindRetiredRow(config.GetEffectiveServers(), config.ActiveServer, config.ActiveServerRow) != null;
 
-    internal static bool HasRetiredSubscriptionSelection(AppConfig app, string? fallbackName = null)
+    internal static bool HasRetiredSubscriptionSelection(AppConfig app, string? fallbackName = null) =>
+        FindRetiredSubscriptionSelection(app, fallbackName) != null;
+
+    internal static (SubscriptionEntry? Feed, VlessServerEntry Row)? FindRetiredSubscriptionSelection(
+        AppConfig app, string? fallbackName = null)
     {
         var feeds = app.Subscriptions?.Where(feed => feed is { Servers: not null }).ToList() ?? [];
         var preference = SubscriptionServerPreference.For(app);
         if (preference is { CategoryName: null })
-            return feeds.FirstOrDefault(feed => feed.Id == preference.FeedId)?.Servers.Any(row =>
-                row?.IsRetiredDnsTunnel() == true && SubscriptionEntry.RowKey(row) == preference.RowKey) == true;
+        {
+            var feed = feeds.FirstOrDefault(feed => feed.Id == preference.FeedId);
+            var pinned = feed?.Servers.Find(row => row?.IsRetiredDnsTunnel() == true &&
+                SubscriptionEntry.RowKey(row) == preference.RowKey);
+            return pinned == null ? null : (feed, pinned);
+        }
 
-        var pool = feeds.FirstOrDefault(feed => feed.Id == app.ActiveSubscriptionId)?.Servers ??
+        var source = feeds.FirstOrDefault(feed => feed.Id == app.ActiveSubscriptionId);
+        var pool = source?.Servers ??
             (app.Subscriptions is not { Count: > 0 } ? app.SubscriptionServers :
                 feeds.Where(feed => feed.Enabled).SelectMany(feed => feed.Servers).ToList()) ?? [];
         var name = string.IsNullOrEmpty(app.ActiveSubscriptionServer) ? fallbackName : app.ActiveSubscriptionServer;
-        return SelectsRetiredRow(pool, name, app.ActiveSubscriptionRow);
+        var retired = FindRetiredRow(pool, name, app.ActiveSubscriptionRow);
+        return retired == null ? null :
+            (source ?? feeds.FirstOrDefault(feed => feed.Enabled && feed.Servers.Contains(retired)), retired);
     }
 
-    private static bool SelectsRetiredRow(IEnumerable<VlessServerEntry> rows, string? name, string? key)
+    private static VlessServerEntry? FindRetiredRow(IEnumerable<VlessServerEntry> rows, string? name, string? key)
     {
         var pool = rows.Where(row => row != null).ToList();
         var retired = pool.Where(row => row.IsRetiredDnsTunnel()).ToList();
-        if (retired.Count == 0) return false;
+        if (retired.Count == 0) return null;
 
         if (key != null && pool.FirstOrDefault(row => SubscriptionEntry.RowKey(row) == key) is { } exact)
-            return exact.IsRetiredDnsTunnel();
+            return exact.IsRetiredDnsTunnel() ? exact : null;
 
         // A legacy name cannot distinguish two rows with the same label.
-        return (!string.IsNullOrEmpty(name) &&
-                retired.Any(row => string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase))) ||
-            !pool.Any(row => IsUsableRow(row) && !row.IsTurnRelay);
+        var named = retired.Find(row => !string.IsNullOrEmpty(name) &&
+            string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase));
+        return named ?? (pool.Any(row => IsUsableRow(row) && !row.IsTurnRelay) ? null : retired[0]);
     }
 
     internal static bool HasRetiredSelection(AppSettings settings)

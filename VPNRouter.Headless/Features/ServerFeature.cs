@@ -54,12 +54,13 @@ public sealed class ServerFeature
         }
 
         var settings = _storage.GetSettings();
+        var retired = VlessServersResolver.HasRetiredSelection(settings);
         var configMode = settings.App?.ConfigMode?.Trim().ToLowerInvariant() ?? "generated";
         var activeServer = configMode == "subscribe"
             ? (settings.App?.ActiveSubscriptionServer ?? string.Empty)
             : (settings.Vless?.ActiveServer ?? string.Empty);
 
-        if (string.IsNullOrEmpty(activeServer))
+        if (!retired && string.IsNullOrEmpty(activeServer))
         {
             var detached = ConfigStorage.CloneSettings(settings);
             var resolved = VlessServersResolver.Resolve(detached, _logger);
@@ -86,13 +87,13 @@ public sealed class ServerFeature
             .Select(tuple =>
             {
                 var s = tuple.Server;
-                var isSelected = preference != null
+                var isSelected = !retired && (preference != null
                     ? scoped is { } choice && tuple.IsSubscription && tuple.SubscriptionId == choice.Feed.Id &&
                         ReferenceEquals(choice.Server, s)
                     : pickedRow != null
                         ? tuple.IsSubscription && tuple.SubscriptionId == pickedFeed!.Id && ReferenceEquals(pickedRow, s)
                         : exactManual != null ? tuple.Id == exactManual
-                        : !string.IsNullOrEmpty(activeServer) && string.Equals(activeServer, s.Name, StringComparison.OrdinalIgnoreCase);
+                        : !string.IsNullOrEmpty(activeServer) && string.Equals(activeServer, s.Name, StringComparison.OrdinalIgnoreCase));
                 var displayName = string.IsNullOrWhiteSpace(s.Name) ? $"{s.Server}:{s.Port}" : s.Name;
 
                 return new
@@ -149,8 +150,12 @@ public sealed class ServerFeature
             parsedServers = ServerUriParser.ParseMultiple(text);
         }
 
-        if (parsedServers == null || parsedServers.Count == 0)
+        if (parsedServers.Count == 0)
+        {
+            if (text.Split('\n').Any(line => ServerUriParser.IsRetiredDnsTunnelUri(line.TrimStart())))
+                throw new RouterException("retired_transport");
             throw new RouterException("invalid_argument", "No valid server configurations found in input");
+        }
 
         var settings = _storage.GetSettings();
         settings.Vless ??= new VlessConfig();
@@ -359,7 +364,7 @@ public sealed class ServerFeature
         {
             foreach (var s in settings.Vless.Servers)
             {
-                if (s != null && !string.IsNullOrWhiteSpace(s.Server) && s.Server != "your.server.com")
+                if (VlessServersResolver.IsUsableRow(s))
                     result.Add((s, false, null, true));
             }
         }
@@ -367,7 +372,7 @@ public sealed class ServerFeature
         {
             foreach (var s in settings.Vless.GetEffectiveServers())
             {
-                if (s != null && !string.IsNullOrWhiteSpace(s.Server) && s.Server != "your.server.com")
+                if (VlessServersResolver.IsUsableRow(s))
                     result.Add((s, false, null, false));
             }
         }
@@ -376,7 +381,7 @@ public sealed class ServerFeature
         {
             foreach (var sub in settings.App.Subscriptions.Where(s => s != null && s.Enabled && s.Servers != null))
             {
-                foreach (var server in sub.Servers.Where(s => s != null && !string.IsNullOrWhiteSpace(s.Server) && s.Server != "your.server.com"))
+                foreach (var server in sub.Servers.Where(VlessServersResolver.IsUsableRow))
                     result.Add((server, true, sub.Id, false));
             }
         }

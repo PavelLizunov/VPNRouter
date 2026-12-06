@@ -160,6 +160,15 @@ internal static class AndroidSubscriptionRefresh
             affected[0].Enabled = true;
             SelectFeedRow(updates, affected[0], refreshed.Servers.FirstOrDefault(IsSupportedExit));
         }
+        else if (retiredPin != null && read(SelectedFeedRow) == null)
+        {
+            // The refreshed cache can introduce a name collision in another feed. Bind the
+            // pre-refresh owner together with the cache so the old URL cannot redirect the pin.
+            BindFeed(updates, retiredPin.Feed, retiredPin.Row);
+            if (read(LegacyManualOwner) is { } legacyOwner && read(ManualUri) is { } legacyUri &&
+                legacyOwner == ManualOwner(retiredPin.Feed.Url, legacyUri))
+                updates[LegacyManualOwner] = null; // The corrected URL must not reactivate an old manual owner.
+        }
         else if (retiredPin == null && !retiredManual && !rejected && !superseded && ReadMode(read) == "subscribe" &&
             (migrated != null || (read(SelectedFeedId) == refreshed.Id && read(SubscriptionUrl) == refreshed.Url)) &&
             ReadRetainedManual(read) == null)

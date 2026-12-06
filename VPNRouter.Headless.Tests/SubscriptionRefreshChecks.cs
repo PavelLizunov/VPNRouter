@@ -27,6 +27,7 @@ public static class SubscriptionRefreshChecks
                 await CheckRequiredDetourAsync(Path.Combine(root, "detour-" + scenario), scenario);
             await CheckRejectedChainAsync(Path.Combine(root, "chain"), refreshAll: false);
             await CheckRejectedChainAsync(Path.Combine(root, "chain-batch"), refreshAll: true);
+            await CheckRetiredTransportAsync(Path.Combine(root, "retired-transport"));
             await CheckGeneratedMirrorAsync(Path.Combine(root, "generated-mirror"));
             await CheckGeneratedMirrorAsync(Path.Combine(root, "independent-ws-scalar"), ScalarProfile.WebSocket);
             await CheckGeneratedMirrorAsync(Path.Combine(root, "independent-tls-scalar"), ScalarProfile.Tls);
@@ -486,6 +487,58 @@ public static class SubscriptionRefreshChecks
             SubscriptionEntry.OutboundKey(resolved.Single()) == SubscriptionEntry.OutboundKey(scalarBefore)
             : resolved.Count == 0 && VlessServersResolver.GetActiveServers(reopened).Count == 0,
             "Reopening must admit the independent scalar route only, never the retired projection");
+    }
+
+    private static async Task CheckRetiredTransportAsync(string dir)
+    {
+        var storage = new ConfigStorage(dir);
+        var retired = new VlessServerEntry { Name = "node", Server = "retired.invalid", Protocol = "dns-tunnel" };
+        var supported = ServerUriParser.Parse("vless://00000000-0000-4000-8000-000000000001@supported.invalid:443?security=none#node");
+        supported.DnsResolvers = ["192.0.2.53"];
+        var source = Entry("retired");
+        source.Servers = [retired, .. source.Servers];
+        var replacement = Entry("supported");
+        replacement.Servers = [supported];
+        var settings = storage.GetSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [source, replacement];
+        settings.App.ActiveSubscriptionServer = retired.Name;
+        storage.SaveSettings(settings, storage.CurrentRevision);
+
+        SubscriptionFetcher.Http = new RefreshHttp((_, _) => Task.FromResult(Reply(RejectedBody)));
+        var refresh = await DispatchRefreshAsync(dir, storage.CurrentRevision, source.Id);
+        Assert(refresh.Error?.Code == "subscription_chain_unsupported", "The rejected feed must still fail");
+        var reopened = new ConfigStorage(dir);
+        var saved = reopened.GetSettings();
+        Assert(saved.App.Subscriptions.Single(feed => feed.Id == source.Id).Servers.Single().Server == retired.Server &&
+            VlessServersResolver.HasRetiredSelection(saved), "Refresh must retain the selected retired identity only");
+
+        var session = new FakeRouterSession();
+        await using var handler = new RouterBackendHandler(new RouterBackend(session, dir));
+        var dispatcher = new ProtocolDispatcher(handler);
+        var listed = await dispatcher.DispatchAsync(new(1, "list", "servers.list", JsonSerializer.SerializeToElement(new { })),
+            CancellationToken.None);
+        using var list = JsonDocument.Parse(listed.ToUtf8Bytes());
+        var visible = list.RootElement.GetProperty("result").GetProperty("items").EnumerateArray().Single();
+        Assert(visible.GetProperty("subscriptionId").GetString() == replacement.Id &&
+            !visible.GetProperty("selected").GetBoolean(), "The supported neighbor must be visible without becoming selected");
+
+        var revision = reopened.CurrentRevision;
+        var blocked = await dispatcher.DispatchAsync(new(1, "connect", "connect", JsonSerializer.SerializeToElement(new { revision })),
+            CancellationToken.None);
+        Assert(blocked.Error?.Code == "retired_transport" && session.ConnectCallCount == 0,
+            "The saved retired route must fail before starting a session");
+        var rejected = await dispatcher.DispatchAsync(new(1, "import", "servers.import", JsonSerializer.SerializeToElement(
+            new { revision, text = "dns-tunnel://private-fixture.invalid" })), CancellationToken.None);
+        Assert(rejected.Error?.Code == "retired_transport" &&
+            !Encoding.UTF8.GetString(rejected.ToUtf8Bytes()).Contains("private-fixture", StringComparison.Ordinal),
+            "Retired imports must report a fixed error without exposing the input");
+
+        var selected = await dispatcher.DispatchAsync(new(1, "select", "servers.select", JsonSerializer.SerializeToElement(
+            new { revision, id = visible.GetProperty("id").GetString() })), CancellationToken.None);
+        Assert(selected.Error == null &&
+            new ConfigStorage(dir).GetSettings().App.ActiveSubscriptionId == replacement.Id,
+            "An explicit supported replacement must still be selectable");
     }
 
     private static async Task CheckExplicitScalarSelectAsync(string dir)

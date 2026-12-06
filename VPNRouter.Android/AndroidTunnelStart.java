@@ -30,15 +30,24 @@ final class AndroidTunnelStart {
     }
 
     boolean current() {
+        return current(() -> true);
+    }
+
+    boolean current(Available permitted) {
         synchronized (monitor) {
             return available.get() && Objects.equals(command, read.get(COMMAND))
-                    && (!reserved || command != null && !command.equals(read.get(SUPERSEDED)));
+                    && (!reserved || command != null && !command.equals(read.get(SUPERSEDED)))
+                    && permitted.get();
         }
     }
 
     boolean commit(Runnable transition) {
+        return commit(() -> true, transition);
+    }
+
+    boolean commit(Available permitted, Runnable transition) {
         synchronized (monitor) {
-            if (!current()) return false;
+            if (!current(permitted)) return false;
             transition.run();
             return true;
         }
@@ -58,8 +67,12 @@ final class AndroidTunnelStart {
     }
 
     String prepareAndClaim(Preflight preflight, Runnable claim) {
+        return prepareAndClaim(preflight, () -> true, claim);
+    }
+
+    String prepareAndClaim(Preflight preflight, Available permitted, Runnable claim) {
         if (!current()) return null;
         String checked = preflight.prepare();
-        return checked != null && commit(claim) ? checked : null;
+        return checked != null && commit(permitted, claim) ? checked : null;
     }
 }

@@ -105,6 +105,8 @@ public final class VpnRouterService extends VpnService {
     // Single connection-state record read by the quick-settings tile and the app screen
     // (VPNRouter.Core VpnStateCodec parses these four words; this service is the only writer).
     public static final String ACTION_TILE_START = "com.ninitux.vpnrouter.TILE_START";
+    // Installed by the managed tile in this process before dispatching ACTION_TILE_START.
+    private static volatile java.util.concurrent.Callable<Boolean> tileSelectionSupported;
     private static final String UI_COMMAND = AndroidTunnelStart.COMMAND;
     private static final String STATE_EVENT = "vpn_state_event";
     private static final String STATE_COMMAND = "vpn_state_command";
@@ -417,9 +419,12 @@ public final class VpnRouterService extends VpnService {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         String uiCommand = intent == null ? null : intent.getStringExtra(UI_COMMAND);
         String restartTicket = intent == null ? null : intent.getStringExtra(RESTART_TICKET);
+        boolean explicitRestore = ACTION_TILE_START.equals(action);
+        // The external control receiver also sends TILE_START, without a tile reservation.
+        boolean tileStart = explicitRestore && uiCommand != null;
         boolean scheduledRestart = ACTION_RESTART.equals(action);
         final String origin;
-        if (uiCommand == null && (ACTION_STOP.equals(action) || ACTION_START.equals(action) || ACTION_TILE_START.equals(action))) {
+        if (uiCommand == null && (ACTION_STOP.equals(action) || ACTION_START.equals(action) || explicitRestore)) {
             origin = java.util.UUID.randomUUID().toString();
             supersedeUiCommand(prefs, origin);
         } else {
@@ -427,7 +432,7 @@ public final class VpnRouterService extends VpnService {
         }
         AndroidTunnelStart start = new AndroidTunnelStart(VpnRouterService.class, key -> prefs.getString(key, null),
                 () -> !ended && !stopRequested, origin,
-                uiCommand != null || ACTION_START.equals(action) || ACTION_TILE_START.equals(action));
+                uiCommand != null || ACTION_START.equals(action) || explicitRestore);
         if (scheduledRestart && (restartTicket == null || !restartTicket.equals(prefs.getString(RESTART_TICKET, null)))) {
             submitCommand(startId, start, () -> { if (commandServer == null) finishCommand(startId); });
             return START_NOT_STICKY;
@@ -498,9 +503,10 @@ public final class VpnRouterService extends VpnService {
             });
             return START_NOT_STICKY;
         } else {
-            Log.i(LOG_TAG, "AND-NETRES: system-initiated start (action=" + action
+            String initiator = tileStart ? "tile" : explicitRestore ? "external" : "system";
+            Log.i(LOG_TAG, "AND-NETRES: " + initiator + "-initiated start (action=" + action
                     + ") — attempting last-good config restore");
-            if (!ensureForegroundStarted(startId, start)) {
+            if (!ensureForegroundStarted(startId, start, tileStart)) {
                 return START_NOT_STICKY;
             }
             submitCommand(startId, start, new Runnable() {
@@ -512,7 +518,7 @@ public final class VpnRouterService extends VpnService {
                     }
                     if (scheduledRestart) prefs.edit().remove(RESTART_TICKET).apply();
                     if (!start.current()) {
-                        if (commandServer == null) finishCommand(startId);
+                        finishSupersededStart(startId, start, tileStart);
                         return;
                     }
                     if (commandServer != null) {
@@ -523,13 +529,16 @@ public final class VpnRouterService extends VpnService {
                                 broadcastTunnelEvent(new Intent(ACTION_TUNNEL_UP));
                             });
                         }
+                    } else if (!start.current(() -> allowTileRestore(tileStart))) {
+                        if (!start.current()) finishSupersededStart(startId, start, tileStart);
+                        return;
                     } else if (prefs.contains(KEY_LAST_GOOD_DNS_TUNNEL_DOMAIN)) {
                         // Old clients wrote this marker only for a cached Slipstream route.
                         // Leave its configuration untouched for rollback.
                         reportFailure("retired-transport", false);
                     } else if (loadLastGoodConfig()) {
                         startTunnel(() -> prepareTunnelConfig(pendingConfigJson, pendingPerAppMode,
-                                pendingPerAppPackages), () -> { });
+                                pendingPerAppPackages), () -> { }, tileStart);
                     } else {
                         Log.w(LOG_TAG, "AND-NETRES: no last-good config saved; "
                                 + "user must launch app and tap Connect at least once");
@@ -548,6 +557,10 @@ public final class VpnRouterService extends VpnService {
     }
 
     private boolean ensureForegroundStarted(int startId, AndroidTunnelStart start) {
+        return ensureForegroundStarted(startId, start, false);
+    }
+
+    private boolean ensureForegroundStarted(int startId, AndroidTunnelStart start, boolean tileStart) {
         try {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(NOTIFICATION_ID, buildNotification(),
@@ -557,9 +570,39 @@ public final class VpnRouterService extends VpnService {
             }
             return true;
         } catch (Exception e) {
-            submitCommand(startId, start, () -> reportFailure("foreground-start-blocked", commandServer != null));
+            submitCommand(startId, start, () -> {
+                if (!start.current()) finishSupersededStart(startId, start, tileStart);
+                else reportFailure("foreground-start-blocked", commandServer != null);
+            });
             return false;
         }
+    }
+
+    private boolean allowTileRestore(boolean tileStart) {
+        if (!tileStart) return true;
+        java.util.concurrent.Callable<Boolean> check = tileSelectionSupported;
+        try {
+            if (check != null && Boolean.TRUE.equals(check.call())) return true;
+        } catch (Exception e) {
+            Log.w(LOG_TAG, "Tile selection check failed: " + e.getClass().getSimpleName());
+        }
+        reportFailure("retired-transport", false);
+        return false;
+    }
+
+    private void finishSupersededStart(int startId, AndroidTunnelStart start, boolean tileStart) {
+        if (commandServer != null) return;
+        if (tileStart && start.command != null) {
+            synchronized (VpnRouterService.class) {
+                SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                if (STATE_CONNECTING.equals(prefs.getString(KEY_VPN_STATE, null))
+                        && start.command.equals(prefs.getString(STATE_COMMAND, null))) {
+                    writeVpnState(STATE_DISCONNECTED, null);
+                    broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN));
+                }
+            }
+        }
+        finishCommand(startId);
     }
 
     private boolean publishVpnStateIfOwned(String expectedEvent, String state, String reason) {
@@ -650,17 +693,22 @@ public final class VpnRouterService extends VpnService {
     }
 
     private void startTunnel(AndroidTunnelStart.Preflight preflight, Runnable select) {
+        startTunnel(preflight, select, false);
+    }
+
+    private void startTunnel(AndroidTunnelStart.Preflight preflight, Runnable select, boolean tileStart) {
         AndroidTunnelStart start = executingStart;
+        AndroidTunnelStart.Available permitted = () -> allowTileRestore(tileStart);
         AndroidTunnelSession previous = session;
         CommandServer previousServer = commandServer;
-        String tunnelConfig = start.prepareAndClaim(preflight, () -> {
+        String tunnelConfig = start.prepareAndClaim(preflight, permitted, () -> {
             select.run();
             writeVpnState(STATE_CONNECTING, null);
             setTunnelLive(false);
             detachTunnel();
         });
         if (tunnelConfig == null) {
-            if (!start.current() && commandServer == null) finishCommand(executingStartId);
+            if (!start.current()) finishSupersededStart(executingStartId, start, tileStart);
             return;
         }
         String connectingEvent = serviceStateEvent;
@@ -685,7 +733,7 @@ public final class VpnRouterService extends VpnService {
             tunnelSessionId = java.util.UUID.randomUUID().toString();
             establishedAppPolicy = null;
             acquireConnectWakeLock();
-            if (!start.current()) return;
+            if (!start.current(permitted)) return;
             startLibboxService(tunnelConfig);
             attempt.requireEstablishedTun();
             if (pendingProbeManagedDnstt && !DnsttReadyProbe.ready(start)) {
@@ -693,7 +741,7 @@ public final class VpnRouterService extends VpnService {
                 if (start.current()) reportFailure("proxy-unreachable", false);
                 return;
             }
-            if (start.commit(() -> {
+            if (start.commit(permitted, () -> {
                 if (session != attempt) throw new IllegalStateException("tunnel-closing");
                 attempt.requireEstablishedTun();
                 persistLastGoodConfig();

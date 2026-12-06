@@ -561,7 +561,8 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
                     new Handler(Looper.MainLooper!).Post(() => RequestConnect(command));
                 break;
             case VPNRouter.Core.Services.TileIntentContract.ReasonSetup:
-                global::Android.Widget.Toast.MakeText(this, Localization.TileSetupNeeded, global::Android.Widget.ToastLength.Long)?.Show();
+                var message = AndroidStorage.HasRetiredSelection() ? Localization.RetiredTransport : Localization.TileSetupNeeded;
+                global::Android.Widget.Toast.MakeText(this, message, global::Android.Widget.ToastLength.Long)?.Show();
                 break;
         }
     }
