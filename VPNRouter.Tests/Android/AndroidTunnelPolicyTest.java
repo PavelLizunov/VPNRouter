@@ -128,7 +128,7 @@ public final class AndroidTunnelPolicyTest {
                 Collections.singletonList("removed.app"), name -> false, FILES));
         rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "off", Collections.emptyList(), name -> false, FILES));
         rejected(() -> AndroidTunnelPolicy.prepare(PROFILE.replace("include_package", "exclude_package"),
-                "off", false, Collections.emptyList(), name -> false, FILES));
+                "off", Collections.emptyList(), name -> false, FILES));
         rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "include",
                 Arrays.asList("present.app", "first.app\nsecond.app"), name -> true, FILES));
         List<String> visited = new ArrayList<>();
