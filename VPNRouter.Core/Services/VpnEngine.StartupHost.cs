@@ -143,28 +143,6 @@ public partial class VpnEngine
             };
         }
 
-        public void StartDnsTunnelTransport(SlipstreamManager.DnsTransport transport, AppSettings settings, Func<IDisposable?>? admitSpawn)
-        {
-            if (settings.App?.DnsLeakLockdown == true)
-                _engine._logger?.Warning(
-                    "[VpnEngine] dns-tunnel active WITH DnsLeakLockdown — the lockdown may block " +
-                    "slipstream-client's DNS to the resolvers (the tunnel's own transport). " +
-                    "If the tunnel won't connect, disable DnsLeakLockdown.");
-
-            var slip = _engine._slipstream ??= new SlipstreamManager(_engine._logger);
-            _engine.OnStatus("Starting DNS-tunnel transport...");
-            slip.Start(transport, SlipstreamManager.DefaultLocalPort, admitSpawn);
-
-            if (!slip.WaitForPortListening(5000))
-            {
-                slip.Stop();
-                throw new SlipstreamException(
-                    "slipstream-client did not start listening on 127.0.0.1:" +
-                    SlipstreamManager.DefaultLocalPort + " within 5s");
-            }
-            _engine.OnStatus("DNS-tunnel transport up (127.0.0.1:" + SlipstreamManager.DefaultLocalPort + ")");
-        }
-
         public void SetFirewallManager(IFirewallManager firewall) => _engine._firewall = firewall;
 
         public void SetProcessMonitor(IProcessMonitor etw) => _engine._etw = etw;

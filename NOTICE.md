@@ -17,7 +17,6 @@ demand or bundled with the installer, not statically linked into the managed cod
 | Mieru | Mieru transport linked into the sing-box-vpnctl core | https://github.com/enfein/mieru | GPL-3.0 |
 | Soar | Soar DNS tunnel linked into the sing-box-vpnctl core | https://github.com/getlantern/soar/tree/v0.2.6 | Apache-2.0 |
 | Mullvad win-split-tunnel driver | Windows per-app split tunneling (exclude mode) | https://github.com/mullvad/win-split-tunnel | GPL-3.0-or-later / MPL-2.0 (see `LICENSE.split-tunnel`) |
-| slipstream-client | DNS-tunnel transport bundled on Windows | https://github.com/Mygod/slipstream-rust | see upstream repository |
 | libbox.aar | sing-box gomobile binding (Android) | https://github.com/SagerNet/sing-box (experimental/libbox) | GPL-3.0 |
 | Zapret / winws | DPI bypass (Discord / YouTube) | https://github.com/Flowseal/zapret-discord-youtube , https://github.com/bol-van/zapret | see upstream repositories |
 | Telegram proxy (tg-ws-proxy) | Telegram proxy | fetched on demand from its upstream GitHub release (see `TgProxyUpdater`) | see upstream repository |

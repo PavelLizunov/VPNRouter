@@ -21,7 +21,6 @@ public final class AndroidTunnelLifecycleTest {
         managedDnsttReadinessWaitsForTheNativeResult();
         onlyTheSessionWithAnOpenDescriptorIsReady();
         lateTunWaitsForMainClose();
-        slowOrFailedSidecarBlocksReplacement();
         statsReconnectOnlyForTheCurrentGeneration();
     }
 
@@ -93,7 +92,7 @@ public final class AndroidTunnelLifecycleTest {
                 "BuildConfigJsonFromCustom(rawJson, singboxLogPath, OnMissingRuleSet)",
                 "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly))",
                 "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet)",
-                "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, entry))",
+                "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null))",
                 ".PutExtra(ExtraColdStartOnly, coldStartOnly)");
         String imported = builder.substring(builder.indexOf("internal static string BuildConfigJsonFromCustom("));
         requireOrdered(imported, "CreateAndroidSettings(\"custom\")",
@@ -107,7 +106,13 @@ public final class AndroidTunnelLifecycleTest {
                 "if (coldStartOnly && commandServer != null)", "reportFailure(\"config-invalid\", true);",
                 "return;", "startTunnel(() -> prepareTunnelConfig(cfg,", "pendingConfigJson = cfg;");
         require(!dispatch.contains("retireTunnel()"), "service retired the old tunnel during preflight");
-        requireOrdered(dispatch, "else if (loadLastGoodConfig())", "startTunnel(() -> prepareTunnelConfig(pendingConfigJson,");
+        requireOrdered(dispatch, "prefs.contains(KEY_LAST_GOOD_DNS_TUNNEL_DOMAIN)",
+                "reportFailure(\"retired-transport\", false);",
+                "else if (loadLastGoodConfig())", "startTunnel(() -> prepareTunnelConfig(pendingConfigJson,");
+        requireOrdered(activity, "internal void RequestConnect(", "AndroidStorage.HasRetiredSelection()",
+                "PresentStartError(Localization.RetiredTransport, command);", "VpnService.Prepare(this)");
+        requireOrdered(activity, "private async void StartTunnelService(", "AndroidStorage.HasRetiredSelection()",
+                "ShowPreparationError(Localization.RetiredTransport);", "await app.PrepareSubscriptionConnectAsync(command);");
 
         String preflight = source.substring(source.indexOf("private String prepareTunnelConfig("),
                 source.indexOf("private void startTunnel("));
@@ -130,7 +135,7 @@ public final class AndroidTunnelLifecycleTest {
                 "reportFailure(REASON_TUNNEL_CLOSE_STUCK, false);",
                 "return;", "if (!start.current()) return;",
                 "AndroidTunnelSession attempt = new AndroidTunnelSession();", "session = attempt;",
-                "startSlipstreamIfNeeded();", "if (!start.current()) return;",
+                "acquireConnectWakeLock();", "if (!start.current()) return;",
                 "startLibboxService(tunnelConfig);",
                 "attempt.requireEstablishedTun();", "if (pendingProbeManagedDnstt && !DnsttReadyProbe.ready(start)) {",
                 "retireTunnel();", "reportFailure(\"proxy-unreachable\", false);", "start.commit(() -> {",
@@ -154,8 +159,8 @@ public final class AndroidTunnelLifecycleTest {
         require(libbox.contains("options.setCommandServerListenPort(0);"), "Native status socket must remain private");
 
         requireOrdered(activity, "if (configMode == \"custom\")", "DispatchTunnelStart(command, configJson, coldStartOnly)",
-                "DispatchTunnelStart(command, configJson, coldStartOnly, entry)",
-                ".PutExtra(ExtraProbeManagedDnstt, dnsTunnelEntry?.Dnstt is not null)");
+                "DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null)",
+                ".PutExtra(ExtraProbeManagedDnstt, probeManagedDnstt)");
         requireOrdered(source, "intent.getBooleanExtra(EXTRA_PROBE_MANAGED_DNSTT, false)",
                 "pendingProbeManagedDnstt = probeManagedDnstt;",
                 "editor.putBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, pendingProbeManagedDnstt);",
@@ -529,26 +534,6 @@ public final class AndroidTunnelLifecycleTest {
             session.openTun(() -> { throw new AssertionError("retired session established a TUN"); }, ignored -> null);
             throw new AssertionError("stale openTun accepted");
         } catch (IllegalStateException expected) { }
-    }
-
-    private static void slowOrFailedSidecarBlocksReplacement() throws Exception {
-        AndroidTunnelSession session = new AndroidTunnelSession();
-        CountDownLatch release = new CountDownLatch(1);
-        session.sidecarStarted(() -> await(release));
-        session.retire();
-        session.stopSidecar(1);
-        require(!session.releaseIfClosed(true), "replacement passed a timed-out sidecar");
-        release.countDown();
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-        while (!session.releaseIfClosed(true)) {
-            require(System.nanoTime() < deadline, "sidecar completion did not release the barrier");
-            Thread.sleep(1);
-        }
-        AndroidTunnelSession failed = new AndroidTunnelSession();
-        failed.sidecarStarted(() -> { throw new IllegalStateException("test fixture"); });
-        failed.retire();
-        failed.stopSidecar(1000);
-        require(!failed.releaseIfClosed(true), "failed native stop was treated as success");
     }
 
     private static void statsReconnectOnlyForTheCurrentGeneration() {

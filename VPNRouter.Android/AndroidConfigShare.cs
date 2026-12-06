@@ -95,6 +95,10 @@ public static class AndroidConfigShare
         {
             AndroidStorage.ImportProfile(doc);
         }
+        catch (AndroidSubscriptionRefresh.RetiredTransportException)
+        {
+            return ApplyResult.Failure(Localization.RetiredTransport, backupPath);
+        }
         catch (Exception ex)
         {
             global::Android.Util.Log.Warn("VpnRouter.ConfigShare", $"Profile import failed ({ex.GetType().Name})");

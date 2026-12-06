@@ -33,34 +33,34 @@ public final class AndroidTunnelPolicyTest {
         JSONObject tun = new JSONObject().put("type", "tun").put("address", "172.19.0.1/30");
         JSONObject http = new JSONObject().put("type", "http").put("listen", "127.0.0.1").put("listen_port", 8080);
         for (String mode : Arrays.asList(null, "off", "include", "exclude")) {
-            rejected(() -> prepare("{}", mode, false));
+            rejected(() -> prepare("{}", mode));
             for (JSONArray inbounds : Arrays.asList(new JSONArray(), new JSONArray().put(http),
                     new JSONArray().put(tun).put(new JSONObject(tun.toString()).put("tag", "second-tun")))) {
                 String json = new JSONObject().put("inbounds", inbounds).toString();
-                rejected(() -> prepare(json, mode, false));
+                rejected(() -> prepare(json, mode));
             }
         }
         JSONArray inbounds = new JSONArray().put(http).put(tun);
         String json = new JSONObject().put("inbounds", inbounds).toString();
-        String accepted = prepare(json, "off", false);
+        String accepted = prepare(json, "off");
         require(inbounds.similar(new JSONObject(accepted).getJSONArray("inbounds")));
-        require(inbounds.similar(new JSONObject(prepare(accepted, "off", false)).getJSONArray("inbounds")));
-        rejected(() -> prepare(json, "include", false));
+        require(inbounds.similar(new JSONObject(prepare(accepted, "off")).getJSONArray("inbounds")));
+        rejected(() -> prepare(json, "include"));
     }
 
     private static void checkPrivatePathsAndListeners() throws Exception {
-        JSONObject cfg = new JSONObject(prepare(PROFILE, "include", false));
+        JSONObject cfg = new JSONObject(prepare(PROFILE, "include"));
         JSONObject exp = cfg.getJSONObject("experimental");
         JSONObject clash = exp.getJSONObject("clash_api");
         require(clash.length() == 1 && "rule".equals(clash.getString("default_mode")));
         require(!exp.has("v2ray_api") && !exp.getJSONObject("debug").has("listen"));
         require(!cfg.getJSONArray("inbounds").getJSONObject(0).has("include_package"));
         require(cfg.getJSONArray("outbounds").length() == 1);
-        require(cfg.similar(new JSONObject(prepare(cfg.toString(), "include", false))));
+        require(cfg.similar(new JSONObject(prepare(cfg.toString(), "include"))));
         for (String mode : Arrays.asList("off", "include", "exclude")) {
             String raw = PROFILE.replace(",\"include_package\":[\"profile.app\"]", "");
             for (String path : Arrays.asList("/outside/cache.db", "../old.db")) {
-                JSONObject cache = new JSONObject(prepare(raw.replace("/outside/cache.db", path), mode, false))
+                JSONObject cache = new JSONObject(prepare(raw.replace("/outside/cache.db", path), mode))
                         .getJSONObject("experimental").getJSONObject("cache_file");
                 require(!cache.has("path") && cache.getBoolean("store_dns") && cache.getBoolean("enabled"));
             }
@@ -68,22 +68,21 @@ public final class AndroidTunnelPolicyTest {
 
         String tun = "{\"type\":\"tun\",\"address\":\"172.19.0.1/30\"}";
         String custom = "{\"inbounds\":[" + tun + ",{\"type\":\"http\"}]}";
-        rejected(() -> prepare(custom, "exclude", false));
-        require(new JSONObject(prepare(custom, "off", false)).getJSONArray("inbounds").length() == 2);
+        rejected(() -> prepare(custom, "exclude"));
+        require(new JSONObject(prepare(custom, "off")).getJSONArray("inbounds").length() == 2);
         rejected(() -> prepare(custom.replace("\"type\":\"tun\"",
-                "\"type\":\"tun\",\"exclude_package\":\"profile.app\""), "off", false));
-        rejected(() -> prepare(PROFILE, "include", true));
+                "\"type\":\"tun\",\"exclude_package\":\"profile.app\""), "off"));
         for (String type : Arrays.asList("openvpn-server", "tailscale", "unknown")) {
             String json = profileWith("endpoints", new JSONObject().put("type", type));
-            rejected(() -> prepare(json, "off", false)); // profile allowlist with no UI selection
-            rejected(() -> prepare(json, "include", false));
+            rejected(() -> prepare(json, "off")); // profile allowlist with no UI selection
+            rejected(() -> prepare(json, "include"));
         }
         String peer = "{\"address\":\"peer.example\",\"port\":51820}";
         JSONObject wg = new JSONObject().put("type", "wireguard").put("jc", 4)
                 .put("peers", new JSONArray().put(new JSONObject(peer)));
         JSONObject awg = new JSONObject(profileWith("endpoints", wg))
                 .put("services", new JSONArray().put(new JSONObject().put("type", "oom-killer")));
-        JSONObject accepted = new JSONObject(prepare(awg.toString(), "exclude", false));
+        JSONObject accepted = new JSONObject(prepare(awg.toString(), "exclude"));
         require(accepted.getJSONArray("endpoints").getJSONObject(0).getInt("jc") == 4);
         require(accepted.getJSONArray("services").getJSONObject(0).getString("type").equals("oom-killer"));
         for (JSONObject unsafe : Arrays.asList(
@@ -94,11 +93,11 @@ public final class AndroidTunnelPolicyTest {
                 new JSONObject(wg.toString()).put("peers", new JSONArray().put(new JSONObject(peer)).put(new JSONObject(peer))),
                 new JSONObject(wg.toString()).put("peers", new JSONArray().put(new JSONObject().put("port", 51820))),
                 new JSONObject(wg.toString()).put("peers", new JSONArray().put(new JSONObject().put("address", "peer.example"))))) {
-            rejected(() -> prepare(profileWith("endpoints", unsafe), "include", false));
+            rejected(() -> prepare(profileWith("endpoints", unsafe), "include"));
         }
-        rejected(() -> prepare(profileWith("services", new JSONObject().put("type", "api")), "off", false));
-        rejected(() -> prepare(profileWith("outbounds", new JSONObject().put("type", "tor")), "include", false));
-        rejected(() -> prepare(profileWith("certificate_providers", new JSONObject().put("type", "acme")), "include", false));
+        rejected(() -> prepare(profileWith("services", new JSONObject().put("type", "api")), "off"));
+        rejected(() -> prepare(profileWith("outbounds", new JSONObject().put("type", "tor")), "include"));
+        rejected(() -> prepare(profileWith("certificate_providers", new JSONObject().put("type", "acme")), "include"));
     }
 
     private static void checkPackageSelection() throws Exception {
@@ -109,28 +108,28 @@ public final class AndroidTunnelPolicyTest {
         rejected(() -> AndroidTunnelPolicy.usesLegacyAllowlist("off", null, legacy));
         rejected(() -> AndroidTunnelPolicy.usesLegacyAllowlist("exclude", legacy, legacy));
         rejected(() -> AndroidTunnelPolicy.usesLegacyAllowlist("include", new String[]{"one.app"}, legacy));
-        rejected(() -> prepare(PROFILE, "invalid", false));
+        rejected(() -> prepare(PROFILE, "invalid"));
         for (String mode : Arrays.asList("include", "exclude", "off")) {
             String both = PROFILE.replace("\"include_package\"", "\"exclude_package\":[],\"include_package\"");
             rejected(() -> AndroidTunnelPolicy.checkDeclaredPackages(both, mode));
-            rejected(() -> prepare(both, mode, false));
+            rejected(() -> prepare(both, mode));
             for (String key : Arrays.asList("include_uid", "exclude_uid", "include_uid_range",
                     "exclude_uid_range", "include_android_user")) {
                 String json = PROFILE.replace("\"include_package\"", "\"" + key + "\":[0],\"include_package\"");
-                rejected(() -> prepare(json, mode, false));
+                rejected(() -> prepare(json, mode));
             }
         }
         String empty = PROFILE.replace("[\"profile.app\"]", "[]");
         rejected(() -> AndroidTunnelPolicy.checkDeclaredPackages(empty, "off"));
-        rejected(() -> prepare(empty, "off", false));
+        rejected(() -> prepare(empty, "off"));
         rejected(() -> AndroidTunnelPolicy.requireAllowedPackage(Collections.emptyList(), name -> true));
-        rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "include", false, Collections.emptyList(), name -> true, FILES));
-        rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "include", false,
+        rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "include", Collections.emptyList(), name -> true, FILES));
+        rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "include",
                 Collections.singletonList("removed.app"), name -> false, FILES));
-        rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "off", false, Collections.emptyList(), name -> false, FILES));
+        rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "off", Collections.emptyList(), name -> false, FILES));
         rejected(() -> AndroidTunnelPolicy.prepare(PROFILE.replace("include_package", "exclude_package"),
                 "off", false, Collections.emptyList(), name -> false, FILES));
-        rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "include", false,
+        rejected(() -> AndroidTunnelPolicy.prepare(PROFILE, "include",
                 Arrays.asList("present.app", "first.app\nsecond.app"), name -> true, FILES));
         List<String> visited = new ArrayList<>();
         AndroidTunnelPolicy.requireAllowedPackage(Arrays.asList("", "first.app", "second.app"), name -> {
@@ -142,12 +141,12 @@ public final class AndroidTunnelPolicyTest {
 
     private static void checkUninstalledPickerApps() throws Exception {
         List<String> saved = Collections.unmodifiableList(Arrays.asList("removed.app", "present.app"));
-        AndroidTunnelPolicy.prepare(PROFILE, "exclude", false, saved, "present.app"::equals, FILES);
-        AndroidTunnelPolicy.prepare(PROFILE, "exclude", false, saved, name -> false, FILES);
-        AndroidTunnelPolicy.prepare(PROFILE, "include", false, saved, "present.app"::equals, FILES);
+        AndroidTunnelPolicy.prepare(PROFILE, "exclude", saved, "present.app"::equals, FILES);
+        AndroidTunnelPolicy.prepare(PROFILE, "exclude", saved, name -> false, FILES);
+        AndroidTunnelPolicy.prepare(PROFILE, "include", saved, "present.app"::equals, FILES);
 
         // Availability can change between checking the saved policy and opening the TUN.
-        AndroidTunnelPolicy.prepare(PROFILE, "exclude", false, saved, name -> true, FILES);
+        AndroidTunnelPolicy.prepare(PROFILE, "exclude", saved, name -> true, FILES);
         List<String> applied = new ArrayList<>();
         AndroidTunnelPolicy.applyExcludedPackages("exclude", saved, name -> {
             if ("removed.app".equals(name)) return false;
@@ -176,36 +175,29 @@ public final class AndroidTunnelPolicyTest {
                     .put("rules", new JSONArray().put(new JSONObject().put(field, "user_id".equals(field) ? 123 : "example")));
             JSONObject rules = new JSONObject().put("rules", new JSONArray().put(logical));
             for (String section : Arrays.asList("route", "dns")) {
-                rejected(() -> prepare(new JSONObject(full).put(section, rules).toString(), "off", false));
+                rejected(() -> prepare(new JSONObject(full).put(section, rules).toString(), "off"));
             }
             JSONObject set = new JSONObject().put("tag", "test").put("rules", new JSONArray().put(logical));
-            rejected(() -> prepare(withRuleSet(full, set), "include", false));
+            rejected(() -> prepare(withRuleSet(full, set), "include"));
         }
         JSONObject local = new JSONObject().put("tag", "test").put("type", "local")
                 .put("path", new File(FILES, "geo/geoip-ru.srs").getPath());
-        prepare(withRuleSet(full, local), "include", false);
-        rejected(() -> prepare(withRuleSet(full, new JSONObject(local.toString()).put("path", "/outside/geoip-ru.srs")), "off", false));
-        rejected(() -> prepare(withRuleSet(full, new JSONObject(local.toString()).put("type", "remote")), "off", false));
-
-        JSONObject sidecar = new JSONObject().put("process_name", "slipstream-client").put("outbound", "direct");
-        String sidecarProfile = new JSONObject(full).put("route", new JSONObject()
-                .put("rules", new JSONArray().put(sidecar).put(new JSONObject().put("action", "hijack-dns")))).toString();
-        require(new JSONObject(prepare(sidecarProfile, "off", true)).getJSONObject("route").getJSONArray("rules").length() == 1);
-        rejected(() -> prepare(sidecarProfile, "off", false));
-        rejected(() -> prepare(sidecarProfile, "include", true));
+        prepare(withRuleSet(full, local), "include");
+        rejected(() -> prepare(withRuleSet(full, new JSONObject(local.toString()).put("path", "/outside/geoip-ru.srs")), "off"));
+        rejected(() -> prepare(withRuleSet(full, new JSONObject(local.toString()).put("type", "remote")), "off"));
 
         require(AndroidTunnelPolicy.usesVpnDns("") && AndroidTunnelPolicy.usesVpnDns("native")
                 && AndroidTunnelPolicy.usesVpnDns("hijack") && !AndroidTunnelPolicy.usesVpnDns("disabled"));
         rejected(() -> AndroidTunnelPolicy.usesVpnDns("unknown"));
         String narrow = full.replace("172.19.0.1/30", "172.19.0.1/32");
-        rejected(() -> prepare(narrow, "off", false));
-        rejected(() -> prepare(full.replace("172.19.0.1/30", "172.19.0.3/30"), "off", false));
-        prepare(narrow.replace("\"address\":", "\"dns_mode\":\"disabled\",\"address\":"), "off", false);
-        prepare(narrow.replace("\"address\":", "\"dns_address\":\"192.0.2.53\",\"address\":"), "off", false);
-        rejected(() -> prepare(narrow.replace("\"address\":", "\"dns_address\":\"2001:db8::53\",\"address\":"), "off", false));
-        rejected(() -> prepare(narrow.replace("\"address\":", "\"dns_address\":[\"192.0.2.53\",\"127.0.0.1\"],\"address\":"), "off", false));
-        prepare(narrow.replace("\"172.19.0.1/32\"", "[\"172.19.0.1/32\",\"fd00::1/126\"]"), "include", false);
-        rejected(() -> prepare(narrow.replace("\"172.19.0.1/32\"", "[\"172.19.0.1/32\",\"172.19.1.1/30\"]"), "off", false));
+        rejected(() -> prepare(narrow, "off"));
+        rejected(() -> prepare(full.replace("172.19.0.1/30", "172.19.0.3/30"), "off"));
+        prepare(narrow.replace("\"address\":", "\"dns_mode\":\"disabled\",\"address\":"), "off");
+        prepare(narrow.replace("\"address\":", "\"dns_address\":\"192.0.2.53\",\"address\":"), "off");
+        rejected(() -> prepare(narrow.replace("\"address\":", "\"dns_address\":\"2001:db8::53\",\"address\":"), "off"));
+        rejected(() -> prepare(narrow.replace("\"address\":", "\"dns_address\":[\"192.0.2.53\",\"127.0.0.1\"],\"address\":"), "off"));
+        prepare(narrow.replace("\"172.19.0.1/32\"", "[\"172.19.0.1/32\",\"fd00::1/126\"]"), "include");
+        rejected(() -> prepare(narrow.replace("\"172.19.0.1/32\"", "[\"172.19.0.1/32\",\"172.19.1.1/30\"]"), "off"));
     }
 
     private static void checkDisabledVlessTls() throws Exception {
@@ -220,7 +212,7 @@ public final class AndroidTunnelPolicyTest {
 
         JSONObject profile = new JSONObject(PROFILE).put("outbounds", outbounds);
         for (String mode : Arrays.asList("off", "include", "exclude")) {
-            JSONArray accepted = new JSONObject(prepare(profile.toString(), mode, false)).getJSONArray("outbounds");
+            JSONArray accepted = new JSONObject(prepare(profile.toString(), mode)).getJSONArray("outbounds");
             require(accepted.length() == 5);
             require(!accepted.getJSONObject(0).has("tls"));
             require(!accepted.getJSONObject(1).has("tls"));
@@ -260,8 +252,8 @@ public final class AndroidTunnelPolicyTest {
         return new JSONObject(profile).put("route", new JSONObject().put("rule_set", new JSONArray().put(set))).toString();
     }
 
-    private static String prepare(String json, String mode, boolean slipstream) throws Exception {
-        return AndroidTunnelPolicy.prepare(json, mode, slipstream, Collections.singletonList("selected.app"), name -> true, FILES);
+    private static String prepare(String json, String mode) throws Exception {
+        return AndroidTunnelPolicy.prepare(json, mode, Collections.singletonList("selected.app"), name -> true, FILES);
     }
 
     private interface Check { void run() throws Exception; }

@@ -18,6 +18,7 @@ internal static class ConfigPipeline
         Func<string, CancellationToken, Task<bool>>? checkRuleSet = null,
         Dictionary<string, VlessServerEntry>? proxySources = null)
     {
+        VlessServersResolver.ThrowIfRetiredSelection(settings);
         var resolved = VlessServersResolver.Resolve(settings, logger);
 
         if (resolved.Count == 0)

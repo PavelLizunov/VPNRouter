@@ -23,8 +23,11 @@ public static class OrphanCleanup
             {
                 KillByName("sing-box", null, killOnly: ProcessOwnership.IsOwnedSingBox);
 
-                KillByName("slipstream-client", null, p => !OperatingSystem.IsWindows() ||
-                    ProcessOwnership.IsSamePath(ProcessOwnership.ImagePathOf(p), AppPaths.SlipstreamExePath));
+                // Older installs may still have a running helper. Match the deployed image, never the name alone.
+                var legacyHelper = Path.Combine(AppPaths.DataDir, "slipstream", "bin",
+                    OperatingSystem.IsWindows() ? "slipstream-client.exe" : "slipstream-client");
+                KillByName("slipstream-client", null, p =>
+                    ProcessOwnership.IsSamePath(ProcessOwnership.ImagePathOf(p), legacyHelper));
             }
             else
             {

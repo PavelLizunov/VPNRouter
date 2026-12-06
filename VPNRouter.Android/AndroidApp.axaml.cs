@@ -222,20 +222,6 @@ public partial class AndroidApp : Avalonia.Application
             catch { }
         }
 
-        try
-        {
-            global::Java.Lang.JavaSystem.LoadLibrary("slipstream_jni");
-            ServerUriParser.SlipstreamRuntimeAvailable = true;
-            global::Android.Util.Log.Info("VpnRouter",
-                "dns-tunnel: native Slipstream library available — dns-tunnel:// enabled");
-        }
-        catch (Exception ex)
-        {
-            ServerUriParser.SlipstreamRuntimeAvailable = false;
-            global::Android.Util.Log.Info("VpnRouter",
-                $"dns-tunnel: native Slipstream library unavailable ({ex.GetType().Name}) — dns-tunnel:// disabled");
-        }
-
         Localization.LoadFromStorage();
         ApplyTheme();
 
@@ -1210,6 +1196,13 @@ public partial class AndroidApp : Avalonia.Application
         if (_serverInput is null || _serverInputError is null || !AndroidStorage.IsCurrentUiCommand(command)) return false;
         var raw = (_serverInput.Text ?? string.Empty).Trim();
         _serverInputError.IsVisible = false;
+
+        if (raw.Split(['\r', '\n']).Any(AndroidSubscriptionRefresh.IsRetiredUri))
+        {
+            _serverInputError.Text = Localization.RetiredTransport;
+            _serverInputError.IsVisible = true;
+            return false;
+        }
 
         if (raw.IndexOfAny(['\r', '\n']) >= 0 && !ServerUriParser.IsWireGuardConf(raw))
         {

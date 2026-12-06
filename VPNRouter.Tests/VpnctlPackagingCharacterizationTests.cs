@@ -11,6 +11,8 @@ using Xunit;
 
 public sealed class VpnctlPackagingCharacterizationTests
 {
+    private const string SplitTunnelBundlingMarker = "Write-Host \"[6b/9] Bundling split-tunnel driver";
+
     [Fact]
     [Trait("Category", "PackagingCharacterization")]
     [Trait("Baseline", "LegacyDefectGuards")]
@@ -62,8 +64,7 @@ public sealed class VpnctlPackagingCharacterizationTests
     {
         var script = Read("build.ps1");
         var idx1 = script.IndexOf("Write-Host \"[6/9] Bundling sing-box.exe...\"", StringComparison.Ordinal);
-        var slipstreamMarker = "Write-Host \"[6b/9] Bundling slipstream-client.exe";
-        var idx2 = script.IndexOf(slipstreamMarker, idx1, StringComparison.Ordinal);
+        var idx2 = script.IndexOf(SplitTunnelBundlingMarker, StringComparison.Ordinal);
         Assert.True(idx1 >= 0 && idx2 > idx1, "Could not locate sing-box bundling section.");
 
         var bundling = StripComments(script.Substring(idx1, idx2 - idx1));
@@ -278,8 +279,7 @@ public sealed class VpnctlPackagingCharacterizationTests
         }
 
         var idx2 = buildPs1.IndexOf("Write-Host \"[6/9] Bundling sing-box.exe...\"", StringComparison.Ordinal);
-        var slipstreamMarker = "Write-Host \"[6b/9] Bundling slipstream-client.exe";
-        var idx2End = buildPs1.IndexOf(slipstreamMarker, idx2, StringComparison.Ordinal);
+        var idx2End = buildPs1.IndexOf(SplitTunnelBundlingMarker, StringComparison.Ordinal);
         Assert.True(idx2 >= 0 && idx2End > idx2, "Could not locate sing-box bundling section in build.ps1.");
         var sec2 = buildPs1.Substring(idx2, idx2End - idx2);
 

@@ -17,6 +17,13 @@ public static class VlessServersResolver
             .Where(IsUsableRow)
             .ToList();
 
+        // Listing a mixed cache remains useful even when its saved selection is retired.
+        // Leave that selection and the unfiltered cache available to the startup guard.
+        if (HasRetiredSelection(settings))
+            return isSubscribe || (isGenerated && !HasActiveManualServer(settings))
+                ? subscriptionAggregated
+                : settings.Vless.GetEffectiveServers().Where(IsUsableRow).ToList();
+
         if (SubscriptionServerPreference.For(settings.App) is { } preference)
         {
             settings.Vless.ActiveServerRow = null;
@@ -84,12 +91,11 @@ public static class VlessServersResolver
                 "Falling back to manually-configured Vless.Servers / Vless.Server.");
         }
 
-        var manual = settings.Vless.GetEffectiveServers()
-            .Where(IsUsableRow)
-            .ToList();
+        var effective = settings.Vless.GetEffectiveServers();
+        var manual = effective.Where(IsUsableRow).ToList();
 
         if (manual.Count != (settings.Vless.Servers?.Count ?? 0))
-            settings.Vless.Servers = manual;
+            settings.Vless.Servers = effective.Where(row => row?.IsRetiredDnsTunnel() == true || IsUsableRow(row)).ToList();
 
         if (manual.Count > 0)
         {
@@ -124,11 +130,69 @@ public static class VlessServersResolver
         PlaceholderDefense.LayerA_ResolverScopeGuard.IsPlaceholderEntry(entry);
 
     internal static bool IsUsableRow(VlessServerEntry? row) =>
-        row != null && !string.IsNullOrWhiteSpace(row.Server) && row.Server != "your.server.com";
+        row != null && !row.IsRetiredDnsTunnel() && !string.IsNullOrWhiteSpace(row.Server) && row.Server != "your.server.com";
+
+    internal static bool HasRetiredManualSelection(VlessConfig config) =>
+        SelectsRetiredRow(config.GetEffectiveServers(), config.ActiveServer, config.ActiveServerRow);
+
+    internal static bool HasRetiredSubscriptionSelection(AppConfig app, string? fallbackName = null)
+    {
+        var feeds = app.Subscriptions?.Where(feed => feed is { Servers: not null }).ToList() ?? [];
+        var preference = SubscriptionServerPreference.For(app);
+        if (preference is { CategoryName: null })
+            return feeds.FirstOrDefault(feed => feed.Id == preference.FeedId)?.Servers.Any(row =>
+                row?.IsRetiredDnsTunnel() == true && SubscriptionEntry.RowKey(row) == preference.RowKey) == true;
+
+        var pool = feeds.FirstOrDefault(feed => feed.Id == app.ActiveSubscriptionId)?.Servers ??
+            (app.Subscriptions is not { Count: > 0 } ? app.SubscriptionServers :
+                feeds.Where(feed => feed.Enabled).SelectMany(feed => feed.Servers).ToList()) ?? [];
+        var name = string.IsNullOrEmpty(app.ActiveSubscriptionServer) ? fallbackName : app.ActiveSubscriptionServer;
+        return SelectsRetiredRow(pool, name, app.ActiveSubscriptionRow);
+    }
+
+    private static bool SelectsRetiredRow(IEnumerable<VlessServerEntry> rows, string? name, string? key)
+    {
+        var pool = rows.Where(row => row != null).ToList();
+        var retired = pool.Where(row => row.IsRetiredDnsTunnel()).ToList();
+        if (retired.Count == 0) return false;
+
+        if (key != null && pool.FirstOrDefault(row => SubscriptionEntry.RowKey(row) == key) is { } exact)
+            return exact.IsRetiredDnsTunnel();
+
+        // A legacy name cannot distinguish two rows with the same label.
+        return (!string.IsNullOrEmpty(name) &&
+                retired.Any(row => string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase))) ||
+            !pool.Any(row => IsUsableRow(row) && !row.IsTurnRelay);
+    }
+
+    internal static bool HasRetiredSelection(AppSettings settings)
+    {
+        var mode = settings.App.ConfigMode?.Trim();
+        if (string.Equals(mode, "custom", StringComparison.OrdinalIgnoreCase)) return false;
+        if (string.Equals(mode, "subscribe", StringComparison.OrdinalIgnoreCase))
+        {
+            var hasSubscriptionRows = settings.App.Subscriptions is { Count: > 0 } feeds
+                ? feeds.Any(feed => feed is { Enabled: true, Servers: not null } && feed.Servers.Any(IsUsableRow))
+                : !string.IsNullOrEmpty(settings.App.SubscriptionUrl) &&
+                    settings.App.SubscriptionServers?.Any(IsUsableRow) == true;
+            return HasRetiredSubscriptionSelection(settings.App, settings.Vless?.ActiveServer) ||
+                (SubscriptionServerPreference.For(settings.App) == null && !hasSubscriptionRows &&
+                    settings.Vless is { } fallback && HasRetiredManualSelection(fallback));
+        }
+
+        return (settings.Vless is { } manual && HasRetiredManualSelection(manual)) ||
+            (!HasActiveManualServer(settings) && HasRetiredSubscriptionSelection(settings.App, settings.Vless?.ActiveServer));
+    }
+
+    internal static void ThrowIfRetiredSelection(AppSettings settings)
+    {
+        if (HasRetiredSelection(settings))
+            throw new InvalidOperationException(Localization.Strings.RetiredDnsTunnelSelection);
+    }
 
     internal static bool HasActiveManualServer(AppSettings settings)
     {
-        var entry = settings.Vless.FindConfiguredActiveServer(settings.Vless.GetEffectiveServers());
+        var entry = settings.Vless?.FindConfiguredActiveServer(settings.Vless.GetEffectiveServers());
         return entry != null && !IsPlaceholderEntry(entry);
     }
 
@@ -143,11 +207,13 @@ public static class VlessServersResolver
 
     internal static List<VlessServerEntry> GetActiveServers(AppSettings settings)
     {
+        if (HasRetiredSelection(settings)) return [];
         var preference = SubscriptionServerPreference.For(settings.App);
         if (preference == null)
         {
             if (HasRejectedSubscriptionCache(settings.App) && Resolve(settings).Count == 0) return [];
-            return settings.Vless?.GetActiveServers() ?? [];
+            return settings.Vless?.GetActiveServers(settings.Vless.GetEffectiveServers()
+                .Where(row => row != null && !row.IsRetiredDnsTunnel()).ToList()) ?? [];
         }
         if (preference.Preferred(settings.App) is not { } chosen) return [];
 
@@ -157,6 +223,8 @@ public static class VlessServersResolver
 
     public static string? DescribeEmptyReason(AppSettings settings)
     {
+        if (HasRetiredSelection(settings)) return Localization.Strings.RetiredDnsTunnelSelection;
+
         if (SubscriptionServerPreference.For(settings.App) is { } preference &&
             preference.Preferred(settings.App) == null)
             return Localization.Strings.SmpSelectionUnavailable;

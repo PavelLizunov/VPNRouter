@@ -411,6 +411,9 @@ public static class TcpTlsProbe
         if (server is null)
             return new ServerProbeResult(ServerProbeStatus.Unreachable, 0, "server is null");
 
+        if (server.IsRetiredDnsTunnel())
+            return new ServerProbeResult(ServerProbeStatus.SkippedNotApplicable, 0, Localization.Strings.RetiredDnsTunnelSelection);
+
         if (server.IsTurnRelay || !string.IsNullOrEmpty(server.DetourVia))
             return new ServerProbeResult(ServerProbeStatus.SkippedNotApplicable, 0, DeepVerifyConstants.DetourNote);
 

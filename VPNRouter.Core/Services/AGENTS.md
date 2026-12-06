@@ -65,7 +65,7 @@ reconnect. Non-Windows listener startup is inactive.
   settings, migrations and profile loading.
 - `FreeConfigs/`: aggregation, cache and verification pipeline.
 - `Diagnostics/`: export and redaction; `UpdateSources/`: update-source adapters.
-- `ZapretManager.cs`, `TgProxyManager.cs` and `SlipstreamManager.cs`: helper
+- `ZapretManager.cs` and `TgProxyManager.cs`: helper
   process integrations; consult their updater/action files for each lifecycle.
 
 ## Editing rules

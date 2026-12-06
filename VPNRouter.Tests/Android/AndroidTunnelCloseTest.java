@@ -3,14 +3,11 @@ package com.ninitux.vpnrouter;
 import java.io.FileInputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class AndroidTunnelCloseTest {
     public static void main(String[] args) throws Exception {
-        ownershipLastsUntilNativeDescriptorsAndSidecarClose();
-        failedSidecarKeepsTheBarrierClosed();
+        ownershipLastsUntilNativeIdleAndDescriptorsClose();
         overlappingSessionsStayOwnedUntilAllClose();
         waitOutcomesAreDeterministic();
         measuredSlowMieruCloseStillStarts();
@@ -18,37 +15,22 @@ public final class AndroidTunnelCloseTest {
         stuckDeadlineReportsOnceAndLateCloseSettles();
     }
 
-    private static void ownershipLastsUntilNativeDescriptorsAndSidecarClose() throws Exception {
+    private static void ownershipLastsUntilNativeIdleAndDescriptorsClose() throws Exception {
         AndroidTunnelClose close = new AndroidTunnelClose();
         AndroidTunnelSession session = new AndroidTunnelSession();
         Path fixture = Files.createTempFile("vpn-close", ".test");
-        CountDownLatch sidecar = new CountDownLatch(1);
         try (FileInputStream tun = new FileInputStream(fixture.toFile())) {
             session.openTun(() -> tun, FileInputStream::getFD);
-            session.sidecarStarted(() -> await(sidecar));
             close.add(session, 0L);
-            session.stopSidecar(1);
 
             require(!close.closed(false), "descriptor released before native idle");
-            require(!close.closed(true), "replacement passed an unfinished sidecar");
-            sidecar.countDown();
-            awaitClosed(close);
+            require(tun.getFD().valid(), "descriptor closed while native main was still busy");
+            require(close.closed(true), "descriptor close did not release the barrier");
             require(!tun.getFD().valid(), "descriptor left open after the barrier closed");
             require(!close.tracking(), "barrier retained a released session");
         } finally {
-            sidecar.countDown();
             Files.deleteIfExists(fixture);
         }
-    }
-
-    private static void failedSidecarKeepsTheBarrierClosed() {
-        AndroidTunnelClose close = new AndroidTunnelClose();
-        AndroidTunnelSession failed = new AndroidTunnelSession();
-        failed.sidecarStarted(() -> { throw new IllegalStateException("test fixture"); });
-        close.add(failed, 0L);
-        failed.stopSidecar(1000);
-        require(!close.closed(true), "failed native stop was treated as a release");
-        require(close.tracking(), "barrier forgot a session whose sidecar failed");
     }
 
     private static void overlappingSessionsStayOwnedUntilAllClose() throws Exception {
@@ -141,13 +123,11 @@ public final class AndroidTunnelCloseTest {
                 "a slow native close inside the deadline was rejected");
     }
 
-    private static void stuckDeadlineReportsOnceAndLateCloseSettles() throws Exception {
+    private static void stuckDeadlineReportsOnceAndLateCloseSettles() {
         AndroidTunnelClose close = new AndroidTunnelClose();
         AndroidTunnelSession session = new AndroidTunnelSession();
-        CountDownLatch release = new CountDownLatch(1);
-        session.sidecarStarted(() -> await(release));
         close.add(session, 0L);
-        session.stopSidecar(1);
+        require(!close.closed(false), "native engine remained busy");
 
         require(!close.expired(AndroidTunnelClose.REPORT_STUCK_AFTER_MILLIS - 1L),
                 "stuck error arrived before the deadline");
@@ -157,26 +137,9 @@ public final class AndroidTunnelCloseTest {
         close.publishedStuck();
         require(close.stuckPublished(), "stuck publication was not recorded");
 
-        release.countDown();
-        awaitClosed(close);
+        require(close.closed(true), "late native close did not settle");
         require(!close.tracking(), "late close did not release ownership");
         require(!close.stuckPublished(), "late close retained the stuck marker");
-    }
-
-    private static void awaitClosed(AndroidTunnelClose close) throws Exception {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-        while (!close.closed(true)) {
-            require(System.nanoTime() < deadline, "close barrier did not settle");
-            Thread.sleep(1);
-        }
-    }
-
-    private static void await(CountDownLatch latch) {
-        try {
-            require(latch.await(3, TimeUnit.SECONDS), "test fixture timed out");
-        } catch (InterruptedException e) {
-            throw new AssertionError(e);
-        }
     }
 
     private static void require(boolean condition, String error) {

@@ -179,12 +179,9 @@ public sealed class VlessDeepVerifier
             return DeepVerifyResult.Failed("deep verify: this profile requires a compatible sing-box core",
                 DeepVerifyFailurePhase.UnsupportedByVerifier);
 
-        if (entry.IsDnsTunnel)
-        {
-            _logger.Information("[VlessDeepVerifier] dns-tunnel deep verify unsupported (needs slipstream sidecar)");
-            return DeepVerifyResult.Failed("deep verify: dns-tunnel needs the slipstream sidecar",
+        if (entry.IsRetiredDnsTunnel())
+            return DeepVerifyResult.Failed(Localization.Strings.RetiredDnsTunnelSelection,
                 DeepVerifyFailurePhase.UnsupportedByVerifier);
-        }
 
         if (entry.IsTurnRelay)
         {

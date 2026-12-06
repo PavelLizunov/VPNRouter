@@ -442,7 +442,7 @@ public static class AndroidStorage
         WithCommandPreferences(prefs =>
         {
             AndroidSubscriptionRefresh.ImportProfile(doc, key => prefs.GetString(key, null),
-                changes => CommitStrings(prefs, changes), JsonOptions);
+                changes => CommitStrings(prefs, changes), JsonOptions, GetSubscriptions());
             return true;
         });
 
@@ -475,6 +475,10 @@ public static class AndroidStorage
     internal static bool HasActiveSubscription() =>
         WithCommandPreferences(prefs =>
             AndroidSubscriptionRefresh.HasActiveSubscription(key => prefs.GetString(key, null), GetSubscriptions));
+
+    internal static bool HasRetiredSelection() =>
+        WithCommandPreferences(prefs => AndroidSubscriptionRefresh.HasRetiredSelection(GetServers(), GetSubscriptions(),
+            GetConfigMode(), key => prefs.GetString(key, null)));
 
     internal static VlessServerEntry? GetActiveServer(string command) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.ResolveForConnect(command, GetServers(), GetSubscriptions(),

@@ -50,5 +50,21 @@ existing backend capabilities when paired with the Omarchy plugin.
 
 ## Outcome
 
-The retirement implementation is pending. The last official core metadata
-was compared with the platform pins before selecting the package inputs.
+The Core, Desktop, Android, and Windows packaging patches are integrated.
+Source inspection found no remaining caller of the retired manager, JNI
+bridge, or helper startup. Desktop and Android use the same legacy row
+classifier and exclude retired rows from server selection. Saved identities
+remain readable for upgrade and rollback.
+
+`git diff --check`, PowerShell syntax parsing, and Android project XML
+inspection passed. The Windows ZIP guard runs before checksum and installer
+creation. The Windows packaging fixtures still check that core archive
+verification precedes extraction. Android retains the native DNSTT readiness
+probe and the descriptor and engine retirement barrier. Compiled tests,
+installed-client verification, and independent review are pending.
+
+The platform pins match the official `1.14.7-vpnctl.1` release. The
+[Omarchy backend Arch package run](https://github.com/PavelLizunov/VPNRouter/actions/runs/47712547300)
+verified `0.1.0.r138.g1f8a59f-1` through installation and offline smoke testing.
+That package is from Omarchy Auto-select PR #778. Build and inspect a
+separate package from the integrated Slipstream retirement revision.

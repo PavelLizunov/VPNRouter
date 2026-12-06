@@ -62,9 +62,6 @@ public static class DiagnosticsExporter
             if (File.Exists(singBoxOld))
                 AddLogTail(staging, singBoxOld, "singbox-old-tail.log", entries, warnings);
 
-            AddLogTail(staging, AppPaths.SlipstreamLogPath, "slipstream-tail.log", entries, warnings);
-            AddLogTail(staging, AppPaths.SlipstreamLogPath + ".prev", "slipstream-prev-tail.log", entries, warnings);
-
             AddText(staging, "geo-manifest.txt", BuildGeoManifest(), entries);
 
             var destDir = ResolveDestination(destinationDir);
@@ -106,8 +103,6 @@ public static class DiagnosticsExporter
         "  trampoline.log         - the launcher stub log, if present (scrubbed)",
         "  singbox-tail.log        - sing-box log, current (scrubbed)",
         "  singbox-old-tail.log    - sing-box log, previous rotation if present (scrubbed)",
-        "  slipstream-tail.log     - DNS-tunnel transport log, if dns-tunnel was used (scrubbed)",
-        "  slipstream-prev-tail.log- DNS-tunnel transport log, previous session if present (scrubbed)",
         "  geo-manifest.txt        - geo rule file sizes & dates (not the files)",
     });
 

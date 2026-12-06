@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using System.Web;
 using VPNRouter.Core.Models;
 
@@ -21,14 +20,19 @@ public static class ServerUriParser
         internal set => SingBoxFeatures.OverrideNaive = value;
     }
 
-    public static bool SlipstreamRuntimeAvailable { get; internal set; } =
-        OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
+    internal const string RetiredDnsTunnelOption = "dns-tunnel";
+
+    internal static bool IsRetiredDnsTunnelUri(string uri) =>
+        uri.StartsWith("dns-tunnel://", StringComparison.OrdinalIgnoreCase);
 
     public static VlessServerEntry Parse(string uri)
     {
         uri = (uri ?? string.Empty).Trim();
         if (uri.Length == 0)
             throw new FormatException("Empty URI");
+
+        if (IsRetiredDnsTunnelUri(uri))
+            throw new UnsupportedServerOptionException(RetiredDnsTunnelOption);
 
         if (IsWireGuardConf(uri))
         {
@@ -69,14 +73,6 @@ public static class ServerUriParser
                     "NaiveProxy requires a Windows or Linux sing-box build with NaiveProxy and Cronet.");
             entry = ParseNaive(uri);
         }
-        else if (uri.StartsWith("dns-tunnel://", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!SlipstreamRuntimeAvailable)
-                throw new FormatException(
-                    "DNS-tunnel servers are supported only on Windows and Linux (they need the slipstream-client sidecar). " +
-                    "This platform can't use dns-tunnel servers — use a VLESS / Hysteria2 / TUIC / Shadowsocks server instead.");
-            entry = ParseDnsTunnel(uri);
-        }
         else if (uri.StartsWith("amneziawg://", StringComparison.OrdinalIgnoreCase) ||
                  uri.StartsWith("amneziawg3://", StringComparison.OrdinalIgnoreCase) ||
                  uri.StartsWith("awg://", StringComparison.OrdinalIgnoreCase) ||
@@ -89,7 +85,7 @@ public static class ServerUriParser
             entry = ParseAmneziaWg(uri);
         }
         else
-            throw new FormatException($"Unsupported URI scheme. Expected vless:// / vmess:// / hysteria2:// / hy2:// / tuic:// / ss:// / naive:// / dns-tunnel:// / turnrelay:// / trusttunnel:// / mieru:// / awg:// / awg3://. Got: {Truncate(CanaryPolicy.RedactUrl(uri), 40)}");
+            throw new FormatException($"Unsupported URI scheme. Expected vless:// / vmess:// / hysteria2:// / hy2:// / tuic:// / ss:// / naive:// / turnrelay:// / trusttunnel:// / mieru:// / awg:// / awg3://. Got: {Truncate(CanaryPolicy.RedactUrl(uri), 40)}");
 
         var offendingField = PlaceholderDefense.Inspect(entry);
         if (offendingField != null)
@@ -177,9 +173,6 @@ public static class ServerUriParser
             line.StartsWith("naive+quic://",  StringComparison.OrdinalIgnoreCase))
             return NaiveRuntimeAvailable;
 
-        if (line.StartsWith("dns-tunnel://", StringComparison.OrdinalIgnoreCase))
-            return SlipstreamRuntimeAvailable;
-
         if (line.StartsWith("amneziawg://",  StringComparison.OrdinalIgnoreCase) ||
             line.StartsWith("amneziawg3://", StringComparison.OrdinalIgnoreCase) ||
             line.StartsWith("awg://",        StringComparison.OrdinalIgnoreCase) ||
@@ -193,137 +186,6 @@ public static class ServerUriParser
                line.StartsWith("hy2://",       StringComparison.OrdinalIgnoreCase) ||
                line.StartsWith("tuic://",      StringComparison.OrdinalIgnoreCase) ||
                line.StartsWith("ss://",        StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static VlessServerEntry ParseDnsTunnel(string uri)
-    {
-        var body = uri.Substring("dns-tunnel://".Length);
-
-        string? fragName = null;
-        var hashIdx = body.IndexOf('#');
-        if (hashIdx >= 0)
-        {
-            fragName = Uri.UnescapeDataString(body.Substring(hashIdx + 1));
-            body = body.Substring(0, hashIdx);
-        }
-        body = body.Trim();
-        if (body.Length == 0)
-            throw new FormatException("dns-tunnel: empty base64url payload");
-
-        byte[] jsonBytes;
-        try { jsonBytes = DecodeBase64UrlBytes(body); }
-        catch { throw new FormatException("dns-tunnel: payload is not valid base64url"); }
-
-        string domain = string.Empty, uuid = string.Empty, fingerprint = string.Empty, cert = string.Empty;
-        var resolvers = new List<string>();
-        var authoritative = new List<string>();
-        var useSystemResolver = false;
-        try
-        {
-            using var doc = JsonDocument.Parse(jsonBytes);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-                throw new FormatException("dns-tunnel: payload JSON must be an object");
-
-            domain      = ReadJsonString(root, "d", "domain");
-            uuid        = ReadJsonString(root, "uuid");
-            fingerprint = ReadJsonString(root, "fp", "fingerprint");
-            cert        = ReadJsonString(root, "cert");
-            foreach (var key in new[] { "r", "resolvers" })
-            {
-                if (!root.TryGetProperty(key, out var r) || r.ValueKind != JsonValueKind.Array)
-                    continue;
-                foreach (var item in r.EnumerateArray())
-                {
-                    if (item.ValueKind != JsonValueKind.String) continue;
-                    var v = item.GetString();
-                    if (string.IsNullOrWhiteSpace(v)) continue;
-                    var t = v!.Trim();
-                    if (IsSystemResolverSentinel(t)) { useSystemResolver = true; continue; }
-                    resolvers.Add(t);
-                }
-                if (useSystemResolver || resolvers.Count > 0) break;
-            }
-
-            foreach (var key in new[] { "auth", "authoritative" })
-            {
-                if (!root.TryGetProperty(key, out var a)) continue;
-                if (a.ValueKind == JsonValueKind.String)
-                {
-                    var v = a.GetString();
-                    if (!string.IsNullOrWhiteSpace(v)) authoritative.Add(v!.Trim());
-                }
-                else if (a.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var item in a.EnumerateArray())
-                    {
-                        if (item.ValueKind != JsonValueKind.String) continue;
-                        var v = item.GetString();
-                        if (!string.IsNullOrWhiteSpace(v)) authoritative.Add(v!.Trim());
-                    }
-                }
-                if (authoritative.Count > 0) break;
-            }
-        }
-        catch (JsonException)
-        {
-            throw new FormatException("dns-tunnel: payload is not valid JSON");
-        }
-
-        if (string.IsNullOrWhiteSpace(domain))
-            throw new FormatException("dns-tunnel: missing 'domain'");
-        if (resolvers.Count == 0 && !useSystemResolver)
-            throw new FormatException("dns-tunnel: missing 'resolvers' (provide IPs or the \"system\" sentinel)");
-        if (string.IsNullOrWhiteSpace(uuid))
-            throw new FormatException("dns-tunnel: missing 'uuid'");
-
-        cert = cert.Trim();
-        if (cert.Length == 0)
-            throw new FormatException("dns-tunnel: missing 'cert' (server leaf PEM)");
-        if (!cert.Contains("BEGIN CERTIFICATE", StringComparison.Ordinal))
-            throw new FormatException("dns-tunnel: 'cert' is not a PEM certificate (no BEGIN CERTIFICATE marker)");
-
-        return new VlessServerEntry
-        {
-            Protocol = "dns-tunnel",
-            Name = string.IsNullOrWhiteSpace(fragName) ? domain : fragName!,
-            Server = domain,
-            DnsDomain = domain,
-            DnsResolvers = resolvers,
-            DnsUseSystemResolver = useSystemResolver,
-            DnsAuthoritative = authoritative,
-            DnsLeafCertPem = cert,
-            DnsLeafFingerprint = fingerprint,
-            Uuid = uuid,
-        };
-    }
-
-    private static bool IsSystemResolverSentinel(string s) =>
-        s.Equals("system", StringComparison.OrdinalIgnoreCase)
-        || s.Equals("auto", StringComparison.OrdinalIgnoreCase)
-        || s.Equals("os", StringComparison.OrdinalIgnoreCase)
-        || s.Equals("device", StringComparison.OrdinalIgnoreCase);
-
-    private static string ReadJsonString(JsonElement root, params string[] names)
-    {
-        foreach (var n in names)
-            if (root.TryGetProperty(n, out var e) && e.ValueKind == JsonValueKind.String)
-            {
-                var v = e.GetString();
-                if (!string.IsNullOrEmpty(v)) return v;
-            }
-        return string.Empty;
-    }
-
-    private static byte[] DecodeBase64UrlBytes(string s)
-    {
-        s = s.Replace('-', '+').Replace('_', '/');
-        switch (s.Length % 4)
-        {
-            case 2: s += "=="; break;
-            case 3: s += "=";  break;
-        }
-        return Convert.FromBase64String(s);
     }
 
     private static VlessServerEntry ParseHysteria2(string uri)

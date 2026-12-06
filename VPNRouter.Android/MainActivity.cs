@@ -57,11 +57,6 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     private const string ExtraProbeManagedDnstt = "probe_managed_dnstt";
     private const string ExtraNotifText = "notif_text";
     private const string ExtraNotifDisconnect = "notif_disconnect";
-    private const string ExtraDnsTunnelDomain = "dns_tunnel_domain";
-    private const string ExtraDnsTunnelResolvers = "dns_tunnel_resolvers";
-    private const string ExtraDnsTunnelCert = "dns_tunnel_cert";
-    private const string ExtraDnsTunnelPort = "dns_tunnel_port";
-    private const string ExtraDnsTunnelUseSystemResolver = "dns_tunnel_use_system_resolver";
     private const string ActionTunnelUp = "com.ninitux.vpnrouter.TUNNEL_UP";
     private const string ActionTunnelStopping = "com.ninitux.vpnrouter.TUNNEL_STOPPING";
     private const string ActionTunnelDown = "com.ninitux.vpnrouter.TUNNEL_DOWN";
@@ -780,6 +775,12 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             return;
         }
         if (ReadTunnelEvent() is not { } requested || !requested.OwnsCommand(command)) return;
+        if (AndroidStorage.HasRetiredSelection())
+        {
+            PresentStartError(Localization.RetiredTransport, command);
+            return;
+        }
+        if (!AndroidStorage.IsCurrentUiCommand(command)) return;
         _connectingCommand = command;
         ConnectPreparing?.Invoke(requested);
         if (!_consentGate.OpenOrQueue(command)) return;
@@ -1099,6 +1100,11 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         }
 
         var configMode = AndroidStorage.GetConfigMode();
+        if (AndroidStorage.HasRetiredSelection())
+        {
+            ShowPreparationError(Localization.RetiredTransport);
+            return;
+        }
         global::Android.Util.Log.Info("VpnRouter",
             $"AND-CC: ConfigMode={configMode}");
 
@@ -1184,6 +1190,8 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
 
             if (!string.IsNullOrEmpty(testUri))
             {
+                if (AndroidSubscriptionRefresh.IsRetiredUri(testUri))
+                    throw new AndroidSubscriptionRefresh.RetiredTransportException();
                 entry = VPNRouter.Core.Services.ServerUriParser.Parse(testUri);
             }
             else
@@ -1207,6 +1215,11 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
                 }
                 entry = resolved;
             }
+        }
+        catch (AndroidSubscriptionRefresh.RetiredTransportException)
+        {
+            ShowPreparationError(Localization.RetiredTransport);
+            return;
         }
         catch (Exception ex)
         {
@@ -1252,10 +1265,10 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             return;
         }
 
-        origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, entry));
+        origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null));
     }
 
-    private void DispatchTunnelStart(string command, string configJson, bool coldStartOnly, VPNRouter.Core.Models.VlessServerEntry? dnsTunnelEntry = null)
+    private void DispatchTunnelStart(string command, string configJson, bool coldStartOnly, bool probeManagedDnstt = false)
     {
         if (!AndroidStorage.IsCurrentUiCommand(command)) return;
 
@@ -1264,34 +1277,10 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             .SetAction(ActionStart)
             .PutExtra(ExtraConfigJson, configJson)
             .PutExtra(ExtraColdStartOnly, coldStartOnly)
-            .PutExtra(ExtraProbeManagedDnstt, dnsTunnelEntry?.Dnstt is not null)
+            .PutExtra(ExtraProbeManagedDnstt, probeManagedDnstt)
             .PutExtra(AndroidStorage.UiCommandKey, command)
             .PutExtra(ExtraNotifText, Localization.NotifTunnelActive)
             .PutExtra(ExtraNotifDisconnect, Localization.NotifDisconnect);
-
-        if (dnsTunnelEntry is not null &&
-            string.Equals(dnsTunnelEntry.Protocol, "dns-tunnel", System.StringComparison.OrdinalIgnoreCase))
-        {
-            var resolverList = new System.Collections.Generic.List<string>();
-            if (dnsTunnelEntry.DnsResolvers is not null)
-            {
-                foreach (var r in dnsTunnelEntry.DnsResolvers)
-                {
-                    if (!string.IsNullOrWhiteSpace(r))
-                        resolverList.Add(r.Trim());
-                }
-            }
-            var resolvers = resolverList.ToArray();
-            intent
-                .PutExtra(ExtraDnsTunnelDomain, dnsTunnelEntry.DnsDomain ?? string.Empty)
-                .PutExtra(ExtraDnsTunnelResolvers, resolvers)
-                .PutExtra(ExtraDnsTunnelCert, dnsTunnelEntry.DnsLeafCertPem ?? string.Empty)
-                .PutExtra(ExtraDnsTunnelPort, VPNRouter.Core.Services.SlipstreamManager.DefaultLocalPort)
-                .PutExtra(ExtraDnsTunnelUseSystemResolver, dnsTunnelEntry.DnsUseSystemResolver);
-            global::Android.Util.Log.Info("VpnRouter",
-                $"dns-tunnel: forwarding slipstream params (domain={dnsTunnelEntry.DnsDomain}, " +
-                $"resolvers={resolvers.Length}, systemResolver={dnsTunnelEntry.DnsUseSystemResolver})");
-        }
 
         try
         {

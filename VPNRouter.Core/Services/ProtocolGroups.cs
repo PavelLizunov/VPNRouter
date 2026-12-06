@@ -26,7 +26,7 @@ public static class ProtocolGroups
         if (entry?.Awg != null) return ProtocolGroup.LowPing;
         // A TurnRelay row is a chain entry, not a selectable exit; it shares the
         // emergency-transport look so it never forms a category with no choices.
-        if (entry is { Dnstt: not null } or { IsDnsTunnel: true } or { IsTurnRelay: true })
+        if (entry is { Dnstt: not null } or { IsTurnRelay: true })
             return ProtocolGroup.Emergency;
         var protocol = (entry?.Protocol ?? "vless").ToLowerInvariant();
         var transport = entry?.Transport?.Type?.ToLowerInvariant();
@@ -35,7 +35,7 @@ public static class ProtocolGroups
             "hysteria2" or "hy2" or "tuic" => ProtocolGroup.GamesVoice,
             "naive" => ProtocolGroup.WebOnly,
             "amneziawg" or "awg" => ProtocolGroup.LowPing,
-            "dns-tunnel" or "dnstt" => ProtocolGroup.Emergency,
+            "dnstt" => ProtocolGroup.Emergency,
             "shadowsocks" or "ss" => ProtocolGroup.Fallback,
             _ when transport is "xhttp" => ProtocolGroup.StealthWeb,
             _ when transport is "ws" or "grpc" => ProtocolGroup.WebFallback,

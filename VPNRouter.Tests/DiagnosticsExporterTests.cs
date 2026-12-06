@@ -50,11 +50,12 @@ vless:
 
             File.WriteAllText(Path.Combine(AppPaths.LogsDir, "vpnrouter20260602.log"),
                 $"2026-06-02 00:00:00 [INF] connecting {LogSecret} ok\n");
+            File.WriteAllText(AppPaths.SingBoxLogPath, "Core log entry\n");
 
             const string legacyEndpoint = "previous-private-transport.example";
             File.WriteAllText(Path.Combine(AppPaths.LogsDir, "slipstream.log"), legacyEndpoint);
             File.WriteAllText(Path.Combine(AppPaths.LogsDir, "slipstream.log.prev"), legacyEndpoint);
-            File.WriteAllText(AppPaths.SlipstreamLogPath, "Transport warning");
+            File.WriteAllText(Path.Combine(AppPaths.LogsDir, "slipstream-events.log"), legacyEndpoint);
 
             var newestBackup = Path.Combine(AppPaths.DataDir, "config.yaml.unloadable-20260815-120000");
             File.WriteAllText(newestBackup, $@"
@@ -102,7 +103,8 @@ vless:
             Assert.DoesNotContain(SubToken, bundle);
             Assert.DoesNotContain(LogSecret, bundle);
             Assert.DoesNotContain(legacyEndpoint, bundle);
-            Assert.Contains("Transport warning", bundle);
+            Assert.Contains("Core log entry", bundle);
+            Assert.DoesNotContain(entryNames, name => name.StartsWith("slipstream", StringComparison.OrdinalIgnoreCase));
 
             Assert.Contains("README.txt", entryNames);
             Assert.Contains("summary.txt", entryNames);
@@ -111,6 +113,7 @@ vless:
             Assert.Contains("config.redacted.yaml", entryNames);
             Assert.Contains("current.redacted.json", entryNames);
             Assert.Contains("vpnrouter20260602.log", entryNames);
+            Assert.Contains("singbox-tail.log", entryNames);
             Assert.Contains("config.unloadable-20260815-120000.redacted.yaml", entryNames);
             Assert.Equal(5, entryNames.Count(n =>
                 n.StartsWith("config.unloadable-", StringComparison.Ordinal) ||

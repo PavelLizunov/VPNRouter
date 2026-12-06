@@ -134,10 +134,12 @@ internal sealed class SubscriptionRejectionJournal(string settingsPath)
         var chain = SubscriptionChainSelection.Capture(app);
         foreach (var feed in revoked)
         {
-            feed.Servers = [];
+            // A retired identity is still needed to refuse a saved selection after cache eviction.
+            feed.Servers = feed.Servers.Where(row => row.IsRetiredDnsTunnel()).ToList();
             feed.LastServerCount = 0;
             feed.CacheRejected = true;
-            if (string.Equals(feed.Url, app.SubscriptionUrl, StringComparison.Ordinal)) app.SubscriptionServers = [];
+            if (string.Equals(feed.Url, app.SubscriptionUrl, StringComparison.Ordinal))
+                app.SubscriptionServers = (app.SubscriptionServers ?? []).Where(row => row.IsRetiredDnsTunnel()).ToList();
         }
         if (chain != null && revoked.Any(feed => feed.Id == chain.FeedId)) chain.KeepUnavailablePin(app);
         return true;
@@ -173,7 +175,7 @@ internal sealed class SubscriptionRejectionJournal(string settingsPath)
         if (app.Subscriptions.Count == 0 && !string.IsNullOrWhiteSpace(app.SubscriptionUrl))
             yield return MarkerPath(app.SubscriptionUrl, null);
         foreach (var feed in app.Subscriptions)
-            if (feed.Enabled && !string.IsNullOrWhiteSpace(feed.Url) && (!feed.CacheRejected || feed.Servers.Count > 0))
+            if (feed.Enabled && !string.IsNullOrWhiteSpace(feed.Url) && HasCachedPayload(feed))
                 yield return MarkerPath(feed.Url, feed.LastRefreshedAt);
         foreach (var marker in ManualFallbackMarkers(settings)) yield return marker;
     }
@@ -213,7 +215,10 @@ internal sealed class SubscriptionRejectionJournal(string settingsPath)
         !string.IsNullOrWhiteSpace(app.SubscriptionUrl) && IsCacheRevoked(app.SubscriptionUrl, null);
 
     private bool HasRevokedFeedCache(SubscriptionEntry feed) => !string.IsNullOrWhiteSpace(feed.Url) &&
-        (!feed.CacheRejected || feed.Servers.Count > 0) && IsCacheRevoked(feed.Url, feed.LastRefreshedAt);
+        HasCachedPayload(feed) && IsCacheRevoked(feed.Url, feed.LastRefreshedAt);
+
+    private static bool HasCachedPayload(SubscriptionEntry feed) =>
+        !feed.CacheRejected || feed.Servers.Any(row => !row.IsRetiredDnsTunnel());
 
     internal bool IsCacheRevoked(string url, DateTimeOffset? lastRefreshedAt) =>
         IsRevoked(MarkerPath(url, lastRefreshedAt));

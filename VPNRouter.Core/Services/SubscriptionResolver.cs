@@ -19,6 +19,8 @@ public static class SubscriptionResolver
         CancellationToken ct, SubscriptionRejectionJournal? journal)
     {
         if (settings == null) throw new ArgumentNullException(nameof(settings));
+        if (VlessServersResolver.HasRetiredSelection(settings))
+            throw new UnsupportedServerOptionException(ServerUriParser.RetiredDnsTunnelOption);
 
         var isSubscribe = settings.App.ConfigMode?.Trim().Equals("subscribe", StringComparison.OrdinalIgnoreCase) == true;
         if (!isSubscribe) return 0;
@@ -56,7 +58,7 @@ public static class SubscriptionResolver
                             enabled.SelectMany(s => s.Servers)) ?? throw new UnsupportedSubscriptionChainException();
                 }
                 if (rejection != null && (chain != null && selected == null ||
-                    !settings.App.Subscriptions.Any(feed => feed.Enabled && feed.Servers.Any(row => !row.IsTurnRelay))))
+                    !HasSubscriptionExit(settings.App)))
                 {
                     if (selected == null) chain?.KeepUnavailablePin(settings.App);
                     throw SubscriptionFetcher.CreateRejection(rejection);
@@ -75,7 +77,7 @@ public static class SubscriptionResolver
         if (journal?.HasRevokedManualFallback(settings) == true)
             throw new UnsupportedServerOptionException("previously rejected subscription cache");
         if (VlessServersResolver.HasRejectedSubscriptionCache(settings.App) &&
-            (!settings.App.Subscriptions.Any(feed => feed.Enabled && feed.Servers.Any(row => !row.IsTurnRelay)) ||
+            (!HasSubscriptionExit(settings.App) ||
             SubscriptionServerPreference.For(settings.App) is { } pin && pin.Preferred(settings.App) == null))
             throw new UnsupportedServerOptionException("previously rejected subscription cache");
 
@@ -85,7 +87,7 @@ public static class SubscriptionResolver
             return VlessServersResolver.Resolve(settings, logger).Count;
 
         var sources = settings.App.Subscriptions.Where(feed => feed.Enabled && feed.Servers.Count > 0).ToList();
-        var aggregated = sources.SelectMany(feed => feed.Servers).ToList();
+        var aggregated = sources.SelectMany(feed => feed.Servers).Where(VlessServersResolver.IsUsableRow).ToList();
 
         if (aggregated.Count > 0)
         {
@@ -100,4 +102,7 @@ public static class SubscriptionResolver
 
         return aggregated.Count;
     }
+
+    private static bool HasSubscriptionExit(AppConfig app) => app.Subscriptions.Any(feed =>
+        feed.Enabled && feed.Servers.Any(row => !row.IsTurnRelay && !row.IsRetiredDnsTunnel()));
 }
