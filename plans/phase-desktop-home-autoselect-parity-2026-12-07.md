@@ -45,4 +45,33 @@ for disclosure, active states, and status, using desktop theme resources.
 
 ## Outcome
 
-The desktop source fix and its verification are pending.
+The Desktop patch is based on brief head
+`fa9794285fab0d568dd1da380f245d355d38e7cc` for PR #783. All seven checks
+passed on the brief. Hosted implementation checks are pending.
+
+Simple Home moves the shared Auto-select button directly below the source
+row. An in-flight check remains visible when the manual list opens. Closing
+the manual list, filtering, or leaving the picker cancels the check. The status
+and winner use a full-width text line below the title and badge that can wrap
+as needed. The manual header keeps Selection unavailable and the selection
+summary when the source row describes the running connection.
+
+`SimpleConnectStatusTests` exercises collapsed clicks, the same single button
+when expanded, the checking state across disclosure changes, and wrapped
+winner and pending text inside the button at 360, 380, 450 and 500 px. Additional
+assertions cover an empty pool, a custom source with a populated subscription,
+an unsupported row, a missing pin with an eligible alternative, Advanced
+ordering and labels, Escape and focus return, cancellation on collapse,
+filtering or leaving before a late probe can save, and exact manual selection
+of a second same-name result.
+
+Static AXAML structure, binding and action names, source scope, exact base,
+hosted test routing and `git diff --check` passed. Build, test execution,
+headless image review, independent review, and WINBRAT release verification
+are pending. The existing Windows PR job includes these fixtures and uploads
+their offscreen images to `simple-desktop-windows`. To run the focused suite
+on hosted Windows at the integrated revision, use the SDK from `global.json`.
+
+```powershell
+dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~SimpleConnectStatusTests|FullyQualifiedName~MainWindowViewModelCharacterizationTests"
+```
