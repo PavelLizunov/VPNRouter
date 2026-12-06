@@ -480,7 +480,7 @@
                           </Grid>
                         </ToggleButton>
 
-                        <pages:SubscriptionServerPicker Name="SimplePicker" Margin="12,0,12,10"
+                        <pages:SubscriptionServerPicker Name="SimplePicker" Margin="12,0,12,6"
                                                         IsVisible="False"/>
 
                         <Border Classes="divider" IsVisible="{Binding SmpHasConfig}"/>

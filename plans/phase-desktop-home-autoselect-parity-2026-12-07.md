@@ -75,3 +75,13 @@ on hosted Windows at the integrated revision, use the SDK from `global.json`.
 ```powershell
 dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~SimpleConnectStatusTests|FullyQualifiedName~MainWindowViewModelCharacterizationTests"
 ```
+
+### Narrow startup viewport
+
+Windows characterization at `090f1e6a` passed the new Auto-select
+interaction, text-fit, cancellation and eligibility cases. The existing
+Russian light Home fixture at 380 by 660 failed because the bottom of the
+autostart action was two logical pixels outside the viewport. Reduce the
+margin below the Home picker by four pixels to preserve that startup
+viewport contract and the original touch targets. The fixture's assertions
+are unchanged. Exact-head CI is pending.
