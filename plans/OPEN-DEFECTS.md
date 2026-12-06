@@ -16,6 +16,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [ ] **P2** - Windows v2.51.4-r4 Simple Home hides Auto-select when the manual server list is closed and clips the checking status in a narrow window. Android presents the action separately. [Desktop parity plan](phase-desktop-home-autoselect-parity-2026-12-07.md).
+
 - [x] **P2** - Android Connect reused a stale subscription after an app upgrade. Implicit subscription selections skipped verified Auto-select, and losing its network measurement cleared the selected Home row. Resolved and verified on the Android x86_64 lab. [Android Connect plan](phase-android-connect-autoselect-2026-12-05.md).
 
 - [x] **P1** - Exact draft `8f60c946` lost the SCM-owned TUN child during Desktop startup when the interactive ownership probe returned `Unavailable`. On WINBRAT, the canonical Desktop and LocalSystem Service from exact `b7d343b1` preserved the owned child and Up TUN on open, ordinary save and stale Apply, and a fresh Apply replaced only the child and set MTU 1412. This closes the cleanup-reservation case, not packet enforcement during late revocation. [WINBRAT acceptance evidence](phase-vpnrouter-acceptance-2026-12-02.md#canonical-same-head-windows-verification).
