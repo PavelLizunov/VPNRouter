@@ -36,4 +36,49 @@ The ledger records which entry points and operating-system effects were observed
 
 ## Outcome
 
-Exact tag CI evidence recorded. The focused WINBRAT scenarios are in progress.
+The three focused scenarios passed on WINBRAT with the draft
+`v2.51.4-r3` Windows artifacts from
+`efda983f38ca7e59c37f884980b8d61deeb8402b`. The Windows install and update ZIPs
+and Setup EXE matched their SHA-256 sidecars. The draft contained all 18
+expected files. [Tag tests](https://github.com/PavelLizunov/VPNRouter/actions/runs/47585768540) ·
+[Release integrity](https://github.com/PavelLizunov/VPNRouter/actions/runs/47586681378).
+
+### Malformed hosts blocks
+
+The shipped Hosts Manager passed six live cases with synthetic NTFS files.
+Four malformed removal and reconciliation cases preserved bytes and
+timestamps. Two complete-block controls removed only their managed block.
+Both unrelated entries survived in all six cases. The native system hosts
+checksum and ACL matched the baseline after the test.
+
+### Owned helper during update
+
+The embedded Windows publisher passed both cases with live processes. With
+Desktop and its owned helper running, it requested an orderly quit, exited
+with code 1, copied zero files and preserved both processes. In the
+service-owned case, both the VPNRouter Service and its helper had exited at
+the first of three observed write events. The publisher copied the payload
+and restarted the service and helper with new process IDs.
+
+The standalone Setup EXE passed SHA-256 verification. Its shutdown gates
+passed the [Windows characterization fixture](https://github.com/PavelLizunov/VPNRouter/actions/runs/47584824061/job/145877291215).
+The live cases invoked the embedded publisher.
+
+### Driver-only WinDivert migration
+
+When the protected image was absent, the shipped code reported
+`NeedsPackage=true` and preserved the disabled, stopped `WinDivert15` SCM
+registration. Explicit `--migrate-zapret` acquired Flowseal `1.10.4`.
+The installed driver hash matched the archive. SCM then reported the
+protected image path for the same registration, still disabled and stopped.
+The installed image and SCM readback confirm the repair. The harness did not
+capture the repair exit code and the driver was never started.
+
+### Cleanup
+
+The worker restored four original paths. The app hash, hosts hash and ACL,
+and scheduled tasks matched baseline. Test staging and three attributable
+launcher-log lines were removed. Zero test processes, VPNRouter service
+records or WinDivert registrations remained. Shell-menu registry values
+were outside the baseline. Lease receipt 291 was released and VM 100 stopped
+with no reservation.
