@@ -165,6 +165,15 @@ legacy entries are not individually removable. `servers.remove` returns
 `not_removable` for these IDs without changing settings or revision; manage the
 subscription instead. Unknown IDs still return `not_found`.
 
+`servers.autoSelect` accepts a configuration `revision` and returns a snapshot.
+Clients can discover it through `snapshot.capabilities.serverAutoSelect`.
+It runs up to two simultaneous HTTPS probes for eligible servers from enabled
+subscriptions, with a 20-second probe budget. It selects the exact server with
+the lowest successful HTTPS latency measured in that window. A cancelled
+operation, stale revision, or `no_verified_server` result preserves the selection.
+When the VPN is connected, the new selection uses the same apply and rollback
+path as `servers.select`. Use `servers.list` to read the selected row.
+
 `servers.test` returns `requiresTunnel: true`, `reachable: false`, and
 `latencyMs: null` for a required detour or DNSTT profile without contacting any
 endpoint. This result means the quick test could not measure the VPN route.

@@ -178,7 +178,8 @@ public sealed class RouterBackend : IAsyncDisposable
             {
                 connect = canConnect,
                 killSwitch = _session.SupportsKillSwitch,
-                dnsLockdown = _session.SupportsDnsLockdown
+                dnsLockdown = _session.SupportsDnsLockdown,
+                serverAutoSelect = true
             }
         };
     }
@@ -210,6 +211,9 @@ public sealed class RouterBackend : IAsyncDisposable
 
             case "servers.select":
                 return await ExecuteMutationAsync(() => { _serverFeature.Select(parameters); return Task.CompletedTask; }, ct);
+
+            case "servers.autoSelect":
+                return await ExecuteMutationAsync(() => _serverFeature.AutoSelectAsync(parameters, () => _session.State, ct), ct);
 
             case "servers.remove":
                 return await ExecuteMutationAsync(() => { _serverFeature.Remove(parameters); return Task.CompletedTask; }, ct);
