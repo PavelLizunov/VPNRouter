@@ -73,7 +73,9 @@ def snapshot(expected, reason=None):
     try:
         result = backend.call('snapshot')
         print(json.dumps(result), flush=True)
-        assert result['capabilities'] == {'connect': expected, 'killSwitch': False, 'dnsLockdown': False}, result
+        assert result['capabilities'] == {
+            'connect': expected, 'killSwitch': False, 'dnsLockdown': False, 'serverAutoSelect': True,
+        }, result
         if reason:
             assert reason in result['unavailableReason'], result
             assert result['unavailableReasonCode'] == ('runtime-capabilities' if reason == 'lacks CAP_NET_ADMIN' else 'runtime-untrusted'), result

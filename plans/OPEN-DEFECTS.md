@@ -16,6 +16,10 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P2** - Omarchy Auto-select can display an exact verified server while the tunnel uses an unverified same-host sibling because legacy subscription selection expands to a host pool. The task branch now persists a scoped row preference and exercises route resolution. [Auto-select plan](phase-omarchy-autopick-2026-12-06.md).
+- [x] **P2** - Omarchy Auto-select can race a concurrent settings edit or cancellation while publishing and applying the verified choice. The endpoint now tracks the revision returned by its own cancellable commit, orders publication with subscription revocation, and finishes connected apply after commit. [Auto-select plan](phase-omarchy-autopick-2026-12-06.md).
+- [ ] **P2** - Connected Omarchy Auto-select uses the shared IPv4 uplink heuristic. IPv6-only hosts or Linux hosts with multiple default routes can lack a usable or correct probe binding. [Auto-select plan](phase-omarchy-autopick-2026-12-06.md).
+
 - [x] **P2** - Android Connect reused a stale subscription after an app upgrade. Implicit subscription selections skipped verified Auto-select, and losing its network measurement cleared the selected Home row. Resolved and verified on the Android x86_64 lab. [Android Connect plan](phase-android-connect-autoselect-2026-12-05.md).
 
 - [x] **P1** - Exact draft `8f60c946` lost the SCM-owned TUN child during Desktop startup when the interactive ownership probe returned `Unavailable`. On WINBRAT, the canonical Desktop and LocalSystem Service from exact `b7d343b1` preserved the owned child and Up TUN on open, ordinary save and stale Apply, and a fresh Apply replaced only the child and set MTU 1412. This closes the cleanup-reservation case, not packet enforcement during late revocation. [WINBRAT acceptance evidence](phase-vpnrouter-acceptance-2026-12-02.md#canonical-same-head-windows-verification).

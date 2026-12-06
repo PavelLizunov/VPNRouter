@@ -37,6 +37,7 @@ public static class FeatureChecks
             await CheckAllowlistedSettingsAsync(tempDir);
             await CheckAppRoutingPreservedCasingAsync(tempDir);
             await CheckServerImportSelectRemoveAsync(tempDir);
+            await CheckSubscriptionServerAutoSelectAsync(tempDir);
             await CheckServerProbesRespectRouteAsync(tempDir);
             await CheckSubscriptionsWriteOnlyUrlsAsync(tempDir);
             await CheckFreeConfigsVerifiedOnlyApplyAsync(tempDir);
@@ -74,6 +75,145 @@ public static class FeatureChecks
                 // Best effort test cleanup
             }
         }
+    }
+
+    private static async Task CheckSubscriptionServerAutoSelectAsync(string baseDir)
+    {
+        var dir = Path.Combine(baseDir, "server-auto-select");
+        var storage = new ConfigStorage(dir);
+        await using var backend = new RouterBackend(new FakeRouterSession(), dir);
+        var snapshot = ToJsonElement(await backend.ExecuteAsync("snapshot", ToJsonElement(new { })));
+        Assert(snapshot.GetProperty("capabilities").GetProperty("serverAutoSelect").GetBoolean(),
+            "Snapshot must advertise server auto-selection");
+        try
+        {
+            await backend.ExecuteAsync("servers.autoSelect", ToJsonElement(new { revision = storage.CurrentRevision }));
+            throw new InvalidOperationException("Empty subscription selection must fail");
+        }
+        catch (RouterException ex) when (ex.Code == "no_verified_server") { }
+
+        const string feedId = "auto-select-fixture";
+        VlessServerEntry slower = new() { Name = "Duplicate", Server = "192.0.2.1", Port = 8443, Flow = "xtls-rprx-vision" };
+        VlessServerEntry faster = new() { Name = "Duplicate", Server = "192.0.2.1", Port = 443 };
+        VlessServerEntry failed = new() { Name = "Failed", Server = "192.0.2.3", Port = 443 };
+        VlessServerEntry detour = new() { Name = "Chained", Server = "192.0.2.4", Port = 443, DetourVia = "fixture" };
+        var settings = storage.GetSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.ActiveSubscriptionId = feedId;
+        settings.App.ActiveSubscriptionServer = slower.Name;
+        settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(slower);
+        settings.App.Subscriptions.Add(new SubscriptionEntry
+        {
+            Id = feedId,
+            Url = "https://example.invalid/feed",
+            Servers = [slower, faster, failed, detour]
+        });
+        storage.SaveSettings(settings, storage.CurrentRevision);
+
+        static string State() => "disconnected";
+        var feature = new ServerFeature(storage)
+        {
+            SelectionProbe = (row, _, _, _) => Task.FromResult(row.Server switch
+            {
+                "192.0.2.1" => new DeepVerifyResult(true, row.Port == 443 ? 50 : 200, null, null),
+                "192.0.2.3" => new DeepVerifyResult(false, 1, null, "synthetic"),
+                _ => throw new InvalidOperationException("Detour rows must not be probed")
+            })
+        };
+        var args = ToJsonElement(new { revision = storage.CurrentRevision });
+        var list = ToJsonElement(feature.List(ToJsonElement(new { })));
+        var duplicateIds = list.GetProperty("items").EnumerateArray()
+            .Where(item => item.GetProperty("name").GetString() == "Duplicate")
+            .Select(item => item.GetProperty("id").GetString())
+            .ToArray();
+        await feature.AutoSelectAsync(args, State, CancellationToken.None);
+        var updatedList = ToJsonElement(feature.List(ToJsonElement(new { })));
+        var selected = updatedList.GetProperty("items").EnumerateArray().Single(item => item.GetProperty("selected").GetBoolean());
+        Assert(selected.GetProperty("id").GetString() == duplicateIds[1],
+            "The fastest successful row must be selected even when its name is duplicated");
+        var winnerKey = SubscriptionEntry.RowKey(faster);
+        var savedWinner = new ConfigStorage(dir).GetSettings();
+        Assert(savedWinner.App.ActiveSubscriptionRow == winnerKey, "Exact winning row must survive reload");
+        VlessServersResolver.Resolve(savedWinner);
+        Assert(VlessServersResolver.GetActiveServers(savedWinner).Single().Port == faster.Port,
+            "Tunnel generation must exclude the unselected row sharing the winning host");
+
+        var winnerRevision = storage.CurrentRevision;
+        args = ToJsonElement(new { revision = winnerRevision });
+        var failedFeature = new ServerFeature(storage)
+        {
+            SelectionProbe = (_, _, _, _) => Task.FromResult(DeepVerifyResult.Failed("synthetic"))
+        };
+        try
+        {
+            await failedFeature.AutoSelectAsync(args, State, CancellationToken.None);
+            throw new InvalidOperationException("Unverified selection must fail");
+        }
+        catch (RouterException ex) when (ex.Code == "no_verified_server") { }
+        Assert(storage.CurrentRevision == winnerRevision, "A failed probe must not write settings");
+
+        using var cancellation = new CancellationTokenSource();
+        var cancellingFeature = new ServerFeature(storage)
+        {
+            SelectionProbe = (_, _, _, _) =>
+            {
+                cancellation.Cancel();
+                return Task.FromResult(new DeepVerifyResult(true, 1, null, null));
+            }
+        };
+        try
+        {
+            await cancellingFeature.AutoSelectAsync(args, State, cancellation.Token);
+            throw new InvalidOperationException("Cancelled selection must fail");
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        Assert(storage.CurrentRevision == winnerRevision, "A cancelled probe must not write settings");
+
+        var externalEdit = 0;
+        var competingFeature = new ServerFeature(storage)
+        {
+            SelectionProbe = (_, _, _, _) =>
+            {
+                if (Interlocked.Exchange(ref externalEdit, 1) == 0)
+                {
+                    var otherStorage = new ConfigStorage(dir);
+                    var otherSettings = otherStorage.GetSettings();
+                    otherSettings.App.RoutingAppsMode = "exclude";
+                    otherStorage.SaveSettings(otherSettings, winnerRevision);
+                }
+                return Task.FromResult(new DeepVerifyResult(true, 1, null, null));
+            }
+        };
+        try
+        {
+            await competingFeature.AutoSelectAsync(args, State, CancellationToken.None);
+            throw new InvalidOperationException("A concurrent edit must reject the stale winner");
+        }
+        catch (RouterException ex) when (ex.Code == "conflict") { }
+        var persisted = storage.GetSettings();
+        Assert(persisted.App.ActiveSubscriptionRow == winnerKey && persisted.App.RoutingAppsMode == "exclude",
+            "A revision conflict must preserve the selected row and the external edit");
+
+        var feed = persisted.App.Subscriptions.Single();
+        var journal = new SubscriptionRejectionJournal(storage.ConfigPath);
+        var revoked = 0;
+        var revokingFeature = new ServerFeature(storage)
+        {
+            SelectionProbe = (_, _, _, _) =>
+            {
+                if (Interlocked.Exchange(ref revoked, 1) == 0)
+                    journal.RecordEvictions(feed.Url, [feed.LastRefreshedAt], "fixture");
+                return Task.FromResult(new DeepVerifyResult(true, 1, null, null));
+            }
+        };
+        var beforeRevocation = storage.CurrentRevision;
+        try
+        {
+            await revokingFeature.AutoSelectAsync(ToJsonElement(new { revision = beforeRevocation }), State, CancellationToken.None);
+            throw new InvalidOperationException("A revoked subscription row must never win");
+        }
+        catch (RouterException ex) when (ex.Code == "no_verified_server") { }
+        Assert(storage.CurrentRevision == beforeRevocation, "A rejected cache must not change the configuration revision");
     }
 
     private static async Task CheckServerProbesRespectRouteAsync(string baseDir)

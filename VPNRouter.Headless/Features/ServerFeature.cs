@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
@@ -18,6 +19,8 @@ public sealed class ServerFeature
     private readonly ConfigStorage _storage;
     private readonly ILogger _logger;
     private SingBoxRuntimePolicy? _policy;
+
+    internal Func<VlessServerEntry, string?, string?, CancellationToken, Task<DeepVerifyResult>>? SelectionProbe { get; init; }
 
     private SingBoxRuntimePolicy? EffectivePolicy => SingBoxRuntimePolicy.Capture(ref _policy);
 
@@ -197,17 +200,21 @@ public sealed class ServerFeature
         if (match.Server == null)
             throw new RouterException("not_found", "Server not found");
 
-        var server = match.Server;
-        var serverName = string.IsNullOrWhiteSpace(server.Name) ? $"{server.Server}:{server.Port}" : server.Name;
+        SetSelectedServer(settings, match.Server, match.IsSubscription, match.SubscriptionId);
+        _storage.SaveSettings(settings, revision);
+        _logger.Information("[ServerFeature] Selected server (mode: {Mode})", settings.App.ConfigMode);
+    }
 
+    private static void SetSelectedServer(AppSettings settings, VlessServerEntry server, bool isSubscription, string? subscriptionId)
+    {
         settings.Vless ??= new VlessConfig();
         settings.App.SubscriptionPreference = null;
 
-        if (match.IsSubscription)
+        if (isSubscription)
         {
             settings.Vless.ActiveServerRow = null;
             settings.App.ConfigMode = "subscribe";
-            settings.App.ActiveSubscriptionId = match.SubscriptionId;
+            settings.App.ActiveSubscriptionId = subscriptionId;
             settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(server);
             settings.App.ActiveSubscriptionServer = settings.Vless.ActiveServer = server.Name;
         }
@@ -221,9 +228,92 @@ public sealed class ServerFeature
             settings.Vless.ActiveServerRow = SubscriptionEntry.RowKey(server);
             settings.Vless.AutoSelectBestServer = false;
         }
+    }
 
-        _storage.SaveSettings(settings, revision);
-        _logger.Information("[ServerFeature] Selected server {Name} (mode: {Mode})", serverName, settings.App.ConfigMode);
+    internal async Task<string> AutoSelectAsync(JsonElement parameters, Func<string> sessionState, CancellationToken ct)
+    {
+        using var _ = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
+        RouterBackend.EnsureAllowedProperties(parameters, "revision");
+        if (!parameters.TryGetProperty("revision", out var revisionValue) || revisionValue.ValueKind != JsonValueKind.String)
+            throw new RouterException("invalid_argument", "Missing revision parameter");
+
+        var revision = revisionValue.GetString()!;
+        var settings = _storage.GetSettingsAtRevision(revision);
+        var originalState = sessionState();
+        if (originalState is not ("disconnected" or "connected" or "error"))
+            throw new RouterException("busy", "VPN session is changing");
+
+        var journal = new SubscriptionRejectionJournal(_storage.ConfigPath);
+        bool IsCurrent(SubscriptionEntry feed)
+        {
+            if (feed.CacheRejected || string.IsNullOrWhiteSpace(feed.Url))
+                return false;
+            try { return !journal.IsCacheRevoked(feed.Url, feed.LastRefreshedAt); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        }
+
+        var candidates = settings.App.Subscriptions.Where(feed => feed.Enabled && IsCurrent(feed))
+            .SelectMany(feed => feed.Servers.Where(SubscriptionServerPreference.CanAutoSelect).Select(row => (Feed: feed, Row: row)))
+            .ToList();
+        if (candidates.Count == 0)
+            throw new RouterException("no_verified_server", "No eligible subscription servers");
+
+        const int concurrency = 2;
+        var probe = SelectionProbe;
+        var uplink = originalState == "connected" && probe == null
+            ? NetworkInterfaceDetector.GetInternetInterfaceName(settings.Tun.InterfaceName, _logger)
+            : null;
+        if (originalState == "connected" && probe == null && uplink == null)
+            throw new RouterException("unavailable", "Could not identify the active network interface");
+        if (probe == null)
+        {
+            var verifier = new VlessDeepVerifier(_logger) { MaxConcurrency = concurrency };
+            if (!verifier.IsAvailable)
+                throw new RouterException("unavailable", "VPN runtime is unavailable");
+            probe = verifier.VerifyForSelectionAsync;
+        }
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        var results = new DeepVerifyResult?[candidates.Count];
+        try
+        {
+            await Parallel.ForEachAsync(Enumerable.Range(0, candidates.Count), new ParallelOptions
+            {
+                MaxDegreeOfParallelism = concurrency,
+                CancellationToken = deadline.Token
+            }, async (index, token) =>
+            {
+                var (feed, row) = candidates[index];
+                if (IsCurrent(feed))
+                    results[index] = await probe(row, settings.Dns.LocalDns, uplink, token);
+            });
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+
+        ct.ThrowIfCancellationRequested();
+        if (sessionState() != originalState ||
+            (uplink != null && uplink != NetworkInterfaceDetector.GetInternetInterfaceName(settings.Tun.InterfaceName, _logger)))
+            throw new RouterException("conflict", "The network or VPN session changed during server verification");
+
+        using var publication = journal.EnterSpawnOrder();
+        var best = Enumerable.Range(0, candidates.Count)
+            .Where(index => results[index] is { Ok: true, HttpLatencyMs: > 0 } && IsCurrent(candidates[index].Feed))
+            .OrderBy(index => results[index]!.HttpLatencyMs)
+            .FirstOrDefault(-1);
+        if (best < 0)
+            throw new RouterException("no_verified_server", "No subscription server passed HTTPS verification");
+
+        ct.ThrowIfCancellationRequested();
+        var winner = candidates[best];
+        SetSelectedServer(settings, winner.Row, isSubscription: true, subscriptionId: winner.Feed.Id);
+        settings.App.SubscriptionPreference = new SubscriptionServerPreference
+        {
+            FeedId = winner.Feed.Id,
+            RowKey = settings.App.ActiveSubscriptionRow
+        };
+        settings.Vless.AutoSelectBestServer = false;
+        return _storage.SaveSettingsAndGetRevision(settings, revision, ct);
     }
 
     public void Remove(JsonElement parameters)

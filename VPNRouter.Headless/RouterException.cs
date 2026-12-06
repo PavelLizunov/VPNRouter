@@ -30,6 +30,7 @@ public class RouterException : Exception
         "conflict" => "Configuration revision mismatch.",
         "not_removable" => "This server cannot be removed individually. Manage its subscription instead.",
         "not_found" => "The requested item was not found.",
+        "no_verified_server" => "No subscription server passed HTTPS verification.",
         "cancelled" => "The operation was cancelled.",
         "unavailable" => "The requested service or feature is unavailable.",
         "unsupported" => "The requested operation or parameter is unsupported.",

@@ -178,7 +178,8 @@ public sealed class RouterBackend : IAsyncDisposable
             {
                 connect = canConnect,
                 killSwitch = _session.SupportsKillSwitch,
-                dnsLockdown = _session.SupportsDnsLockdown
+                dnsLockdown = _session.SupportsDnsLockdown,
+                serverAutoSelect = true
             }
         };
     }
@@ -210,6 +211,11 @@ public sealed class RouterBackend : IAsyncDisposable
 
             case "servers.select":
                 return await ExecuteMutationAsync(() => { _serverFeature.Select(parameters); return Task.CompletedTask; }, ct);
+
+            case "servers.autoSelect":
+                return await ExecuteRevisionedMutationAsync(
+                    () => _serverFeature.AutoSelectAsync(parameters, () => _session.State, ct),
+                    ct, applyCancellation: CancellationToken.None);
 
             case "servers.remove":
                 return await ExecuteMutationAsync(() => { _serverFeature.Remove(parameters); return Task.CompletedTask; }, ct);
@@ -309,7 +315,15 @@ public sealed class RouterBackend : IAsyncDisposable
         }
     }
 
-    private async Task<object> ExecuteMutationAsync(Func<Task> mutationAction, CancellationToken ct)
+    private Task<object> ExecuteMutationAsync(Func<Task> mutationAction, CancellationToken ct) =>
+        ExecuteRevisionedMutationAsync(async () =>
+        {
+            await mutationAction();
+            return _storage.CurrentRevision;
+        }, ct, ct);
+
+    private async Task<object> ExecuteRevisionedMutationAsync(
+        Func<Task<string>> mutationAction, CancellationToken ct, CancellationToken applyCancellation)
     {
         var previousSettings = _storage.GetSettings();
 
@@ -318,16 +332,15 @@ public sealed class RouterBackend : IAsyncDisposable
         // connected-session apply still uses guarded compensation below.
         ct.ThrowIfCancellationRequested();
         // 1. Execute mutation (validates candidate, writes atomic CAS to storage)
-        await mutationAction();
-        var committedRevision = _storage.CurrentRevision;
+        var committedRevision = await mutationAction();
 
         // 2. If session is connected, apply mutation to the active connection
         if (string.Equals(_session.State, "connected", StringComparison.OrdinalIgnoreCase))
         {
+            var updatedSettings = _storage.GetSettingsAtRevision(committedRevision);
             try
             {
-                var updatedSettings = _storage.GetSettings();
-                await _session.ApplyAsync(updatedSettings, ct);
+                await _session.ApplyAsync(updatedSettings, applyCancellation);
             }
             catch (Exception)
             {
