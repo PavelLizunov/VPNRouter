@@ -12,12 +12,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      SOURCE_SHA: ff693591765e3c1a1fc2d1ed39d5ec2eaf45bbba
+      LAB_VERSION: 2.51.4-r4
+      SOURCE_SHA: 57d6cd361c176249dfc4313da7f5fec709f00ab3
     steps:
       - name: Checkout Android update fix
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ff693591765e3c1a1fc2d1ed39d5ec2eaf45bbba
+          ref: 57d6cd361c176249dfc4313da7f5fec709f00ab3
       - name: Verify source identity
         run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
 
@@ -76,6 +77,21 @@ jobs:
           fi
           gh attestation verify VPNRouter.Android/Lib/libbox.aar --repo "$LIBBOX_SOURCE_REPO"
 
+      - name: Stamp the lab build version
+        run: |
+          python3 - <<'END_PYTHON'
+          import os
+          import re
+          from pathlib import Path
+
+          path = Path("VPNRouter.Core/AppVersion.cs")
+          version = os.environ["LAB_VERSION"]
+          text, count = re.subn(r'(public static readonly string Version = ")[^"]+(")', lambda match: match[1] + version + match[2], path.read_text())
+          assert count == 1
+          path.write_text(text)
+          END_PYTHON
+          test "$(git diff --name-only)" = VPNRouter.Core/AppVersion.cs
+
       - name: Build x86_64 lab APK
         run: |
           set -euo pipefail
@@ -89,14 +105,14 @@ jobs:
           unzip -Z1 "$repo_apk" | awk '$0 == "lib/x86_64/libbox.so" { found=1 } END { exit !found }'
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$repo_apk" | sed -n '1p'
           install -d "$RUNNER_TEMP/lab"
-          install -m 0644 "$repo_apk" "$RUNNER_TEMP/lab/VPNRouter-779-x86_64-unsigned.apk"
+          install -m 0644 "$repo_apk" "$RUNNER_TEMP/lab/VPNRouter-v2.51.4-r4-x86_64-lab-unsigned.apk"
           printf '%s\n' "$SOURCE_SHA" > "$RUNNER_TEMP/lab/source-sha.txt"
-          (cd "$RUNNER_TEMP/lab" && sha256sum VPNRouter-779-x86_64-unsigned.apk > VPNRouter-779-x86_64-unsigned.apk.sha256)
+          (cd "$RUNNER_TEMP/lab" && sha256sum VPNRouter-v2.51.4-r4-x86_64-lab-unsigned.apk > VPNRouter-v2.51.4-r4-x86_64-lab-unsigned.apk.sha256)
 
       - name: Upload lab APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: android-x64-lab-779-ff693591
+          name: android-x64-lab-r4-57d6cd36
           path: ${{ runner.temp }}/lab
           retention-days: 2
           if-no-files-found: error
