@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 
 namespace VPNRouter.Android;
@@ -12,6 +13,19 @@ internal enum AndroidUpdatePackageStatus
 
 internal static class AndroidUpdatePackage
 {
+    internal static FileStream CreateDownloadFile(string cacheDirectory)
+    {
+        var path = Path.Combine(cacheDirectory, $"update-{Guid.NewGuid():N}.apk");
+        return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920);
+    }
+
+    internal static void DeleteDownloadFile(string? path)
+    {
+        if (path is null) return;
+        try { File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     internal static AndroidUpdatePackageStatus Evaluate(
         string installedPackageName,
         string? archivePackageName,

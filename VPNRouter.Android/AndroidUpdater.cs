@@ -19,7 +19,6 @@ namespace VPNRouter.Android;
 
 internal static class AndroidUpdater
 {
-    private const string UpdateApkFileName = "update.apk";
     private const string FileProviderAuthoritySuffix = ".fileprovider";
     private const string ApkMimeType = "application/vnd.android.package-archive";
 
@@ -43,39 +42,42 @@ internal static class AndroidUpdater
 
         var cacheDir = Application.Context.CacheDir
             ?? throw new InvalidOperationException("Application cache directory unavailable.");
-        var apkPath = Path.Combine(cacheDir.AbsolutePath, UpdateApkFileName);
-
-        try { if (File.Exists(apkPath)) File.Delete(apkPath); } catch { }
-
         using var resp = await _httpDownload.GetAsync(
             info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
 
         var totalBytes = resp.Content.Headers.ContentLength ?? info.SizeBytes;
         using var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        await using (var dst = new FileStream(apkPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920))
+        var dst = AndroidUpdatePackage.CreateDownloadFile(cacheDir.AbsolutePath);
+        var apkPath = dst.Name;
+        try
         {
-            var buffer = new byte[81920];
-            long total = 0;
-            int n;
-            while ((n = await src.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            await using (dst)
             {
-                await dst.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
-                total += n;
-                if (totalBytes > 0)
-                    progress?.Report((int)(total * 100 / totalBytes));
+                var buffer = new byte[81920];
+                long total = 0;
+                int n;
+                while ((n = await src.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                {
+                    await dst.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
+                    total += n;
+                    if (totalBytes > 0)
+                        progress?.Report((int)(total * 100 / totalBytes));
+                }
             }
-        }
 
-        var got = new FileInfo(apkPath).Length;
-        if (info.SizeBytes > 0 && got < info.SizeBytes * 0.9)
+            var got = new FileInfo(apkPath).Length;
+            if (info.SizeBytes > 0 && got < info.SizeBytes * 0.9)
+                throw new InvalidOperationException(
+                    $"Downloaded APK is too small ({got / 1024} KB vs expected {info.SizeBytes / 1024} KB).");
+
+            return apkPath;
+        }
+        catch
         {
-            try { File.Delete(apkPath); } catch { }
-            throw new InvalidOperationException(
-                $"Downloaded APK is too small ({got / 1024} KB vs expected {info.SizeBytes / 1024} KB).");
+            AndroidUpdatePackage.DeleteDownloadFile(apkPath);
+            throw;
         }
-
-        return apkPath;
     }
 
     public static AndroidUpdatePackageStatus CheckPackageCompatibility(string apkPath)

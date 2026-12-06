@@ -32,3 +32,13 @@ Read the running package and verified APK identities through PackageManager, usi
 - Device: PENDING. The parent owns the lab scenario. No SDK installations, builds or device operations ran on the workstation.
 - Integration: The guard runs after the sideload download returns and before staging. A rejected archive leaves the offer un-staged and shows one of the two localized messages. Android still decides whether to install an eligible archive.
 - The first Android compile found that the legacy binding exposes signatures as an `IList<Signature>`. The reader now accepts `IEnumerable<Signature>` for both the legacy list and the arrays returned by `SigningInfo`.
+
+### Download identity
+
+Independent review found that the installer reads its granted URI
+asynchronously. Reusing `update.apk` could delete or replace the verified
+bytes after dispatch. Each attempt now creates a distinct cache file.
+Failed, rejected and superseded downloads are removed. An accepted download
+stays in Android's app cache so the installer can open it after dispatch.
+The focused regression checks that a second attempt cannot change the first
+attempt's path or bytes.

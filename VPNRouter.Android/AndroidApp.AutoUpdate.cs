@@ -264,7 +264,11 @@ public partial class AndroidApp
             SyncUpdateChannel();
             if (_updates.PendingOffer is not null && _updateBannerAction is not null)
                 _updateBannerAction.IsEnabled = true;
-            if (!_updates.IsCurrent(offer)) return;
+            if (!_updates.IsCurrent(offer))
+            {
+                AndroidUpdatePackage.DeleteDownloadFile(apkPath);
+                return;
+            }
 
             var error = failure is not null
                 ? string.Format(Localization.UpdateDownloadFailed, failure.Message)
@@ -276,6 +280,7 @@ public partial class AndroidApp
                 };
             if (error is not null)
             {
+                AndroidUpdatePackage.DeleteDownloadFile(apkPath);
                 if (_updateBannerTitle is not null)
                     _updateBannerTitle.Text = error;
                 if (_updateBannerAction is not null)
@@ -283,7 +288,11 @@ public partial class AndroidApp
                 return;
             }
 
-            if (apkPath is null || !_updates.TryStage(offer, apkPath)) return;
+            if (apkPath is null || !_updates.TryStage(offer, apkPath))
+            {
+                AndroidUpdatePackage.DeleteDownloadFile(apkPath);
+                return;
+            }
             if (_updateBannerTitle is not null)
                 _updateBannerTitle.Text = Localization.UpdateDownloadDone;
             if (_updateBannerAction is not null)

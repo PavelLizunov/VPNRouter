@@ -6,6 +6,39 @@ public sealed class AndroidUpdatePackageTests
 {
     private const string PackageName = "com.ninitux.vpnrouter";
 
+    [Fact]
+    public void CreateDownloadFile_SecondAttemptPreservesFirstFileForInstaller()
+    {
+        var cache = Directory.CreateTempSubdirectory("vpnrouter-update-");
+        try
+        {
+            string firstPath;
+            using (var first = AndroidUpdatePackage.CreateDownloadFile(cache.FullName))
+            {
+                firstPath = first.Name;
+                first.WriteByte(31);
+            }
+
+            string secondPath;
+            using (var second = AndroidUpdatePackage.CreateDownloadFile(cache.FullName))
+            {
+                secondPath = second.Name;
+                second.WriteByte(42);
+            }
+
+            Assert.NotEqual(firstPath, secondPath);
+            Assert.Equal(new byte[] { 31 }, File.ReadAllBytes(firstPath));
+            Assert.Equal(new byte[] { 42 }, File.ReadAllBytes(secondPath));
+            AndroidUpdatePackage.DeleteDownloadFile(secondPath);
+            Assert.False(File.Exists(secondPath));
+            Assert.Equal(new byte[] { 31 }, File.ReadAllBytes(firstPath));
+        }
+        finally
+        {
+            cache.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(new[] { "release" }, new[] { "release" }, null)]
     [InlineData(new[] { "first", "second" }, new[] { "second", "first" }, null)]
