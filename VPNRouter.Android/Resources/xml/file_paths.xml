@@ -7,7 +7,7 @@
   having to widen permissions or stage the APK on shared storage.
 
   • cache-path "." → covers Application.Context.CacheDir
-    (where we drop update.apk).
+    (where each update attempt writes a separate APK).
   • files-path "."  → reserved for future use (e.g. log export, PEM
     upload). Not strictly needed for auto-update but cheap to include
     and matches the desktop app's broad-but-confined update staging

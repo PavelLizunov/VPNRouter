@@ -1231,6 +1231,14 @@ public static partial class Strings
         ? "Скачивание не удалось: {0}"
         : "Download failed: {0}";
 
+    public static string UpdateSignerMismatch => Ru
+        ? "У обновления другая подпись. Скачайте обновление из того же источника, что и установленное приложение."
+        : "This update has a different signature. Get an update from the same source as your installed app.";
+
+    public static string UpdateInvalidPackage => Ru
+        ? "Не удалось проверить, что скачанный файл является обновлением VPNRouter."
+        : "The downloaded file could not be verified as a VPNRouter update.";
+
     public static string UpdateInstallPermissionNeeded => Ru
         ? "Чтобы установить APK из приложения, нужно разрешить «Установка из неизвестных источников» для VPNRouter."
         : "To install the APK from inside the app, allow \"Install from unknown sources\" for VPNRouter.";
