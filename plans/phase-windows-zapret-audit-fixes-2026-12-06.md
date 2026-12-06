@@ -106,3 +106,31 @@ worker was clean, the lease was released, and VM 100 was stopped.
   Windows start and Stop. Publication of `v2.51.4-r3` also requires an in-place
   update from `v2.51.3` on native Android ARM64 with settings retained. The
   existing T3 x86_64 lab does not provide that result.
+
+### Final Zapret audit evidence
+
+[Windows characterization at `57d6cd36`](https://github.com/PavelLizunov/VPNRouter/actions/runs/47635812693/job/146038601840)
+exercised the merged PR #777 fixes.
+
+| Finding | Evidence |
+| --- | --- |
+| Concurrent helper starts and lost SCM restart intent | `ConcurrentManagersCheckOwnershipBeforeLaunchingAnotherHelper` exercises the shared launch gate. `ServiceMenu_RetriesFailedStartForNewOrPreviouslyRunningService` covers synchronous rejection and failure after SCM accepts Start. `AcceptedStartThatDoesNotReachRunningRetainsTheMigrationChoice` covers the migration path. |
+| Stale running UI, unmeasured manual starts, stale scores, and early autostart exit | `RuntimeSync_ClearsOnlyAConfirmedOwnedExitAndKeepsTheServiceRuntimeRunning` covers the running UI. `ManualStart_SavesTheSelectionWithoutChangingProbeEvidence` covers the manual start. `RecordWarmCheck_PreservesSweepEvidenceAndFailedCheckDoesNotRefreshScore` and `CompletedSweepWithoutWinner_ReplacesTheVerifiedBadgeWithTheLatestResults` cover failed checks. `Autostart_RetriesImmediateExitWithoutRecordingSuccess` covers SCM autostart. |
+| Cancellation while a trial helper remains owned | `CancelCommand_WithUnconfirmedTrialExit_KeepsStopPendingUntilExitIsConfirmed` checks the UI. `CanceledWithUnconfirmedTrialStop_RetainsOwnedChild` covers both a live exit query and an unavailable exit query. |
+| Damaged package and unsuccessful SCM start | `OneClickRepairsDamagedCurrentPackageWithAutomaticUpdatesOff` covers a missing DLL and a missing executable. The SCM fixtures above keep restart intent until Running is confirmed. |
+| Automatic update description and malformed metadata | The tooltip describes OneTap's upgrade of an older usable package. `OneClickProbesInstalledPackageAndOnlyUpdatesOlderVersionsWhenEnabled` verifies the setting. Seven malformed-metadata cases reject the response before downloading or replacing the installed package. |
+
+The WINBRAT run at `f28cf969` cold-installed official Flowseal `1.10.4`.
+The Download control changed to Update in the same session. A subsequent
+update preserved the Loaded IPSet, synthetic user list and disabled update
+flag. OneTap reused the installation, reached HTTPS 8/8 and displayed
+the running control. Explicit Stop removed the owned helper. The Zapret
+implementation used by these scenarios is identical at `57d6cd36`.
+`OneClickFirstInstallHonorsGameFilterChoiceAndRefreshesPackageSettings`
+also checks the Download-to-Update notification in the Windows suite.
+
+The live run covered cold install, update retention, OneTap and Stop.
+The Re-probe and Clear Cache controls were unavailable to UI Automation in
+that session. The hosted fixtures establish the cancellation, cache and SCM
+failure decisions. The later [WINBRAT P1 record](phase-r3-windows-zapret-p1-verification-2026-12-06.md)
+establishes the live updater shutdown and driver registration results.
