@@ -173,7 +173,8 @@ public static class VlessServersResolver
         // A legacy name cannot distinguish two rows with the same label.
         var named = retired.Find(row => !string.IsNullOrEmpty(name) &&
             string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase));
-        return named ?? (pool.Any(row => IsUsableRow(row) && !row.IsTurnRelay) ? null : retired[0]);
+        if (named != null || !string.IsNullOrEmpty(name) || key != null) return named;
+        return pool.Any(row => IsUsableRow(row) && !row.IsTurnRelay) ? null : retired[0];
     }
 
     internal static bool HasRetiredSelection(AppSettings settings)

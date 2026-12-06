@@ -53,6 +53,14 @@ final class AndroidTunnelStart {
         }
     }
 
+    <T> T establishTileTun(Available supportedSelection, java.util.concurrent.Callable<T> establish) throws Exception {
+        synchronized (monitor) {
+            if (!current()) throw new IllegalStateException("tunnel-closing");
+            if (!supportedSelection.get()) throw new IllegalStateException("retired-transport");
+            return establish.call();
+        }
+    }
+
     boolean awaitDnsttReadiness(long startedAt, MonotonicMillis clock, ReadinessWait wait,
                                 Available passed) throws InterruptedException {
         long deadline = startedAt + DNSTT_READINESS_MILLIS;

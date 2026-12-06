@@ -64,7 +64,7 @@ public sealed class SubscriptionFeature
                 id = s.Id,
                 name = s.Name,
                 enabled = s.Enabled,
-                serverCount = s.Servers?.Count ?? s.LastServerCount
+                serverCount = s.Servers?.Count(row => !row.IsRetiredDnsTunnel()) ?? s.LastServerCount
             })
             .ToList();
 
@@ -232,7 +232,7 @@ public sealed class SubscriptionFeature
             targets = subs.Where(s => s.Enabled).ToList();
         }
 
-        var chain = SubscriptionChainSelection.Capture(app);
+        var chain = SubscriptionChainSelection.Capture(app, fallbackName: settings.Vless?.ActiveServer);
         var previousPools = targets.Select(feed => feed.Servers).ToList();
         var journal = new SubscriptionRejectionJournal(_storage.ConfigPath);
         int done = 0;

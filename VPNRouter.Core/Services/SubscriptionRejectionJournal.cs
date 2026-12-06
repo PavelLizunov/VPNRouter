@@ -131,7 +131,7 @@ internal sealed class SubscriptionRejectionJournal(string settingsPath)
         var revoked = app.Subscriptions.Where(feed => feed.Enabled && HasRevokedFeedCache(feed)).ToList();
         if (revoked.Count == 0) return false;
 
-        var chain = SubscriptionChainSelection.Capture(app);
+        var chain = SubscriptionChainSelection.Capture(app, fallbackName: settings.Vless?.ActiveServer);
         foreach (var feed in revoked)
         {
             // A retired identity is still needed to refuse a saved selection after cache eviction.

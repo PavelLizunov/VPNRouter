@@ -97,3 +97,19 @@ transaction and tile ownership, Desktop replacement and Connect, and the
 Headless list, import, rejected refresh, and replacement. The Android Java
 fixtures model a selection change during preflight. Static checks passed.
 Exact-head compiled checks and installed-client verification are pending.
+
+## Second review
+
+Source review of `6f5b52c0` confirmed two additional P1 cases and one P2.
+Check retired selections before capturing a chain for rebinding. Check a
+tile restore inside the command transaction that establishes the TUN. In a
+rejected feed, an unrelated retired row must neither suppress a supported
+selection fallback nor increase the Headless server count.
+
+Added Headless checks for a successful unrelated refresh beside a same-name
+chain and for the independent manual fallback after a rejected refresh. The
+Java fixture checks that retirement rejects the TUN builder call and that a
+supported selection can establish the TUN under the same command monitor.
+Android compile, Windows update, the required checks, and the
+[Arch package run](https://github.com/PavelLizunov/VPNRouter/actions/runs/47718144560)
+passed on `6f5b52c0`. The second-review fixes need a fresh run.

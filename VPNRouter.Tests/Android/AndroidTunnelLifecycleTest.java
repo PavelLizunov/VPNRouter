@@ -138,7 +138,7 @@ public final class AndroidTunnelLifecycleTest {
                 "return;", "if (!start.current()) return;",
                 "AndroidTunnelSession attempt = new AndroidTunnelSession();", "session = attempt;",
                 "acquireConnectWakeLock();", "if (!start.current(permitted)) return;",
-                "startLibboxService(tunnelConfig);",
+                "startLibboxService(tunnelConfig, tileStart);",
                 "attempt.requireEstablishedTun();", "if (pendingProbeManagedDnstt && !DnsttReadyProbe.ready(start)) {",
                 "retireTunnel();", "reportFailure(\"proxy-unreachable\", false);", "start.commit(permitted, () -> {",
                 "if (session != attempt)", "attempt.requireEstablishedTun();",
@@ -304,10 +304,14 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(service, "String ACTION_TILE_START = \"com.ninitux.vpnrouter.TILE_START\"", "String action = intent != null ? intent.getAction() : null;",
                 "boolean explicitRestore = ACTION_TILE_START.equals(action);", "boolean tileStart = explicitRestore && uiCommand != null;",
                 "if (scheduledRestart &&", "!start.current(() -> allowTileRestore(tileStart))", "else if (loadLastGoodConfig())");
-        requireOrdered(service, "private boolean allowTileRestore(boolean tileStart)", "if (!tileStart) return true;",
-                "check = tileSelectionSupported", "Boolean.TRUE.equals(check.call())", "reportFailure(\"retired-transport\", false)");
+        requireOrdered(service, "private boolean allowTileRestore(boolean tileStart)", "if (!tileStart || isTileSelectionSupported()) return true;",
+                "reportFailure(\"retired-transport\", false)", "private boolean isTileSelectionSupported()",
+                "check = tileSelectionSupported", "Boolean.TRUE.equals(check.call())");
         requireOrdered(service, "private void finishSupersededStart(", "STATE_CONNECTING.equals(prefs.getString(KEY_VPN_STATE, null))",
                 "start.command.equals(prefs.getString(STATE_COMMAND, null))", "writeVpnState(STATE_DISCONNECTED, null)");
+        requireOrdered(service, "private ParcelFileDescriptor establishTun(", "requireMainStartPermitted(start);",
+                "tileStart && establishedStart != start", "start.establishTileTun(this::isTileSelectionSupported, builder::establish)",
+                "establishedAppPolicy = snapshot;");
     }
 
     private static void simpleHomeShowsActiveAndSavedPerAppPolicy(Path root) throws IOException {
@@ -426,7 +430,7 @@ public final class AndroidTunnelLifecycleTest {
         require(now[0] <= 100L, "cancellation must be observed within one poll");
     }
 
-    private static void tileRestoreRetiredDuringPreflightCannotClaimOrPublish() {
+    private static void tileRestoreRetiredDuringPreflightCannotClaimOrPublish() throws Exception {
         Object monitor = new Object();
         AndroidTunnelStart start = new AndroidTunnelStart(monitor, key -> AndroidTunnelStart.COMMAND.equals(key) ? "tile" : null,
                 () -> true, "tile", true);
@@ -448,6 +452,21 @@ public final class AndroidTunnelLifecycleTest {
                 activations::incrementAndGet)), "a supported current profile could not claim last-good");
         require(start.commit(currentSelection, activations::incrementAndGet) && activations.get() == 2,
                 "a supported tile start did not publish activation");
+
+        synchronized (monitor) { supported[0] = false; }
+        try {
+            start.establishTileTun(currentSelection, activations::incrementAndGet);
+            throw new AssertionError("a retired tile selection opened the old TUN");
+        } catch (IllegalStateException e) {
+            require("retired-transport".equals(e.getMessage()), "TUN establishment reported the wrong rejection");
+        }
+        require(activations.get() == 2, "the refused tile start invoked the TUN builder");
+
+        synchronized (monitor) { supported[0] = true; }
+        require(start.establishTileTun(currentSelection, () -> {
+            require(Thread.holdsLock(monitor), "the TUN builder must run in the same transaction as selection admission");
+            return activations.incrementAndGet();
+        }) == 3, "a supported tile selection did not establish its TUN");
     }
 
     private static void lateActivationCannotSaveOrPublish() throws Exception {
