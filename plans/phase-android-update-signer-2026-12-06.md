@@ -24,13 +24,14 @@ Read the running package and verified APK identities through PackageManager, usi
 
 ## Outcome
 
-- Status: PARTIAL. Implementation and static verification are complete. CI and device acceptance are pending at handoff.
-- Build: PENDING. The existing Android compile workflow is configured to check out the PR head and build the ARM64 APK.
-- Tests: PENDING. Added 15 xUnit cases for exact signers, forward rotation, unrelated and partial signer sets, and invalid package identity. The PR test workflow includes the new class.
-- Docs: PASS. Recorded the reproduced failure and verification limits. `git diff --check` passed, the project XML parsed and the linked test source resolved.
-- Review: Source inspection confirmed that Android 9 and 10 need the legacy `Signatures` flag for archive certificate collection even when reading `SigningInfo`. Also traced the checksum, staging, permission and installer call sites. Independent review is with the parent.
-- Device: PENDING. The parent owns the lab scenario. No SDK installations, builds or device operations ran on the workstation.
-- Integration: The guard runs after the sideload download returns and before staging. A rejected archive leaves the offer un-staged and shows one of the two localized messages. Android still decides whether to install an eligible archive.
+- All eight PR checks passed on `ff693591765e3c1a1fc2d1ed39d5ec2eaf45bbba`,
+  including [Android compile](https://github.com/PavelLizunov/VPNRouter/actions/runs/47625741797/job/146006663396)
+  and [16 focused xUnit cases](https://github.com/PavelLizunov/VPNRouter/actions/runs/47625741950/job/146006663700).
+- Independent review confirmed that Android 9 and 10 need the legacy
+  `Signatures` flag for archive certificate collection even when reading
+  `SigningInfo`. It also identified the separate download identity issue below.
+- The guard runs after checksum verification and before staging the APK.
+  Android decides whether to install an eligible archive.
 - The first Android compile found that the legacy binding exposes signatures as an `IList<Signature>`. The reader now accepts `IEnumerable<Signature>` for both the legacy list and the arrays returned by `SigningInfo`.
 
 ### Download identity
@@ -42,3 +43,21 @@ Failed, rejected and superseded downloads are removed. An accepted download
 stays in Android's app cache so the installer can open it after dispatch.
 The focused regression checks that a second attempt cannot change the first
 attempt's path or bytes.
+
+### Android 16 Lab result
+
+[Lab CI](https://github.com/PavelLizunov/VPNRouter/actions/runs/47627115226)
+built `ff693591` for x86_64. WINBRAT signed the APK with the existing lab
+identity using APK Signature Schemes v2 and v3. The installed APK's SHA-256
+matched the signed artifact. Android accepted the in-place installation,
+retained the original first-install time and continued using the experimental
+update channel. WINBRAT signing staging was removed and the lease released.
+
+On `VPNRouter_Lab_API36_x86_64`, downloading the official `v2.51.4-r2` APK
+showed the Russian signer-mismatch message with a Retry action. VPNRouter
+stayed in the foreground and Logcat recorded zero installer or unknown-source
+Settings launches during the observed interval.
+
+The same-key replacement used Android's direct install path. The positive
+in-app install with a matching catalog APK, the legacy API 23–27 path, and the
+production ARM64 upgrade from `v2.51.3` remain unverified.
