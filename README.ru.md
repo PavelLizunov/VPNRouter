@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <b><a href="https://github.com/PavelLizunov/VPNRouter/releases/latest">Скачать последний релиз</a></b> ·
-  <a href="https://github.com/PavelLizunov/VPNRouter/releases">Все релизы, включая кандидаты</a> ·
+  <b><a href="https://github.com/PavelLizunov/VPNRouter/releases/latest">Скачать последний стабильный релиз</a></b> ·
+  <a href="https://github.com/PavelLizunov/VPNRouter/releases">Все релизы, включая экспериментальные сборки</a> ·
   <a href="#установка">Установка</a>
 </p>
 
@@ -19,10 +19,10 @@
   <img src="docs/images/home-connected-dark-ru.png" width="46%" alt="Главный экран VPNRouter: подключено, тёмная тема"/>
   <img src="docs/images/home-ready-light-ru.png" width="46%" alt="Главный экран VPNRouter: готов к подключению, светлая тема"/>
 </p>
-<p align="center"><sub>Снимки текущего кода на Windows на тестовых данных: без настоящих серверов и аккаунтов.</sub></p>
+<p align="center"><sub>Примеры интерфейса VPNRouter для Windows с вымышленными серверами и аккаунтами.</sub></p>
 
 <p align="center">
-  <a href="https://github.com/PavelLizunov/VPNRouter/releases/latest"><img src="https://img.shields.io/github/v/release/PavelLizunov/VPNRouter?color=7C3AED" alt="Последний релиз"/></a>
+  <a href="https://github.com/PavelLizunov/VPNRouter/releases/latest"><img src="https://img.shields.io/github/v/release/PavelLizunov/VPNRouter?color=7C3AED" alt="Последний стабильный релиз"/></a>
   <a href="https://github.com/PavelLizunov/VPNRouter/releases"><img src="https://img.shields.io/github/downloads/PavelLizunov/VPNRouter/total?color=22C55E" alt="Загрузки"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/PavelLizunov/VPNRouter?color=2563EB" alt="Лицензия"/></a>
   <img src="https://img.shields.io/badge/platform-Win%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-lightgrey" alt="Платформы"/>
@@ -36,7 +36,7 @@
 iwr -useb https://vpn.ninitux.com/install.ps1 | iex
 ```
 
-Или мастер установки `VPNRouter-Setup-v{version}.exe` со страницы [Releases](https://github.com/PavelLizunov/VPNRouter/releases). Windows-сборки не подписаны, поэтому сверяйте загрузку с файлом `.sha256` ([почему](docs/guide/ru/privacy-and-trust.md)).
+Или мастер установки `VPNRouter-Setup-v{version}.exe` из [последнего стабильного релиза](https://github.com/PavelLizunov/VPNRouter/releases/latest). Windows-сборки не подписаны, поэтому сверяйте загрузку с файлом `.sha256` ([почему](docs/guide/ru/privacy-and-trust.md)).
 
 **macOS (Apple Silicon)**:
 
@@ -50,7 +50,7 @@ brew install --cask pavellizunov/vpnrouter/vpnrouter
 curl -fsSL https://vpn.ninitux.com/install.sh | sudo sh
 ```
 
-**Android 6.0+ (ARM64)**: скачайте `VPNRouter-v{version}-android-arm64.apk` со страницы [Releases](https://github.com/PavelLizunov/VPNRouter/releases) и установите его вне Google Play. Приложение само предложит обновление.
+**Android 6.0+ (ARM64)**: скачайте `VPNRouter-v{version}-android-arm64.apk` из [последнего стабильного релиза](https://github.com/PavelLizunov/VPNRouter/releases/latest) и установите его вне Google Play. Приложение само предложит обновление.
 
 ZIP, DMG, AppImage, `.deb` и `.tar.gz`, требования и контрольные суммы: [Установка и загрузка](docs/guide/ru/install.md).
 
@@ -65,12 +65,12 @@ ZIP, DMG, AppImage, `.deb` и `.tar.gz`, требования и контрол�
 
 Подробнее: [Возможности](docs/guide/ru/features.md).
 
-## Как это выглядит
+## Обзор интерфейса
 
 <p align="center">
   <img src="docs/images/tour-ru.webp" width="640" alt="Короткий тур: подключение одной кнопкой и выбор приложений, идущих через VPN"/>
 </p>
-<p align="center"><sub>Собрано из таких снимков с анимированным курсором. Это не запись экрана.</sub></p>
+<p align="center"><sub>Примеры интерфейса для Windows с анимированным курсором.</sub></p>
 <p align="center">
   <img src="docs/images/apps-dark-ru.png" width="46%" alt="Экран маршрутизации приложений VPNRouter, выбрана категория Браузеры"/>
 </p>
