@@ -35,4 +35,22 @@ checks, and the existing primary lookup paths.
 
 ## Outcome
 
-Pending implementation and validation.
+The fallback resolves incomplete entries by matching the Network Connections
+GUID against the Wintun driver's NetCfgInstanceId. SetupAPI inventories both
+present and phantom devices. The live network interface inventory checks
+the alias and GUID before removal or a successful absence result. The existing
+exact Wintun ID validation and bounded removal checks still apply.
+
+Independent review found that unrelated Wintun devices with incomplete driver
+data could prevent cleanup. When a device lacks an interface GUID, the fallback
+uses Wintun's registered name to establish whether it belongs to another tunnel.
+A possible match with an unavailable interface GUID still fails closed. A
+confirmed match continues to require a valid device and interface mapping.
+
+Regression cases cover absence, exact phantom recovery, live name or GUID
+conflicts, ambiguous devices, incomplete unrelated records, and lookup errors.
+A Windows pre-start fixture
+exercises the reported command fallback and verifies no removal attempt for
+an already absent adapter. A separate Windows test invokes the two native
+inventories with a synthetic input row. Hosted CI and field validation on
+build 26300.9457 are pending. [Wintun source](https://git.zx2c4.com/wintun/tree/api/adapter.c?h=0.14.1)
