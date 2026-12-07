@@ -128,3 +128,9 @@ results. The Android fixtures check the reserved command and legacy single-feed
 cache. The Headless fixture covers both an independent manual row and a
 same-name retired mirror. `git diff --check` passed. Compiled checks for this
 follow-up are pending.
+
+Review of `d28734d5` confirmed Android reset ownership and found that Headless
+cache eviction could set a retired fallback before reconciliation. Use the
+same supported manual fallback after eviction, reconciliation, and removal
+of a selected manual server. The rejected-refresh fixture also starts with a
+manual copy of the evicted feed row.

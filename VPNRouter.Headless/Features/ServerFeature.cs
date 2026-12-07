@@ -259,10 +259,7 @@ public sealed class ServerFeature
         settings.Vless!.Servers.Remove(server);
 
         if (wasActive)
-        {
-            settings.Vless.ActiveServer = settings.Vless.Servers.Count > 0 ? settings.Vless.Servers[0].Name : string.Empty;
-            settings.Vless.ActiveServerRow = null;
-        }
+            SelectManualFallback(settings.Vless);
 
         _storage.SaveSettings(settings, revision);
         _logger.Information("[ServerFeature] Removed server {Name}", server.Name);
@@ -355,6 +352,16 @@ public sealed class ServerFeature
             latencyMs = result.Ok ? (int?)result.HttpLatencyMs : null,
             error = safeError
         };
+    }
+
+    internal static void SelectManualFallback(VlessConfig config)
+    {
+        var manual = config.Servers ?? [];
+        var fallback = manual.FirstOrDefault(row => VlessServersResolver.IsUsableRow(row) && !row.IsTurnRelay);
+        config.ActiveServer = fallback?.Name ?? string.Empty;
+        config.ActiveServerRow = fallback != null && manual.Any(row => row?.IsRetiredDnsTunnel() == true &&
+            string.Equals(row.Name, fallback.Name, StringComparison.OrdinalIgnoreCase))
+            ? SubscriptionEntry.RowKey(fallback) : null;
     }
 
     private static List<(VlessServerEntry Server, bool IsSubscription, string? SubscriptionId, bool Removable)> GetUnifiedServersWithSource(AppSettings settings)

@@ -363,8 +363,12 @@ public sealed class SubscriptionFeature
         if (removeScalar) vless.ClearLegacyScalarServer();
         if (selected != null ? !vless.Servers.Contains(selected) : removeScalar)
         {
-            vless.ActiveServer = vless.Servers.FirstOrDefault()?.Name ?? string.Empty;
-            vless.ActiveServerRow = null;
+            // Legacy subscription selection can still read ActiveServer by name.
+            // Reconcile it against the original selection before publishing a manual fallback.
+            if (string.Equals(app.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase))
+                vless.ActiveServerRow = null;
+            else
+                ServerFeature.SelectManualFallback(vless);
         }
     }
 
@@ -405,12 +409,7 @@ public sealed class SubscriptionFeature
                 settings.App.ConfigMode = "generated";
                 settings.App.ActiveSubscriptionServer = string.Empty;
                 settings.Vless ??= new VlessConfig();
-                var manual = settings.Vless.Servers ?? [];
-                var fallback = manual.FirstOrDefault(row => VlessServersResolver.IsUsableRow(row) && !row.IsTurnRelay);
-                settings.Vless.ActiveServer = fallback?.Name ?? string.Empty;
-                settings.Vless.ActiveServerRow = fallback != null && manual.Any(row => row?.IsRetiredDnsTunnel() == true &&
-                    string.Equals(row.Name, fallback.Name, StringComparison.OrdinalIgnoreCase))
-                    ? SubscriptionEntry.RowKey(fallback) : null;
+                ServerFeature.SelectManualFallback(settings.Vless);
             }
             else
             {
