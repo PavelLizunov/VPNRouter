@@ -145,7 +145,6 @@ jobs:
           fi
           dotnet publish VPNRouter.Android/VPNRouter.Android.csproj \
             -c Release \
-            -p:VpnRouterVersion="${{ steps.version.outputs.version }}" \
             -p:RuntimeIdentifier=android-arm64 \
             -p:AndroidKeyStore=true \
             -p:AndroidSigningKeyStore="$GITHUB_WORKSPACE/vpnrouter.keystore" \
@@ -168,6 +167,23 @@ jobs:
           cp "$APK_SRC" "$APK_OUT"
           ls -lh "$APK_OUT"
           echo "apk=$APK_OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Verify the signed APK manifest version
+        env:
+          APK: ${{ steps.apk.outputs.apk }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          CODE=$(dotnet msbuild VPNRouter.Android/VPNRouter.Android.csproj -nologo \
+            -p:Configuration=Release -p:RuntimeIdentifier=android-arm64 \
+            -t:ValidateAndroidVersion -getProperty:ApplicationVersion)
+          PACKAGE=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$APK" | sed -n '/^package: /p')
+          if [[ ! "$CODE" =~ ^[1-9][0-9]*$ ||
+                "$PACKAGE" != "package: name='com.ninitux.vpnrouter' versionCode='$CODE' versionName='$VERSION'"* ]]; then
+            echo "::error::Expected com.ninitux.vpnrouter versionName=$VERSION versionCode=$CODE, got $PACKAGE"
+            exit 1
+          fi
+          echo "$PACKAGE"
 
       - name: Verify the arm64 APK core transport profile
         run: |

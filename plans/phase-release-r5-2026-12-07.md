@@ -45,3 +45,14 @@ available gates pass and defer native ARM64 device acceptance. T3 listed the
 local x86_64 lab. On the linked Mac mini it returned `Agent device access is
 turned off for this environment.` The production Android signer and manifest
 code checks still apply to r5.
+
+The integration branch includes #783 and the #782 test consolidation. The
+P1 source fixes from #784 are backed by the Android build, Java ownership
+checks, .NET test receipts, and Headless contracts at `0bd39955`. The lab
+device verification remains separate from those compiled checks.
+
+The Android version code uses the core version times 100, with the candidate
+number in slots 1 through 98 and stable in slot 99. The r5 code is `205100405`,
+followed by r6 `205100406`, stable `205100499`, and the next patch candidate
+`205100501`. Static verification passed. Hosted CI checks the ordering and
+limits. The Android release build reads back the signed APK manifest.
