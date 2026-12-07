@@ -143,6 +143,9 @@ public sealed class AutoFailoverEngine
                 UserFacingMessage: Strings.FailoverCustomConfigUnusable);
         }
 
+        if (VlessServersResolver.HasRetiredSelection(_settings))
+            return new FailoverOutcome(false, null, Strings.RetiredDnsTunnelSelection);
+
         var preference = SubscriptionServerPreference.For(_settings.App);
         if (preference is { CategoryName: null })
             return new FailoverOutcome(false, null, Strings.SmpPinnedServerUnreachable);
@@ -221,7 +224,8 @@ public sealed class AutoFailoverEngine
         try
         {
             var onDisk = _store.Load();
-            if (SubscriptionServerPreference.For(onDisk.App) != SubscriptionServerPreference.For(_settings.App))
+            if (VlessServersResolver.HasRetiredSelection(onDisk) ||
+                SubscriptionServerPreference.For(onDisk.App) != SubscriptionServerPreference.For(_settings.App))
                 return;
             replacement.Apply(onDisk);
             _store.Save(onDisk);
@@ -338,7 +342,7 @@ public sealed class AutoFailoverEngine
 
     private bool IsCandidateUsable(VlessServerEntry? entry)
     {
-        if (entry == null) return false;
+        if (entry == null || entry.IsRetiredDnsTunnel()) return false;
         if (string.IsNullOrWhiteSpace(entry.Server)) return false;
         if (entry.Server == "your.server.com") return false;
         if (entry.Port <= 0 || entry.Port > 65535) return false;

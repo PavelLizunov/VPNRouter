@@ -62,8 +62,7 @@ Output artifact: `bin\Release\net10.0-android36.0\com.ninitux.vpnrouter-Signed.a
   - Holds a fail-safe connect `WakeLock` for the active tunnel lifetime.
   - Implements `onTaskRemoved` swipe-away recovery: schedules self-restart via `AlarmManager` when battery optimization exemption is granted and tunnel was running (no-ops if `boxService` is already live).
   - Wraps `startForeground` in try/catch to broadcast `foreground-start-blocked` safely on background start restrictions.
-- `AndroidTunnelClose.java`: one process-wide retirement barrier. Keeps a retired engine, its descriptors and sidecar owned until Libbox main is idle, bounds a newer start wait and settles the late-close state.
+- `AndroidTunnelClose.java`: one process-wide retirement barrier. Keeps a retired engine, and its descriptors owned until Libbox main is idle, bounds a newer start wait and settles the late-close state.
 - `AndroidDeepVerifyBox.java`: Embedded Java helper spinning transient sing-box service instances for Free Configs deep verification.
 - `QrScanLauncher.java`: Java bridge to ZXing embedded scanner for live QR scan detection.
-- `SlipstreamNative.java`: JNI binding for DNS-tunnel sidecar (`libslipstream_jni.so`).
 - `libbox.aar`: SingBox gomobile binding imported in `VPNRouter.Android.csproj` with `Bind="false"` to bypass C# binding generator overhead and prevent GC-bridge initialization issues. Interacted with via JNI / Java service layer.

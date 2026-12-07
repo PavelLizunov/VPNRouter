@@ -55,22 +55,6 @@ public static class AppPaths
         return bundle.Exists && (!installed.Exists || installed.Length != bundle.Length) ? bundled : deployed;
     }
 
-    public static string SlipstreamDir => Path.Combine(DataDir, "slipstream");
-    public static string SlipstreamBinDir => Path.Combine(SlipstreamDir, "bin");
-    public static string SlipstreamExePath => Path.Combine(SlipstreamBinDir,
-        OperatingSystem.IsWindows() ? "slipstream-client.exe" : "slipstream-client");
-    public static string? SlipstreamBundledExePath
-    {
-        get
-        {
-            var p = Path.Combine(AppContext.BaseDirectory,
-                OperatingSystem.IsWindows() ? "slipstream-client.exe" : "slipstream-client");
-            return File.Exists(p) ? p : null;
-        }
-    }
-    public static string SlipstreamActiveCertPath => Path.Combine(SlipstreamDir, "active-leaf.pem");
-    public static string SlipstreamLogPath => Path.Combine(LogsDir, "slipstream-events.log");
-
     public static void EnsureDirectories()
     {
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
@@ -80,7 +64,6 @@ public static class AppPaths
             EnsurePrivateUnixDirectory(LogsDir);
             EnsurePrivateUnixDirectory(CacheDir);
             EnsurePrivateUnixDirectory(BinDir);
-            EnsurePrivateUnixDirectory(SlipstreamBinDir);
             EnsurePrivateUnixDirectory(ProfilesDir);
             EnsurePrivateUnixDirectory(GeoDir);
             EnsurePrivateUnixFile(ConfigYamlPath);
@@ -92,7 +75,6 @@ public static class AppPaths
         Directory.CreateDirectory(LogsDir);
         Directory.CreateDirectory(CacheDir);
         Directory.CreateDirectory(BinDir);
-        Directory.CreateDirectory(SlipstreamBinDir);
         Directory.CreateDirectory(ProfilesDir);
         Directory.CreateDirectory(GeoDir);
 

@@ -679,7 +679,6 @@ public sealed class StartupPipelineTests : IDisposable
         public void SetActiveProfile(Profile profile) => ActiveProfile = profile;
         public void SetScanResult(ScanResult result) => ScanResultRecorded = result;
         public void SetSingBoxManager(SingBoxManager manager) => SetSingBox = manager;
-        public void StartDnsTunnelTransport(SlipstreamManager.DnsTransport transport, AppSettings settings, Func<IDisposable?>? admitSpawn) { }
         public void SetFirewallManager(IFirewallManager firewall) => SetFirewall = firewall;
         public void SetProcessMonitor(IProcessMonitor etw) => SetEtw = etw;
         public void SetHealthMonitor(HealthMonitor monitor) => SetHealth = monitor;

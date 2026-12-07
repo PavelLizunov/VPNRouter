@@ -99,6 +99,39 @@ jobs:
       - name: Install .NET Android workload
         run: dotnet workload install android --skip-manifest-update
 
+      - name: Check Android version code ordering and limits
+        run: |
+          set -euo pipefail
+          version_code() {
+            dotnet msbuild VPNRouter.Android/VPNRouter.Android.csproj -nologo \
+              -p:VpnRouterVersion="$1" -t:ValidateAndroidVersion -getProperty:ApplicationVersion
+          }
+
+          # Production r3 and r4 both shipped with this versionCode.
+          previous_code=2051004
+          while read -r version expected_code; do
+            code=$(version_code "$version")
+            if [[ "$code" != "$expected_code" ]] || (( code <= previous_code )); then
+              echo "::error::$version must have versionCode $expected_code above $previous_code, got $code"
+              exit 1
+            fi
+            previous_code=$code
+          done <<'VERSIONS'
+          2.51.4-r5 205100405
+          2.51.4-r6 205100406
+          2.51.4-r98 205100498
+          2.51.4 205100499
+          2.51.5-r1 205100501
+          20.999.999 2099999999
+          VERSIONS
+
+          for version in 02.51.4 2.1000.4 2.51.1000 2.51.4-r0 2.51.4-r01 2.51.4-r99 21.0.0-r1; do
+            if output=$(version_code "$version" 2>&1) || [[ "$output" != *"Invalid Android version '$version'"* ]]; then
+              echo "::error::Expected version validation to reject $version, got $output"
+              exit 1
+            fi
+          done
+
       - name: Provision libbox.aar from the sing-box-vpnctl release
         env:
           GH_TOKEN: ${{ github.token }}

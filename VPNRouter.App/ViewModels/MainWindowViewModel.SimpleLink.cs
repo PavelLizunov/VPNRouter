@@ -117,7 +117,8 @@ public partial class MainWindowViewModel
                 {
                     var pastedName = server.Name;
                     // The detached snapshot preserves the order of the editable Servers list.
-                    server = candidate.Vless.Servers[Servers.IndexOf(existingRow)];
+                    server = candidate.Vless.Servers.Where(row => !row.IsRetiredDnsTunnel())
+                        .ElementAt(Servers.IndexOf(existingRow));
                     if (string.IsNullOrWhiteSpace(server.Name)) server.Name = pastedName;
                 }
                 else if (rememberConsumedLink)
@@ -130,7 +131,7 @@ public partial class MainWindowViewModel
             }
             else
             {
-                SelectSavedSimpleFeed(candidate.App, feed!, action);
+                SelectSavedSimpleFeed(candidate, feed!, action);
             }
 
             BackupConfigFile();
@@ -141,7 +142,8 @@ public partial class MainWindowViewModel
                 _consumedServerInput = input;
                 _consumedServerEntry = SelectedServer?.SourceEntry;
             }
-            var loadedCount = server != null ? 1 : (feed?.Servers.Count(s => !s.IsTurnRelay) ?? SmpSelectableServerCount);
+            var loadedCount = server != null ? 1 :
+                (feed?.Servers.Count(s => !s.IsTurnRelay && !s.IsRetiredDnsTunnel()) ?? SmpSelectableServerCount);
             var countLabel = Strings.SmpKindServers(loadedCount);
             var notice = wasConnected
                 ? Strings.SmpLinkSavedConnected(countLabel)
@@ -163,19 +165,25 @@ public partial class MainWindowViewModel
     private bool CanSaveSimpleLink() => !_disposed && (IsSimpleMode || IsSubscribeMode) &&
         !SimpleCtaIsConnecting && !_isReconnecting && !SmpSubscriptionsRefreshing;
 
-    private static void SelectSavedSimpleFeed(AppConfig app, SubscriptionEntry feed, SubscriptionInputAction action)
+    private static void SelectSavedSimpleFeed(AppSettings settings, SubscriptionEntry feed, SubscriptionInputAction action)
     {
+        var app = settings.App;
         var preference = SubscriptionServerPreference.For(app);
         var keepSelection = IsSubscribeConfig(app.ConfigMode) &&
             (preference?.FeedId ?? app.ActiveSubscriptionId) == feed.Id;
+        var keepRetiredSelection = IsSubscribeConfig(app.ConfigMode) &&
+            VlessServersResolver.FindRetiredSubscriptionSelection(app, settings.Vless.ActiveServer) is { } retired &&
+            (retired.Feed?.Id == feed.Id || retired.Feed == null && SimpleConnectPolicy.SameUrl(app.SubscriptionUrl, feed.Url));
         var selected = keepSelection && preference != null ? preference.Preferred(app, [feed])?.Server
             : keepSelection ? feed.FindExactRow(app.ActiveSubscriptionServer, app.ActiveSubscriptionRow) : null;
-        if (selected?.IsTurnRelay != false)
-            selected = keepSelection && preference != null ? null : feed.Servers.FirstOrDefault(row => !row.IsTurnRelay);
+        if (selected == null || selected.IsTurnRelay || selected.IsRetiredDnsTunnel())
+            selected = keepSelection && preference != null ? null :
+                feed.Servers.FirstOrDefault(row => !row.IsTurnRelay && !row.IsRetiredDnsTunnel());
 
         if (action == SubscriptionInputAction.Replace) app.Subscriptions.Add(feed);
         else if (action == SubscriptionInputAction.KeepAndRefresh)
             app.Subscriptions[app.Subscriptions.FindIndex(entry => entry.Id == feed.Id)] = feed;
+        if (keepRetiredSelection) return;
         if (!keepSelection) app.SubscriptionPreference = null;
 
         app.ConfigMode = "subscribe";

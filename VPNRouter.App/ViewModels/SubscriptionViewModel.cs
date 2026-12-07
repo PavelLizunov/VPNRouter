@@ -35,7 +35,7 @@ public partial class SubscriptionViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(StatusBadge))]
     private bool _lastRefreshFailed;
 
-    public int CachedServerCount => _entry.Servers?.Count ?? 0;
+    public int CachedServerCount => _entry.Servers?.Count(row => !row.IsRetiredDnsTunnel()) ?? 0;
 
     public string StatusBadge =>
         !LastRefreshFailed ? string.Empty

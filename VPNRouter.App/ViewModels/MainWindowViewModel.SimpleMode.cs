@@ -631,7 +631,9 @@ public partial class MainWindowViewModel
                 }
                 refresh = action != SubscriptionInputAction.KeepCached;
             }
-            else if (_settings.Vless.Servers is not { Count: > 0 } &&
+            if (RejectRetiredDesktopSelection(_settings)) return;
+
+            if (kind == SmpInputKind.Invalid && _settings.Vless.Servers is not { Count: > 0 } &&
                 _settings.App.Subscriptions?.Any(s => s.Enabled && s.Servers.Count > 0) != true)
             {
                 if (SimpleServerPreference != null)
@@ -661,6 +663,7 @@ public partial class MainWindowViewModel
             var scoped = SimpleServerPreference != null;
             SaveSettingsFromControls(preserveConfigMode: scoped);
             var submitted = CaptureConnectionSettings();
+            if (RejectRetiredDesktopSelection(submitted)) return;
             RejectionJournal?.RetireRevokedCaches(submitted);
             revision = _routingSettingsRevision;
             choiceUnchanged = CaptureSimpleChoice(out editorInput, includePresentation: !scoped);
@@ -751,10 +754,12 @@ public partial class MainWindowViewModel
 
             if (isSubscribe)
             {
+                if (RejectRetiredDesktopSelection(submitted)) return;
                 var preference = SubscriptionServerPreference.For(submitted.App);
                 var candidates = preference != null
                     ? preference.Candidates(submitted.App.Subscriptions).Select(row => row.Server).ToList()
-                    : submitted.App.Subscriptions.Where(s => s.Enabled).SelectMany(s => s.Servers).ToList();
+                    : submitted.App.Subscriptions.Where(s => s.Enabled).SelectMany(s => s.Servers)
+                        .Where(row => !row.IsRetiredDnsTunnel()).ToList();
                 if (candidates.Count == 0)
                 {
                     SmpErrorText = preference == null ? Strings.SyncEmpty : Core.Localization.Strings.SmpSelectionUnavailable;
@@ -991,6 +996,9 @@ public partial class MainWindowViewModel
         if (action == SubscriptionInputAction.Disabled) return action;
         var currentFeed = SelectedSubscriptionServer?.SubscriptionId ??
             (SimpleServerPreference is { } preference ? preference.FeedId ?? _settings.App.ActiveSubscriptionId : null);
+        if (currentFeed == null && IsSubscribeConfig(_settings.App.ConfigMode))
+            currentFeed = VlessServersResolver.FindRetiredSubscriptionSelection(
+                _settings.App, _settings.Vless.ActiveServer)?.Feed?.Id;
         if (action == SubscriptionInputAction.Replace)
         {
             var entry = new SubscriptionEntry
@@ -1001,6 +1009,9 @@ public partial class MainWindowViewModel
                 Servers = new List<VlessServerEntry>(),
             };
             _settings.App.SubscriptionPreference = null;
+            _settings.App.ActiveSubscriptionId = null;
+            _settings.App.ActiveSubscriptionRow = null;
+            _settings.App.ActiveSubscriptionServer = string.Empty;
             _settings.App.Subscriptions = new List<SubscriptionEntry> { entry };
 
             Subscriptions.Clear();
@@ -1013,6 +1024,9 @@ public partial class MainWindowViewModel
             if (source != null)
             {
                 _settings.App.SubscriptionPreference = null;
+                _settings.App.ActiveSubscriptionId = source.Id;
+                _settings.App.ActiveSubscriptionRow = null;
+                _settings.App.ActiveSubscriptionServer = string.Empty;
                 SelectedSubscriptionServer = SubscriptionServers.FirstOrDefault(row => row.SubscriptionId == source.Id);
             }
         }
@@ -1207,7 +1221,8 @@ public partial class MainWindowViewModel
     // Home screen (Simple page) state. Read-only projections of the state above; the page binds to these so that it
     // can show one status emblem, one sub-line and the right block for a fresh install without its own logic.
     public bool SmpHasConfig =>
-        Servers.Count > 0 || SubscriptionServers.Count > 0 || Subscriptions.Count > 0 || CustomConfigs.Count > 0;
+        Servers.Count > 0 || SubscriptionServers.Count > 0 || Subscriptions.Count > 0 || CustomConfigs.Count > 0 ||
+        VlessServersResolver.HasRetiredManualSelection(_settings.Vless);
 
     public bool SmpNeedsConfig => !SmpHasConfig && !IsConnected && !IsConnecting;
 

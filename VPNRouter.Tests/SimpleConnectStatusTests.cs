@@ -3,6 +3,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -29,6 +30,56 @@ namespace VPNRouter.Tests;
 [Collection(SafeModeStateCollection.Name)]
 public sealed class SimpleConnectStatusTests
 {
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Connect_RetiredSelectionInMixedFeed_DoesNotProbeStartOrRepin(bool advanced, bool exact)
+    {
+        var replacement = Entry("Shared name", "supported.invalid");
+        var retired = Entry("Shared name", "retired.invalid");
+        retired.Protocol = "dns-tunnel";
+        var feed = new SubscriptionEntry { Url = "https://feed.invalid/mixed", Servers = [replacement, retired] };
+        var key = exact ? SubscriptionEntry.RowKey(retired) : null;
+        var settings = new AppSettings
+        {
+            App = new()
+            {
+                ConfigMode = "subscribe", UiMode = advanced ? "advanced" : "simple", Subscriptions = [feed],
+                ActiveSubscriptionId = feed.Id, ActiveSubscriptionRow = key, ActiveSubscriptionServer = retired.Name,
+            },
+        };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        if (advanced && vm.IsSimpleMode) vm.ToggleUiModeCommand.Execute(null);
+        var probes = 0;
+        var starts = 0;
+        vm.SimpleProbe = (_, _) => { probes++; return Task.FromResult(new List<ServerLiveness>()); };
+        vm.SimpleTunnelStart = (_, _, _) =>
+        {
+            starts++;
+            return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+        };
+
+        var supported = Assert.Single(vm.SubscriptionServers);
+        Assert.Equal(replacement.Server, supported.Server);
+        Assert.Null(vm.SelectedSubscriptionServer);
+        var connect = advanced ? vm.ToggleConnectionCommand : vm.SmpToggleConnectCommand;
+        await connect.ExecuteAsync(null);
+
+        Assert.Equal(0, probes);
+        Assert.Equal(0, starts);
+        Assert.False(vm.IsConnecting);
+        Assert.Contains("dns-tunnel", vm.SmpErrorText, StringComparison.OrdinalIgnoreCase);
+        var saved = store.Load(AppPaths.ConfigYamlPath);
+        Assert.Equal(key, saved.App.ActiveSubscriptionRow);
+        Assert.Equal(feed.Id, saved.App.ActiveSubscriptionId);
+        Assert.Equal(retired.Name, saved.App.ActiveSubscriptionServer);
+        Assert.Equal(2, Assert.Single(saved.App.Subscriptions).Servers.Count);
+    }
+
     [AvaloniaFact]
     public void ManualImportKeepsDistinctVlessWsDialOptionsButDropsExactDuplicates()
     {
@@ -1206,6 +1257,14 @@ public sealed class SimpleConnectStatusTests
         Assert.Null(vm.SmpConfigServer);
         Assert.Equal(Strings.SmpSelectionUnavailableTitle, BoundText(view.Page, "ConfigName"));
         Assert.False(view.Page.FindControl<ProtocolDisc>("ConfigProtocol")!.IsEffectivelyVisible);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(Shown(FindOnPage<Button>(view.Page, "AutoPickServer")!));
+        vm.OpenConfigPickerCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(Strings.SmpSelectionUnavailableTitle, BoundText(view.Page, "PickerSelection"));
+        Assert.True(Shown(FindOnPage<TextBlock>(view.Page, "PickerSelection")!));
+        vm.OpenConfigPickerCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
 
         AcceptedTunnelInfo? started = null;
         vm.SimpleProbe = (rows, _) =>
@@ -1276,6 +1335,8 @@ public sealed class SimpleConnectStatusTests
             store.Save(settings, AppPaths.ConfigYamlPath);
             using var vm = CreateVm(store);
             using var view = new OpenPage(vm, 360);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(Shown(FindOnPage<Button>(view.Page, "AutoPickServer")!));
             vm.OpenConfigPickerCommand.Execute(null);
             Dispatcher.UIThread.RunJobs();
 
@@ -1590,13 +1651,16 @@ public sealed class SimpleConnectStatusTests
 
     [AvaloniaTheory]
     [InlineData(360, false)]
+    [InlineData(380, false)]
     [InlineData(450, true)]
+    [InlineData(500, true)]
     public async Task SubscriptionPickersSharePolicyAndKeepTheRunningSession(int width, bool connected)
     {
         var language = VPNRouter.App.Localization.Strings.Lang;
         try
         {
-            var daily = Entry("Швеция · Стокгольм", "daily.invalid");
+            var daily = Entry("Швеция · Стокгольм · резервный сервер для рабочего подключения и видеозвонков",
+                "daily.invalid");
             var dailySecond = Entry("Финляндия · Хельсинки", "second.invalid");
             var web = Entry("Нидерланды · Амстердам", "web.invalid");
             web.Transport.Type = "ws";
@@ -1623,14 +1687,24 @@ public sealed class SimpleConnectStatusTests
                 var header = simple.FindControl<ToggleButton>("SimpleChangeServer")!;
                 var simpleGroups = FindOnPage<ItemsControl>(simple, "SimpleServerGroups")!;
                 var advancedGroups = FindOnPage<ItemsControl>(advanced, "SimpleServerGroups")!;
+                var autoPick = Assert.Single(simple.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == "AutoPickServer");
+                var autoPickDetail = FindOnPage<TextBlock>(simple, "AutoPickDetail")!;
                 Assert.Empty(header.GetVisualDescendants().OfType<Button>());
                 Assert.Equal(Strings.SmpExpandCategory, AutomationProperties.GetName(header));
                 Assert.Null(FindOnPage<ToggleButton>(simple, "SimpleLinkButton"));
                 Assert.False(Shown(simpleGroups));
+                Assert.True(Shown(autoPick));
+                Assert.True(autoPick.IsEffectivelyEnabled);
+                Assert.True(BoundsIn(header, window).Bottom <= BoundsIn(autoPick, window).Top);
+                Capture(window, $"simple-home-auto-idle-{width}");
                 var before = store.SaveCount;
                 var initial = vm.SelectedSubscriptionServer;
                 Click(window, simple.FindControl<TextBlock>("ConfigName")!);
                 Assert.Equal(Strings.SmpCollapseCategory, AutomationProperties.GetName(header));
+                Assert.Same(autoPick, Assert.Single(simple.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == "AutoPickServer"));
+                Assert.True(BoundsIn(autoPick, window).Bottom <= BoundsIn(simpleGroups, window).Top);
                 Assert.True(simpleGroups.IsEffectivelyVisible);
                 Assert.All(simpleGroups.Items.Cast<SimpleServerGroup>(), group => Assert.True(group.IsExpanded));
                 Assert.Equal(before, store.SaveCount);
@@ -1644,8 +1718,6 @@ public sealed class SimpleConnectStatusTests
                     group => group.Category == ProtocolGroup.Daily).IsExpanded);
                 Assert.Equal(before, store.SaveCount);
                 Assert.Null(vm.SimpleServerPreference);
-                var autoPick = FindOnPage<Button>(simple, "AutoPickServer")!;
-                var autoPickDetail = FindOnPage<TextBlock>(simple, "AutoPickDetail")!;
                 Assert.True(autoPick.IsEffectivelyVisible);
                 Assert.Equal(Strings.SmpAutoPickHint, autoPickDetail.Text);
                 Capture(window, $"simple-picker-auto-idle-{width}");
@@ -1663,8 +1735,26 @@ public sealed class SimpleConnectStatusTests
                 Assert.Equal(before + 1, store.SaveCount);
                 Assert.Equal(Strings.SmpAutoPickWinner(daily.Name), autoPickDetail.Text);
                 Assert.Equal(Strings.SmpAutoPickLatency(28), FindOnPage<TextBlock>(simple, "AutoPickLatency")!.Text);
+                Assert.True(autoPickDetail.TextLayout.TextLines.Count > 1);
+                AssertAutoPickTextFits(autoPick, autoPickDetail);
                 Capture(window, $"simple-picker-unified-simple-auto-{width}");
 
+                vm.IsApplying = true;
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(autoPick.IsEffectivelyEnabled);
+                Assert.Equal(Strings.SmpAutoPickWinner(daily.Name), autoPickDetail.Text);
+                AssertAutoPickTextFits(autoPick, autoPickDetail);
+                Capture(window, $"simple-picker-auto-disabled-winner-{width}");
+                vm.IsApplying = false;
+                Dispatcher.UIThread.RunJobs();
+
+                var simpleSearch = FindOnPage<ToggleButton>(simple, "SimpleServerSearchButton")!;
+                simpleSearch.Focus();
+                PressPickerKey(simpleSearch, Key.Escape);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(header.IsFocused);
+                Assert.False(Shown(simpleGroups));
+                Capture(window, $"simple-home-unified-auto-collapsed-{width}");
                 var releaseProbe = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 vm.CategoryProbe = async (_, _, token) =>
                 {
@@ -1674,22 +1764,27 @@ public sealed class SimpleConnectStatusTests
                 try
                 {
                     Click(window, autoPick);
-                    Assert.False(autoPick.IsEnabled);
+                    Assert.False(autoPick.IsEffectivelyEnabled);
                     Assert.Equal(Strings.SmpAutoPickChecking, autoPickDetail.Text);
+                    AssertAutoPickTextFits(autoPick, autoPickDetail);
+                    Capture(window, $"simple-home-auto-checking-{width}");
+                    Click(window, header);
+                    Assert.True(Shown(simpleGroups));
+                    Assert.Equal(Strings.SmpAutoPickChecking, autoPickDetail.Text);
+                    AssertAutoPickTextFits(autoPick, autoPickDetail);
                     Capture(window, $"simple-picker-auto-checking-{width}");
                 }
                 finally { releaseProbe.TrySetResult(); }
-                for (var attempt = 0; attempt < 250 && !autoPick.IsEnabled; attempt++)
-                    await Task.Delay(20, TestContext.Current.CancellationToken);
+                await WaitForAutoPickToFinish(autoPick);
                 Assert.True(autoPick.IsEnabled);
                 Assert.Equal(Strings.SmpAutoPickFailed, autoPickDetail.Text);
                 Assert.Equal(automatic, vm.SimpleServerPreference);
                 Assert.Equal(before + 1, store.SaveCount);
-                Capture(window, $"simple-picker-auto-unverified-{width}");
-
-                Click(window, simple.FindControl<TextBlock>("ConfigName")!);
+                Capture(window, $"simple-home-auto-unverified-{width}");
+                Click(window, header);
+                Assert.False(Shown(simpleGroups));
+                Assert.True(Shown(autoPick));
                 Assert.Equal(Strings.SmpExpandCategory, AutomationProperties.GetName(header));
-                Capture(window, $"simple-home-unified-auto-collapsed-{width}");
 
                 if (connected)
                 {
@@ -1701,6 +1796,12 @@ public sealed class SimpleConnectStatusTests
                 Assert.False(vm.IsSimpleMode);
                 window.Content = advanced;
                 Dispatcher.UIThread.RunJobs();
+                var advancedAuto = FindOnPage<Button>(advanced, "AutoPickServer")!;
+                var advancedSearch = FindOnPage<ToggleButton>(advanced, "SimpleServerSearchButton")!;
+                Assert.True(Shown(advancedAuto));
+                Assert.True(BoundsIn(advancedSearch, window).Bottom <= BoundsIn(advancedAuto, window).Top);
+                Assert.True(BoundsIn(advancedAuto, window).Bottom <= BoundsIn(advancedGroups, window).Top);
+                Assert.Equal(Strings.SmpAutoPick, BoundText(advanced, "PickerSelection"));
                 Assert.Equal(automatic, vm.SimpleServerPreference);
                 Assert.All(advancedGroups.Items.Cast<SimpleServerGroup>(), group => Assert.True(group.IsExpanded));
                 Assert.DoesNotContain(advancedGroups.Items.Cast<SimpleServerGroup>(), group => group.IsCurrent);
@@ -1718,6 +1819,7 @@ public sealed class SimpleConnectStatusTests
                 Dispatcher.UIThread.RunJobs();
                 var results = FindOnPage<ServerPickerListBox>(advanced, "SimpleServerResults")!;
                 Assert.Same(vm.SubscriptionServers[1], Assert.Single(results.Items));
+                Assert.False(Shown(advancedAuto));
                 vm.SubscriptionServers[0].TestStatus = ServerProbeStatus.Ok;
                 vm.SubscriptionServers[0].PingMs = 28;
                 Assert.Equal(automatic, vm.SimpleServerPreference);
@@ -1727,6 +1829,8 @@ public sealed class SimpleConnectStatusTests
                 PressPickerKey(search, Key.Escape);
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(string.IsNullOrEmpty(search.Text));
+                Assert.True(advancedSearch.IsFocused);
+                Assert.True(Shown(advancedAuto));
 
                 var dailyGroup = Assert.Single(advancedGroups.Items.Cast<SimpleServerGroup>(),
                     group => group.Category == ProtocolGroup.Daily);
@@ -1762,7 +1866,10 @@ public sealed class SimpleConnectStatusTests
                 Assert.Equal(unchanged + 2, store.SaveCount);
                 if (!Shown(simpleGroups))
                     Click(window, simple.FindControl<TextBlock>("ConfigName")!);
-                Assert.Contains(dailySecond.Name, FindOnPage<TextBlock>(simple, "PickerSelection")!.Text);
+                var simpleChoice = FindOnPage<TextBlock>(simple, "PickerSelection")!;
+                Assert.Equal(connected, Shown(simpleChoice));
+                if (connected) Assert.Contains(dailySecond.Name, simpleChoice.Text);
+                else Assert.Equal(dailySecond.Name, BoundText(simple, "ConfigName"));
                 Assert.Equal(connected ? $"{Strings.SmpCurrentServer} · {Strings.SmpKindSubscription}" : Strings.SmpPinnedServer,
                     BoundText(simple, "ConfigKind"));
                 Capture(window, $"simple-picker-unified-simple-manual-{width}");
@@ -1776,6 +1883,128 @@ public sealed class SimpleConnectStatusTests
             finally { window.Close(); }
         }
         finally { VPNRouter.App.Localization.Strings.Lang = language; }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SimpleHomeHidesAutoPickWithoutAnEligibleSubscriptionSource(bool custom)
+    {
+        var settings = new AppSettings();
+        settings.App.ConfigMode = custom ? "custom" : "subscribe";
+        settings.App.Subscriptions = [new()
+        {
+            Url = "https://feed.invalid/ineligible",
+            Servers = custom ? [Entry("Other subscription", "unselected.invalid")] : [],
+        }];
+        if (custom)
+            settings.App.CustomConfigs = [new() { Name = "Custom source", Path = "custom-fixture.yaml" }];
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        using var view = new OpenPage(vm, 380);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(custom, vm.SmpHasSubscriptionServers);
+        Assert.Equal(!custom, vm.CanPickSimpleSubscriptionServer);
+        Assert.False(Shown(FindOnPage<Button>(view.Page, "AutoPickServer")!));
+        Assert.False(view.Page.FindControl<ToggleButton>("SimpleChangeServer")!.IsEffectivelyEnabled);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("filter")]
+    [InlineData("collapse")]
+    [InlineData("leave")]
+    public async Task InterruptedAutoPickCannotCommitAndHomeCanStillPinAnExactSearchResult(string interruption)
+    {
+        var initial = Entry("Initial", "initial.invalid");
+        var first = Entry("Manual fallback", "first.invalid");
+        var exact = Entry("Manual fallback", "second.invalid", 8443);
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.ActiveSubscriptionServer = initial.Name;
+        settings.App.Subscriptions =
+            [new() { Url = "https://feed.invalid/fallback", Servers = [initial, first, exact] }];
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.CategoryProbe = async (_, _, token) =>
+        {
+            using var registration = token.Register(() => canceled.TrySetResult());
+            started.TrySetResult();
+            await release.Task;
+            return new DeepVerifyResult(true, 25, null, null);
+        };
+        var page = new SimplePage { DataContext = vm };
+        var window = new Window { Content = page, Width = 380, Height = 850 };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var autoPick = FindOnPage<Button>(page, "AutoPickServer")!;
+            var header = page.FindControl<ToggleButton>("SimpleChangeServer")!;
+            var search = FindOnPage<TextBox>(page, "SimpleServerSearch")!;
+            var before = store.SaveCount;
+            Click(window, autoPick);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            if (interruption == "leave")
+            {
+                page.IsVisible = false;
+            }
+            else
+            {
+                Click(window, header);
+                if (interruption == "collapse")
+                {
+                    Click(window, header);
+                    Assert.False(Shown(FindOnPage<ItemsControl>(page, "SimpleServerGroups")!));
+                }
+                else
+                {
+                    Toggle(page, "SimpleServerSearchButton", true);
+                    search.Text = "fallback";
+                }
+            }
+            Assert.Equal(interruption == "collapse", Shown(autoPick));
+            Assert.True(canceled.Task.IsCompletedSuccessfully);
+            release.TrySetResult();
+            await WaitForAutoPickToFinish(autoPick);
+            Assert.Null(vm.AutoPickResult);
+            Assert.Null(vm.SimpleServerPreference);
+            Assert.Equal(initial.Name, vm.SelectedSubscriptionServer?.Name);
+            Assert.Equal(before, store.SaveCount);
+
+            if (interruption != "filter")
+            {
+                page.IsVisible = true;
+                Dispatcher.UIThread.RunJobs();
+                Click(window, header);
+                Toggle(page, "SimpleServerSearchButton", true);
+                search.Text = "fallback";
+            }
+            Dispatcher.UIThread.RunJobs();
+            var results = FindOnPage<ServerPickerListBox>(page, "SimpleServerResults")!;
+            Assert.Equal(2, results.Items.Count);
+            var choice = Assert.IsType<ListBoxItem>(results.ContainerFromIndex(1));
+            choice.Focus();
+            PressPickerKey(choice, Key.Enter);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(header.IsFocused);
+            Assert.False(Shown(results));
+            Assert.True(Shown(autoPick));
+            Assert.Equal(Strings.SmpAutoPickHint, BoundText(page, "AutoPickDetail"));
+            Assert.Equal(SubscriptionEntry.RowKey(exact), vm.SimpleServerPreference?.RowKey);
+            Assert.Equal(SubscriptionEntry.RowKey(exact), store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference?.RowKey);
+            Assert.Equal(before + 1, store.SaveCount);
+        }
+        finally
+        {
+            release.TrySetResult();
+            window.Close();
+        }
     }
 
     [AvaloniaTheory]
@@ -2012,6 +2241,33 @@ public sealed class SimpleConnectStatusTests
 
     private static Rect BoundsIn(Control control, Visual relativeTo)
         => new(control.TranslatePoint(default, relativeTo)!.Value, control.Bounds.Size);
+
+    private static void AssertAutoPickTextFits(Button button, TextBlock detail)
+    {
+        var viewport = button.GetVisualAncestors().OfType<ScrollContentPresenter>().First();
+        var row = BoundsIn(button, viewport);
+        Assert.InRange(row.Left, -1, viewport.Bounds.Width);
+        Assert.InRange(row.Right, 1, viewport.Bounds.Width + 1);
+
+        var bounds = BoundsIn(detail, button);
+        Assert.InRange(bounds.Right, 1, button.Bounds.Width + 1);
+        Assert.InRange(bounds.Bottom, 1, button.Bounds.Height + 1);
+        Assert.InRange(detail.TextLayout.Width, 1, detail.Bounds.Width + 1);
+        Assert.InRange(detail.TextLayout.Height, 1, detail.Bounds.Height + 1);
+    }
+
+    private static async Task WaitForAutoPickToFinish(Button button)
+    {
+        if (button.IsEnabled) return;
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == Button.IsEnabledProperty && button.IsEnabled) finished.TrySetResult();
+        }
+        button.PropertyChanged += OnPropertyChanged;
+        try { await finished.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken); }
+        finally { button.PropertyChanged -= OnPropertyChanged; }
+    }
 
     private static void Click(Window window, Point point)
     {

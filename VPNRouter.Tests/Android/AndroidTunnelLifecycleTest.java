@@ -14,14 +14,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class AndroidTunnelLifecycleTest {
     public static void main(String[] args) throws Exception {
         serviceChecksSwitchAndRestoreBeforePublishing();
+        tileOpeningAndRestoreUseTheCurrentSelection();
         alwaysOnStatusRequiresOwnedNegativeAndRefreshesHome();
+        tileRestoreRetiredDuringPreflightCannotClaimOrPublish();
         replacementDuringPreflightKeepsEstablishedTunnel(false);
         replacementDuringPreflightKeepsEstablishedTunnel(true);
         lateActivationCannotSaveOrPublish();
         managedDnsttReadinessWaitsForTheNativeResult();
         onlyTheSessionWithAnOpenDescriptorIsReady();
         lateTunWaitsForMainClose();
-        slowOrFailedSidecarBlocksReplacement();
         statsReconnectOnlyForTheCurrentGeneration();
     }
 
@@ -93,7 +94,7 @@ public final class AndroidTunnelLifecycleTest {
                 "BuildConfigJsonFromCustom(rawJson, singboxLogPath, OnMissingRuleSet)",
                 "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly))",
                 "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet)",
-                "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, entry))",
+                "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null))",
                 ".PutExtra(ExtraColdStartOnly, coldStartOnly)");
         String imported = builder.substring(builder.indexOf("internal static string BuildConfigJsonFromCustom("));
         requireOrdered(imported, "CreateAndroidSettings(\"custom\")",
@@ -107,7 +108,13 @@ public final class AndroidTunnelLifecycleTest {
                 "if (coldStartOnly && commandServer != null)", "reportFailure(\"config-invalid\", true);",
                 "return;", "startTunnel(() -> prepareTunnelConfig(cfg,", "pendingConfigJson = cfg;");
         require(!dispatch.contains("retireTunnel()"), "service retired the old tunnel during preflight");
-        requireOrdered(dispatch, "else if (loadLastGoodConfig())", "startTunnel(() -> prepareTunnelConfig(pendingConfigJson,");
+        requireOrdered(dispatch, "prefs.contains(KEY_LAST_GOOD_DNS_TUNNEL_DOMAIN)",
+                "reportFailure(\"retired-transport\", false);",
+                "else if (loadLastGoodConfig())", "startTunnel(() -> prepareTunnelConfig(pendingConfigJson,");
+        requireOrdered(activity, "internal void RequestConnect(", "AndroidStorage.HasRetiredSelection()",
+                "PresentStartError(Localization.RetiredTransport, command);", "VpnService.Prepare(this)");
+        requireOrdered(activity, "private async void StartTunnelService(", "AndroidStorage.HasRetiredSelection()",
+                "ShowPreparationError(Localization.RetiredTransport);", "await app.PrepareSubscriptionConnectAsync(command);");
 
         String preflight = source.substring(source.indexOf("private String prepareTunnelConfig("),
                 source.indexOf("private void startTunnel("));
@@ -120,7 +127,7 @@ public final class AndroidTunnelLifecycleTest {
 
         String start = source.substring(source.indexOf("private void startTunnel("),
                 source.indexOf("private void reportStartFailure("));
-        requireOrdered(start, "start.prepareAndClaim(preflight, () -> {", "select.run();", "detachTunnel();",
+        requireOrdered(start, "start.prepareAndClaim(preflight, permitted, () -> {", "select.run();", "detachTunnel();",
                 "if (tunnelConfig == null)", "closeDetachedTunnel(previous, previousServer);", "if (!start.current()) return;",
                 "if (!closing.tracking() && !LibboxRuntime.isMainIdle()) {",
                 "reportFailure(REASON_TUNNEL_CLOSING, false);",
@@ -130,10 +137,10 @@ public final class AndroidTunnelLifecycleTest {
                 "reportFailure(REASON_TUNNEL_CLOSE_STUCK, false);",
                 "return;", "if (!start.current()) return;",
                 "AndroidTunnelSession attempt = new AndroidTunnelSession();", "session = attempt;",
-                "startSlipstreamIfNeeded();", "if (!start.current()) return;",
-                "startLibboxService(tunnelConfig);",
+                "acquireConnectWakeLock();", "if (!start.current(permitted)) return;",
+                "startLibboxService(tunnelConfig, tileStart);",
                 "attempt.requireEstablishedTun();", "if (pendingProbeManagedDnstt && !DnsttReadyProbe.ready(start)) {",
-                "retireTunnel();", "reportFailure(\"proxy-unreachable\", false);", "start.commit(() -> {",
+                "retireTunnel();", "reportFailure(\"proxy-unreachable\", false);", "start.commit(permitted, () -> {",
                 "if (session != attempt)", "attempt.requireEstablishedTun();",
                 "persistLastGoodConfig();", "liveService = this;",
                 "writeVpnState(STATE_CONNECTED,", "setTunnelLive(true);", "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_UP))");
@@ -154,8 +161,8 @@ public final class AndroidTunnelLifecycleTest {
         require(libbox.contains("options.setCommandServerListenPort(0);"), "Native status socket must remain private");
 
         requireOrdered(activity, "if (configMode == \"custom\")", "DispatchTunnelStart(command, configJson, coldStartOnly)",
-                "DispatchTunnelStart(command, configJson, coldStartOnly, entry)",
-                ".PutExtra(ExtraProbeManagedDnstt, dnsTunnelEntry?.Dnstt is not null)");
+                "DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null)",
+                ".PutExtra(ExtraProbeManagedDnstt, probeManagedDnstt)");
         requireOrdered(source, "intent.getBooleanExtra(EXTRA_PROBE_MANAGED_DNSTT, false)",
                 "pendingProbeManagedDnstt = probeManagedDnstt;",
                 "editor.putBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, pendingProbeManagedDnstt);",
@@ -220,7 +227,7 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(source, "String stateEvent = serviceStateEvent;", "String command = serviceStateCommand;",
                 "event.putExtra(UI_COMMAND, command);", "event.putExtra(STATE_EVENT, stateEvent);", "event.putExtra(ACTIVE_SESSION, sessionId);");
         String tile = Files.readString(root.resolve("VPNRouter.Android/VpnTileService.cs"));
-        requireOrdered(tile, "var command = AndroidStorage.BeginUiCommand();", "intent.PutExtra(AndroidStorage.UiCommandKey, command);",
+        requireOrdered(tile, "command ??= AndroidStorage.BeginUiCommand();", "intent.PutExtra(AndroidStorage.UiCommandKey, command);",
                 "PendingIntent.GetActivity(");
         requireOrdered(activity, "case VPNRouter.Core.Services.TileIntentContract.ReasonConnect:", "intent.GetStringExtra(AndroidStorage.UiCommandKey)",
                 "AndroidStorage.IsCurrentUiCommand(command)", "Post(() => RequestConnect(command))");
@@ -267,6 +274,51 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(qr, "var command = reserved ?? ReserveConnectCommand();", "if (command == null || !AndroidStorage.IsCurrentUiCommand(command)) return;", "await RefreshStoredSubscriptionAsync(",
                 "if (!AndroidStorage.IsCurrentUiCommand(command)) return;", "RequestConnect(command);");
         simpleHomeShowsActiveAndSavedPerAppPolicy(root);
+    }
+
+    private static void tileOpeningAndRestoreUseTheCurrentSelection() throws IOException {
+        Path android = Path.of(System.getenv().getOrDefault("GITHUB_WORKSPACE", "."), "VPNRouter.Android");
+        String tile = Files.readString(android.resolve("VpnTileService.cs"));
+        requireOrdered(tile, "TileClickPlanner.Plan(resolved.State, permissionGranted, hasSavedConfig)",
+                "action is not (TileClickAction.StopVpn or TileClickAction.Ignore) && AndroidStorage.HasRetiredSelection()",
+                "action = TileClickAction.OpenAppForSetup;", "case TileClickAction.StopVpn:", "StopVpn();",
+                "case TileClickAction.OpenAppForPermission:", "OpenApp(TileIntentContract.ReasonPermission);",
+                "case TileClickAction.OpenAppForSetup:", "OpenApp(TileIntentContract.ReasonSetup);");
+        requireOrdered(tile, "AndroidStorage.TryDispatchTileStart(command =>", "\"tileSelectionSupported\", \"Ljava/util/concurrent/Callable;\"",
+                "SetStaticObjectField(service, field, RestoreCheck.PeerReference)", "SetAction(ActionStart)",
+                ".PutExtra(AndroidStorage.UiCommandKey, command)", "StartForegroundService(intent)",
+                "OpenApp(TileIntentContract.ReasonConnect, command)", "if (!allowed) OpenApp(TileIntentContract.ReasonSetup);");
+        requireOrdered(tile, "class TileRestoreCheck", "!AndroidStorage.HasRetiredSelection()");
+        String activity = Files.readString(android.resolve("MainActivity.cs"));
+        String open = activity.substring(activity.indexOf("private void HandleTileIntent("),
+                activity.indexOf("private bool IsVpnTransportActive()"));
+        requireOrdered(open, "Post(() => RequestConnect(command))", "case VPNRouter.Core.Services.TileIntentContract.ReasonSetup:",
+                "AndroidStorage.HasRetiredSelection() ? Localization.RetiredTransport : Localization.TileSetupNeeded", "Toast.MakeText");
+        require(!open.substring(open.indexOf("TileIntentContract.ReasonSetup:")).contains("RequestConnect("),
+                "opening setup must not request consent or connect");
+        String storage = Files.readString(android.resolve("AndroidStorage.cs"));
+        requireOrdered(storage, "AndroidSubscriptionRefresh.HasRetiredSelection(GetServers(), GetSubscriptions(),",
+                "TryDispatchTileStart(Action<string> dispatch)", "WithCommandPreferences(prefs =>",
+                "if (HasRetiredSelection(prefs)) return false;", "if (BeginUiCommand() is { } command) dispatch(command);");
+        requireOrdered(storage, "ResetServerSelection() => WithCommandPreferences(prefs =>",
+                "AndroidSubscriptionRefresh.ResetServerSelection(GetServers()", "changes => CommitStrings(prefs, changes)");
+        requireOrdered(storage, "public static bool ResetUserSettings()", "WithCommandPreferences(prefs =>",
+                "UiCommandKey,", "editor.Remove(k)", "editor.Commit()");
+        String menu = Files.readString(android.resolve("AndroidApp.PerAppFilter.cs"));
+        requireOrdered(menu, "private void OnMenuResetSettingsClicked(", "AndroidStorage.ResetServerSelection();",
+                "ShowMenuFeedback(Localization.MenuItemResetDone);");
+        String service = Files.readString(android.resolve("VpnRouterService.java"));
+        requireOrdered(service, "String ACTION_TILE_START = \"com.ninitux.vpnrouter.TILE_START\"", "String action = intent != null ? intent.getAction() : null;",
+                "boolean explicitRestore = ACTION_TILE_START.equals(action);", "boolean tileStart = explicitRestore && uiCommand != null;",
+                "if (scheduledRestart &&", "!start.current(() -> allowTileRestore(tileStart))", "else if (loadLastGoodConfig())");
+        requireOrdered(service, "private boolean allowTileRestore(boolean tileStart)", "if (!tileStart || isTileSelectionSupported()) return true;",
+                "reportFailure(\"retired-transport\", false)", "private boolean isTileSelectionSupported()",
+                "check = tileSelectionSupported", "Boolean.TRUE.equals(check.call())");
+        requireOrdered(service, "private void finishSupersededStart(", "STATE_CONNECTING.equals(prefs.getString(KEY_VPN_STATE, null))",
+                "start.command.equals(prefs.getString(STATE_COMMAND, null))", "writeVpnState(STATE_DISCONNECTED, null)");
+        requireOrdered(service, "private ParcelFileDescriptor establishTun(", "requireMainStartPermitted(start);",
+                "tileStart && establishedStart != start", "start.establishTileTun(this::isTileSelectionSupported, builder::establish)",
+                "establishedAppPolicy = snapshot;");
     }
 
     private static void simpleHomeShowsActiveAndSavedPerAppPolicy(Path root) throws IOException {
@@ -383,6 +435,45 @@ public final class AndroidTunnelLifecycleTest {
             return true;
         }, () -> true), "superseded launch must reject a simultaneous successful probe");
         require(now[0] <= 100L, "cancellation must be observed within one poll");
+    }
+
+    private static void tileRestoreRetiredDuringPreflightCannotClaimOrPublish() throws Exception {
+        Object monitor = new Object();
+        AndroidTunnelStart start = new AndroidTunnelStart(monitor, key -> AndroidTunnelStart.COMMAND.equals(key) ? "tile" : null,
+                () -> true, "tile", true);
+        AtomicInteger activations = new AtomicInteger();
+        boolean[] supported = {true};
+        AndroidTunnelStart.Available currentSelection = () -> {
+            require(Thread.holdsLock(monitor), "tile claim and activation must check the selection inside the command transaction");
+            return supported[0];
+        };
+
+        require(start.prepareAndClaim(() -> {
+            synchronized (monitor) { supported[0] = false; }
+            return "supported-last-good";
+        }, currentSelection, activations::incrementAndGet) == null, "a retired current profile claimed the old working route");
+        require(!start.commit(currentSelection, activations::incrementAndGet), "retirement must block a late activation");
+        require(activations.get() == 0, "retirement must leave the old cache available for recovery");
+        synchronized (monitor) { supported[0] = true; }
+        require("supported-last-good".equals(start.prepareAndClaim(() -> "supported-last-good", currentSelection,
+                activations::incrementAndGet)), "a supported current profile could not claim last-good");
+        require(start.commit(currentSelection, activations::incrementAndGet) && activations.get() == 2,
+                "a supported tile start did not publish activation");
+
+        synchronized (monitor) { supported[0] = false; }
+        try {
+            start.establishTileTun(currentSelection, activations::incrementAndGet);
+            throw new AssertionError("a retired tile selection opened the old TUN");
+        } catch (IllegalStateException e) {
+            require("retired-transport".equals(e.getMessage()), "TUN establishment reported the wrong rejection");
+        }
+        require(activations.get() == 2, "the refused tile start invoked the TUN builder");
+
+        synchronized (monitor) { supported[0] = true; }
+        require(start.establishTileTun(currentSelection, () -> {
+            require(Thread.holdsLock(monitor), "the TUN builder must run in the same transaction as selection admission");
+            return activations.incrementAndGet();
+        }) == 3, "a supported tile selection did not establish its TUN");
     }
 
     private static void lateActivationCannotSaveOrPublish() throws Exception {
@@ -529,26 +620,6 @@ public final class AndroidTunnelLifecycleTest {
             session.openTun(() -> { throw new AssertionError("retired session established a TUN"); }, ignored -> null);
             throw new AssertionError("stale openTun accepted");
         } catch (IllegalStateException expected) { }
-    }
-
-    private static void slowOrFailedSidecarBlocksReplacement() throws Exception {
-        AndroidTunnelSession session = new AndroidTunnelSession();
-        CountDownLatch release = new CountDownLatch(1);
-        session.sidecarStarted(() -> await(release));
-        session.retire();
-        session.stopSidecar(1);
-        require(!session.releaseIfClosed(true), "replacement passed a timed-out sidecar");
-        release.countDown();
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-        while (!session.releaseIfClosed(true)) {
-            require(System.nanoTime() < deadline, "sidecar completion did not release the barrier");
-            Thread.sleep(1);
-        }
-        AndroidTunnelSession failed = new AndroidTunnelSession();
-        failed.sidecarStarted(() -> { throw new IllegalStateException("test fixture"); });
-        failed.retire();
-        failed.stopSidecar(1000);
-        require(!failed.releaseIfClosed(true), "failed native stop was treated as success");
     }
 
     private static void statsReconnectOnlyForTheCurrentGeneration() {

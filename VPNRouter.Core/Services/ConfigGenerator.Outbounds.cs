@@ -173,6 +173,7 @@ public static partial class ConfigGenerator
     }
 
     internal static bool IsServerRuntimeAvailable(VlessServerEntry server) =>
+        !server.IsRetiredDnsTunnel() &&
         (!string.Equals(server.Protocol, "naive", StringComparison.OrdinalIgnoreCase) || ServerUriParser.NaiveRuntimeAvailable) &&
         (!IsAwg(server) || SingBoxFeatures.AwgAvailable) &&
         (!server.IsTurnRelay || SingBoxFeatures.TurnRelayAvailable) &&

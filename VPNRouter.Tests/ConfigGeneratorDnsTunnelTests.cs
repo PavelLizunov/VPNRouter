@@ -1,8 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using VPNRouter.Core;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 
@@ -10,93 +5,75 @@ namespace VPNRouter.Tests;
 
 public class ConfigGeneratorDnsTunnelTests
 {
-    private const string Uuid = "11111111-1111-1111-1111-111111111111";
-
-    private static Profile DiscordProfile() => new()
+    private static VlessServerEntry Supported() => new()
     {
-        Name = "T",
-        DnsMode = "vpn_only",
-        Processes = new() { new ProcessRule { Name = "Discord.exe", ScanPatterns = new[] { "Discord.exe" } } }
+        Name = "Shared name",
+        Server = "vless.example.org",
+        Port = 443,
+        Security = "none",
+        Uuid = "11111111-1111-1111-1111-111111111111",
     };
 
-    private static AppSettings DnsTunnelSettings() => new()
+    private static VlessServerEntry Retired()
     {
-        App = new AppConfig
-        {
-            LogLevel = "info",
-            BypassRussianTraffic = false,
-            ConfigMode = "subscribe",
-            ActiveSubscriptionServer = "Emergency",
-            Subscriptions = new List<SubscriptionEntry>
-            {
-                new()
-                {
-                    Name = "dt-sub",
-                    Url = "https://example.com",
-                    Enabled = true,
-                    Servers = new List<VlessServerEntry>
-                    {
-                        new()
-                        {
-                            Protocol = "dns-tunnel",
-                            Name = "Emergency",
-                            Server = "tunnel.example.org",
-                            DnsDomain = "tunnel.example.org",
-                            DnsResolvers = new List<string> { "195.208.4.1:53", "195.208.5.1:53" },
-                            DnsLeafCertPem = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----",
-                            Uuid = Uuid,
-                        }
-                    }
-                }
-            }
-        },
-        Tun = new TunSettings { InterfaceName = "VPNRouter-TUN", Ipv4Address = "172.19.0.1/30", Mtu = 9000, AutoRoute = true, StrictRoute = false },
-        Dns = new DnsSettings { VpnDns = "https://1.1.1.1/dns-query", Strategy = "ipv4_only" },
-        SingBox = new SingBoxSettings { ClashApi = "127.0.0.1:9090" },
-        Vless = new VlessConfig()
-    };
-
-    [Fact]
-    public void Generate_DnsTunnelServer_ProxyTargetsLocalSlipstreamPort_NoTls()
-    {
-        var settings = DnsTunnelSettings();
-        Assert.Single(VlessServersResolver.Resolve(settings));
-        var config = ConfigGenerator.Generate(DiscordProfile(), new[] { "Discord.exe" }, settings);
-
-        var proxy = config.Outbounds.FirstOrDefault(o => o.Tag == "proxy");
-        Assert.NotNull(proxy);
-        Assert.Equal("vless", proxy!.Type);
-        Assert.Equal("127.0.0.1", proxy.Server);
-        Assert.Equal(SlipstreamManager.DefaultLocalPort, proxy.ServerPort);
-        Assert.Equal(Uuid, proxy.Uuid);
-        Assert.Null(proxy.Tls);
-        Assert.True(string.IsNullOrEmpty(proxy.Flow));
+        var row = Supported();
+        row.Protocol = "dns-tunnel";
+        row.Server = row.DnsDomain = "retired.example.org";
+        return row;
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Generate_DnsTunnel_FullTunnel_ExcludesOnlySlipstreamBeforeHijackDns(bool useSystemResolvers)
+    public void Generate_PersistedLoneRetiredRow_RefusesToGenerate(bool lostProtocol)
     {
-        var settings = DnsTunnelSettings();
-        settings.App.RoutingMode = "full";
-        var entry = settings.App.Subscriptions[0].Servers[0];
-        entry.DnsUseSystemResolver = useSystemResolvers;
-        entry.DnsResolvers = ["192.0.2.10:53", "[2001:db8::10]:853"];
-        entry.DnsAuthoritative = ["198.51.100.20:53"];
+        var retired = Retired();
+        if (lostProtocol) retired.Protocol = "vless";
+        var saved = new AppSettings { Vless = new() { Servers = [retired], ActiveServer = retired.Name } };
+        saved.App.BypassRussianTraffic = false;
+        var settings = SettingsLoader.Copy(saved);
+
+        Assert.Empty(VlessServersResolver.Resolve(settings));
+        Assert.Single(settings.Vless.Servers);
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            ConfigGenerator.Generate(new Profile(), [], settings));
+        Assert.Contains("dns-tunnel", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(retired.Name, settings.Vless.ActiveServer);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Resolve_MixedFeedWithSavedRetiredSelection_KeepsSupportedRowWithoutRebinding(bool exact)
+    {
+        var supported = Supported();
+        var retired = Retired();
+        var feed = new SubscriptionEntry { Url = "https://example.org/feed", Servers = [supported, retired] };
+        var key = exact ? SubscriptionEntry.RowKey(retired) : null;
+        var saved = new AppSettings
+        {
+            App = new()
+            {
+                ConfigMode = "subscribe", BypassRussianTraffic = false, Subscriptions = [feed],
+                ActiveSubscriptionServer = retired.Name, ActiveSubscriptionId = feed.Id, ActiveSubscriptionRow = key,
+            },
+        };
+        var settings = SettingsLoader.Copy(saved);
+
+        var available = Assert.Single(VlessServersResolver.Resolve(settings));
+        Assert.Equal(supported.Server, available.Server);
+        Assert.Equal(2, settings.App.Subscriptions[0].Servers.Count);
+        Assert.Empty(VlessServersResolver.GetActiveServers(settings));
+        var error = await Assert.ThrowsAsync<UnsupportedServerOptionException>(() =>
+            SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: false, ct: TestContext.Current.CancellationToken));
+        Assert.Contains("dns-tunnel", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(key, settings.App.ActiveSubscriptionRow);
+        Assert.Equal(retired.Name, settings.App.ActiveSubscriptionServer);
+
+        settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(available);
         Assert.Single(VlessServersResolver.Resolve(settings));
-        var config = ConfigGenerator.Generate(DiscordProfile(), new[] { "Discord.exe" }, settings);
-
-        var rules = config.Route.Rules;
-        int hijackIdx = rules.FindIndex(r => r.Action == "hijack-dns");
-        Assert.True(hijackIdx >= 0, "hijack-dns rule must exist");
-
-        var helperRule = Assert.Single(rules.Take(hijackIdx).Where(rule => rule.Outbound == "direct"));
-        Assert.Equal("route", helperRule.Action);
-        Assert.Equal(Path.GetFileName(AppPaths.SlipstreamExePath), Assert.Single(helperRule.ProcessName!));
-        Assert.Null(helperRule.IpCidr);
-        Assert.DoesNotContain(rules, rule => rule.Outbound == "direct" && rule.IpCidr is { Count: > 0 });
-        Assert.Equal("proxy", config.Route.Final);
+        var config = ConfigGenerator.Generate(new Profile(), [], settings);
+        Assert.Equal(supported.Server, Assert.Single(config.Outbounds, outbound => outbound.Tag == "proxy").Server);
     }
 
     [Theory]
@@ -104,58 +81,19 @@ public class ConfigGeneratorDnsTunnelTests
     [InlineData(true)]
     public void Generate_NormalVless_NoSlipstreamExclusion(bool hasResidualDnsSettings)
     {
-        var settings = DnsTunnelSettings();
-        settings.App.RoutingMode = "full";
-        var entry = new VlessServerEntry
-        {
-            Protocol = "vless", Name = "Normal", Server = "vless.example.org", Port = 443, Uuid = Uuid
-        };
+        var entry = Supported();
         if (hasResidualDnsSettings) entry.DnsResolvers = ["192.0.2.10:53"];
-        settings.App.Subscriptions[0].Servers = [entry];
-        settings.App.ActiveSubscriptionServer = "Normal";
+        var settings = new AppSettings
+        {
+            App = new() { RoutingMode = "full", BypassRussianTraffic = false },
+            Vless = new() { Servers = [entry], ActiveServer = entry.Name },
+        };
+
         Assert.Single(VlessServersResolver.Resolve(settings));
-        var config = ConfigGenerator.Generate(DiscordProfile(), new[] { "Discord.exe" }, settings);
+        var config = ConfigGenerator.Generate(new Profile(), ["Discord.exe"], settings);
 
         Assert.Equal(entry.Server, Assert.Single(config.Outbounds, outbound => outbound.Tag == "proxy").Server);
-        var helperName = Path.GetFileName(AppPaths.SlipstreamExePath);
-        Assert.DoesNotContain(config.Route.Rules, r =>
-            r.ProcessName?.Contains(helperName) == true);
-    }
-
-    [Fact]
-    public void Generate_DnsTunnel_FullTunnel_PassesSingBoxCheck()
-    {
-        const string singBoxPath = @"C:\ProgramData\VPNRouter\bin\sing-box.exe";
-        if (!File.Exists(singBoxPath)) return;
-
-        var settings = DnsTunnelSettings();
-        settings.App.RoutingMode = "full";
-        Assert.Single(VlessServersResolver.Resolve(settings));
-        var config = ConfigGenerator.Generate(DiscordProfile(), new[] { "Discord.exe" }, settings);
-        var json = ConfigGenerator.Serialize(config);
-
-        var tempPath = Path.Combine(Path.GetTempPath(), $"vpnrouter-dnstunnel-{Guid.NewGuid()}.json");
-        try
-        {
-            File.WriteAllText(tempPath, json);
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = singBoxPath,
-                Arguments = $"check -c \"{tempPath}\"",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            using var proc = System.Diagnostics.Process.Start(psi)!;
-            var stderr = proc.StandardError.ReadToEnd();
-            proc.WaitForExit(10000);
-            Assert.True(proc.ExitCode == 0,
-                $"sing-box check failed on dns-tunnel config (exit {proc.ExitCode}):\n{stderr}\n\nConfig:\n{json}");
-        }
-        finally
-        {
-            if (File.Exists(tempPath)) File.Delete(tempPath);
-        }
+        Assert.DoesNotContain(config.Route.Rules, rule =>
+            rule.ProcessName?.Any(name => Path.GetFileNameWithoutExtension(name) == "slipstream-client") == true);
     }
 }

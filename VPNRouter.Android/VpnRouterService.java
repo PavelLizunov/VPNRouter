@@ -33,7 +33,6 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
-import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
@@ -89,11 +88,6 @@ public final class VpnRouterService extends VpnService {
     public static final String EXTRA_STATS_CONN = "stats_conn";
     public static final String EXTRA_STATS_AT = "stats_at_elapsed_ms";
     public static final String EXTRA_ERROR_MESSAGE = "error_message";
-    public static final String EXTRA_DNS_TUNNEL_DOMAIN = "dns_tunnel_domain";
-    public static final String EXTRA_DNS_TUNNEL_RESOLVERS = "dns_tunnel_resolvers";
-    public static final String EXTRA_DNS_TUNNEL_CERT = "dns_tunnel_cert";
-    public static final String EXTRA_DNS_TUNNEL_PORT = "dns_tunnel_port";
-    public static final String EXTRA_DNS_TUNNEL_USE_SYSTEM_RESOLVER = "dns_tunnel_use_system_resolver";
 
     private static final int NOTIFICATION_ID = 100;
     private static final String NOTIFICATION_CHANNEL_ID = "vpnrouter_tunnel";
@@ -111,6 +105,8 @@ public final class VpnRouterService extends VpnService {
     // Single connection-state record read by the quick-settings tile and the app screen
     // (VPNRouter.Core VpnStateCodec parses these four words; this service is the only writer).
     public static final String ACTION_TILE_START = "com.ninitux.vpnrouter.TILE_START";
+    // Installed by the managed tile in this process before dispatching ACTION_TILE_START.
+    private static volatile java.util.concurrent.Callable<Boolean> tileSelectionSupported;
     private static final String UI_COMMAND = AndroidTunnelStart.COMMAND;
     private static final String STATE_EVENT = "vpn_state_event";
     private static final String STATE_COMMAND = "vpn_state_command";
@@ -147,11 +143,6 @@ public final class VpnRouterService extends VpnService {
     private String[] pendingPerAppPackages;
     private String pendingPerAppPrefs;
     private volatile String establishedAppPolicy;
-    private String pendingDnsTunnelDomain;
-    private String[] pendingDnsTunnelResolvers;
-    private String pendingDnsTunnelCert;
-    private int pendingDnsTunnelPort;
-    private boolean pendingDnsTunnelUseSystemResolver;
     private volatile CommandServer commandServer;
     private AndroidTunnelSession session;
     private static final AndroidTunnelClose closing = new AndroidTunnelClose();
@@ -428,9 +419,12 @@ public final class VpnRouterService extends VpnService {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         String uiCommand = intent == null ? null : intent.getStringExtra(UI_COMMAND);
         String restartTicket = intent == null ? null : intent.getStringExtra(RESTART_TICKET);
+        boolean explicitRestore = ACTION_TILE_START.equals(action);
+        // The external control receiver also sends TILE_START, without a tile reservation.
+        boolean tileStart = explicitRestore && uiCommand != null;
         boolean scheduledRestart = ACTION_RESTART.equals(action);
         final String origin;
-        if (uiCommand == null && (ACTION_STOP.equals(action) || ACTION_START.equals(action) || ACTION_TILE_START.equals(action))) {
+        if (uiCommand == null && (ACTION_STOP.equals(action) || ACTION_START.equals(action) || explicitRestore)) {
             origin = java.util.UUID.randomUUID().toString();
             supersedeUiCommand(prefs, origin);
         } else {
@@ -438,7 +432,7 @@ public final class VpnRouterService extends VpnService {
         }
         AndroidTunnelStart start = new AndroidTunnelStart(VpnRouterService.class, key -> prefs.getString(key, null),
                 () -> !ended && !stopRequested, origin,
-                uiCommand != null || ACTION_START.equals(action) || ACTION_TILE_START.equals(action));
+                uiCommand != null || ACTION_START.equals(action) || explicitRestore);
         if (scheduledRestart && (restartTicket == null || !restartTicket.equals(prefs.getString(RESTART_TICKET, null)))) {
             submitCommand(startId, start, () -> { if (commandServer == null) finishCommand(startId); });
             return START_NOT_STICKY;
@@ -459,11 +453,6 @@ public final class VpnRouterService extends VpnService {
             final String[] allowed = intent.getStringArrayExtra(EXTRA_ALLOWED_PACKAGES);
             final String perAppMode = intent.getStringExtra(EXTRA_PER_APP_MODE);
             final String[] perAppPkgs = intent.getStringArrayExtra(EXTRA_PER_APP_PACKAGES);
-            final String dnsDomain = intent.getStringExtra(EXTRA_DNS_TUNNEL_DOMAIN);
-            final String[] dnsResolvers = intent.getStringArrayExtra(EXTRA_DNS_TUNNEL_RESOLVERS);
-            final String dnsCert = intent.getStringExtra(EXTRA_DNS_TUNNEL_CERT);
-            final int dnsPort = intent.getIntExtra(EXTRA_DNS_TUNNEL_PORT, 7001);
-            final boolean dnsUseSystem = intent.getBooleanExtra(EXTRA_DNS_TUNNEL_USE_SYSTEM_RESOLVER, false);
             submitCommand(startId, start, new Runnable() {
                 @Override
                 public void run() {
@@ -494,17 +483,12 @@ public final class VpnRouterService extends VpnService {
                         reportStartFailure(e, commandServer != null);
                         return;
                     }
-                    startTunnel(() -> prepareTunnelConfig(cfg, mode, packages, dnsDomain), () -> {
+                    startTunnel(() -> prepareTunnelConfig(cfg, mode, packages), () -> {
                         pendingConfigJson = cfg;
                         pendingProbeManagedDnstt = probeManagedDnstt;
                         pendingPerAppMode = mode;
                         pendingPerAppPackages = packages;
                         pendingPerAppPrefs = sourcePrefs;
-                        pendingDnsTunnelDomain = dnsDomain;
-                        pendingDnsTunnelResolvers = dnsResolvers;
-                        pendingDnsTunnelCert = dnsCert;
-                        pendingDnsTunnelPort = dnsPort;
-                        pendingDnsTunnelUseSystemResolver = dnsUseSystem;
                     });
                 }
             });
@@ -519,9 +503,10 @@ public final class VpnRouterService extends VpnService {
             });
             return START_NOT_STICKY;
         } else {
-            Log.i(LOG_TAG, "AND-NETRES: system-initiated start (action=" + action
+            String initiator = tileStart ? "tile" : explicitRestore ? "external" : "system";
+            Log.i(LOG_TAG, "AND-NETRES: " + initiator + "-initiated start (action=" + action
                     + ") — attempting last-good config restore");
-            if (!ensureForegroundStarted(startId, start)) {
+            if (!ensureForegroundStarted(startId, start, tileStart)) {
                 return START_NOT_STICKY;
             }
             submitCommand(startId, start, new Runnable() {
@@ -533,7 +518,7 @@ public final class VpnRouterService extends VpnService {
                     }
                     if (scheduledRestart) prefs.edit().remove(RESTART_TICKET).apply();
                     if (!start.current()) {
-                        if (commandServer == null) finishCommand(startId);
+                        finishSupersededStart(startId, start, tileStart);
                         return;
                     }
                     if (commandServer != null) {
@@ -544,9 +529,16 @@ public final class VpnRouterService extends VpnService {
                                 broadcastTunnelEvent(new Intent(ACTION_TUNNEL_UP));
                             });
                         }
+                    } else if (!start.current(() -> allowTileRestore(tileStart))) {
+                        if (!start.current()) finishSupersededStart(startId, start, tileStart);
+                        return;
+                    } else if (prefs.contains(KEY_LAST_GOOD_DNS_TUNNEL_DOMAIN)) {
+                        // Old clients wrote this marker only for a cached Slipstream route.
+                        // Leave its configuration untouched for rollback.
+                        reportFailure("retired-transport", false);
                     } else if (loadLastGoodConfig()) {
                         startTunnel(() -> prepareTunnelConfig(pendingConfigJson, pendingPerAppMode,
-                                pendingPerAppPackages, pendingDnsTunnelDomain), () -> { });
+                                pendingPerAppPackages), () -> { }, tileStart);
                     } else {
                         Log.w(LOG_TAG, "AND-NETRES: no last-good config saved; "
                                 + "user must launch app and tap Connect at least once");
@@ -565,6 +557,10 @@ public final class VpnRouterService extends VpnService {
     }
 
     private boolean ensureForegroundStarted(int startId, AndroidTunnelStart start) {
+        return ensureForegroundStarted(startId, start, false);
+    }
+
+    private boolean ensureForegroundStarted(int startId, AndroidTunnelStart start, boolean tileStart) {
         try {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(NOTIFICATION_ID, buildNotification(),
@@ -574,9 +570,43 @@ public final class VpnRouterService extends VpnService {
             }
             return true;
         } catch (Exception e) {
-            submitCommand(startId, start, () -> reportFailure("foreground-start-blocked", commandServer != null));
+            submitCommand(startId, start, () -> {
+                if (!start.current()) finishSupersededStart(startId, start, tileStart);
+                else reportFailure("foreground-start-blocked", commandServer != null);
+            });
             return false;
         }
+    }
+
+    private boolean allowTileRestore(boolean tileStart) {
+        if (!tileStart || isTileSelectionSupported()) return true;
+        reportFailure("retired-transport", false);
+        return false;
+    }
+
+    private boolean isTileSelectionSupported() {
+        java.util.concurrent.Callable<Boolean> check = tileSelectionSupported;
+        try {
+            if (check != null && Boolean.TRUE.equals(check.call())) return true;
+        } catch (Exception e) {
+            Log.w(LOG_TAG, "Tile selection check failed: " + e.getClass().getSimpleName());
+        }
+        return false;
+    }
+
+    private void finishSupersededStart(int startId, AndroidTunnelStart start, boolean tileStart) {
+        if (commandServer != null) return;
+        if (tileStart && start.command != null) {
+            synchronized (VpnRouterService.class) {
+                SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+                if (STATE_CONNECTING.equals(prefs.getString(KEY_VPN_STATE, null))
+                        && start.command.equals(prefs.getString(STATE_COMMAND, null))) {
+                    writeVpnState(STATE_DISCONNECTED, null);
+                    broadcastTunnelEvent(new Intent(ACTION_TUNNEL_DOWN));
+                }
+            }
+        }
+        finishCommand(startId);
     }
 
     private boolean publishVpnStateIfOwned(String expectedEvent, String state, String reason) {
@@ -642,7 +672,7 @@ public final class VpnRouterService extends VpnService {
         }
     }
 
-    private String prepareTunnelConfig(String json, String mode, String[] packages, String dnsDomain) {
+    private String prepareTunnelConfig(String json, String mode, String[] packages) {
         try {
             LibboxRuntime.ensureSetup(this);
             if (json == null || json.isEmpty()) throw new IllegalArgumentException("VPN configuration is missing");
@@ -650,7 +680,7 @@ public final class VpnRouterService extends VpnService {
             // Both live switches and cached restores are validated before changing the active tunnel.
             AndroidTunnelPolicy.checkDeclaredPackages(json, mode);
             String checked = AndroidTunnelPolicy.prepare(Libbox.formatConfig(json).getValue(), mode,
-                    dnsDomain != null && !dnsDomain.isEmpty(), selected, pkg -> {
+                    selected, pkg -> {
                         try {
                             getPackageManager().getApplicationInfo(pkg, 0);
                             return true;
@@ -658,9 +688,6 @@ public final class VpnRouterService extends VpnService {
                             return false;
                         }
                     }, getFilesDir());
-            if (dnsDomain != null && !dnsDomain.isEmpty() && !SlipstreamNative.isAvailable()) {
-                throw new IllegalArgumentException("DNS-tunnel support is unavailable on this device");
-            }
             Libbox.checkConfig(checked);
             return checked;
         } catch (Exception | LinkageError e) {
@@ -670,17 +697,22 @@ public final class VpnRouterService extends VpnService {
     }
 
     private void startTunnel(AndroidTunnelStart.Preflight preflight, Runnable select) {
+        startTunnel(preflight, select, false);
+    }
+
+    private void startTunnel(AndroidTunnelStart.Preflight preflight, Runnable select, boolean tileStart) {
         AndroidTunnelStart start = executingStart;
+        AndroidTunnelStart.Available permitted = () -> allowTileRestore(tileStart);
         AndroidTunnelSession previous = session;
         CommandServer previousServer = commandServer;
-        String tunnelConfig = start.prepareAndClaim(preflight, () -> {
+        String tunnelConfig = start.prepareAndClaim(preflight, permitted, () -> {
             select.run();
             writeVpnState(STATE_CONNECTING, null);
             setTunnelLive(false);
             detachTunnel();
         });
         if (tunnelConfig == null) {
-            if (!start.current() && commandServer == null) finishCommand(executingStartId);
+            if (!start.current()) finishSupersededStart(executingStartId, start, tileStart);
             return;
         }
         String connectingEvent = serviceStateEvent;
@@ -705,17 +737,15 @@ public final class VpnRouterService extends VpnService {
             tunnelSessionId = java.util.UUID.randomUUID().toString();
             establishedAppPolicy = null;
             acquireConnectWakeLock();
-            if (!start.current()) return;
-            startSlipstreamIfNeeded();
-            if (!start.current()) return;
-            startLibboxService(tunnelConfig);
+            if (!start.current(permitted)) return;
+            startLibboxService(tunnelConfig, tileStart);
             attempt.requireEstablishedTun();
             if (pendingProbeManagedDnstt && !DnsttReadyProbe.ready(start)) {
                 retireTunnel();
                 if (start.current()) reportFailure("proxy-unreachable", false);
                 return;
             }
-            if (start.commit(() -> {
+            if (start.commit(permitted, () -> {
                 if (session != attempt) throw new IllegalStateException("tunnel-closing");
                 attempt.requireEstablishedTun();
                 persistLastGoodConfig();
@@ -727,7 +757,7 @@ public final class VpnRouterService extends VpnService {
             })) startStatsPoller();
         } catch (Exception | LinkageError e) {
             retireTunnel();
-            if (!ended) reportFailure("start-failed", false);
+            if (!ended && start.current(permitted)) reportFailure("start-failed", false);
         } finally {
             if (liveService != this) {
                 retireTunnel();
@@ -858,12 +888,7 @@ public final class VpnRouterService extends VpnService {
                 case "This endpoint is incompatible with per-app VPN":
                 case "Tor's SOCKS listener is incompatible with per-app VPN":
                 case "ACME challenge listeners are incompatible with per-app VPN":
-                case "The DNS tunnel's local listener is incompatible with per-app VPN":
                     code = "per-app-listener";
-                    break;
-                case "dns-unavailable":
-                case "DNS-tunnel support is unavailable on this device":
-                    code = "dns-unavailable";
                     break;
                 case "Unsupported TUN DNS mode":
                 case "Android cannot use a wildcard or loopback VPN DNS server":
@@ -916,31 +941,12 @@ public final class VpnRouterService extends VpnService {
             } else {
                 editor.remove(KEY_LAST_GOOD_PER_APP_PACKAGES);
             }
-            if (pendingDnsTunnelDomain != null && !pendingDnsTunnelDomain.isEmpty()) {
-                editor.putString(KEY_LAST_GOOD_DNS_TUNNEL_DOMAIN, pendingDnsTunnelDomain);
-                editor.putString(KEY_LAST_GOOD_DNS_TUNNEL_CERT,
-                        pendingDnsTunnelCert != null ? pendingDnsTunnelCert : "");
-                editor.putInt(KEY_LAST_GOOD_DNS_TUNNEL_PORT,
-                        pendingDnsTunnelPort > 0 ? pendingDnsTunnelPort : 7001);
-                editor.putBoolean(KEY_LAST_GOOD_DNS_TUNNEL_USE_SYSTEM_RESOLVER,
-                        pendingDnsTunnelUseSystemResolver);
-                if (pendingDnsTunnelResolvers != null && pendingDnsTunnelResolvers.length > 0) {
-                    StringBuilder rb = new StringBuilder();
-                    for (int i = 0; i < pendingDnsTunnelResolvers.length; i++) {
-                        if (i > 0) rb.append('\n');
-                        rb.append(pendingDnsTunnelResolvers[i] != null ? pendingDnsTunnelResolvers[i] : "");
-                    }
-                    editor.putString(KEY_LAST_GOOD_DNS_TUNNEL_RESOLVERS, rb.toString());
-                } else {
-                    editor.remove(KEY_LAST_GOOD_DNS_TUNNEL_RESOLVERS);
-                }
-            } else {
-                editor.remove(KEY_LAST_GOOD_DNS_TUNNEL_DOMAIN);
-                editor.remove(KEY_LAST_GOOD_DNS_TUNNEL_RESOLVERS);
-                editor.remove(KEY_LAST_GOOD_DNS_TUNNEL_CERT);
-                editor.remove(KEY_LAST_GOOD_DNS_TUNNEL_PORT);
-                editor.remove(KEY_LAST_GOOD_DNS_TUNNEL_USE_SYSTEM_RESOLVER);
-            }
+            // The cached configuration and its legacy sidecar metadata are replaced together.
+            editor.remove(KEY_LAST_GOOD_DNS_TUNNEL_DOMAIN);
+            editor.remove(KEY_LAST_GOOD_DNS_TUNNEL_RESOLVERS);
+            editor.remove(KEY_LAST_GOOD_DNS_TUNNEL_CERT);
+            editor.remove(KEY_LAST_GOOD_DNS_TUNNEL_PORT);
+            editor.remove(KEY_LAST_GOOD_DNS_TUNNEL_USE_SYSTEM_RESOLVER);
             editor.apply();
             Log.i(LOG_TAG, "AND-NETRES: persisted last-good config ("
                     + pendingConfigJson.length() + " chars, perAppMode="
@@ -980,17 +986,6 @@ public final class VpnRouterService extends VpnService {
                 pendingPerAppPackages = current.packages.toArray(new String[0]);
             }
             pendingPerAppPrefs = current.snapshot();
-            pendingDnsTunnelDomain = prefs.getString(KEY_LAST_GOOD_DNS_TUNNEL_DOMAIN, null);
-            if (pendingDnsTunnelDomain != null && pendingDnsTunnelDomain.isEmpty()) {
-                pendingDnsTunnelDomain = null;
-            }
-            pendingDnsTunnelCert = prefs.getString(KEY_LAST_GOOD_DNS_TUNNEL_CERT, null);
-            pendingDnsTunnelPort = prefs.getInt(KEY_LAST_GOOD_DNS_TUNNEL_PORT, 7001);
-            pendingDnsTunnelUseSystemResolver =
-                    prefs.getBoolean(KEY_LAST_GOOD_DNS_TUNNEL_USE_SYSTEM_RESOLVER, false);
-            String packedResolvers = prefs.getString(KEY_LAST_GOOD_DNS_TUNNEL_RESOLVERS, null);
-            pendingDnsTunnelResolvers = (packedResolvers == null || packedResolvers.isEmpty())
-                    ? new String[0] : packedResolvers.split("\n");
             Log.i(LOG_TAG, "AND-NETRES: loaded last-good config (" + json.length()
                     + " chars, perAppMode=" + pendingPerAppMode
                     + ", packages=" + pendingPerAppPackages.length + ")");
@@ -1030,119 +1025,12 @@ public final class VpnRouterService extends VpnService {
         }
     }
 
-    private void startLibboxService(String tunnelConfig) throws Exception {
+    private void startLibboxService(String tunnelConfig, boolean tileStart) throws Exception {
         VpnRouterPlatformInterface platform = new VpnRouterPlatformInterface(this, session, executingStart,
-                pendingPerAppMode, pendingPerAppPackages);
+                pendingPerAppMode, pendingPerAppPackages, tileStart);
         commandServer = LibboxRuntime.startChecked(tunnelConfig, platform, true);
 
         Log.i(LOG_TAG, "libbox service started successfully");
-    }
-
-    private void startSlipstreamIfNeeded() throws Exception {
-        if (pendingDnsTunnelDomain == null || pendingDnsTunnelDomain.isEmpty()) {
-            return;
-        }
-        int port = pendingDnsTunnelPort > 0 ? pendingDnsTunnelPort : 7001;
-        String[] resolvers = pendingDnsTunnelResolvers != null
-                ? pendingDnsTunnelResolvers : new String[0];
-        if (pendingDnsTunnelUseSystemResolver) {
-            String[] sys = readSystemResolvers();
-            if (sys.length > 0) {
-                Log.i(LOG_TAG, "dns-tunnel: system-resolver mode — using " + sys.length
-                        + " OS resolver(s) over " + resolvers.length + " link resolver(s)");
-                resolvers = sys;
-            } else {
-                Log.w(LOG_TAG, "dns-tunnel: system-resolver mode but no OS resolver discovered — "
-                        + "falling back to " + resolvers.length + " link resolver(s)");
-            }
-        }
-        String certPath = "";
-        if (pendingDnsTunnelCert != null && !pendingDnsTunnelCert.isEmpty()) {
-            java.io.File certFile = new java.io.File(getFilesDir(), "slipstream-cert.pem");
-            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(certFile)) {
-                fos.write(pendingDnsTunnelCert.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            }
-            certPath = certFile.getAbsolutePath();
-            Log.i(LOG_TAG, "dns-tunnel: wrote leaf cert to " + certPath);
-        }
-        Log.i(LOG_TAG, "dns-tunnel: starting Slipstream front on 127.0.0.1:" + port
-                + " (domain=" + pendingDnsTunnelDomain + ", resolvers=" + resolvers.length + ")");
-        if (!executingStart.current()) throw new IllegalStateException("tunnel-closing");
-        boolean spawned = SlipstreamNative.nativeStart(
-                certPath,
-                pendingDnsTunnelDomain,
-                port,
-                resolvers);
-        if (!spawned) {
-            throw new Exception("dns-tunnel: Slipstream nativeStart returned false");
-        }
-        session.sidecarStarted(SlipstreamNative::nativeStop);
-        if (!waitForLocalPort(port, 8_000L)) {
-            throw new Exception("dns-tunnel: Slipstream front did not start listening on 127.0.0.1:" + port);
-        }
-        Log.i(LOG_TAG, "dns-tunnel: Slipstream front is listening on 127.0.0.1:" + port);
-    }
-
-    private String[] readSystemResolvers() {
-        java.util.List<String> out = new java.util.ArrayList<>();
-        try {
-            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-            if (cm == null) return new String[0];
-            java.util.List<Network> nets = new java.util.ArrayList<>();
-            Network active = cm.getActiveNetwork();
-            if (active != null) nets.add(active);
-            for (Network n : cm.getAllNetworks()) {
-                if (!nets.contains(n)) nets.add(n);
-            }
-            for (Network net : nets) {
-                LinkProperties lp = cm.getLinkProperties(net);
-                if (lp == null || lp.getDnsServers() == null) continue;
-                for (java.net.InetAddress a : lp.getDnsServers()) {
-                    if (!(a instanceof java.net.Inet4Address)) continue;
-                    if (a.isLoopbackAddress() || a.isLinkLocalAddress()) continue;
-                    String h = a.getHostAddress();
-                    if (h == null) continue;
-                    String ep = h + ":53";
-                    if (!out.contains(ep)) out.add(ep);
-                }
-                if (!out.isEmpty()) break;
-            }
-        } catch (Exception e) {
-            Log.w(LOG_TAG, "dns-tunnel: readSystemResolvers threw: " + e.getMessage());
-        }
-        return out.toArray(new String[0]);
-    }
-
-    private boolean waitForLocalPort(int port, long timeoutMs) {
-        final java.util.concurrent.atomic.AtomicBoolean ok =
-                new java.util.concurrent.atomic.AtomicBoolean(false);
-        Thread probe = new Thread(() -> {
-            long deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs;
-            while (android.os.SystemClock.elapsedRealtime() < deadline) {
-                java.net.Socket s = new java.net.Socket();
-                try {
-                    s.connect(new java.net.InetSocketAddress("127.0.0.1", port), 500);
-                    ok.set(true);
-                    return;
-                } catch (Exception ignored) {
-                } finally {
-                    try { s.close(); } catch (Exception ignored) { }
-                }
-                try {
-                    Thread.sleep(200);
-                } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-            }
-        }, "slipstream-portcheck");
-        probe.start();
-        try {
-            probe.join(timeoutMs + 2000);
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-        }
-        return ok.get();
     }
 
     private android.content.BroadcastReceiver screenStateReceiver;
@@ -1250,13 +1138,12 @@ public final class VpnRouterService extends VpnService {
         if (old == null) return;
         stopStatsPoller();
         closeReporter = this;
-        // The barrier stays closed until main is idle and every descriptor and sidecar is gone.
+        // The barrier stays closed until main is idle and every descriptor is closed.
         closing.add(old, SystemClock.elapsedRealtime());
         // stopMain already bounds the wait and its gate survives a failed/partial start.
         if (server != null && !LibboxRuntime.stopMain(server)) {
             Log.w(LOG_TAG, "Waiting for native tunnel shutdown");
         }
-        old.stopSidecar(4000);
         if (closing.closed(LibboxRuntime.isMainIdle())) {
             closeReporter = null;
         } else {
@@ -1485,7 +1372,8 @@ public final class VpnRouterService extends VpnService {
         return id != 0 ? id : android.R.drawable.ic_lock_idle_lock;
     }
 
-    private ParcelFileDescriptor establishTun(TunOptions options, String mode, String[] packages, AndroidTunnelStart start) throws Exception {
+    private ParcelFileDescriptor establishTun(TunOptions options, String mode, String[] packages, AndroidTunnelStart start,
+                                               boolean tileStart) throws Exception {
         Builder builder = new Builder()
                 .setSession("Virtual Penguin Network")
                 .setMtu(options.getMTU());
@@ -1550,7 +1438,9 @@ public final class VpnRouterService extends VpnService {
                 .put("RequestedMode", mode == null ? "off" : mode)
                 .put("RequestedPackages", new org.json.JSONArray(selected)).toString();
         requireMainStartPermitted(start);
-        ParcelFileDescriptor pfd = builder.establish();
+        ParcelFileDescriptor pfd = tileStart && establishedStart != start
+                ? start.establishTileTun(this::isTileSelectionSupported, builder::establish)
+                : builder.establish();
         if (pfd == null) {
             throw new Exception("VpnService.Builder.establish returned null");
         }
@@ -1628,25 +1518,27 @@ public final class VpnRouterService extends VpnService {
         private final AndroidTunnelStart start;
         private final String mode;
         private final String[] packages;
+        private final boolean tileStart;
 
         private InterfaceUpdateListener defaultListener;
         private ConnectivityManager.NetworkCallback defaultCallback;
         private boolean firstUpdateFired = false;
 
         VpnRouterPlatformInterface(VpnRouterService service, AndroidTunnelSession session, AndroidTunnelStart start,
-                                   String mode, String[] packages) {
+                                   String mode, String[] packages, boolean tileStart) {
             this.service = service;
             this.session = session;
             this.start = start;
             this.mode = mode;
             this.packages = packages == null ? null : packages.clone();
+            this.tileStart = tileStart;
         }
 
         @Override
         public int openTun(TunOptions options) throws Exception {
             ParcelFileDescriptor pfd = session.openTun(() -> {
                 service.requireMainStartPermitted(start);
-                return service.establishTun(options, mode, packages, start);
+                return service.establishTun(options, mode, packages, start, tileStart);
             }, ParcelFileDescriptor::getFileDescriptor);
             service.requireMainStartPermitted(start);
             return pfd.getFd();

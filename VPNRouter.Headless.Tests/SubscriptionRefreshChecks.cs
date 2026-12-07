@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
+using VPNRouter.Headless.Features;
 using VPNRouter.Headless.Protocol;
 using VPNRouter.Headless.Storage;
 
@@ -27,6 +28,12 @@ public static class SubscriptionRefreshChecks
                 await CheckRequiredDetourAsync(Path.Combine(root, "detour-" + scenario), scenario);
             await CheckRejectedChainAsync(Path.Combine(root, "chain"), refreshAll: false);
             await CheckRejectedChainAsync(Path.Combine(root, "chain-batch"), refreshAll: true);
+            await CheckRetiredTransportAsync(Path.Combine(root, "retired-transport"));
+            await CheckRetiredPinDuringSuccessfulRefreshAsync(Path.Combine(root, "retired-chain-name"));
+            await CheckManualFallbackWithRetiredCacheAsync(Path.Combine(root, "retired-cache-fallback"), mirror: false);
+            await CheckManualFallbackWithRetiredCacheAsync(Path.Combine(root, "retired-mirror-fallback"), mirror: true);
+            await CheckManualFallbackWithRetiredCacheAsync(Path.Combine(root, "retired-mirror-legacy-name"),
+                mirror: true, legacyName: true);
             await CheckGeneratedMirrorAsync(Path.Combine(root, "generated-mirror"));
             await CheckGeneratedMirrorAsync(Path.Combine(root, "independent-ws-scalar"), ScalarProfile.WebSocket);
             await CheckGeneratedMirrorAsync(Path.Combine(root, "independent-tls-scalar"), ScalarProfile.Tls);
@@ -486,6 +493,122 @@ public static class SubscriptionRefreshChecks
             SubscriptionEntry.OutboundKey(resolved.Single()) == SubscriptionEntry.OutboundKey(scalarBefore)
             : resolved.Count == 0 && VlessServersResolver.GetActiveServers(reopened).Count == 0,
             "Reopening must admit the independent scalar route only, never the retired projection");
+    }
+
+    private static async Task CheckRetiredTransportAsync(string dir)
+    {
+        var storage = new ConfigStorage(dir);
+        var retired = new VlessServerEntry { Name = "node", Server = "retired.invalid", Protocol = "dns-tunnel" };
+        var supported = ServerUriParser.Parse("vless://00000000-0000-4000-8000-000000000001@supported.invalid:443?security=none#node");
+        supported.DnsResolvers = ["192.0.2.53"];
+        var source = Entry("retired");
+        source.Servers = [retired, .. source.Servers];
+        var replacement = Entry("supported");
+        replacement.Servers = [supported];
+        var settings = storage.GetSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [source, replacement];
+        settings.App.ActiveSubscriptionServer = retired.Name;
+        storage.SaveSettings(settings, storage.CurrentRevision);
+
+        SubscriptionFetcher.Http = new RefreshHttp((_, _) => Task.FromResult(Reply(RejectedBody)));
+        var refresh = await DispatchRefreshAsync(dir, storage.CurrentRevision, source.Id);
+        Assert(refresh.Error?.Code == "subscription_chain_unsupported", "The rejected feed must still fail");
+        var reopened = new ConfigStorage(dir);
+        var saved = reopened.GetSettings();
+        Assert(saved.App.Subscriptions.Single(feed => feed.Id == source.Id).Servers.Single().Server == retired.Server &&
+            VlessServersResolver.HasRetiredSelection(saved), "Refresh must retain the selected retired identity only");
+
+        var session = new FakeRouterSession();
+        await using var handler = new RouterBackendHandler(new RouterBackend(session, dir));
+        var dispatcher = new ProtocolDispatcher(handler);
+        var listed = await dispatcher.DispatchAsync(new(1, "list", "servers.list", JsonSerializer.SerializeToElement(new { })),
+            CancellationToken.None);
+        using var list = JsonDocument.Parse(listed.ToUtf8Bytes());
+        var visible = list.RootElement.GetProperty("result").GetProperty("items").EnumerateArray().Single();
+        Assert(visible.GetProperty("subscriptionId").GetString() == replacement.Id &&
+            !visible.GetProperty("selected").GetBoolean(), "The supported neighbor must be visible without becoming selected");
+
+        var revision = reopened.CurrentRevision;
+        var blocked = await dispatcher.DispatchAsync(new(1, "connect", "connect", JsonSerializer.SerializeToElement(new { revision })),
+            CancellationToken.None);
+        Assert(blocked.Error?.Code == "retired_transport" && session.ConnectCallCount == 0,
+            "The saved retired route must fail before starting a session");
+        var rejected = await dispatcher.DispatchAsync(new(1, "import", "servers.import", JsonSerializer.SerializeToElement(
+            new { revision, text = "dns-tunnel://private-fixture.invalid" })), CancellationToken.None);
+        Assert(rejected.Error?.Code == "retired_transport" &&
+            !Encoding.UTF8.GetString(rejected.ToUtf8Bytes()).Contains("private-fixture", StringComparison.Ordinal),
+            "Retired imports must report a fixed error without exposing the input");
+
+        var selected = await dispatcher.DispatchAsync(new(1, "select", "servers.select", JsonSerializer.SerializeToElement(
+            new { revision, id = visible.GetProperty("id").GetString() })), CancellationToken.None);
+        Assert(selected.Error == null &&
+            new ConfigStorage(dir).GetSettings().App.ActiveSubscriptionId == replacement.Id,
+            "An explicit supported replacement must still be selectable");
+    }
+
+    private static async Task CheckRetiredPinDuringSuccessfulRefreshAsync(string dir)
+    {
+        var storage = new ConfigStorage(dir);
+        var chain = Entry("chain");
+        const string uuid = "00000000-0000-4000-8000-000000000001";
+        chain.Servers =
+        [
+            ServerUriParser.Parse($"vless://{uuid}@exit.invalid:443?security=none&detour=upstream#node"),
+            ServerUriParser.Parse($"vless://{uuid}@hop.invalid:443?security=none&outbound=upstream#hop")
+        ];
+        var retired = Entry("retired");
+        retired.Servers = [new() { Name = "node", Server = "retired.invalid", Protocol = "dns-tunnel" }];
+        var other = Entry("other");
+        var settings = storage.GetSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [chain, retired, other];
+        settings.App.ActiveSubscriptionServer = "node";
+        storage.SaveSettings(settings, storage.CurrentRevision);
+
+        SubscriptionFetcher.Http = new RefreshHttp((_, _) => Task.FromResult(Reply(FreshBody)));
+        var response = await DispatchRefreshAsync(dir, storage.CurrentRevision, other.Id);
+        var saved = new ConfigStorage(dir).GetSettings();
+        Assert(response.Error == null && saved.App.Subscriptions.Single(feed => feed.Id == other.Id).Servers.Single().Name == "fresh",
+            "Refreshing the unrelated feed must still succeed");
+        Assert(saved.App.ActiveSubscriptionId == null && saved.App.ActiveSubscriptionRow == null &&
+            VlessServersResolver.HasRetiredSelection(saved) && VlessServersResolver.GetActiveServers(saved).Count == 0,
+            "Refresh must not bind a supported chain that shares the retired selection name");
+    }
+
+    private static async Task CheckManualFallbackWithRetiredCacheAsync(string dir, bool mirror, bool legacyName = false)
+    {
+        var storage = new ConfigStorage(dir);
+        var source = Entry("reject");
+        var cached = source.Servers.Single();
+        var retired = new VlessServerEntry { Name = "manual", Server = "retired.invalid", Protocol = "dns-tunnel" };
+        source.Servers.Add(retired);
+        var settings = storage.GetSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.Vless.ActiveServer = cached.Name;
+        settings.App.ActiveSubscriptionServer = legacyName ? string.Empty : cached.Name;
+        settings.App.ActiveSubscriptionId = source.Id;
+        settings.App.Subscriptions = [source];
+        var manual = new VlessServerEntry { Name = "manual", Server = "manual.invalid" };
+        settings.Vless.Servers = mirror ? [retired, cached, manual] : [cached, manual];
+        storage.SaveSettings(settings, storage.CurrentRevision);
+
+        SubscriptionFetcher.Http = new RefreshHttp((_, _) => Task.FromResult(Reply(RejectedBody)));
+        var response = await DispatchRefreshAsync(dir, storage.CurrentRevision, source.Id);
+        var reopened = new ConfigStorage(dir);
+        var saved = reopened.GetSettings();
+        Assert(response.Error?.Code == "subscription_chain_unsupported" && saved.App.ConfigMode == "generated" &&
+            saved.Vless.ActiveServer == "manual" && !VlessServersResolver.HasRetiredSelection(saved),
+            "An unrelated retired row must not block the independent manual fallback");
+        Assert(VlessServersResolver.GetActiveServers(saved).Single().Server == manual.Server &&
+            saved.Vless.Servers.Any(row => row.Server == retired.Server) == mirror &&
+            saved.Vless.Servers.All(row => row.Server != cached.Server),
+            "The supported same-name manual row must connect while its retired mirror is kept for rollback");
+
+        var subscriptions = new SubscriptionFeature(reopened).List(JsonSerializer.SerializeToElement(new { }));
+        var item = JsonSerializer.SerializeToElement(subscriptions).GetProperty("items").EnumerateArray().Single();
+        Assert(item.GetProperty("serverCount").GetInt32() == 0 && saved.App.Subscriptions.Single().Servers.Count == 1,
+            "The retained retired row is available for rollback and does not count as a usable server");
     }
 
     private static async Task CheckExplicitScalarSelectAsync(string dir)

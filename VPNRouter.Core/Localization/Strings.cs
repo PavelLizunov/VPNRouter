@@ -1130,9 +1130,14 @@ public static partial class Strings
         ? "Невалидная ссылка сервера: {0}"
         : "Invalid server URI: {0}";
 
-    internal static string UnsupportedServerOption(string option) => Ru
-        ? $"Клиент не поддерживает параметр {option}. Профиль не добавлен."
-        : $"The client does not support the {option} option. The profile was not added.";
+    internal static string RetiredDnsTunnelSelection => Ru
+        ? "Поддержка Slipstream (dns-tunnel) прекращена. Выберите другой профиль."
+        : "Slipstream (dns-tunnel) is no longer supported. Choose another profile.";
+
+    internal static string UnsupportedServerOption(string option) =>
+        option == Services.ServerUriParser.RetiredDnsTunnelOption ? RetiredDnsTunnelSelection : Ru
+            ? $"Клиент не поддерживает параметр {option}. Профиль не добавлен."
+            : $"The client does not support the {option} option. The profile was not added.";
 
     public static string SaveStatusSubStored => Ru
         ? "URL подписки сохранён. Нажмите «Обновить» для загрузки списка серверов."

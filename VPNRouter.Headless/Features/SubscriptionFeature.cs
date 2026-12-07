@@ -64,7 +64,7 @@ public sealed class SubscriptionFeature
                 id = s.Id,
                 name = s.Name,
                 enabled = s.Enabled,
-                serverCount = s.Servers?.Count ?? s.LastServerCount
+                serverCount = s.Servers?.Count(row => !row.IsRetiredDnsTunnel()) ?? s.LastServerCount
             })
             .ToList();
 
@@ -232,7 +232,7 @@ public sealed class SubscriptionFeature
             targets = subs.Where(s => s.Enabled).ToList();
         }
 
-        var chain = SubscriptionChainSelection.Capture(app);
+        var chain = SubscriptionChainSelection.Capture(app, fallbackName: settings.Vless?.ActiveServer);
         var previousPools = targets.Select(feed => feed.Servers).ToList();
         var journal = new SubscriptionRejectionJournal(_storage.ConfigPath);
         int done = 0;
@@ -312,7 +312,7 @@ public sealed class SubscriptionFeature
         var evicted = registrations.Select(feed => feed.Servers).ToList();
         foreach (var registration in registrations)
         {
-            registration.Servers = [];
+            registration.Servers = registration.Servers.Where(row => row.IsRetiredDnsTunnel()).ToList();
             registration.LastServerCount = 0;
             registration.CacheRejected = true;
         }
@@ -339,7 +339,7 @@ public sealed class SubscriptionFeature
             previousPools.Add(legacyRows);
             var owner = new SubscriptionCacheProjection(retainedFeeds.Where(feed => feed.Url == app.SubscriptionUrl)
                 .Select(feed => feed.Servers));
-            app.SubscriptionServers = legacyRows.Where(row => owner.OwnsRoute(row, legacyRows)).ToList();
+            app.SubscriptionServers = legacyRows.Where(row => row.IsRetiredDnsTunnel() || owner.OwnsRoute(row, legacyRows)).ToList();
         }
         if (previousPools.All(pool => pool.Count == 0)) return;
 
@@ -348,7 +348,7 @@ public sealed class SubscriptionFeature
         var retained = new SubscriptionCacheProjection(retainedPools);
         var evicted = new SubscriptionCacheProjection(previousPools);
         if (string.IsNullOrEmpty(app.SubscriptionUrl))
-            app.SubscriptionServers = legacyRows.Where(row => !evicted.MatchesMirror(row, legacyRows) ||
+            app.SubscriptionServers = legacyRows.Where(row => row.IsRetiredDnsTunnel() || !evicted.MatchesMirror(row, legacyRows) ||
                 retained.OwnsRoute(row, legacyRows)).ToList();
 
         var vless = settings.Vless;
@@ -356,15 +356,19 @@ public sealed class SubscriptionFeature
         var legacyKey = evicted.LegacyMirrorKeys(vless);
         var manualRows = vless.Servers;
         var selected = vless.FindConfiguredActiveServer(manualRows);
-        vless.Servers = manualRows.Where(row => !evicted.MatchesMirror(row, manualRows, legacyKey) ||
+        vless.Servers = manualRows.Where(row => row.IsRetiredDnsTunnel() || !evicted.MatchesMirror(row, manualRows, legacyKey) ||
             retained.OwnsRoute(row, manualRows)).ToList();
         var removeScalar = scalar != null && evicted.MatchesMirror(scalar, [], legacyKey) &&
             !retained.OwnsRoute(scalar, []) && !new SubscriptionCacheProjection([vless.Servers]).OwnsRoute(scalar, []);
         if (removeScalar) vless.ClearLegacyScalarServer();
         if (selected != null ? !vless.Servers.Contains(selected) : removeScalar)
         {
-            vless.ActiveServer = vless.Servers.FirstOrDefault()?.Name ?? string.Empty;
-            vless.ActiveServerRow = null;
+            // Legacy subscription selection can still read ActiveServer by name.
+            // Reconcile it against the original selection before publishing a manual fallback.
+            if (string.Equals(app.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase))
+                vless.ActiveServerRow = null;
+            else
+                ServerFeature.SelectManualFallback(vless);
         }
     }
 
@@ -378,6 +382,8 @@ public sealed class SubscriptionFeature
 
     private static void ReconcileActiveSubscriptionServer(AppSettings settings, bool activateSubscription = true)
     {
+        if (VlessServersResolver.HasRetiredSelection(settings)) return;
+
         if (ScopedPreference(settings.App) is { } preference)
         {
             if (preference.Preferred(settings.App) is { } chosen)
@@ -393,7 +399,7 @@ public sealed class SubscriptionFeature
         var remainingServers = subs
             .Where(s => s != null && s.Enabled && s.Servers != null)
             .SelectMany(s => s.Servers)
-            .Where(s => !string.IsNullOrWhiteSpace(s?.Server) && s.Server != "your.server.com")
+            .Where(VlessServersResolver.IsUsableRow)
             .ToList();
 
         if (string.Equals(settings.App?.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase))
@@ -403,7 +409,7 @@ public sealed class SubscriptionFeature
                 settings.App.ConfigMode = "generated";
                 settings.App.ActiveSubscriptionServer = string.Empty;
                 settings.Vless ??= new VlessConfig();
-                settings.Vless.ActiveServer = settings.Vless.Servers?.FirstOrDefault()?.Name ?? string.Empty;
+                ServerFeature.SelectManualFallback(settings.Vless);
             }
             else
             {

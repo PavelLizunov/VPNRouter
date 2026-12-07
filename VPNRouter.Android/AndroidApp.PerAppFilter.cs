@@ -874,10 +874,7 @@ public partial class AndroidApp
 
             try
             {
-                AndroidStorage.SetVlessUri(null);
-                AndroidStorage.SetSubscriptionUrl(null);
-                AndroidStorage.SetServers(null);
-                AndroidStorage.SetSelectedServerName(null);
+                AndroidStorage.ResetServerSelection();
                 ShowMenuFeedback(Localization.MenuItemResetDone);
             }
             catch (Exception ex)
