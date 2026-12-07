@@ -35,5 +35,17 @@ destination. They cover a successful retry, a mismatched response, a silent
 destination and cancellation. The config and framing tests cover the embedded
 listener boundary and bounded reads.
 
-Static scope and whitespace checks passed. Hosted CI and Android device
-acceptance are pending. [Issue #689](https://github.com/PavelLizunov/VPNRouter/issues/689)
+All eight CI checks passed on `4f195563`. Linux executed four pinned-core
+loopback cases and 18 focused cases. Windows passed 5,614 tests with 51 skipped.
+[Linux CI](https://github.com/PavelLizunov/VPNRouter/actions/runs/47904547651/job/146925678605)
+[Windows CI](https://github.com/PavelLizunov/VPNRouter/actions/runs/47904547651/job/146925677914)
+
+The signed lab APK from `a86fc27e` upgraded r5 on Android 16 x86_64. The
+Hysteria2 candidate passed HTTPS and UDP. Passive inventory captured the
+authenticated TCP verifier in 10 of 145 samples and no UDP listener. Chrome
+followed Include and Exclude, and Stop cleared the tunnel and local listeners.
+Android product inputs match the checked head. [Lab build](https://github.com/PavelLizunov/VPNRouter/actions/runs/47835698817)
+
+Independent review found no blockers. #785 merged as `ca8fd55e` and GitHub
+closed #689. The public r5 APK predates this change.
+[Issue #689](https://github.com/PavelLizunov/VPNRouter/issues/689)
