@@ -5,7 +5,9 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -41,6 +43,11 @@ internal static class DeepVerifyProbe
         VerificationProxy proxy, TimeSpan httpTimeout, CancellationToken ct, int? udpPort = null) =>
         ConfirmSelectionAsync((url, control, token) => ProbeViaProxyAsync(proxy, httpTimeout, token, url, control), ct,
             udpPort is int port ? token => ProbeStunAsync(port, token) : null);
+
+    internal static Task<(bool ok, int latencyMs, string? err)> ProbeForSelectionOverTunnelAsync(
+        VerificationProxy proxy, TimeSpan httpTimeout, CancellationToken ct) =>
+        ConfirmSelectionAsync((url, control, token) => ProbeViaProxyAsync(proxy, httpTimeout, token, url, control), ct,
+            token => ProbeStunOverTunnelAsync(proxy, token));
 
     internal static async Task<(bool ok, int latencyMs, string? err)> ConfirmSelectionAsync(
         Func<string, bool, CancellationToken, Task<(bool ok, int latencyMs, string? err)>> probe, CancellationToken ct,
@@ -111,8 +118,7 @@ internal static class DeepVerifyProbe
         using var client = new UdpClient(AddressFamily.InterNetwork);
         client.Connect(IPAddress.Loopback, localPort);
 
-        byte[] request = [0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        RandomNumberGenerator.Fill(request.AsSpan(8));
+        var request = BuildStunBindingRequest();
         for (int attempt = 0; attempt < 3; attempt++)
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -127,6 +133,118 @@ internal static class DeepVerifyProbe
             catch (SocketException) { await Task.Delay(250, ct).ConfigureAwait(false); }
         }
         return false;
+    }
+
+    internal const int MaxUotFrameLength = 2048;
+    // Two bounded attempts keep the datagram leg inside the caller's per-candidate budget (the
+    // Android auto-pick attempt is 6 s, shared with both HTTPS legs that run in parallel).
+    internal const int TunnelStunAttempts = 2;
+    private static readonly TimeSpan TunnelStunAttemptTimeout = TimeSpan.FromSeconds(2);
+
+    internal static byte[] BuildStunBindingRequest()
+    {
+        byte[] request = [0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        RandomNumberGenerator.Fill(request.AsSpan(8));
+        return request;
+    }
+
+    // Pinned-core UoT v2 request header: isConnect plus the SOCKS address serializer used by
+    // sing's uot.ReadRequest (0x01 IPv4, 0x04 IPv6, 0x03 domain). That serializer differs from the
+    // legacy per-datagram address format (0x00/0x01/0x02), which connect mode never emits.
+    internal static byte[] BuildUotV2ConnectRequest(string host, int port)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(host);
+        if (port is < 1 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
+
+        byte addressType;
+        byte[] address;
+        if (IPAddress.TryParse(host, out var ip))
+        {
+            if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+            addressType = ip.AddressFamily == AddressFamily.InterNetworkV6 ? (byte)0x04 : (byte)0x01;
+            address = ip.GetAddressBytes();
+        }
+        else
+        {
+            addressType = 0x03;
+            var hostBytes = Encoding.ASCII.GetBytes(host);
+            if (hostBytes.Length > 255) throw new ArgumentException("UoT destination is too long", nameof(host));
+            address = new byte[hostBytes.Length + 1];
+            address[0] = (byte)hostBytes.Length;
+            hostBytes.CopyTo(address, 1);
+        }
+
+        var request = new byte[2 + address.Length + 2];
+        request[0] = 1; // isConnect
+        request[1] = addressType;
+        address.CopyTo(request, 2);
+        request[^2] = (byte)(port >> 8);
+        request[^1] = (byte)(port & 0xFF);
+        return request;
+    }
+
+    internal static Task<bool> ProbeStunOverTunnelAsync(VerificationProxy proxy, CancellationToken ct) =>
+        ProbeStunOverTunnelAsync(proxy, DeepVerifyConstants.StunHost, DeepVerifyConstants.StunPort, ct);
+
+    internal static async Task<bool> ProbeStunOverTunnelAsync(
+        VerificationProxy proxy, string host, int port, CancellationToken ct)
+    {
+        var destination = BuildUotV2ConnectRequest(host, port);
+        var request = BuildStunBindingRequest();
+        for (int attempt = 0; attempt < TunnelStunAttempts; attempt++)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(TunnelStunAttemptTimeout);
+            try
+            {
+                using var tunnel = await proxy.OpenDatagramTunnelAsync(deadline.Token).ConfigureAwait(false);
+                await tunnel.WriteAsync(destination.AsMemory(), deadline.Token).ConfigureAwait(false);
+                if (await TryStunExchangeAsync(tunnel, request, deadline.Token).ConfigureAwait(false)) return true;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is IOException or SocketException or HttpRequestException
+                or AuthenticationException or ObjectDisposedException) { }
+
+            ct.ThrowIfCancellationRequested();
+            if (attempt < TunnelStunAttempts - 1) await Task.Delay(250, ct).ConfigureAwait(false);
+        }
+        return false;
+    }
+
+    private static async Task<bool> TryStunExchangeAsync(Stream tunnel, byte[] request, CancellationToken ct)
+    {
+        var frame = new byte[2 + request.Length];
+        frame[0] = (byte)(request.Length >> 8);
+        frame[1] = (byte)(request.Length & 0xFF);
+        request.CopyTo(frame, 2);
+        await tunnel.WriteAsync(frame.AsMemory(), ct).ConfigureAwait(false);
+        await tunnel.FlushAsync(ct).ConfigureAwait(false);
+
+        var response = await ReadUotFrameAsync(tunnel, ct).ConfigureAwait(false);
+        return response is not null && IsMatchingStunResponse(response, request);
+    }
+
+    // Bounded frame read: a zero or oversized length is a failed candidate proof, never a large allocation.
+    internal static async Task<byte[]?> ReadUotFrameAsync(Stream source, CancellationToken ct)
+    {
+        var header = new byte[2];
+        if (!await ReadExactlyAsync(source, header, ct).ConfigureAwait(false)) return null;
+        int length = (header[0] << 8) | header[1];
+        if (length is 0 or > MaxUotFrameLength) return null;
+        var payload = new byte[length];
+        return await ReadExactlyAsync(source, payload, ct).ConfigureAwait(false) ? payload : null;
+    }
+
+    private static async Task<bool> ReadExactlyAsync(Stream source, Memory<byte> buffer, CancellationToken ct)
+    {
+        int read = 0;
+        while (read < buffer.Length)
+        {
+            int n = await source.ReadAsync(buffer[read..], ct).ConfigureAwait(false);
+            if (n == 0) return false;
+            read += n;
+        }
+        return true;
     }
 
     internal static bool IsMatchingStunResponse(ReadOnlySpan<byte> response, ReadOnlySpan<byte> request)

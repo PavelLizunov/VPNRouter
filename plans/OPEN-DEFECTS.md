@@ -16,6 +16,7 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [ ] **P2** - Android Games/Voice pre-connect verification uses an unprotected local UDP listener. Keep candidate UDP proof inside the authenticated verification transport before closing #689. [Task brief](phase-android-private-udp-verifier-2026-12-07.md).
 - [x] **P1** - Android background refresh can rebind a retired name-only pin when another feed adds a same-name server. RESOLVED in #784 at `0bd39955`. The three stale URL and ownership cases passed in the [regression suite](https://github.com/PavelLizunov/VPNRouter/actions/runs/47720284492/job/146306117445).
 - [x] **P1** - Desktop can keep a retired selection after saving a supported replacement feed. RESOLVED in #784 at `0bd39955`. The [replacement and Connect test](https://github.com/PavelLizunov/VPNRouter/actions/runs/47720284492/job/146306117445) passed.
 - [x] **P1** - Android Quick Settings can restore a previous route while the current selection is retired. RESOLVED in #784 through current-selection checks before tile dispatch and service admission. The Android ownership fixtures and APK build passed on `0bd39955`. Installed verification remains tracked in the [r5 plan](phase-release-r5-2026-12-07.md). [Android check](https://github.com/PavelLizunov/VPNRouter/actions/runs/47720284508/job/146306117585).
