@@ -35,9 +35,9 @@ Headless Avalonia harness in `VPNRouter.Tests` runs offscreen rendering, page sc
 
 ## Code Patterns & Architecture Rules
 
-### Partial Class Extraction & Characterization Hash
+### Partial Class Extraction & Binding Contracts
 - `MainWindowViewModel` is structured across partial files organized by concern. `MainWindowViewModel.cs` retains constructor and cross-concern orchestration.
-- **Characterization snapshot**: `VPNRouter.Tests/MainWindowViewModelCharacterizationTests.cs` pins the public-surface SHA-256 hash. Any extraction or refactoring must preserve this public surface hash unless an intentional API change is re-pinned.
+- [ViewModel characterization](../VPNRouter.Tests/MainWindowViewModelCharacterizationTests.cs) checks the compiled public property types and accessor visibility for selected Desktop shell, Simple Home and subscription bindings on Linux and Windows. Review the affected consumers before changing an expectation.
 
 ### Bilingual UI
 - Add new bilingual values to the single source of truth, `VPNRouter.Core/Localization/Strings.cs`.
