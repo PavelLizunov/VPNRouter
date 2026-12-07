@@ -42,3 +42,15 @@ Static documentation links and anchors, bilingual structure, install commands,
 image blobs, scoped diff and `git diff --check` passed. The README checker
 reported zero failures for both 97-line front pages. Implementation CI is
 pending. The docs-only changes required no SDK, build, or runtime execution.
+
+## r6 follow-up
+
+From `f66fac21`, update `CURRENT_STATE.md` and the defect ledger using the
+public release metadata and sanitized WINBRAT receipt. Preserve the r5
+observations and keep the #765 field check distinct from the r6 failure.
+Verify the candidate, stable, links and documentation-only diff.
+
+GitHub confirmed r6 with 18 public assets and v2.51.3 as Latest. Both
+linked release runs succeeded on the tagged commit. WINBRAT completed
+0/2 cycles with no observed core or active TUN. The documentation-only
+diff and local link target passed verification.

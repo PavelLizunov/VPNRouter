@@ -13,7 +13,21 @@ When release or platform facts change, update this file.
   Android Advanced opens to the saved configuration source. Desktop Simple Home
   opens Assistant in a bottom sheet with Settings and Diagnostics tabs.
   [Release and assets](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.51.3).
-- **Current candidate** v2.51.4-r5 (2026-12-07), published as a public prerelease
+- **Current candidate:** v2.51.4-r6 (2026-12-07), published as a public prerelease
+  from `f66fac21343605baae1f955b13e6f5382ba057cf` with 18 assets. It includes
+  Android Games/Voice verifier isolation (#689), Windows stale TUN recovery
+  (#765), and Desktop ViewModel contract coverage (#666).
+  [Release and assets](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.51.4-r6).
+  - Publication integrity and APT/Pages checks passed. Windows visuals passed
+    28/28. The production ARM64 APK signature and `versionCode=205100406`
+    passed verification. Native ARM64 upgrade acceptance remains deferred.
+    [Integrity](https://github.com/PavelLizunov/VPNRouter/actions/runs/47944701541),
+    [Android APK](https://github.com/PavelLizunov/VPNRouter/actions/runs/47942588140).
+  - **WINBRAT live acceptance failed.** After UI Automation invoked Connect,
+    287 observations showed no core process or active TUN. The gate completed
+    0/2 cycles and did not reach attributed traffic probes. The cause remains
+    unknown. The original app and profile were restored and the VM was stopped.
+- **Previous candidate:** v2.51.4-r5 (2026-12-07), published as a public prerelease
   from `3b2938e7c7ec7d75930b24ba443f7af58f4909af` (release ID `472022172`, 18
   assets). It ships sing-box-vpnctl `1.14.7-vpnctl.1`, keeps Auto-select visible
   on Windows Simple Home with the manual server list collapsed, and retires

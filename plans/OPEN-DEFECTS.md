@@ -16,6 +16,7 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [ ] **P1** - On WINBRAT, the published v2.51.4-r6 failed before any core process or active TUN was observed. UI Automation invoked Connect and 0/2 cycles completed. Capture the Simple Home status and sanitized connection-preparation outcome to identify the first blocked step. [Release acceptance](../CURRENT_STATE.md#releases).
 - [x] **P2** - Android Games/Voice pre-connect verification used an unprotected local UDP listener. RESOLVED in #785 at `ca8fd55e`. The replacement passed four pinned-core loopback cases and the Android 16 x86_64 lab verified candidate selection and Include, Exclude, and Stop. [Task outcome](phase-android-private-udp-verifier-2026-12-07.md#outcome).
 - [x] **P1** - Android background refresh can rebind a retired name-only pin when another feed adds a same-name server. RESOLVED in #784 at `0bd39955`. The three stale URL and ownership cases passed in the [regression suite](https://github.com/PavelLizunov/VPNRouter/actions/runs/47720284492/job/146306117445).
 - [x] **P1** - Desktop can keep a retired selection after saving a supported replacement feed. RESOLVED in #784 at `0bd39955`. The [replacement and Connect test](https://github.com/PavelLizunov/VPNRouter/actions/runs/47720284492/job/146306117445) passed.
