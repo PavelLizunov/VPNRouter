@@ -24,4 +24,16 @@ Use the existing authenticated TLS verification proxy for Android UDP checks. Th
 
 ## Outcome
 
-Pending implementation and verification. Original report and scope: [issue #689](https://github.com/PavelLizunov/VPNRouter/issues/689).
+Android Games/Voice selection now carries the UDP check through the existing
+authenticated CONNECT proxy with a pinned TLS certificate. The pinned core
+emits the datagram through the candidate. Selection still requires both
+HTTPS checks and a matching UDP response. The embedded config rejects a
+separate UDP inbound. Desktop keeps its existing datagram path.
+
+The loopback fixtures exercise the real pinned core with a task-owned UDP
+destination. They cover a successful retry, a mismatched response, a silent
+destination and cancellation. The config and framing tests cover the embedded
+listener boundary and bounded reads.
+
+Static scope and whitespace checks passed. Hosted CI and Android device
+acceptance are pending. [Issue #689](https://github.com/PavelLizunov/VPNRouter/issues/689)

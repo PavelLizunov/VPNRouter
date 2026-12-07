@@ -15,6 +15,7 @@ namespace VPNRouter.Core.Services;
 internal sealed class VerificationProxy
 {
     private const string UserName = "verifier";
+    internal const string DatagramMagicAddress = "sp.v2.udp-over-tcp.arpa";
     private static readonly Regex BoundLine = new(
         @"^(?:\x1b\[36m)?INFO(?:\x1b\[0m)?(?:\[[0-9]+\])? inbound/http\[verify-in\]: tcp server started at 127\.0\.0\.1:(?<port>[0-9]+)\z",
         RegexOptions.CultureInvariant);
@@ -62,7 +63,13 @@ internal sealed class VerificationProxy
 
     // Both HTTP and HTTPS origins travel through CONNECT. Only this private request is
     // authenticated; the outer handler owns origin requests, redirects and destination TLS.
-    private async ValueTask<Stream> OpenTunnelAsync(SocketsHttpConnectionContext context, CancellationToken ct)
+    private ValueTask<Stream> OpenTunnelAsync(SocketsHttpConnectionContext context, CancellationToken ct) =>
+        OpenTunnelAsync(context.DnsEndPoint, ct);
+
+    internal ValueTask<Stream> OpenDatagramTunnelAsync(CancellationToken ct) =>
+        OpenTunnelAsync(new DnsEndPoint(DatagramMagicAddress, DeepVerifyConstants.StunPort), ct);
+
+    private async ValueTask<Stream> OpenTunnelAsync(DnsEndPoint destination, CancellationToken ct)
     {
         using var transport = new HttpMessageInvoker(new SocketsHttpHandler
         {
@@ -72,7 +79,7 @@ internal sealed class VerificationProxy
             ConnectCallback = ConnectToProxyAsync,
         });
         using var connect = new HttpRequestMessage(HttpMethod.Connect, $"http://127.0.0.1:{_port}");
-        var target = new UriBuilder(Uri.UriSchemeHttp, context.DnsEndPoint.Host, context.DnsEndPoint.Port);
+        var target = new UriBuilder(Uri.UriSchemeHttp, destination.Host, destination.Port);
         connect.Headers.Host = target.Uri.GetComponents(UriComponents.HostAndPort, UriFormat.UriEscaped);
 
         var response = await transport.SendAsync(connect, ct).ConfigureAwait(false);
