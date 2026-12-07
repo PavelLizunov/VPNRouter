@@ -31,4 +31,9 @@ align App and ViewModels instructions with the executable scope.
 
 ## Outcome
 
-Pending implementation and CI.
+The executable theory verifies 15 public binding descriptors, including the
+generated command properties. The published r5 Windows and Linux assemblies
+agree on the expected types and public accessors. Both archive checksums were
+verified. Main at the task base has the same ViewModel and view sources as r5.
+The inactive hash helpers were removed and the App guidance describes the
+specific checked surface. Exact-revision hosted CI is pending.

@@ -55,9 +55,8 @@ start/stop diagram.
 
 ## Editing rules
 
-- Preserve the public-surface characterization contract in
-  `VPNRouter.Tests/MainWindowViewModelCharacterizationTests.cs`; intentional
-  API changes require deliberate review and re-pinning.
+- Preserve the public binding contracts described in the
+  [App characterization guidance](../AGENTS.md#partial-class-extraction--binding-contracts).
 - Marshal background callbacks to the UI thread before changing bound state;
   use the existing dispatcher handling in the owning partial as the reference.
 - Keep transition guards in `ToggleConnectionAsync` and inspect other entry
