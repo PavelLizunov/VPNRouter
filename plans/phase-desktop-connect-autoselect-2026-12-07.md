@@ -105,9 +105,9 @@ Material unknowns to resolve from source before editing:
 1. Record this brief, then read the zone owners
    (`VPNRouter.App/AGENTS.md`, `VPNRouter.App/ViewModels/AGENTS.md`,
    `VPNRouter.Tests/AGENTS.md`) and confirm the current symbols at this base.
-2. Extract the shared admission used by `ConfirmVerifiedServerAsync` into one
-   policy entry point that both Auto and Connect call, so eligibility,
-   generation, network and revocation checks cannot drift. Keep the public
+2. Reuse the verified candidate probe and the existing eligibility, network
+   generation, and cache journal checks. Home verifies the submitted snapshot
+   after refresh. Advanced verifies the current picker rows. Keep the public
    ViewModel surface unchanged.
 3. Route Home Connect through the shared verified attempt when no explicit
    choice applies, then start the tunnel from that admitted winner. Preserve the
@@ -157,13 +157,23 @@ authority. Green gates would not grant them.
 
 ## Outcome
 
-- Status: PENDING. Brief recorded before implementation; no product change yet.
-- Changed files and delta: none beyond this brief and the ledger entry.
-- Checks: no build or test executed for this brief; the base and branch were
-  verified with `git rev-parse`.
-- Review: not started.
-- Git: brief to be committed on `dsh/desktop-connect-autoselect-20261207`, pushed
-  with `git push -u origin HEAD`, PR to `main`.
+- Status: Implemented in source. Hosted validation is pending.
+- Changed files and delta: Home Connect verifies eligible subscription exits
+  before starting the tunnel. General intent checks the current exit first for
+  up to three seconds. The other candidates get a six-second budget and use
+  the existing intent ranking. An inconclusive check falls back to the existing
+  connection policy. The verified exit applies to this connection, and the saved
+  preference and runtime auto-select setting retain their meanings. Home shows
+  verification progress at the top and keeps server selection in its manual
+  list. Advanced keeps its separate verification action.
+- Checks: The brief head `32b1b25f` passed seven hosted checks. Diff whitespace
+  check passed for the implementation. The new UI-driven fixture covers an
+  admitted alternative, an inconclusive probe, a network generation change,
+  cache revocation, and an explicit row. Windows testing and visual output are
+  pending on the implementation head.
+- Review: Source reviewed for lifecycle and saved selection. The owner asked to
+  proceed without the independent worker after two provider 503 failures.
+- Git: [PR #787](https://github.com/PavelLizunov/VPNRouter/pull/787) to `main`.
 - Follow-ups: the r5 WINBRAT Phase B warm-up timeout happened on its selected
   row. The owner VM also timed out on Connect after Auto-select changed its row.
   The observations do not identify the underlying TUN warm-up failure.

@@ -746,11 +746,13 @@ public partial class MainWindowViewModel
                 }
             }
 
-            if (RejectionJournal?.RetireRevokedCaches(submitted) == true)
+            bool RejectRevokedCache()
             {
+                if (RejectionJournal?.RetireRevokedCaches(submitted) != true) return false;
                 SmpErrorText = Core.Localization.Strings.UnsupportedServerOption("previously rejected subscription cache");
-                return;
+                return true;
             }
+            if (RejectRevokedCache()) return;
 
             if (isSubscribe)
             {
@@ -783,21 +785,31 @@ public partial class MainWindowViewModel
                     return;
                 }
                 StatusText = IsRussian ? "Подбираем рабочий сервер…" : "Finding a working server…";
+                VlessServerEntry? chosen = preferred;
+                if (preference?.CategoryName != null)
+                    chosen = await PickCategoryServerAsync(candidates, submitted.Dns.LocalDns);
                 // A direct probe of an exit cannot judge the selected route through its required hop.
-                var chosen = preference?.CategoryName != null
-                    ? await PickCategoryServerAsync(candidates, submitted.Dns.LocalDns)
-                    : preference != null || SubscriptionChainSelection.RequiresMatchingSuccessor(preferred)
-                        ? preferred
-                        : await PickSimpleServerAsync(
+                else if (preference == null && !SubscriptionChainSelection.RequiresMatchingSuccessor(preferred))
+                {
+                    bool CanUseVerification() => Preparing() && revision == _routingSettingsRevision && choiceUnchanged();
+                    var verified = useSimpleInput && CanUseVerification()
+                        ? await PickVerifiedHomeServerAsync(submitted, preferred, CanUseVerification)
+                        : null;
+                    if (!Preparing() || RejectRevokedCache()) return;
+                    if (verified != null)
+                    {
+                        chosen = verified;
+                        // Use this click's verified exit. Keep the user's runtime auto-select setting on disk.
+                        submitted.Vless.AutoSelectBestServer = false;
+                    }
+                    else
+                        chosen = await PickSimpleServerAsync(
                             candidates.Where(server => server.Dnstt == null && !server.IsTurnRelay).ToList(),
                             preferred, submitted.App.ConnectionIntent, Preparing);
+                }
                 if (!Preparing() || preference != SimpleServerPreference ||
                     (preference != null && (revision != _routingSettingsRevision || !choiceUnchanged()))) return;
-                if (RejectionJournal?.RetireRevokedCaches(submitted) == true)
-                {
-                    SmpErrorText = Core.Localization.Strings.UnsupportedServerOption("previously rejected subscription cache");
-                    return;
-                }
+                if (RejectRevokedCache()) return;
                 if (chosen == null)
                 {
                     if (preference?.CategoryName != null) ShowCategoryVerificationFailure();
@@ -888,10 +900,64 @@ public partial class MainWindowViewModel
     private async Task<VlessServerEntry?> PickCategoryServerAsync(List<VlessServerEntry> candidates, string? localDns) =>
         (await VerifyServerCandidatesAsync(candidates, localDns, CancellationToken.None))?.Server;
 
+    private int? _homeServerCheckGeneration;
+
+    private async Task<VlessServerEntry?> PickVerifiedHomeServerAsync(AppSettings submitted, VlessServerEntry preferred,
+        Func<bool> isCurrent)
+    {
+        WatchAutoPickNetwork();
+        var network = Interlocked.Read(ref _autoPickNetworkGeneration);
+        var journal = RejectionJournal;
+        var caches = new Dictionary<VlessServerEntry, (string Url, DateTimeOffset? Generation)>(ReferenceEqualityComparer.Instance);
+        foreach (var feed in submitted.App.Subscriptions.Where(feed => feed.Enabled && !feed.CacheRejected))
+        {
+            var cache = (feed.Url, feed.LastRefreshedAt);
+            if (!IsAutoPickCacheAvailable(journal, cache)) continue;
+            foreach (var row in feed.Servers.Where(SubscriptionServerPreference.CanAutoSelect))
+                caches.TryAdd(row, cache);
+        }
+        if (caches.Count == 0) return null;
+
+        bool IsAvailable(VlessServerEntry row) => IsCurrentAutoPickNetwork(network, null) &&
+            IsAutoPickCacheAvailable(journal, caches[row]);
+
+        var generation = _connectionGeneration;
+        _homeServerCheckGeneration = generation;
+        OnPropertyChanged(nameof(SmpHomeSubline));
+        try
+        {
+            var intent = submitted.App.ConnectionIntent;
+            var remaining = caches.Keys.ToList();
+            if (ConnectionIntent.Normalize(intent) == ConnectionIntent.General && remaining.Remove(preferred))
+            {
+                var current = await VerifyServerCandidatesAsync([preferred], submitted.Dns.LocalDns,
+                    CancellationToken.None, IsAvailable, timeLimit: TimeSpan.FromSeconds(3));
+                if (!isCurrent()) return null;
+                if (current != null && IsAvailable(preferred)) return preferred;
+            }
+
+            var winner = await VerifyServerCandidatesAsync(remaining, submitted.Dns.LocalDns,
+                CancellationToken.None, IsAvailable, timeLimit: TimeSpan.FromSeconds(6),
+                rank: results => ConnectionIntentScorer.PickRegisteredServer(results, intent, preferred));
+            return winner is { } verified && isCurrent() && IsAvailable(verified.Server) ? verified.Server : null;
+        }
+        catch (OperationCanceledException) { return null; }
+        finally
+        {
+            if (_homeServerCheckGeneration == generation)
+            {
+                _homeServerCheckGeneration = null;
+                OnPropertyChanged(nameof(SmpHomeSubline));
+            }
+        }
+    }
+
     private async Task<(VlessServerEntry Server, int LatencyMs)?> VerifyServerCandidatesAsync(
         List<VlessServerEntry> candidates, string? localDns, CancellationToken cancellation,
-        Func<VlessServerEntry, bool>? isAvailable = null, string? outboundInterface = null)
+        Func<VlessServerEntry, bool>? isAvailable = null, string? outboundInterface = null,
+        TimeSpan? timeLimit = null, Func<IEnumerable<ServerLiveness>, VlessServerEntry?>? rank = null)
     {
+        if (candidates.Count == 0) return null;
         const int concurrency = 2;
         var probe = CategoryProbe;
         if (probe == null)
@@ -906,7 +972,7 @@ public partial class MainWindowViewModel
 
         using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(request.Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        deadline.CancelAfter(timeLimit ?? TimeSpan.FromSeconds(20));
         var results = new DeepVerifyResult?[candidates.Count];
         CancelCategoryVerification();
         _categoryProbeCts = request;
@@ -934,11 +1000,13 @@ public partial class MainWindowViewModel
         }
 
         request.Token.ThrowIfCancellationRequested();
-        var winner = Enumerable.Range(0, candidates.Count)
+        var verified = Enumerable.Range(0, candidates.Count)
             .Where(index => results[index] is { Ok: true, HttpLatencyMs: > 0 } && isAvailable?.Invoke(candidates[index]) != false)
-            .OrderBy(index => results[index]!.HttpLatencyMs)
-            .FirstOrDefault(-1);
-        return winner < 0 ? null : (candidates[winner], results[winner]!.HttpLatencyMs);
+            .Select(index => new ServerLiveness(candidates[index], Alive: true, LatencyMs: results[index]!.HttpLatencyMs)).ToList();
+        var ranked = rank?.Invoke(verified);
+        var winner = rank == null ? verified.OrderBy(row => row.LatencyMs).FirstOrDefault() :
+            verified.Find(row => ReferenceEquals(row.Server, ranked));
+        return winner == null ? null : (winner.Server, winner.LatencyMs);
     }
 
     private void CancelCategoryVerification()
@@ -1268,6 +1336,7 @@ public partial class MainWindowViewModel
             if (SmpStopUnconfirmed) return Strings.TunnelStopUnconfirmed;
             if (IsConnecting) return SmpSubscriptionsRefreshing
                 ? (IsRussian ? "Обновляем список серверов…" : "Updating server list…")
+                : _homeServerCheckGeneration == _connectionGeneration ? Core.Localization.Strings.SmpAutoPickChecking
                 : Strings.SmpStatusConnectingHint;
             if (IsApplying) return Strings.SmpStatusApplyingHint;
             if (HasConnectionAlert) return _lastConnectionAlert!.TrimStart('\u26A0', '\uFE0F', ' ').Trim();

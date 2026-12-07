@@ -122,7 +122,7 @@ public partial class SubscriptionServerPicker : UserControl
         var preference = vm.SimpleServerPreference;
         var selected = vm.SelectedSubscriptionServer;
         var unavailable = preference != null && selected == null;
-        choice.Text = vm.AutoPickResult != null ? Strings.SmpAutoPick : preference != null
+        choice.Text = !_homeLayout && vm.AutoPickResult != null ? Strings.SmpAutoPick : preference != null
             ? selected == null ? Strings.SmpSelectionUnavailableTitle
                 : preference.GetCategory() is { } category
                     ? $"{MainWindowViewModel.SimpleCategoryName(category)} · {Strings.SmpAutoInCategory}"
@@ -147,7 +147,7 @@ public partial class SubscriptionServerPicker : UserControl
         _searchLinkHint.IsVisible = looksLikeLink;
         var filtering = IsManualListOpen && query.Length != 0 && !looksLikeLink;
         RefreshAutoPicker(vm, filtering);
-        if (!filtering && vm.AutoPickResult != null) selected = null;
+        if (!_homeLayout && !filtering && vm.AutoPickResult != null) selected = null;
         _serverGroups.IsVisible = IsManualListOpen && !filtering;
         _serverResults.IsVisible = _serverCount.IsVisible = filtering;
         var emptyState = this.FindControl<TextBlock>("SimplePickerEmptyState")!;
@@ -217,11 +217,9 @@ public partial class SubscriptionServerPicker : UserControl
     internal void UseHomeLayout()
     {
         _homeLayout = true;
-        // Keep the Home row ahead of the manual controls in both layout and tab order.
-        var panel = this.FindControl<StackPanel>("SimpleServerPanel")!;
-        panel.Children.Remove(_autoPickButton);
-        panel.Children.Insert(0, _autoPickButton);
+        _autoPickButton.IsVisible = false;
         _manualHeader.IsVisible = false;
+        IsVisible = false;
     }
 
     internal bool IsManualListOpen => _manualHeader.IsVisible;
@@ -292,12 +290,17 @@ public partial class SubscriptionServerPicker : UserControl
 
     private void RefreshAutoPicker(MainWindowViewModel vm, bool filtering)
     {
+        if (_homeLayout)
+        {
+            IsVisible = IsManualListOpen;
+            return;
+        }
+
         var button = _autoPickButton;
-        var eligible = (!_homeLayout || vm.CanPickSimpleSubscriptionServer) && vm.SubscriptionServers.Any(row =>
+        var eligible = vm.SubscriptionServers.Any(row =>
             VPNRouter.Core.Models.SubscriptionServerPreference.CanAutoSelect(row.SourceEntry));
         button.IsVisible = eligible && !filtering;
         if (!eligible) _autoPickFailed = false;
-        if (_homeLayout) IsVisible = button.IsVisible || IsManualListOpen;
         button.IsEnabled = _autoPickRequest == null;
         var result = vm.AutoPickResult;
         if (result == null) _autoPickResultTimer.Stop();

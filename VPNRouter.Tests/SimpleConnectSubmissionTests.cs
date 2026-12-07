@@ -37,7 +37,7 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
         var http = new FakeHttpClient().Setup(Feed, Link("retrieved"));
         SubscriptionFetcher.Http = http;
 
-        using (var vm = new MainWindowViewModel(store))
+        using (var vm = CreateVm(store))
         {
             var original = vm.Subscriptions[0];
             Assert.Equal(Feed, vm.SmpInput);
@@ -53,7 +53,7 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
             Assert.Empty(http.SentRequests);
         }
 
-        using var reopened = new MainWindowViewModel(store);
+        using var reopened = CreateVm(store);
         Assert.Equal("next", Assert.Single(reopened.SubscriptionServers).Name);
         Assert.Equal("first", Assert.Single(reopened.Subscriptions[0].UnderlyingEntry.Servers).Name);
         reopened.Subscriptions[0].Enabled = true;
@@ -86,7 +86,7 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
         }];
         var store = new InMemorySettingsStore();
         store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = new MainWindowViewModel(store);
+        using var vm = CreateVm(store);
         if (edit == "new-feed") vm.SmpInput = Feed;
         if (cached) vm.SelectedSubscriptionServer = vm.SubscriptionServers.Single(s => s.Name == "manual");
 
@@ -182,7 +182,7 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
             Assert.Equal("generated", saved.App.ConfigMode);
             Assert.Equal("next", saved.Vless.ActiveServer);
             Assert.Equal("next.invalid", Assert.Single(saved.Vless.Servers).Server);
-            using var reopened = new MainWindowViewModel(store);
+            using var reopened = CreateVm(store);
             Assert.Equal(string.Empty, reopened.SmpInput);
             Assert.Equal("next", reopened.SelectedServer?.Name);
         }
@@ -212,7 +212,7 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
         ];
         var store = new InMemorySettingsStore();
         store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = new MainWindowViewModel(store);
+        using var vm = CreateVm(store);
         var sourceId = settings.App.Subscriptions[1].Id;
         vm.SelectedSubscriptionServer = vm.SubscriptionServers.Single(s => s.SubscriptionId == sourceId);
         string? probed = null;
@@ -261,7 +261,7 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
         SubscriptionFetcher.Http = http;
         try
         {
-            using (var running = new MainWindowViewModel(store))
+            using (var running = CreateVm(store))
             {
                 running.IsConnected = true;
                 running.SubscriptionRefreshReconnect = _ => Task.CompletedTask;
@@ -270,7 +270,7 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
                 Assert.Equal(a.Server, running.SelectedSubscriptionServer?.Server);
             }
 
-            using var editor = new MainWindowViewModel(store);
+            using var editor = CreateVm(store);
             // Editor order can differ from the refreshed registration in both directions.
             editor.SubscriptionServers.Move(0, 1);
             var probes = new List<string[]>();
@@ -314,7 +314,7 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
         var store = new InMemorySettingsStore();
         store.Save(settings, AppPaths.ConfigYamlPath);
 
-        using (var editor = new MainWindowViewModel(store))
+        using (var editor = CreateVm(store))
         {
             Assert.Equal(first.Server, editor.SelectedSubscriptionServer?.Server);
             var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -361,7 +361,7 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
         Assert.Equal(editedFeed.Id, saved.App.ActiveSubscriptionId);
         Assert.Equal(SubscriptionEntry.RowKey(chained), saved.App.ActiveSubscriptionRow);
         store.Save(saved, AppPaths.ConfigYamlPath);
-        using var reopened = new MainWindowViewModel(store);
+        using var reopened = CreateVm(store);
         if (leaveManualEditorOpen)
         {
             Assert.Empty(reopened.SmpInput);
@@ -389,7 +389,7 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
         settings.App.Subscriptions = [new() { Url = Feed, Servers = [named, unnamed] }];
         var store = new InMemorySettingsStore();
         store.Save(settings, AppPaths.ConfigYamlPath);
-        using var editor = new MainWindowViewModel(store);
+        using var editor = CreateVm(store);
         editor.SimpleProbe = (rows, _) => Task.FromResult(rows.Select(row =>
             new ServerLiveness(row, Alive: row.Name == string.Empty, LatencyMs: 1)).ToList());
         var starts = CaptureSimpleStarts(editor);
@@ -421,14 +421,14 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
             Link("exit").Replace("#exit", "&detour=new-hop#exit"),
             Link("via").Replace("#via", "&outbound=new-hop#via")));
         SubscriptionFetcher.Http = http;
-        using (var running = new MainWindowViewModel(store))
+        using (var running = CreateVm(store))
         {
             running.IsConnected = true;
             running.SubscriptionRefreshReconnect = _ => Task.CompletedTask;
             await running.RefreshSubscriptionSilentAsync();
             Assert.Equal("new-hop", running.SelectedSubscriptionServer?.SourceEntry.DetourVia);
         }
-        using var editor = new MainWindowViewModel(store);
+        using var editor = CreateVm(store);
         editor.SimpleProbe = (rows, _) => Task.FromResult(rows.Select(row => new ServerLiveness(row, true, 1)).ToList());
         var starts = CaptureSimpleStarts(editor);
         await editor.SmpToggleConnectCommand.ExecuteAsync(null);
@@ -452,7 +452,7 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
         var http = new FakeHttpClient().Setup(Feed, string.Empty, statusCode: 502);
         SubscriptionFetcher.Http = http;
 
-        using var vm = new MainWindowViewModel(store);
+        using var vm = CreateVm(store);
         vm.SimpleProbe = (rows, _) => Task.FromResult(rows.Select(row =>
             new ServerLiveness(row, Alive: row.Name == "working", LatencyMs: 15)).ToList());
         var starts = CaptureSimpleStarts(vm);
@@ -480,7 +480,7 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
         settings.App.Subscriptions = [a, b, c];
         var store = new InMemorySettingsStore();
         store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = new MainWindowViewModel(store);
+        using var vm = CreateVm(store);
         vm.SelectedSubscriptionServer = vm.SubscriptionServers.Single(row => row.SubscriptionId == b.Id);
         Assert.Equal(b.Url, vm.SmpInput);
         if (hasDraft) vm.SmpInput = c.Url;
@@ -506,7 +506,7 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
         settings.App.Subscriptions = [a, b];
         var store = new InMemorySettingsStore();
         store.Save(settings, AppPaths.ConfigYamlPath);
-        using (var vm = new MainWindowViewModel(store))
+        using (var vm = CreateVm(store))
         {
             Assert.Equal(a.Url, vm.SmpInput);
             vm.SimpleProbe = (rows, _) => Task.FromResult(rows.Select(row => new ServerLiveness(row, row.Name == "b", 1)).ToList());
@@ -527,10 +527,15 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
         var saved = SettingsLoader.Copy(store.Load(AppPaths.ConfigYamlPath));
         Assert.Equal(a.Id, saved.App.ActiveSubscriptionId);
         store.Save(saved, AppPaths.ConfigYamlPath);
-        using var reopened = new MainWindowViewModel(store);
+        using var reopened = CreateVm(store);
         Assert.Equal(a.Url, reopened.SmpInput);
         Assert.Equal(a.Servers[0].Server, reopened.SelectedSubscriptionServer?.Server);
     }
+
+    private static MainWindowViewModel CreateVm(InMemorySettingsStore store) => new(store)
+    {
+        CategoryProbe = (_, _, _) => Task.FromResult(DeepVerifyResult.Failed("no verified fixture")),
+    };
 
     private static List<AppSettings> CaptureSimpleStarts(MainWindowViewModel vm)
     {
