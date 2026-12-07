@@ -145,6 +145,47 @@ public class AndroidSubscriptionRefreshTests
         Assert.Equal(supported.Server, prefs.Resolve("connect")?.Server);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResetServerSelectionInvalidatesReservedStartAndStaleFeedRefresh(bool legacyCache)
+    {
+        var supported = VlessUriParser.Parse(FreshUri);
+        var retired = new VlessServerEntry { Protocol = "dns-tunnel", Name = supported.Name, Server = "retired.invalid" };
+        var active = new SubscriptionEntry { Id = "active", Url = Feed, Servers = [supported] };
+        var old = new SubscriptionEntry { Id = "old", Url = Feed + "/old", Servers = [retired] };
+        var initial = new Dictionary<string, string>
+        {
+            [AndroidSubscriptionRefresh.ConfigMode] = "subscribe",
+            [AndroidSubscriptionRefresh.SubscriptionUrl] = active.Url,
+            [AndroidSubscriptionRefresh.SelectedName] = supported.Name,
+            [AndroidSubscriptionRefresh.UiCommand] = "tile",
+            [AndroidSubscriptionRefresh.ImportRevision] = "before-reset",
+        };
+        if (legacyCache)
+            initial[AndroidSubscriptionRefresh.StandaloneServers] = JsonSerializer.Serialize(active.Servers);
+        else
+        {
+            initial[AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { active, old });
+            initial[AndroidSubscriptionRefresh.SelectedFeedId] = active.Id;
+            initial[AndroidSubscriptionRefresh.SelectedFeedRow] = AndroidSubscriptionRefresh.RowIdentity(supported);
+        }
+        using var prefs = new PreferenceFile(initial);
+
+        AndroidSubscriptionRefresh.ResetServerSelection(prefs.Standalone, prefs.Read, prefs.Commit, JsonSerializerOptions.Default);
+
+        Assert.Equal(1, prefs.CommitCount);
+        Assert.False(AndroidSubscriptionRefresh.IsCurrentSelection("tile", prefs.Read));
+        Assert.Null(prefs.Read(AndroidSubscriptionRefresh.SelectedName));
+        Assert.Null(prefs.Read(AndroidSubscriptionRefresh.SelectedFeedRow));
+        Assert.Null(prefs.Read(AndroidSubscriptionRefresh.SubscriptionUrl));
+        Assert.Empty(prefs.Standalone);
+        Assert.Equal(supported.Server, Assert.Single(prefs.Feeds.Single(feed => feed.Url == Feed).Servers).Server);
+        if (!legacyCache) Assert.Equal(retired.Server, Assert.Single(prefs.Feeds.Single(feed => feed.Id == old.Id).Servers).Server);
+        Assert.Throws<InvalidOperationException>(() => AndroidSubscriptionRefresh.Save(active, rejected: false,
+            selectingCommand: null, prefs.Read, prefs.Commit, JsonSerializerOptions.Default, "before-reset"));
+    }
+
     [Fact]
     public void MixedImportKeepsSupportedRowWithLeftoverDnsResolverField()
     {

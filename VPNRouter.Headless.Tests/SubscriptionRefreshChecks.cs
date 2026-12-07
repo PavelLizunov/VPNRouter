@@ -30,7 +30,8 @@ public static class SubscriptionRefreshChecks
             await CheckRejectedChainAsync(Path.Combine(root, "chain-batch"), refreshAll: true);
             await CheckRetiredTransportAsync(Path.Combine(root, "retired-transport"));
             await CheckRetiredPinDuringSuccessfulRefreshAsync(Path.Combine(root, "retired-chain-name"));
-            await CheckManualFallbackWithRetiredCacheAsync(Path.Combine(root, "retired-cache-fallback"));
+            await CheckManualFallbackWithRetiredCacheAsync(Path.Combine(root, "retired-cache-fallback"), mirror: false);
+            await CheckManualFallbackWithRetiredCacheAsync(Path.Combine(root, "retired-mirror-fallback"), mirror: true);
             await CheckGeneratedMirrorAsync(Path.Combine(root, "generated-mirror"));
             await CheckGeneratedMirrorAsync(Path.Combine(root, "independent-ws-scalar"), ScalarProfile.WebSocket);
             await CheckGeneratedMirrorAsync(Path.Combine(root, "independent-tls-scalar"), ScalarProfile.Tls);
@@ -573,17 +574,19 @@ public static class SubscriptionRefreshChecks
             "Refresh must not bind a supported chain that shares the retired selection name");
     }
 
-    private static async Task CheckManualFallbackWithRetiredCacheAsync(string dir)
+    private static async Task CheckManualFallbackWithRetiredCacheAsync(string dir, bool mirror)
     {
         var storage = new ConfigStorage(dir);
         var source = Entry("reject");
-        source.Servers.Add(new() { Name = "retired", Server = "retired.invalid", Protocol = "dns-tunnel" });
+        var retired = new VlessServerEntry { Name = "manual", Server = "retired.invalid", Protocol = "dns-tunnel" };
+        source.Servers.Add(retired);
         var settings = storage.GetSettings();
         settings.App.ConfigMode = "subscribe";
         settings.App.ActiveSubscriptionServer = settings.Vless.ActiveServer = "cached";
         settings.App.ActiveSubscriptionId = source.Id;
         settings.App.Subscriptions = [source];
-        settings.Vless.Servers = [new() { Name = "manual", Server = "manual.invalid" }];
+        var manual = new VlessServerEntry { Name = "manual", Server = "manual.invalid" };
+        settings.Vless.Servers = mirror ? [retired, manual] : [manual];
         storage.SaveSettings(settings, storage.CurrentRevision);
 
         SubscriptionFetcher.Http = new RefreshHttp((_, _) => Task.FromResult(Reply(RejectedBody)));
@@ -593,6 +596,9 @@ public static class SubscriptionRefreshChecks
         Assert(response.Error?.Code == "subscription_chain_unsupported" && saved.App.ConfigMode == "generated" &&
             saved.Vless.ActiveServer == "manual" && !VlessServersResolver.HasRetiredSelection(saved),
             "An unrelated retired row must not block the independent manual fallback");
+        Assert(VlessServersResolver.GetActiveServers(saved).Single().Server == manual.Server &&
+            saved.Vless.Servers.Any(row => row.Server == retired.Server) == mirror,
+            "The supported same-name manual row must connect while its retired mirror is kept for rollback");
 
         var subscriptions = new SubscriptionFeature(reopened).List(JsonSerializer.SerializeToElement(new { }));
         var item = JsonSerializer.SerializeToElement(subscriptions).GetProperty("items").EnumerateArray().Single();

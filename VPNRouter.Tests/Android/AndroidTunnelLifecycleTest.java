@@ -300,6 +300,13 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(storage, "AndroidSubscriptionRefresh.HasRetiredSelection(GetServers(), GetSubscriptions(),",
                 "TryDispatchTileStart(Action<string> dispatch)", "WithCommandPreferences(prefs =>",
                 "if (HasRetiredSelection(prefs)) return false;", "if (BeginUiCommand() is { } command) dispatch(command);");
+        requireOrdered(storage, "ResetServerSelection() => WithCommandPreferences(prefs =>",
+                "AndroidSubscriptionRefresh.ResetServerSelection(GetServers()", "changes => CommitStrings(prefs, changes)");
+        requireOrdered(storage, "public static bool ResetUserSettings()", "WithCommandPreferences(prefs =>",
+                "UiCommandKey,", "editor.Remove(k)", "editor.Commit()");
+        String menu = Files.readString(android.resolve("AndroidApp.PerAppFilter.cs"));
+        requireOrdered(menu, "private void OnMenuResetSettingsClicked(", "AndroidStorage.ResetServerSelection();",
+                "ShowMenuFeedback(Localization.MenuItemResetDone);");
         String service = Files.readString(android.resolve("VpnRouterService.java"));
         requireOrdered(service, "String ACTION_TILE_START = \"com.ninitux.vpnrouter.TILE_START\"", "String action = intent != null ? intent.getAction() : null;",
                 "boolean explicitRestore = ACTION_TILE_START.equals(action);", "boolean tileStart = explicitRestore && uiCommand != null;",

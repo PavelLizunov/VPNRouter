@@ -1258,9 +1258,7 @@ public partial class AndroidApp : Avalonia.Application
         if (raw.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
             raw.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
-            AndroidStorage.SetSubscriptionUrl(raw);
-            AndroidStorage.SetVlessUri(null);
-            AndroidStorage.SetConfigMode("subscribe");
+            if (!AndroidStorage.SaveSubscriptionInput(raw, command)) return false;
             RefreshConfigModeUiFromStorage();
             UpdateConfigSummary();
             return true;

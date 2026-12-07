@@ -292,6 +292,45 @@ internal static class AndroidSubscriptionRefresh
         changes[Subscriptions] = JsonSerializer.Serialize(new List<SubscriptionEntry> { feed }, options);
     }
 
+    internal static void ResetServerSelection(List<VlessServerEntry> standalone, Func<string, string?> read,
+        Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options)
+    {
+        var updates = new Dictionary<string, string?>
+        {
+            [ManualUri] = null,
+            [StandaloneServers] = null,
+            [FeedSelection] = null,
+            [LegacyManualOwner] = null,
+            [UiCommand] = null,
+            [SupersededSelection] = null,
+            [ImportRevision] = Guid.NewGuid().ToString("N"),
+        };
+        PreserveLegacyFeed(updates, read, standalone, options);
+        BindFeed(updates, null, null);
+        commit(updates);
+    }
+
+    internal static bool SaveSubscriptionInput(string url, string command, List<VlessServerEntry> standalone,
+        Func<string, string?> read, Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options)
+    {
+        if (!IsCurrentSelection(command, read)) return false;
+        var updates = new Dictionary<string, string?>
+        {
+            [ManualUri] = null,
+            [LegacyManualOwner] = null,
+            [ConfigMode] = "subscribe",
+        };
+        if (read(SubscriptionUrl) != url)
+        {
+            PreserveLegacyFeed(updates, read, standalone, options);
+            BindFeed(updates, null, null);
+            updates[SubscriptionUrl] = url;
+            updates[FeedSelection] = null;
+        }
+        commit(updates);
+        return true;
+    }
+
     internal static SubscriptionEntry LegacyFeed(string url, List<VlessServerEntry> rows) =>
         new() { Id = "legacy-default", Name = "Default", Enabled = true, Url = url, Servers = rows };
 

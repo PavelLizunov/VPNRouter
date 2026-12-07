@@ -405,7 +405,12 @@ public sealed class SubscriptionFeature
                 settings.App.ConfigMode = "generated";
                 settings.App.ActiveSubscriptionServer = string.Empty;
                 settings.Vless ??= new VlessConfig();
-                settings.Vless.ActiveServer = settings.Vless.Servers?.FirstOrDefault()?.Name ?? string.Empty;
+                var manual = settings.Vless.Servers ?? [];
+                var fallback = manual.FirstOrDefault(row => VlessServersResolver.IsUsableRow(row) && !row.IsTurnRelay);
+                settings.Vless.ActiveServer = fallback?.Name ?? string.Empty;
+                settings.Vless.ActiveServerRow = fallback != null && manual.Any(row => row?.IsRetiredDnsTunnel() == true &&
+                    string.Equals(row.Name, fallback.Name, StringComparison.OrdinalIgnoreCase))
+                    ? SubscriptionEntry.RowKey(fallback) : null;
             }
             else
             {

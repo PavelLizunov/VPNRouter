@@ -113,3 +113,18 @@ supported selection can establish the TUN under the same command monitor.
 Android compile, Windows update, the required checks, and the
 [Arch package run](https://github.com/PavelLizunov/VPNRouter/actions/runs/47718144560)
 passed on `6f5b52c0`. The second-review fixes need a fresh run.
+
+## Reset and manual fallback
+
+Review of `19138b97` confirmed the Headless chain and listing fixes and
+identified the remaining Android reset and Headless mirror cases. Update
+the Android selection and invalidate the reserved start in one preference
+commit under the service monitor. Choose the Headless fallback from usable
+manual rows and keep the retired mirror available for rollback.
+
+The reset and the direct subscription-input save each commit their selection
+fields under the existing service monitor. Reset also invalidates old refresh
+results. The Android fixtures check the reserved command and legacy single-feed
+cache. The Headless fixture covers both an independent manual row and a
+same-name retired mirror. `git diff --check` passed. Compiled checks for this
+follow-up are pending.

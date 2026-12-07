@@ -231,10 +231,7 @@ public partial class AndroidApp
         var app = TestHookApp;
         if (MainActivity.IntendedConnected) MainActivity.Instance?.RequestDisconnect();
 
-        AndroidStorage.SetVlessUri(null);
-        AndroidStorage.SetSubscriptionUrl(null);
-        AndroidStorage.SetServers(null);
-        AndroidStorage.SetSelectedServerName(null);
+        AndroidStorage.ResetServerSelection();
         AndroidStorage.SetSubscriptions(null);
         AndroidStorage.SetCustomConfigJson(null);
         AndroidStorage.SetConfigMode("manual");
