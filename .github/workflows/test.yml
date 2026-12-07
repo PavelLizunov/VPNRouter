@@ -1,4 +1,4 @@
-name: Windows headless visual verification v2.51.4-r5
+name: VPNRouter r5 release QA
 on:
   workflow_dispatch:
     inputs:
@@ -42,3 +42,113 @@ jobs:
           if ($LASTEXITCODE) { throw '.NET SDK selection failed' }
           "Selected .NET SDK $sdk"
           dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter 'FullyQualifiedName~PageScreenshotTests|FullyQualifiedName~VisualDiffTests' --logger 'console;verbosity=normal'
+
+  lab-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      LAB_VERSION: 2.51.4-r5
+      SOURCE_SHA: ${{ inputs.source_sha }}
+    steps:
+      - name: Checkout the exact Android lab source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - name: Verify source identity
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+
+      - name: Setup .NET 8 + 10 SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+          global-json-file: global.json
+
+      - name: Record Android build worker and SDK
+        run: python .github/scripts/report-test-sdk.py
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Setup JDK 17 (Temurin)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd  # v4.0.4
+
+      - name: Install Android SDK platform 36
+        run: |
+          set -euo pipefail
+          SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKMGR" --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Install .NET Android workload
+        run: dotnet workload install android --skip-manifest-update
+
+      - name: Provision libbox.aar from the sing-box-vpnctl release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIBBOX_SOURCE_REPO: "PavelLizunov/sing-box-vpnctl"
+          LIBBOX_RELEASE_TAG: "v1.14.7-vpnctl.1"
+          LIBBOX_ASSET: "libbox-legacy-1.14.7-vpnctl.1.aar"
+          LIBBOX_AAR_SHA256: "9bce1ce11491cf08c8f5b5759e49724745a36f4f4e9f563962085ca6f1f494fe"
+        run: |
+          set -euo pipefail
+          mkdir -p VPNRouter.Android/Lib
+          gh release download "$LIBBOX_RELEASE_TAG" \
+            --repo "$LIBBOX_SOURCE_REPO" \
+            --pattern "$LIBBOX_ASSET" \
+            --output VPNRouter.Android/Lib/libbox.aar
+          ACTUAL_SHA="$(sha256sum VPNRouter.Android/Lib/libbox.aar | awk '{print $1}')"
+          if [ "$ACTUAL_SHA" != "$LIBBOX_AAR_SHA256" ]; then
+            echo "::error::libbox.aar SHA256 mismatch (expected $LIBBOX_AAR_SHA256, got $ACTUAL_SHA)"
+            exit 1
+          fi
+          gh attestation verify VPNRouter.Android/Lib/libbox.aar --repo "$LIBBOX_SOURCE_REPO"
+
+      - name: Stamp the lab build version
+        run: |
+          python3 - <<'END_PYTHON'
+          import os
+          import re
+          from pathlib import Path
+
+          path = Path("VPNRouter.Core/AppVersion.cs")
+          version = os.environ["LAB_VERSION"]
+          text, count = re.subn(r'(public static readonly string Version = ")[^"]+(")', lambda match: match[1] + version + match[2], path.read_text())
+          assert count == 1
+          path.write_text(text)
+          END_PYTHON
+          test "$(git diff --name-only)" = VPNRouter.Core/AppVersion.cs
+
+      - name: Build x86_64 lab APK
+        run: |
+          set -euo pipefail
+          dotnet build VPNRouter.Android/VPNRouter.Android.csproj -c Release \
+            -p:RuntimeIdentifier=android-x64 -p:AndroidKeyStore=false -p:VpnRouterTestHook=false -nologo
+          mapfile -t apks < <(find VPNRouter.Android/bin/Release -type f -path '*/android-x64/*' -name 'com.ninitux.vpnrouter.apk')
+          test "${#apks[@]}" -eq 1
+          repo_apk="${apks[0]}"
+          unzip -Z1 "$repo_apk" | awk -F/ '/^lib\// {print $2}' | sort -u > "$RUNNER_TEMP/apk-abis.txt"
+          test "$(cat "$RUNNER_TEMP/apk-abis.txt")" = x86_64
+          unzip -Z1 "$repo_apk" | awk '$0 == "lib/x86_64/libbox.so" { found=1 } END { exit !found }'
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$repo_apk" | sed -n '1p'
+          install -d "$RUNNER_TEMP/lab"
+          install -m 0644 "$repo_apk" "$RUNNER_TEMP/lab/VPNRouter-v2.51.4-r5-x86_64-lab-unsigned.apk"
+          printf '%s\n' "$SOURCE_SHA" > "$RUNNER_TEMP/lab/source-sha.txt"
+          (cd "$RUNNER_TEMP/lab" && sha256sum VPNRouter-v2.51.4-r5-x86_64-lab-unsigned.apk > VPNRouter-v2.51.4-r5-x86_64-lab-unsigned.apk.sha256)
+
+      - name: Upload lab APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-x64-lab-r5-${{ inputs.source_sha }}
+          path: ${{ runner.temp }}/lab
+          retention-days: 2
+          if-no-files-found: error
