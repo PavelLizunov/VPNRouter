@@ -191,7 +191,7 @@
 
     <StackPanel Name="SimpleServerPanel" Spacing="8"
                 IsEnabled="{Binding !SimpleCtaIsConnecting}">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+        <Grid Name="ManualPickerHeader" ColumnDefinitions="*,Auto" ColumnSpacing="6">
             <StackPanel Spacing="4" VerticalAlignment="Center">
                 <TextBlock Name="PickerSelection" Classes="label" TextTrimming="CharacterEllipsis"
                            ToolTip.Tip="{Binding #PickerSelection.Text}"/>
@@ -214,17 +214,19 @@
             </StackPanel>
         </StackPanel>
         <Button Name="AutoPickServer" Classes="category" Click="PickVerifiedServer" IsVisible="False"
-                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="40">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="6">
-                <icons:Pictogram Name="AutoPickRadio" Id="radio-off" Width="13" Height="13" VerticalAlignment="Center"/>
-                <icons:Pictogram Grid.Column="1" Id="zap" Width="18" Height="18" Foreground="{DynamicResource AccentFgBrush}"/>
-                <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                    <TextBlock Name="AutoPickTitle" Classes="label"/>
-                    <TextBlock Name="AutoPickDetail" Classes="hint" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                </StackPanel>
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                VerticalContentAlignment="Center" MinHeight="40">
+            <Grid ColumnDefinitions="Auto,Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
+                <icons:Pictogram Grid.RowSpan="2" Name="AutoPickRadio" Id="radio-off" Width="13" Height="13"
+                                 VerticalAlignment="Center"/>
+                <icons:Pictogram Grid.Column="1" Grid.RowSpan="2" Id="zap" Width="18" Height="18"
+                                 VerticalAlignment="Center" Foreground="{DynamicResource AccentFgBrush}"/>
+                <TextBlock Grid.Column="2" Name="AutoPickTitle" Classes="label" VerticalAlignment="Center"/>
                 <Border Grid.Column="3" Name="AutoPickBadge" Classes="ping-pill picker-ping good" VerticalAlignment="Center">
                     <TextBlock Name="AutoPickLatency"/>
                 </Border>
+                <TextBlock Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Name="AutoPickDetail" Classes="hint"
+                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
             </Grid>
         </Button>
         <ItemsControl Name="SimpleServerGroups">
