@@ -39,3 +39,9 @@ release and bundle lifecycle.
 
 Desktop #783 merged as `9f1326e8`. Candidate integration and verification are
 in progress.
+
+The owner asked to carry forward the earlier decision to publish after all
+available gates pass and defer native ARM64 device acceptance. T3 listed the
+local x86_64 lab. On the linked Mac mini it returned `Agent device access is
+turned off for this environment.` The production Android signer and manifest
+code checks still apply to r5.
