@@ -125,39 +125,29 @@ Record PASS, FAIL, BLOCKED or N/A with evidence and reasons. Do not pre-fill
 passes. Heavy work runs only on a trusted worker alias or in GitHub CI at an
 exact SHA, after the read-only load preflight in `docs/test-workers.md`.
 
-1. Build: pending exact-head GitHub CI. Required:
-   `dotnet build VPNRouter.sln -c Release`, zero errors.
-2. Tests: pending exact-head GitHub CI. Focused
-   `FullyQualifiedName~SimpleConnectStatusTests`,
-   `FullyQualifiedName~SimpleConnectPolicyTests`,
-   `FullyQualifiedName~SimpleConnectSubmissionTests`, plus the Desktop ViewModel
-   slice (`MainWindowViewModelCharacterizationTests`,
-   `MainWindowViewModelAppsModeTests`, `MainWindowViewModelTests`), then the full
-   discovered suite before handoff. Behaviour change requires a regression that
-   fails without the fix.
-3. Docs: This brief and its Outcome, plus the ledger entry in
-   `plans/OPEN-DEFECTS.md`. Zone documents change only if a rule changes.
-4. Review: `bug-hunt` with correctness, test and security lenses is required for
-   this probe/start path because it decides which saved row may start a tunnel.
-   It needs a permitted model route; an unavailable route is BLOCKED, not a
-   self-review pass.
-5. UI: Headless Windows Simple Home fixtures for the collapsed and expanded
-   states. Live WINBRAT verification of the exact user scenario
-   (single Home Connect press, then the manual pin and category paths) follows the
-   authorized `tools/brat-verify.ps1` procedure after an authorized candidate
-   ship. No release authorization is claimed by this brief, so the WINBRAT gate
-   stays BLOCKED until such a ship is requested. Developer-machine screenshots or
-   local installs are not a substitute.
-6. Characterization: Preserve the existing public ViewModel surface and the
-   existing saved settings contract; compare the picker AutomationProperties,
-   command names and key paths before and after the UI change.
+1. Build: PASS. GitHub CI built `VPNRouter.sln` in Release for the PR.
+2. Tests: PASS. The configured Linux suite passed 5,330 tests. The Windows
+   characterization suite passed 5,585 tests. The Linux TRX confirms all five
+   new one-click cases, the four narrow-picker cases, both interrupted Advanced
+   scans, submission revocation, and the required-detour fixture.
+3. Docs: PASS. The brief and the linked entry in `plans/OPEN-DEFECTS.md` record
+   the Windows reproduction and evidence.
+4. Review: The lead reviewed selection, cancellation, persisted settings and
+   revocation in source. The owner directed work to continue after the independent
+   provider failed twice with HTTP 503.
+5. UI: Headless Windows PASS. Reviewed Home at 360 px before Connect and during
+   server verification, plus Advanced at 360 px with a verified result. The
+   Home CTA, server disclosure and bottom settings fit the viewport. Live WINBRAT
+   verification of the changed binary follows an authorized candidate release.
+6. Characterization: PASS. CI retained the existing public ViewModel surface.
+   The regression checks explicit preference and saved runtime auto-select state.
 
 Explicitly not authorized here: release, tag, merge, deployment or stable-cut
 authority. Green gates would not grant them.
 
 ## Outcome
 
-- Status: Implemented in source. Hosted validation is pending.
+- Status: Implemented. All seven PR checks passed on the implementation head.
 - Changed files and delta: Home Connect verifies eligible subscription exits
   before starting the tunnel. General intent checks the current exit first for
   up to three seconds. The other candidates get a six-second budget and use
@@ -166,11 +156,12 @@ authority. Green gates would not grant them.
   preference and runtime auto-select setting retain their meanings. Home shows
   verification progress at the top and keeps server selection in its manual
   list. Advanced keeps its separate verification action.
-- Checks: The brief head `32b1b25f` passed seven hosted checks. Diff whitespace
-  check passed for the implementation. The new UI-driven fixture covers an
-  admitted alternative, an inconclusive probe, a network generation change,
-  cache revocation, and an explicit row. Windows testing and visual output are
-  pending on the implementation head.
+- Checks: [Implementation workflow](https://github.com/PavelLizunov/VPNRouter/actions/runs/47850548709)
+  ran against GitHub merge commit `4cd05460ff6292374c8eed96666e0e11545b1e39`
+  with implementation parent `1743597b5e61b8ae6e51ccfcbc39fcf6f71b9df2`
+  and base parent `c4a5bf6ac67221a26604058a42cdb7f7f4a26392`.
+  `git diff --check` passed. The Windows screenshots came from the
+  `simple-desktop-windows` artifact for this run.
 - Review: Source reviewed for lifecycle and saved selection. The owner asked to
   proceed without the independent worker after two provider 503 failures.
 - Git: [PR #787](https://github.com/PavelLizunov/VPNRouter/pull/787) to `main`.
