@@ -1,27 +1,36 @@
-#nullable enable
-using System;
-using System.IO;
-using System.Linq;
+using System.Collections.ObjectModel;
 using System.Reflection;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-using Xunit;
+using CommunityToolkit.Mvvm.Input;
+using VPNRouter.App.ViewModels;
 
 namespace VPNRouter.Tests;
 
-public class MainWindowViewModelCharacterizationTests
+public sealed class MainWindowViewModelCharacterizationTests
 {
-    private const string PinnedHashWindows =
-        "dd8d24e1576f9427ef96d6981e7d5d3a2c4611937574884d3720ed96309945c6";
-
-    private const string PinnedHashLinux =
-        "0957f87818ec399f865fd78e1a3d1d409b867e89568659c8f11ad81ccdb1b706";
-
-    private static string ComputeHash(string[] descriptions)
+    [Theory]
+    [InlineData("IsConnected", typeof(bool), true)]
+    [InlineData("IsConnecting", typeof(bool), true)]
+    [InlineData("CanToggleConnection", typeof(bool), false)]
+    [InlineData("ToggleConnectionCommand", typeof(IAsyncRelayCommand), false)]
+    [InlineData("IsSimpleMode", typeof(bool), true)]
+    [InlineData("ToggleUiModeCommand", typeof(IRelayCommand), false)]
+    [InlineData("SelectedTabIndex", typeof(int), true)]
+    [InlineData("SmpInput", typeof(string), true)]
+    [InlineData("SmpHomeTitle", typeof(string), false)]
+    [InlineData("SmpCanConnect", typeof(bool), false)]
+    [InlineData("SmpFormExpanded", typeof(bool), true)]
+    [InlineData("SmpToggleConnectCommand", typeof(IAsyncRelayCommand), false)]
+    [InlineData("SubscriptionServers", typeof(ObservableCollection<ServerViewModel>), false)]
+    [InlineData("SelectedSubscriptionServer", typeof(ServerViewModel), true)]
+    [InlineData("RefreshAllSubscriptionsCommand", typeof(IAsyncRelayCommand), false)]
+    public void DesktopBinding_RetainsPublicTypeAndAccessors(string memberName, Type memberType, bool writable)
     {
-        var json = JsonSerializer.Serialize(descriptions);
-        var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(json));
-        return Convert.ToHexStringLower(hashBytes);
+        var property = typeof(MainWindowViewModel).GetProperty(memberName,
+            BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+
+        Assert.NotNull(property);
+        Assert.Equal(memberType, property.PropertyType);
+        Assert.NotNull(property.GetGetMethod());
+        Assert.Equal(writable, property.GetSetMethod() is not null);
     }
 }
