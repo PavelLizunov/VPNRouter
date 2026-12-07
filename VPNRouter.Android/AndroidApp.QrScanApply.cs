@@ -17,6 +17,12 @@ public partial class AndroidApp
         var trimmed = scanned.Trim();
         var lowered = trimmed.ToLowerInvariant();
 
+        if (AndroidSubscriptionRefresh.IsRetiredUri(trimmed))
+        {
+            ShowMenuFeedback(Localization.RetiredTransport);
+            return;
+        }
+
         if (lowered.StartsWith("naive://") ||
             lowered.StartsWith("naive+https://") ||
             lowered.StartsWith("naive+quic://"))
@@ -93,6 +99,11 @@ public partial class AndroidApp
     {
         var command = reserved ?? ReserveConnectCommand();
         if (command == null || !AndroidStorage.IsCurrentUiCommand(command)) return;
+        if (AndroidStorage.HasRetiredSelection() && url == AndroidStorage.SavedServerInput())
+        {
+            ShowMenuFeedback(Localization.RetiredTransport);
+            return;
+        }
         var subs = AndroidStorage.GetSubscriptions();
         _subs = subs;
 
@@ -123,6 +134,11 @@ public partial class AndroidApp
         try
         {
             fetchedCount = await RefreshStoredSubscriptionAsync(entry, command);
+        }
+        catch (AndroidSubscriptionRefresh.RetiredTransportException)
+        {
+            if (AndroidStorage.IsCurrentUiCommand(command)) ShowMenuFeedback(Localization.RetiredTransport);
+            return;
         }
         catch (Exception ex) when (ex is UnsupportedSubscriptionChainException or UnsupportedServerOptionException)
         {

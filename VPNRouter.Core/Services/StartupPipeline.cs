@@ -40,7 +40,6 @@ public sealed record StartupResult(
     internal Action? PublishAcceptedImport { get; init; }
     internal string? ImportedJson { get; init; }
     internal IReadOnlyDictionary<string, VlessServerEntry> ProxySources { get; init; } = new Dictionary<string, VlessServerEntry>();
-    internal IReadOnlyList<VlessServerEntry> DnsTunnelRows { get; init; } = [];
 }
 
 public enum StartupMode
@@ -98,8 +97,6 @@ internal interface IStartupHost
 
     void SetSingBoxManager(SingBoxManager manager);
 
-    void StartDnsTunnelTransport(SlipstreamManager.DnsTransport transport, AppSettings settings, Func<IDisposable?>? admitSpawn);
-
     void SetFirewallManager(IFirewallManager firewall);
 
     void SetProcessMonitor(IProcessMonitor etw);
@@ -152,6 +149,7 @@ internal sealed class StartupPipeline
         policy?.Authorize(SingBoxRuntimeOperation.Start);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var settings = context.Settings;
+        VlessServersResolver.ThrowIfRetiredSelection(settings);
 
         if (context.Mode != StartupMode.HotReload && retireAfterValidation == null)
         {
@@ -185,8 +183,6 @@ internal sealed class StartupPipeline
             isServerAlive,
             checkRuleSet,
             proxySources);
-        var dnsRows = proxySources.Values.Where(row =>
-            string.Equals(row.Protocol, "dns-tunnel", StringComparison.OrdinalIgnoreCase)).ToArray();
 
         ct.ThrowIfCancellationRequested();
 
@@ -207,7 +203,6 @@ internal sealed class StartupPipeline
             ClashSingBoxApi.ReadLocalController(configJson);
         if (context.Mode != StartupMode.HotReload)
             await ClashSingBoxApi.ResolveControlTargetsAsync(monitorController.Endpoint, ct).ConfigureAwait(false);
-        var dnsTransport = context.Mode == StartupMode.HotReload ? null : SlipstreamManager.ResolveTransport(dnsRows);
 
         if (retireAfterValidation != null)
         {
@@ -238,8 +233,7 @@ internal sealed class StartupPipeline
             {
                 PublishAcceptedImport = publishAcceptedImport,
                 ImportedJson = customConfigJson,
-                ProxySources = proxySources,
-                DnsTunnelRows = dnsRows
+                ProxySources = proxySources
             };
         }
 
@@ -262,15 +256,6 @@ internal sealed class StartupPipeline
             settings, profile, scanResult, ct);
 
         ct.ThrowIfCancellationRequested();
-
-        if (dnsTransport != null)
-        {
-            if (context.MayLaunchTunnel?.Invoke() == false)
-                throw new TunnelLaunchRejectedException();
-            _host.StartDnsTunnelTransport(dnsTransport, settings, context.MayLaunchTunnel == null ? null :
-                () => SubscriptionRejectionJournal.AdmitSpawn(context.LaunchJournal, context.MayLaunchTunnel));
-            ct.ThrowIfCancellationRequested();
-        }
 
         var pid = await StartSingBoxPhaseAsync(context, configJson, monitorController, ct);
 
@@ -687,7 +672,7 @@ internal sealed class StartupPipeline
                 return null;
 
             var udpCandidates = (settings.Vless.Servers ?? new List<VlessServerEntry>())
-                .Where(NaivePairing.IsUdpCapable)
+                .Where(row => !row.IsRetiredDnsTunnel() && NaivePairing.IsUdpCapable(row))
                 .ToList();
             if (udpCandidates.Count == 0)
                 return null;

@@ -102,6 +102,11 @@ public partial class AndroidApp
             BindSimpleInput(preserveEdit: true);
             var input = (_serverInput?.Text ?? string.Empty).Trim();
             var edited = AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput());
+            if (!edited && AndroidStorage.HasRetiredSelection())
+            {
+                activity.RequestConnect();
+                return;
+            }
             if ((edited || !AndroidStorage.HasActiveSubscription()) &&
                 AndroidStorage.SubscriptionToRefresh(input) is { } subscriptionUrl)
             {

@@ -703,7 +703,7 @@ public sealed class VpnEngineHotReloadLifecycleTests
     }
 
     [Fact]
-    public async Task Apply_ChangingToDnsTunnelRetainsCurrentProcessUntilColdReconnect()
+    public async Task Apply_RetiredDnsTunnelRetainsCurrentProcessAndAcceptedSettings()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "The fixture starts a Windows engine.");
         var (engine, _, spawnedHandles, _, _, settings, cleanup) = await StartHappyPathAsync(isolatedProfile: true);
@@ -720,7 +720,7 @@ public sealed class VpnEngineHotReloadLifecycleTests
         engine.StatusChanged += statuses.Add;
 
         Assert.False(await engine.ApplyAsync(candidate, TestContext.Current.CancellationToken));
-        Assert.Contains(statuses, status => status.Contains("DNS-tunnel transport requires", StringComparison.Ordinal));
+        Assert.Contains(statuses, status => status.Contains("dns-tunnel", StringComparison.OrdinalIgnoreCase));
         Assert.False(initialHandle.HasExited);
         Assert.Single(spawnedHandles);
         Assert.Same(previouslyAccepted, engine.AcceptedTunnel);

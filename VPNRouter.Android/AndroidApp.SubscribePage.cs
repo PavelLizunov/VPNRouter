@@ -1113,12 +1113,8 @@ public partial class AndroidApp
     {
         return AndroidSubscriptionRefresh.RefreshAsync(entry, importRevision, (refreshed, rejected, revision) =>
         {
-            var selected = AndroidStorage.SaveSubscriptionRefresh(refreshed, rejected, selectingCommand, revision);
-            foreach (var current in _subs.Where(s => AndroidSubscriptionRefresh.AppliesTo(s, refreshed, rejected)))
-            {
-                AndroidSubscriptionRefresh.CopyCache(refreshed, current);
-                if (selected) current.Enabled = true;
-            }
+            AndroidStorage.SaveSubscriptionRefresh(refreshed, rejected, selectingCommand, revision);
+            _subs = AndroidStorage.GetSubscriptions();
             _cachedServers = AndroidStorage.GetServers();
             UpdateServerListView();
             if (_srvCurrentSub is { } open && AndroidSubscriptionRefresh.AppliesTo(open, refreshed, rejected))

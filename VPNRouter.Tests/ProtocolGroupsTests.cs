@@ -64,7 +64,6 @@ public class ProtocolGroupsTests
     [InlineData("naive", null, ProtocolGroup.WebOnly)]
     [InlineData("ss", null, ProtocolGroup.Fallback)]
     [InlineData("shadowsocks", null, ProtocolGroup.Fallback)]
-    [InlineData("dns-tunnel", null, ProtocolGroup.Emergency)]
     [InlineData("dnstt", null, ProtocolGroup.Emergency)]
     [InlineData("DNSTT", "ws", ProtocolGroup.Emergency)]
     [InlineData("turnrelay", null, ProtocolGroup.Emergency)]
@@ -75,15 +74,11 @@ public class ProtocolGroupsTests
     }
 
     [Fact]
-    public void Of_AwgConfigAndDnsDomainWinOverTheProtocolName()
+    public void Of_AwgAndDnsttProfilesWinOverTheProtocolName()
     {
         var awg = Entry("vless");
         awg.Awg = new AwgConfig();
         Assert.Equal(ProtocolGroup.LowPing, ProtocolGroups.Of(awg));
-
-        var dns = Entry("vless");
-        dns.DnsDomain = "t.example";
-        Assert.Equal(ProtocolGroup.Emergency, ProtocolGroups.Of(dns));
 
         var managedDnstt = Entry("vless");
         managedDnstt.Dnstt = new DnsttProfile();
@@ -162,8 +157,7 @@ public class ProtocolGroupsTests
         using var vm = new MainWindowViewModel(new InMemorySettingsStore());
         var awg = Entry("amneziawg", null, "awg-route");
         awg.Awg = new AwgConfig();
-        var dns = Entry("dns-tunnel", null, "emergency");
-        dns.DnsDomain = "t.example";
+        var dns = Entry("dnstt", null, "emergency");
         VlessServerEntry[] entries =
         [
             Entry("vless", "tcp", "daily"), Entry("hysteria2", null, "voice"), awg,

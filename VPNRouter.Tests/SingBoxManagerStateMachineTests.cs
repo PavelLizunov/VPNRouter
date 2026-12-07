@@ -105,18 +105,6 @@ public sealed class SingBoxManagerStateMachineTests
     }
 
     [Fact]
-    public void Stop_OnIdleManager_IsNoOp_StateStaysStopped()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-
-        using var manager = BuildManager(new FakeHttpClient());
-
-        manager.Stop();
-
-        Assert.Equal(SingBoxState.Stopped, manager.State);
-    }
-
-    [Fact]
     public void Stop_IsIdempotent_SecondCallDoesNotThrow()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -124,18 +112,9 @@ public sealed class SingBoxManagerStateMachineTests
         using var manager = BuildManager(new FakeHttpClient());
 
         manager.Stop();
-        manager.Stop();
-
         Assert.Equal(SingBoxState.Stopped, manager.State);
-    }
 
-    [Fact]
-    public void Dispose_OnIdleManager_DoesNotThrow()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-
-        var manager = BuildManager(new FakeHttpClient());
-        manager.Dispose();
+        manager.Stop();
         Assert.Equal(SingBoxState.Stopped, manager.State);
     }
 
@@ -146,8 +125,9 @@ public sealed class SingBoxManagerStateMachineTests
 
         var manager = BuildManager(new FakeHttpClient());
         manager.Dispose();
-        manager.Dispose();
+        Assert.Equal(SingBoxState.Stopped, manager.State);
 
+        manager.Dispose();
         Assert.Equal(SingBoxState.Stopped, manager.State);
     }
 

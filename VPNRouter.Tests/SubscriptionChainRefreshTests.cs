@@ -325,6 +325,44 @@ public sealed class SubscriptionChainRefreshTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task SavingADifferentFeedReplacesTheRetiredLegacySelection()
+    {
+        var retired = new VlessServerEntry { Name = "node", Server = "retired.invalid", Protocol = "dns-tunnel" };
+        var original = new SubscriptionEntry { Url = Feed, Servers = [retired] };
+        var settings = new AppSettings
+        {
+            App = new()
+            {
+                ConfigMode = "subscribe", UiMode = "simple", Subscriptions = [original],
+                ActiveSubscriptionServer = retired.Name,
+            },
+        };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Other, Exit());
+        using var vm = Editor(store);
+        Assert.Null(vm.SelectedSubscriptionServer);
+        Assert.Equal(Feed, vm.SimpleSavedLink);
+
+        Assert.Null(await vm.SaveSimpleLinkAsync(Other, () => true));
+        var saved = Recovery(store);
+        var selectedFeed = Assert.Single(saved.App.Subscriptions, feed => feed.Url == Other);
+        Assert.Equal(selectedFeed.Id, saved.App.ActiveSubscriptionId);
+        Assert.Equal(selectedFeed.Id, vm.SelectedSubscriptionServer?.SubscriptionId);
+        Assert.Equal("retired.invalid", Assert.Single(saved.App.Subscriptions.Single(feed => feed.Id == original.Id).Servers).Server);
+
+        vm.SimpleProbe = (rows, _) => Task.FromResult(rows.Select(row => new ServerLiveness(row, Alive: true, LatencyMs: 12)).ToList());
+        var launches = new List<string>();
+        vm.SimpleTunnelStart = (submission, _, _) =>
+        {
+            launches.Add(Assert.Single(VlessServersResolver.GetActiveServers(submission)).Server);
+            return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+        };
+        await vm.SmpToggleConnectCommand.ExecuteAsync(null);
+        Assert.Equal("exit.invalid", Assert.Single(launches));
+    }
+
+    [AvaloniaFact]
     public async Task SimpleDirectLinkSurvivesYamlRoundTripForTheSameServerOnly()
     {
         var store = new InMemorySettingsStore();

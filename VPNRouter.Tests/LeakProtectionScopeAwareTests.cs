@@ -352,37 +352,6 @@ public sealed class LeakProtectionScopeAwareTests
             && (e.Contains("scope") || e.Contains("legacy") || e.Contains("subscription")));
     }
 
-    [Fact]
-    public void GeneratedMode_WithSubscription_DnsTunnelLoopbackOutbound_Passes()
-    {
-        var settings = new AppSettings();
-        settings.App.ConfigMode = "generated";
-        settings.App.Subscriptions.Add(new SubscriptionEntry
-        {
-            Name = "main-brat",
-            Url = "https://example.com/sub",
-            Enabled = true,
-            Servers = new List<VlessServerEntry>
-            {
-                new() { Name = "lv-01 main-brat", Server = "213.155.15.93", Port = 443, Uuid = "sub-uuid-lv" },
-            }
-        });
-
-        var config = CreateValidConfig(
-            proxyServer: "127.0.0.1",
-            proxyPort: 7001,
-            proxyUuid: "sub-uuid-lv");
-
-        var result = LeakProtection.ValidateConfig(config, settings);
-
-        Assert.True(result.IsValid,
-            "DNS-tunnel loopback proxy outbound must pass scope validation. Errors: "
-            + string.Join("; ", result.Errors));
-        Assert.DoesNotContain(result.Errors, e =>
-            e.Contains("127.0.0.1")
-            && (e.Contains("scope") || e.Contains("legacy") || e.Contains("subscription")));
-    }
-
     [Theory]
     [InlineData("127.0.0.1")]
     [InlineData("127.5.6.7")]

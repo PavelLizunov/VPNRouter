@@ -616,9 +616,14 @@ public partial class AndroidApp
         if (string.IsNullOrWhiteSpace(raw)) return;
         // Accept one link or a newline-separated hop + target pair.
         var parsedRows = ServerUriParser.ParseMultiple(raw)
-            .Where(row => !string.IsNullOrEmpty(row.Server) && row.Port > 0)
+            .Where(row => !AndroidSubscriptionRefresh.IsRetiredRow(row) && !string.IsNullOrEmpty(row.Server) && row.Port > 0)
             .ToList();
-        if (parsedRows.Count == 0) return;
+        if (parsedRows.Count == 0)
+        {
+            if (raw.Split(['\r', '\n']).Any(AndroidSubscriptionRefresh.IsRetiredUri))
+                ShowMenuFeedback(Localization.RetiredTransport);
+            return;
+        }
 
         var subs = AndroidStorage.GetSubscriptions();
         var sub = _srvCurrentSub;
@@ -699,8 +704,9 @@ public partial class AndroidApp
         var source = _srvCurrentSub;
         _srvListStack.Children.Clear();
 
-        var servers = _srvCurrentSub?.Servers ?? new List<VlessServerEntry>();
+        var servers = source?.Servers?.Where(row => !AndroidSubscriptionRefresh.IsRetiredRow(row)).ToList() ?? [];
         var selected = AndroidStorage.SelectedSubscriptionRow()?.In(source);
+        if (selected != null && AndroidSubscriptionRefresh.IsRetiredRow(selected)) selected = null;
         // Nothing to test in an empty list: the test buttons read as disabled instead of doing nothing.
         if (_srvTestAllBtn is not null && _srvTestAllCts is null) _srvTestAllBtn.IsEnabled = servers.Count > 0;
         if (_srvDeepVerifyBtn is not null && _srvTestAllCts is null) _srvDeepVerifyBtn.IsEnabled = servers.Count > 0;
@@ -1078,6 +1084,11 @@ public partial class AndroidApp
         (int LatencyMs, (long Handle, long Generation) Network, string DpiMode, string? Revision)? verification = null,
         Func<bool>? canCommitVerified = null, string? connectCommand = null)
     {
+        if (AndroidSubscriptionRefresh.IsRetiredRow(srv))
+        {
+            if (verification == null) ShowMenuFeedback(Localization.RetiredTransport);
+            return false;
+        }
         if (srv.IsTurnRelay)
         {
             ShowMenuFeedback(VPNRouter.Core.Localization.Strings.SmpTurnRelayChainRequired);
@@ -1129,20 +1140,19 @@ public partial class AndroidApp
 
     private async Task OnSrvTestAllClicked()
     {
-        var sub = _srvCurrentSub;
-        if (sub is null || sub.Servers.Count == 0) return;
         if (_srvTestAllCts is not null)
         {
             try { _srvTestAllCts.Cancel(); } catch { }
             return;
         }
 
+        var servers = _srvCurrentSub?.Servers?.Where(row => !AndroidSubscriptionRefresh.IsRetiredRow(row)).ToList() ?? [];
+        if (servers.Count == 0) return;
         _srvTestAllCts = new CancellationTokenSource();
         var ct = _srvTestAllCts.Token;
 
         try
         {
-            var servers = sub.Servers.ToList();
             var total = servers.Count;
             var done = 0;
 
@@ -1180,7 +1190,7 @@ public partial class AndroidApp
             });
             await Task.WhenAll(tasks);
 
-            var reachable = sub.Servers.Count(srv =>
+            var reachable = servers.Count(srv =>
             {
                 if (!_srvResults.TryGetValue(AndroidStorage.BuildServerKey(srv), out var r)) return false;
                 var s = (ServerProbeStatus)r.Status;

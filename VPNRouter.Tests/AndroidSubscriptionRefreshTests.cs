@@ -15,10 +15,196 @@ public class AndroidSubscriptionRefreshTests
     private const string FreshUri = "vless://00000000-0000-4000-8000-000000000003@fresh.invalid:443?security=none#fresh";
     private const string OldTargetUri = "vless://00000000-0000-4000-8000-000000000001@exit.invalid:443?security=none#old%20target";
     private const string DuplicateTargetUri = "vless://00000000-0000-4000-8000-000000000002@alias.invalid:443?security=none#old%20alias";
+    private const string RetiredUri = "DNS-TUNNEL://synthetic-retired-profile";
     private const string UnsupportedBody = """
         {"outbounds":[{"type":"vless","tag":"old target","server":"exit.invalid","server_port":443,
                        "uuid":"00000000-0000-4000-8000-000000000001","detour":"unavailable"}]}
         """;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RetiredManualInputFailsBeforeChangingPersistedSelection(bool retained)
+    {
+        var supported = VlessUriParser.Parse(FreshUri);
+        var initial = new Dictionary<string, string>
+        {
+            [AndroidSubscriptionRefresh.ConfigMode] = retained ? "subscribe" : "manual",
+            [AndroidSubscriptionRefresh.UiCommand] = "connect",
+            [AndroidSubscriptionRefresh.SelectedName] = supported.Name,
+            [AndroidSubscriptionRefresh.ManualUri] = RetiredUri,
+            [AndroidSubscriptionRefresh.StandaloneServers] = JsonSerializer.Serialize(new[] { supported })
+        };
+        if (retained)
+        {
+            var feed = new SubscriptionEntry { Url = Feed, Servers = [supported] };
+            initial[AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed });
+            initial[AndroidSubscriptionRefresh.SubscriptionUrl] = Feed;
+            initial[AndroidSubscriptionRefresh.LegacyManualOwner] = Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(Feed + "\0" + RetiredUri)));
+        }
+        using var prefs = new PreferenceFile(initial);
+        Assert.Null(prefs.Resolve());
+        Assert.Throws<AndroidSubscriptionRefresh.RetiredTransportException>(() => prefs.Resolve("connect"));
+        Assert.Throws<AndroidSubscriptionRefresh.RetiredTransportException>(() =>
+            AndroidSubscriptionRefresh.SaveSingleServer(supported, RetiredUri, "connect", prefs.Read, prefs.Commit,
+                JsonSerializerOptions.Default));
+        Assert.Equal(0, prefs.CommitCount);
+        Assert.Equal(RetiredUri, prefs.Read(AndroidSubscriptionRefresh.ManualUri));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RetiredFeedPinSurvivesRefreshAndNeverConnectsThroughSameNameNeighbor(bool exact)
+    {
+        var supported = VlessUriParser.Parse(FreshUri);
+        var retired = new VlessServerEntry { Protocol = "dns-tunnel", Name = supported.Name, Server = "retired.invalid" };
+        var feed = new SubscriptionEntry { Id = "active", Url = Feed, Servers = [supported, retired] };
+        var initial = new Dictionary<string, string>
+        {
+            [AndroidSubscriptionRefresh.ConfigMode] = "subscribe",
+            [AndroidSubscriptionRefresh.SubscriptionUrl] = feed.Url,
+            [AndroidSubscriptionRefresh.SelectedName] = retired.Name,
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed }),
+            [AndroidSubscriptionRefresh.UiCommand] = "connect"
+        };
+        if (exact)
+        {
+            initial[AndroidSubscriptionRefresh.SelectedFeedId] = feed.Id;
+            initial[AndroidSubscriptionRefresh.SelectedFeedRow] = AndroidSubscriptionRefresh.RowIdentity(retired);
+        }
+        using var prefs = new PreferenceFile(initial);
+        var refreshed = new SubscriptionEntry { Id = feed.Id, Url = feed.Url, Servers = [supported] };
+
+        Assert.Throws<AndroidSubscriptionRefresh.RetiredTransportException>(() =>
+            AndroidSubscriptionRefresh.Save(refreshed, rejected: false, "connect", prefs.Read, prefs.Commit,
+                JsonSerializerOptions.Default, prefs.ImportRevision));
+        Assert.Throws<AndroidSubscriptionRefresh.RetiredTransportException>(() =>
+            AndroidSubscriptionRefresh.ImportProfile(new ConfigShareDocument { ConfigMode = "subscribe", Subscriptions = [refreshed] },
+                prefs.Read, prefs.Commit, JsonSerializerOptions.Default, prefs.Feeds));
+        Assert.Equal(0, prefs.CommitCount);
+
+        Assert.False(AndroidSubscriptionRefresh.Save(refreshed, rejected: false, null, prefs.Read, prefs.Commit,
+            JsonSerializerOptions.Default, prefs.ImportRevision));
+        Assert.Null(prefs.Resolve());
+        Assert.Throws<AndroidSubscriptionRefresh.RetiredTransportException>(() => prefs.Resolve("connect"));
+        Assert.Equal(1, prefs.CommitCount);
+        Assert.Equal(retired.Name, prefs.Read(AndroidSubscriptionRefresh.SelectedName));
+        Assert.Equal(AndroidSubscriptionRefresh.RowIdentity(retired), prefs.Read(AndroidSubscriptionRefresh.SelectedFeedRow));
+        Assert.Equal(2, Assert.Single(prefs.Feeds).Servers.Count);
+
+        Assert.True(AndroidSubscriptionRefresh.SaveFeedSelection(feed, supported, "connect", prefs.Feeds,
+            prefs.Read, prefs.Commit, JsonSerializerOptions.Default));
+        Assert.Equal(supported.Server, prefs.Resolve("connect")?.Server);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("superseded-command", false)]
+    [InlineData(null, true)]
+    public void OtherFeedRefreshBindsRetiredLegacyPinBeforePublishingSameNameRow(string? selectingCommand, bool staleManualOwner)
+    {
+        var supported = VlessUriParser.Parse(FreshUri);
+        var retired = new VlessServerEntry { Protocol = "dns-tunnel", Name = supported.Name, Server = "retired.invalid" };
+        var a = new SubscriptionEntry { Id = "a", Url = Feed, Servers = [retired] };
+        var b = new SubscriptionEntry { Id = "b", Url = Feed + "/b", Servers = [VlessUriParser.Parse(ManualUri)] };
+        var refreshedB = new SubscriptionEntry { Id = b.Id, Url = b.Url, Servers = [supported] };
+        var initial = new Dictionary<string, string>
+        {
+            [AndroidSubscriptionRefresh.ConfigMode] = "subscribe",
+            [AndroidSubscriptionRefresh.SubscriptionUrl] = b.Url,
+            [AndroidSubscriptionRefresh.SelectedName] = retired.Name,
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { a, b }),
+            [AndroidSubscriptionRefresh.UiCommand] = "connect"
+        };
+        if (staleManualOwner)
+        {
+            initial[AndroidSubscriptionRefresh.ManualUri] = OldTargetUri;
+            initial[AndroidSubscriptionRefresh.LegacyManualOwner] = Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(a.Url + "\0" + OldTargetUri)));
+        }
+        using var prefs = new PreferenceFile(initial);
+
+        Assert.Equal(a.Id, AndroidSubscriptionRefresh.FindFeedRow(prefs.Feeds, prefs.Read)?.Feed.Id);
+        Assert.False(AndroidSubscriptionRefresh.Save(refreshedB, rejected: false, selectingCommand, prefs.Read, prefs.Commit,
+            JsonSerializerOptions.Default, prefs.ImportRevision));
+
+        Assert.Equal(1, prefs.CommitCount);
+        Assert.Equal(a.Id, prefs.Read(AndroidSubscriptionRefresh.SelectedFeedId));
+        Assert.Equal(a.Url, prefs.Read(AndroidSubscriptionRefresh.SubscriptionUrl));
+        Assert.Equal(AndroidSubscriptionRefresh.RowIdentity(retired), prefs.Read(AndroidSubscriptionRefresh.SelectedFeedRow));
+        Assert.Null(AndroidSubscriptionRefresh.ReadRetainedManual(prefs.Read));
+        Assert.Equal(supported.Server, Assert.Single(prefs.Feeds.Single(feed => feed.Id == b.Id).Servers).Server);
+        Assert.True(AndroidSubscriptionRefresh.IsCurrentSelection("connect", prefs.Read));
+        Assert.Throws<AndroidSubscriptionRefresh.RetiredTransportException>(() => prefs.Resolve("connect"));
+
+        Assert.True(AndroidSubscriptionRefresh.Save(refreshedB, rejected: false, "connect", prefs.Read, prefs.Commit,
+            JsonSerializerOptions.Default, prefs.ImportRevision));
+        Assert.Equal(b.Id, prefs.Read(AndroidSubscriptionRefresh.SelectedFeedId));
+        Assert.Equal(supported.Server, prefs.Resolve("connect")?.Server);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResetServerSelectionInvalidatesReservedStartAndStaleFeedRefresh(bool legacyCache)
+    {
+        var supported = VlessUriParser.Parse(FreshUri);
+        var retired = new VlessServerEntry { Protocol = "dns-tunnel", Name = supported.Name, Server = "retired.invalid" };
+        var active = new SubscriptionEntry { Id = "active", Url = Feed, Servers = [supported] };
+        var old = new SubscriptionEntry { Id = "old", Url = Feed + "/old", Servers = [retired] };
+        var initial = new Dictionary<string, string>
+        {
+            [AndroidSubscriptionRefresh.ConfigMode] = "subscribe",
+            [AndroidSubscriptionRefresh.SubscriptionUrl] = active.Url,
+            [AndroidSubscriptionRefresh.SelectedName] = supported.Name,
+            [AndroidSubscriptionRefresh.UiCommand] = "tile",
+            [AndroidSubscriptionRefresh.ImportRevision] = "before-reset",
+        };
+        if (legacyCache)
+            initial[AndroidSubscriptionRefresh.StandaloneServers] = JsonSerializer.Serialize(active.Servers);
+        else
+        {
+            initial[AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { active, old });
+            initial[AndroidSubscriptionRefresh.SelectedFeedId] = active.Id;
+            initial[AndroidSubscriptionRefresh.SelectedFeedRow] = AndroidSubscriptionRefresh.RowIdentity(supported);
+        }
+        using var prefs = new PreferenceFile(initial);
+
+        AndroidSubscriptionRefresh.ResetServerSelection(prefs.Standalone, prefs.Read, prefs.Commit, JsonSerializerOptions.Default);
+
+        Assert.Equal(1, prefs.CommitCount);
+        Assert.False(AndroidSubscriptionRefresh.IsCurrentSelection("tile", prefs.Read));
+        Assert.Null(prefs.Read(AndroidSubscriptionRefresh.SelectedName));
+        Assert.Null(prefs.Read(AndroidSubscriptionRefresh.SelectedFeedRow));
+        Assert.Null(prefs.Read(AndroidSubscriptionRefresh.SubscriptionUrl));
+        Assert.Empty(prefs.Standalone);
+        Assert.Equal(supported.Server, Assert.Single(prefs.Feeds.Single(feed => feed.Url == Feed).Servers).Server);
+        if (!legacyCache) Assert.Equal(retired.Server, Assert.Single(prefs.Feeds.Single(feed => feed.Id == old.Id).Servers).Server);
+        Assert.Throws<InvalidOperationException>(() => AndroidSubscriptionRefresh.Save(active, rejected: false,
+            selectingCommand: null, prefs.Read, prefs.Commit, JsonSerializerOptions.Default, "before-reset"));
+    }
+
+    [Fact]
+    public void MixedImportKeepsSupportedRowWithLeftoverDnsResolverField()
+    {
+        var retired = new VlessServerEntry { Protocol = "dns-tunnel", Server = "retired.invalid", Name = "retired" };
+        var supported = VlessUriParser.Parse(FreshUri);
+        supported.DnsResolvers = ["192.0.2.53"];
+        var feed = new SubscriptionEntry { Url = Feed, Servers = [retired, supported] };
+        using var prefs = new PreferenceFile(new());
+
+        AndroidSubscriptionRefresh.ImportProfile(new ConfigShareDocument { ConfigMode = "subscribe", Subscriptions = [feed] },
+            prefs.Read, prefs.Commit, JsonSerializerOptions.Default);
+        prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "connect" });
+
+        var resolved = Assert.IsType<VlessServerEntry>(prefs.Resolve("connect"));
+        Assert.Equal(supported.Server, resolved.Server);
+        Assert.Equal(supported.Server, Assert.Single(prefs.Prepare(resolved).Servers).Server);
+        Assert.Equal(supported.Server, Assert.Single(AndroidSubscriptionRefresh.EnabledFeedExits(prefs.Feeds)).Row.Server);
+        Assert.Equal(2, Assert.Single(prefs.Feeds).Servers.Count);
+    }
 
     [Theory]
     [InlineData(200, false, false)]

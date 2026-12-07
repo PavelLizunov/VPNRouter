@@ -377,7 +377,9 @@ if ($svc) {
 }
 
 $stopped = @()
-foreach ($name in @("VPNRouter.CLI", "VPNRouter.GUI", "sing-box")) {
+# An older installation may still run the retired helper from its app or data directory.
+$legacyTunnel = Join-Path $DataRoot 'slipstream\bin\slipstream-client.exe'
+foreach ($name in @("VPNRouter.CLI", "VPNRouter.GUI", "sing-box", "slipstream-client")) {
     $procs = Get-Process -Name $name -ErrorAction SilentlyContinue
     foreach ($p in $procs) {
         try {
@@ -385,7 +387,9 @@ foreach ($name in @("VPNRouter.CLI", "VPNRouter.GUI", "sing-box")) {
             $image = $p.MainModule.FileName
             $expected = Join-Path $AppDir ($name + '.exe')
             $dataEngine = Join-Path $DataRoot 'bin\sing-box.exe'
-            if ($image -ne $expected -and ($name -ne 'sing-box' -or $image -ne $dataEngine)) { continue }
+            if ($image -ne $expected -and
+                ($name -ne 'sing-box' -or $image -ne $dataEngine) -and
+                ($name -ne 'slipstream-client' -or $image -ne $legacyTunnel)) { continue }
             $p.Kill()
             $stopped += "$name (PID $($p.Id))"
         } catch {} finally { $p.Dispose() }

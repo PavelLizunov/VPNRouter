@@ -78,7 +78,8 @@ What's not in this BETA
   * AppImage self-update — the .deb and tar.gz installs auto-update in place;
     the AppImage is read-only, so update it by downloading a new one
 
-The bundled Linux core supports TrustTunnel and Mieru. DNS-tunnel (Slipstream) is available through its sidecar.
+The bundled Linux core supports TrustTunnel, Mieru, and the native DNSTT and
+Soar DNS transports.
 
 
 Questions / bugs

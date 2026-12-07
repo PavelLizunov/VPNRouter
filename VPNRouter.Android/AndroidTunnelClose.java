@@ -6,7 +6,7 @@ import java.util.List;
 
 /**
  * One process-wide barrier for retired tunnel sessions. A session stays owned until the native
- * engine is idle, its descriptors are closed and its sidecar future has completed successfully.
+ * engine is idle and its descriptors are closed.
  * The barrier also bounds how long a caller waits before reporting an actionable failure.
  */
 final class AndroidTunnelClose {
@@ -33,8 +33,8 @@ final class AndroidTunnelClose {
     }
 
     /**
-     * Releases every owned session only when main is idle. A failed descriptor close or an
-     * unfinished sidecar keeps the barrier closed, so a replacement cannot overlap.
+     * Releases every owned session only when main is idle. An unfinished callback or a failed
+     * descriptor close keeps the barrier closed, so a replacement cannot overlap.
      */
     synchronized boolean closed(boolean mainIdle) {
         if (sessions.isEmpty()) return true;

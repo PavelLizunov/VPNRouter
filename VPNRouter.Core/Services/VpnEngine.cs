@@ -47,8 +47,6 @@ public partial class VpnEngine : IDisposable
 
     private volatile bool _postStartPhase;
 
-    private SlipstreamManager? _slipstream;
-
     private ConnectionHealthState? _connHealth;
     private ClashLogStream? _connHealthStream;
 
@@ -218,6 +216,7 @@ public partial class VpnEngine : IDisposable
         bool restoreAcceptedImport = false, string? sessionImportJson = null, bool deferActiveProfileSave = false,
         Func<bool>? mayLaunchTunnel = null)
     {
+        VlessServersResolver.ThrowIfRetiredSelection(settings);
         if (_startupIncomplete || (ConfirmServiceReplacement != null && HasLiveOrStartingSingBox() &&
             _singBox != null && _healthMonitor?.IsMonitoring(_singBox) != true))
             RetireIncompleteStartup();
@@ -385,6 +384,12 @@ public partial class VpnEngine : IDisposable
     private async Task<bool> ApplyGatedAsync(AppSettings settings, CancellationToken ct, bool forceRestart, bool verifySelection = false,
         Func<AcceptedTunnelInfo, bool>? verifyRoute = null, Func<bool>? mayReplaceTunnel = null)
     {
+        if (VlessServersResolver.HasRetiredSelection(settings))
+        {
+            OnStatus(Localization.Strings.RetiredDnsTunnelSelection);
+            return false;
+        }
+
         if (_sessionCts is null || _sessionCts.IsCancellationRequested)
         {
             _logger?.Warning("[VpnEngine] Apply skipped — no active session (stopped or never started)");
@@ -516,12 +521,6 @@ public partial class VpnEngine : IDisposable
             }
 
             var configJson = result.ConfigJson;
-            if (!SlipstreamManager.CanReuseTransport(_slipstream, result.DnsTunnelRows))
-            {
-                RestoreActiveBaseline(activeBaselineIsLive: BaselineRuntimeIsLive());
-                OnStatus("Changing the DNS-tunnel transport requires disconnecting and connecting again.");
-                return false;
-            }
             if (verifySelection)
             {
                 var sanity = _sanityCheck ??= new ConfigSanityCheck(_logger);
@@ -826,7 +825,7 @@ public partial class VpnEngine : IDisposable
         {
             // A child with unreadable exit status still belongs to its manager.
             if (!onlyOwnedSession || _singBox != null || _healthMonitor != null || _etw != null
-                || _slipstream != null || _connHealthStream != null || _firewall != null)
+                || _connHealthStream != null || _firewall != null)
                 EndSession(releaseRetainedFirewall: true);
         }
         finally
@@ -876,7 +875,6 @@ public partial class VpnEngine : IDisposable
         _warmupConfirmed = false;
         // Dispose the health monitor before sing-box, or its poll sees sing-box exiting and restarts it mid-stop.
         try { _healthMonitor?.Dispose(); } catch { }
-        try { _slipstream?.Dispose(); } catch { }
 
         try { _splitDriver?.DisengageAsync(CancellationToken.None).Wait(TimeSpan.FromSeconds(5)); } catch { }
 
@@ -906,7 +904,6 @@ public partial class VpnEngine : IDisposable
 
         Volatile.Write(ref _acceptedTunnel, null);
         _singBox = null;
-        _slipstream = null;
         _healthMonitor = null;
         _etw = null;
 
@@ -950,8 +947,6 @@ public partial class VpnEngine : IDisposable
             try { _unixDns.Restore(_logger); } catch { }
             try { _firewall?.Dispose(); } catch { }
             _firewall = null;
-            try { _slipstream?.Dispose(); } catch { }
-            _slipstream = null;
         }
         _disposed = true;
         try { _sanityCheck?.Dispose(); } catch { }

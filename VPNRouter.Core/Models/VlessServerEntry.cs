@@ -31,6 +31,14 @@ public class VlessServerEntry
         || (DnsResolvers != null && DnsResolvers.Count > 0)
         || !string.IsNullOrWhiteSpace(DnsLeafCertPem);
 
+    // The old importer stored the domain as the endpoint and required a leaf certificate.
+    // An isolated leftover resolver value does not identify a legacy profile.
+    internal bool IsRetiredDnsTunnel() =>
+        string.Equals(Protocol?.Trim(), "dns-tunnel", StringComparison.OrdinalIgnoreCase) ||
+        !string.IsNullOrWhiteSpace(DnsDomain) &&
+        (string.Equals(Server, DnsDomain, StringComparison.OrdinalIgnoreCase) ||
+            !string.IsNullOrWhiteSpace(DnsLeafCertPem));
+
     [YamlMember(Alias = "dnstt", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DnsttProfile? Dnstt { get; set; }

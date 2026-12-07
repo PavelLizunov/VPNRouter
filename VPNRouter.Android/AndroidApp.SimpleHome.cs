@@ -215,7 +215,8 @@ public partial class AndroidApp
             subscription ? $"{Strings.SmpKindSubscription} · {Strings.SmpKindServers(sources.Rows.Count)}" :
             Strings.SmpKindServer;
         var customName = custom ? AndroidStorage.GetCustomConfigName() : null;
-        _homeSourceName!.Text = sources.Server is { } server ? ServerDisplayName(server) :
+        _homeSourceName!.Text = sources.HasRetiredSelection ? Localization.RetiredTransport :
+            sources.Server is { } server ? ServerDisplayName(server) :
             custom ? (customName is null or "" or "custom" ? Strings.SmpKindCustom : customName) :
             subscription ? (sources.HasOnlyHops ? Strings.SmpTurnRelayOnlyHopsTitle :
                 sources.Rows.Count > 0 ? Strings.SmpSelectionUnavailableTitle : Strings.SmpEmptySubTitle) :

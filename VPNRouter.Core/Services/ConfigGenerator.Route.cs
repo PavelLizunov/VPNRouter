@@ -1,15 +1,12 @@
-using System.IO;
 using VPNRouter.Core.Models;
 
 namespace VPNRouter.Core.Services;
 
 public static partial class ConfigGenerator
 {
-    private static string SlipstreamProcessName => Path.GetFileName(AppPaths.SlipstreamExePath);
-
     private static SingBoxRoute BuildRoute(Profile profile, List<string> processes, string tunAddress,
         string routingMode = "split", bool hasUdpProxy = false, bool isExcludeMode = false,
-        bool blockQuicOnTcpProxy = true, bool usesSlipstream = false,
+        bool blockQuicOnTcpProxy = true,
         bool proxyIsUdpNative = false, bool tcpOnlyProxy = false)
     {
         var isFullTunnel = (routingMode ?? "split").Equals("full", StringComparison.OrdinalIgnoreCase);
@@ -18,16 +15,6 @@ public static partial class ConfigGenerator
         {
             new() { Action = "sniff", Timeout = "300ms" },
         };
-
-        // DNS-tunnel self-exclusion must precede hijack-dns and the proxy final, or slipstream's own resolver traffic loops back into the tunnel.
-        if (usesSlipstream)
-            rules.Add(new RouteRule
-            {
-                ProcessName      = [SlipstreamProcessName],
-                Action           = "route",
-                Outbound         = "direct",
-                IsInfrastructure = true,
-            });
 
         rules.Add(new RouteRule { Protocol = "dns", Action = "hijack-dns" });
 

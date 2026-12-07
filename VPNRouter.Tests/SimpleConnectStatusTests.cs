@@ -30,6 +30,56 @@ namespace VPNRouter.Tests;
 [Collection(SafeModeStateCollection.Name)]
 public sealed class SimpleConnectStatusTests
 {
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Connect_RetiredSelectionInMixedFeed_DoesNotProbeStartOrRepin(bool advanced, bool exact)
+    {
+        var replacement = Entry("Shared name", "supported.invalid");
+        var retired = Entry("Shared name", "retired.invalid");
+        retired.Protocol = "dns-tunnel";
+        var feed = new SubscriptionEntry { Url = "https://feed.invalid/mixed", Servers = [replacement, retired] };
+        var key = exact ? SubscriptionEntry.RowKey(retired) : null;
+        var settings = new AppSettings
+        {
+            App = new()
+            {
+                ConfigMode = "subscribe", UiMode = advanced ? "advanced" : "simple", Subscriptions = [feed],
+                ActiveSubscriptionId = feed.Id, ActiveSubscriptionRow = key, ActiveSubscriptionServer = retired.Name,
+            },
+        };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        if (advanced && vm.IsSimpleMode) vm.ToggleUiModeCommand.Execute(null);
+        var probes = 0;
+        var starts = 0;
+        vm.SimpleProbe = (_, _) => { probes++; return Task.FromResult(new List<ServerLiveness>()); };
+        vm.SimpleTunnelStart = (_, _, _) =>
+        {
+            starts++;
+            return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+        };
+
+        var supported = Assert.Single(vm.SubscriptionServers);
+        Assert.Equal(replacement.Server, supported.Server);
+        Assert.Null(vm.SelectedSubscriptionServer);
+        var connect = advanced ? vm.ToggleConnectionCommand : vm.SmpToggleConnectCommand;
+        await connect.ExecuteAsync(null);
+
+        Assert.Equal(0, probes);
+        Assert.Equal(0, starts);
+        Assert.False(vm.IsConnecting);
+        Assert.Contains("dns-tunnel", vm.SmpErrorText, StringComparison.OrdinalIgnoreCase);
+        var saved = store.Load(AppPaths.ConfigYamlPath);
+        Assert.Equal(key, saved.App.ActiveSubscriptionRow);
+        Assert.Equal(feed.Id, saved.App.ActiveSubscriptionId);
+        Assert.Equal(retired.Name, saved.App.ActiveSubscriptionServer);
+        Assert.Equal(2, Assert.Single(saved.App.Subscriptions).Servers.Count);
+    }
+
     [AvaloniaFact]
     public void ManualImportKeepsDistinctVlessWsDialOptionsButDropsExactDuplicates()
     {

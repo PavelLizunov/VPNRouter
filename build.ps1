@@ -3,7 +3,6 @@ param(
     [string]$SingBoxVersion = "1.14.7-vpnctl.1",
     [string]$SingBoxSha256 = "fcc976802f0be5cbcd2f3898d6c324f01811ad2bb5a9ba9240aeb2f4e4f8883b",
     [string]$SingBoxPath = "",
-    [string]$SlipstreamPath = "",
     [switch]$Upload,
     [string]$GitHubRepo = "PavelLizunov/VPNRouter",
     [switch]$AndroidAlso,
@@ -280,25 +279,7 @@ if ($SingBoxPath) {
     Write-Host "       Bundled sing-box-vpnctl v$SingBoxVersion ($sbSize MB exe)" -ForegroundColor Green
 }
 
-Write-Host "[6b/9] Bundling slipstream-client.exe (DNS-tunnel)..." -ForegroundColor Yellow
-$slipStreamSrc = ""
-if ($SlipstreamPath -and (Test-Path $SlipstreamPath)) {
-    $slipStreamSrc = $SlipstreamPath
-} else {
-    $slipCache = Join-Path $Root "tools\slipstream-cache\slipstream-client.exe"
-    if (Test-Path $slipCache) { $slipStreamSrc = $slipCache }
-}
-if ($slipStreamSrc) {
-    Copy-Item $slipStreamSrc (Join-Path $DistDir "slipstream-client.exe") -Force
-    $slipVcr = Join-Path (Split-Path $slipStreamSrc -Parent) "VCRUNTIME140.dll"
-    if (Test-Path $slipVcr) { Copy-Item $slipVcr (Join-Path $DistDir "VCRUNTIME140.dll") -Force }
-    $slipSize = [math]::Round((Get-Item $slipStreamSrc).Length / 1MB, 1)
-    Write-Host "       Bundled slipstream-client ($slipSize MB) from $slipStreamSrc" -ForegroundColor Green
-} else {
-    Write-Host "       slipstream-client: NOT bundled (no -SlipstreamPath, no tools\slipstream-cache) - dns-tunnel unavailable until built+placed" -ForegroundColor Yellow
-}
-
-Write-Host "[6c/9] Bundling split-tunnel driver..." -ForegroundColor Yellow
+Write-Host "[6b/9] Bundling split-tunnel driver..." -ForegroundColor Yellow
 if ($bundleSplitDriver) {
     $stCommit = "cc0affb2f06e870fb594e2dd6d61049611991586"
     $stCache  = Join-Path $Root "tools\driver-cache\$stCommit"
@@ -428,14 +409,6 @@ if (Test-Path $cronetInDist) {
     $updateFileCount++
     Write-Host "       libcronet.dll included in update (under _bootstrap/)" -ForegroundColor Gray
 }
-$slipInDist = Join-Path $DistDir "slipstream-client.exe"
-if (Test-Path $slipInDist) {
-    Copy-Item $slipInDist $BootstrapDir
-    $updateFileCount++
-    Write-Host "       slipstream-client.exe included in update (under _bootstrap/)" -ForegroundColor Gray
-    $slipVcrInDist = Join-Path $DistDir "VCRUNTIME140.dll"
-    if (Test-Path $slipVcrInDist) { Copy-Item $slipVcrInDist $BootstrapDir; $updateFileCount++ }
-}
 $driverInDist = Join-Path $DistDir "driver"
 if (Test-Path $driverInDist) {
     $UpdateDriverDst = Join-Path $BootstrapDir "driver"
@@ -464,6 +437,18 @@ Write-Host "       Update package: 1 stub at root + $updateFileCount files in _b
 
 if (Test-Path $UpdateZipPath) { Remove-Item $UpdateZipPath }
 Compress-Archive -Path "$UpdateDir\*" -DestinationPath $UpdateZipPath -CompressionLevel Optimal
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+foreach ($zipPath in @($InstallZipPath, $UpdateZipPath)) {
+    $zip = [IO.Compression.ZipFile]::OpenRead($zipPath)
+    try {
+        if ($zip.Entries.Name -contains 'slipstream-client.exe') {
+            throw "Retired Slipstream helper found in $zipPath"
+        }
+    } finally {
+        $zip.Dispose()
+    }
+}
 
 Remove-Item -Recurse -Force $FdDir
 Remove-Item -Recurse -Force $UpdateDir

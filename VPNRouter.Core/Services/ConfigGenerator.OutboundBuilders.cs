@@ -12,7 +12,8 @@ public static partial class ConfigGenerator
         Func<VlessServerEntry, bool>? isServerAlive = null)
     {
         var naive = activeServers.FirstOrDefault(NaivePairing.IsNaive);
-        return naive == null ? null : NaivePairing.FindUdpSibling(naive, pool, isServerAlive);
+        return naive == null ? null : NaivePairing.FindUdpSibling(naive,
+            pool.Where(row => !row.IsRetiredDnsTunnel()), isServerAlive);
     }
 
     private static void AddOutboundGroup(List<SingBoxOutbound> outbounds,
@@ -60,6 +61,9 @@ public static partial class ConfigGenerator
 
     internal static SingBoxOutbound BuildVlessOutbound(VlessServerEntry entry, string tag)
     {
+        if (entry.IsRetiredDnsTunnel())
+            throw new InvalidOperationException(Localization.Strings.RetiredDnsTunnelSelection);
+
         var protocol = (entry.Protocol ?? "vless").ToLowerInvariant();
         var outbound = protocol switch
         {
@@ -72,7 +76,6 @@ public static partial class ConfigGenerator
             "vmess"       => BuildVmessOutbound(entry, tag),
             "trusttunnel" => BuildTrustTunnelOutbound(entry, tag),
             "mieru"       => BuildMieruOutbound(entry, tag),
-            "dns-tunnel"  => BuildDnsTunnelOutbound(entry, tag),
             "turnrelay"   => throw new InvalidOperationException(
                 "ConfigGenerator: a TurnRelay row is a chain entry only; it cannot be built as a standalone proxy outbound."),
             _             => BuildVlessOutboundCore(entry, tag),
@@ -152,20 +155,11 @@ public static partial class ConfigGenerator
         };
     }
 
-    private static SingBoxOutbound BuildDnsTunnelOutbound(VlessServerEntry entry, string tag)
-    {
-        return new SingBoxOutbound
-        {
-            Type       = "vless",
-            Tag        = tag,
-            Server     = "127.0.0.1",
-            ServerPort = SlipstreamManager.DefaultLocalPort,
-            Uuid       = entry.Uuid,
-        };
-    }
-
     internal static SingBoxOutbound BuildVlessOutboundCore(VlessServerEntry entry, string tag)
     {
+        if (entry.IsRetiredDnsTunnel())
+            throw new InvalidOperationException(Localization.Strings.RetiredDnsTunnelSelection);
+
         var transport = entry.Transport ?? new VlessTransportConfig();
         var transportType = (transport.Type ?? "tcp").ToLowerInvariant();
         var tls = BuildTlsConfig(entry);

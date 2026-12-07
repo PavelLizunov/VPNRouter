@@ -102,7 +102,9 @@ if ([IO.File]::Exists($stop) -and [IO.File]::Exists($maintenance)) {
             $image = $p.MainModule.FileName
             if (($image -and [IO.Path]::GetDirectoryName($image) -eq $app -and
                 $p.ProcessName -in @('VPNRouter.App','VPNRouter.CLI','VPNRouter.GUI','VPNRouter.Service','sing-box')) -or
-                $image -eq (Join-Path $DataRoot 'bin\sing-box.exe')) { $p.Kill() }
+                $image -in @((Join-Path $DataRoot 'bin\sing-box.exe'),
+                    (Join-Path $app 'slipstream-client.exe'),
+                    (Join-Path $DataRoot 'slipstream\bin\slipstream-client.exe'))) { $p.Kill() }
         } catch {} finally { $p.Dispose() }
     }
     $driver = Get-CimInstance Win32_SystemDriver -Filter "Name='mullvad-split-tunnel'" -ErrorAction Stop

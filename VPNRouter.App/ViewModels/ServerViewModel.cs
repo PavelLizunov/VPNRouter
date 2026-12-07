@@ -412,9 +412,7 @@ public partial class ServerViewModel : ViewModelBase
         ? "amneziawg"
         : (_originalEntry?.IsTurnRelay == true)
             ? "turnrelay"
-            : (_originalEntry?.IsDnsTunnel == true)
-                ? "dns-tunnel"
-                : (_originalEntry?.Protocol ?? "vless").ToLowerInvariant();
+            : (_originalEntry?.Protocol ?? "vless").ToLowerInvariant();
 
     public string HostSubtitle
     {
@@ -456,10 +454,6 @@ public partial class ServerViewModel : ViewModelBase
                         parts.Add(_originalEntry!.Transport!.Type.ToLowerInvariant());
                     if (_originalEntry?.Tls?.Enabled == true)
                         parts.Add("tls");
-                    break;
-
-                case "dns-tunnel":
-                    parts.Add("dns-tunnel");
                     break;
 
                 case "turnrelay":

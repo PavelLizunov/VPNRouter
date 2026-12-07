@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk" InitialTargets="ValidateAndroidVersion">
 
   <!-- Android port. Build when Android SDK is available:
            dotnet build VPNRouter.Android/VPNRouter.Android.csproj \
@@ -21,22 +21,11 @@
     <SupportedOSPlatformVersion>23.0</SupportedOSPlatformVersion>
     <OutputType>Exe</OutputType>
     <ApplicationId>com.ninitux.vpnrouter</ApplicationId>
-    <!-- Android version derives from a single $(VpnRouterVersion) so the
-         versionCode increases monotonically EVERY release. Android (and
-         F-Droid) refuse to install an APK whose versionCode is <= the
-         installed one, so the old hardcoded "1" silently blocked ALL in-app
-         updates. build-android.ps1 passes -p:VpnRouterVersion=X.Y.Z; the
-         default tracks the current desktop AppVersion so manual builds stay
-         installable. versionCode = Major*1000000 + Minor*1000 + Patch
-         (e.g. 2.38.2 -> 2038002); versionName = the full version string. -->
-    <!-- Default now genuinely tracks AppVersion.cs (single source of truth): was a
-         hardcoded "2.38.2" that silently mislabelled every manual `dotnet build`
-         (versionName + versionCode) while the comment claimed it tracked AppVersion.
-         build-android.ps1 / the release still override via -p:VpnRouterVersion. -->
+    <!-- Release builds stamp AppVersion.cs. Manual builds can override VpnRouterVersion. -->
     <VpnRouterVersion Condition="'$(VpnRouterVersion)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../VPNRouter.Core/AppVersion.cs')), '(?&lt;=readonly string Version = ")[^"]+').Value)</VpnRouterVersion>
-    <_VpnVerCore>$([System.Text.RegularExpressions.Regex]::Replace($(VpnRouterVersion), '-.*$', ''))</_VpnVerCore>
+    <_VpnVersionPattern>\A(0|[1-9][0-9]?)\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(?:-r([1-9]|[1-8][0-9]|9[0-8]))?\z</_VpnVersionPattern>
+    <_VpnVersionValid>$([System.Text.RegularExpressions.Regex]::IsMatch('$(VpnRouterVersion)', '$(_VpnVersionPattern)'))</_VpnVersionValid>
     <ApplicationDisplayVersion>$(VpnRouterVersion)</ApplicationDisplayVersion>
-    <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse($(_VpnVerCore)).Major), 1000000)), $([MSBuild]::Multiply($([System.Version]::Parse($(_VpnVerCore)).Minor), 1000)))), $([System.Version]::Parse($(_VpnVerCore)).Build)))</ApplicationVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
 
@@ -55,6 +44,24 @@
     <AndroidSigningKeyStore Condition="'$(Configuration)' == 'Release'">vpnrouter.keystore</AndroidSigningKeyStore>
     <AndroidSigningKeyAlias Condition="'$(Configuration)' == 'Release'">vpnrouter</AndroidSigningKeyAlias>
   </PropertyGroup>
+
+  <!-- Reserve slots 01 through 98 for candidates and 99 for the matching stable. -->
+  <PropertyGroup Condition="'$(_VpnVersionValid)' == 'true'">
+    <_VpnVerCore>$([System.Text.RegularExpressions.Regex]::Replace('$(VpnRouterVersion)', '-r[0-9]+\z', ''))</_VpnVerCore>
+    <_VpnVerSlot>99</_VpnVerSlot>
+    <_VpnVerSlot Condition="'$(_VpnVerCore)' != '$(VpnRouterVersion)'">$([System.Text.RegularExpressions.Regex]::Replace('$(VpnRouterVersion)', '^.*-r', ''))</_VpnVerSlot>
+    <_VpnMajorCode>$([MSBuild]::Multiply($([System.Version]::Parse($(_VpnVerCore)).Major), 100000000))</_VpnMajorCode>
+    <_VpnMinorCode>$([MSBuild]::Multiply($([System.Version]::Parse($(_VpnVerCore)).Minor), 100000))</_VpnMinorCode>
+    <_VpnPatchCode>$([MSBuild]::Multiply($([System.Version]::Parse($(_VpnVerCore)).Build), 100))</_VpnPatchCode>
+    <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Add($(_VpnMajorCode), $(_VpnMinorCode))), $([MSBuild]::Add($(_VpnPatchCode), $(_VpnVerSlot)))))</ApplicationVersion>
+  </PropertyGroup>
+
+  <Target Name="ValidateAndroidVersion">
+    <Error Condition="'$(_VpnVersionValid)' != 'true'"
+           Text="Invalid Android version '$(VpnRouterVersion)'. Use X.Y.Z or X.Y.Z-rN without leading zeros, with X in 0..99, Y and Z in 0..999, and N in 1..98." />
+    <Error Condition="'$(_VpnVersionValid)' == 'true' and '$(ApplicationVersion)' &gt; '2100000000'"
+           Text="Invalid Android version '$(VpnRouterVersion)'. versionCode $(ApplicationVersion) exceeds Google's maximum of 2100000000." />
+  </Target>
 
   <ItemGroup>
     <!-- v3.0 Phase 2 (2026-05-04): link the desktop design tokens so
@@ -223,30 +230,6 @@
          from zxing-android-embedded. C# side (MainActivity.cs) reaches
          into it via reflection because the aar import uses Bind="false". -->
     <AndroidJavaSource Include="QrScanLauncher.java" />
-    <!-- DNS-tunnel (slipstream) JNI binding. Loads libslipstream_jni.so (built
-         from Mygod/slipstream-rust + our slipstream-android crate). Gated by a
-         runtime dlopen probe (SlipstreamNative.isAvailable) so a build/ABI
-         without the .so refuses the dns-tunnel scheme rather than crashing. -->
-    <AndroidJavaSource Include="SlipstreamNative.java" />
-  </ItemGroup>
-
-  <!-- DNS-tunnel sidecar native lib, per ABI. Bundled in the APK (like libbox,
-       NOT pulled — needed precisely when the network is hostile). Built locally
-       on the Mac host (cargo-ndk), cached under tools/slipstream-android-cache/
-       (gitignored, local-only, same constraint as libbox.aar). Exists-guarded
-       so a build without it still produces an APK (dns-tunnel just unavailable). -->
-  <ItemGroup>
-    <AndroidNativeLibrary
-        Condition="Exists('$(MSBuildThisFileDirectory)..\tools\slipstream-android-cache\arm64-v8a\libslipstream_jni.so')"
-        Include="$(MSBuildThisFileDirectory)..\tools\slipstream-android-cache\arm64-v8a\libslipstream_jni.so">
-      <Abi>arm64-v8a</Abi>
-    </AndroidNativeLibrary>
-    <!-- armeabi-v7a + x86_64 libslipstream_jni.so are built + cached under
-         tools/slipstream-android-cache/{armeabi-v7a,x86_64}/ but intentionally
-         NOT bundled: libbox.aar (sing-box) ships arm64-v8a only, so an APK that
-         advertised those ABIs would install on 32-bit/x86 devices and then
-         crash on connect (no libbox there). Wire these in only once libbox.aar
-         is rebuilt multi-ABI. -->
   </ItemGroup>
 
 </Project>

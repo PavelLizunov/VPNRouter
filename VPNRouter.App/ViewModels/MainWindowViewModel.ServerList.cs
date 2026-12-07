@@ -91,6 +91,11 @@ public partial class MainWindowViewModel
             var lines = rawInput.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             foreach (var line in lines)
             {
+                if (ServerUriParser.IsRetiredDnsTunnelUri(line))
+                {
+                    StatusText = Core.Localization.Strings.RetiredDnsTunnelSelection;
+                    continue;
+                }
                 if (!ServerUriParser.IsSupportedScheme(line))
                     continue;
 
@@ -111,7 +116,7 @@ public partial class MainWindowViewModel
 
         if (addedAny)
         {
-            if (SelectedServer == null)
+            if (SelectedServer == null && !VlessServersResolver.HasRetiredManualSelection(_settings.Vless))
                 SelectedServer = Servers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
             SaveSettings();
         }
@@ -132,7 +137,9 @@ public partial class MainWindowViewModel
         string.Equals(entry.Transport?.Type, "ws", StringComparison.OrdinalIgnoreCase);
 
     private bool HasAmbiguousManualName(ServerViewModel selected) => Servers.Any(other =>
-        !ReferenceEquals(other, selected) && string.Equals(other.Name, selected.Name, StringComparison.OrdinalIgnoreCase));
+        !ReferenceEquals(other, selected) && string.Equals(other.Name, selected.Name, StringComparison.OrdinalIgnoreCase)) ||
+        _settings.Vless.Servers.Any(row => row.IsRetiredDnsTunnel() &&
+            string.Equals(row.Name, selected.Name, StringComparison.OrdinalIgnoreCase));
 
     [RelayCommand]
     private void RemoveServer() => RemoveServerByEntry(SelectedServer);

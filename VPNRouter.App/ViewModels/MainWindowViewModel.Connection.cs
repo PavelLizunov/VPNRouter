@@ -25,6 +25,13 @@ public partial class MainWindowViewModel
 
     internal AppSettings CaptureConnectionSettings() => VpnEngine.CopySessionSettings(_settings);
 
+    private bool RejectRetiredDesktopSelection(AppSettings snapshot)
+    {
+        if (!VlessServersResolver.HasRetiredSelection(snapshot)) return false;
+        StatusText = SmpErrorText = Core.Localization.Strings.RetiredDnsTunnelSelection;
+        return true;
+    }
+
     private bool CanSubmitDesktopSettings(AppSettings snapshot)
     {
         try { return RejectionJournal?.HasRevokedCache(snapshot) != true; }
@@ -273,8 +280,8 @@ public partial class MainWindowViewModel
         // assistant-driven state changes keep the real engine path.
         var startOverride = (manual || submitted != null) ? SimpleTunnelStart : null;
 #if PLATFORM_WINDOWS
-        if (startOverride == null && VPNRouter.App.Services.WindowsServiceHelper.IsRunning()
-            && TunOwnershipLock.IsOwnedByAnyone())
+        if (startOverride == null && !VlessServersResolver.HasRetiredSelection(submitted ?? _settings) &&
+            VPNRouter.App.Services.WindowsServiceHelper.IsRunning() && TunOwnershipLock.IsOwnedByAnyone())
         {
             DetectServiceManagedVpn();
             if (IsConnected)
@@ -311,7 +318,17 @@ public partial class MainWindowViewModel
             {
                 SaveSettings();
                 _settings = _settingsStore.Load(AppPaths.ConfigYamlPath);
+            }
 
+            if (RejectRetiredDesktopSelection(submitted ?? _settings))
+            {
+                IsConnecting = false;
+                ConnectButtonText = Strings.StartVPN;
+                return;
+            }
+
+            if (submitted == null)
+            {
                 var aggregatedServers = _settings.App.Subscriptions
                     .Where(s => s.Enabled)
                     .SelectMany(s => s.Servers)
@@ -739,6 +756,7 @@ public partial class MainWindowViewModel
 
             if (!selectionSaved) SaveSettings();
             _settings = _settingsStore.Load(AppPaths.ConfigYamlPath);
+            if (RejectRetiredDesktopSelection(_settings)) return;
 
             _logger.Information(
                 "[VM] Reloaded reconnect settings with {Count} configured servers",

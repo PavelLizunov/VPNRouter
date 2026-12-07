@@ -231,10 +231,7 @@ public partial class AndroidApp
         var app = TestHookApp;
         if (MainActivity.IntendedConnected) MainActivity.Instance?.RequestDisconnect();
 
-        AndroidStorage.SetVlessUri(null);
-        AndroidStorage.SetSubscriptionUrl(null);
-        AndroidStorage.SetServers(null);
-        AndroidStorage.SetSelectedServerName(null);
+        AndroidStorage.ResetServerSelection();
         AndroidStorage.SetSubscriptions(null);
         AndroidStorage.SetCustomConfigJson(null);
         AndroidStorage.SetConfigMode("manual");
@@ -248,7 +245,7 @@ public partial class AndroidApp
                 "vpn_state", "vpn_state_reason", "vpn_state_pid", "vpn_state_at_ms",
                 "last_good_config_json", "last_good_per_app_mode", "last_good_per_app_packages_lines",
                 "last_good_dns_tunnel_domain", "last_good_dns_tunnel_resolvers_lines",
-                "last_good_dns_tunnel_cert", "last_good_dns_tunnel_port",
+                "last_good_dns_tunnel_cert", "last_good_dns_tunnel_port", "last_good_dns_tunnel_use_system_resolver",
             })
             {
                 editor.Remove(key);
