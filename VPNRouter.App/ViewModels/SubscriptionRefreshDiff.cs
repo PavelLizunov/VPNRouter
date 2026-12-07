@@ -27,12 +27,12 @@ internal static class SubscriptionRefreshDiff
     {
         if (source != null && previous != null && SubscriptionChainSelection.RequiresMatchingSuccessor(previous))
             return new SubscriptionChainSelection(source.Id, source.Url, previous, previousRoute).Match(source, all);
-        var pool = (source?.Servers ?? all).Where(row => !row.IsTurnRelay);
+        var pool = (source?.Servers ?? all).Where(row => !row.IsTurnRelay && !row.IsRetiredDnsTunnel());
         var exact = source?.FindExactRow(name, key);
-        if (exact?.IsTurnRelay == false) return exact;
+        if (exact is { IsTurnRelay: false } && !exact.IsRetiredDnsTunnel()) return exact;
         if (source != null && previous != null && previousRoute != null)
         {
-            var equivalent = source.Servers.Where(s => s.Port == previous.Port && s.Server == previous.Server &&
+            var equivalent = pool.Where(s => s.Port == previous.Port && s.Server == previous.Server &&
                 SubscriptionEntry.RouteKey(s, source.Servers) == previousRoute).ToList();
             if (equivalent.Count > 0) return equivalent.FirstOrDefault(s => s.Name == name) ?? equivalent[0];
         }

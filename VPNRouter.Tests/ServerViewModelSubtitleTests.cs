@@ -35,11 +35,7 @@ public class ServerViewModelSubtitleTests
                 Transport = new VlessTransportConfig { Type = "tcp" },
             });
             var hy2 = new ServerViewModel(new VlessServerEntry { Protocol = "hysteria2" });
-            var dns = new ServerViewModel(new VlessServerEntry
-            {
-                Protocol = "dns-tunnel",
-                DnsDomain = "t.example",
-            });
+            var dns = new ServerViewModel(new VlessServerEntry { Protocol = "dnstt" });
 
             Strings.Lang = "en";
             Assert.Equal("Daily", vless.ProtocolUseCase);

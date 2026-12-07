@@ -130,13 +130,15 @@ internal static class Localization
     public static string ServiceStoppedLine => global::VPNRouter.Core.Localization.Strings.ServiceStoppedLine;
     public static string AndroidErrorNoServerConfigured => global::VPNRouter.Core.Localization.Strings.AndroidErrorNoServerConfigured;
     public static string PreviousTunnelActive => Ru ? "Прежнее VPN-соединение активно." : "The previous VPN connection is still active.";
+    public static string RetiredTransport => Ru ? "Slipstream больше не поддерживается. Выберите другой сервер." :
+        "Slipstream is no longer supported. Choose another server.";
     public static string TunnelError(string? code) => code switch
     {
         "apps-empty" => Ru ? "Выберите хотя бы одно установленное приложение для VPN." : "Select at least one installed app for the VPN.",
         "apps-missing" => Ru ? "Уберите недоступные приложения из списка исключений VPN и подключитесь снова." : "Remove unavailable apps from the VPN exclusion list, then reconnect.",
         "per-app-listener" => Ru ? "Для VPN по приложениям нужен профиль с одним входом TUN без дополнительных сервисов и слушающих портов."
             : "For per-app VPN, use a profile with one TUN inbound and no additional services or listeners.",
-        "dns-unavailable" => Ru ? "Это устройство не поддерживает DNS-туннель." : "DNS tunnels are unavailable on this device.",
+        "retired-transport" => RetiredTransport,
         "dns-invalid" => Ru ? "Проверьте режим DNS и адрес DNS-сервера в профиле VPN." : "Check the DNS mode and DNS server address in the VPN profile.",
         "proxy-unreachable" => Ru ? "Не удалось подключиться через выбранный сервер." : "Could not connect through the selected server.",
         "config-invalid" => Ru ? "Проверьте профиль VPN и настройки выбора приложений." : "Check the VPN profile and app selection settings.",

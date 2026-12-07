@@ -33,6 +33,7 @@ public class RouterException : Exception
         "cancelled" => "The operation was cancelled.",
         "unavailable" => "The requested service or feature is unavailable.",
         "unsupported" => "The requested operation or parameter is unsupported.",
+        "retired_transport" => "Slipstream (dns-tunnel) is no longer supported. Choose another server.",
         "subscription_refresh_failed" => "Subscription refresh failed or returned no usable servers. Cached servers were kept.",
         "subscription_chain_unsupported" => "The subscription uses an unsupported proxy chain. Its cached servers were removed.",
         "storage_error" => "A configuration storage error occurred.",

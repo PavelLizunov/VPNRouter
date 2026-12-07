@@ -51,7 +51,7 @@ final class AndroidTunnelPolicy {
         }
     }
 
-    static String prepare(String canonicalConfig, String mode, boolean usesSlipstream,
+    static String prepare(String canonicalConfig, String mode,
                           Iterable<String> selected, PackageOperation installed, File filesDir) throws JSONException {
         JSONObject root = new JSONObject(canonicalConfig);
         JSONObject experimental = root.optJSONObject("experimental");
@@ -115,9 +115,6 @@ final class AndroidTunnelPolicy {
             if (inbounds.length() != 1) {
                 throw new IllegalArgumentException("Per-app VPN requires a single TUN inbound");
             }
-            if (usesSlipstream) {
-                throw new IllegalArgumentException("The DNS tunnel's local listener is incompatible with per-app VPN");
-            }
             checkSplitListeners(root);
             experimental.remove("v2ray_api");
             JSONObject debug = experimental.optJSONObject("debug");
@@ -125,20 +122,20 @@ final class AndroidTunnelPolicy {
         }
         JSONObject route = root.optJSONObject("route");
         if (route != null) {
-            checkRules(route.optJSONArray("rules"), usesSlipstream);
+            checkRules(route.optJSONArray("rules"));
             JSONArray sets = route.optJSONArray("rule_set");
             for (int i = 0; sets != null && i < sets.length(); i++) {
                 JSONObject set = sets.getJSONObject(i);
                 String type = set.optString("type");
                 if (type.isEmpty() || "inline".equals(type)) {
-                    checkRules(set.optJSONArray("rules"), false);
+                    checkRules(set.optJSONArray("rules"));
                 } else if (!managedRuleSet(set, filesDir)) {
                     throw new IllegalArgumentException("Cannot verify application predicates in an external rule-set");
                 }
             }
         }
         JSONObject dns = root.optJSONObject("dns");
-        if (dns != null) checkRules(dns.optJSONArray("rules"), false);
+        if (dns != null) checkRules(dns.optJSONArray("rules"));
         omitDisabledVlessTls(root.optJSONArray("outbounds"));
         return root.toString();
     }
@@ -201,23 +198,14 @@ final class AndroidTunnelPolicy {
                 || new File(filesDir, "cache/rulesets/adblock_reject.srs").getPath().equals(path);
     }
 
-    private static void checkRules(JSONArray rules, boolean usesSlipstream) throws JSONException {
+    private static void checkRules(JSONArray rules) throws JSONException {
         for (int i = 0; rules != null && i < rules.length(); i++) {
             JSONObject rule = rules.getJSONObject(i);
-            // Android runs the sidecar inside the already excluded VPN app. Drop only the exact
-            // redundant top-level process exemption emitted by the cross-platform generator.
-            if (usesSlipstream && rule.length() == (rule.has("action") ? 3 : 2)
-                    && "route".equals(rule.optString("action", "route"))
-                    && "direct".equals(rule.optString("outbound"))
-                    && strings(rule, "process_name").equals(Collections.singletonList("slipstream-client"))) {
-                rules.remove(i--);
-                continue;
-            }
             for (String key : new String[]{"package_name", "package_name_regex", "process_name",
                     "process_path", "process_path_regex", "user", "user_id"}) {
                 if (rule.has(key)) throw new IllegalArgumentException("Unsupported Android routing predicate: " + key);
             }
-            checkRules(rule.optJSONArray("rules"), false);
+            checkRules(rule.optJSONArray("rules"));
         }
     }
 

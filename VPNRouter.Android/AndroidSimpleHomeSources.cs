@@ -14,6 +14,7 @@ internal sealed record AndroidSimpleHomeSources(
     IReadOnlyList<AndroidSubscriptionRefresh.FeedRow> Rows,
     bool HasRefreshableSubscriptions,
     bool HasOnlyHops,
+    bool HasRetiredSelection,
     bool CanUseAssistant,
     SubscriptionEntry? AssistantSubscription)
 {
@@ -25,12 +26,13 @@ internal sealed record AndroidSimpleHomeSources(
         Func<string, string?> read, JsonSerializerOptions options, bool legacyPin = false)
     {
         var mode = AndroidSubscriptionRefresh.ReadMode(read);
+        var retired = AndroidSubscriptionRefresh.HasRetiredSelection(standalone, feeds, mode, read);
         var activeFeed = mode == "subscribe" ? AndroidSubscriptionRefresh.ActiveFeed(read, feeds) : null;
         var hasSubscription = activeFeed != null;
         var selected = hasSubscription ? AndroidSubscriptionRefresh.FindFeedRow(feeds, read) : null;
-        var autoPickSelected = AndroidSubscriptionRefresh.IsAutoPickSelected(activeFeed, selected, read, legacyPin);
+        var autoPickSelected = !retired && AndroidSubscriptionRefresh.IsAutoPickSelected(activeFeed, selected, read, legacyPin);
         var autoPickedServer = autoPickSelected && AndroidSubscriptionRefresh.HasAutoPickedRow(read) ? selected?.Row : null;
-        var server = mode != "subscribe" || selected == null
+        var server = retired ? null : mode != "subscribe" || selected == null
             ? AndroidSubscriptionRefresh.ResolveActiveServer(standalone, feeds, mode, read, null, options)
             : selected.Row;
         var rows = AndroidSubscriptionRefresh.EnabledFeedExits(feeds)
@@ -39,7 +41,7 @@ internal sealed record AndroidSimpleHomeSources(
         return new(mode, hasSubscription || (mode == "subscribe" && server == null), server, selected,
             autoPickSelected, autoPickedServer, rows,
             feeds.Any(feed => feed is { Enabled: true } && !string.IsNullOrWhiteSpace(feed.Url)),
-            AndroidSubscriptionRefresh.HasSingleHopOnlyFeed(feeds),
+            AndroidSubscriptionRefresh.HasSingleHopOnlyFeed(feeds), retired,
             eligible.Length > 0, PickAssistantFeed(eligible, activeFeed?.Id));
     }
 

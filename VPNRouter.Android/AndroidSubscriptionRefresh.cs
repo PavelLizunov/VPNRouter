@@ -34,6 +34,16 @@ internal static class AndroidSubscriptionRefresh
     internal const string LegacyManualOwner = "subscription_manual_owner_hash";
     internal const string ImportRevision = "subscription_import_revision";
 
+    internal sealed class RetiredTransportException()
+        : NotSupportedException("The selected Slipstream transport has been retired.") { }
+
+    internal static bool IsRetiredUri(string? uri) =>
+        uri != null && ServerUriParser.IsRetiredDnsTunnelUri(uri.TrimStart());
+
+    internal static bool IsRetiredRow(VlessServerEntry row) => row.IsRetiredDnsTunnel();
+
+    private static bool IsSupportedExit(VlessServerEntry? row) => row is { IsTurnRelay: false } && !IsRetiredRow(row);
+
     private static readonly Dictionary<string, Task> PendingRefreshes = new(StringComparer.Ordinal);
 
     internal static async Task<int> RefreshAsync(SubscriptionEntry entry, string? importRevision,
@@ -105,6 +115,16 @@ internal static class AndroidSubscriptionRefresh
 
         var affected = subscriptions.Where(s => AppliesTo(s, refreshed, rejected)).ToList();
         if (affected.Count == 0) throw new InvalidOperationException("Subscription changed during refresh.");
+        bool superseded = selectingCommand != null && !IsCurrentSelection(selectingCommand, read);
+        var retainedUri = ReadRetainedManualUri(read);
+        bool retiredManual = IsRetiredUri(retainedUri);
+        var retiredPin = ReadMode(read) == "subscribe" && retainedUri == null
+            ? FindRetiredFeedSelection(subscriptions, read) : null;
+        if (selectingCommand != null && !superseded &&
+            ((retiredPin?.Feed is { } owner && owner.Url == refreshed.Url) ||
+             (retiredManual && read(SubscriptionUrl) == refreshed.Url)))
+            throw new RetiredTransportException();
+
         // Only a command which already resolved this selection can have the old row in flight.
         // An unrelated refresh must leave a newer command still awaiting its own feed untouched.
         var resolved = read(ResolvedCommand);
@@ -114,17 +134,21 @@ internal static class AndroidSubscriptionRefresh
         var retained = prepared && resolvedFeed == null ? ReadRetainedManual(read) : null;
         var oldRows = affected.SelectMany(s => s.Servers ?? []).Where(row => row != null).ToList();
         var previousRows = affected[0].Servers ?? [];
-        var migrated = selectingCommand == null && legacyPin && read(FeedSelection) == null &&
+        var migrated = retiredPin == null && !retiredManual && selectingCommand == null && legacyPin && read(FeedSelection) == null &&
             (read(SelectedFeedRow) != null || !string.IsNullOrEmpty(read(SelectedName))) &&
             ReadMode(read) == "subscribe" && ReadRetainedManual(read) == null &&
             FindFeedRow(subscriptions, read) is { } legacy && affected.Contains(legacy.Feed) ? legacy : null;
         foreach (var current in affected) CopyCache(refreshed, current);
+        // A refreshed feed no longer supplies the old transport. Keep the saved row so its
+        // pin stays identifiable on the next launch, even when a supported row has the same name.
+        if (retiredPin != null && affected.Contains(retiredPin.Feed) &&
+            !retiredPin.Feed.Servers.Any(row => row != null && RowIdentity(row) == RowIdentity(retiredPin.Row)))
+            retiredPin.Feed.Servers.Add(retiredPin.Row);
 
         var updates = new Dictionary<string, string?>();
         // Once a registration is replaced, a later rejection cannot identify its former standalone copies.
-        bool superseded = selectingCommand != null && !IsCurrentSelection(selectingCommand, read);
         RemoveSupersededCopies(refreshed.Url, oldRows, subscriptions, read, options, updates,
-            preserveSelection: superseded && !rejected, rejected: rejected);
+            preserveSelection: retiredManual || (superseded && !rejected), rejected: rejected);
         if (migrated != null)
         {
             BindFeed(updates, migrated.Feed, migrated.Row);
@@ -134,9 +158,18 @@ internal static class AndroidSubscriptionRefresh
         if (selected)
         {
             affected[0].Enabled = true;
-            SelectFeedRow(updates, affected[0], refreshed.Servers.FirstOrDefault(row => !row.IsTurnRelay));
+            SelectFeedRow(updates, affected[0], refreshed.Servers.FirstOrDefault(IsSupportedExit));
         }
-        else if (!rejected && !superseded && ReadMode(read) == "subscribe" &&
+        else if (retiredPin != null && read(SelectedFeedRow) == null)
+        {
+            // The refreshed cache can introduce a name collision in another feed. Bind the
+            // pre-refresh owner together with the cache so the old URL cannot redirect the pin.
+            BindFeed(updates, retiredPin.Feed, retiredPin.Row);
+            if (read(LegacyManualOwner) is { } legacyOwner && read(ManualUri) is { } legacyUri &&
+                legacyOwner == ManualOwner(retiredPin.Feed.Url, legacyUri))
+                updates[LegacyManualOwner] = null; // The corrected URL must not reactivate an old manual owner.
+        }
+        else if (retiredPin == null && !retiredManual && !rejected && !superseded && ReadMode(read) == "subscribe" &&
             (migrated != null || (read(SelectedFeedId) == refreshed.Id && read(SubscriptionUrl) == refreshed.Url)) &&
             ReadRetainedManual(read) == null)
         {
@@ -156,11 +189,11 @@ internal static class AndroidSubscriptionRefresh
                     previous?.IsNativeTransport != true && string.IsNullOrEmpty(previous?.DetourVia))
                 {
                     var name = read(SelectedName);
-                    var matches = refreshed.Servers.Where(row => !row.IsTurnRelay &&
+                    var matches = refreshed.Servers.Where(row => IsSupportedExit(row) &&
                         string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
                     if (matches.Count <= 1)
                         BindFeed(updates, affected[0], matches.FirstOrDefault() ??
-                            refreshed.Servers.FirstOrDefault(row => !row.IsTurnRelay));
+                            refreshed.Servers.FirstOrDefault(IsSupportedExit));
                 }
             }
         }
@@ -179,6 +212,7 @@ internal static class AndroidSubscriptionRefresh
         Func<string, string?> read, Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options)
     {
         if (!IsCurrentSelection(command, read)) return false;
+        if (IsRetiredUri(uri) || IsRetiredRow(server)) throw new RetiredTransportException();
         var servers = ReadStandalone(read, options);
         var updates = new Dictionary<string, string?>();
         // Removing the old scalar URL must not sever its ownership of legacy cached rows.
@@ -198,6 +232,7 @@ internal static class AndroidSubscriptionRefresh
     {
         if (!IsCurrentSelection(command, read)) return false;
         if (entries.Count == 0) return false;
+        if (IsRetiredUri(targetUri) || entries.Any(IsRetiredRow)) throw new RetiredTransportException();
 
         var servers = ReadStandalone(read, options);
         var updates = new Dictionary<string, string?>();
@@ -255,6 +290,45 @@ internal static class AndroidSubscriptionRefresh
         if (!string.IsNullOrWhiteSpace(read(Subscriptions)) || read(SubscriptionUrl) is not { Length: > 0 } url) return;
         var feed = LegacyFeed(url, servers);
         changes[Subscriptions] = JsonSerializer.Serialize(new List<SubscriptionEntry> { feed }, options);
+    }
+
+    internal static void ResetServerSelection(List<VlessServerEntry> standalone, Func<string, string?> read,
+        Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options)
+    {
+        var updates = new Dictionary<string, string?>
+        {
+            [ManualUri] = null,
+            [StandaloneServers] = null,
+            [FeedSelection] = null,
+            [LegacyManualOwner] = null,
+            [UiCommand] = null,
+            [SupersededSelection] = null,
+            [ImportRevision] = Guid.NewGuid().ToString("N"),
+        };
+        PreserveLegacyFeed(updates, read, standalone, options);
+        BindFeed(updates, null, null);
+        commit(updates);
+    }
+
+    internal static bool SaveSubscriptionInput(string url, string command, List<VlessServerEntry> standalone,
+        Func<string, string?> read, Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options)
+    {
+        if (!IsCurrentSelection(command, read)) return false;
+        var updates = new Dictionary<string, string?>
+        {
+            [ManualUri] = null,
+            [LegacyManualOwner] = null,
+            [ConfigMode] = "subscribe",
+        };
+        if (read(SubscriptionUrl) != url)
+        {
+            PreserveLegacyFeed(updates, read, standalone, options);
+            BindFeed(updates, null, null);
+            updates[SubscriptionUrl] = url;
+            updates[FeedSelection] = null;
+        }
+        commit(updates);
+        return true;
     }
 
     internal static SubscriptionEntry LegacyFeed(string url, List<VlessServerEntry> rows) =>
@@ -317,6 +391,7 @@ internal static class AndroidSubscriptionRefresh
         Func<IReadOnlyDictionary<string, string?>, bool> commit, JsonSerializerOptions options, bool requireVerifiedSource = false)
     {
         if (command != null && !IsCurrentSelection(command, read)) return false;
+        if (IsRetiredRow(row)) throw new RetiredTransportException();
         var feed = subscriptions.FirstOrDefault(s => s != null && s.Id == source.Id && s.Url == source.Url);
         var identity = RowIdentity(row);
         if (feed?.Servers == null ||
@@ -371,7 +446,7 @@ internal static class AndroidSubscriptionRefresh
                 {
                     var target = same ?? next.Find(f => f is { Enabled: true, Servers.Count: > 0 })
                         ?? next.Find(f => f is { Enabled: true });
-                    BindFeed(changes, target, target?.Servers?.FirstOrDefault(row => !row.IsTurnRelay));
+                    BindFeed(changes, target, target?.Servers?.FirstOrDefault(IsSupportedExit));
                     changes[FeedSelection] = DefaultSelection;
                     changes[SupersededSelection] = read(UiCommand);
                     if (retainedManual != null)
@@ -387,7 +462,8 @@ internal static class AndroidSubscriptionRefresh
     }
 
     internal static void ImportProfile(ConfigShareDocument doc, Func<string, string?> read,
-        Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options)
+        Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options,
+        List<SubscriptionEntry>? previousFeeds = null)
     {
         var mode = (doc.ConfigMode ?? "subscribe").ToLowerInvariant();
         var feeds = doc.Subscriptions ?? [];
@@ -402,6 +478,7 @@ internal static class AndroidSubscriptionRefresh
         };
         if (mode == "manual")
         {
+            if (IsRetiredUri(doc.ManualVlessUri)) throw new RetiredTransportException();
             if (string.IsNullOrWhiteSpace(doc.ManualVlessUri))
                 changes[ManualUri] = string.Empty; // An exported empty profile has no active server.
             else
@@ -411,12 +488,21 @@ internal static class AndroidSubscriptionRefresh
         else if (mode == "subscribe")
         {
             var enabled = feeds.Where(f => f is { Enabled: true, Servers.Count: > 0 }).ToList();
+            if (ReadMode(read) == "subscribe")
+            {
+                var previousPin = previousFeeds == null ? null : FindRetiredFeedSelection(previousFeeds, read);
+                if (FindRetiredFeedSelection(feeds, read) != null ||
+                    (previousPin != null && feeds.Any(f => f?.Url == previousPin.Feed.Url)) ||
+                    (IsRetiredUri(ReadRetainedManualUri(read)) && feeds.Any(f => f?.Url == read(SubscriptionUrl))))
+                    throw new RetiredTransportException();
+            }
             var choice = read(ConfigMode) == "subscribe" ? FindFeedRow(feeds, read) : null;
             var source = choice?.Feed ?? enabled.Find(f => read(SelectedFeedId) == f.Id && read(SubscriptionUrl) == f.Url)
-                ?? enabled.Find(f => read(SubscriptionUrl) == f.Url) ?? enabled.FirstOrDefault();
+                ?? enabled.Find(f => read(SubscriptionUrl) == f.Url) ??
+                enabled.Find(f => f.Servers.Any(IsSupportedExit)) ?? enabled.FirstOrDefault();
             if (source != null)
             {
-                SelectFeedRow(changes, source, choice?.Row ?? source.Servers.FirstOrDefault(row => !row.IsTurnRelay),
+                SelectFeedRow(changes, source, choice?.Row ?? source.Servers.FirstOrDefault(IsSupportedExit),
                     choice == null ? DefaultSelection : read(FeedSelection) ?? ManualSelection);
             }
             else changes[SubscriptionUrl] = feeds.FirstOrDefault(f => f?.Enabled == true)?.Url;
@@ -457,6 +543,7 @@ internal static class AndroidSubscriptionRefresh
         Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options)
     {
         if (!IsCurrentSelection(command, read)) return null;
+        if (HasRetiredSelection(standalone, subscriptions, mode, read)) throw new RetiredTransportException();
         var row = ResolveActiveServer(standalone, subscriptions, mode, read, commit, options);
         if (row == null) return null;
         SelectedSources.TryGetValue(row, out var source);
@@ -476,6 +563,7 @@ internal static class AndroidSubscriptionRefresh
     {
         var name = read(SelectedName);
         if (mode == "custom") return null;
+        if (HasRetiredSelection(standalone, subscriptions, mode, read)) return null;
         if (ReadRetainedManual(read) is { } retained &&
             (string.IsNullOrEmpty(name) || string.Equals(name, retained.Name, StringComparison.OrdinalIgnoreCase)))
         {
@@ -544,11 +632,36 @@ internal static class AndroidSubscriptionRefresh
         }
     }
 
+    internal static bool HasRetiredSelection(List<VlessServerEntry> standalone,
+        List<SubscriptionEntry> subscriptions, string mode, Func<string, string?> read)
+    {
+        if (mode == "custom") return false;
+        if (mode == "manual" && read(ManualUri) is { } uri) return IsRetiredUri(uri);
+        if (mode == "subscribe")
+            return IsRetiredUri(ReadRetainedManualUri(read)) ||
+                (ReadRetainedManual(read) == null && FindRetiredFeedSelection(subscriptions, read) != null);
+
+        var name = read(SelectedName);
+        return !string.IsNullOrEmpty(name) &&
+            standalone.Concat(CachedFeedExits(subscriptions).Select(choice => choice.Row))
+                .Any(row => row != null && IsRetiredRow(row) &&
+                    string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static FeedRow? FindRetiredFeedSelection(List<SubscriptionEntry> subscriptions, Func<string, string?> read)
+    {
+        var identity = read(SelectedFeedRow);
+        var name = read(SelectedName);
+        if (identity == null && string.IsNullOrEmpty(name)) return null;
+        var choice = FindFeedRow(subscriptions, read);
+        return choice != null && IsRetiredRow(choice.Row) ? choice : null;
+    }
+
     private static VlessServerEntry? FindLegacyRow(List<VlessServerEntry> standalone,
         List<SubscriptionEntry> subscriptions, string? name)
     {
         var feedRows = subscriptions.Where(f => f is { Enabled: true, Servers: not null }).SelectMany(f => f.Servers);
-        var available = standalone.Concat(feedRows).Where(row => row != null && !row.IsTurnRelay);
+        var available = standalone.Concat(feedRows).Where(IsSupportedExit);
         return available.FirstOrDefault(row => !string.IsNullOrEmpty(name) &&
             string.Equals(row.Name, name, StringComparison.OrdinalIgnoreCase)) ?? available.FirstOrDefault();
     }
@@ -558,7 +671,7 @@ internal static class AndroidSubscriptionRefresh
         var id = read(SelectedFeedId);
         var url = read(SubscriptionUrl);
         var name = read(SelectedName);
-        var rows = EnabledFeedExits(subscriptions);
+        var rows = CachedFeedExits(subscriptions);
         bool Named(FeedRow choice) => !string.IsNullOrEmpty(name) &&
             string.Equals(choice.Row.Name, name, StringComparison.OrdinalIgnoreCase);
         var selectedIdentity = read(SelectedFeedRow);
@@ -575,10 +688,16 @@ internal static class AndroidSubscriptionRefresh
             if (named.Count == 1) return named[0];
             if (!string.IsNullOrEmpty(url)) rows = rows.Where(choice => choice.Feed.Url == url);
         }
-        return rows.FirstOrDefault(Named) ?? rows.FirstOrDefault();
+        // Name-only pins predate row fingerprints. An ambiguous name can still refer
+        // to a retired row in the applicable feed, so don't resolve it to a neighbor.
+        return rows.FirstOrDefault(choice => Named(choice) && IsRetiredRow(choice.Row)) ??
+            rows.FirstOrDefault(Named) ?? rows.FirstOrDefault(choice => IsSupportedExit(choice.Row));
     }
 
     internal static IEnumerable<FeedRow> EnabledFeedExits(IEnumerable<SubscriptionEntry> subscriptions) =>
+        CachedFeedExits(subscriptions).Where(choice => !IsRetiredRow(choice.Row));
+
+    private static IEnumerable<FeedRow> CachedFeedExits(IEnumerable<SubscriptionEntry> subscriptions) =>
         subscriptions.Where(feed => feed is { Enabled: true, Servers: not null })
             .SelectMany(feed => feed.Servers.Where(row => row is { IsTurnRelay: false })
                 .Select(row => new FeedRow(feed, row)));
@@ -631,6 +750,7 @@ internal static class AndroidSubscriptionRefresh
     internal static SubscriptionEntry? ActiveFeed(Func<string, string?> read, List<SubscriptionEntry> feeds)
     {
         var name = read(SelectedName);
+        if (IsRetiredUri(ReadRetainedManualUri(read))) return null;
         if (ReadRetainedManual(read) is { } manual &&
             (string.IsNullOrEmpty(name) || string.Equals(name, manual.Name, StringComparison.OrdinalIgnoreCase)))
             return null;
@@ -716,7 +836,7 @@ internal static class AndroidSubscriptionRefresh
             // A manual hop + target paste keeps both rows in the standalone list.
             var siblings = feed?.Servers ?? standalone;
             config.Servers = [current];
-            config.Servers.AddRange(siblings.Where(row => string.IsNullOrEmpty(row.DetourVia) &&
+            config.Servers.AddRange(siblings.Where(row => row != null && !IsRetiredRow(row) && string.IsNullOrEmpty(row.DetourVia) &&
                 string.Equals(row.OutboundId, current.DetourVia, StringComparison.OrdinalIgnoreCase)));
             config.ActiveServer = current.Name ?? string.Empty;
             return;
@@ -724,7 +844,7 @@ internal static class AndroidSubscriptionRefresh
 
         var identity = RowIdentity(current);
         var pool = standalone.Concat(subscriptions.Where(f => f is { Enabled: true, Servers: not null })
-            .SelectMany(f => f.Servers)).Where(row => row != null).ToList();
+            .SelectMany(f => f.Servers)).Where(row => row != null && !IsRetiredRow(row)).ToList();
         pool.RemoveAll(row => RowIdentity(row) == identity);
         pool.Insert(0, current);
         config.Servers = pool;
@@ -747,11 +867,17 @@ internal static class AndroidSubscriptionRefresh
 
     internal static VlessServerEntry? ReadRetainedManual(Func<string, string?> read)
     {
+        var uri = ReadRetainedManualUri(read);
+        return uri == null || IsRetiredUri(uri) ? null : ServerUriParser.TryParse(uri);
+    }
+
+    private static string? ReadRetainedManualUri(Func<string, string?> read)
+    {
         var owner = read(LegacyManualOwner);
         if (owner == null || read(ConfigMode) is not (null or "subscribe") ||
             read(SubscriptionUrl) is not { Length: > 0 } url || read(ManualUri) is not { Length: > 0 } uri ||
             owner != ManualOwner(url, uri)) return null;
-        return ServerUriParser.TryParse(uri);
+        return uri;
     }
 
     internal static bool AppliesTo(SubscriptionEntry? registration, SubscriptionEntry refreshed, bool rejected) =>
@@ -783,7 +909,7 @@ internal static class AndroidSubscriptionRefresh
         oldCopies.ExceptWith(retained);
 
         var uri = read(ManualUri);
-        var manual = ServerUriParser.TryParse(uri ?? string.Empty);
+        var manual = IsRetiredUri(uri) ? null : ServerUriParser.TryParse(uri ?? string.Empty);
         string? retiredManualName = null;
         bool keepScalarOnly = false;
         if (manual != null)

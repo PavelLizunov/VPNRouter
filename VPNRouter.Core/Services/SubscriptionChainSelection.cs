@@ -10,9 +10,10 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
         row != null && (row.IsNativeTransport || row.Dnstt != null || !string.IsNullOrEmpty(row.DetourVia));
 
     internal static SubscriptionChainSelection? Capture(AppConfig app,
-        IReadOnlyList<SubscriptionEntry>? registeredFeeds = null)
+        IReadOnlyList<SubscriptionEntry>? registeredFeeds = null, string? fallbackName = null)
     {
         if (!string.Equals(app.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase)) return null;
+        if (VlessServersResolver.HasRetiredSubscriptionSelection(app, fallbackName)) return null;
         var preference = SubscriptionServerPreference.For(app);
         if (preference is { CategoryName: not null }) return null;
 

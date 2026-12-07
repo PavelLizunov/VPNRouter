@@ -51,7 +51,7 @@ public static class AndroidStorage
     internal static string? SubscriptionToRefresh(string input) =>
         AndroidSubscriptionRefresh.SubscriptionToRefresh(input, GetConfigMode(), GetString, GetSubscriptions);
 
-    public static bool SetConfigMode(string value) => SetString(KeyConfigMode, value);
+    public static bool SetConfigMode(string value) => SetSelectionString(KeyConfigMode, value);
 
     private const string KeyTunnelLive = "tunnel_live";
 
@@ -110,33 +110,25 @@ public static class AndroidStorage
     public static bool SetCustomConfigName(string? value) => SetString(KeyCustomConfigName, value);
 
     public static string? GetVlessUri() => GetString(KeyVlessUri);
-    public static bool SetVlessUri(string? value) => SetString(KeyVlessUri, value);
 
     public static string? GetSubscriptionUrl() => GetString(KeySubscriptionUrl);
     internal static string? SelectedSubscriptionId => GetString(AndroidSubscriptionRefresh.SelectedFeedId);
-    public static bool SetSubscriptionUrl(string? value)
-    {
-        if (value == GetSubscriptionUrl()) return true;
 
+    internal static void ResetServerSelection() => WithCommandPreferences(prefs =>
+    {
+        AndroidSubscriptionRefresh.ResetServerSelection(GetServers(), key => prefs.GetString(key, null),
+            changes => CommitStrings(prefs, changes), JsonOptions);
+        return true;
+    });
+
+    internal static bool SaveSubscriptionInput(string url, string command)
+    {
         try
         {
-            // Materialize the old layout before changing the URL that identifies its cache.
-            var previous = GetString(KeySubscriptions) == null ? GetSubscriptions() : null;
-            var prefs = Application.Context.GetSharedPreferences(PrefsName, FileCreationMode.Private);
-            using var editor = prefs?.Edit();
-            if (editor == null) return false;
-            if (previous != null) editor.PutString(KeySubscriptions, JsonSerializer.Serialize(previous, JsonOptions));
-            editor.Remove(AndroidSubscriptionRefresh.SelectedFeedId);
-            editor.Remove(AndroidSubscriptionRefresh.SelectedFeedRow);
-            editor.Remove(AndroidSubscriptionRefresh.FeedSelection);
-            if (string.IsNullOrWhiteSpace(value)) editor.Remove(KeySubscriptionUrl);
-            else editor.PutString(KeySubscriptionUrl, value);
-            return editor.Commit();
+            return WithCommandPreferences(prefs => AndroidSubscriptionRefresh.SaveSubscriptionInput(url, command,
+                GetServers(), key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
         }
-        catch
-        {
-            return false;
-        }
+        catch { return false; }
     }
 
     public static List<SubscriptionEntry> GetSubscriptions()
@@ -190,6 +182,12 @@ public static class AndroidStorage
         Java.Interop.JniEnvironment.Monitors.MonitorEnter(reference);
         try { return action(prefs); }
         finally { Java.Interop.JniEnvironment.Monitors.MonitorExit(reference); }
+    }
+
+    private static bool SetSelectionString(string key, string? value)
+    {
+        try { return WithCommandPreferences(_ => SetString(key, value)); }
+        catch { return false; }
     }
 
     private static void CommitStrings(ISharedPreferences prefs, IReadOnlyDictionary<string, string?> changes, bool pinServer = false) =>
@@ -407,10 +405,10 @@ public static class AndroidStorage
         try
         {
             if (servers == null)
-                return SetString(KeyServersJson, null);
+                return SetSelectionString(KeyServersJson, null);
             var list = new List<VlessServerEntry>(servers);
             var json = JsonSerializer.Serialize(list, JsonOptions);
-            return SetString(KeyServersJson, json);
+            return SetSelectionString(KeyServersJson, json);
         }
         catch
         {
@@ -419,7 +417,7 @@ public static class AndroidStorage
     }
 
     public static string? GetSelectedServerName() => GetString(KeySelectedServerName);
-    public static bool SetSelectedServerName(string? value) => SetString(KeySelectedServerName, value);
+    public static bool SetSelectedServerName(string? value) => SetSelectionString(KeySelectedServerName, value);
 
     internal static bool SelectSingleServer(VlessServerEntry server, string uri, string command) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.SaveSingleServer(server, uri, command,
@@ -442,7 +440,7 @@ public static class AndroidStorage
         WithCommandPreferences(prefs =>
         {
             AndroidSubscriptionRefresh.ImportProfile(doc, key => prefs.GetString(key, null),
-                changes => CommitStrings(prefs, changes), JsonOptions);
+                changes => CommitStrings(prefs, changes), JsonOptions, GetSubscriptions());
             return true;
         });
 
@@ -475,6 +473,21 @@ public static class AndroidStorage
     internal static bool HasActiveSubscription() =>
         WithCommandPreferences(prefs =>
             AndroidSubscriptionRefresh.HasActiveSubscription(key => prefs.GetString(key, null), GetSubscriptions));
+
+    internal static bool HasRetiredSelection() =>
+        WithCommandPreferences(prefs => HasRetiredSelection(prefs));
+
+    private static bool HasRetiredSelection(ISharedPreferences prefs) =>
+        AndroidSubscriptionRefresh.HasRetiredSelection(GetServers(), GetSubscriptions(),
+            GetConfigMode(), key => prefs.GetString(key, null));
+
+    internal static bool TryDispatchTileStart(Action<string> dispatch) =>
+        WithCommandPreferences(prefs =>
+        {
+            if (HasRetiredSelection(prefs)) return false;
+            if (BeginUiCommand() is { } command) dispatch(command);
+            return true;
+        });
 
     internal static VlessServerEntry? GetActiveServer(string command) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.ResolveForConnect(command, GetServers(), GetSubscriptions(),
@@ -1045,29 +1058,26 @@ public static class AndroidStorage
     {
         try
         {
-            var ctx = Application.Context;
-            if (ctx == null) return false;
-            var prefs = ctx.GetSharedPreferences(PrefsName, FileCreationMode.Private);
-            if (prefs == null) return false;
-            using var editor = prefs.Edit();
-            if (editor == null) return false;
-
-            var liveKeys = new[]
+            return WithCommandPreferences(prefs =>
             {
-                KeyVlessUri, KeySubscriptionUrl, KeyServersJson, AndroidSubscriptionRefresh.LegacyManualOwner,
-                KeySelectedServerName, AndroidSubscriptionRefresh.SelectedFeedId, AndroidSubscriptionRefresh.SelectedFeedRow,
-                AndroidSubscriptionRefresh.ImportRevision, AndroidSubscriptionRefresh.FeedSelection,
-                AndroidSubscriptionRefresh.SupersededSelection, KeyLanguage, KeyTheme,
-                KeySubscriptions, KeyPerAppMode, KeyPerAppPackages,
-                KeyPerAppLastMode, KeyRoutingMode, KeyBypassRussianTraffic,
-                KeyBlockOnVpnFail, KeyDnsStrategy, KeyBlockAds, KeyUpdateChannel,
-                KeyAutostartVpn, KeyAutostartZapret, KeyAutostartTgProxy,
-                KeyDpiBypassMode,
-                KeyActiveProfile,
-                KeyExternalControl,
-            };
-            foreach (var k in liveKeys) editor.Remove(k);
-            return editor.Commit();
+                using var editor = prefs.Edit();
+                if (editor == null) return false;
+                var liveKeys = new[]
+                {
+                    KeyVlessUri, KeySubscriptionUrl, KeyServersJson, AndroidSubscriptionRefresh.LegacyManualOwner,
+                    KeySelectedServerName, AndroidSubscriptionRefresh.SelectedFeedId, AndroidSubscriptionRefresh.SelectedFeedRow,
+                    AndroidSubscriptionRefresh.FeedSelection, UiCommandKey,
+                    AndroidSubscriptionRefresh.SupersededSelection, KeyLanguage, KeyTheme,
+                    KeySubscriptions, KeyPerAppMode, KeyPerAppPackages,
+                    KeyPerAppLastMode, KeyRoutingMode, KeyBypassRussianTraffic,
+                    KeyBlockOnVpnFail, KeyDnsStrategy, KeyBlockAds, KeyUpdateChannel,
+                    KeyAutostartVpn, KeyAutostartZapret, KeyAutostartTgProxy,
+                    KeyDpiBypassMode, KeyActiveProfile, KeyExternalControl,
+                };
+                foreach (var k in liveKeys) editor.Remove(k);
+                editor.PutString(AndroidSubscriptionRefresh.ImportRevision, Guid.NewGuid().ToString("N"));
+                return editor.Commit();
+            });
         }
         catch
         {

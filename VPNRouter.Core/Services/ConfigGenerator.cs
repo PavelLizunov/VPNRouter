@@ -80,6 +80,7 @@ public static partial class ConfigGenerator
         Func<string, string, string?>? resolveRuleSet, Action<string>? onMissingRuleSet = null,
         Func<string, CancellationToken, Task<bool>>? checkGeoContents = null)
     {
+        VlessServersResolver.ThrowIfRetiredSelection(settings);
         checkGeoContents ??= RuleSetFile.ForRuntime(settings.SingBox);
         resolveRuleSet ??= (url, filename) => RuleSetCacheManager.EnsureLocal(url, filename, checkGeoContents);
         var useGeoBypass = GeoDataDownloader.UseGeoBypass(settings.App.BypassRussianTraffic, onMissingRuleSet, checkGeoContents);
@@ -97,9 +98,6 @@ public static partial class ConfigGenerator
 
         var outbounds = BuildOutbounds(settings, out bool hasUdpProxy, out var endpoints,
             out bool proxyIsUdpNativeOutbound, isServerAlive);
-        var usesSlipstream = outbounds.Any(outbound =>
-            string.Equals(outbound.SourceServer?.Protocol, "dns-tunnel", StringComparison.OrdinalIgnoreCase));
-
         var proxyIsUdpNative = endpoints != null && endpoints.Count > 0;
         var proxyCarriesUdpNatively = proxyIsUdpNative || proxyIsUdpNativeOutbound;
 
@@ -116,7 +114,7 @@ public static partial class ConfigGenerator
             Outbounds = outbounds,
             Endpoints = endpoints,
             Route = BuildRoute(profile, appsProcessList, settings.Tun.Ipv4Address, settings.App.RoutingMode,
-                hasUdpProxy, isExcludeMode, settings.App.BlockQuicOnTcpProxy, usesSlipstream,
+                hasUdpProxy, isExcludeMode, settings.App.BlockQuicOnTcpProxy,
                 proxyIsUdpNative: proxyCarriesUdpNatively, tcpOnlyProxy: outbounds.Any(outbound => outbound.Tag == "dnstt-transport")),
             Experimental = new SingBoxExperimental
             {

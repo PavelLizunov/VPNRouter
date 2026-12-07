@@ -198,6 +198,8 @@ public sealed class RouterBackend : IAsyncDisposable
 
                 _storage.ValidateRevision(revProp.GetString());
                 var settings = _storage.GetSettings();
+                if (VlessServersResolver.HasRetiredSelection(settings))
+                    throw new RouterException("retired_transport");
                 await _session.ConnectAsync(settings, ct);
                 return GetSnapshot();
             }

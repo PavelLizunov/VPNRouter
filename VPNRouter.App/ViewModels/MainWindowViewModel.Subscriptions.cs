@@ -47,7 +47,9 @@ public partial class MainWindowViewModel
             var key = previous == null ? _settings.App.ActiveSubscriptionRow : SubscriptionEntry.RowKey(previous.SourceEntry);
             var enabled = Subscriptions.Where(s => s.Enabled).ToList();
             var source = enabled.FirstOrDefault(s => s.Id == id);
-            var entries = enabled.SelectMany(s => s.UnderlyingEntry.Servers);
+            var entries = enabled.SelectMany(s => s.UnderlyingEntry.Servers).Where(row => !row.IsRetiredDnsTunnel());
+            var preserveRetired = previous == null &&
+                VlessServersResolver.HasRetiredSubscriptionSelection(_settings.App, _settings.Vless.ActiveServer);
             var selected = SubscriptionRefreshDiff.FindRegisteredServer(source?.UnderlyingEntry, entries, name, key,
                 previous?.SourceEntry, SelectedSubscriptionRoute()?.Route);
             if (SimpleServerPreference == null && selected == null && IsSubscribeConfig(_settings.App.ConfigMode) && source != null &&
@@ -62,12 +64,17 @@ public partial class MainWindowViewModel
             SubscriptionServers.Clear();
             foreach (var feed in enabled)
                 foreach (var entry in feed.UnderlyingEntry.Servers)
-                    SubscriptionServers.Add(new ServerViewModel(entry) { SubscriptionId = feed.Id });
+                    if (!entry.IsRetiredDnsTunnel())
+                        SubscriptionServers.Add(new ServerViewModel(entry) { SubscriptionId = feed.Id });
             ServerViewModel.RefreshUdpSiblingFlags(SubscriptionServers);
             ServerViewModel.RefreshProviderRiskFlags(SubscriptionServers);
             ServerViewModel.RefreshChainFlags(SubscriptionServers);
 
-            if (SimpleServerPreference is { } preference)
+            if (preserveRetired)
+            {
+                SelectedSubscriptionServer = null;
+            }
+            else if (SimpleServerPreference is { } preference)
             {
                 var chosen = preference.Preferred(_settings.App, enabled.Select(feed => feed.UnderlyingEntry));
                 SelectedSubscriptionServer = chosen is { } registered
@@ -311,7 +318,8 @@ public partial class MainWindowViewModel
         var sameSelection = ReferenceEquals(previous, SelectedSubscriptionServer);
         var shown = SubscriptionServers.Select(row => (row.SubscriptionId, SubscriptionEntry.RowKey(row.SourceEntry)));
         var refreshed = Subscriptions.Where(s => s.Enabled).SelectMany(s =>
-            s.UnderlyingEntry.Servers.Select(row => ((string?)s.Id, SubscriptionEntry.RowKey(row))));
+            s.UnderlyingEntry.Servers.Where(row => !row.IsRetiredDnsTunnel())
+                .Select(row => ((string?)s.Id, SubscriptionEntry.RowKey(row))));
         if (!shown.SequenceEqual(refreshed)) RebuildSubscriptionPool();
         var hasRejection = updates?.Any(update => update.RejectedOption != null) == true;
         if (IsConnected && hasRejection) _deferSubscriptionRefreshApply = true;
@@ -461,7 +469,7 @@ public partial class MainWindowViewModel
             view.LastRefreshFailed = !accepted || update.Failed;
             if (!accepted) continue;
             view.LastRefreshedAt = update.Origin.LastRefreshedAt;
-            view.LastServerCount = update.Origin.Servers.Count;
+            view.LastServerCount = update.Origin.Servers.Count(row => !row.IsRetiredDnsTunnel());
         }
         if (!accepted && binding != null)
         {

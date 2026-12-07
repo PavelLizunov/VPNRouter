@@ -64,6 +64,33 @@ public sealed class SubscriptionRejectionJournalTests : IDisposable
         Assert.True(journal.CaptureAdmission(settings)());
     }
 
+    [Fact]
+    public void RetireRevokedCaches_KeepsRetiredSelectionWithoutRetainingRevokedPayload()
+    {
+        var journal = new SubscriptionRejectionJournal(Path.Combine(_directory.FullName, "config.yaml"));
+        var retired = new VlessServerEntry { Name = "node", Protocol = "dns-tunnel", Server = "retired.invalid" };
+        var stale = ServerUriParser.Parse(StaleDirect);
+        var supported = ServerUriParser.Parse(Compatible);
+        var feed = new SubscriptionEntry { Url = Feed, Servers = [retired, stale] };
+        var neighbor = new SubscriptionEntry { Url = Other, Servers = [supported] };
+        var settings = new AppSettings
+        {
+            App = new()
+            {
+                ConfigMode = "subscribe", Subscriptions = [feed, neighbor],
+                ActiveSubscriptionId = feed.Id, ActiveSubscriptionServer = retired.Name,
+            },
+        };
+        journal.RecordEvictions(Feed, [null], "fixture");
+
+        Assert.True(journal.RetireRevokedCaches(settings));
+        Assert.Same(retired, Assert.Single(feed.Servers));
+        Assert.False(journal.HasRevokedCache(settings));
+        Assert.False(journal.RetireRevokedCaches(settings));
+        Assert.Same(supported, Assert.Single(VlessServersResolver.Resolve(settings)));
+        Assert.Empty(VlessServersResolver.GetActiveServers(settings));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -718,6 +718,7 @@ public partial class MainWindowViewModel
         ServerViewModel? activeServer = null;
         foreach (var entry in _settings.Vless.GetEffectiveServers())
         {
+            if (entry.IsRetiredDnsTunnel()) continue;
             var vm = new ServerViewModel(entry);
             Servers.Add(vm);
             if (activeServer == null && !string.IsNullOrEmpty(_settings.Vless.ActiveServer) &&
@@ -726,8 +727,10 @@ public partial class MainWindowViewModel
         }
         ServerViewModel.RefreshUdpSiblingFlags(Servers);
         ServerViewModel.RefreshProviderRiskFlags(Servers);
-        SelectedServer = Servers.FirstOrDefault(row => _settings.Vless.IsExactActiveServer(row.SourceEntry)) ??
-            activeServer ?? Servers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
+        SelectedServer = VlessServersResolver.HasRetiredManualSelection(_settings.Vless)
+            ? null
+            : Servers.FirstOrDefault(row => _settings.Vless.IsExactActiveServer(row.SourceEntry)) ??
+                activeServer ?? Servers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
 
         MarkOrphanServers();
     }
@@ -755,6 +758,9 @@ public partial class MainWindowViewModel
         RebuildSubscriptionPool();
         if (IsSubscribeMode && SelectedSubscriptionServer?.SubscriptionId is { } id)
             SmpInput = Subscriptions.First(s => s.Id == id).Url;
+        else if (IsSubscribeMode && VlessServersResolver.FindRetiredSubscriptionSelection(
+                     _settings.App, _settings.Vless.ActiveServer) is { } retired)
+            SmpInput = retired.Feed?.Url ?? _settings.App.SubscriptionUrl ?? string.Empty;
     }
 
     private void LoadCustomConfigsIntoUI()
@@ -864,6 +870,7 @@ public partial class MainWindowViewModel
             SaveSettings();
             _settings = _settingsStore.Load(AppPaths.ConfigYamlPath);
             var capturedSettings = CaptureConnectionSettings();
+            if (RejectRetiredDesktopSelection(capturedSettings)) return false;
             var ok = await Task.Run(() => _engine.ApplyGuardedSettingsAsync(capturedSettings,
                 () => CanSubmitDesktopSettings(capturedSettings), CancellationToken.None, forceRestart));
             if (ok)
@@ -890,6 +897,8 @@ public partial class MainWindowViewModel
     private async Task<bool> VerifyServiceCategoryBeforeApplyAsync(int appliedRevision)
     {
         if (_disposed || !IsServiceManagedVpn || appliedRevision != _routingSettingsRevision) return false;
+        if (SelectedSubscriptionServer == null && IsSubscribeConfig(_settings.App.ConfigMode) &&
+            RejectRetiredDesktopSelection(_settings)) return false;
         if (SimpleServerPreference?.GetCategory() is not { } category) return true;
 
         var generation = _connectionGeneration;
@@ -993,11 +1002,13 @@ public partial class MainWindowViewModel
         _settings.App.Subscriptions = Subscriptions.Select(sv => sv.ToEntry()).ToList();
 
         var activeSub = SelectedSubscriptionServer;
-        if (activeSub == null && SimpleServerPreference == null)
+        var preserveRetired = activeSub == null &&
+            VlessServersResolver.HasRetiredSubscriptionSelection(_settings.App, _settings.Vless.ActiveServer);
+        if (activeSub == null && SimpleServerPreference == null && !preserveRetired)
             activeSub = SubscriptionServers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
         // A missing scoped row is still the user's choice. Keep its registration identity
         // so a saved link cannot be interpreted as an explicit source switch on Connect.
-        if (activeSub != null || SimpleServerPreference == null)
+        if (activeSub != null || (SimpleServerPreference == null && !preserveRetired))
         {
             _settings.App.ActiveSubscriptionServer = activeSub?.Name ?? "";
             _settings.App.ActiveSubscriptionId = activeSub?.SubscriptionId;
@@ -1080,14 +1091,19 @@ public partial class MainWindowViewModel
         var config = _settings.Vless;
         var scalarKeys = SubscriptionCacheProjection.GetScalarKeys(config);
         var scalarWasEditable = scalarKeys is { } keys && config.GetEffectiveServers().Any(keys.Matches);
-        var activeVless = SelectedServer ?? Servers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
+        var preserveRetired = SelectedServer == null && VlessServersResolver.HasRetiredManualSelection(config);
+        var preserveLegacySubscriptionName = IsSubscribeConfig(_settings.App.ConfigMode) &&
+            SelectedSubscriptionServer == null && string.IsNullOrEmpty(_settings.App.ActiveSubscriptionServer) &&
+            VlessServersResolver.HasRetiredSubscriptionSelection(_settings.App, config.ActiveServer);
+        var activeVless = preserveRetired ? null : SelectedServer ?? Servers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
         var activeIndex = activeVless == null ? -1 : Servers.IndexOf(activeVless);
         var keepExact = activeVless != null && (config.IsExactActiveServer(activeVless.SourceEntry) ||
             HasAmbiguousManualName(activeVless));
         var saved = Servers.Select(row => row.ToEntry()).ToList();
         if (scalarWasEditable && scalarKeys is { } editable && !saved.Any(editable.Matches))
             config.ClearLegacyScalarServer();
-        config.Servers = saved;
+        config.Servers = [.. config.Servers.Where(row => row.IsRetiredDnsTunnel()), .. saved];
+        if (preserveRetired || preserveLegacySubscriptionName) return;
         config.ActiveServer = activeVless?.Name ?? "";
         config.ActiveServerRow = keepExact && activeIndex >= 0 ? SubscriptionEntry.RowKey(saved[activeIndex]) : null;
     }

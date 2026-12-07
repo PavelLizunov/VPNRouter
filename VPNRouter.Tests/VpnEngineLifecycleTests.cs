@@ -756,7 +756,6 @@ public sealed class VpnEngineLifecycleTests
         public void SetActiveProfile(Profile profile) { }
         public void SetScanResult(ScanResult result) { }
         public void SetSingBoxManager(SingBoxManager manager) { }
-        public void StartDnsTunnelTransport(SlipstreamManager.DnsTransport transport, AppSettings settings, Func<IDisposable?>? admitSpawn) { }
         public void SetFirewallManager(IFirewallManager firewall) { }
         public void SetProcessMonitor(IProcessMonitor etw) { }
         public void SetHealthMonitor(HealthMonitor monitor) { }

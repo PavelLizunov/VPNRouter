@@ -186,8 +186,18 @@ foreach ($edition in @('VPNRouter','VPNRouterBusiness')) {
     $legacyWinws = "$legacyBin\winws.exe"
     $protectedWinws = "$package\zapret\bin\winws.exe"
     $main = "$app\VPNRouter.Service.exe"
-    $images = Get-InstallProcessImages $app "D:\Program Data\$edition"
+    $data = "D:\Program Data\$edition"
+    $images = Get-InstallProcessImages $app $data
     Check (Test-ProcessImage "$app\VPNRouter.App.exe") 'this installation app'
+    Check (Test-ProcessImage "$app\slipstream-client.exe") 'owned legacy helper in application directory'
+    Check (Test-ProcessImage "$data\slipstream\bin\slipstream-client.exe") 'owned legacy helper in data directory'
+    Check (!(Test-ProcessImage "E:\Program Files\$other\app\slipstream-client.exe")) 'other edition legacy helper in application directory'
+    Check (!(Test-ProcessImage "D:\Program Data\$other\slipstream\bin\slipstream-client.exe")) 'other edition legacy helper in data directory'
+    Check (!(Test-ProcessImage "$data\slipstream\bin\slipstream-client.exe.old")) 'similar legacy helper path'
+    $images = Get-InstallProcessImages $app ''
+    Check (Test-ProcessImage "$app\slipstream-client.exe") 'app-only scope retains its owned legacy helper'
+    Check (!(Test-ProcessImage "$data\slipstream\bin\slipstream-client.exe")) 'app-only scope excludes data directory helper'
+    $images = Get-InstallProcessImages $app $data
     Check (!(Test-ProcessImage "$legacyBin\winws.exe")) 'legacy winws is managed by the migration'
     Check (!(Test-ProcessImage "$package\zapret\bin\winws.exe")) 'protected winws is managed by its owner'
     Check (!(Test-ProcessImage "D:\Program Data\$other\zapret\bin\winws.exe")) 'other edition process'

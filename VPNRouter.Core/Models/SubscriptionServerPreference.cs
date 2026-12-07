@@ -35,6 +35,7 @@ public sealed record SubscriptionServerPreference
             if (CategoryName == null && (RowKey == null || FeedId != feed.Id)) continue;
             foreach (var server in feed.Servers)
             {
+                if (server.IsRetiredDnsTunnel()) continue;
                 if (category is { } group
                     ? ProtocolGroups.Of(server) == group && CanAutoSelect(server)
                     : !string.IsNullOrWhiteSpace(server.Server) && server.Server != "your.server.com" &&

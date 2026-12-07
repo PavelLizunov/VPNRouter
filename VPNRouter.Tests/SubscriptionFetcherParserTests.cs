@@ -28,6 +28,29 @@ public class SubscriptionFetcherParserTests
     }
 
     [Fact]
+    public async Task RefreshEntryAsync_MixedFeed_PreservesRetiredIdentityAndUpdatesSupportedRows()
+    {
+        const string url = "https://provider.example/sub";
+        var retired = new VlessServerEntry { Name = "two", Protocol = "dns-tunnel", Server = "retired.example" };
+        var feed = new SubscriptionEntry { Url = url, Servers = [retired] };
+        var retiredKey = SubscriptionEntry.RowKey(retired);
+        var previous = SubscriptionFetcher.Http;
+        try
+        {
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(url, $"dns-tunnel://old-profile#two\n{Uri2}");
+            Assert.Equal(1, await SubscriptionFetcher.RefreshEntryAsync(feed, ct: TestContext.Current.CancellationToken));
+            Assert.Equal(1, feed.LastServerCount);
+            Assert.Same(retired, feed.FindExactRow(retired.Name, retiredKey));
+            Assert.Equal("server2.example", Assert.Single(feed.Servers, row => !row.IsRetiredDnsTunnel()).Server);
+            Assert.False(feed.CacheRejected);
+        }
+        finally
+        {
+            SubscriptionFetcher.Http = previous;
+        }
+    }
+
+    [Fact]
     public void ParseBody_RawBase64_DecodesAndParses()
     {
         var body = Base64($"{Uri1}\n{Uri2}");

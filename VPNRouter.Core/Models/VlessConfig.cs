@@ -82,9 +82,10 @@ public class VlessConfig
 
     public bool AutoSelectBestServer { get; set; } = false;
 
-    public List<VlessServerEntry> GetActiveServers()
+    public List<VlessServerEntry> GetActiveServers() => GetActiveServers(GetEffectiveServers());
+
+    internal List<VlessServerEntry> GetActiveServers(List<VlessServerEntry> all)
     {
-        var all = GetEffectiveServers();
         if (all.Count == 0) return all;
 
         var active = FindConfiguredActiveServer(all);

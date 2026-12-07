@@ -8,6 +8,8 @@ public static class AndroidConfigBuilder
 {
     public static string BuildConfigJson(string vlessUri, string? logOutputPath = null)
     {
+        if (AndroidSubscriptionRefresh.IsRetiredUri(vlessUri))
+            throw new AndroidSubscriptionRefresh.RetiredTransportException();
         var entry = ServerUriParser.Parse(vlessUri);
         return BuildConfigJson(entry, logOutputPath);
     }
@@ -17,6 +19,8 @@ public static class AndroidConfigBuilder
 
     internal static string BuildConfigJson(VlessServerEntry entry, string? logOutputPath, Action<string>? onMissingRuleSet)
     {
+        if (AndroidSubscriptionRefresh.IsRetiredRow(entry))
+            throw new AndroidSubscriptionRefresh.RetiredTransportException();
         var settings = CreateAndroidSettings("generated");
         if (!string.IsNullOrEmpty(entry.DetourVia) || (!entry.UseAsSingleOutbound && AndroidStorage.GetAutoSelectBestServer()))
             AndroidStorage.PrepareServerPool(settings.Vless, entry);

@@ -416,7 +416,8 @@ public static class SubscriptionFetcher
         if (servers.Count > 0 || rejectedOption != null)
         {
             // A parsed feed can supersede cached rows that older versions imported without their detours.
-            entry.Servers = servers;
+            // Preserve retired identities so a refresh cannot reinterpret an old pin by name.
+            entry.Servers = [.. (entry.Servers ?? []).Where(row => row?.IsRetiredDnsTunnel() == true), .. servers];
             entry.LastServerCount = servers.Count;
             entry.LastRefreshedAt = DateTimeOffset.UtcNow;
             entry.CacheRejected = rejectedOption != null;
