@@ -35,6 +35,7 @@ public partial class SimplePage : UserControl
     {
         InitializeComponent();
         _picker = this.FindControl<SubscriptionServerPicker>("SimplePicker")!;
+        _picker.UseHomeLayout();
         _changeServer = this.FindControl<ToggleButton>("SimpleChangeServer")!;
         _appRules = this.FindControl<Button>("SimpleAppRules")!;
         _applyPending = this.FindControl<Button>("SimpleApplyPending")!;
@@ -106,7 +107,7 @@ public partial class SimplePage : UserControl
     private void RevealExitPicker()
     {
         Refresh();
-        if (!_picker.IsVisible) return;
+        if (!_picker.IsManualListOpen) return;
         _changeServer.Focus();
         _changeServer.BringIntoView();
     }
@@ -135,9 +136,7 @@ public partial class SimplePage : UserControl
     private void Refresh()
     {
         _changeServer.IsEnabled = _viewModel is { SmpHasSubscriptionServers: true, CanPickSimpleSubscriptionServer: true };
-        var open = _changeServer.IsEnabled && _viewModel?.SmpPickerVisible == true;
-        if (!open && _picker.IsVisible) _picker.Close();
-        _picker.IsVisible = open;
+        _picker.SetManualListOpen(_changeServer.IsEnabled && _viewModel?.SmpPickerVisible == true);
         _appRules.Content = Strings.SmpApplicationRules;
 
         _applyPending.Content = Strings.SmpApplyServiceNow;
