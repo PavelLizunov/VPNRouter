@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 18
     env:
-      PREVIEW_SOURCE: eaf69e65d1d1256da7923c73ac93cd23f1bfcede
+      PREVIEW_SOURCE: 04c95da58a55ea0704188ada36984ba2d8d53202
     steps:
       - name: Checkout the exact preview source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
