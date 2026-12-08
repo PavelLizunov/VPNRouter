@@ -45,8 +45,9 @@ through a 250-row list to invoke the last server.
 The initial brief passed all seven hosted checks on `c1efe332`. The staged
 implementation passed `git diff --check`, test project XML parsing, and
 source checks for removal of category grouping and preservation of the
-Auto-pick, verifier, storage and connection paths. Implementation CI and
-installed Android verification are pending.
+Auto-pick, verifier, storage and connection paths. All eight hosted checks
+passed on `8121ecec`, including the ARM64 APK build and regression suite.
+[PR checks](https://github.com/PavelLizunov/VPNRouter/pull/791/checks).
 
 The independent baseline review confirmed that shared protocol groups also
 encode Desktop preferences and Android datagram checks. The patch keeps
@@ -60,4 +61,16 @@ The lead found that Home's outer touch handler could capture gestures from
 the newly nested list. Pointer presses inside the picker now go to its
 scroll viewer, and the outer handler moves or releases only its tracked
 pointer. Reviewed against the pinned Avalonia 12.0.3 gesture routing.
-Installed touch scrolling still needs verification.
+On a clean Android 16 x86_64 emulator, both flat lists scrolled under touch
+with a 41-row subscription. Home search selected row 40. Subscribe selected
+row 11, which remained pinned after relaunch. Connect and the standalone
+Auto-pick button each verified the first candidate. The relay observed both
+HTTPS checks and UDP STUN. The VPN connected and stopped.
+
+The clean lab APK was built from `8121ecec` and signed with a disposable
+QA key after the prior lab key was unavailable on WINBRAT. The public
+release signer and Android upgrade path were outside this clean-install test.
+The existing r5 Lab app was preserved. WINBRAT returned to stopped with its
+lease released, and the disposable emulator and fixture were removed.
+[Exact x86_64 build](https://github.com/PavelLizunov/VPNRouter/actions/runs/48095238928)
+and [QA signature](https://github.com/PavelLizunov/VPNRouter/actions/runs/48099274643).
