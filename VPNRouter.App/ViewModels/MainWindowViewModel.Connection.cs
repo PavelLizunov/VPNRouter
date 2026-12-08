@@ -10,6 +10,7 @@ namespace VPNRouter.App.ViewModels;
 public partial class MainWindowViewModel
 {
     private SubscriptionRejectionJournal? _overrideRejectionJournal;
+    private long _connectionStartSequence;
     internal SubscriptionRejectionJournal? OverrideRejectionJournal
     {
         get => _overrideRejectionJournal;
@@ -93,6 +94,7 @@ public partial class MainWindowViewModel
 
     private void OnEngineStatus(string status)
     {
+        var startSequence = Interlocked.Read(ref _connectionStartSequence);
         Dispatcher.UIThread.Post(() =>
         {
             if (status.StartsWith("Connected") || status.StartsWith("VPN Router is running"))
@@ -106,7 +108,8 @@ public partial class MainWindowViewModel
             }
             else if (status == "Stopped")
             {
-                if (IsConnecting) return;
+                // The previous attempt can finish posting Stop just before a replacement starts.
+                if (IsConnecting || startSequence != Interlocked.Read(ref _connectionStartSequence)) return;
 
                 SmpStopUnconfirmed = false;
                 IsConnected = false;
@@ -293,6 +296,7 @@ public partial class MainWindowViewModel
 #endif
 
         {
+            Interlocked.Increment(ref _connectionStartSequence);
             SmpErrorText = string.Empty;
             SmpStopUnconfirmed = false;
             IsConnecting = true;

@@ -234,3 +234,9 @@ available width. The tests must prove reuse of a valid pre-check, exclusion of
 the failed outbound, connection to an alternative, and the no-alternative
 path. Review Russian and English text bounds with the server list closed.
 Rollback is a revert of this follow-up.
+
+The Linux regression for `04c95da5` completed its second start, then applied
+the first attempt's queued Stopped notification after the replacement reached
+Connected. Ignore a Stopped notification when a newer Desktop start has
+begun. The existing regression checks that Connected survives the dispatcher
+drain and that the replacement is persisted. Recheck on the updated head.
