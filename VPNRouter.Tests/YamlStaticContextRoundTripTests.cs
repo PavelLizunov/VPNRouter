@@ -52,6 +52,31 @@ app:
         Assert.Empty(VlessServersResolver.GetActiveServers(loaded));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SubscriptionSelectionModeRoundTripsAndDefaultsToManual(bool automatic)
+    {
+        var settings = SettingsLoader.Parse("""
+schema_version: 8
+app:
+  config_mode: subscribe
+  subscription_preference:
+    feed_id: fixture
+    row_key: sample
+""");
+        var preference = Assert.IsType<SubscriptionServerPreference>(settings.App.SubscriptionPreference);
+        Assert.False(preference.Automatic);
+        preference.Automatic = automatic;
+        var path = TempYamlPath();
+        SettingsLoader.Save(settings, path);
+
+        var loaded = Assert.IsType<SubscriptionServerPreference>(SettingsLoader.Load(path).App.SubscriptionPreference);
+        Assert.Equal(automatic, loaded.Automatic);
+        Assert.Equal("fixture", loaded.FeedId);
+        Assert.Equal("sample", loaded.RowKey);
+    }
+
     [Fact]
     public void LegacyYaml_WithoutConnectionIntent_LoadsGeneralIntent()
     {

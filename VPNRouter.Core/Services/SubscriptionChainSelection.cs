@@ -15,7 +15,7 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
         if (!string.Equals(app.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase)) return null;
         if (VlessServersResolver.HasRetiredSubscriptionSelection(app, fallbackName)) return null;
         var preference = SubscriptionServerPreference.For(app);
-        if (preference is { CategoryName: not null }) return null;
+        if (preference is { CategoryName: not null } || preference?.IsAutomatic() == true) return null;
 
         var feeds = (registeredFeeds ?? app.Subscriptions).Where(s => s.Enabled).ToList();
         var scoped = preference?.Preferred(app, feeds);
@@ -38,7 +38,7 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
 
     internal void RebindPin(AppConfig app, List<SubscriptionEntry> feeds, VlessServerEntry successor)
     {
-        if (SubscriptionServerPreference.For(app) is not { CategoryName: null } pin ||
+        if (SubscriptionServerPreference.For(app) is not { } pin || !pin.IsManualPin() ||
             pin.FeedId != FeedId || pin.RowKey != SubscriptionEntry.RowKey(Target)) return;
 
         var feed = feeds.FirstOrDefault(s => s.Enabled && s.Id == FeedId && s.Url == Url);

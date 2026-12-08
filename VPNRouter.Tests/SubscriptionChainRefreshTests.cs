@@ -76,7 +76,10 @@ public sealed class SubscriptionChainRefreshTests : IDisposable
         return settings;
     }
 
-    private static MainWindowViewModel Editor(InMemorySettingsStore store) => new(store);
+    private static MainWindowViewModel Editor(InMemorySettingsStore store) => new(store)
+    {
+        CategoryProbe = (_, _, _) => Task.FromResult(DeepVerifyResult.Failed("no verified fixture")),
+    };
 
     [AvaloniaTheory]
     [InlineData("silent", "changed")]

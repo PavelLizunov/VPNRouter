@@ -10,6 +10,7 @@ namespace VPNRouter.App.ViewModels;
 public partial class MainWindowViewModel
 {
     private SubscriptionRejectionJournal? _overrideRejectionJournal;
+    private long _connectionStartSequence;
     internal SubscriptionRejectionJournal? OverrideRejectionJournal
     {
         get => _overrideRejectionJournal;
@@ -93,8 +94,12 @@ public partial class MainWindowViewModel
 
     private void OnEngineStatus(string status)
     {
+        var startSequence = Interlocked.Read(ref _connectionStartSequence);
         Dispatcher.UIThread.Post(() =>
         {
+            // Ignore status callbacks queued by a previous attempt after a newer start has begun.
+            if (startSequence != Interlocked.Read(ref _connectionStartSequence)) return;
+
             if (status.StartsWith("Connected") || status.StartsWith("VPN Router is running"))
             {
                 if (!IsConnected) return;
@@ -212,10 +217,11 @@ public partial class MainWindowViewModel
         StatusText = Strings.TunnelStopUnconfirmed;
     }
 
-    private async Task ToggleConnectionCoreAsync(
+    private async Task<Internals.TwoPhaseStartOutcome?> ToggleConnectionCoreAsync(
         AppSettings? submitted,
         CancellationToken cancellationToken = default,
-        bool manual = false)
+        bool manual = false,
+        bool deferPhaseBFailure = false)
     {
         var toggle = ConnectionSyncPolicy.DecideToggle(
             IsConnected,
@@ -224,7 +230,7 @@ public partial class MainWindowViewModel
         if (toggle == ToggleAction.AdoptRunningEngine)
         {
             AdoptRunningEngine();
-            return;
+            return null;
         }
 
         if (toggle == ToggleAction.Ignore)
@@ -234,12 +240,12 @@ public partial class MainWindowViewModel
                 IsConnecting,
                 IsApplying,
                 _isReconnecting);
-            return;
+            return null;
         }
 
         if (toggle == ToggleAction.Stop)
         {
-            if (submitted != null) return;
+            if (submitted != null) return null;
             CancelCategoryVerification();
             SmpErrorText = string.Empty;
             IsConnecting = true;
@@ -264,7 +270,7 @@ public partial class MainWindowViewModel
                 _logger.Error(ex, "[VM] Error during Stop");
                 IsConnecting = false;
                 ShowUnconfirmedStop();
-                return;
+                return null;
             }
             SmpStopUnconfirmed = false;
             IsConnected = false;
@@ -272,7 +278,7 @@ public partial class MainWindowViewModel
             ConnectButtonText = Strings.StartVPN;
             StatusText = Strings.NotConnected;
             _lastSuccessfulConnectAt = DateTime.MinValue;
-            return;
+            return null;
         }
 
         // Tests replace the two-phase start for user-initiated connects. Production leaves this
@@ -287,12 +293,13 @@ public partial class MainWindowViewModel
             if (IsConnected)
             {
                 _logger.Information("[VM] Connect adopted Windows Service-owned VPN instead of starting a parallel engine");
-                return;
+                return null;
             }
         }
 #endif
 
         {
+            Interlocked.Increment(ref _connectionStartSequence);
             SmpErrorText = string.Empty;
             SmpStopUnconfirmed = false;
             IsConnecting = true;
@@ -303,14 +310,14 @@ public partial class MainWindowViewModel
             {
                 var generation = _connectionGeneration;
                 var blocked = await RefreshGeneratedDnsttSelectionAsync(generation, cancellationToken);
-                if (!IsCurrentConnectionPreparation(generation)) return;
+                if (!IsCurrentConnectionPreparation(generation)) return null;
                 if (blocked != null)
                 {
                     SmpErrorText = blocked;
                     StatusText = blocked;
                     IsConnecting = false;
                     ConnectButtonText = Strings.StartVPN;
-                    return;
+                    return null;
                 }
             }
 
@@ -324,7 +331,7 @@ public partial class MainWindowViewModel
             {
                 IsConnecting = false;
                 ConnectButtonText = Strings.StartVPN;
-                return;
+                return null;
             }
 
             if (submitted == null)
@@ -398,16 +405,17 @@ public partial class MainWindowViewModel
                     CompleteManualRollbackFailure(rollbackAttemptId,
                         new ConnectionAttemptAssessment(ConnectionFailureCategory.Technical, "phase-a-timeout"));
                     await AbortStartAsync(Strings.StartTimeoutPhaseA);
-                    return;
+                    return outcome;
                 }
                 else if (outcome == Internals.TwoPhaseStartOutcome.PhaseBTimeout)
                 {
                     _logger.Error("[VM] Phase B (TUN warm-up) timed out after {N}s — sing-box started but Connected event never fired. Possible cause: wintun driver issue, network interface gone, or warmup probe blocked. Stopping engine.",
                         (int)Internals.TwoPhaseStartCoordinator.DefaultPhaseBBudget.TotalSeconds);
-                    CompleteManualRollbackFailure(rollbackAttemptId,
-                        new ConnectionAttemptAssessment(ConnectionFailureCategory.Technical, "phase-b-timeout"));
-                    await AbortStartAsync(Strings.StartTimeoutPhaseB);
-                    return;
+                    var stopped = await AbortStartAsync(Strings.StartTimeoutPhaseB, setError: !deferPhaseBFailure);
+                    if (!deferPhaseBFailure || !stopped)
+                        CompleteManualRollbackFailure(rollbackAttemptId,
+                            new ConnectionAttemptAssessment(ConnectionFailureCategory.Technical, "phase-b-timeout"));
+                    return stopped ? outcome : null;
                 }
                 else
                 {
@@ -415,8 +423,8 @@ public partial class MainWindowViewModel
                     CompleteManualRollbackFailure(rollbackAttemptId,
                         new ConnectionAttemptAssessment(ConnectionFailureCategory.UserCancelled, "outer-timeout"));
                     await AbortStartAsync(Strings.StartTimeoutPhaseA);
-                    return;
                 }
+                return outcome;
             }
             catch (TunOwnershipException)
             {
@@ -430,7 +438,7 @@ public partial class MainWindowViewModel
                     ? "VPN адаптер занят. Попробуйте ещё раз."
                     : "TUN adapter busy. Try again.";
                 ConnectButtonText = Strings.StartVPN;
-                return;
+                return null;
             }
             catch (VPNRouter.Core.Services.ConflictingVpnException cvex)
             {
@@ -450,7 +458,7 @@ public partial class MainWindowViewModel
                     : cvex.Message;
                 StatusText = Strings.ConflictOtherVpnDetectedTitle;
                 ConnectButtonText = Strings.StartVPN;
-                return;
+                return null;
             }
             catch (OperationCanceledException)
             {
@@ -458,7 +466,7 @@ public partial class MainWindowViewModel
                 CompleteManualRollbackFailure(rollbackAttemptId,
                     new ConnectionAttemptAssessment(ConnectionFailureCategory.UserCancelled, "cancelled"));
                 await AbortStartAsync(Strings.StartTimeoutPhaseA);
-                return;
+                return null;
             }
             catch (Exception ex)
             {
@@ -479,7 +487,7 @@ public partial class MainWindowViewModel
                     StatusText = $"{Strings.FailedStartVpn} {ex.Message}";
                     ConnectButtonText = Strings.StartVPN;
                 }
-                return;
+                return null;
             }
         }
     }
@@ -539,15 +547,27 @@ public partial class MainWindowViewModel
         return (startTask, outcome);
     }
 
-    private async Task AbortStartAsync(string statusText)
+    private async Task<bool> AbortStartAsync(string statusText, bool setError = true)
     {
-        SmpErrorText = statusText;
-        StatusText = statusText;
-        try { await Task.Run(() => _engine.Stop()); } catch { }
+        if (setError) SmpErrorText = statusText;
+        StatusText = setError ? statusText : Strings.Stopping;
+        var stopped = false;
+        try
+        {
+            await Task.Run(() => _engine.Stop());
+            stopped = !_engine.HasActiveTunnel;
+        }
+        catch { }
+        if (stopped) Interlocked.Increment(ref _connectionStartSequence);
         IsConnecting = false;
         IsConnected = false;
-        StatusText = statusText;
+        if (setError || !stopped)
+        {
+            SmpErrorText = statusText;
+            StatusText = statusText;
+        }
         ConnectButtonText = Strings.StartVPN;
+        return stopped;
     }
 
     private System.Collections.Generic.IReadOnlyList<VPNRouter.Core.Services.ConflictingVpnDetector.ConflictingProcessInfo>

@@ -41,10 +41,19 @@ public sealed class AutoFailoverEngine
         _store = store ?? RealSettingsStore.Instance;
     }
 
-    private sealed record Selection(string ActiveServer, string SubscriptionName, string? FeedId, string? RowKey)
+    private sealed record Selection(
+        string ActiveServer,
+        string SubscriptionName,
+        string? FeedId,
+        string? RowKey,
+        SubscriptionServerPreference? Preference)
     {
-        internal static Selection Read(AppSettings settings) => new(settings.Vless.ActiveServer,
-            settings.App.ActiveSubscriptionServer, settings.App.ActiveSubscriptionId, settings.App.ActiveSubscriptionRow);
+        internal static Selection Read(AppSettings settings) => new(
+            settings.Vless.ActiveServer,
+            settings.App.ActiveSubscriptionServer,
+            settings.App.ActiveSubscriptionId,
+            settings.App.ActiveSubscriptionRow,
+            settings.App.SubscriptionPreference);
 
         internal void Apply(AppSettings settings)
         {
@@ -52,6 +61,8 @@ public sealed class AutoFailoverEngine
             settings.App.ActiveSubscriptionServer = SubscriptionName;
             settings.App.ActiveSubscriptionId = FeedId;
             settings.App.ActiveSubscriptionRow = RowKey;
+            if (Preference != null && SubscriptionServerPreference.For(settings.App)?.IsAutomatic() == true)
+                settings.App.SubscriptionPreference = Preference;
         }
     }
 
@@ -86,11 +97,15 @@ public sealed class AutoFailoverEngine
 
         bool addedOld = !string.IsNullOrWhiteSpace(oldActive) && _tried.Add(oldActive);
 
+        var previousPreference = SubscriptionServerPreference.For(_settings.App);
         var source = _settings.App.Subscriptions?.FirstOrDefault(feed =>
             feed is { Enabled: true, Servers: not null } && feed.Servers.Contains(candidate));
         var selectionName = source == null ? newName : candidate.Name;
-        var replacement = new Selection(selectionName, selectionName, source?.Id,
-            source == null ? null : SubscriptionEntry.RowKey(candidate));
+        var rowKey = source == null ? null : SubscriptionEntry.RowKey(candidate);
+        var nextPreference = previousPreference?.IsAutomatic() == true && source != null && rowKey != null
+            ? previousPreference with { FeedId = source.Id, RowKey = rowKey }
+            : previous.Preference;
+        var replacement = new Selection(selectionName, selectionName, source?.Id, rowKey, nextPreference);
         replacement.Apply(_settings);
 
         var committed = await RestartWithRollbackAsync(previous, ct, restart);
@@ -116,7 +131,7 @@ public sealed class AutoFailoverEngine
             return new FailoverOutcome(Switched: false, NewActiveServer: null, UserFacingMessage: null);
         }
 
-        PersistSelection(replacement);
+        PersistSelection(replacement, previousPreference);
 
         return new FailoverOutcome(
             Switched: true,
@@ -147,7 +162,7 @@ public sealed class AutoFailoverEngine
             return new FailoverOutcome(false, null, Strings.RetiredDnsTunnelSelection);
 
         var preference = SubscriptionServerPreference.For(_settings.App);
-        if (preference is { CategoryName: null })
+        if (preference?.IsManualPin() == true)
             return new FailoverOutcome(false, null, Strings.SmpPinnedServerUnreachable);
 
         var active = VlessServersResolver.GetActiveServers(_settings).FirstOrDefault();
@@ -193,7 +208,7 @@ public sealed class AutoFailoverEngine
             return new FailoverOutcome(
                 Switched: false,
                 NewActiveServer: null,
-                UserFacingMessage: preference != null ? Strings.SmpNoOtherInCategory :
+                UserFacingMessage: preference?.GetCategory() != null ? Strings.SmpNoOtherInCategory :
                     poolSource == "subscriptions" ? Strings.FailoverNoOtherInSubscription : Strings.FailoverNoOtherInList);
         }
 
@@ -219,13 +234,13 @@ public sealed class AutoFailoverEngine
         return committed;
     }
 
-    private void PersistSelection(Selection replacement)
+    private void PersistSelection(Selection replacement, SubscriptionServerPreference? expectedPreference)
     {
         try
         {
             var onDisk = _store.Load();
             if (VlessServersResolver.HasRetiredSelection(onDisk) ||
-                SubscriptionServerPreference.For(onDisk.App) != SubscriptionServerPreference.For(_settings.App))
+                SubscriptionServerPreference.For(onDisk.App) != expectedPreference)
                 return;
             replacement.Apply(onDisk);
             _store.Save(onDisk);
