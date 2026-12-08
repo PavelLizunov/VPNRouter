@@ -302,5 +302,14 @@ Independent review of `8f63f435` found five defects to resolve on PR #787 before
      not show Selection unavailable when an auto-picked row rotates out.
 
 Rollback: revert the remediation commit on `dsh/desktop-connect-autoselect-20261207`.
-Verification: all 8 hosted GitHub CI checks on the exact pushed SHA (no local
-builds/tests on this workstation per `docs/agent-contract.md`).
+Verification: PASS on exact head `174ab1ac313e1e147ae6ffe765022fa4c21336d5`. All 8
+hosted GitHub CI checks passed ([Verification run](https://github.com/PavelLizunov/VPNRouter/actions/runs/48150762761)):
+- Linux `test`: 5,387 passed, 0 failed (109 Windows-only skipped), including the
+  two new `SubscriptionServerPreferenceTests` and three new `SimpleConnectStatusTests`.
+- Windows `characterization-windows`: 5,640 passed, 0 failed (51 skipped), with
+  50 headless Windows screenshots uploaded.
+- `compile`, `grep`, `headless-publish`, `headless-contract`, `packaging-arch`,
+  and `go-test-windows`: all passed.
+- Local workstation builds/tests: not run (prohibited by `docs/agent-contract.md`).
+- Live WINBRAT installed verification of the updated head remains separate until
+  an authorized candidate release.
