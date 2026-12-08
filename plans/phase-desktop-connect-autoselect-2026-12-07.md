@@ -216,3 +216,21 @@ belongs to WINBRAT when authorized as part of an installed candidate.
   after the independent provider failed twice. Hosted Release build, regression
   tests and Windows headless screenshots await the implementation push. The
   observed live TUN warm-up timeout still requires runtime verification.
+
+### Windows preview retry
+
+The owner ran `eaf69e65` on their Windows VM. Auto-select remained selected.
+The Russian status line clipped. At 10:45 VM time, sing-box started, the TUN
+received traffic, and the same VLESS endpoint seen in r6 timed out. The TUN
+warm-up could not complete its DNS and HTTPS check. The pre-connect verifier
+can pass before the live tunnel fails, so a successful pre-check must allow
+recovery in the same Connect action.
+
+After a verified automatic outbound fails Phase B and its tunnel is confirmed
+stopped, check and try one different verified outbound. Preserve the submitted
+selection and routing guards, respect manual and category choices, and bound
+the retry to one alternative. Let the Home status text size to its font and
+available width. The tests must prove reuse of a valid pre-check, exclusion of
+the failed outbound, connection to an alternative, and the no-alternative
+path. Review Russian and English text bounds with the server list closed.
+Rollback is a revert of this follow-up.

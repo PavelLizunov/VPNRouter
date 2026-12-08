@@ -593,7 +593,7 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private Task SmpToggleConnectAsync() => PrepareSubscriptionConnectionAsync(useSimpleInput: true);
 
-    private async Task PrepareSubscriptionConnectionAsync(bool useSimpleInput)
+    private async Task PrepareSubscriptionConnectionAsync(bool useSimpleInput, (string Host, int Port)? failedEndpoint = null)
     {
         if (SimpleCtaIsConnecting || _isReconnecting) return;
         SmpErrorText = string.Empty;
@@ -687,7 +687,7 @@ public partial class MainWindowViewModel
             var liveRows = Subscriptions.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url)).ToList();
             var rows = submitted.App.Subscriptions.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url))
                 .Select(s => new SubscriptionViewModel(s)).ToList();
-            var bestEffortRefresh = !refresh && useSimpleInput && isSubscribe && AutoPickResult == null &&
+            var bestEffortRefresh = !refresh && failedEndpoint == null && useSimpleInput && isSubscribe && AutoPickResult == null &&
                 rows.Count > 0 && !liveRows.Any(r => r.IsRefreshing);
             if (refresh || bestEffortRefresh)
             {
@@ -762,6 +762,7 @@ public partial class MainWindowViewModel
             }
             if (RejectRevokedCache()) return;
 
+            VlessServerEntry? verifiedForStart = null;
             if (isSubscribe)
             {
                 if (RejectRetiredDesktopSelection(submitted)) return;
@@ -802,19 +803,19 @@ public partial class MainWindowViewModel
                 else if (automatic || preference == null && !SubscriptionChainSelection.RequiresMatchingSuccessor(preferred))
                 {
                     bool CanUseVerification() => Preparing() && revision == _routingSettingsRevision && choiceUnchanged();
-                    var verified = automatic && CanUseVerification() && AutoPickResult != null
+                    var verified = failedEndpoint == null && automatic && CanUseVerification() && AutoPickResult != null
                         ? preference!.Preferred(submitted.App)?.Server
                         : null;
                     if (verified == null && (useSimpleInput || automatic) && CanUseVerification())
-                        verified = await PickVerifiedHomeServerAsync(submitted, preferred, CanUseVerification);
+                        verified = await PickVerifiedHomeServerAsync(submitted, preferred, CanUseVerification, failedEndpoint);
                     if (!Preparing() || RejectRevokedCache()) return;
                     if (verified != null)
                     {
-                        chosen = verified;
+                        chosen = verifiedForStart = verified;
                         // Use this click's verified exit. Keep the user's runtime auto-select setting on disk.
                         submitted.Vless.AutoSelectBestServer = false;
                     }
-                    else if (automatic)
+                    else if (automatic || failedEndpoint != null)
                     {
                         if (CanUseVerification()) SmpErrorText = Core.Localization.Strings.SmpAutoPickFailed;
                         return;
@@ -878,11 +879,19 @@ public partial class MainWindowViewModel
             if (!Preparing()) return;
             IsConnecting = false;
             var usedMeasurement = _autoPickResult;
-            await ToggleConnectionCoreAsync(submitted, manual: true);
+            var outcome = await ToggleConnectionCoreAsync(submitted, manual: failedEndpoint == null);
             if (!IsConnected && usedMeasurement != null && _autoPickResult == usedMeasurement)
             {
                 _autoPickResult = null;
                 RaiseSimpleHomeProps();
+            }
+            if (failedEndpoint == null && verifiedForStart != null && outcome == Internals.TwoPhaseStartOutcome.PhaseBTimeout &&
+                !_disposed && !IsConnecting && !IsConnected && !_isReconnecting && !_engine.HasActiveTunnel &&
+                revision == _routingSettingsRevision && choiceUnchanged())
+            {
+                _logger.Information("[SmartConnect] Verified server failed TUN readiness; checking an alternative");
+                choiceUnchanged = null;
+                await PrepareSubscriptionConnectionAsync(useSimpleInput, (verifiedForStart.Server, verifiedForStart.Port));
             }
         }
         catch (OperationCanceledException) when (!Preparing()) { }
@@ -930,7 +939,7 @@ public partial class MainWindowViewModel
     private int? _homeServerCheckGeneration;
 
     private async Task<VlessServerEntry?> PickVerifiedHomeServerAsync(AppSettings submitted, VlessServerEntry preferred,
-        Func<bool> isCurrent)
+        Func<bool> isCurrent, (string Host, int Port)? failedEndpoint)
     {
         WatchAutoPickNetwork();
         var network = Interlocked.Read(ref _autoPickNetworkGeneration);
@@ -941,7 +950,11 @@ public partial class MainWindowViewModel
             var cache = (feed.Url, feed.LastRefreshedAt);
             if (!IsAutoPickCacheAvailable(journal, cache)) continue;
             foreach (var row in feed.Servers.Where(SubscriptionServerPreference.CanAutoSelect))
+            {
+                if (failedEndpoint is { } failed && row.Port == failed.Port &&
+                    string.Equals(row.Server, failed.Host, StringComparison.OrdinalIgnoreCase)) continue;
                 caches.TryAdd(row, cache);
+            }
         }
         if (caches.Count == 0) return null;
 

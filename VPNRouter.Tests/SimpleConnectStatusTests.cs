@@ -2260,26 +2260,32 @@ public sealed class SimpleConnectStatusTests
         }
     }
 
-    [AvaloniaFact]
-    public async Task DesktopAutoPickSurvivesStartFailureAndChecksAgainOnRetry()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DesktopAutoPickChecksAnotherServerInTheSameConnectAfterTunTimeout(bool alternativeVerified)
     {
         var first = Entry("First", "first.invalid");
+        var sameEndpoint = Entry("Same address", "FIRST.invalid");
         var alternative = Entry("Alternative", "alternative.invalid");
         var feed = new SubscriptionEntry
         {
-            Url = "https://feed.invalid/automatic-retry", Servers = [first, alternative],
+            Url = "https://feed.invalid/automatic-retry", Servers = [first, sameEndpoint, alternative],
             LastRefreshedAt = DateTimeOffset.UtcNow,
         };
         var settings = new AppSettings();
         settings.App.UiMode = "simple";
         settings.App.ConfigMode = "subscribe";
+        settings.App.Language = alternativeVerified ? "en" : "ru";
         settings.App.Subscriptions = [feed];
+        var previousLanguage = VPNRouter.App.Localization.Strings.Lang;
         var store = new InMemorySettingsStore();
         store.Save(settings, AppPaths.ConfigYamlPath);
         using var vm = CreateVm(store);
         using var view = new OpenPage(vm, 360);
         var oldHttp = SubscriptionFetcher.Http;
         var starts = new List<AppSettings>();
+        var retryProbes = new ConcurrentQueue<string>();
         var ct = TestContext.Current.CancellationToken;
         try
         {
@@ -2294,32 +2300,48 @@ public sealed class SimpleConnectStatusTests
             vm.SimpleTunnelStart = (snapshot, _, _) =>
             {
                 starts.Add(snapshot);
-                return Task.FromResult((Task.CompletedTask, starts.Count == 1
-                    ? TwoPhaseStartOutcome.PhaseBTimeout : TwoPhaseStartOutcome.Connected));
+                if (starts.Count > 1)
+                    return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+
+                vm.CategoryProbe = (row, _, _) =>
+                {
+                    retryProbes.Enqueue(row.Server);
+                    return Task.FromResult(alternativeVerified && row.Server == alternative.Server
+                        ? new DeepVerifyResult(true, 30, null, null)
+                        : DeepVerifyResult.Failed("fixture unreachable"));
+                };
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.PhaseBTimeout));
             };
             await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(ct);
 
-            Assert.Equal(first.Name, Assert.Single(starts).App.ActiveSubscriptionServer);
-            Assert.False(vm.IsConnected);
+            Assert.NotEmpty(starts);
+            Assert.Equal(first.Name, starts[0].App.ActiveSubscriptionServer);
+            Assert.Equal(alternative.Server, Assert.Single(retryProbes));
+            Assert.Equal(alternativeVerified, vm.IsConnected);
             Assert.True(vm.AutoPickSelected);
             Assert.Null(vm.AutoPickResult);
-            Assert.Equal(Strings.SmpAutoPick, vm.SmpConfigKind);
             Dispatcher.UIThread.RunJobs();
-            Assert.True(Shown(FindOnPage<Button>(view.Page, "AutoPickServer")!));
+            var button = FindOnPage<Button>(view.Page, "AutoPickServer")!;
+            var detail = FindOnPage<TextBlock>(view.Page, "AutoPickDetail")!;
+            Assert.True(Shown(button));
+            Assert.Equal(Strings.SmpAutoPickOnConnect, detail.Text);
+            Assert.True(double.IsNaN(detail.LineHeight));
+            AssertAutoPickTextFits(button, detail);
             Assert.Equal("radio-on", FindOnPage<Pictogram>(view.Page, "AutoPickRadio")!.Id);
             Assert.True(store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference?.Automatic == true);
 
-            vm.CategoryProbe = (_, _, _) => Task.FromResult(DeepVerifyResult.Failed("fixture unreachable"));
-            vm.SimpleProbe = (_, _) => throw new InvalidOperationException("Automatic selection requires a verified candidate");
-            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(ct);
-            Assert.Single(starts);
-            Assert.True(vm.AutoPickSelected);
-            Assert.Equal(Strings.SmpAutoPickFailed, vm.SmpErrorText);
+            if (!alternativeVerified)
+            {
+                view.Capture("simple-home-autopick-no-alternative-ru-360");
+                Assert.Single(starts);
+                Assert.Equal(Strings.SmpAutoPick, vm.SmpConfigKind);
+                Assert.Equal(Strings.SmpAutoPickFailed, vm.SmpErrorText);
 
-            vm.CategoryProbe = (row, _, _) => Task.FromResult(row.Server == alternative.Server
-                ? new DeepVerifyResult(true, 30, null, null)
-                : DeepVerifyResult.Failed("fixture unreachable"));
-            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(ct);
+                vm.CategoryProbe = (row, _, _) => Task.FromResult(row.Server == alternative.Server
+                    ? new DeepVerifyResult(true, 30, null, null)
+                    : DeepVerifyResult.Failed("fixture unreachable"));
+                await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(ct);
+            }
 
             Assert.Equal(2, starts.Count);
             Assert.True(vm.IsConnected);
@@ -2339,6 +2361,7 @@ public sealed class SimpleConnectStatusTests
         finally
         {
             SubscriptionFetcher.Http = oldHttp;
+            VPNRouter.App.Localization.Strings.Lang = previousLanguage;
         }
     }
 
