@@ -16,6 +16,7 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P1** - The draft flat Android Home list introduced a nested scroll viewer whose touch gestures the outer handler could capture. RESOLVED in #791 by letting the list own gestures that begin inside it. Android 16 x86_64 verified touch scrolling in both lists. [Picker plan](phase-android-flat-server-picker-2026-12-08.md#outcome).
 - [x] **P2** - Android Games/Voice pre-connect verification used an unprotected local UDP listener. RESOLVED in #785 at `ca8fd55e`. The replacement passed four pinned-core loopback cases and the Android 16 x86_64 lab verified candidate selection and Include, Exclude, and Stop. [Task outcome](phase-android-private-udp-verifier-2026-12-07.md#outcome).
 - [x] **P1** - Android background refresh can rebind a retired name-only pin when another feed adds a same-name server. RESOLVED in #784 at `0bd39955`. The three stale URL and ownership cases passed in the [regression suite](https://github.com/PavelLizunov/VPNRouter/actions/runs/47720284492/job/146306117445).
 - [x] **P1** - Desktop can keep a retired selection after saving a supported replacement feed. RESOLVED in #784 at `0bd39955`. The [replacement and Connect test](https://github.com/PavelLizunov/VPNRouter/actions/runs/47720284492/job/146306117445) passed.

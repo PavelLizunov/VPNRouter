@@ -24,12 +24,11 @@ public partial class AndroidApp
     private TextBox? _homeServerSearch;
     private TextBlock? _homeSearchLabel;
     private TextBlock? _homePickerSelection;
-    private StackPanel? _homeServerGroups;
+    private AndroidServerPickerList? _homeServerList;
     private TextBlock? _homeServerCount;
     private TextBlock? _homePickerEmptyState;
     private Button? _homeManageSubscriptions;
     private Dictionary<string, AndroidStorage.ServerTestResultDto> _homeProbeResults = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<ProtocolGroup, bool> _homeGroupExpansion = [];
 
     private StackPanel BuildHomeServerPicker()
     {
@@ -48,7 +47,7 @@ public partial class AndroidApp
         Grid.SetColumn(_homeSearchToggle, 1);
         _homeSearchLabel = PickerText(string.Empty, 9, "TextSecondaryBrush", strong: true);
         _homeServerSearch = new TextBox { MinHeight = HomePickerTouchTarget, FontSize = UiScale.Fs(10) };
-        _homeServerSearch.TextChanged += (_, _) => RebuildHomeServerGroups();
+        _homeServerSearch.TextChanged += (_, _) => RebuildHomeServerList();
         _homeSearchPanel = new StackPanel { IsVisible = false, Spacing = 6, Children = { _homeSearchLabel, _homeServerSearch } };
         _homeSearchToggle.Click += (_, _) =>
         {
@@ -57,7 +56,8 @@ public partial class AndroidApp
             else _homeServerSearch.Text = string.Empty;
         };
 
-        _homeServerGroups = new StackPanel { Spacing = 4 };
+        _homeServerList = new AndroidServerPickerList(320,
+            row => BuildHomePickerRow(row.Choice, row.IsSelected));
         _homeServerCount = HomeText(string.Empty, 9, "TextMutedBrush");
         _homePickerEmptyState = HomeText(string.Empty, 9, "WarningFgBrush");
         AutomationProperties.SetLiveSetting(_homeServerCount, AutomationLiveSetting.Polite);
@@ -81,7 +81,7 @@ public partial class AndroidApp
             IsVisible = false,
             Margin = new Thickness(12, 8, 12, 10),
             Spacing = 8,
-            Children = { header, _homeSearchPanel, _homeServerGroups, _homePickerEmptyState,
+            Children = { header, _homeSearchPanel, _homeServerList, _homePickerEmptyState,
                 _homeServerCount, _homeManageSubscriptions },
         };
     }
@@ -96,7 +96,7 @@ public partial class AndroidApp
         _homeManageSubscriptions!.Content = Strings.AndroidHomeManageSubscriptions;
     }
 
-    private void RebuildHomeServerGroups()
+    private void RebuildHomeServerList()
     {
         if (_homeSources is not { } sources) return;
         _homeSearchToggle!.IsVisible = sources.Rows.Count > 0;
@@ -115,86 +115,17 @@ public partial class AndroidApp
             ? ServerDisplayName(selected)
             : $"{ServerDisplayName(selected)} · {Strings.SmpPinnedServer}";
         ToolTip.SetTip(_homePickerSelection, _homePickerSelection.Text);
-        _homeServerGroups!.Children.Clear();
         var empty = sources.Rows.Count == 0;
         _homePickerEmptyState!.IsVisible = empty && sources.HasOnlyHops;
         _homePickerEmptyState.Text = Strings.SmpTurnRelayOnlyHops;
         _homeServerCount!.IsVisible = filtering || (empty && !sources.HasOnlyHops);
-        _homeServerCount.Text = empty ? Strings.SmpEmptySubTitle : string.Empty;
-
-        if (filtering)
-        {
-            var matches = sources.Rows.Where(choice => HomeServerMatches(choice, query))
-                .OrderByDescending(choice => ReferenceEquals(choice.Row, selected)).ToArray();
-            var results = new StackPanel();
-            foreach (var choice in matches) results.Children.Add(BuildHomePickerRow(choice, auto ? null : selected));
-            _homeServerGroups.Children.Add(results);
-            _homeServerCount.Text = matches.Length == 0 ? Strings.SmpNoMatchingServers : Strings.SmpKindServers(matches.Length);
-            return;
-        }
-
-        var groups = ProtocolGroups.Group(sources.Rows, choice => choice.Row);
-        var defaultGroup = selected is null ? groups.FirstOrDefault()?.Key : ProtocolGroups.Of(selected);
-        foreach (var group in groups)
-        {
-            var expanded = _homeGroupExpansion.TryGetValue(group.Key, out var requested) ? requested :
-                sources.Rows.Count <= ProtocolGroups.ExpandedListLimit || group.Key == defaultGroup;
-            var groupName = ProtocolGroups.Name(group.Key);
-            var protocols = ProtocolGroups.Describe(group.Key, group.Select(choice => choice.Row));
-            var label = PickerText(protocols, 9, "TextMutedBrush");
-            Grid.SetColumn(label, 1);
-            var labels = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 6,
-                Children = { PickerText(groupName, 9, "TextSecondaryBrush", strong: true), label },
-            };
-            var disc = HomePickerDisc(group.Key, 22);
-            Grid.SetColumn(labels, 1);
-            var category = HomeButton(new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8,
-                Children = { disc, labels },
-            });
-            category.Classes.Add("home-row");
-            category.MinHeight = HomePickerTouchTarget;
-            category.Padding = new Thickness(6, 4);
-            var arrow = IconContent(UiIcons.ChevronDown, 14).BindToken(IconView.ForegroundProperty, "AccentFgBrush");
-            var disclosure = HomeButton(arrow);
-            disclosure.Classes.Add("home-row");
-            disclosure.Width = disclosure.MinHeight = HomePickerTouchTarget;
-            disclosure.Padding = default;
-            Grid.SetColumn(disclosure, 1);
-            var header = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 2,
-                Children = { category, disclosure },
-            };
-            var items = new StackPanel { Margin = new Thickness(4, 0, 0, 2) };
-
-            void RefreshDisclosure()
-            {
-                items.IsVisible = expanded;
-                SetDisclosureChevron(arrow, expanded);
-                var action = $"{groupName} · {(expanded ? Strings.SmpCollapseCategory : Strings.SmpExpandCategory)}";
-                AutomationProperties.SetName(category, action);
-                AutomationProperties.SetName(disclosure, action);
-                if (expanded && items.Children.Count == 0)
-                    foreach (var choice in group.OrderByDescending(choice => ReferenceEquals(choice.Row, selected)))
-                        items.Children.Add(BuildHomePickerRow(choice, auto ? null : selected));
-            }
-
-            void ToggleGroup()
-            {
-                expanded = !expanded;
-                _homeGroupExpansion[group.Key] = expanded;
-                RefreshDisclosure();
-            }
-
-            category.Click += (_, _) => ToggleGroup();
-            disclosure.Click += (_, _) => ToggleGroup();
-            RefreshDisclosure();
-            _homeServerGroups.Children.Add(new StackPanel { Spacing = 4, Children = { header, items } });
-        }
+        IReadOnlyList<AndroidSubscriptionRefresh.FeedRow> rows = filtering
+            ? sources.Rows.Where(choice => HomeServerMatches(choice, query)).ToArray()
+            : sources.Rows;
+        _homeServerCount.Text = filtering
+            ? rows.Count == 0 ? Strings.SmpNoMatchingServers : Strings.SmpKindServers(rows.Count)
+            : empty ? Strings.SmpEmptySubTitle : string.Empty;
+        _homeServerList!.SetRows(rows, selected, auto);
     }
 
     private static bool HomeServerMatches(AndroidSubscriptionRefresh.FeedRow choice, string query) =>
@@ -211,10 +142,9 @@ public partial class AndroidApp
         !string.IsNullOrWhiteSpace(choice.Row.DetourVia) && choice.Feed.Servers?.Any(hop =>
             hop is { IsTurnRelay: true } && string.Equals(hop.OutboundId, choice.Row.DetourVia, StringComparison.OrdinalIgnoreCase)) == true;
 
-    private Button BuildHomePickerRow(AndroidSubscriptionRefresh.FeedRow choice, VlessServerEntry? selected)
+    private Button BuildHomePickerRow(AndroidSubscriptionRefresh.FeedRow choice, bool isSelected)
     {
         var server = choice.Row;
-        var isSelected = ReferenceEquals(server, selected);
         var radio = BuildHomePickerRadio(isSelected);
         var countryCode = HomeServerCountry(server);
         var flag = ServerCountryFlags.Flag(countryCode);
