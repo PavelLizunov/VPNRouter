@@ -71,10 +71,9 @@ internal sealed class AndroidFreeConfigDeepVerifier(ILogger logger)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(DeepVerifyConstants.OverallTimeout);
+        var requireDatagram = canVerify != null && ProtocolGroups.Of(entry) == ProtocolGroup.GamesVoice;
         var proxy = new VerificationProxy(NetPortUtil.FindFreePort());
-        int? udpPort = canVerify != null && ProtocolGroups.Of(entry) == ProtocolGroup.GamesVoice
-            ? NetPortUtil.FindFreeUdpPort() : null;
-        var config = VlessDeepVerifier.BuildSingleOutboundConfig(entry, proxy, embedded: true, udpPort: udpPort,
+        var config = VlessDeepVerifier.BuildSingleOutboundConfig(entry, proxy, embedded: true,
             androidDpiMode: dpiMode ?? AndroidStorage.GetDpiBypassMode());
 
         // Reflection is required because the gomobile AAR is included without C# bindings.
@@ -99,7 +98,11 @@ internal sealed class AndroidFreeConfigDeepVerifier(ILogger logger)
                 if (canVerify == null)
                     return await DeepVerifyProbe.ProbeViaProxyAsync(proxy, httpTimeout, timeout.Token, url).ConfigureAwait(false);
                 if (!canVerify()) return (false, 0, null);
-                var result = await DeepVerifyProbe.ProbeForSelectionAsync(proxy, httpTimeout, timeout.Token, udpPort).ConfigureAwait(false);
+                var result = requireDatagram
+                    ? await DeepVerifyProbe.ProbeForSelectionOverTunnelAsync(proxy, httpTimeout, timeout.Token)
+                        .ConfigureAwait(false)
+                    : await DeepVerifyProbe.ProbeForSelectionAsync(proxy, httpTimeout, timeout.Token)
+                        .ConfigureAwait(false);
                 return canVerify() ? result : (false, 0, null);
             },
             timeout.Token).ConfigureAwait(false);

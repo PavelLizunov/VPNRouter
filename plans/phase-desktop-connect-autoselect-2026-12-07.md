@@ -169,3 +169,31 @@ authority. Green gates would not grant them.
   row. The owner VM also timed out on Connect after Auto-select changed its row.
   The observations do not identify the underlying TUN warm-up failure.
 - Cleanup: none.
+
+## Desktop Auto-select mode follow-up
+
+The owner compared Windows `2.51.4-r6` with Android. The Windows one-off
+check selected a server, the Auto-select indicator cleared on Connect,
+and Windows displayed the 20-second TUN timeout. Android retained its
+Auto-select state. The screenshot and source confirm the mode mismatch.
+The evidence does not attribute the TUN timeout to a particular component.
+
+For Desktop, keep the Auto-select row accessible and persist the automatic
+choice separately from a manual pin. A verified result can be reused while
+its source and network evidence is current. If its evidence is stale, the
+same Connect click checks eligible subscription candidates and starts the
+verified winner. In automatic mode a failure leaves the mode selected and
+invalidates the failed attempt's measurement for the next Connect.
+Existing manual selections retain their exact identity and former
+user profiles without automatic intent retain their manual choice.
+
+This follow-up replaces the earlier plan to omit the Home Auto-select row.
+Reuse the existing verified Connect path, receipt and cache ownership
+checks. Keep category and unsupported chain compatibility handling scoped
+to their existing paths. Roll back by reverting the Desktop follow-up.
+
+Verify persisted automatic selection through restart and network changes,
+manual override, mode rendering while connecting and after a failed start,
+and a successful verified Connect with a current or refreshed result.
+Use the full hosted checks on the exact head. Live Windows verification
+belongs to WINBRAT when authorized as part of an installed candidate.

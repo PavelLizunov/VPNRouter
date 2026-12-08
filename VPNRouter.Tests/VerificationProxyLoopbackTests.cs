@@ -128,13 +128,7 @@ public sealed class VerificationProxyLoopbackTests
             var retried = await target.ReceiveAsync(ct);
             Assert.Equal(dropped.Buffer, retried.Buffer);
 
-            var response = new byte[32];
-            retried.Buffer.CopyTo(response, 0);
-            response[0] = 1;
-            response[3] = 12;
-            response[21] = 0x20;
-            response[23] = 8;
-            response[25] = 1;
+            var response = StunSuccessResponse(retried.Buffer);
             await target.SendAsync(response.AsMemory(), retried.RemoteEndPoint, ct);
             Assert.True(await probe);
         }, proxy =>
@@ -147,6 +141,97 @@ public sealed class VerificationProxyLoopbackTests
             config["outbounds"]![0] = new JsonObject { ["type"] = "direct", ["tag"] = "proxy" };
             return config;
         });
+    }
+
+    [Fact]
+    public async Task SelectionStunRidesTheAuthenticatedTunnelAsUotV2Frames()
+    {
+        using var target = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var targetPort = ((IPEndPoint)target.Client.LocalEndPoint!).Port;
+        await WithOwnedProxyAsync(async (proxy, ct) =>
+        {
+            var probe = DeepVerifyProbe.ProbeStunOverTunnelAsync(proxy, "127.0.0.1", targetPort, ct);
+            var dropped = await target.ReceiveAsync(ct);
+            var retried = await target.ReceiveAsync(ct);
+            Assert.Equal(dropped.Buffer, retried.Buffer);
+
+            var response = StunSuccessResponse(retried.Buffer);
+            await target.SendAsync(response.AsMemory(), retried.RemoteEndPoint, ct);
+            Assert.True(await probe);
+        }, proxy => FixtureConfig(proxy));
+    }
+
+    [Fact]
+    public async Task TunnelStunRejectsAnUnattributedResponse()
+    {
+        using var target = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var targetPort = ((IPEndPoint)target.Client.LocalEndPoint!).Port;
+        await WithOwnedProxyAsync(async (proxy, ct) =>
+        {
+            var probe = DeepVerifyProbe.ProbeStunOverTunnelAsync(proxy, "127.0.0.1", targetPort, ct);
+            for (int attempt = 0; attempt < DeepVerifyProbe.TunnelStunAttempts; attempt++)
+            {
+                var request = await target.ReceiveAsync(ct);
+                var tampered = StunSuccessResponse(request.Buffer);
+                tampered[19]++; // different STUN transaction
+                await target.SendAsync(tampered.AsMemory(), request.RemoteEndPoint, ct);
+            }
+
+            Assert.False(await probe);
+        }, proxy => FixtureConfig(proxy));
+    }
+
+    [Fact]
+    public async Task TunnelStunFailsClosedWhenTheCandidateDropsTheDatagram()
+    {
+        using var target = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var targetPort = ((IPEndPoint)target.Client.LocalEndPoint!).Port;
+        await WithOwnedProxyAsync(async (proxy, ct) =>
+        {
+            var probe = DeepVerifyProbe.ProbeStunOverTunnelAsync(proxy, "127.0.0.1", targetPort, ct);
+            for (int attempt = 0; attempt < DeepVerifyProbe.TunnelStunAttempts; attempt++)
+                await target.ReceiveAsync(ct);
+
+            Assert.False(await probe);
+        }, proxy => FixtureConfig(proxy));
+    }
+
+    [Fact]
+    public async Task TunnelStunHonoursCancellationWithoutALocalListener()
+    {
+        using var target = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var targetPort = ((IPEndPoint)target.Client.LocalEndPoint!).Port;
+        await WithOwnedProxyAsync(async (proxy, ct) =>
+        {
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var probe = DeepVerifyProbe.ProbeStunOverTunnelAsync(proxy, "127.0.0.1", targetPort, stop.Token);
+            await target.ReceiveAsync(ct);
+            await stop.CancelAsync();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe);
+        }, proxy => FixtureConfig(proxy));
+    }
+
+    private static JsonObject FixtureConfig(VerificationProxy proxy)
+    {
+        var config = JsonNode.Parse(VlessDeepVerifier.BuildSingleOutboundConfig(
+            VlessDeepVerifierTests.CleanVlessEntry(), proxy, embedded: true))!.AsObject();
+        Assert.Single(config["inbounds"]!.AsArray());
+        config["log"]!["level"] = "info";
+        config["outbounds"]![0] = new JsonObject { ["type"] = "direct", ["tag"] = "proxy" };
+        return config;
+    }
+
+    private static byte[] StunSuccessResponse(ReadOnlySpan<byte> request)
+    {
+        var response = new byte[32];
+        request[..20].CopyTo(response);
+        response[0] = 1;
+        response[3] = 12;
+        response[21] = 0x20;
+        response[23] = 8;
+        response[25] = 1;
+        return response;
     }
 
     private static async Task ReplyAsync(TcpClient client, string statusAndHeaders, CancellationToken ct)
