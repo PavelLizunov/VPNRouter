@@ -34,6 +34,7 @@ public partial class SubscriptionServerPicker : UserControl
     private bool _homeLayout;
     private CancellationTokenSource? _autoPickRequest;
     private bool _autoPickFailed;
+    private bool _autoPickFailedWhileConnected;
     private readonly DispatcherTimer _autoPickResultTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     internal event Action<string>? LinkTransferred;
@@ -68,6 +69,7 @@ public partial class SubscriptionServerPicker : UserControl
         if (ReferenceEquals(_viewModel, viewModel)) return;
         _autoPickRequest?.Cancel();
         _autoPickFailed = false;
+        _autoPickFailedWhileConnected = false;
         _autoPickResultTimer.Stop();
         if (_viewModel != null) _viewModel.PropertyChanged -= OnSourceChanged;
         _viewModel = viewModel;
@@ -235,6 +237,7 @@ public partial class SubscriptionServerPicker : UserControl
         {
             _autoPickRequest?.Cancel();
             _autoPickFailed = false;
+            _autoPickFailedWhileConnected = false;
             _expandedByUser = null;
             ResetSearch();
         }
@@ -296,7 +299,12 @@ public partial class SubscriptionServerPicker : UserControl
         var eligible = (!_homeLayout || vm.CanPickSimpleSubscriptionServer) && vm.SubscriptionServers.Any(row =>
             VPNRouter.Core.Models.SubscriptionServerPreference.CanAutoSelect(row.SourceEntry));
         button.IsVisible = eligible && !filtering;
-        if (!eligible) _autoPickFailed = false;
+        if (!eligible || vm.IsConnecting || vm.AutoPickResult != null ||
+            (_autoPickFailed && vm.IsConnected != _autoPickFailedWhileConnected))
+        {
+            _autoPickFailed = false;
+            _autoPickFailedWhileConnected = false;
+        }
         if (_homeLayout) IsVisible = button.IsVisible || IsManualListOpen;
         button.IsEnabled = _autoPickRequest == null;
         var result = vm.AutoPickResult;
@@ -328,6 +336,7 @@ public partial class SubscriptionServerPicker : UserControl
         using var request = new CancellationTokenSource();
         _autoPickRequest = request;
         _autoPickFailed = false;
+        _autoPickFailedWhileConnected = false;
         // Deferred pages can hide a picker without detaching it.
         var visibilityChain = _autoPickButton.GetVisualAncestors().Prepend(_autoPickButton).ToArray();
         void CancelWhenHidden(object? source, AvaloniaPropertyChangedEventArgs change)
@@ -343,6 +352,7 @@ public partial class SubscriptionServerPicker : UserControl
             RefreshServerPicker();
             var result = await vm.ConfirmVerifiedServerAsync(request.Token);
             _autoPickFailed = !request.IsCancellationRequested && ReferenceEquals(vm, _viewModel) && result == null;
+            _autoPickFailedWhileConnected = _autoPickFailed && vm.IsConnected;
         }
         catch (OperationCanceledException) { }
         finally
@@ -363,6 +373,7 @@ public partial class SubscriptionServerPicker : UserControl
     {
         _autoPickRequest?.Cancel();
         _autoPickFailed = false;
+        _autoPickFailedWhileConnected = false;
         _viewModel?.ConfirmSimpleServer(row);
         RefreshServerPicker();
         ChoiceConfirmed?.Invoke();

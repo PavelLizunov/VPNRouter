@@ -97,6 +97,9 @@ public partial class MainWindowViewModel
         var startSequence = Interlocked.Read(ref _connectionStartSequence);
         Dispatcher.UIThread.Post(() =>
         {
+            // Ignore status callbacks queued by a previous attempt after a newer start has begun.
+            if (startSequence != Interlocked.Read(ref _connectionStartSequence)) return;
+
             if (status.StartsWith("Connected") || status.StartsWith("VPN Router is running"))
             {
                 if (!IsConnected) return;
@@ -108,8 +111,7 @@ public partial class MainWindowViewModel
             }
             else if (status == "Stopped")
             {
-                // The previous attempt can finish posting Stop just before a replacement starts.
-                if (IsConnecting || startSequence != Interlocked.Read(ref _connectionStartSequence)) return;
+                if (IsConnecting) return;
 
                 SmpStopUnconfirmed = false;
                 IsConnected = false;
@@ -218,7 +220,8 @@ public partial class MainWindowViewModel
     private async Task<Internals.TwoPhaseStartOutcome?> ToggleConnectionCoreAsync(
         AppSettings? submitted,
         CancellationToken cancellationToken = default,
-        bool manual = false)
+        bool manual = false,
+        bool deferPhaseBFailure = false)
     {
         var toggle = ConnectionSyncPolicy.DecideToggle(
             IsConnected,
@@ -408,9 +411,11 @@ public partial class MainWindowViewModel
                 {
                     _logger.Error("[VM] Phase B (TUN warm-up) timed out after {N}s — sing-box started but Connected event never fired. Possible cause: wintun driver issue, network interface gone, or warmup probe blocked. Stopping engine.",
                         (int)Internals.TwoPhaseStartCoordinator.DefaultPhaseBBudget.TotalSeconds);
-                    CompleteManualRollbackFailure(rollbackAttemptId,
-                        new ConnectionAttemptAssessment(ConnectionFailureCategory.Technical, "phase-b-timeout"));
-                    return await AbortStartAsync(Strings.StartTimeoutPhaseB) ? outcome : null;
+                    var stopped = await AbortStartAsync(Strings.StartTimeoutPhaseB, setError: !deferPhaseBFailure);
+                    if (!deferPhaseBFailure || !stopped)
+                        CompleteManualRollbackFailure(rollbackAttemptId,
+                            new ConnectionAttemptAssessment(ConnectionFailureCategory.Technical, "phase-b-timeout"));
+                    return stopped ? outcome : null;
                 }
                 else
                 {
@@ -542,10 +547,10 @@ public partial class MainWindowViewModel
         return (startTask, outcome);
     }
 
-    private async Task<bool> AbortStartAsync(string statusText)
+    private async Task<bool> AbortStartAsync(string statusText, bool setError = true)
     {
-        SmpErrorText = statusText;
-        StatusText = statusText;
+        if (setError) SmpErrorText = statusText;
+        StatusText = setError ? statusText : Strings.Stopping;
         var stopped = false;
         try
         {
@@ -553,9 +558,14 @@ public partial class MainWindowViewModel
             stopped = !_engine.HasActiveTunnel;
         }
         catch { }
+        if (stopped) Interlocked.Increment(ref _connectionStartSequence);
         IsConnecting = false;
         IsConnected = false;
-        StatusText = statusText;
+        if (setError || !stopped)
+        {
+            SmpErrorText = statusText;
+            StatusText = statusText;
+        }
         ConnectButtonText = Strings.StartVPN;
         return stopped;
     }

@@ -240,3 +240,67 @@ the first attempt's queued Stopped notification after the replacement reached
 Connected. Ignore a Stopped notification when a newer Desktop start has
 begun. The existing regression checks that Connected survives the dispatcher
 drain and that the replacement is persisted. Recheck on the updated head.
+
+### Review remediation
+
+Independent review of `8f63f435` found five defects to resolve on PR #787 before merge:
+
+1. **Core automatic preference pool contract (`SubscriptionServerPreference`,
+   `AutoFailoverEngine`, `VlessServersResolver`, `SubscriptionChainSelection`)**:
+   `Automatic = true` with `CategoryName = null` must behave as an enabled-feed
+   auto-selectable pool (preferring the saved `(FeedId, RowKey)` or active row when
+   present, otherwise falling back to the first `CanAutoSelect` candidate), never
+   as an immutable single-row manual pin. Keep persisted YAML shape unchanged and
+   avoid adding computed properties to the YAML-serialized record.
+   - `AutoFailoverEngine`: permit failover when `IsAutomatic()`, update
+     `SubscriptionPreference` alongside `ActiveSubscription*` in `Selection.Apply`,
+     compare on-disk preference against the pre-failover preference in
+     `PersistSelection`, and report `FailoverNoOtherInSubscription` instead of
+     `SmpNoOtherInCategory` when an automatic pool is exhausted.
+   - `SubscriptionChainSelection`: exempt `IsAutomatic()` from native-transport
+     pin capture and rebind so feed refresh is not blocked when an auto-picked
+     native transport is removed.
+   - `VlessServersResolver.FindRetiredSubscriptionSelection`: treat only manual
+     pins (`IsManualPin()`) as pinned retired selections.
+   - Desktop Connect reuse guard: confirm the cached `AutoPickResult` row still
+     matches `(FeedId, RowKey)` before treating `Preferred()` as a verified cache hit.
+2. **Candidate verification timeout budget (`MainWindowViewModel.SimpleMode.cs`)**:
+   bound each candidate probe (`perCandidateLimit`, 5s for Home Connect and 6s for
+   explicit Auto-select) below the batch deadline (20s), raise the single-preferred
+   pre-check budget from 3s to 5s, and stop early on the first verified candidate
+   for `General` intent so unreachable leading servers cannot starve remaining
+   candidates and a working server connects without waiting out the full deadline.
+3. **Stale `OnEngineStatus` callbacks (`MainWindowViewModel.Connection.cs`)**:
+   check `startSequence != Interlocked.Read(ref _connectionStartSequence)` at the
+   top of the UI-thread callback so queued `"Stopping..."` or other status strings
+   from an aborted attempt cannot overwrite `StatusText` after a replacement starts.
+4. **Advanced/Home status and measurement preservation**:
+   - Update both `SmpErrorText` and `StatusText` on `PrepareSubscriptionConnectionAsync`
+     failures so Advanced mode does not stick on "Finding a working server...".
+   - Clear sticky `_autoPickFailed` in `SubscriptionServerPicker.RefreshAutoPicker`
+     when connection state changes, Connect starts, or a verified result arrives,
+     without clearing an immediate failure produced while already connected.
+   - Return the verified measurement `(Server, LatencyMs, Network, Cache)` from
+     `PickVerifiedHomeServerAsync` and populate `_autoPickResult` in automatic mode
+     so successful verified Connects show the winner/latency badge and can reuse the
+     measurement within 5 minutes (while failed starts still clear it).
+   - Defer `SmpErrorText` and rollback-failure recording during `AbortStartAsync`
+     on the first Phase B timeout when a same-click alternate retry is eligible,
+     flushing them if teardown is unconfirmed, the retry cannot run, or the retry
+     fails before starting.
+5. **Regression coverage**:
+   - `SubscriptionServerPreferenceTests`: verify automatic preference survives
+     Service resolution, rotates cleanly when its saved row disappears, fails over
+     to another eligible server and persists the new row in `AutoFailoverEngine`,
+     and does not block subscription refresh when an auto-picked native transport
+     is removed.
+   - `SimpleConnectStatusTests`: verify `StatusText` survives stale `"Stopping..."`
+     after Phase B retry, verified retry populates and reuses `_autoPickResult`,
+     two dead/slow leading candidates do not prevent probing server #3, Advanced
+     Connect failure updates `StatusText`, Home `_autoPickFailed` clears after
+     Connect, Home `AutoPickServer` click/collapse interruption works, and Home does
+     not show Selection unavailable when an auto-picked row rotates out.
+
+Rollback: revert the remediation commit on `dsh/desktop-connect-autoselect-20261207`.
+Verification: all 8 hosted GitHub CI checks on the exact pushed SHA (no local
+builds/tests on this workstation per `docs/agent-contract.md`).

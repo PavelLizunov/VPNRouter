@@ -1914,8 +1914,11 @@ public sealed class SimpleConnectStatusTests
                 Assert.False(Shown(advancedAuto));
                 vm.SubscriptionServers[0].TestStatus = ServerProbeStatus.Ok;
                 vm.SubscriptionServers[0].PingMs = 28;
+                var savedSubs = store.Load(AppPaths.ConfigYamlPath).App.Subscriptions;
                 Assert.Equal(automatic, vm.SimpleServerPreference);
-                Assert.Single(automatic!.Candidates(store.Load(AppPaths.ConfigYamlPath).App.Subscriptions));
+                Assert.True(automatic!.IsAutomatic());
+                Assert.Equal(3, automatic.Candidates(savedSubs).Count());
+                Assert.Equal(daily.Server, automatic.Preferred(store.Load(AppPaths.ConfigYamlPath).App)?.Server.Server);
                 Assert.Same(initial, vm.SelectedSubscriptionServer);
                 Assert.Equal(unchanged, store.SaveCount);
                 PressPickerKey(search, Key.Escape);
@@ -2319,23 +2322,36 @@ public sealed class SimpleConnectStatusTests
             Assert.Equal(alternative.Server, Assert.Single(retryProbes));
             Assert.Equal(alternativeVerified, vm.IsConnected);
             Assert.True(vm.AutoPickSelected);
-            Assert.Null(vm.AutoPickResult);
             Dispatcher.UIThread.RunJobs();
             var button = FindOnPage<Button>(view.Page, "AutoPickServer")!;
             var detail = FindOnPage<TextBlock>(view.Page, "AutoPickDetail")!;
+            var badge = FindOnPage<Border>(view.Page, "AutoPickBadge")!;
             Assert.True(Shown(button));
-            Assert.Equal(Strings.SmpAutoPickOnConnect, detail.Text);
             Assert.True(double.IsNaN(detail.LineHeight));
             AssertAutoPickTextFits(button, detail);
             Assert.Equal("radio-on", FindOnPage<Pictogram>(view.Page, "AutoPickRadio")!.Id);
             Assert.True(store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference?.Automatic == true);
 
-            if (!alternativeVerified)
+            if (alternativeVerified)
             {
+                Assert.Equal(Strings.SmpStatusConnectedNoDetails, vm.StatusText);
+                Assert.NotNull(vm.AutoPickResult);
+                Assert.Equal(alternative.Name, vm.AutoPickResult!.Value.Row.Name);
+                Assert.Equal(30, vm.AutoPickResult!.Value.LatencyMs);
+                Assert.Equal(Strings.SmpAutoPickWinner(alternative.Name), detail.Text);
+                Assert.True(badge.IsVisible);
+                Assert.Equal(Strings.SmpAutoPickLatency(30), FindOnPage<TextBlock>(view.Page, "AutoPickLatency")!.Text);
+            }
+            else
+            {
+                Assert.Null(vm.AutoPickResult);
+                Assert.Equal(Strings.SmpAutoPickOnConnect, detail.Text);
+                Assert.False(badge.IsVisible);
                 view.Capture("simple-home-autopick-no-alternative-ru-360");
                 Assert.Single(starts);
                 Assert.Equal(Strings.SmpAutoPick, vm.SmpConfigKind);
                 Assert.Equal(Strings.SmpAutoPickFailed, vm.SmpErrorText);
+                Assert.Equal(Strings.SmpAutoPickFailed, vm.StatusText);
 
                 vm.CategoryProbe = (row, _, _) => Task.FromResult(row.Server == alternative.Server
                     ? new DeepVerifyResult(true, 30, null, null)
@@ -2347,10 +2363,19 @@ public sealed class SimpleConnectStatusTests
             Assert.True(vm.IsConnected);
             Assert.Equal(alternative.Name, starts[1].App.ActiveSubscriptionServer);
             Assert.Equal(alternative.Server, Generate(starts[1]).Server.Address);
+            Assert.Equal(30, vm.AutoPickResult?.LatencyMs);
             var saved = Assert.IsType<SubscriptionServerPreference>(
                 store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference);
             Assert.True(saved.Automatic);
             Assert.Equal(SubscriptionEntry.RowKey(alternative), saved.RowKey);
+
+            // A follow-up Connect within the TTL reuses the fresh measurement from Connect verification.
+            vm.IsConnected = false;
+            vm.CategoryProbe = (_, _, _) => throw new InvalidOperationException("Reconnect should reuse fresh Connect verification");
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(ct);
+            Assert.Equal(3, starts.Count);
+            Assert.True(vm.IsConnected);
+            Assert.Equal(alternative.Name, starts[2].App.ActiveSubscriptionServer);
 
             using var reloaded = CreateVm(store);
             Assert.True(reloaded.AutoPickSelected);
@@ -2362,6 +2387,189 @@ public sealed class SimpleConnectStatusTests
         {
             SubscriptionFetcher.Http = oldHttp;
             VPNRouter.App.Localization.Strings.Lang = previousLanguage;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task HomeConnectProbesPastHangingLeadingCandidates()
+    {
+        var preferred = Entry("Preferred slow", "preferred.invalid");
+        var dead1 = Entry("Dead 1", "dead1.invalid");
+        var dead2 = Entry("Dead 2", "dead2.invalid");
+        var working = Entry("Working 3", "working3.invalid");
+        var feed = new SubscriptionEntry
+        {
+            Url = "https://feed.invalid/budget", Servers = [preferred, dead1, dead2, working],
+            LastRefreshedAt = DateTimeOffset.UtcNow,
+        };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(preferred),
+        };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        vm.HomeVerifyPreferredLimit = TimeSpan.FromMilliseconds(80);
+        vm.HomeVerifyCandidateLimit = TimeSpan.FromMilliseconds(80);
+        vm.HomeVerifyBatchLimit = TimeSpan.FromSeconds(5);
+        var oldHttp = SubscriptionFetcher.Http;
+        var probed = new ConcurrentQueue<string>();
+        var starts = new List<AppSettings>();
+        var ct = TestContext.Current.CancellationToken;
+        try
+        {
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, "", statusCode: 503);
+            vm.CategoryProbe = async (row, _, token) =>
+            {
+                probed.Enqueue(row.Server);
+                if (row.Server == working.Server)
+                    return new DeepVerifyResult(true, 22, null, null);
+                await Task.Delay(Timeout.Infinite, token);
+                return DeepVerifyResult.Failed("unreachable");
+            };
+            vm.SimpleTunnelStart = (snapshot, _, _) =>
+            {
+                starts.Add(snapshot);
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+            };
+
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(ct);
+
+            var started = Assert.Single(starts);
+            Assert.True(vm.IsConnected);
+            Assert.Equal(working.Name, started.App.ActiveSubscriptionServer);
+            Assert.Contains(working.Server, probed);
+            Assert.Equal(22, vm.AutoPickResult?.LatencyMs);
+        }
+        finally
+        {
+            SubscriptionFetcher.Http = oldHttp;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task AdvancedAutoPickFailureUpdatesStatusAndHomeClearsFailedHintAfterConnect()
+    {
+        var first = Entry("First", "first.invalid");
+        var second = Entry("Second", "second.invalid");
+        var feed = new SubscriptionEntry
+        {
+            Url = "https://feed.invalid/status-sync", Servers = [first, second],
+            LastRefreshedAt = DateTimeOffset.UtcNow,
+        };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(first),
+        };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        using var view = new OpenPage(vm, 360);
+        var window = Assert.IsType<Window>(TopLevel.GetTopLevel(view.Page));
+        var oldHttp = SubscriptionFetcher.Http;
+        var ct = TestContext.Current.CancellationToken;
+        try
+        {
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, "", statusCode: 503);
+            vm.CategoryProbe = (_, _, _) => Task.FromResult(DeepVerifyResult.Failed("fixture unreachable"));
+            vm.SimpleTunnelStart = (_, _, _) => Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+
+            // 1. Advanced Connect failure updates StatusText instead of sticking on "Finding a working server...".
+            vm.ToggleUiModeCommand.Execute(null);
+            Assert.False(vm.IsSimpleMode);
+            await vm.ToggleConnectionCommand.ExecuteAsync(null).WaitAsync(ct);
+            Assert.False(vm.IsConnected);
+            Assert.Equal(Strings.SmpAutoPickFailed, vm.StatusText);
+            Assert.Equal(Strings.SmpAutoPickFailed, vm.SmpErrorText);
+
+            // 2. Home Auto-select button failure clears once Connect succeeds with a working server.
+            vm.ToggleUiModeCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            var autoPick = FindOnPage<Button>(view.Page, "AutoPickServer")!;
+            var detail = FindOnPage<TextBlock>(view.Page, "AutoPickDetail")!;
+            Click(window, autoPick);
+            await WaitForAutoPickToFinish(autoPick);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Strings.SmpAutoPickFailed, detail.Text);
+
+            vm.CategoryProbe = (row, _, _) => Task.FromResult(row.Server == second.Server
+                ? new DeepVerifyResult(true, 19, null, null)
+                : DeepVerifyResult.Failed("fixture unreachable"));
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(ct);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(vm.IsConnected);
+            Assert.Equal(Strings.SmpAutoPickWinner(second.Name), detail.Text);
+
+            // 3. Removing the previously auto-picked row on reload still resolves an eligible server on Home.
+            var rotated = store.Load(AppPaths.ConfigYamlPath);
+            rotated.App.Subscriptions[0].Servers.RemoveAll(row => row.Server == second.Server);
+            store.Save(rotated, AppPaths.ConfigYamlPath);
+            using var reloaded = CreateVm(store);
+            Assert.True(reloaded.AutoPickSelected);
+            Assert.Equal(first.Name, reloaded.SelectedSubscriptionServer?.Name);
+            Assert.NotEqual(Strings.SmpSelectionUnavailableTitle, reloaded.SmpConfigName);
+        }
+        finally
+        {
+            SubscriptionFetcher.Http = oldHttp;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task HomeAutoPickCollapseCancelsPendingVerification()
+    {
+        var initial = Entry("Initial", "initial.invalid");
+        var alternative = Entry("Alternative", "alternative.invalid");
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [new() { Url = "https://feed.invalid/collapse", Servers = [initial, alternative] }];
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.CategoryProbe = async (_, _, token) =>
+        {
+            using var reg = token.Register(() => canceled.TrySetResult());
+            started.TrySetResult();
+            await release.Task;
+            return new DeepVerifyResult(true, 20, null, null);
+        };
+        using var view = new OpenPage(vm, 380);
+        var window = Assert.IsType<Window>(TopLevel.GetTopLevel(view.Page));
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var header = view.Page.FindControl<ToggleButton>("SimpleChangeServer")!;
+            var autoPick = FindOnPage<Button>(view.Page, "AutoPickServer")!;
+            var before = store.SaveCount;
+            Click(window, header);
+            Assert.True(Shown(FindOnPage<ItemsControl>(view.Page, "SimpleServerGroups")!));
+            Click(window, autoPick);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Click(window, header);
+            Assert.False(Shown(FindOnPage<ItemsControl>(view.Page, "SimpleServerGroups")!));
+            Assert.True(Shown(autoPick));
+            Assert.True(canceled.Task.IsCompletedSuccessfully);
+            release.TrySetResult();
+            await WaitForAutoPickToFinish(autoPick);
+            Assert.Null(vm.AutoPickResult);
+            Assert.Null(vm.SimpleServerPreference);
+            Assert.Equal(before, store.SaveCount);
+        }
+        finally
+        {
+            release.TrySetResult();
         }
     }
 

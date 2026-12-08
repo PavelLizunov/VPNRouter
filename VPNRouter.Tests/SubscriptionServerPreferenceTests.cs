@@ -129,6 +129,75 @@ public sealed class SubscriptionServerPreferenceTests
         Assert.Equal(new[] { newTarget, newHop }, VlessServersResolver.GetActiveServers(settings));
     }
 
+    [Fact]
+    public async Task AutomaticPreferenceSurvivesServiceResolutionRotationAndFailover()
+    {
+        var chained = Row("chain", "chain.invalid");
+        chained.DetourVia = "fixture-hop";
+        var first = Row("first", "first.invalid");
+        var replacement = Row("backup", "backup.invalid");
+        var settings = SubscriptionSettings(chained, first, replacement);
+        var feed = settings.App.Subscriptions[0];
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true,
+            FeedId = feed.Id,
+            RowKey = SubscriptionEntry.RowKey(first),
+        };
+        settings = VpnEngine.CopySessionSettings(settings);
+        var ct = TestContext.Current.CancellationToken;
+
+        Assert.Equal(3, await SubscriptionResolver.ResolveAsync(settings, false, ct: ct));
+        Assert.Equal("subscribe", settings.App.ConfigMode);
+        Assert.True(settings.App.SubscriptionPreference?.Automatic);
+        Assert.Equal(first.Server, Assert.Single(VlessServersResolver.GetActiveServers(settings)).Server);
+
+        var store = new InMemorySettingsStore();
+        store.Save(settings);
+        var failover = new AutoFailoverEngine(settings, new ConfigSanityCheck(), store: store);
+        var switched = await failover.HandleDeadConfigAsync("dead", ct);
+        Assert.True(switched.Switched);
+        Assert.Equal(replacement.Server, Assert.Single(VlessServersResolver.GetActiveServers(settings)).Server);
+        var persisted = Assert.IsType<SubscriptionServerPreference>(store.Load().App.SubscriptionPreference);
+        Assert.True(persisted.Automatic);
+        Assert.Equal(SubscriptionEntry.RowKey(replacement), persisted.RowKey);
+
+        var exhausted = await failover.HandleDeadConfigAsync("dead", ct);
+        Assert.False(exhausted.Switched);
+        Assert.Equal(VPNRouter.Core.Localization.Strings.FailoverNoOtherInSubscription, exhausted.UserFacingMessage);
+
+        // Removing the saved automatic row falls back to the remaining eligible candidate instead of failing Service/CLI startup.
+        settings.App.Subscriptions[0].Servers.RemoveAll(row => row.Server == replacement.Server);
+        Assert.NotEmpty(VlessServersResolver.Resolve(settings));
+        Assert.Equal(first.Server, Assert.Single(VlessServersResolver.GetActiveServers(settings)).Server);
+
+        // Removing all eligible candidates still fails closed rather than selecting an exact-only chain.
+        settings.App.Subscriptions[0].Servers.RemoveAll(row => row.Server == first.Server);
+        Assert.Empty(VlessServersResolver.Resolve(settings));
+        Assert.Empty(VlessServersResolver.GetActiveServers(settings));
+    }
+
+    [Fact]
+    public void AutomaticPreferenceDoesNotBlockRefreshWhenNativeTransportIsRemoved()
+    {
+        var native = Row("native", "native.invalid");
+        native.Protocol = "mieru";
+        var vless = Row("vless", "vless.invalid");
+        var settings = SubscriptionSettings(native, vless);
+        var feed = settings.App.Subscriptions[0];
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true,
+            FeedId = feed.Id,
+            RowKey = SubscriptionEntry.RowKey(native),
+        };
+
+        Assert.Null(SubscriptionChainSelection.Capture(settings.App));
+
+        settings.App.SubscriptionPreference = settings.App.SubscriptionPreference with { Automatic = false };
+        Assert.NotNull(SubscriptionChainSelection.Capture(settings.App));
+    }
+
     private static AppSettings SubscriptionSettings(params VlessServerEntry[] servers)
     {
         var settings = new AppSettings();
