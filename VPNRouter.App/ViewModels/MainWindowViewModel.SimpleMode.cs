@@ -1077,10 +1077,10 @@ public partial class MainWindowViewModel
             {
                 var entry = candidates[index];
                 if (isAvailable?.Invoke(entry) == false) return;
-                using var attempt = perCandidateLimit is { } limit
+                using var attempt = perCandidateLimit.HasValue
                     ? CancellationTokenSource.CreateLinkedTokenSource(token)
                     : null;
-                if (attempt != null) attempt.CancelAfter(limit);
+                if (attempt != null && perCandidateLimit is { } limit) attempt.CancelAfter(limit);
                 var probeToken = attempt?.Token ?? token;
                 try
                 {
