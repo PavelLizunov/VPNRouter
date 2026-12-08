@@ -36,4 +36,28 @@ Keep Auto-pick as the default action and make manual selection a flat list.
 
 ## Outcome
 
-Brief recorded. Implementation and verification are pending.
+The Home and Subscribe pickers use a bounded virtualized list. Exact selected
+rows stay first, and the manual highlight follows the saved selection mode.
+Home search, subscription row actions, and Auto-pick use their existing paths.
+Regression fixtures cover exact selection among duplicate names and scrolling
+through a 250-row list to invoke the last server.
+
+The initial brief passed all seven hosted checks on `c1efe332`. The staged
+implementation passed `git diff --check`, test project XML parsing, and
+source checks for removal of category grouping and preservation of the
+Auto-pick, verifier, storage and connection paths. Implementation CI and
+installed Android verification are pending.
+
+The independent baseline review confirmed that shared protocol groups also
+encode Desktop preferences and Android datagram checks. The patch keeps
+those consumers, preserves each row's feed and exact identity, and bounds
+both list viewports. It uses the original search matcher and explicit row
+buttons. The final delegated review ended with a provider EOF after an
+extended run. The repeated review was stopped after more than an hour
+without a verdict. There is no independent verdict on the final diff.
+
+The lead found that Home's outer touch handler could capture gestures from
+the newly nested list. Pointer presses inside the picker now go to its
+scroll viewer, and the outer handler moves or releases only its tracked
+pointer. Reviewed against the pinned Avalonia 12.0.3 gesture routing.
+Installed touch scrolling still needs verification.

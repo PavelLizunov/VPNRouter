@@ -105,7 +105,7 @@ public partial class AndroidApp
         _homePickerOpen = true;
         _homePicker!.IsVisible = true;
         _homeProbeResults = AndroidStorage.GetServerTestResults();
-        RebuildHomeServerGroups();
+        RebuildHomeServerList();
         RefreshHomeSourceAction();
     }
 
@@ -126,10 +126,9 @@ public partial class AndroidApp
         _homeSearchToggle!.IsChecked = false;
         _homeSearchPanel!.IsVisible = false;
         _homeServerSearch!.Text = string.Empty;
-        _homeGroupExpansion.Clear();
-        _homeServerGroups!.Children.Clear();
+        _homeServerList!.ItemsSource = null;
         RefreshHomeSourceAction();
-        RebuildHomeServerGroups();
+        RebuildHomeServerList();
         return true;
     }
 
@@ -242,7 +241,7 @@ public partial class AndroidApp
         if (!hasConfig || (sources.Rows.Count == 0 && !sources.HasRefreshableSubscriptions))
             CloseHomeServerPicker();
         RefreshHomeSourceAction();
-        RebuildHomeServerGroups();
+        RebuildHomeServerList();
         RefreshHomeAssistantEligibility(sources);
         UpdatePerAppSummary();
         UpdateInputCardVisibility();

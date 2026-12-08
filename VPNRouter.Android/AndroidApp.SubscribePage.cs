@@ -34,7 +34,7 @@ public partial class AndroidApp
     private TextBlock? _subsIntroBody;
     private Control[] _subsListOnlyParts = System.Array.Empty<Control>();
 
-    private StackPanel? _subsAggListStack;
+    private AndroidServerPickerList? _subsAggServerList;
     private TextBlock? _subsAggEmptyHint;
     private TextBlock? _subsAggColServer;
     private TextBlock? _subsAggColPing;
@@ -42,11 +42,6 @@ public partial class AndroidApp
     private Avalonia.Controls.Button? _subsAggDeepVerifyBtn;
     private TextBlock? _subsAggStatusText;
     private TextBlock? _subsAggSectionHeaderLabel;
-
-    private sealed record SubscriptionGroupControls(Expander Expander, TextBlock Protocols, StackPanel Rows);
-    private readonly Dictionary<ProtocolGroup, SubscriptionGroupControls> _subsAggGroups = new();
-    private HashSet<ProtocolGroup>? _subsAggExpandedByUser;
-    private bool _updatingSubscriptionGroups;
 
     private readonly HashSet<string> _subsAggTestingKeys = new(StringComparer.OrdinalIgnoreCase);
 
@@ -343,10 +338,13 @@ public partial class AndroidApp
             Child = headerGrid,
         };
 
-        _subsAggListStack = new StackPanel { Spacing = 4, Margin = new Thickness(4) };
+        _subsAggServerList = new AndroidServerPickerList(AggregatedListMaxHeight, row =>
+            BuildAggregatedServerRow(row.Choice.Feed, row.Choice.Row, row.IsSelected ? row.Choice.Row : null))
+        {
+            Margin = new Thickness(4),
+        };
         var autoPick = _subscribeAutoPick = BuildAutoPickRow(home: false);
         autoPick.Button.Margin = new Thickness(4, 4, 4, 0);
-        _subsAggGroups.Clear();
         _subsAggEmptyHint = new TextBlock
         {
             Text = Localization.AdvSubscribeAggregatedEmpty,
@@ -360,14 +358,7 @@ public partial class AndroidApp
         var listRoot = new StackPanel
         {
             Spacing = 0,
-            Children = { autoPick.Button, _subsAggListStack, _subsAggEmptyHint },
-        };
-        var listScroller = new ScrollViewer
-        {
-            Content = listRoot,
-            MaxHeight = AggregatedListMaxHeight,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Children = { autoPick.Button, _subsAggServerList, _subsAggEmptyHint },
         };
         var listCard = new Border
         {
@@ -377,7 +368,7 @@ public partial class AndroidApp
             Background = GetBrush("SurfaceBaseBrush"),
             Margin = new Thickness(12, 0, 12, 4),
             MinHeight = 96,
-            Child = listScroller,
+            Child = listRoot,
         };
 
         var dock = new DockPanel { LastChildFill = true };
@@ -474,120 +465,18 @@ public partial class AndroidApp
 
     private void RebuildAggregatedServerList()
     {
-        if (_subsAggListStack is null || _subsAggEmptyHint is null) return;
+        if (_subsAggServerList is null || _subsAggEmptyHint is null) return;
 
-        var groups = ProtocolGroups.Group(AggregatedSubscriptionExits(), row => row.Row);
-        RefreshAutoPickRow(_subscribeAutoPick, home: false, visible: groups.SelectMany(group => group)
-            .Any(choice => SubscriptionServerPreference.CanAutoSelect(choice.Row)));
-        var auto = _homeSources?.AutoPickSelected == true;
-        var categories = groups.Select(group => group.Key).ToHashSet();
-        foreach (var key in _subsAggGroups.Keys.Where(key => !categories.Contains(key)).ToArray())
-        {
-            _subsAggListStack.Children.Remove(_subsAggGroups[key].Expander);
-            _subsAggGroups.Remove(key);
-        }
-        if (_subsAggExpandedByUser is { Count: > 0 } expanded && !expanded.Overlaps(categories))
-            _subsAggExpandedByUser = null;
-
+        var rows = AggregatedSubscriptionExits().ToArray();
+        RefreshAutoPickRow(_subscribeAutoPick, home: false,
+            visible: rows.Any(choice => SubscriptionServerPreference.CanAutoSelect(choice.Row)));
         var choice = AndroidStorage.SelectedSubscriptionRow();
         var selected = choice == null ? null : choice.In(_subs.Find(feed =>
             feed is { Enabled: true } && feed.Id == choice.Feed.Id && feed.Url == choice.Feed.Url));
-        var defaultCategory = selected == null ? groups.FirstOrDefault()?.Key : ProtocolGroups.Of(selected);
-        var expandAll = groups.Sum(group => group.Count()) <= ProtocolGroups.ExpandedListLimit;
-
-        _updatingSubscriptionGroups = true;
-        try
-        {
-            for (var index = 0; index < groups.Count; index++)
-            {
-                var group = groups[index];
-                if (!_subsAggGroups.TryGetValue(group.Key, out var controls))
-                {
-                    controls = BuildSubscriptionGroup(group.Key);
-                    _subsAggGroups.Add(group.Key, controls);
-                    _subsAggListStack.Children.Insert(index, controls.Expander);
-                }
-                var rows = group.OrderByDescending(row => ReferenceEquals(row.Row, selected)).ToArray();
-                controls.Protocols.Text = ProtocolGroups.Describe(group.Key, rows.Select(row => row.Row));
-                controls.Expander.IsExpanded = _subsAggExpandedByUser?.Contains(group.Key) ??
-                    (expandAll || group.Key == defaultCategory);
-                controls.Rows.Children.Clear();
-                foreach (var row in rows)
-                    controls.Rows.Children.Add(BuildAggregatedServerRow(row.Feed, row.Row, auto ? null : selected));
-            }
-        }
-        finally
-        {
-            _updatingSubscriptionGroups = false;
-        }
-        _subsAggEmptyHint.IsVisible = groups.Count == 0;
-        _subsAggEmptyHint.Text = groups.Count == 0 && AndroidSubscriptionRefresh.HasSingleHopOnlyFeed(_subs)
+        _subsAggServerList.SetRows(rows, selected, _homeSources?.AutoPickSelected == true);
+        _subsAggEmptyHint.IsVisible = rows.Length == 0;
+        _subsAggEmptyHint.Text = rows.Length == 0 && AndroidSubscriptionRefresh.HasSingleHopOnlyFeed(_subs)
             ? CoreStrings.SmpTurnRelayOnlyHops : Localization.AdvSubscribeAggregatedEmpty;
-    }
-
-    private SubscriptionGroupControls BuildSubscriptionGroup(ProtocolGroup category)
-    {
-        var name = ProtocolGroups.Name(category);
-        var title = new TextBlock
-        {
-            Text = name,
-            FontSize = UiScale.Fs(12),
-            FontWeight = FontWeight.SemiBold,
-            TextWrapping = TextWrapping.Wrap,
-        };
-        title.BindToken(TextBlock.ForegroundProperty, "TextPrimaryBrush");
-        var protocols = new TextBlock
-        {
-            FontSize = UiScale.Fs(10),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        protocols.BindToken(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-        var labels = new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { title, protocols },
-        };
-        Grid.SetColumn(labels, 1);
-        var rows = new StackPanel();
-        var expander = new Expander
-        {
-            Header = new Grid
-            {
-                MinHeight = 48,
-                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-                ColumnSpacing = 8,
-                Children = { BuildProtocolDisc(category), labels },
-            },
-            Content = rows,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Padding = new Thickness(0),
-        };
-        AutomationProperties.SetName(expander, name);
-        expander.PropertyChanged += (_, e) =>
-        {
-            if (e.Property != Expander.IsExpandedProperty || _updatingSubscriptionGroups) return;
-            if (expander.IsExpanded)
-            {
-                _subsAggExpandedByUser = [category];
-                _updatingSubscriptionGroups = true;
-                try
-                {
-                    foreach (var other in _subsAggGroups.Values)
-                        if (other.Expander != expander) other.Expander.IsExpanded = false;
-                }
-                finally
-                {
-                    _updatingSubscriptionGroups = false;
-                }
-            }
-            else
-            {
-                _subsAggExpandedByUser = _subsAggGroups
-                    .Where(group => group.Value.Expander.IsExpanded).Select(group => group.Key).ToHashSet();
-            }
-        };
-        return new SubscriptionGroupControls(expander, protocols, rows);
     }
 
     private Control BuildAggregatedServerRow(SubscriptionEntry source, VlessServerEntry srv, VlessServerEntry? selected)
