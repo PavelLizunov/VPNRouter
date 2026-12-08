@@ -8,6 +8,9 @@ public sealed record SubscriptionServerPreference
     [YamlMember(Alias = "category", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
     public string? CategoryName { get; set; }
 
+    [YamlMember(Alias = "automatic", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
+    public bool Automatic { get; set; }
+
     [YamlMember(Alias = "feed_id", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
     public string? FeedId { get; set; }
 

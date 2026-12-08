@@ -122,7 +122,7 @@ public partial class SubscriptionServerPicker : UserControl
         var preference = vm.SimpleServerPreference;
         var selected = vm.SelectedSubscriptionServer;
         var unavailable = preference != null && selected == null;
-        choice.Text = !_homeLayout && vm.AutoPickResult != null ? Strings.SmpAutoPick : preference != null
+        choice.Text = vm.AutoPickSelected ? Strings.SmpAutoPick : preference != null
             ? selected == null ? Strings.SmpSelectionUnavailableTitle
                 : preference.GetCategory() is { } category
                     ? $"{MainWindowViewModel.SimpleCategoryName(category)} · {Strings.SmpAutoInCategory}"
@@ -147,7 +147,7 @@ public partial class SubscriptionServerPicker : UserControl
         _searchLinkHint.IsVisible = looksLikeLink;
         var filtering = IsManualListOpen && query.Length != 0 && !looksLikeLink;
         RefreshAutoPicker(vm, filtering);
-        if (!_homeLayout && !filtering && vm.AutoPickResult != null) selected = null;
+        if (vm.AutoPickSelected) selected = null;
         _serverGroups.IsVisible = IsManualListOpen && !filtering;
         _serverResults.IsVisible = _serverCount.IsVisible = filtering;
         var emptyState = this.FindControl<TextBlock>("SimplePickerEmptyState")!;
@@ -217,9 +217,11 @@ public partial class SubscriptionServerPicker : UserControl
     internal void UseHomeLayout()
     {
         _homeLayout = true;
-        _autoPickButton.IsVisible = false;
+        // Keep the Home row ahead of the manual controls in both layout and tab order.
+        var panel = this.FindControl<StackPanel>("SimpleServerPanel")!;
+        panel.Children.Remove(_autoPickButton);
+        panel.Children.Insert(0, _autoPickButton);
         _manualHeader.IsVisible = false;
-        IsVisible = false;
     }
 
     internal bool IsManualListOpen => _manualHeader.IsVisible;
@@ -290,26 +292,22 @@ public partial class SubscriptionServerPicker : UserControl
 
     private void RefreshAutoPicker(MainWindowViewModel vm, bool filtering)
     {
-        if (_homeLayout)
-        {
-            IsVisible = IsManualListOpen;
-            return;
-        }
-
         var button = _autoPickButton;
-        var eligible = vm.SubscriptionServers.Any(row =>
+        var eligible = (!_homeLayout || vm.CanPickSimpleSubscriptionServer) && vm.SubscriptionServers.Any(row =>
             VPNRouter.Core.Models.SubscriptionServerPreference.CanAutoSelect(row.SourceEntry));
         button.IsVisible = eligible && !filtering;
         if (!eligible) _autoPickFailed = false;
+        if (_homeLayout) IsVisible = button.IsVisible || IsManualListOpen;
         button.IsEnabled = _autoPickRequest == null;
         var result = vm.AutoPickResult;
         if (result == null) _autoPickResultTimer.Stop();
         else if (!_autoPickResultTimer.IsEnabled) _autoPickResultTimer.Start();
-        button.Classes.Set("current", result != null);
-        this.FindControl<Pictogram>("AutoPickRadio")!.Id = result != null ? "radio-on" : "radio-off";
+        button.Classes.Set("current", vm.AutoPickSelected);
+        this.FindControl<Pictogram>("AutoPickRadio")!.Id = vm.AutoPickSelected ? "radio-on" : "radio-off";
         this.FindControl<TextBlock>("AutoPickTitle")!.Text = Strings.SmpAutoPick;
         var detail = _autoPickRequest != null ? Strings.SmpAutoPickChecking : _autoPickFailed ? Strings.SmpAutoPickFailed :
-            result is { } verified ? Strings.SmpAutoPickWinner(verified.Row.SimpleDisplayName) : Strings.SmpAutoPickHint;
+            result is { } verified ? Strings.SmpAutoPickWinner(verified.Row.SimpleDisplayName) :
+            vm.AutoPickSelected ? Strings.SmpAutoPickOnConnect : Strings.SmpAutoPickHint;
         this.FindControl<TextBlock>("AutoPickDetail")!.Text = detail;
         this.FindControl<Border>("AutoPickBadge")!.IsVisible = _autoPickRequest == null && !_autoPickFailed && result != null;
         this.FindControl<TextBlock>("AutoPickLatency")!.Text = result is { } measured ? Strings.SmpAutoPickLatency(measured.LatencyMs) : null;

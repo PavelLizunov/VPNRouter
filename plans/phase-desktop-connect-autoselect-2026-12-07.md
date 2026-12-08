@@ -197,3 +197,22 @@ manual override, mode rendering while connecting and after a failed start,
 and a successful verified Connect with a current or refreshed result.
 Use the full hosted checks on the exact head. Live Windows verification
 belongs to WINBRAT when authorized as part of an installed candidate.
+
+### Follow-up outcome
+
+- Home exposes Auto-select with the manual list closed. The selected indicator
+  follows the saved mode through Connect, failure and relaunch. The result
+  badge uses a five-minute monotonic lifetime and checks the current network
+  and subscription cache generation.
+- Connect in explicit automatic mode reuses current verification or verifies a
+  candidate in the same click. A failed start clears the measurement. If no
+  candidate passes verification, Connect displays the Auto-select error and
+  leaves the tunnel stopped. A successful retry saves the new exact row.
+- The optional `automatic` setting defaults to false for old profiles.
+  Choosing a manual row replaces the automatic preference. Reverting the
+  follow-up restores the previous selection behavior.
+- Static diff checks and lead review covered exact selection, cache revocation,
+  cancellation and failed-start recovery. The owner directed work to proceed
+  after the independent provider failed twice. Hosted Release build, regression
+  tests and Windows headless screenshots await the implementation push. The
+  observed live TUN warm-up timeout still requires runtime verification.
