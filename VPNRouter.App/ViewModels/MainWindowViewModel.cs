@@ -939,6 +939,14 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         try
         {
+            var connectCts = _simpleConnectCts;
+            _simpleConnectCts = null;
+            connectCts?.Cancel();
+        }
+        catch (Exception ex) { _logger.Debug(ex, "[VM] Dispose: _simpleConnectCts cancel failed"); }
+
+        try
+        {
             var cts = _subRefreshCts;
             _subRefreshCts = null;
             if (cts != null)

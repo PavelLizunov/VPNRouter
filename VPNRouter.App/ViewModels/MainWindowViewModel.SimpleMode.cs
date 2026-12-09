@@ -270,7 +270,34 @@ public partial class MainWindowViewModel
         return false;
     }
 
-    public string SimpleCtaText => IsConnecting
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SimpleCtaText))]
+    [NotifyPropertyChangedFor(nameof(SimpleCtaIsConnected))]
+    [NotifyPropertyChangedFor(nameof(SimpleCtaIsConnecting))]
+    [NotifyPropertyChangedFor(nameof(SimpleCtaIsDisconnected))]
+    [NotifyPropertyChangedFor(nameof(CanCancelSimpleConnect))]
+    [NotifyPropertyChangedFor(nameof(SmpWaitCtaText))]
+    private bool _isSimpleConnectActive;
+
+    private CancellationTokenSource? _simpleConnectCts;
+
+    public bool CanCancelSimpleConnect =>
+        IsSimpleConnectActive && !IsApplying && _simpleConnectCts is { IsCancellationRequested: false };
+
+    public string SmpWaitCtaText => CanCancelSimpleConnect ? Strings.SmpCtaCancel : Strings.SmpCtaWait;
+
+    [RelayCommand]
+    private void CancelSimpleConnect()
+    {
+        var cts = _simpleConnectCts;
+        if (cts == null || cts.IsCancellationRequested) return;
+        try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        CancelCategoryVerification();
+        OnPropertyChanged(nameof(CanCancelSimpleConnect));
+        OnPropertyChanged(nameof(SmpWaitCtaText));
+    }
+
+    public string SimpleCtaText => (IsConnecting || IsSimpleConnectActive)
         ? Strings.SmpCtaCancel
         : IsApplying
             ? Strings.SmpCtaWait
@@ -278,9 +305,9 @@ public partial class MainWindowViewModel
             ? Strings.SmpCtaDisconnect
             : Strings.SmpCtaConnect;
 
-    public bool SimpleCtaIsConnected    => IsConnected && !IsConnecting && !IsApplying;
-    public bool SimpleCtaIsConnecting   => IsConnecting || IsApplying;
-    public bool SimpleCtaIsDisconnected => !IsConnected && !IsConnecting && !IsApplying;
+    public bool SimpleCtaIsConnected    => IsConnected && !IsConnecting && !IsApplying && !IsSimpleConnectActive;
+    public bool SimpleCtaIsConnecting   => IsConnecting || IsApplying || IsSimpleConnectActive;
+    public bool SimpleCtaIsDisconnected => !IsConnected && !IsConnecting && !IsApplying && !IsSimpleConnectActive;
 
     [RelayCommand]
     private void OpenConfigPicker()
@@ -639,50 +666,82 @@ public partial class MainWindowViewModel
 
     private async Task PrepareSubscriptionConnectionAsync(bool useSimpleInput)
     {
-        // One Connect click owns one exclusion set, one completed-probe ledger and one retry loop.
+        if (SimpleCtaIsConnecting || _isReconnecting) return;
+
+        if (IsConnected)
+        {
+            await ToggleConnectionAsync();
+            return;
+        }
+
+        if (SimpleConnectRefreshPending) return;
+        if (_engine.HasActiveTunnel)
+        {
+            AdoptRunningEngine();
+            return;
+        }
+
+        // One Connect click owns one exclusion set, one completed-probe ledger, one cancel scope and one retry loop.
+        using var connectCts = new CancellationTokenSource();
+        _simpleConnectCts = connectCts;
+        IsSimpleConnectActive = true;
         var failedOutbounds = new HashSet<string>(StringComparer.Ordinal);
         var probes = new AutoPickProbeLedger();
         string? pendingFailure = null;
         string pendingFailureCode = "phase-b-timeout";
-        while (await PrepareSubscriptionConnectionAttemptAsync(useSimpleInput, failedOutbounds, probes) is { } retry)
+        try
         {
-            pendingFailure = retry.FailureId;
-            pendingFailureCode = retry.FailureCode;
-            if (!retry.CanContinue()) break;
-        }
-        if (IsConnected)
-        {
-            if (pendingFailure != null && _manualRollbackAttempt?.Id == pendingFailure)
-                _manualRollbackAttempt = null;
-            return;
-        }
+            while (!connectCts.IsCancellationRequested &&
+                await PrepareSubscriptionConnectionAttemptAsync(useSimpleInput, failedOutbounds, probes, connectCts.Token) is { } retry)
+            {
+                pendingFailure = retry.FailureId;
+                pendingFailureCode = retry.FailureCode;
+                if (!retry.CanContinue()) break;
+            }
+            if (IsConnected)
+            {
+                if (pendingFailure != null && _manualRollbackAttempt?.Id == pendingFailure)
+                    _manualRollbackAttempt = null;
+                return;
+            }
 
-        if (pendingFailure != null)
-            CompleteManualRollbackFailure(pendingFailure,
-                new ConnectionAttemptAssessment(ConnectionFailureCategory.Technical, pendingFailureCode));
+            if (connectCts.IsCancellationRequested)
+            {
+                if (pendingFailure != null)
+                    CompleteManualRollbackFailure(pendingFailure,
+                        new ConnectionAttemptAssessment(ConnectionFailureCategory.UserCancelled, "user-cancelled"));
+                if (!_disposed && !IsConnected && !SmpStopUnconfirmed)
+                {
+                    SmpErrorText = string.Empty;
+                    StatusText = Strings.NotConnected;
+                }
+                return;
+            }
+
+            if (pendingFailure != null)
+                CompleteManualRollbackFailure(pendingFailure,
+                    new ConnectionAttemptAssessment(ConnectionFailureCategory.Technical, pendingFailureCode));
+        }
+        finally
+        {
+            if (ReferenceEquals(_simpleConnectCts, connectCts)) _simpleConnectCts = null;
+            IsSimpleConnectActive = false;
+        }
     }
 
     private async Task<(Func<bool> CanContinue, string? FailureId, string FailureCode)?> PrepareSubscriptionConnectionAttemptAsync(
-        bool useSimpleInput, HashSet<string> failedOutbounds, AutoPickProbeLedger probes)
+        bool useSimpleInput, HashSet<string> failedOutbounds, AutoPickProbeLedger probes, CancellationToken cancelToken)
     {
         var retrying = failedOutbounds.Count > 0;
-        if (SimpleCtaIsConnecting || _isReconnecting) return null;
+        if (IsConnecting || IsApplying || _isReconnecting || cancelToken.IsCancellationRequested) return null;
 
-        if (IsConnected)
-        {
-            if (!retrying) await ToggleConnectionAsync();
-            return null;
-        }
+        if (IsConnected) return null;
 
         SmpErrorText = string.Empty;
         _smpChoiceNote = null;
 
         if (SimpleConnectRefreshPending) return null;
-        if (_engine.HasActiveTunnel)
-        {
-            if (!retrying) AdoptRunningEngine();
-            return null;
-        }
+        if (_engine.HasActiveTunnel) return null;
         IsConnecting = true;
         var generation = _connectionGeneration;
         _simplePreparationGeneration = generation;
@@ -901,11 +960,12 @@ public partial class MainWindowViewModel
                         WatchAutoPickNetwork();
                         var network = Interlocked.Read(ref _autoPickNetworkGeneration);
                         newlyVerified = await PickVerifiedHomeServerAsync(
-                            submitted, preferred, CanUseVerification, failedOutbounds, network, probes);
+                            submitted, preferred, CanUseVerification, failedOutbounds, network, probes, cancelToken);
+                        if (cancelToken.IsCancellationRequested) return null;
                         verificationInterrupted = !IsCurrentAutoPickNetwork(network, null);
                         if (!verificationInterrupted) verified = newlyVerified?.Server;
                     }
-                    if (!Preparing() || RejectRevokedCache()) return null;
+                    if (cancelToken.IsCancellationRequested || !Preparing() || RejectRevokedCache()) return null;
                     if (retrying && !CanUseVerification())
                     {
                         FailPreparation(Core.Localization.Strings.SmpAutoPickInterrupted);
@@ -1005,7 +1065,7 @@ public partial class MainWindowViewModel
                 }
             }
 
-            if (!Preparing()) return null;
+            if (cancelToken.IsCancellationRequested || !Preparing()) return null;
             IsConnecting = false;
             var usedMeasurement = _autoPickResult;
             var canRetryPhaseB = verifiedForStart != null;
@@ -1013,7 +1073,7 @@ public partial class MainWindowViewModel
             PendingVerifiedLaunch = verifiedLaunch;
             try
             {
-                outcome = await ToggleConnectionCoreAsync(submitted, manual: true, deferPhaseBFailure: canRetryPhaseB,
+                outcome = await ToggleConnectionCoreAsync(submitted, cancellationToken: cancelToken, manual: true, deferPhaseBFailure: canRetryPhaseB,
                     verifiedLaunch: verifiedLaunch, callerOwnsRetrySelection: canRetryPhaseB);
             }
             finally { PendingVerifiedLaunch = null; }
@@ -1022,6 +1082,7 @@ public partial class MainWindowViewModel
                 _autoPickResult = null;
                 RaiseSimpleHomeProps();
             }
+            if (cancelToken.IsCancellationRequested) return null;
             if (canRetryPhaseB && outcome is (Internals.TwoPhaseStartOutcome.PhaseBTimeout or
                 Internals.TwoPhaseStartOutcome.SelectedOutboundRejected))
             {
@@ -1029,7 +1090,8 @@ public partial class MainWindowViewModel
                 var failureCode = rejectedBeforeLaunch ? "pre-start-check-failed" : "phase-b-timeout";
                 var expectedChoice = choiceUnchanged;
                 bool CanContinue() =>
-                    !_disposed && !SimpleCtaIsConnecting && !IsConnected && !_isReconnecting && !_engine.HasActiveTunnel &&
+                    !_disposed && !IsConnecting && !IsApplying && !IsConnected && !_isReconnecting && !_engine.HasActiveTunnel &&
+                    !cancelToken.IsCancellationRequested &&
                     revision == _routingSettingsRevision && expectedChoice?.Invoke() == true;
                 if (CanContinue() && failedOutbounds.Add(SubscriptionEntry.AutoSelectOutboundKey(verifiedForStart!)))
                 {
@@ -1042,7 +1104,7 @@ public partial class MainWindowViewModel
                 FailPreparation(rejectedBeforeLaunch ? Strings.FailedStartVpn : Strings.StartTimeoutPhaseB);
             }
         }
-        catch (OperationCanceledException) when (!Preparing()) { }
+        catch (OperationCanceledException) when (cancelToken.IsCancellationRequested || !Preparing()) { }
         catch (UnsupportedServerOptionException ex) { FailPreparation(Core.Localization.Strings.UnsupportedServerOption(ex.Option)); }
         finally
         {
@@ -1090,7 +1152,8 @@ public partial class MainWindowViewModel
     internal TimeSpan HomeVerifyCandidateLimit { get; set; } = TimeSpan.FromSeconds(5);
 
     private async Task<VerifiedHomePick?> PickVerifiedHomeServerAsync(AppSettings submitted, VlessServerEntry preferred,
-        Func<bool> isCurrent, HashSet<string> failedOutbounds, long network, AutoPickProbeLedger probes)
+        Func<bool> isCurrent, HashSet<string> failedOutbounds, long network, AutoPickProbeLedger probes,
+        CancellationToken cancellationToken)
     {
         var journal = RejectionJournal;
         var caches = new Dictionary<VlessServerEntry, (string Url, DateTimeOffset? Generation)>(ReferenceEqualityComparer.Instance);
@@ -1132,20 +1195,20 @@ public partial class MainWindowViewModel
             if (isGeneral && remaining.Remove(preferred))
             {
                 var current = await VerifyServerCandidatesAsync([preferred], submitted.Dns.LocalDns,
-                    CancellationToken.None, IsAvailable, timeLimit: HomeVerifyPreferredLimit,
+                    cancellationToken, IsAvailable, timeLimit: HomeVerifyPreferredLimit,
                     perCandidateLimit: HomeVerifyPreferredLimit, reuse: Reuse, retain: Retain);
-                if (!isCurrent()) return null;
+                if (!isCurrent() || cancellationToken.IsCancellationRequested) return null;
                 if (current is { } verifiedPreferred && IsAvailable(preferred))
                     return new(preferred, verifiedPreferred.LatencyMs, network, caches[preferred]);
             }
 
             var winner = await VerifyServerCandidatesAsync(remaining, submitted.Dns.LocalDns,
-                CancellationToken.None, IsAvailable, timeLimit: Timeout.InfiniteTimeSpan,
+                cancellationToken, IsAvailable, timeLimit: Timeout.InfiniteTimeSpan,
                 perCandidateLimit: HomeVerifyCandidateLimit,
                 stopOnFirstVerified: isGeneral,
                 rank: results => ConnectionIntentScorer.PickRegisteredServer(results, intent, preferred),
                 reuse: Reuse, retain: Retain);
-            return winner is { } verified && isCurrent() && IsAvailable(verified.Server)
+            return winner is { } verified && isCurrent() && !cancellationToken.IsCancellationRequested && IsAvailable(verified.Server)
                 ? new(verified.Server, verified.LatencyMs, network, caches[verified.Server])
                 : null;
         }
@@ -1185,44 +1248,55 @@ public partial class MainWindowViewModel
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(request.Token);
         deadline.CancelAfter(timeLimit ?? TimeSpan.FromSeconds(20));
         var results = new DeepVerifyResult?[candidates.Count];
+        var hasReusedVerified = false;
         if (reuse != null)
+        {
             for (var index = 0; index < candidates.Count; index++)
-                results[index] = reuse(candidates[index]);
+            {
+                var reused = reuse(candidates[index]);
+                results[index] = reused;
+                if (stopOnFirstVerified && reused is { Ok: true, HttpLatencyMs: > 0 } && isAvailable?.Invoke(candidates[index]) != false)
+                    hasReusedVerified = true;
+            }
+        }
         CancelCategoryVerification();
         _categoryProbeCts = request;
         try
         {
-            await Parallel.ForEachAsync(Enumerable.Range(0, candidates.Count), new ParallelOptions
+            if (!hasReusedVerified)
             {
-                CancellationToken = deadline.Token,
-                MaxDegreeOfParallelism = concurrency
-            }, async (index, token) =>
-            {
-                var entry = candidates[index];
-                // A completed verdict from an earlier attempt in this click is not probed again.
-                if (results[index] != null) return;
-                if (isAvailable?.Invoke(entry) == false) return;
-                using var attempt = perCandidateLimit.HasValue
-                    ? CancellationTokenSource.CreateLinkedTokenSource(token)
-                    : null;
-                if (attempt != null && perCandidateLimit is { } limit) attempt.CancelAfter(limit);
-                var probeToken = attempt?.Token ?? token;
-                try
+                await Parallel.ForEachAsync(Enumerable.Range(0, candidates.Count), new ParallelOptions
                 {
-                    var result = await probe(entry, localDns, probeToken);
-                    results[index] = result;
-                    retain?.Invoke(entry, result);
-                    if (stopOnFirstVerified && result is { Ok: true, HttpLatencyMs: > 0 } && isAvailable?.Invoke(entry) != false)
+                    CancellationToken = deadline.Token,
+                    MaxDegreeOfParallelism = concurrency
+                }, async (index, token) =>
+                {
+                    var entry = candidates[index];
+                    // A completed verdict from an earlier attempt in this click is not probed again.
+                    if (results[index] != null) return;
+                    if (isAvailable?.Invoke(entry) == false) return;
+                    using var attempt = perCandidateLimit.HasValue
+                        ? CancellationTokenSource.CreateLinkedTokenSource(token)
+                        : null;
+                    if (attempt != null && perCandidateLimit is { } limit) attempt.CancelAfter(limit);
+                    var probeToken = attempt?.Token ?? token;
+                    try
                     {
-                        try { deadline.Cancel(); } catch (ObjectDisposedException) { }
+                        var result = await probe(entry, localDns, probeToken);
+                        results[index] = result;
+                        retain?.Invoke(entry, result);
+                        if (stopOnFirstVerified && result is { Ok: true, HttpLatencyMs: > 0 } && isAvailable?.Invoke(entry) != false)
+                        {
+                            try { deadline.Cancel(); } catch (ObjectDisposedException) { }
+                        }
                     }
-                }
-                catch (OperationCanceledException) when (attempt?.IsCancellationRequested == true && !token.IsCancellationRequested)
-                {
-                    results[index] = DeepVerifyResult.Failed("timeout", DeepVerifyFailurePhase.Timeout);
-                    retain?.Invoke(entry, results[index]!);
-                }
-            });
+                    catch (OperationCanceledException) when (attempt?.IsCancellationRequested == true && !token.IsCancellationRequested)
+                    {
+                        results[index] = DeepVerifyResult.Failed("timeout", DeepVerifyFailurePhase.Timeout);
+                        retain?.Invoke(entry, results[index]!);
+                    }
+                });
+            }
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
         catch (Exception ex)
@@ -1560,7 +1634,7 @@ public partial class MainWindowViewModel
     public bool SmpHeroIsError => !IsConnected && !string.IsNullOrEmpty(SmpErrorText);
     public bool SmpHeroIsWarn => !IsConnecting && !SmpHeroIsError && (SmpStopUnconfirmed || HasConnectionAlert || ShowExitRecovery);
     public bool SmpHeroIsOn => SimpleStatusIsOn && !SmpHeroIsError && !ShowExitRecovery;
-    public bool SmpHeroIsBusy => (IsConnecting || IsApplying) && !SmpHeroIsError;
+    public bool SmpHeroIsBusy => (IsConnecting || IsApplying || IsSimpleConnectActive) && !SmpHeroIsError;
     public bool SmpHeroIsIdle => !SmpHeroIsOn && !SmpHeroIsBusy && !SmpHeroIsError && !SmpHeroIsWarn;
 
     public string SmpHomeTitle => SmpHeroIsError
@@ -1577,7 +1651,7 @@ public partial class MainWindowViewModel
         {
             if (SmpHeroIsError) return SmpErrorText;
             if (SmpStopUnconfirmed) return Strings.TunnelStopUnconfirmed;
-            if (IsConnecting) return SmpSubscriptionsRefreshing
+            if (IsConnecting || IsSimpleConnectActive) return SmpSubscriptionsRefreshing
                 ? (IsRussian ? "Обновляем список серверов…" : "Updating server list…")
                 : _homeServerCheckGeneration == _connectionGeneration ? Core.Localization.Strings.SmpAutoPickChecking
                 : Strings.SmpStatusConnectingHint;
@@ -1700,6 +1774,7 @@ public partial class MainWindowViewModel
         nameof(SmpHeroIsError), nameof(SmpHeroIsWarn), nameof(SmpHeroIsOn), nameof(SmpHeroIsBusy), nameof(SmpHeroIsIdle),
         nameof(SmpHomeTitle), nameof(SmpHomeSubline), nameof(SmpConfigName), nameof(SmpConfigKind),
         nameof(SmpConfigServer), nameof(SmpHasConfigServer), nameof(SimpleConfigModeSummary), nameof(SimplePendingSummary),
+        nameof(CanCancelSimpleConnect), nameof(SmpWaitCtaText),
     };
 
     private void RaiseSimpleHomeProps()
@@ -1719,6 +1794,7 @@ public partial class MainWindowViewModel
                 case nameof(IsConnected):
                 case nameof(IsRussian):
                 case nameof(IsConnecting):
+                case nameof(IsSimpleConnectActive):
                 case nameof(IsApplying):
                 case nameof(IsTestingServers):
                 case nameof(IsDeepTestingServers):
