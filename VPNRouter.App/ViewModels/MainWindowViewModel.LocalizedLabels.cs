@@ -100,6 +100,8 @@ public partial class MainWindowViewModel
     public string LblServerModeCustom => Strings.CustomConfigJson;
     public string LblToolZapret => Strings.TabZapret;
     public string LblToolZapret2 => Strings.TabZapret2;
+    public string L_TipToolZapret => Strings.TipToolZapret;
+    public string L_TipToolZapret2 => Strings.TipToolZapret2;
     public string LblToolTgProxy => Strings.TabTgWsProxy;
     public string LblDpiBypassTab => Strings.TabZapret;
     public string LblDpiDescription => IsRussian

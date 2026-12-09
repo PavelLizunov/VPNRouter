@@ -42,295 +42,298 @@
     <Grid RowDefinitions="*,Auto" x:DataType="vm:Zapret2ViewModel">
 
         <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" AllowAutoHide="False">
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto" Margin="16,8,16,16" MaxWidth="560">
-            <StackPanel Grid.Row="0" Spacing="8">
+        <StackPanel Spacing="12" Margin="16,8,16,16" MaxWidth="560">
 
-                    <StackPanel IsVisible="{Binding IsZapretDownloading}" Spacing="6">
-                        <ProgressBar IsIndeterminate="True"
-                                     Height="3"
-                                     CornerRadius="{StaticResource RadiusXs}"
-                                     Foreground="{DynamicResource AccentSolidBrush}"/>
-                        <TextBlock Text="{Binding ZapretStatus}"
-                                   TextWrapping="Wrap"
-                                   FontSize="10"
-                                   Foreground="{DynamicResource TextMutedBrush}"/>
-                    </StackPanel>
-
-                    <Border IsVisible="{Binding HasZapretAvBlockToast}"
-                            Padding="10,8" CornerRadius="{StaticResource RadiusSm}"
-                            Background="{DynamicResource DangerBgBrush}"
-                            BorderBrush="{DynamicResource DangerBorderBrush}"
-                            BorderThickness="1">
-                        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
-                            <TextBlock Grid.Column="0" icons:PictogramText.Icons="warning" icons:PictogramText.Text="!"
-                                       Foreground="{DynamicResource DangerFgBrush}"
-                                       FontSize="14" FontWeight="Bold"
-                                       VerticalAlignment="Top"/>
-                            <TextBlock Grid.Column="1" TextWrapping="Wrap"
-                                       FontSize="10"
-                                       Foreground="{DynamicResource DangerFgBrush}"
-                                       VerticalAlignment="Center"
-                                       Text="{Binding ZapretAvBlockToast}"/>
-                            <Button Grid.Column="2"
-                                    Content="{Binding L_ZapretAvBlockCopyPath}"
-                                    Command="{Binding CopyZapretWhitelistPathCommand}"
-                                    Padding="8,2" MinHeight="0" FontSize="10"
-                                    Background="Transparent"
-                                    BorderBrush="{DynamicResource DangerBorderBrush}"
-                                    BorderThickness="1"
-                                    Foreground="{DynamicResource DangerFgBrush}"
-                                    VerticalAlignment="Center"/>
-                            <Button Grid.Column="3" icons:PictogramText.Icons="close" icons:PictogramText.Content="X"
-                                    Command="{Binding DismissZapretAvBlockToastCommand}"
-                                    Padding="6,2" MinHeight="0" FontSize="10"
-                                    Background="Transparent" BorderThickness="0"
-                                    Foreground="{DynamicResource DangerFgBrush}"
-                                    VerticalAlignment="Center"
-                                    ToolTip.Tip="{Binding L_TipDismiss}" AutomationProperties.Name="{Binding L_TipDismiss}"/>
-                        </Grid>
-                    </Border>
-
-                    <StackPanel HorizontalAlignment="Stretch" MaxWidth="400" Margin="0,12,0,4">
-                        <icons:StatusEmblem HorizontalAlignment="Center" IconId="shield-bolt"
-                                            IsOn="{Binding ZapretEnabled}"
-                                            IsError="{Binding HasZapretAvBlockToast}">
-                            <icons:StatusEmblem.IsBusy>
-                                <MultiBinding Converter="{x:Static BoolConverters.Or}">
-                                    <Binding Path="IsZapretProbing"/>
-                                    <Binding Path="IsZapretDownloading"/>
-                                </MultiBinding>
-                            </icons:StatusEmblem.IsBusy>
-                        </icons:StatusEmblem>
-                        <TextBlock Classes="hk-state" Classes.on="{Binding ZapretEnabled}" Margin="0,22,0,0"
-                                   Text="{Binding LblZapretHeroTitle}"/>
-                        <TextBlock Classes="hk-subline" Margin="0,6,0,0" Text="{Binding LblZapretHeroLede}"/>
-
-                        <Button Classes="hk-cta" Classes.stop="{Binding ZapretEnabled}" Margin="0,20,0,0"
-                                Command="{Binding ZapretOneClickCommand}"
-                                IsEnabled="{Binding IsZapretMagicButtonEnabled}"
-                                AutomationProperties.Name="{Binding LblZapretMagicButton}">
-                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <icons:Pictogram Id="play" IsVisible="{Binding !ZapretEnabled}"/>
-                                <icons:Pictogram Id="stop" IsVisible="{Binding ZapretEnabled}"/>
-                                <TextBlock Text="{Binding LblZapretMagicButton}" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-
-                        <StackPanel IsVisible="{Binding IsZapretProbing}"
-                                    Spacing="6"
-                                    HorizontalAlignment="Center">
-                            <ProgressBar IsIndeterminate="True"
-                                         Height="3"
-                                         Width="240"
-                                         CornerRadius="{StaticResource RadiusXs}"
-                                         Foreground="{DynamicResource AccentSolidBrush}"/>
-                            <TextBlock Text="{Binding LblZapretProbeElapsed}"
-                                       FontSize="10"
-                                       Foreground="{DynamicResource TextMutedBrush}"
-                                       TextAlignment="Center"
-                                       HorizontalAlignment="Center"/>
-                            <Button Content="{Binding L_ZapretCancelProbeButton}"
-                                    Command="{Binding CancelZapretProbeCommand}"
-                                    FontSize="10" Padding="10,3"
-                                    CornerRadius="{StaticResource RadiusSm}"
-                                    HorizontalAlignment="Center"
-                                    Background="Transparent"
-                                    BorderBrush="{DynamicResource DangerBorderBrush}"
-                                    BorderThickness="1"
-                                    Foreground="{DynamicResource DangerSolidBrush}"/>
-                        </StackPanel>
-
-                        <Border Classes="hk-card" Margin="0,16,0,0" Padding="14,12,14,12"
-                                IsVisible="{Binding HasZapretStrategiesForQuickStart}">
-                            <StackPanel Spacing="10">
-                                <TextBlock Classes="hk-label" Text="{Binding L_ZapretSecStrategy}"/>
-                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                    <ComboBox Grid.Column="0"
-                                                  ItemsSource="{Binding ZapretStrategiesDisplay}"
-                                                  SelectedIndex="{Binding ZapretStrategyIndex}"
-                                                  FontSize="12"
-                                                  MinHeight="36"
-                                                  Padding="10,4"
-                                                  CornerRadius="{StaticResource RadiusLg}"
-                                                  HorizontalAlignment="Stretch"
-                                                  icons:PictogramText.Tip="{Binding LblStrategyBadgeLegend}">
-                                            <ComboBox.ItemTemplate>
-                                                <DataTemplate DataType="vm:ZapretStrategyDisplayItem">
-                                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                                        <TextBlock icons:PictogramText.Icons="check,warning,error,untested,timer" icons:PictogramText.Text="{Binding Glyph}"
-                                                                   FontSize="10"
-                                                                   MinWidth="40"
-                                                                   Classes.zglyph-success="{Binding IsSuccess}"
-                                                                   Classes.zglyph-warning="{Binding IsWarning}"
-                                                                   Classes.zglyph-danger="{Binding IsDanger}"
-                                                                   Classes.zglyph-muted="{Binding IsMuted}"
-                                                                   Classes.zglyph-stale="{Binding IsStale}"/>
-                                                        <TextBlock Text="{Binding NameText}"
-                                                                   FontSize="10"
-                                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                    </StackPanel>
-                                                </DataTemplate>
-                                            </ComboBox.ItemTemplate>
-                                        </ComboBox>
-                                    <Button Grid.Column="1" Classes="hk-soft"
-                                        MinHeight="36" Padding="12,0"
-                                        Command="{Binding StartZapretWithSelectedStrategyCommand}"
-                                        IsEnabled="{Binding IsZapretMagicButtonEnabled}"
-                                        ToolTip.Tip="{Binding L_ZapretStartSelectedStrategyHint}"
-                                        AutomationProperties.Name="{Binding LblZapretRunSelected}">
-                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <icons:Pictogram Id="play" Width="12" Height="12" VerticalAlignment="Center"/>
-                                        <TextBlock Text="{Binding LblZapretRunSelected}" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </Button>
-                                </Grid>
-                                <WrapPanel IsVisible="{Binding HasZapretStrategiesForQuickStart}"
-                                           HorizontalAlignment="Left"
-                                           ItemSpacing="10"
-                                           Margin="0,2,0,0">
-                                    <StackPanel Orientation="Horizontal" Spacing="3">
-                                        <TextBlock icons:PictogramText.Icons="check" icons:PictogramText.Text="✓" FontSize="10" Classes="zglyph-success"/>
-                                        <TextBlock Text="{Binding LblLegendWorking}" FontSize="9" Foreground="{DynamicResource TextMutedBrush}"/>
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="3">
-                                        <TextBlock icons:PictogramText.Icons="warning" icons:PictogramText.Text="⚠" FontSize="10" Classes="zglyph-warning"/>
-                                        <TextBlock Text="{Binding LblLegendPartial}" FontSize="9" Foreground="{DynamicResource TextMutedBrush}"/>
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="3">
-                                        <TextBlock icons:PictogramText.Icons="error" icons:PictogramText.Text="✗" FontSize="10" Classes="zglyph-danger"/>
-                                        <TextBlock Text="{Binding LblLegendFailed}" FontSize="9" Foreground="{DynamicResource TextMutedBrush}"/>
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="3">
-                                        <TextBlock icons:PictogramText.Icons="untested" icons:PictogramText.Text="◌" FontSize="10" Classes="zglyph-muted"/>
-                                        <TextBlock Text="{Binding LblLegendUntested}" FontSize="9" Foreground="{DynamicResource TextMutedBrush}"/>
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="3">
-                                        <TextBlock icons:PictogramText.Icons="timer" icons:PictogramText.Text="⏱" FontSize="10" Classes="zglyph-stale"/>
-                                        <TextBlock Text="{Binding LblLegendStale}" FontSize="9" Foreground="{DynamicResource TextMutedBrush}"/>
-                                    </StackPanel>
-                                </WrapPanel>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-
-                    <Grid IsVisible="{Binding IsZapretSummaryVisible}"
-                          ColumnDefinitions="*,Auto"
-                          Margin="0,4,0,0">
-                        <TextBlock Grid.Column="0"
-                                   Text="{Binding LblZapretSummarySubtext}"
-                                   FontSize="10"
-                                   TextWrapping="NoWrap"
-                                   TextTrimming="CharacterEllipsis"
-                                   VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextMutedBrush}"/>
-                        <Button Grid.Column="1"
-                                Content="{Binding L_ZapretReverifyButton}"
-                                Command="{Binding ForceFreshProbeCommand}"
-                                IsEnabled="{Binding IsZapretMagicButtonEnabled}"
-                                ToolTip.Tip="{Binding L_ZapretReverifyHint}"
-                                FontSize="10" Padding="8,3"
-                                CornerRadius="{StaticResource RadiusSm}"
-                                VerticalAlignment="Center"
-                                Background="{DynamicResource AccentBgSubtleBrush}"
-                                Foreground="{DynamicResource AccentFgBrush}"
-                                BorderBrush="{DynamicResource AccentBorderBrush}"
-                                BorderThickness="1"/>
-                    </Grid>
-
+            <StackPanel IsVisible="{Binding IsZapretDownloading}" Spacing="6">
+                <ProgressBar IsIndeterminate="True"
+                             Height="3"
+                             CornerRadius="{StaticResource RadiusXs}"
+                             Foreground="{DynamicResource AccentSolidBrush}"/>
+                <TextBlock Text="{Binding ZapretStatus}"
+                           TextWrapping="Wrap"
+                           FontSize="10"
+                           Foreground="{DynamicResource TextMutedBrush}"/>
             </StackPanel>
 
-            <Border Grid.Row="1" Classes="hk-seg-track" Margin="0,8,0,0">
-            <UniformGrid Rows="1" Columns="4">
-                <RadioButton Classes="hk-seg" GroupName="Zapret2Tabs" IsChecked="{Binding IsZapretTab0, Mode=OneWay}"
-                                 Command="{Binding SetZapretTabCommand}" CommandParameter="0"
-                                 Content="{Binding L_ZapretSecStrategy}"/>
-                <RadioButton Classes="hk-seg" GroupName="Zapret2Tabs" IsChecked="{Binding IsZapretTab1, Mode=OneWay}"
-                                 Command="{Binding SetZapretTabCommand}" CommandParameter="1"
-                                 Content="{Binding L_ZapretSecHosts}"/>
-                <RadioButton Classes="hk-seg" GroupName="Zapret2Tabs" IsChecked="{Binding IsZapretTab2, Mode=OneWay}"
-                                 Command="{Binding SetZapretTabCommand}" CommandParameter="2"
-                                 Content="{Binding L_ZapretSecFilters}"/>
-                <RadioButton Classes="hk-seg" GroupName="Zapret2Tabs" IsChecked="{Binding IsZapretTab3, Mode=OneWay}"
-                                 Command="{Binding SetZapretTabCommand}" CommandParameter="3"
-                                 Content="{Binding L_ZapretSecAdvanced}"/>
-            </UniformGrid>
+            <Border IsVisible="{Binding HasZapretAvBlockToast}"
+                    Padding="10,8" CornerRadius="{StaticResource RadiusSm}"
+                    Background="{DynamicResource DangerBgBrush}"
+                    BorderBrush="{DynamicResource DangerBorderBrush}"
+                    BorderThickness="1">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0" icons:PictogramText.Icons="warning" icons:PictogramText.Text="!"
+                               Foreground="{DynamicResource DangerFgBrush}"
+                               FontSize="14" FontWeight="Bold"
+                               VerticalAlignment="Top"/>
+                    <TextBlock Grid.Column="1" TextWrapping="Wrap"
+                               FontSize="10"
+                               Foreground="{DynamicResource DangerFgBrush}"
+                               VerticalAlignment="Center"
+                               Text="{Binding ZapretAvBlockToast}"/>
+                    <Button Grid.Column="2"
+                            Content="{Binding L_ZapretAvBlockCopyPath}"
+                            Command="{Binding CopyZapretWhitelistPathCommand}"
+                            Padding="8,2" MinHeight="0" FontSize="10"
+                            Background="Transparent"
+                            BorderBrush="{DynamicResource DangerBorderBrush}"
+                            BorderThickness="1"
+                            Foreground="{DynamicResource DangerFgBrush}"
+                            VerticalAlignment="Center"/>
+                    <Button Grid.Column="3" icons:PictogramText.Icons="close" icons:PictogramText.Content="X"
+                            Command="{Binding DismissZapretAvBlockToastCommand}"
+                            Padding="6,2" MinHeight="0" FontSize="10"
+                            Background="Transparent" BorderThickness="0"
+                            Foreground="{DynamicResource DangerFgBrush}"
+                            VerticalAlignment="Center"
+                            ToolTip.Tip="{Binding L_TipDismiss}" AutomationProperties.Name="{Binding L_TipDismiss}"/>
+                </Grid>
             </Border>
 
-            <Border Grid.Row="3" Classes="hk-card" Margin="0,12,0,0" Padding="2">
-                <Panel>
+            <Border IsVisible="{Binding IsOtherZapretEditionRunning}"
+                    Padding="10,7" CornerRadius="{StaticResource RadiusSm}"
+                    Background="{DynamicResource AccentBgSubtleBrush}"
+                    BorderBrush="{DynamicResource AccentBorderBrush}"
+                    BorderThickness="1">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <icons:Pictogram Grid.Column="0" Id="info" Width="14" Height="14"
+                                     Foreground="{DynamicResource AccentFgBrush}"
+                                     VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" Text="{Binding LblOtherZapretEditionNotice}"
+                               TextWrapping="Wrap" FontSize="10"
+                               Foreground="{DynamicResource AccentFgBrush}"
+                               VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
 
-                        <ScrollViewer IsVisible="{Binding IsZapretTab0}"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      VerticalScrollBarVisibility="Auto">
-                            <StackPanel Spacing="10" Margin="10,8,10,10">
-                                <TextBlock Classes="hk-hint" Text="{Binding L_ZapretSecStrategyDesc}"/>
-                                <ComboBox ItemsSource="{Binding ZapretStrategiesDisplay}"
-                                          SelectedIndex="{Binding ZapretStrategyIndex}"
-                                          IsVisible="{Binding !HasZapretStrategiesForQuickStart}"
-                                          HorizontalAlignment="Stretch"
-                                          MinHeight="36" CornerRadius="{StaticResource RadiusLg}"
-                                          Padding="10,4" FontSize="12">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate DataType="vm:ZapretStrategyDisplayItem">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <TextBlock icons:PictogramText.Icons="check,warning,error,untested,timer" icons:PictogramText.Text="{Binding Glyph}"
-                                                           FontSize="11"
-                                                           MinWidth="44"
-                                                           Classes.zglyph-success="{Binding IsSuccess}"
-                                                           Classes.zglyph-warning="{Binding IsWarning}"
-                                                           Classes.zglyph-danger="{Binding IsDanger}"
-                                                           Classes.zglyph-muted="{Binding IsMuted}"
-                                                           Classes.zglyph-stale="{Binding IsStale}"/>
-                                                <TextBlock Text="{Binding NameText}"
-                                                           FontSize="11"
-                                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
-                                <TextBlock Classes="hk-hint" Text="{Binding ZapretVersionText}" VerticalAlignment="Center"/>
-                                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-                                    <Button Grid.Column="0" Classes="hk-soft"
-                                            MinHeight="34" Padding="8,6"
-                                            HorizontalAlignment="Stretch"
-                                            HorizontalContentAlignment="Center"
-                                            Command="{Binding UpdateZapretCommand}"
-                                            IsEnabled="{Binding IsZapretMagicButtonEnabled}"
-                                            AutomationProperties.Name="{Binding LblUpdateZapret}">
-                                        <TextBlock Text="{Binding LblUpdateZapret}" TextWrapping="Wrap" TextAlignment="Center"/>
-                                    </Button>
-                                    <Button Grid.Column="1" Classes="hk-soft"
-                                            MinHeight="34" Padding="8,6"
-                                            HorizontalAlignment="Stretch"
-                                            HorizontalContentAlignment="Center"
-                                            Command="{Binding UpdateIpSetListCommand}"
-                                            IsEnabled="{Binding !IsZapretActionRunning}"
-                                            AutomationProperties.Name="{Binding L_UpdateIpSet}">
-                                        <TextBlock Text="{Binding L_UpdateIpSet}" TextWrapping="Wrap" TextAlignment="Center"/>
-                                    </Button>
-                                </Grid>
-                                <TextBox Text="{Binding ZapretCustomArgs}"
-                                         IsVisible="{Binding IsCustomStrategy}"
-                                         PlaceholderText="{Binding L_WmZapretCustomArgs}"
-                                         FontSize="10" Padding="8,5"
-                                         AcceptsReturn="True" MinHeight="50" MaxHeight="80"/>
-                                <CheckBox IsChecked="{Binding ZapretAutoUpdateCheck}"
-                                          AutomationProperties.Name="{Binding L_AutoUpdateCheckLabel}"
-                                          ToolTip.Tip="{Binding L_TipZapretAutoUpdate}"
-                                          FontSize="10" MinHeight="0" Padding="4,0">
-                                    <TextBlock Text="{Binding L_AutoUpdateCheckLabel}"
-                                               TextWrapping="Wrap" FontSize="10"/>
-                                </CheckBox>
-                            </StackPanel>
-                        </ScrollViewer>
+            <StackPanel HorizontalAlignment="Stretch" MaxWidth="420" Margin="0,10,0,0">
+                <icons:StatusEmblem HorizontalAlignment="Center" IconId="zap"
+                                    IsOn="{Binding ZapretEnabled}"
+                                    IsError="{Binding HasZapretAvBlockToast}">
+                    <icons:StatusEmblem.IsBusy>
+                        <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                            <Binding Path="IsZapretProbing"/>
+                            <Binding Path="IsZapretDownloading"/>
+                        </MultiBinding>
+                    </icons:StatusEmblem.IsBusy>
+                </icons:StatusEmblem>
 
-                        <ScrollViewer IsVisible="{Binding IsZapretTab1}"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      VerticalScrollBarVisibility="Auto">
-                            <StackPanel Spacing="6">
-                                <TextBlock Text="{Binding L_ZapretSecHostsDesc}"
-                                           TextWrapping="Wrap" FontSize="10"
-                                           Foreground="{DynamicResource TextMutedBrush}"/>
+                <Border HorizontalAlignment="Center" Margin="0,12,0,0"
+                        Padding="10,3" CornerRadius="{StaticResource RadiusPill}"
+                        Background="{DynamicResource AccentBgSubtleBrush}"
+                        BorderBrush="{DynamicResource AccentBorderBrush}"
+                        BorderThickness="1">
+                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <icons:Pictogram Id="zap" Width="11" Height="11"
+                                         Foreground="{DynamicResource AccentFgBrush}"
+                                         VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding LblZapretEditionBadge}"
+                                   FontSize="10" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AccentFgBrush}"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Classes="hk-state" Classes.on="{Binding ZapretEnabled}" Margin="0,10,0,0"
+                           Text="{Binding LblZapretHeroTitle}"/>
+                <TextBlock Classes="hk-subline" Margin="0,6,0,0" Text="{Binding LblZapretHeroLede}"/>
+
+                <Button Classes="hk-cta" Classes.stop="{Binding ZapretEnabled}" Margin="0,18,0,0"
+                        Command="{Binding ZapretOneClickCommand}"
+                        IsEnabled="{Binding IsZapretMagicButtonEnabled}"
+                        AutomationProperties.Name="{Binding LblZapretMagicButton}">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <icons:Pictogram Id="play" IsVisible="{Binding !ZapretEnabled}"/>
+                        <icons:Pictogram Id="stop" IsVisible="{Binding ZapretEnabled}"/>
+                        <TextBlock Text="{Binding LblZapretMagicButton}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <StackPanel IsVisible="{Binding IsZapretProbing}"
+                            Spacing="6" Margin="0,10,0,0"
+                            HorizontalAlignment="Center">
+                    <ProgressBar IsIndeterminate="True"
+                                 Height="3"
+                                 Width="240"
+                                 CornerRadius="{StaticResource RadiusXs}"
+                                 Foreground="{DynamicResource AccentSolidBrush}"/>
+                    <TextBlock Text="{Binding LblZapretProbeElapsed}"
+                               FontSize="10"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               TextAlignment="Center"
+                               HorizontalAlignment="Center"/>
+                    <Button Content="{Binding L_ZapretCancelProbeButton}"
+                            Command="{Binding CancelZapretProbeCommand}"
+                            FontSize="10" Padding="10,3"
+                            CornerRadius="{StaticResource RadiusSm}"
+                            HorizontalAlignment="Center"
+                            Background="Transparent"
+                            BorderBrush="{DynamicResource DangerBorderBrush}"
+                            BorderThickness="1"
+                            Foreground="{DynamicResource DangerSolidBrush}"/>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- Single Quick Control card (shown once Zapret 2 package is installed): Strategy + Run + Reverify + YouTube WS -->
+            <Border Classes="hk-card" Padding="14,12,14,12" MaxWidth="420" HorizontalAlignment="Stretch"
+                    IsVisible="{Binding IsQuickControlVisible}">
+                <StackPanel Spacing="10">
+                    <TextBlock Classes="hk-label" Text="{Binding L_Zapret2QuickControlHeader}"/>
+
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{Binding L_ZapretSecStrategy}" FontSize="10" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                            <ComboBox Grid.Column="0"
+                                      ItemsSource="{Binding ZapretStrategiesDisplay}"
+                                      SelectedIndex="{Binding ZapretStrategyIndex}"
+                                      FontSize="12"
+                                      MinHeight="36"
+                                      Padding="10,4"
+                                      CornerRadius="{StaticResource RadiusLg}"
+                                      HorizontalAlignment="Stretch"
+                                      icons:PictogramText.Tip="{Binding LblStrategyBadgeLegend}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate DataType="vm:ZapretStrategyDisplayItem">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBlock icons:PictogramText.Icons="check,warning,error,untested,timer" icons:PictogramText.Text="{Binding Glyph}"
+                                                       FontSize="10"
+                                                       MinWidth="40"
+                                                       Classes.zglyph-success="{Binding IsSuccess}"
+                                                       Classes.zglyph-warning="{Binding IsWarning}"
+                                                       Classes.zglyph-danger="{Binding IsDanger}"
+                                                       Classes.zglyph-muted="{Binding IsMuted}"
+                                                       Classes.zglyph-stale="{Binding IsStale}"/>
+                                            <TextBlock Text="{Binding NameText}"
+                                                       FontSize="10"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button Grid.Column="1" Classes="hk-soft"
+                                    MinHeight="36" Padding="10,0"
+                                    Command="{Binding StartZapretWithSelectedStrategyCommand}"
+                                    IsEnabled="{Binding IsZapretMagicButtonEnabled}"
+                                    ToolTip.Tip="{Binding L_ZapretStartSelectedStrategyHint}"
+                                    AutomationProperties.Name="{Binding LblZapretRunSelected}">
+                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                    <icons:Pictogram Id="play" Width="12" Height="12" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding LblZapretRunSelected}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Grid.Column="2" Classes="hk-soft"
+                                    MinHeight="36" Width="36" Padding="0"
+                                    HorizontalContentAlignment="Center"
+                                    Command="{Binding ForceFreshProbeCommand}"
+                                    IsEnabled="{Binding IsZapretMagicButtonEnabled}"
+                                    ToolTip.Tip="{Binding L_ZapretReverifyHint}"
+                                    AutomationProperties.Name="{Binding L_ZapretReverifyButton}">
+                                <icons:Pictogram Id="refresh" Width="14" Height="14" VerticalAlignment="Center"/>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+
+                    <TextBox Text="{Binding ZapretCustomArgs}"
+                             IsVisible="{Binding IsCustomStrategy}"
+                             PlaceholderText="{Binding L_WmZapretCustomArgs}"
+                             FontSize="10" Padding="8,5"
+                             AcceptsReturn="True" MinHeight="48" MaxHeight="80"/>
+
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{Binding L_YoutubeWsFilter}" FontSize="10" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <ComboBox x:Name="YoutubeWsModePicker"
+                                  SelectedIndex="{Binding YoutubeWsModeIndex, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch"
+                                  MinHeight="34" CornerRadius="{StaticResource RadiusLg}"
+                                  Padding="10,4" FontSize="11">
+                            <ComboBoxItem Content="{Binding L_YoutubeWsDisabled}"/>
+                            <ComboBoxItem Content="{Binding L_YoutubeWsDisorder}"/>
+                            <ComboBoxItem Content="{Binding L_YoutubeWsDisorder2}"/>
+                            <ComboBoxItem Content="{Binding L_YoutubeWsFake}"/>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <TextBlock IsVisible="{Binding IsZapretSummaryVisible}"
+                               Text="{Binding LblZapretSummarySubtext}"
+                               FontSize="10"
+                               TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextMutedBrush}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Collapsible Advanced Settings & Diagnostics (collapsed by default for a clean primary flow) -->
+            <StackPanel Spacing="8" MaxWidth="420" HorizontalAlignment="Stretch">
+                <Button x:Name="Zapret2AdvancedToggleButton"
+                        Command="{Binding ToggleAdvancedCommand}"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch"
+                        Background="{DynamicResource SurfaceSunkenBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource RadiusLg}"
+                        Padding="12,8"
+                        Cursor="Hand"
+                        AutomationProperties.Name="{Binding L_Zapret2AdvancedToggle}">
+                    <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                        <TextBlock Grid.Column="0" Text="{Binding L_Zapret2AdvancedToggle}"
+                                   FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center"/>
+                        <icons:Pictogram Grid.Column="1" Id="chevron-right" Width="14" Height="14"
+                                         IsVisible="{Binding !IsAdvancedExpanded}"
+                                         Foreground="{DynamicResource TextMutedBrush}"
+                                         VerticalAlignment="Center"/>
+                        <icons:Pictogram Grid.Column="1" Id="chevron-down" Width="14" Height="14"
+                                         IsVisible="{Binding IsAdvancedExpanded}"
+                                         Foreground="{DynamicResource TextMutedBrush}"
+                                         VerticalAlignment="Center"/>
+                    </Grid>
+                </Button>
+
+                <StackPanel IsVisible="{Binding IsAdvancedExpanded}" Spacing="10">
+                    <Border Classes="hk-seg-track">
+                        <UniformGrid Rows="1" Columns="3">
+                            <RadioButton Classes="hk-seg" GroupName="Zapret2Tabs" IsChecked="{Binding IsZapretTab0, Mode=OneWay}"
+                                         Command="{Binding SetZapretTabCommand}" CommandParameter="0"
+                                         Content="{Binding L_Zapret2TabFiltersHosts}"/>
+                            <RadioButton Classes="hk-seg" GroupName="Zapret2Tabs" IsChecked="{Binding IsZapretTab1, Mode=OneWay}"
+                                         Command="{Binding SetZapretTabCommand}" CommandParameter="1"
+                                         Content="{Binding L_Zapret2TabPackageService}"/>
+                            <RadioButton Classes="hk-seg" GroupName="Zapret2Tabs" IsChecked="{Binding IsZapretTab2, Mode=OneWay}"
+                                         Command="{Binding SetZapretTabCommand}" CommandParameter="2"
+                                         Content="{Binding L_Zapret2TabDiagnostics}"/>
+                        </UniformGrid>
+                    </Border>
+
+                    <Border Classes="hk-card" Padding="12,10">
+                        <Panel>
+                            <!-- Tab 0: Filters & Hosts -->
+                            <StackPanel IsVisible="{Binding IsZapretTab0}" Spacing="8">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="{Binding L_GameFilter}" FontWeight="SemiBold" FontSize="10"/>
+                                    <ComboBox x:Name="Zapret2GameFilterModePicker"
+                                              SelectedIndex="{Binding GameFilterModeIndex, Mode=TwoWay}"
+                                              PlaceholderText="{Binding L_GameFilterDefault}"
+                                              HorizontalAlignment="Stretch"
+                                              Padding="8,5" FontSize="11">
+                                        <ComboBoxItem Content="{Binding L_GameFilterOff}"/>
+                                        <ComboBoxItem Content="{Binding L_GameFilterAll}"/>
+                                        <ComboBoxItem Content="{Binding L_GameFilterTcp}"/>
+                                        <ComboBoxItem Content="{Binding L_GameFilterUdp}"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="{Binding L_IpSetFilter}" FontWeight="SemiBold" FontSize="10"/>
+                                    <ComboBox SelectedIndex="{Binding IpSetModeIndex}"
+                                              HorizontalAlignment="Stretch"
+                                              Padding="8,5" FontSize="11">
+                                        <ComboBoxItem Content="{Binding L_IpSetAny}"/>
+                                        <ComboBoxItem Content="{Binding L_IpSetLoaded}"/>
+                                        <ComboBoxItem Content="{Binding L_IpSetNone}"/>
+                                    </ComboBox>
+                                </StackPanel>
                                 <Border Padding="10,8" CornerRadius="{StaticResource RadiusSm}"
                                         Background="{DynamicResource SurfaceSunkenBrush}">
                                     <StackPanel Spacing="4">
@@ -364,66 +367,108 @@
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
-                        </ScrollViewer>
 
-                        <ScrollViewer IsVisible="{Binding IsZapretTab2}"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      VerticalScrollBarVisibility="Auto">
-                            <StackPanel Spacing="6">
-                                <TextBlock Text="{Binding L_ZapretSecFiltersDesc}"
-                                           TextWrapping="Wrap" FontSize="10"
-                                           Foreground="{DynamicResource TextMutedBrush}"/>
-                                <StackPanel Spacing="4">
-                                    <TextBlock Text="{Binding L_GameFilter}"
-                                               FontWeight="SemiBold" FontSize="10"/>
-                                    <ComboBox x:Name="Zapret2GameFilterModePicker"
-                                              SelectedIndex="{Binding GameFilterModeIndex, Mode=TwoWay}"
-                                              PlaceholderText="{Binding L_GameFilterDefault}"
-                                              HorizontalAlignment="Stretch"
-                                              Padding="8,5" FontSize="11">
-                                        <ComboBoxItem Content="{Binding L_GameFilterOff}"/>
-                                        <ComboBoxItem Content="{Binding L_GameFilterAll}"/>
-                                        <ComboBoxItem Content="{Binding L_GameFilterTcp}"/>
-                                        <ComboBoxItem Content="{Binding L_GameFilterUdp}"/>
-                                    </ComboBox>
-                                </StackPanel>
-                                <StackPanel Spacing="4">
-                                    <TextBlock Text="{Binding L_IpSetFilter}"
-                                               FontWeight="SemiBold" FontSize="10"/>
-                                    <ComboBox SelectedIndex="{Binding IpSetModeIndex}"
-                                              HorizontalAlignment="Stretch"
-                                              Padding="8,5" FontSize="11">
-                                        <ComboBoxItem Content="{Binding L_IpSetAny}"/>
-                                        <ComboBoxItem Content="{Binding L_IpSetLoaded}"/>
-                                        <ComboBoxItem Content="{Binding L_IpSetNone}"/>
-                                    </ComboBox>
-                                </StackPanel>
-                                <StackPanel Spacing="4">
-                                    <TextBlock Text="{Binding L_YoutubeWsFilter}"
-                                               FontWeight="SemiBold" FontSize="10"/>
-                                    <ComboBox x:Name="YoutubeWsModePicker"
-                                              SelectedIndex="{Binding YoutubeWsModeIndex, Mode=TwoWay}"
-                                              HorizontalAlignment="Stretch"
-                                              Padding="8,5" FontSize="11">
-                                        <ComboBoxItem Content="{Binding L_YoutubeWsDisabled}"/>
-                                        <ComboBoxItem Content="{Binding L_YoutubeWsDisorder}"/>
-                                        <ComboBoxItem Content="{Binding L_YoutubeWsDisorder2}"/>
-                                        <ComboBoxItem Content="{Binding L_YoutubeWsFake}"/>
-                                    </ComboBox>
-                                </StackPanel>
-                            </StackPanel>
-                        </ScrollViewer>
-
-                        <ScrollViewer IsVisible="{Binding IsZapretTab3}"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      VerticalScrollBarVisibility="Auto">
-                            <StackPanel Spacing="6">
-                                <Button Content="{Binding L_RunDiagnostics}"
-                                        Command="{Binding RunZapretDiagnosticsCommand}"
-                                        IsEnabled="{Binding !IsZapretActionRunning}"
+                            <!-- Tab 1: Package & Service -->
+                            <StackPanel IsVisible="{Binding IsZapretTab1}" Spacing="8">
+                                <TextBlock Classes="hk-hint" Text="{Binding ZapretVersionText}"/>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                    <Button Grid.Column="0" Classes="hk-soft"
+                                            MinHeight="34" Padding="8,6"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            Command="{Binding UpdateZapretCommand}"
+                                            IsEnabled="{Binding IsZapretMagicButtonEnabled}"
+                                            AutomationProperties.Name="{Binding LblUpdateZapret}">
+                                        <TextBlock Text="{Binding LblUpdateZapret}" TextWrapping="Wrap" TextAlignment="Center"/>
+                                    </Button>
+                                    <Button Grid.Column="1" Classes="hk-soft"
+                                            MinHeight="34" Padding="8,6"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            Command="{Binding UpdateIpSetListCommand}"
+                                            IsEnabled="{Binding !IsZapretActionRunning}"
+                                            AutomationProperties.Name="{Binding L_UpdateIpSet}">
+                                        <TextBlock Text="{Binding L_UpdateIpSet}" TextWrapping="Wrap" TextAlignment="Center"/>
+                                    </Button>
+                                </Grid>
+                                <CheckBox IsChecked="{Binding ZapretAutoUpdateCheck}"
+                                          AutomationProperties.Name="{Binding L_AutoUpdateCheckLabel}"
+                                          ToolTip.Tip="{Binding L_TipZapretAutoUpdate}"
+                                          FontSize="10" MinHeight="0" Padding="4,0">
+                                    <TextBlock Text="{Binding L_AutoUpdateCheckLabel}"
+                                               TextWrapping="Wrap" FontSize="10"/>
+                                </CheckBox>
+                                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,2"/>
+                                <Button Content="{Binding L_ZapretApplyServiceStrategy}"
+                                        Command="{Binding ApplyZapretServiceStrategyCommand}"
+                                        IsEnabled="{Binding IsZapretMagicButtonEnabled}"
                                         HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Center"
-                                        FontSize="10" Padding="8,4"
+                                        FontSize="10" Padding="8,5"
+                                        CornerRadius="{StaticResource RadiusSm}"/>
+                                <Button Content="{Binding L_RemoveServiceLabel}"
+                                        Command="{Binding RemoveZapretServiceCommand}"
+                                        IsEnabled="{Binding IsZapretMagicButtonEnabled}"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Center"
+                                        FontSize="10" Padding="8,5"
+                                        CornerRadius="{StaticResource RadiusSm}"
+                                        Classes="danger-soft"/>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                    <Button Grid.Column="0" Content="{Binding LblAutostartSection}"
+                                            Command="{Binding Parent.OpenAutostartSettingsCommand}"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            FontSize="10" Padding="8,4"
+                                            CornerRadius="{StaticResource RadiusSm}"/>
+                                    <Button Grid.Column="1" Content="{Binding L_OpenFolder}"
+                                            Command="{Binding OpenZapretFolderCommand}"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            FontSize="10" Padding="8,4"
+                                            CornerRadius="{StaticResource RadiusSm}"/>
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- Tab 2: Diagnostics -->
+                            <StackPanel IsVisible="{Binding IsZapretTab2}" Spacing="8">
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                    <Button Grid.Column="0" Content="{Binding L_RunTestsLabel}"
+                                            Command="{Binding RunZapretTestsCommand}"
+                                            IsEnabled="{Binding IsZapretMagicButtonEnabled}"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            FontSize="10" Padding="8,5"
+                                            CornerRadius="{StaticResource RadiusSm}"/>
+                                    <Button Grid.Column="1" Content="{Binding L_RunDiagnostics}"
+                                            Command="{Binding RunZapretDiagnosticsCommand}"
+                                            IsEnabled="{Binding !IsZapretActionRunning}"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            FontSize="10" Padding="8,5"
+                                            CornerRadius="{StaticResource RadiusSm}"/>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                    <Button Grid.Column="0" Content="{Binding L_ClearDiscordCache}"
+                                            Command="{Binding ClearDiscordCacheCommand}"
+                                            IsEnabled="{Binding !IsZapretActionRunning}"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            FontSize="10" Padding="8,5"
+                                            CornerRadius="{StaticResource RadiusSm}"/>
+                                    <Button Grid.Column="1" Content="{Binding L_ZapretClearCacheButton}"
+                                            Command="{Binding ClearZapretCacheCommand}"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            FontSize="10" Padding="8,5"
+                                            CornerRadius="{StaticResource RadiusSm}"/>
+                                </Grid>
+                                <Button Content="{Binding LblOpenProbeLog}"
+                                        Command="{Binding OpenProbeLogCommand}"
+                                        IsVisible="{Binding HasLastProbeLog}"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Center"
+                                        FontSize="10" Padding="8,5"
                                         CornerRadius="{StaticResource RadiusSm}"/>
                                 <Border IsVisible="{Binding ZapretActionOutput.Count}"
                                         Padding="8" MaxHeight="200"
@@ -450,96 +495,26 @@
                                         </ScrollViewer>
                                     </StackPanel>
                                 </Border>
-                                <Button Content="{Binding L_ClearDiscordCache}"
-                                        Command="{Binding ClearDiscordCacheCommand}"
-                                        IsEnabled="{Binding !IsZapretActionRunning}"
-                                        HorizontalAlignment="Stretch"
-                                        HorizontalContentAlignment="Center"
-                                        FontSize="10" Padding="8,4"
-                                        CornerRadius="{StaticResource RadiusSm}"/>
-                                <Button Content="{Binding L_RunTestsLabel}"
-                                        Command="{Binding RunZapretTestsCommand}"
-                                        IsEnabled="{Binding IsZapretMagicButtonEnabled}"
-                                        HorizontalAlignment="Stretch"
-                                        HorizontalContentAlignment="Center"
-                                        FontSize="10" Padding="8,4"
-                                        CornerRadius="{StaticResource RadiusSm}"/>
-                                <Button Content="{Binding L_RemoveServiceLabel}"
-                                        Command="{Binding RemoveZapretServiceCommand}"
-                                        IsEnabled="{Binding IsZapretMagicButtonEnabled}"
-                                        HorizontalAlignment="Stretch"
-                                        HorizontalContentAlignment="Center"
-                                        FontSize="10" Padding="8,4"
-                                        CornerRadius="{StaticResource RadiusSm}"
-                                        Classes="danger-soft"/>
-                                <Button Content="{Binding LblOpenProbeLog}"
-                                        Command="{Binding OpenProbeLogCommand}"
-                                        IsVisible="{Binding HasLastProbeLog}"
-                                        HorizontalAlignment="Stretch"
-                                        HorizontalContentAlignment="Center"
-                                        FontSize="10" Padding="8,4"
-                                        CornerRadius="{StaticResource RadiusSm}"/>
-                                <Button Content="{Binding L_OpenServiceMenu}"
-                                        ToolTip.Tip="{Binding L_TipOpenServiceMenu}"
-                                        HorizontalAlignment="Stretch"
-                                        HorizontalContentAlignment="Center"
-                                        FontSize="10" Padding="8,4"
-                                        CornerRadius="{StaticResource RadiusSm}">
-                                    <Button.Flyout>
-                                        <MenuFlyout>
-                                            <MenuItem Header="{Binding LblUpdateZapret}" Command="{Binding UpdateZapretCommand}"
-                                                      IsEnabled="{Binding IsZapretMagicButtonEnabled}"/>
-                                            <MenuItem Header="{Binding L_ZapretSecStrategy}" Command="{Binding SetZapretTabCommand}" CommandParameter="0"/>
-                                            <MenuItem Header="{Binding L_ZapretApplyServiceStrategy}"
-                                                      Command="{Binding ApplyZapretServiceStrategyCommand}" IsEnabled="{Binding IsZapretMagicButtonEnabled}"/>
-                                            <MenuItem Header="{Binding L_RemoveServiceLabel}" Command="{Binding RemoveZapretServiceCommand}"
-                                                      IsEnabled="{Binding IsZapretMagicButtonEnabled}"/>
-                                            <MenuItem Header="{Binding LblAutostartSection}" Command="{Binding Parent.OpenAutostartSettingsCommand}"/>
-                                        </MenuFlyout>
-                                    </Button.Flyout>
-                                </Button>
-                                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,0">
-                                    <Button Content="{Binding L_OpenFolder}"
-                                            Command="{Binding OpenZapretFolderCommand}"
-                                            FontSize="10" Padding="8,4"
-                                            CornerRadius="{StaticResource RadiusSm}"/>
-                                    <Button Content="{Binding L_OpenGitHub}"
+                                <TextBlock Text="{Binding LblZapretCacheStatus}"
+                                           FontSize="10"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextMutedBrush}"/>
+                                <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                                    <TextBlock Grid.Column="0" Text="Flowseal/zapret-discord-youtube (2.0 / winws2)"
+                                               FontSize="9" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextMutedBrush}"/>
+                                    <Button Grid.Column="1" Content="{Binding L_OpenGitHub}"
                                             Command="{Binding OpenZapretGitHubCommand}"
-                                            FontSize="10" Padding="8,4"
+                                            FontSize="10" Padding="8,3"
                                             CornerRadius="{StaticResource RadiusSm}"/>
-                                </StackPanel>
-                                <TextBlock Text="Flowseal/zapret-discord-youtube (2.0 / winws2)"
-                                           FontSize="9"
-                                           Foreground="{DynamicResource TextMutedBrush}"
-                                           HorizontalAlignment="Left"/>
-
-                                <Border Margin="0,8,0,0" Padding="0,8,0,0"
-                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                        BorderThickness="0,1,0,0">
-                                    <StackPanel Spacing="6">
-                                        <WrapPanel ItemSpacing="6" LineSpacing="6">
-                                            <Button Content="{Binding L_ZapretForceFreshProbeButton}"
-                                                    Command="{Binding ForceFreshProbeCommand}"
-                                                    IsEnabled="{Binding IsZapretMagicButtonEnabled}"
-                                                    FontSize="10" Padding="8,4"
-                                                    CornerRadius="{StaticResource RadiusSm}"/>
-                                            <Button Content="{Binding L_ZapretClearCacheButton}"
-                                                    Command="{Binding ClearZapretCacheCommand}"
-                                                    FontSize="10" Padding="8,4"
-                                                    CornerRadius="{StaticResource RadiusSm}"/>
-                                        </WrapPanel>
-                                        <TextBlock Text="{Binding LblZapretCacheStatus}"
-                                                   FontSize="10"
-                                                   TextWrapping="Wrap"
-                                                   Foreground="{DynamicResource TextMutedBrush}"/>
-                                    </StackPanel>
-                                </Border>
+                                </Grid>
                             </StackPanel>
-                        </ScrollViewer>
+                        </Panel>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
 
-                </Panel>
-            </Border>
-        </Grid>
+        </StackPanel>
         </ScrollViewer>
 
         <Border Grid.Row="1" Padding="14,7,14,8"

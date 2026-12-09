@@ -467,6 +467,27 @@ public static class Strings
     public static string YoutubeWsDisorder => global::VPNRouter.Core.Localization.Strings.YoutubeWsDisorder;
     public static string YoutubeWsDisorder2 => global::VPNRouter.Core.Localization.Strings.YoutubeWsDisorder2;
     public static string YoutubeWsFake => global::VPNRouter.Core.Localization.Strings.YoutubeWsFake;
+    public static string TipToolZapret => global::VPNRouter.Core.Localization.Strings.TipToolZapret;
+    public static string TipToolZapret2 => global::VPNRouter.Core.Localization.Strings.TipToolZapret2;
+    public static string Zapret1EditionBadge(string? version) => global::VPNRouter.Core.Localization.Strings.Zapret1EditionBadge(version);
+    public static string Zapret2EditionBadge(string? version) => global::VPNRouter.Core.Localization.Strings.Zapret2EditionBadge(version);
+    public static string Zapret2TitleStopped => global::VPNRouter.Core.Localization.Strings.Zapret2TitleStopped;
+    public static string Zapret2TitleProbing => global::VPNRouter.Core.Localization.Strings.Zapret2TitleProbing;
+    public static string Zapret2TitleRunning(string strategy) => global::VPNRouter.Core.Localization.Strings.Zapret2TitleRunning(strategy);
+    public static string Zapret2LedeStoppedNotInstalled => global::VPNRouter.Core.Localization.Strings.Zapret2LedeStoppedNotInstalled;
+    public static string Zapret2LedeStoppedInstalled => global::VPNRouter.Core.Localization.Strings.Zapret2LedeStoppedInstalled;
+    public static string Zapret2LedeRunning => global::VPNRouter.Core.Localization.Strings.Zapret2LedeRunning;
+    public static string Zapret2StartButtonNotInstalled => global::VPNRouter.Core.Localization.Strings.Zapret2StartButtonNotInstalled;
+    public static string Zapret2StartButtonInstalled => global::VPNRouter.Core.Localization.Strings.Zapret2StartButtonInstalled;
+    public static string Zapret2StopButton => global::VPNRouter.Core.Localization.Strings.Zapret2StopButton;
+    public static string ZapretOtherEditionRunningNotice(string otherEdition, string thisEdition) =>
+        global::VPNRouter.Core.Localization.Strings.ZapretOtherEditionRunningNotice(otherEdition, thisEdition);
+    public static string Zapret2QuickControlHeader => global::VPNRouter.Core.Localization.Strings.Zapret2QuickControlHeader;
+    public static string Zapret2AdvancedToggle => global::VPNRouter.Core.Localization.Strings.Zapret2AdvancedToggle;
+    public static string Zapret2TabFiltersHosts => global::VPNRouter.Core.Localization.Strings.Zapret2TabFiltersHosts;
+    public static string Zapret2TabPackageService => global::VPNRouter.Core.Localization.Strings.Zapret2TabPackageService;
+    public static string Zapret2TabDiagnostics => global::VPNRouter.Core.Localization.Strings.Zapret2TabDiagnostics;
+    public static string Zapret2YoutubeWsRestartHint => global::VPNRouter.Core.Localization.Strings.Zapret2YoutubeWsRestartHint;
 
     public static string UpdateIpSet => global::VPNRouter.Core.Localization.Strings.UpdateIpSet;
     public static string AutoUpdateCheckLabel => global::VPNRouter.Core.Localization.Strings.AutoUpdateCheckLabel;
