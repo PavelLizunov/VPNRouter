@@ -2350,8 +2350,8 @@ public sealed class SimpleConnectStatusTests
                 view.Capture("simple-home-autopick-no-alternative-ru-360");
                 Assert.Single(starts);
                 Assert.Equal(Strings.SmpAutoPick, vm.SmpConfigKind);
-                Assert.Equal(Strings.SmpAutoPickFailed, vm.SmpErrorText);
-                Assert.Equal(Strings.SmpAutoPickFailed, vm.StatusText);
+                Assert.Equal(Strings.SmpAutoPickPoolExhausted, vm.SmpErrorText);
+                Assert.Equal(Strings.SmpAutoPickPoolExhausted, vm.StatusText);
 
                 vm.CategoryProbe = (row, _, _) => Task.FromResult(row.Server == alternative.Server
                     ? new DeepVerifyResult(true, 30, null, null)
@@ -2390,6 +2390,72 @@ public sealed class SimpleConnectStatusTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData("last-connects", 4)]
+    [InlineData("exhausted", 4)]
+    [InlineData("local-startup-error", 2)]
+    public async Task HomeAutoConnectTriesDistinctEndpointsUntilConnectedOrExhausted(string result, int expectedStarts)
+    {
+        var servers = Enumerable.Range(1, 4)
+            .Select(index => Entry($"Server {index}", $"server{index}.invalid")).ToArray();
+        var duplicate = Entry("Mirrored first server", "SERVER1.invalid");
+        var feed = new SubscriptionEntry
+        {
+            Url = "https://feed.invalid/full-retry", Servers = [servers[0], duplicate, .. servers.Skip(1)],
+            LastRefreshedAt = DateTimeOffset.UtcNow,
+        };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(servers[0]),
+        };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        var oldHttp = SubscriptionFetcher.Http;
+        var starts = new List<string>();
+        var probes = new ConcurrentQueue<string>();
+        try
+        {
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, "", statusCode: 503);
+            vm.CategoryProbe = (row, _, _) =>
+            {
+                probes.Enqueue(row.Server);
+                return Task.FromResult(new DeepVerifyResult(true, 25, null, null));
+            };
+            vm.SimpleTunnelStart = (snapshot, _, _) =>
+            {
+                starts.Add(Generate(snapshot).Server.Address);
+                var outcome = (result, starts.Count) switch
+                {
+                    ("last-connects", 4) => TwoPhaseStartOutcome.Connected,
+                    ("local-startup-error", 2) => TwoPhaseStartOutcome.PhaseATimeout,
+                    _ => TwoPhaseStartOutcome.PhaseBTimeout,
+                };
+                return Task.FromResult((Task.CompletedTask, outcome));
+            };
+
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(expectedStarts, starts.Count);
+            Assert.Equal(servers[0].Server, starts[0]);
+            Assert.Equal(expectedStarts, starts.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.DoesNotContain(duplicate.Server, probes);
+            Assert.Equal(result == "last-connects", vm.IsConnected);
+            Assert.False(vm.IsConnecting);
+            Assert.True(vm.AutoPickSelected);
+            if (result == "exhausted") Assert.Equal(Strings.SmpAutoPickPoolExhausted, vm.SmpErrorText);
+        }
+        finally
+        {
+            SubscriptionFetcher.Http = oldHttp;
+        }
+    }
+
     [AvaloniaFact]
     public async Task HomeConnectProbesPastHangingLeadingCandidates()
     {
@@ -2415,7 +2481,6 @@ public sealed class SimpleConnectStatusTests
         using var vm = CreateVm(store);
         vm.HomeVerifyPreferredLimit = TimeSpan.FromMilliseconds(80);
         vm.HomeVerifyCandidateLimit = TimeSpan.FromMilliseconds(80);
-        vm.HomeVerifyBatchLimit = TimeSpan.FromSeconds(5);
         var oldHttp = SubscriptionFetcher.Http;
         var probed = new ConcurrentQueue<string>();
         var starts = new List<AppSettings>();

@@ -27,3 +27,11 @@ pre-verification batch deadline can also miss candidates later in a large pool.
   exhaustion, duplicate endpoints, per-candidate bounds and a local failure.
 - Review cancellation and stop ownership. Check Home status and 360 px
   screenshots in Windows CI. Live acceptance uses an authorized candidate.
+
+## Outcome
+
+The per-click retry loop shares a case-insensitive host and port exclusion
+set. It reports subscription exhaustion separately from failed pre-connect
+verification. The regression covers success on the fourth distinct endpoint,
+four readiness failures, duplicate exclusion and a Phase A stop. Static
+checks passed. Hosted verification is pending.
