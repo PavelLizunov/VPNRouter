@@ -105,7 +105,7 @@ public sealed class ZapretConflictTests : IDisposable
         Assert.Contains("WinDivert", actions);
 
         // Own protected V2 WinDivert driver must NOT be reported as a conflict.
-        var ownDriver = new FakeRegistration(new(@"\??\C:\Program Files\VPNRouter Zapret Runtime\zapret2\bin\WinDivert64.sys", 1, 3))
+        var ownDriver = new FakeRegistration(new(@"\??\" + Path.Combine(TestPaths.ProtectedBinV2!, "WinDivert64.sys"), 1, 3))
         {
             IsActive = true
         };
