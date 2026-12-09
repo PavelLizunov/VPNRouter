@@ -154,6 +154,7 @@ public static partial class Strings
     internal static string SmpAutoPickOnConnect => Ru ? "Выберет сервер при подключении" : "Picks a server when you connect";
     internal static string SmpAutoPickChecking => Ru ? "Проверяем серверы…" : "Checking servers…";
     internal static string SmpAutoPickFailed => Ru ? "Не удалось подтвердить ни один сервер. Выбор не изменён." : "No server could be verified. Your selection is unchanged.";
+    internal static string SmpAutoPickPoolExhausted => Ru ? "Не удалось подключиться ни к одному серверу подписки." : "Could not connect to any server in the subscription.";
     internal static string SmpAutoPickProgress(int completed, int total) => Ru
         ? $"Проверено {completed} из {total}. Нажмите для отмены."
         : $"Checked {completed} of {total}. Tap to cancel.";

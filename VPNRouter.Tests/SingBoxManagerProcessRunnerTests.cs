@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using VPNRouter.App.ViewModels.Internals;
 using VPNRouter.Core;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
@@ -249,6 +250,34 @@ public sealed class SingBoxManagerProcessRunnerTests : IDisposable
             Assert.Equal(originalGeneration + (writerFirst ? 0 : 1), manager.SpawnGeneration);
             if (!writerFirst) Revoke();
             Assert.True(launcher.IsCacheRevoked(feed.Url, null));
+        }
+        finally { File.Delete(exe); }
+    }
+
+    [Fact]
+    public void VerifiedNetworkChangeAtFinalSpawnAdmission_PreventsColdLaunch()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The fixture uses the direct Windows launch path.");
+        var runner = new FakeProcessRunner();
+        var currentNetwork = 1;
+        var checks = 0;
+        var admission = new VerifiedLaunchAdmission(() => currentNetwork == 1);
+        string exe = CreateStubExe();
+        try
+        {
+            using var manager = BuildManager(runner, exe);
+            bool MayLaunch()
+            {
+                if (++checks == 2) currentNetwork++;
+                return admission.IsCurrent();
+            }
+
+            Assert.Throws<TunnelLaunchRejectedException>(() => manager.StartWithJson("{}", MayLaunch));
+
+            Assert.Equal(2, checks);
+            Assert.True(admission.Rejected);
+            Assert.Empty(runner.StartCalls);
+            Assert.False(manager.HasActiveTunnel);
         }
         finally { File.Delete(exe); }
     }

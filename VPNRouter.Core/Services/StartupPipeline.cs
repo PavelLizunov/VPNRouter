@@ -14,6 +14,12 @@ internal sealed class TunnelExitedDuringStartupException() :
 {
 }
 
+internal sealed class SelectedOutboundRejectedException() : InvalidOperationException(Diagnostic)
+{
+    internal const string Diagnostic =
+        "VPN startup rejected: check the selected server or choose another (pre_start_check_failed).";
+}
+
 public sealed record StartupContext(
     AppSettings Settings,
     StartupMode Mode,
@@ -747,6 +753,9 @@ internal sealed class StartupPipeline
             preCheck.OffendingField);
 
         var failover = _host.WireFailover(sanityCheck);
+        if (failover.DefersReplacementSelection)
+            throw new SelectedOutboundRejectedException();
+
         var outcome = await failover.HandleDeadConfigAsync(
             preCheck.Reason ?? "dead config", ct);
 
@@ -760,9 +769,8 @@ internal sealed class StartupPipeline
             return true;
         }
 
-        const string rejected = "VPN startup rejected: check the selected server or choose another (pre_start_check_failed).";
-        _host.OnWarning(rejected);
-        throw new InvalidOperationException(rejected);
+        _host.OnWarning(SelectedOutboundRejectedException.Diagnostic);
+        throw new InvalidOperationException(SelectedOutboundRejectedException.Diagnostic);
     }
 
     private Task DeployAndSetupFirewallPhaseAsync(

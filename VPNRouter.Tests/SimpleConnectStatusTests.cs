@@ -2350,8 +2350,8 @@ public sealed class SimpleConnectStatusTests
                 view.Capture("simple-home-autopick-no-alternative-ru-360");
                 Assert.Single(starts);
                 Assert.Equal(Strings.SmpAutoPick, vm.SmpConfigKind);
-                Assert.Equal(Strings.SmpAutoPickFailed, vm.SmpErrorText);
-                Assert.Equal(Strings.SmpAutoPickFailed, vm.StatusText);
+                Assert.Equal(Strings.SmpAutoPickPoolExhausted, vm.SmpErrorText);
+                Assert.Equal(Strings.SmpAutoPickPoolExhausted, vm.StatusText);
 
                 vm.CategoryProbe = (row, _, _) => Task.FromResult(row.Server == alternative.Server
                     ? new DeepVerifyResult(true, 30, null, null)
@@ -2390,6 +2390,88 @@ public sealed class SimpleConnectStatusTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData("last-connects", 4)]
+    [InlineData("exhausted", 4)]
+    [InlineData("local-startup-error", 2)]
+    [InlineData("network-interrupted", 1)]
+    [InlineData("intent-interrupted", 1)]
+    [InlineData("pre-start-rejected", 2)]
+    public async Task HomeAutoConnectTriesDistinctEndpointsUntilConnectedOrExhausted(string result, int expectedStarts)
+    {
+        var servers = Enumerable.Range(1, 4)
+            .Select(index => Entry($"Server {index}", $"server{index}.invalid")).ToArray();
+        var duplicate = Entry("Mirrored first server", "SERVER1.invalid");
+        var feed = new SubscriptionEntry
+        {
+            Url = "https://feed.invalid/full-retry", Servers = [servers[0], duplicate, .. servers.Skip(1)],
+            LastRefreshedAt = DateTimeOffset.UtcNow,
+        };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(servers[0]),
+        };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        var oldHttp = SubscriptionFetcher.Http;
+        var starts = new List<string>();
+        var probes = new ConcurrentQueue<string>();
+        try
+        {
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, "", statusCode: 503);
+            vm.CategoryProbe = async (row, _, _) =>
+            {
+                probes.Enqueue(row.Server);
+                if (row.Server != servers[0].Server)
+                {
+                    if (result == "network-interrupted") vm.OnAutoPickNetworkChanged(null, EventArgs.Empty);
+                    if (result == "intent-interrupted")
+                        await Dispatcher.UIThread.InvokeAsync(() => vm.ConnectionIntentIndex = 3);
+                }
+                return new DeepVerifyResult(true, 25, null, null);
+            };
+            vm.SimpleTunnelStart = (snapshot, _, _) =>
+            {
+                starts.Add(Generate(snapshot).Server.Address);
+                if (result == "pre-start-rejected" && starts.Count == 1)
+                    throw new SelectedOutboundRejectedException();
+                var outcome = (result, starts.Count) switch
+                {
+                    ("last-connects", 4) or ("pre-start-rejected", 2) => TwoPhaseStartOutcome.Connected,
+                    ("local-startup-error", 2) => TwoPhaseStartOutcome.PhaseATimeout,
+                    _ => TwoPhaseStartOutcome.PhaseBTimeout,
+                };
+                return Task.FromResult((Task.CompletedTask, outcome));
+            };
+
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(expectedStarts, starts.Count);
+            Assert.Equal(servers[0].Server, starts[0]);
+            Assert.Equal(expectedStarts, starts.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+            Assert.DoesNotContain(duplicate.Server, probes);
+            Assert.Equal(result is "last-connects" or "pre-start-rejected", vm.IsConnected);
+            Assert.False(vm.IsConnecting);
+            Assert.True(vm.AutoPickSelected);
+            if (result == "exhausted") Assert.Equal(Strings.SmpAutoPickPoolExhausted, vm.SmpErrorText);
+            if (result is "network-interrupted" or "intent-interrupted")
+            {
+                Assert.Equal(Strings.SmpAutoPickInterrupted, vm.SmpErrorText);
+                Assert.Equal(Strings.SmpAutoPickInterrupted, vm.StatusText);
+            }
+        }
+        finally
+        {
+            SubscriptionFetcher.Http = oldHttp;
+        }
+    }
+
     [AvaloniaFact]
     public async Task HomeConnectProbesPastHangingLeadingCandidates()
     {
@@ -2415,7 +2497,6 @@ public sealed class SimpleConnectStatusTests
         using var vm = CreateVm(store);
         vm.HomeVerifyPreferredLimit = TimeSpan.FromMilliseconds(80);
         vm.HomeVerifyCandidateLimit = TimeSpan.FromMilliseconds(80);
-        vm.HomeVerifyBatchLimit = TimeSpan.FromSeconds(5);
         var oldHttp = SubscriptionFetcher.Http;
         var probed = new ConcurrentQueue<string>();
         var starts = new List<AppSettings>();
@@ -2979,6 +3060,198 @@ public sealed class SimpleConnectStatusTests
             Assert.False(notice.IsEffectivelyVisible);
         }
         finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task HomeAutoConnectTriesAnotherProtocolAtTheSameHostAndPort()
+    {
+        var tcp = Entry("TCP 443", "shared.invalid");
+        var mirrored = Entry("Mirrored TCP 443", "SHARED.invalid");
+        var udp = new VlessServerEntry
+        {
+            Name = "UDP 443",
+            Server = "shared.invalid",
+            Port = 443,
+            Protocol = "hysteria2",
+            Password = "fixture-password",
+        };
+        var unreachable = Entry("Unreachable", "unreachable.invalid");
+        var feed = new SubscriptionEntry
+        {
+            Url = "https://feed.invalid/same-host", Servers = [tcp, mirrored, udp, unreachable],
+            LastRefreshedAt = DateTimeOffset.UtcNow,
+        };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(tcp),
+        };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        var oldHttp = SubscriptionFetcher.Http;
+        var starts = new List<AppSettings>();
+        var probes = new ConcurrentQueue<string>();
+        try
+        {
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, "", statusCode: 503);
+            vm.CategoryProbe = (row, _, _) =>
+            {
+                probes.Enqueue(row.Server);
+                return Task.FromResult(row.Server == unreachable.Server
+                    ? DeepVerifyResult.Failed("fixture unreachable")
+                    : new DeepVerifyResult(true, 21, null, null));
+            };
+            vm.SimpleTunnelStart = (snapshot, _, _) =>
+            {
+                starts.Add(snapshot);
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.PhaseBTimeout));
+            };
+
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
+
+            Assert.Equal(2, starts.Count);
+            Assert.Equal(tcp.Name, starts[0].App.ActiveSubscriptionServer);
+            // A UDP Hysteria2 outbound at the same host and port is a different route: it is tried.
+            Assert.Equal(udp.Name, starts[1].App.ActiveSubscriptionServer);
+            Assert.Equal("hysteria2", starts[1].Vless.Servers.Single(row => row.Name == udp.Name).Protocol);
+            // The mirrored row is the same outbound, so it is not probed again.
+            Assert.DoesNotContain(mirrored.Server, probes);
+            Assert.Equal(Strings.SmpAutoPickPoolExhausted, vm.SmpErrorText);
+        }
+        finally
+        {
+            SubscriptionFetcher.Http = oldHttp;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task RankedConnectRetryReusesCompletedProbesWithinOneClick()
+    {
+        var servers = Enumerable.Range(1, 5)
+            .Select(index => Entry($"Server {index}", $"ranked{index}.invalid")).ToArray();
+        var feed = new SubscriptionEntry
+        {
+            Url = "https://feed.invalid/probe-reuse", Servers = servers.ToList(),
+            LastRefreshedAt = DateTimeOffset.UtcNow,
+        };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.ConnectionIntent = "compatibility";
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(servers[0]),
+        };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        var oldHttp = SubscriptionFetcher.Http;
+        var starts = new List<AppSettings>();
+        var probes = new ConcurrentQueue<string>();
+        var latency = servers
+            .Select((server, index) => (server.Server, Ms: 60 - index * 5))
+            .ToDictionary(pair => pair.Server, pair => pair.Ms, StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, "", statusCode: 503);
+            vm.CategoryProbe = (row, _, _) =>
+            {
+                probes.Enqueue(row.Name);
+                return Task.FromResult(new DeepVerifyResult(true, latency[row.Server], null, null));
+            };
+            vm.SimpleTunnelStart = (snapshot, _, _) =>
+            {
+                starts.Add(snapshot);
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.PhaseBTimeout));
+            };
+
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
+
+            // One ranked click probes each candidate once; every retry reuses its completed verdict.
+            Assert.Equal(servers.Length, starts.Count);
+            Assert.Equal(servers.Length, probes.Count);
+            Assert.Equal(servers.Select(server => server.Name),
+                probes.OrderBy(name => name, StringComparer.Ordinal));
+            Assert.Equal(Strings.SmpAutoPickPoolExhausted, vm.SmpErrorText);
+
+            // A new network generation invalidates the completed verdicts for the next click.
+            vm.OnAutoPickNetworkChanged(null, EventArgs.Empty);
+            probes.Clear();
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
+            Assert.Equal(servers.Length, probes.Count);
+        }
+        finally
+        {
+            SubscriptionFetcher.Http = oldHttp;
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NetworkChangeAfterVerifiedProbeBeforeLaunchAdmissionReportsInterruption(
+        bool cachedMeasurement)
+    {
+        var first = Entry("First", "first.invalid");
+        var alternative = Entry("Alternative", "alternative.invalid");
+        var feed = new SubscriptionEntry
+        {
+            Url = "https://feed.invalid/stale-launch", Servers = [first, alternative],
+            LastRefreshedAt = DateTimeOffset.UtcNow,
+        };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(first),
+        };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        var oldHttp = SubscriptionFetcher.Http;
+        var starts = 0;
+        try
+        {
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, "", statusCode: 503);
+            vm.CategoryProbe = (row, _, _) => Task.FromResult(row.Server == first.Server
+                ? new DeepVerifyResult(true, 20, null, null)
+                : DeepVerifyResult.Failed("fixture unreachable"));
+            if (cachedMeasurement)
+            {
+                Assert.NotNull(await vm.ConfirmVerifiedServerAsync(TestContext.Current.CancellationToken));
+                Assert.True(vm.AutoPickSelected);
+            }
+            vm.SimpleTunnelStart = (_, _, _) =>
+            {
+                starts++;
+                // The network changes while the guarded startup is still awaiting cold start.
+                vm.OnAutoPickNetworkChanged(null, EventArgs.Empty);
+                // This is what the engine's final launch admission asks before it spawns.
+                Assert.NotNull(vm.PendingVerifiedLaunch);
+                Assert.False(vm.PendingVerifiedLaunch!.IsCurrent());
+                throw new TunnelLaunchRejectedException();
+            };
+
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
+
+            Assert.Equal(1, starts);
+            Assert.False(vm.IsConnected);
+            Assert.False(vm.IsConnecting);
+            Assert.Equal(Strings.SmpAutoPickInterrupted, vm.SmpErrorText);
+            Assert.Equal(Strings.SmpAutoPickInterrupted, vm.StatusText);
+            Assert.Null(vm.PendingVerifiedLaunch);
+        }
+        finally
+        {
+            SubscriptionFetcher.Http = oldHttp;
+        }
     }
 
     private static MainWindowViewModel CreateVm(InMemorySettingsStore store) => new(store)

@@ -19,6 +19,12 @@ public sealed class AutoFailoverEngine
     internal Func<bool>? IsCurrentIntent { get; init; }
     internal Func<bool>? IsSelectionConfirmed { get; init; }
 
+    // When set, the caller that began this start still owns which outbound launches (the desktop
+    // Connect retry loop owns it until typed readiness). Core must not choose a replacement, and
+    // must not reintroduce a row that caller already excluded, on its own.
+    internal Func<bool>? ReplacementSelectionDeferred { get; init; }
+    internal bool DefersReplacementSelection => ReplacementSelectionDeferred?.Invoke() == true;
+
     // When set, the replacement is the fastest candidate that answers a quick probe, not the first in list order.
     internal Func<VlessServerEntry, CancellationToken, Task<ServerProbeResult>>? ProbeCandidate { get; init; }
 
@@ -73,6 +79,13 @@ public sealed class AutoFailoverEngine
         Func<CancellationToken, Task<bool>>? restart, Func<bool>? canReplace)
     {
         _logger?.Warning("[AutoFailover] Dead config reported");
+
+        if (DefersReplacementSelection)
+        {
+            _logger?.Information(
+                "[AutoFailover] Replacement selection is owned by the caller that started this session — keeping the current exit");
+            return new FailoverOutcome(Switched: false, NewActiveServer: null, UserFacingMessage: null);
+        }
 
         var rejected = TryRejectBeforeSwitch(reason, out var pool);
         if (rejected != null)

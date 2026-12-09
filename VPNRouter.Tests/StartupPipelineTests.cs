@@ -176,6 +176,42 @@ public sealed class StartupPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task PreStartCheck_DeferredReplacementSelectionKeepsTheCallerSelectedExit()
+    {
+        const string config = """{"outbounds":[]}""";
+        const string diagnostic = "VPN startup rejected: check the selected server or choose another (pre_start_check_failed).";
+        var selected = MakeServer("caller-selected", "selected.invalid");
+        var alternative = MakeServer("caller-alternative", "alternative.invalid");
+        var settings = BuildBaseSettings("subscribe");
+        settings.App.Subscriptions = [new SubscriptionEntry
+        {
+            Enabled = true,
+            Url = "https://feed.invalid/replacement-ownership",
+            Servers = [selected, alternative],
+        }];
+        settings.App.ActiveSubscriptionId = settings.App.Subscriptions[0].Id;
+        settings.App.ActiveSubscriptionServer = selected.Name;
+        settings.Vless.ActiveServer = selected.Name;
+        var host = new TestStartupHost
+        {
+            Failover = new AutoFailoverEngine(settings, new ConfigSanityCheck())
+            {
+                ReplacementSelectionDeferred = () => true,
+            },
+        };
+        var pipeline = new StartupPipeline(host, _store);
+
+        var failure = await Assert.ThrowsAsync<SelectedOutboundRejectedException>(() =>
+            pipeline.PreStartChecksPhaseAsync(settings, config, TestContext.Current.CancellationToken));
+
+        Assert.Equal(diagnostic, failure.Message);
+        Assert.False(host.AutoFailoverInvoked);
+        Assert.Equal(selected.Name, settings.Vless.ActiveServer);
+        Assert.Equal(selected.Name, settings.App.ActiveSubscriptionServer);
+        Assert.Equal(0, _store.SaveCount);
+    }
+
+    [Fact]
     public async Task RejectedManualServer_DetailsReachOnlyTheFailoverUi()
     {
         const string manualName = "fixture-manual-selection";
