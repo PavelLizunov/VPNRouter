@@ -508,6 +508,8 @@ public partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(SimpleCtaIsConnecting))]
     [NotifyPropertyChangedFor(nameof(SimpleCtaIsConnected))]
     [NotifyPropertyChangedFor(nameof(SimpleCtaIsDisconnected))]
+    [NotifyPropertyChangedFor(nameof(CanCancelSimpleConnect))]
+    [NotifyPropertyChangedFor(nameof(SmpWaitCtaText))]
     private bool _isApplying;
     private int _routingSettingsRevision;
     public bool CanApplyAppChanges => IsConnected && !IsConnecting && !IsApplying;

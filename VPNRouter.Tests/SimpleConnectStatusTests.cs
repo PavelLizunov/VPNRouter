@@ -3254,6 +3254,155 @@ public sealed class SimpleConnectStatusTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task GeneralConnectRetryReusesAlreadyVerifiedProbeWithoutExtraProbes()
+    {
+        var preferred = Entry("Preferred Dead", "dead.invalid");
+        var firstWinner = Entry("First Winner", "winner1.invalid");
+        var secondWinner = Entry("Second Winner", "winner2.invalid");
+        var untouched = Entry("Untouched Tail", "tail.invalid");
+        var feed = new SubscriptionEntry
+        {
+            Url = "https://feed.invalid/general-reuse",
+            Servers = [preferred, firstWinner, secondWinner, untouched],
+            LastRefreshedAt = DateTimeOffset.UtcNow,
+        };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.ConnectionIntent = "general";
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(preferred),
+        };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        var oldHttp = SubscriptionFetcher.Http;
+        var starts = new List<string>();
+        var probed = new ConcurrentQueue<string>();
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePair = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ct = TestContext.Current.CancellationToken;
+        try
+        {
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, "", statusCode: 503);
+            vm.CategoryProbe = async (row, _, _) =>
+            {
+                probed.Enqueue(row.Name);
+                if (row.Server == preferred.Server)
+                    return DeepVerifyResult.Failed("preferred dead");
+                if (row.Server == firstWinner.Server)
+                {
+                    firstEntered.TrySetResult();
+                    if (secondEntered.Task.IsCompleted) releasePair.TrySetResult();
+                    await releasePair.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                    return new DeepVerifyResult(true, 15, null, null);
+                }
+                if (row.Server == secondWinner.Server)
+                {
+                    secondEntered.TrySetResult();
+                    if (firstEntered.Task.IsCompleted) releasePair.TrySetResult();
+                    await releasePair.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                    return new DeepVerifyResult(true, 25, null, null);
+                }
+                return new DeepVerifyResult(true, 40, null, null);
+            };
+            vm.SimpleTunnelStart = (snapshot, _, _) =>
+            {
+                var name = snapshot.App.ActiveSubscriptionServer ?? string.Empty;
+                starts.Add(name);
+                return Task.FromResult((Task.CompletedTask,
+                    name == firstWinner.Name ? TwoPhaseStartOutcome.PhaseBTimeout : TwoPhaseStartOutcome.Connected));
+            };
+
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(10), ct);
+
+            Assert.True(vm.IsConnected);
+            Assert.Equal([firstWinner.Name, secondWinner.Name], starts);
+            // Retry #2 must immediately reuse secondWinner's completed verdict without probing untouched tail servers.
+            Assert.DoesNotContain(untouched.Name, probed);
+        }
+        finally
+        {
+            SubscriptionFetcher.Http = oldHttp;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task SimpleConnectCancelStopsLongPoolScanAndReturnsIdleCleanly()
+    {
+        var first = Entry("Slow 1", "slow1.invalid");
+        var second = Entry("Slow 2", "slow2.invalid");
+        var feed = new SubscriptionEntry
+        {
+            Url = "https://feed.invalid/cancel-scan",
+            Servers = [first, second],
+            LastRefreshedAt = DateTimeOffset.UtcNow,
+        };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(first),
+        };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        using var view = new OpenPage(vm, width: 360);
+        var window = Assert.IsType<Window>(TopLevel.GetTopLevel(view.Page));
+        var oldHttp = SubscriptionFetcher.Http;
+        var probeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var starts = 0;
+        var ct = TestContext.Current.CancellationToken;
+        try
+        {
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, "", statusCode: 503);
+            vm.CategoryProbe = async (_, _, token) =>
+            {
+                probeEntered.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return DeepVerifyResult.Failed("unreachable");
+            };
+            vm.SimpleTunnelStart = (_, _, _) =>
+            {
+                starts++;
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+            };
+
+            var connectTask = vm.SmpToggleConnectCommand.ExecuteAsync(null);
+            await probeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(vm.SimpleCtaIsConnecting);
+            Assert.True(vm.CanCancelSimpleConnect);
+            Assert.Equal(Strings.SmpCtaCancel, vm.SmpWaitCtaText);
+            var cancelButton = Assert.Single(view.Page.GetVisualDescendants().OfType<Button>(),
+                button => Shown(button) && ReferenceEquals(button.Command, vm.CancelSimpleConnectCommand));
+            Assert.True(cancelButton.IsEnabled);
+
+            Click(window, cancelButton);
+            await connectTask.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(0, starts);
+            Assert.False(vm.IsConnected);
+            Assert.False(vm.IsConnecting);
+            Assert.False(vm.SimpleCtaIsConnecting);
+            Assert.False(vm.CanCancelSimpleConnect);
+            Assert.Equal(string.Empty, vm.SmpErrorText);
+            Assert.Equal(Strings.NotConnected, vm.StatusText);
+        }
+        finally
+        {
+            SubscriptionFetcher.Http = oldHttp;
+        }
+    }
+
     private static MainWindowViewModel CreateVm(InMemorySettingsStore store) => new(store)
     {
         CategoryProbe = (_, _, _) => Task.FromResult(DeepVerifyResult.Failed("no verified fixture")),

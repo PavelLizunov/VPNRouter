@@ -423,10 +423,20 @@ public partial class MainWindowViewModel
                 }
                 else
                 {
-                    _logger.Error("[VM] Two-phase start cancelled by outer CTS");
-                    CompleteManualRollbackFailure(rollbackAttemptId,
-                        new ConnectionAttemptAssessment(ConnectionFailureCategory.UserCancelled, "outer-timeout"));
-                    await AbortStartAsync(Strings.StartTimeoutPhaseA);
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        _logger.Information("[VM] Two-phase start cancelled by user");
+                        CompleteManualRollbackFailure(rollbackAttemptId,
+                            new ConnectionAttemptAssessment(ConnectionFailureCategory.UserCancelled, "user-cancelled"));
+                        await AbortStartAsync(Strings.NotConnected, setError: false);
+                    }
+                    else
+                    {
+                        _logger.Error("[VM] Two-phase start cancelled by outer CTS");
+                        CompleteManualRollbackFailure(rollbackAttemptId,
+                            new ConnectionAttemptAssessment(ConnectionFailureCategory.UserCancelled, "outer-timeout"));
+                        await AbortStartAsync(Strings.StartTimeoutPhaseA);
+                    }
                 }
                 return outcome;
             }
