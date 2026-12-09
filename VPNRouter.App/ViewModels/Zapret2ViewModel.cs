@@ -207,7 +207,7 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
         : (IsZapretInstalled ? Strings.Zapret2StartButtonInstalled : Strings.Zapret2StartButtonNotInstalled);
 
     public bool IsZapretMagicButtonEnabled =>
-        !Parent.IsRestartReserved && !IsZapretDownloading && !IsZapretProbing && !IsZapretActionRunning;
+        !Parent.IsRestartReserved && !Parent.IsResolvingZapretConflict && !IsZapretDownloading && !IsZapretProbing && !IsZapretActionRunning;
 
     public string LblUpdateZapret => IsRussian
         ? (ZapretUpdater.IsInstalled(ZapretEdition.V2) ? "Обновить" : "Скачать")
@@ -350,9 +350,12 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
     }
 
 #if PLATFORM_WINDOWS
+    internal int? OwnedPid => _zapret?.Pid;
+
     private void MarkOwnedActive()
     {
         SetStopPending(false);
+        Parent.ClearZapretConflictBanner();
         ZapretEnabled = true;
         _activeOwner = _zapret;
     }
@@ -774,6 +777,7 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
             if (_zapret.HasDriverConflict())
             {
                 ZapretStatus = Core.Localization.Strings.ZapretServiceOutcome(ZapretActions.ServiceApply.Conflict);
+                Parent.RefreshZapretConflictBanner();
                 return UpdateOutcome.Blocked;
             }
             var updater = CreateZapretUpdater(_logger);
@@ -878,6 +882,7 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
         if (IsRunning() || !ZapretAutoStrategy.AnyWinwsRunning()) return false;
         ZapretEnabled = false;
         ZapretStatus = Core.Localization.Strings.ZapretOtherHelper;
+        Parent.RefreshZapretConflictBanner();
         return true;
     }
 #endif
@@ -1085,6 +1090,7 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
         catch (Exception ex)
         {
             _logger.Error(ex, "[VM] Zapret2 StartSelected threw");
+            if (ex is InvalidOperationException) Parent.RefreshZapretConflictBanner();
             ZapretStatus = Strings.ZapretSelectedStrategyFailed(strategyName) + " (" + ex.Message + ")";
         }
         NotifySummaryChanged();
@@ -1152,6 +1158,7 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
             if (_zapret.HasDriverConflict())
             {
                 ZapretStatus = Core.Localization.Strings.ZapretServiceOutcome(ZapretActions.ServiceApply.Conflict);
+                Parent.RefreshZapretConflictBanner();
                 return;
             }
             if (_forceFreshProbe && (ZapretEnabled || IsRunning()))
@@ -1302,6 +1309,8 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
             IsZapretFallback = true;
             ZapretEnabled = false;
         }
+        if (diagnostic is "helper_active" or "driver_conflict")
+            Parent.RefreshZapretConflictBanner();
         ZapretStatus = diagnostic switch
         {
             "not_admin" => IsRussian

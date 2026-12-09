@@ -225,6 +225,11 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             IsSubscribeMode = true;
             IsVlessMode = false;
         }
+        else if (value == 4)
+        {
+            if (!IsZapretProbing && !Zapret2Vm.IsZapretProbing && !IsResolvingZapretConflict)
+                RefreshZapretConflictBanner();
+        }
         else if (value == 5)
         {
             try { FreeConfigsVm?.EnsureCacheLoaded(); }

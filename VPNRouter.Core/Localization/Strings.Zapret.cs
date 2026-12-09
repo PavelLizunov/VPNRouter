@@ -102,6 +102,62 @@ public static partial class Strings
         ? "YouTube WS обновлён — перезапустите Zapret 2 для применения."
         : "YouTube WS updated — restart Zapret 2 to apply.";
 
+    public static string ZapretConflictBannerTitle => Ru
+        ? "Конфликт с другим обходом DPI"
+        : "Conflicting DPI bypass detected";
+    public static string ZapretConflictBannerIntro => Ru
+        ? "Другая программа уже использует winws или драйвер WinDivert:"
+        : "Another application is already using winws or the WinDivert driver:";
+    public static string ZapretConflictStopButton => Ru
+        ? "Остановить и освободить"
+        : "Stop & release";
+    public static string ZapretConflictConfirmButton => Ru
+        ? "Подтвердить остановку"
+        : "Confirm stop";
+    public static string ZapretConflictCancelButton => Ru ? "Отмена" : "Cancel";
+    public static string ZapretConflictOpenServicesButton => Ru ? "Службы Windows" : "Windows Services";
+    public static string ZapretConflictResolving => Ru
+        ? "Останавливаю конфликтующий обход и освобождаю WinDivert..."
+        : "Stopping conflicting bypass and releasing WinDivert...";
+    public static string ZapretConflictCleared => Ru
+        ? "Конфликт устранён — теперь можно включать Zapret."
+        : "Conflict cleared — you can enable Zapret now.";
+    public static string ZapretConflictStillBlocked => Ru
+        ? "Не удалось полностью освободить драйвер или процесс — возможно, его держит другая программа или нужна перезагрузка Windows."
+        : "Could not fully release the driver or process — another app may still hold it, or a Windows reboot is required.";
+    public static string ZapretConflictProtectedNotice => Ru
+        ? "Обход запущен другой редакцией VPNRouter. Остановите его в том приложении."
+        : "Another VPNRouter edition is running DPI bypass. Stop it in that app first.";
+    public static string ZapretConflictConfirmPrompt(string actions) => Ru
+        ? $"Будут выполнены действия: {actions}. Продолжить?"
+        : $"This will perform: {actions}. Continue?";
+    public static string ZapretConflictProcessLine(string name, int pid, string? path, string? service)
+    {
+        var where = string.IsNullOrWhiteSpace(path) ? $"{name} (PID {pid})" : $"{name} (PID {pid}) — {path}";
+        if (string.IsNullOrWhiteSpace(service))
+            return Ru ? $"Процесс: {where}" : $"Process: {where}";
+        return Ru ? $"Процесс: {where} [служба {service}]" : $"Process: {where} [service {service}]";
+    }
+    public static string ZapretConflictServiceLine(string name, string? path) => string.IsNullOrWhiteSpace(path)
+        ? (Ru ? $"Служба: {name}" : $"Service: {name}")
+        : (Ru ? $"Служба: {name} — {path}" : $"Service: {name} — {path}");
+    public static string ZapretConflictDriverLine(string name, string? path, bool active)
+    {
+        var state = active ? (Ru ? "активен" : "running") : (Ru ? "остановлен" : "stopped");
+        return string.IsNullOrWhiteSpace(path)
+            ? (Ru ? $"Драйвер: {name} ({state})" : $"Driver: {name} ({state})")
+            : (Ru ? $"Драйвер: {name} ({state}) — {path}" : $"Driver: {name} ({state}) — {path}");
+    }
+    public static string ZapretConflictActionStopService(string name) => Ru
+        ? $"остановка службы «{name}»"
+        : $"stop service '{name}'";
+    public static string ZapretConflictActionStopProcess(string name, int pid) => Ru
+        ? $"завершение {name} (PID {pid})"
+        : $"stop {name} (PID {pid})";
+    public static string ZapretConflictActionReleaseDriver(string name) => Ru
+        ? $"освобождение драйвера {name}"
+        : $"release driver {name}";
+
     public static string UpdateIpSet => Ru ? "Обновить IPSet список" : "Update IPSet list";
     public static string AutoUpdateCheckLabel => Ru
         ? "Обновлять Zapret при автонастройке"
