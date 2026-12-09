@@ -488,6 +488,17 @@ public static class Strings
     public static string Zapret2TabPackageService => global::VPNRouter.Core.Localization.Strings.Zapret2TabPackageService;
     public static string Zapret2TabDiagnostics => global::VPNRouter.Core.Localization.Strings.Zapret2TabDiagnostics;
     public static string Zapret2YoutubeWsRestartHint => global::VPNRouter.Core.Localization.Strings.Zapret2YoutubeWsRestartHint;
+    public static string ZapretConflictBannerTitle => global::VPNRouter.Core.Localization.Strings.ZapretConflictBannerTitle;
+    public static string ZapretConflictBannerIntro => global::VPNRouter.Core.Localization.Strings.ZapretConflictBannerIntro;
+    public static string ZapretConflictStopButton => global::VPNRouter.Core.Localization.Strings.ZapretConflictStopButton;
+    public static string ZapretConflictConfirmButton => global::VPNRouter.Core.Localization.Strings.ZapretConflictConfirmButton;
+    public static string ZapretConflictCancelButton => global::VPNRouter.Core.Localization.Strings.ZapretConflictCancelButton;
+    public static string ZapretConflictOpenServicesButton => global::VPNRouter.Core.Localization.Strings.ZapretConflictOpenServicesButton;
+    public static string ZapretConflictResolving => global::VPNRouter.Core.Localization.Strings.ZapretConflictResolving;
+    public static string ZapretConflictCleared => global::VPNRouter.Core.Localization.Strings.ZapretConflictCleared;
+    public static string ZapretConflictStillBlocked => global::VPNRouter.Core.Localization.Strings.ZapretConflictStillBlocked;
+    public static string ZapretConflictProtectedNotice => global::VPNRouter.Core.Localization.Strings.ZapretConflictProtectedNotice;
+    public static string ZapretConflictConfirmPrompt(string actions) => global::VPNRouter.Core.Localization.Strings.ZapretConflictConfirmPrompt(actions);
 
     public static string UpdateIpSet => global::VPNRouter.Core.Localization.Strings.UpdateIpSet;
     public static string AutoUpdateCheckLabel => global::VPNRouter.Core.Localization.Strings.AutoUpdateCheckLabel;

@@ -105,6 +105,113 @@
                 </Grid>
             </Border>
 
+            <Border x:Name="Zapret2ConflictBanner"
+                    IsVisible="{Binding Parent.HasZapretConflict}"
+                    Padding="12,10" CornerRadius="{StaticResource RadiusLg}"
+                    Background="{DynamicResource WarningBgBrush}"
+                    BorderBrush="{DynamicResource WarningBorderBrush}"
+                    BorderThickness="1">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" icons:PictogramText.Icons="warning" icons:PictogramText.Text="!"
+                                   Foreground="{DynamicResource WarningFgBrush}"
+                                   FontSize="14" FontWeight="Bold"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Parent.L_ZapretConflictBannerTitle}"
+                                   FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource WarningFgBrush}"
+                                   TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        <Button Grid.Column="2" icons:PictogramText.Icons="close" icons:PictogramText.Content="X"
+                                Command="{Binding Parent.DismissZapretConflictCommand}"
+                                IsEnabled="{Binding !Parent.IsResolvingZapretConflict}"
+                                Padding="6,2" MinHeight="0" FontSize="10"
+                                Background="Transparent" BorderThickness="0"
+                                Foreground="{DynamicResource WarningFgBrush}"
+                                VerticalAlignment="Center"
+                                ToolTip.Tip="{Binding L_TipDismiss}" AutomationProperties.Name="{Binding L_TipDismiss}"/>
+                    </Grid>
+
+                    <TextBlock Text="{Binding Parent.L_ZapretConflictBannerIntro}"
+                               FontSize="10" TextWrapping="Wrap"
+                               Foreground="{DynamicResource WarningFgBrush}"/>
+
+                    <Border Padding="8,6" CornerRadius="{StaticResource RadiusSm}"
+                            Background="{DynamicResource SurfaceBaseBrush}"
+                            BorderBrush="{DynamicResource WarningBorderBrush}"
+                            BorderThickness="1">
+                        <TextBlock Text="{Binding Parent.ZapretConflictDetails}"
+                                   FontSize="10"
+                                   FontFamily="Consolas,Courier New,monospace"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    </Border>
+
+                    <TextBlock IsVisible="{Binding Parent.IsZapretConflictProtected}"
+                               Text="{Binding Parent.L_ZapretConflictProtectedNotice}"
+                               FontSize="10" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource DangerFgBrush}"/>
+
+                    <StackPanel IsVisible="{Binding Parent.ShowZapretConflictInitialActions}"
+                                Orientation="Horizontal" Spacing="6">
+                        <Button x:Name="Zapret2ConflictStopButton"
+                                IsVisible="{Binding Parent.CanResolveZapretConflict}"
+                                Content="{Binding Parent.L_ZapretConflictStopButton}"
+                                Command="{Binding Parent.BeginResolveZapretConflictCommand}"
+                                IsEnabled="{Binding Parent.IsZapretConflictActionEnabled}"
+                                Padding="10,5" MinHeight="0" FontSize="10" FontWeight="SemiBold"
+                                CornerRadius="{StaticResource RadiusSm}"
+                                Background="{DynamicResource WarningActionSolidBrush}"
+                                Foreground="{DynamicResource WarningActionOnSolidBrush}"
+                                BorderThickness="0"/>
+                        <Button Content="{Binding Parent.L_ZapretConflictOpenServicesButton}"
+                                Command="{Binding Parent.OpenWindowsServicesCommand}"
+                                Padding="10,5" MinHeight="0" FontSize="10"
+                                CornerRadius="{StaticResource RadiusSm}"
+                                Background="Transparent"
+                                BorderBrush="{DynamicResource WarningBorderBrush}"
+                                BorderThickness="1"
+                                Foreground="{DynamicResource WarningFgBrush}"/>
+                    </StackPanel>
+
+                    <StackPanel x:Name="Zapret2ConflictConfirmPanel"
+                                IsVisible="{Binding Parent.IsZapretConflictConfirming}"
+                                Spacing="6">
+                        <TextBlock Text="{Binding Parent.LblZapretConflictConfirmPrompt}"
+                                   FontSize="10" FontWeight="SemiBold" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource DangerFgBrush}"/>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Button x:Name="Zapret2ConflictConfirmButton"
+                                    Content="{Binding Parent.L_ZapretConflictConfirmButton}"
+                                    Command="{Binding Parent.ConfirmResolveZapretConflictCommand}"
+                                    IsEnabled="{Binding Parent.IsZapretConflictActionEnabled}"
+                                    Padding="10,5" MinHeight="0" FontSize="10" FontWeight="SemiBold"
+                                    CornerRadius="{StaticResource RadiusSm}"
+                                    Background="{DynamicResource DangerSolidBrush}"
+                                    Foreground="{DynamicResource AccentOnSolidBrush}"
+                                    BorderThickness="0"/>
+                            <Button x:Name="Zapret2ConflictCancelButton"
+                                    Content="{Binding Parent.L_ZapretConflictCancelButton}"
+                                    Command="{Binding Parent.CancelResolveZapretConflictCommand}"
+                                    Padding="10,5" MinHeight="0" FontSize="10"
+                                    CornerRadius="{StaticResource RadiusSm}"
+                                    Background="Transparent"
+                                    BorderBrush="{DynamicResource WarningBorderBrush}"
+                                    BorderThickness="1"
+                                    Foreground="{DynamicResource WarningFgBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel IsVisible="{Binding Parent.IsResolvingZapretConflict}" Spacing="4">
+                        <ProgressBar IsIndeterminate="True" Height="3"
+                                     CornerRadius="{StaticResource RadiusXs}"
+                                     Foreground="{DynamicResource WarningSolidBrush}"/>
+                        <TextBlock Text="{Binding Parent.L_ZapretConflictResolving}"
+                                   FontSize="10" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource WarningFgBrush}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
             <StackPanel HorizontalAlignment="Stretch" MaxWidth="420" Margin="0,10,0,0">
                 <icons:StatusEmblem HorizontalAlignment="Center" IconId="zap"
                                     IsOn="{Binding ZapretEnabled}"
