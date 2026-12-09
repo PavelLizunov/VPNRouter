@@ -350,9 +350,8 @@ public sealed class Zapret2Tests : IDisposable
         Assert.NotNull(v2);
         Assert.Equal("general (V1)", v1!.Strategy);
         Assert.Equal("general (V2)", v2!.Strategy);
-        Assert.NotEqual(
-            ZapretProbeCache.CachePath(ZapretEdition.V1),
-            ZapretProbeCache.CachePath(ZapretEdition.V2));
+        Assert.True(File.Exists(Path.Combine(AppPaths.CacheDir, "zapret_probe.json")));
+        Assert.True(File.Exists(Path.Combine(AppPaths.CacheDir, "zapret2_probe.json")));
 
         ZapretProbeCache.Clear(SilentLogger, ZapretEdition.V2);
         Assert.Null(ZapretProbeCache.TryLoad(SilentLogger, ZapretEdition.V2));
@@ -363,7 +362,7 @@ public sealed class Zapret2Tests : IDisposable
     public void AppConfig_Zapret2Settings_RoundTripThroughYaml()
     {
         var path = Path.Combine(_tempDataDir, "config-roundtrip.yaml");
-        var settings = SettingsLoader.CreateDefaults();
+        var settings = SettingsLoader.Parse("schema_version: 8\n");
         settings.App.Zapret2Enabled = true;
         settings.App.Zapret2Strategy = "general (ALT2)";
         settings.App.Zapret2CustomArgs = "--wf-tcp-out=443 --lua-desync=fake";
