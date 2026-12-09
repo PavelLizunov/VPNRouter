@@ -2394,6 +2394,7 @@ public sealed class SimpleConnectStatusTests
     [InlineData("last-connects", 4)]
     [InlineData("exhausted", 4)]
     [InlineData("local-startup-error", 2)]
+    [InlineData("network-interrupted", 1)]
     public async Task HomeAutoConnectTriesDistinctEndpointsUntilConnectedOrExhausted(string result, int expectedStarts)
     {
         var servers = Enumerable.Range(1, 4)
@@ -2424,6 +2425,8 @@ public sealed class SimpleConnectStatusTests
             vm.CategoryProbe = (row, _, _) =>
             {
                 probes.Enqueue(row.Server);
+                if (result == "network-interrupted" && row.Server != servers[0].Server)
+                    vm.OnAutoPickNetworkChanged(null, EventArgs.Empty);
                 return Task.FromResult(new DeepVerifyResult(true, 25, null, null));
             };
             vm.SimpleTunnelStart = (snapshot, _, _) =>
@@ -2449,6 +2452,7 @@ public sealed class SimpleConnectStatusTests
             Assert.False(vm.IsConnecting);
             Assert.True(vm.AutoPickSelected);
             if (result == "exhausted") Assert.Equal(Strings.SmpAutoPickPoolExhausted, vm.SmpErrorText);
+            if (result == "network-interrupted") Assert.Equal(Strings.SmpAutoPickInterrupted, vm.SmpErrorText);
         }
         finally
         {

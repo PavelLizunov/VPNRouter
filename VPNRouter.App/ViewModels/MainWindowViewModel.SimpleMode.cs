@@ -839,10 +839,15 @@ public partial class MainWindowViewModel
                         SubscriptionEntry.RowKey(cachedRow.Server) == preference.RowKey
                             ? cachedRow.Server
                             : null;
+                    var verificationInterrupted = false;
                     if (verified == null && (useSimpleInput || automatic) && CanUseVerification())
                     {
-                        newlyVerified = await PickVerifiedHomeServerAsync(submitted, preferred, CanUseVerification, failedEndpoints);
-                        verified = newlyVerified?.Server;
+                        WatchAutoPickNetwork();
+                        var network = Interlocked.Read(ref _autoPickNetworkGeneration);
+                        newlyVerified = await PickVerifiedHomeServerAsync(
+                            submitted, preferred, CanUseVerification, failedEndpoints, network);
+                        verificationInterrupted = !IsCurrentAutoPickNetwork(network, null);
+                        if (!verificationInterrupted) verified = newlyVerified?.Server;
                     }
                     if (!Preparing() || RejectRevokedCache()) return null;
                     if (verified != null)
@@ -854,7 +859,8 @@ public partial class MainWindowViewModel
                     else if (automatic || retrying)
                     {
                         if (CanUseVerification())
-                            FailPreparation(retrying ? Core.Localization.Strings.SmpAutoPickPoolExhausted :
+                            FailPreparation(verificationInterrupted ? Core.Localization.Strings.SmpAutoPickInterrupted :
+                                retrying ? Core.Localization.Strings.SmpAutoPickPoolExhausted :
                                 Core.Localization.Strings.SmpAutoPickFailed);
                         return null;
                     }
@@ -1001,10 +1007,8 @@ public partial class MainWindowViewModel
     internal TimeSpan HomeVerifyCandidateLimit { get; set; } = TimeSpan.FromSeconds(5);
 
     private async Task<VerifiedHomePick?> PickVerifiedHomeServerAsync(AppSettings submitted, VlessServerEntry preferred,
-        Func<bool> isCurrent, HashSet<(string Host, int Port)> failedEndpoints)
+        Func<bool> isCurrent, HashSet<(string Host, int Port)> failedEndpoints, long network)
     {
-        WatchAutoPickNetwork();
-        var network = Interlocked.Read(ref _autoPickNetworkGeneration);
         var journal = RejectionJournal;
         var caches = new Dictionary<VlessServerEntry, (string Url, DateTimeOffset? Generation)>(ReferenceEqualityComparer.Instance);
         foreach (var feed in submitted.App.Subscriptions.Where(feed => feed.Enabled && !feed.CacheRejected))

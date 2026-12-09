@@ -35,3 +35,11 @@ set. It reports subscription exhaustion separately from failed pre-connect
 verification. The regression covers success on the fourth distinct endpoint,
 four readiness failures, duplicate exclusion and a Phase A stop. Static
 checks passed. Hosted verification is pending.
+
+Hosted CI passed all eight checks at `d20cdf44`, including 5,414 Linux and
+5,669 Windows tests. Independent review confirmed finite progress and kept
+the rollback assessment scoped to one Connect action. An unconfirmed
+teardown already completes that assessment and blocks another start. The
+review follow-up distinguishes network interruption during verification from
+pool exhaustion. The regression triggers a network change on the first
+replacement check and expects the interruption message with no second start.
