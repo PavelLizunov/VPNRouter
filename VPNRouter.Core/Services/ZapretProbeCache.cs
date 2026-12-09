@@ -64,24 +64,26 @@ public sealed class ZapretProbeCacheEntry
 public static class ZapretProbeCache
 {
     private const int CurrentSchema = 4;
-    private static string CachePath => Path.Combine(AppPaths.CacheDir, "zapret_probe.json");
+    private static string GetCachePath(ZapretEdition edition) =>
+        Path.Combine(AppPaths.CacheDir, ZapretEditionSpec.ProbeCacheFileName(edition));
 
-    public static ZapretProbeCacheEntry? TryLoad(ILogger? logger = null)
+    public static ZapretProbeCacheEntry? TryLoad(ILogger? logger = null, ZapretEdition edition = ZapretEdition.V1)
     {
+        var cachePath = GetCachePath(edition);
         try
         {
-            if (!File.Exists(CachePath))
+            if (!File.Exists(cachePath))
             {
-                logger?.Debug("[ZapretProbeCache] No cache at {Path}", CachePath);
+                logger?.Debug("[ZapretProbeCache] No cache at {Path}", cachePath);
                 return null;
             }
             string json;
-            try { json = File.ReadAllText(CachePath); }
+            try { json = File.ReadAllText(cachePath); }
             catch (Exception ioEx)
             {
                 logger?.Warning(ioEx,
                     "[ZapretProbeCache] IO error reading cache at {Path} (will redo sweep)",
-                    CachePath);
+                    cachePath);
                 return null;
             }
 
@@ -95,7 +97,7 @@ public static class ZapretProbeCache
                 var preview = json.Length > 100 ? json.Substring(0, 100) + "…" : json;
                 logger?.Warning(jsonEx,
                     "[ZapretProbeCache] CORRUPTED JSON at {Path}: {Preview}",
-                    CachePath, preview);
+                    cachePath, preview);
                 return null;
             }
 
@@ -149,18 +151,19 @@ public static class ZapretProbeCache
         string strategy,
         int targetsPassed,
         int targetsTotal,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        ZapretEdition edition = ZapretEdition.V1)
     {
         if (string.IsNullOrWhiteSpace(strategy) || !ZapretAutoStrategy.IsUsable(targetsPassed, targetsTotal)) return;
         try
         {
             Directory.CreateDirectory(AppPaths.CacheDir);
-            var entry = TryLoad(logger) ?? new ZapretProbeCacheEntry();
+            var entry = TryLoad(logger, edition) ?? new ZapretProbeCacheEntry();
             SetSuccess(entry, strategy, targetsPassed, targetsTotal, DateTime.UtcNow);
-            WriteAtomic(entry);
+            WriteAtomic(entry, edition);
             logger?.Information(
-                "[ZapretProbeCache] Recorded success: {Strategy} (run #{N}, score {P}/{T})",
-                strategy, entry.SuccessRunCount, targetsPassed, targetsTotal);
+                "[ZapretProbeCache] Recorded success ({Edition}): {Strategy} (run #{N}, score {P}/{T})",
+                edition, strategy, entry.SuccessRunCount, targetsPassed, targetsTotal);
         }
         catch (Exception ex)
         {
@@ -171,13 +174,14 @@ public static class ZapretProbeCache
     public static void RecordSweepResults(
         string? winner,
         IReadOnlyDictionary<string, ZapretStrategyTestResult> perStrategyResults,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        ZapretEdition edition = ZapretEdition.V1)
     {
         if (perStrategyResults.Count == 0) return;
         try
         {
             Directory.CreateDirectory(AppPaths.CacheDir);
-            var entry = TryLoad(logger) ?? new ZapretProbeCacheEntry();
+            var entry = TryLoad(logger, edition) ?? new ZapretProbeCacheEntry();
             var now = DateTime.UtcNow;
             entry.LastSweepAt = now;
             if (!string.IsNullOrWhiteSpace(winner) && perStrategyResults.TryGetValue(winner, out var score)
@@ -194,10 +198,10 @@ public static class ZapretProbeCache
 
             foreach (var result in perStrategyResults)
                 entry.PerStrategyResults[result.Key] = result.Value;
-            WriteAtomic(entry);
+            WriteAtomic(entry, edition);
             logger?.Information(
-                "[ZapretProbeCache] Recorded sweep results: {Outcome}, {Count} strategies",
-                entry.LastAttempt, perStrategyResults.Count);
+                "[ZapretProbeCache] Recorded sweep results ({Edition}): {Outcome}, {Count} strategies",
+                edition, entry.LastAttempt, perStrategyResults.Count);
         }
         catch (Exception ex)
         {
@@ -218,12 +222,12 @@ public static class ZapretProbeCache
         entry.TargetsTotal = total;
     }
 
-    public static void RecordFailure(string strategy, ILogger? logger = null)
+    public static void RecordFailure(string strategy, ILogger? logger = null, ZapretEdition edition = ZapretEdition.V1)
     {
         if (string.IsNullOrWhiteSpace(strategy)) return;
         try
         {
-            var existing = TryLoad(logger);
+            var existing = TryLoad(logger, edition);
             if (existing == null || !existing.HasVerifiedScore()
                 || !string.Equals(existing.Strategy, strategy, StringComparison.Ordinal))
             {
@@ -232,10 +236,10 @@ public static class ZapretProbeCache
             existing.LastFailureCount += 1;
             existing.LastAttemptAt = DateTime.UtcNow;
             existing.LastAttempt = ZapretProbeAttempt.WarmCheckFailed;
-            WriteAtomic(existing);
+            WriteAtomic(existing, edition);
             logger?.Information(
-                "[ZapretProbeCache] Recorded failure: {Strategy} (consecutive fails {N})",
-                strategy, existing.LastFailureCount);
+                "[ZapretProbeCache] Recorded failure ({Edition}): {Strategy} (consecutive fails {N})",
+                edition, strategy, existing.LastFailureCount);
         }
         catch (Exception ex)
         {
@@ -243,14 +247,15 @@ public static class ZapretProbeCache
         }
     }
 
-    public static void Clear(ILogger? logger = null)
+    public static void Clear(ILogger? logger = null, ZapretEdition edition = ZapretEdition.V1)
     {
+        var cachePath = GetCachePath(edition);
         try
         {
-            if (File.Exists(CachePath))
+            if (File.Exists(cachePath))
             {
-                File.Delete(CachePath);
-                logger?.Information("[ZapretProbeCache] Cache cleared");
+                File.Delete(cachePath);
+                logger?.Information("[ZapretProbeCache] Cache cleared ({Edition})", edition);
             }
         }
         catch (Exception ex)
@@ -259,13 +264,14 @@ public static class ZapretProbeCache
         }
     }
 
-    private static void WriteAtomic(ZapretProbeCacheEntry entry)
+    private static void WriteAtomic(ZapretProbeCacheEntry entry, ZapretEdition edition)
     {
+        var cachePath = GetCachePath(edition);
         entry.SchemaVersion = CurrentSchema;
-        var tmp = CachePath + ".tmp";
+        var tmp = cachePath + ".tmp";
         var json = JsonSerializer.Serialize(entry,
             new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(tmp, json);
-        File.Move(tmp, CachePath, overwrite: true);
+        File.Move(tmp, cachePath, overwrite: true);
     }
 }

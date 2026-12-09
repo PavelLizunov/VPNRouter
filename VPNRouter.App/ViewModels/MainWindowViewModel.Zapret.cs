@@ -270,6 +270,37 @@ public partial class MainWindowViewModel
         : (FlowsealHostsInstalled ? "Remove Flowseal hosts" : "Add Flowseal hosts");
 
     public bool IsZapretToolSelected => SelectedToolIndex == 0;
+    public bool IsZapret2ToolSelected => SelectedToolIndex == 1;
+
+    internal bool IsZapretV1OwnedOrRunning() => IsZapretRunning();
+
+    internal bool TryStopOwnedZapretV1ForSwitch()
+    {
+        if (IsZapretDownloading || IsZapretProbing || IsZapretActionRunning)
+        {
+            Zapret2Vm.ZapretStatus = Core.Localization.Strings.ZapretRestartPending;
+            return false;
+        }
+#if PLATFORM_WINDOWS
+        ReconcileOwnedZapretExit();
+        if (_zapretStopPending)
+        {
+            Zapret2Vm.ZapretStatus = Core.Localization.Strings.ZapretStopPending;
+            return false;
+        }
+        if (ZapretEnabled || IsZapretRunning())
+        {
+            if (!StopZapret())
+            {
+                Zapret2Vm.ZapretStatus = Core.Localization.Strings.ZapretStopPending;
+                return false;
+            }
+            ClearZapretRunningState();
+            SaveSettings();
+        }
+#endif
+        return true;
+    }
 
     private bool StopZapret()
     {
@@ -548,6 +579,7 @@ public partial class MainWindowViewModel
             SaveSettings();
             return;
         }
+        if (!Zapret2Vm.TryStopOwnedForSwitch()) return;
 
         if (!VPNRouter.Core.Services.ZapretUpdater.IsInstalled())
         {
@@ -645,7 +677,6 @@ public partial class MainWindowViewModel
 #if PLATFORM_WINDOWS
         if (!IsZapretMagicButtonEnabled || _disposed) return;
         ReconcileOwnedZapretExit();
-        if (ReportOtherZapretInstance()) return;
         if (ZapretEnabled || IsZapretRunning())
         {
             if (!StopZapret()) return;
@@ -653,6 +684,8 @@ public partial class MainWindowViewModel
             SaveSettings();
             return;
         }
+        if (!Zapret2Vm.TryStopOwnedForSwitch()) return;
+        if (ReportOtherZapretInstance()) return;
 
         bool installed = false;
         bool needsRepair = false;
@@ -746,13 +779,12 @@ public partial class MainWindowViewModel
     }
 
 #if PLATFORM_WINDOWS
-    private async Task PrepareOneClickZapretAsync()
+    internal async Task EnsureOneClickHostsInstalledAsync()
     {
         if (!DiscordHostsInstalled)
         {
             try
             {
-                ZapretStatus = Strings.ZapretOneTapInstallingHosts;
                 ToggleDiscordHosts();
             }
             catch (Exception ex)
@@ -772,6 +804,13 @@ public partial class MainWindowViewModel
                 _logger.Warning(ex, "[VM] OneTap: Flowseal hosts install failed (non-fatal, continuing to probe)");
             }
         }
+    }
+
+    private async Task PrepareOneClickZapretAsync()
+    {
+        if (!DiscordHostsInstalled)
+            ZapretStatus = Strings.ZapretOneTapInstallingHosts;
+        await EnsureOneClickHostsInstalledAsync();
 
         try
         {
@@ -821,6 +860,7 @@ public partial class MainWindowViewModel
         if (!IsZapretMagicButtonEnabled || _disposed) return;
         ReconcileOwnedZapretExit();
         if (_zapretStopPending) return;
+        if (!Zapret2Vm.TryStopOwnedForSwitch()) return;
         if (_zapret == null)
         {
             _zapret = new ZapretManager(_logger);
@@ -995,6 +1035,7 @@ public partial class MainWindowViewModel
     {
 #if PLATFORM_WINDOWS
         if (!IsZapretMagicButtonEnabled || _disposed) return;
+        if (!Zapret2Vm.TryStopOwnedForSwitch()) return;
         _forceFreshProbe = true;
         try
         {
@@ -1372,7 +1413,7 @@ public partial class MainWindowViewModel
     {
 #if PLATFORM_WINDOWS
         if (!IsZapretMagicButtonEnabled || _disposed) return;
-        if (IsZapretRunning())
+        if (IsZapretRunning() || Zapret2Vm.IsRunning())
         {
             ZapretStatus = Core.Localization.Strings.ZapretOtherHelper;
             return;

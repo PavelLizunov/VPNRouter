@@ -128,9 +128,11 @@ public static class ZapretActions
     }
 
     public static async IAsyncEnumerable<string> RunDiagnosticsAsync(
-        [EnumeratorCancellation] CancellationToken ct = default)
+        [EnumeratorCancellation] CancellationToken ct = default,
+        ZapretEdition edition = ZapretEdition.V1)
     {
-        yield return "=== Zapret diagnostics ===";
+        var label = edition == ZapretEdition.V2 ? "Zapret2" : "Zapret";
+        yield return $"=== {label} diagnostics ===";
 
         yield return IsServiceRunning("BFE")
             ? "✓ Base Filtering Engine running"
@@ -159,9 +161,14 @@ public static class ZapretActions
 
         yield return await CheckHostsLineAsync(ct);
 
-        yield return ZapretManager.IsWinwsRunning()
-            ? "✓ winws.exe is running"
-            : "— winws.exe not running";
+        var exe = ZapretEditionSpec.ExecutableName(edition);
+        yield return ZapretManager.IsWinwsRunning(edition)
+            ? $"✓ {exe} is running"
+            : $"— {exe} not running";
+
+        var otherEdition = edition == ZapretEdition.V2 ? ZapretEdition.V1 : ZapretEdition.V2;
+        if (ZapretManager.IsWinwsRunning(otherEdition))
+            yield return $"⚠ {ZapretEditionSpec.ExecutableName(otherEdition)} is also running — may conflict";
 
         yield return IsServiceRunning("WinDivert")
             ? "⚠ WinDivert service active"
@@ -343,14 +350,99 @@ public static class ZapretActions
 
     private static string GameFilterFlagPath(string package) => Path.Combine(package, "utils", "game_filter.enabled");
 
-    public static bool IsGameFilterConfigured =>
-        ZapretRuntimeDirectory.WithPackage(package => File.Exists(GameFilterFlagPath(package)));
+    public enum YoutubeWsMode { Disabled = 0, WsDisorder = 1, WsDisorder2 = 2, WsFake = 3 }
 
-    internal static GameFilterMode? GetConfiguredGameFilterMode()
+    private static string YoutubeWsFlagPath(string package) => Path.Combine(package, "utils", "youtube_ws.enabled");
+
+    public static YoutubeWsMode GetYoutubeWsMode(ZapretEdition edition = ZapretEdition.V2)
     {
         try
         {
-            return ZapretRuntimeDirectory.WithPackage<GameFilterMode?>(package =>
+            return ZapretRuntimeDirectory.WithPackage(edition, package => GetYoutubeWsMode(package));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return YoutubeWsMode.WsDisorder; }
+    }
+
+    internal static YoutubeWsMode GetYoutubeWsMode(string package)
+    {
+        try
+        {
+            var flag = new FileInfo(YoutubeWsFlagPath(package));
+            if (!flag.Exists) return YoutubeWsMode.WsDisorder;
+            if (flag.Length > 4096) return YoutubeWsMode.Disabled;
+            foreach (var line in File.ReadLines(flag.FullName))
+            {
+                var entry = line.Trim().ToLowerInvariant().Split('=', 2, StringSplitOptions.TrimEntries);
+                if (entry.Length == 2 && entry[0] == "mode")
+                {
+                    return entry[1] switch
+                    {
+                        "disabled" => YoutubeWsMode.Disabled,
+                        "ws-disorder" => YoutubeWsMode.WsDisorder,
+                        "ws-disorder2" => YoutubeWsMode.WsDisorder2,
+                        "ws-fake" => YoutubeWsMode.WsFake,
+                        _ => YoutubeWsMode.Disabled,
+                    };
+                }
+            }
+            return YoutubeWsMode.Disabled;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return YoutubeWsMode.WsDisorder; }
+    }
+
+    public static void SetYoutubeWsMode(YoutubeWsMode mode, ZapretEdition edition = ZapretEdition.V2)
+    {
+        try
+        {
+            ZapretRuntimeDirectory.WithPackage(edition, package =>
+            {
+                var flag = YoutubeWsFlagPath(package);
+                Directory.CreateDirectory(Path.GetDirectoryName(flag)!);
+                var word = mode switch
+                {
+                    YoutubeWsMode.WsDisorder => "ws-disorder",
+                    YoutubeWsMode.WsDisorder2 => "ws-disorder2",
+                    YoutubeWsMode.WsFake => "ws-fake",
+                    _ => "disabled",
+                };
+                File.WriteAllText(flag, $"mode={word}{Environment.NewLine}");
+            });
+        }
+        catch { }
+    }
+
+    internal static (string Options, string Profile) ResolveYoutubeWsExpansion(YoutubeWsMode mode)
+    {
+        if (mode == YoutubeWsMode.Disabled)
+            return (string.Empty, string.Empty);
+
+        var (actions, extra) = mode switch
+        {
+            YoutubeWsMode.WsFake => (
+                "--lua-desync=fake:blob=gz:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5 --lua-desync=multidisorder:pos=1,midsld:ip_id=zero",
+                "--blob=gz:0x00000000"),
+            YoutubeWsMode.WsDisorder2 => (
+                "--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero",
+                string.Empty),
+            _ => (
+                "--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero",
+                string.Empty),
+        };
+
+        var options = "--wf-tcp-empty=1 --ipcache-hostname=1 --lua-init=@\"%LUA%wssize-compensate.lua\" --lua-init=@\"%LUA%wssize-retry.lua\"";
+        if (extra.Length > 0) options += " " + extra;
+        var profile = $"--name=GooglevideoWS --filter-tcp=443 --hostlist-domains=googlevideo.com --payload=all --in-range=-s1 --lua-desync=wssize_first_retry --lua-desync=wssize_compensate --in-range=x --lua-desync=wssize:wsize=1:scale=1 --payload=tls_client_hello {actions} --new";
+        return (options, profile);
+    }
+
+    public static bool IsGameFilterConfigured =>
+        ZapretRuntimeDirectory.WithPackage(package => File.Exists(GameFilterFlagPath(package)));
+
+    internal static GameFilterMode? GetConfiguredGameFilterMode(ZapretEdition edition = ZapretEdition.V1)
+    {
+        try
+        {
+            return ZapretRuntimeDirectory.WithPackage<GameFilterMode?>(edition, package =>
             {
                 var flag = GameFilterFlagPath(package);
                 if (File.Exists(flag)) return ReadGameFilter(package).Mode;
@@ -360,22 +452,22 @@ public static class ZapretActions
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    internal static bool SetOneClickGameFilterDefault() =>
-        ZapretRuntimeDirectory.WithPackage(package =>
+    internal static bool SetOneClickGameFilterDefault(ZapretEdition edition = ZapretEdition.V1) =>
+        ZapretRuntimeDirectory.WithPackage(edition, package =>
         {
             var flag = GameFilterFlagPath(package);
             if (File.Exists(flag) || File.Exists(flag + PreinstallDisabledSuffix)) return false;
-            SetFilterFlag(package, flag, "all");
+            SetFilterFlag(package, flag, "all", edition);
             return true;
         });
 
-    public static GameFilterMode GetGameFilterMode() => ReadGameFilter().Mode;
+    public static GameFilterMode GetGameFilterMode(ZapretEdition edition = ZapretEdition.V1) => ReadGameFilter(edition).Mode;
 
-    internal static (GameFilterMode Mode, string Tcp, string Udp) ReadGameFilter()
+    internal static (GameFilterMode Mode, string Tcp, string Udp) ReadGameFilter(ZapretEdition edition = ZapretEdition.V1)
     {
         try
         {
-            return ZapretRuntimeDirectory.WithPackage(package => ReadGameFilter(package));
+            return ZapretRuntimeDirectory.WithPackage(edition, package => ReadGameFilter(package));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return DefaultGameFilter; }
     }
@@ -438,14 +530,14 @@ public static class ZapretActions
     internal const string PreinstallDisabledSuffix = ".disabled-before-install";
     internal const string PreinstallLoadedSuffix = ".load-on-install";
 
-    internal static void SetFilterFlag(string package, string flag, string? value)
+    internal static void SetFilterFlag(string package, string flag, string? value, ZapretEdition edition = ZapretEdition.V1)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(flag)!);
         var disabled = flag + PreinstallDisabledSuffix;
         if (value == null)
         {
             // Flowseal reads absence as Off. One-click also needs to distinguish an explicit game choice.
-            if (flag == GameFilterFlagPath(package) || !ZapretUpdater.HasInstalledPackage(package))
+            if (flag == GameFilterFlagPath(package) || !ZapretUpdater.HasInstalledPackage(package, edition))
                 File.WriteAllText(disabled, "");
             File.Delete(flag);
         }
@@ -456,11 +548,11 @@ public static class ZapretActions
         }
     }
 
-    public static void SetGameFilterMode(GameFilterMode mode)
+    public static void SetGameFilterMode(GameFilterMode mode, ZapretEdition edition = ZapretEdition.V1)
     {
         try
         {
-            ZapretRuntimeDirectory.WithPackage(package =>
+            ZapretRuntimeDirectory.WithPackage(edition, package =>
             {
                 var val = mode switch
                 {
@@ -470,7 +562,7 @@ public static class ZapretActions
                     GameFilterMode.Off => null,
                     _ => ""
                 };
-                SetFilterFlag(package, GameFilterFlagPath(package), val);
+                SetFilterFlag(package, GameFilterFlagPath(package), val, edition);
             });
         }
         catch { }
@@ -480,11 +572,11 @@ public static class ZapretActions
 
     private static string IpSetListPath(string package) => Path.Combine(package, "lists", "ipset-all.txt");
 
-    public static IpSetMode GetIpSetMode()
+    public static IpSetMode GetIpSetMode(ZapretEdition edition = ZapretEdition.V1)
     {
         try
         {
-            return ZapretRuntimeDirectory.WithPackage(package => GetIpSetMode(package));
+            return ZapretRuntimeDirectory.WithPackage(edition, package => GetIpSetMode(package));
         }
         catch { return IpSetMode.Any; }
     }
@@ -504,11 +596,11 @@ public static class ZapretActions
         return IpSetMode.Loaded;
     }
 
-    public static void SetIpSetMode(IpSetMode mode)
+    public static void SetIpSetMode(IpSetMode mode, ZapretEdition edition = ZapretEdition.V1)
     {
         try
         {
-            ZapretRuntimeDirectory.WithPackage(package =>
+            ZapretRuntimeDirectory.WithPackage(edition, package =>
             {
                 var list = IpSetListPath(package);
                 var backup = list + ".backup";
@@ -518,12 +610,12 @@ public static class ZapretActions
                 if (mode == IpSetMode.Loaded && current != mode && !File.Exists(backup))
                 {
                     // The first package can supply the list that is missing before download.
-                    if (!ZapretUpdater.HasInstalledPackage(package)) File.WriteAllText(pending, "");
+                    if (!ZapretUpdater.HasInstalledPackage(package, edition)) File.WriteAllText(pending, "");
                     return;
                 }
                 if (current == mode)
                 {
-                    if (mode == IpSetMode.Any && !File.Exists(list) && !ZapretUpdater.HasInstalledPackage(package))
+                    if (mode == IpSetMode.Any && !File.Exists(list) && !ZapretUpdater.HasInstalledPackage(package, edition))
                         File.WriteAllText(list, "");
                 }
                 else if (mode is IpSetMode.Any or IpSetMode.None)
@@ -542,7 +634,8 @@ public static class ZapretActions
     }
 
     public static async IAsyncEnumerable<string> UpdateIpSetListAsync(
-        [EnumeratorCancellation] CancellationToken ct = default)
+        [EnumeratorCancellation] CancellationToken ct = default,
+        ZapretEdition edition = ZapretEdition.V1)
     {
         const string url = "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/refs/heads/main/.service/ipset-service.txt";
         yield return "=== Update IPSet list ===";
@@ -555,7 +648,7 @@ public static class ZapretActions
         yield return $"✓ Downloaded {content.Length} bytes";
         var lines = content.Split('\n').Count(l => !string.IsNullOrWhiteSpace(l));
         yield return $"✓ {lines} entries";
-        yield return SaveIpSetLine(content);
+        yield return SaveIpSetLine(content, edition);
         yield return "=== Done ===";
     }
 
@@ -574,11 +667,11 @@ public static class ZapretActions
         catch (Exception ex) { return (false, ex.Message); }
     }
 
-    private static string SaveIpSetLine(string content)
+    private static string SaveIpSetLine(string content, ZapretEdition edition = ZapretEdition.V1)
     {
         try
         {
-            return ZapretRuntimeDirectory.WithPackage(package =>
+            return ZapretRuntimeDirectory.WithPackage(edition, package =>
             {
                 var list = IpSetListPath(package);
                 Directory.CreateDirectory(Path.GetDirectoryName(list)!);
@@ -591,15 +684,15 @@ public static class ZapretActions
 
     private static string AutoUpdateFlagPath(string package) => Path.Combine(package, "utils", "check_updates.enabled");
 
-    public static bool IsAutoUpdateCheckEnabled() =>
-        ZapretRuntimeDirectory.WithPackage(package => File.Exists(AutoUpdateFlagPath(package)));
+    public static bool IsAutoUpdateCheckEnabled(ZapretEdition edition = ZapretEdition.V1) =>
+        ZapretRuntimeDirectory.WithPackage(edition, package => File.Exists(AutoUpdateFlagPath(package)));
 
-    public static void SetAutoUpdateCheck(bool enabled)
+    public static void SetAutoUpdateCheck(bool enabled, ZapretEdition edition = ZapretEdition.V1)
     {
         try
         {
-            ZapretRuntimeDirectory.WithPackage(package =>
-                SetFilterFlag(package, AutoUpdateFlagPath(package), enabled ? "ENABLED" : null));
+            ZapretRuntimeDirectory.WithPackage(edition, package =>
+                SetFilterFlag(package, AutoUpdateFlagPath(package), enabled ? "ENABLED" : null, edition));
         }
         catch { }
     }
@@ -617,7 +710,8 @@ public static class ZapretActions
     }
 
     internal static async IAsyncEnumerable<string> ApplyServiceStrategyAsync(string? strategyName,
-        [EnumeratorCancellation] CancellationToken ct = default)
+        [EnumeratorCancellation] CancellationToken ct = default,
+        ZapretEdition edition = ZapretEdition.V1)
     {
         if (!OperatingSystem.IsWindows() || ZapretRuntimeDirectory.TestRoot != null || !ZapretAutoStrategy.IsRunningAsAdmin())
         {
@@ -629,19 +723,22 @@ public static class ZapretActions
         string? image = null;
         using (ZapretRuntimeDirectory.LockInstallation(ZapretRuntimeDirectory.Root))
         {
-            var strategy = ZapretUpdater.ParseStrategies().SingleOrDefault(item => item.Name == strategyName);
-            if (!ZapretUpdater.IsInstalled())
+            var strategy = ZapretUpdater.ParseStrategies(edition).SingleOrDefault(item => item.Name == strategyName);
+            if (!ZapretUpdater.IsInstalled(edition))
                 outcome = ServiceApply.MissingPackage;
             else if (strategy?.BatPath is not string path)
                 outcome = ServiceApply.MissingStrategy;
             else
             {
-                image = ServiceImage(ZapretUpdater.WinwsExePath, ZapretManager.ResolveInstalledStrategyArguments(path));
+                var resolvedArgs = ZapretManager.ResolveInstalledStrategyArguments(path, edition);
+                if (edition == ZapretEdition.V2)
+                    resolvedArgs = ["--chdir", .. resolvedArgs];
+                image = ServiceImage(ZapretUpdater.GetWinwsExePath(edition), resolvedArgs);
                 outcome = ApplyServiceStrategy(ZapretServiceOwnership.Current(), image,
                     WindowsServiceRegistration.Open, CreateZapretService, ZapretManager.AnyHelperRunning);
             }
         }
-        if (outcome == ServiceApply.Migrate)
+        if (outcome == ServiceApply.Migrate && edition == ZapretEdition.V1)
         {
             var migration = await ZapretLegacyServices.RetryAsync(Serilog.Log.Logger, ct, strategyName);
             if (migration.Message != null)
@@ -683,7 +780,7 @@ public static class ZapretActions
         Func<bool>? helperRunning = null)
     {
         const string name = ZapretServiceOwnership.Service;
-        if (!ZapretServiceOwnership.Matches(name, image, paths.ProtectedBin)) return ServiceApply.Conflict;
+        if (!paths.MatchesProtected(name, image)) return ServiceApply.Conflict;
         using var lookup = open(name, false);
         var previous = lookup?.Config;
         if (previous != null && !paths.Owns(name, previous)) return ServiceApply.Conflict;
@@ -749,7 +846,7 @@ public static class ZapretActions
                 var config = driver?.Config;
                 if (config == null) continue;
                 if (config.Type != 1) return true;
-                if (ZapretServiceOwnership.Matches(driverName, config.Image, paths.ProtectedBin)) continue;
+                if (paths.MatchesProtected(driverName, config.Image)) continue;
                 if (!allowLegacy || !ZapretServiceOwnership.Matches(driverName, config.Image, paths.LegacyBin)) return true;
             }
             catch (Exception ex) when (ex is Win32Exception or UnauthorizedAccessException or IOException)

@@ -46,6 +46,13 @@ public static partial class Strings
     public static string IpSetLoaded => Ru ? "Из файла (список загружен)" : "Loaded (from list file)";
     public static string IpSetNone => Ru ? "Выкл" : "Off";
 
+    public static string YoutubeWsFilter => Ru ? "YouTube WS (googlevideo wssize)" : "YouTube WS (googlevideo wssize)";
+    public static string YoutubeWsDisabled => Ru ? "Выкл" : "Disabled";
+    public static string YoutubeWsDisorder => Ru ? "ws-disorder (по умолчанию)" : "ws-disorder (default)";
+    public static string YoutubeWsDisorder2 => "ws-disorder2";
+    public static string YoutubeWsFake => "ws-fake";
+    public static string WmZapret2CustomArgs => "--wf-tcp-out=443 --lua-desync=…";
+
     public static string UpdateIpSet => Ru ? "Обновить IPSet список" : "Update IPSet list";
     public static string AutoUpdateCheckLabel => Ru
         ? "Обновлять Zapret при автонастройке"

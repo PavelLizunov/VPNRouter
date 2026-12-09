@@ -19,7 +19,8 @@ public static class ProcessQuery
     {
         if (string.IsNullOrWhiteSpace(processName)) return false;
 
-        if (string.Equals(processName, "winws", StringComparison.OrdinalIgnoreCase) && !OperatingSystem.IsWindows())
+        if ((string.Equals(processName, "winws", StringComparison.OrdinalIgnoreCase)
+             || string.Equals(processName, "winws2", StringComparison.OrdinalIgnoreCase)) && !OperatingSystem.IsWindows())
             return false;
 
         if (_lastKnownAlivePids.TryGetValue(processName, out var lastPid) && lastPid != excludedPid)

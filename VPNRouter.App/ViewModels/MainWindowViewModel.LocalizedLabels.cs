@@ -99,6 +99,7 @@ public partial class MainWindowViewModel
     public string LblServerModeVless => Strings.VlessServers;
     public string LblServerModeCustom => Strings.CustomConfigJson;
     public string LblToolZapret => Strings.TabZapret;
+    public string LblToolZapret2 => Strings.TabZapret2;
     public string LblToolTgProxy => Strings.TabTgWsProxy;
     public string LblDpiBypassTab => Strings.TabZapret;
     public string LblDpiDescription => IsRussian
