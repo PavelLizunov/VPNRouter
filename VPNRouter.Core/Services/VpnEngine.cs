@@ -29,6 +29,7 @@ public partial class VpnEngine : IDisposable
     private long _failoverGeneration;
     private AppSettings? _failoverSettingsContext;
     private bool _skipVpnConflictCheck;
+    private volatile bool _callerOwnsStartupRetry;
     private CancellationTokenSource? _probeCts;
     private bool _startupIncomplete;
 
@@ -80,6 +81,10 @@ public partial class VpnEngine : IDisposable
     internal string ActiveAppRoutingFingerprint { get; private set; } = string.Empty;
 
     internal bool SkipVpnConflictCheckSnapshot => _skipVpnConflictCheck;
+
+    // A caller-begun start may keep replacement selection (for example the desktop Connect retry
+    // loop). Typed readiness ends that window so ordinary post-connect recovery resumes.
+    internal bool CallerOwnsReplacementSelection => _callerOwnsStartupRetry;
 
     internal void EnterPostStartPhase() => _postStartPhase = true;
 
@@ -191,7 +196,7 @@ public partial class VpnEngine : IDisposable
         StartAsync(settings, ct, skipVpnConflictCheck, restoreAcceptedImport: false);
 
     internal async Task StartAsync(AppSettings settings, CancellationToken ct, bool skipVpnConflictCheck, bool restoreAcceptedImport,
-        Func<bool>? mayLaunchTunnel = null)
+        Func<bool>? mayLaunchTunnel = null, bool callerOwnsStartupRetry = false)
     {
         var policy = EffectivePolicy;
         using var _ = SingBoxRuntimePolicy.EnterScope(policy);
@@ -204,7 +209,7 @@ public partial class VpnEngine : IDisposable
             if (mayLaunchTunnel?.Invoke() == false)
                 throw new InvalidOperationException("The saved route changed before the tunnel could start.");
             await StartSessionGatedAsync(settings, ct, skipVpnConflictCheck, restoreAcceptedImport,
-                mayLaunchTunnel: mayLaunchTunnel).ConfigureAwait(false);
+                mayLaunchTunnel: mayLaunchTunnel, callerOwnsStartupRetry: callerOwnsStartupRetry).ConfigureAwait(false);
         }
         finally
         {
@@ -214,7 +219,7 @@ public partial class VpnEngine : IDisposable
 
     private async Task StartSessionGatedAsync(AppSettings settings, CancellationToken ct, bool skipVpnConflictCheck,
         bool restoreAcceptedImport = false, string? sessionImportJson = null, bool deferActiveProfileSave = false,
-        Func<bool>? mayLaunchTunnel = null)
+        Func<bool>? mayLaunchTunnel = null, bool callerOwnsStartupRetry = false)
     {
         VlessServersResolver.ThrowIfRetiredSelection(settings);
         if (_startupIncomplete || (ConfirmServiceReplacement != null && HasLiveOrStartingSingBox() &&
@@ -234,6 +239,7 @@ public partial class VpnEngine : IDisposable
         if (_singBox != null || _healthMonitor != null) TeardownInternal();
         _sessionCts?.Dispose();
         _sessionCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _callerOwnsStartupRetry = callerOwnsStartupRetry;
         ResetFailoverContext(settings);
         await StartAsyncInternal(settings, _sessionCts.Token, skipVpnConflictCheck,
             restoreAcceptedImport: restoreAcceptedImport, sessionImportJson: sessionImportJson,
@@ -838,6 +844,7 @@ public partial class VpnEngine : IDisposable
     {
         _failoverGeneration++;
         _failover = null;
+        _callerOwnsStartupRetry = false;
         TeardownInternal(releaseRetainedFirewall);
     }
 

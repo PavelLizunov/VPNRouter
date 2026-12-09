@@ -221,7 +221,9 @@ public partial class MainWindowViewModel
         AppSettings? submitted,
         CancellationToken cancellationToken = default,
         bool manual = false,
-        bool deferPhaseBFailure = false)
+        bool deferPhaseBFailure = false,
+        Internals.VerifiedLaunchAdmission? verifiedLaunch = null,
+        bool callerOwnsRetrySelection = false)
     {
         var toggle = ConnectionSyncPolicy.DecideToggle(
             IsConnected,
@@ -373,8 +375,10 @@ public partial class MainWindowViewModel
                 cts.CancelAfter(TimeSpan.FromSeconds(
                     Internals.TwoPhaseStartCoordinator.DefaultPhaseABudget.TotalSeconds +
                     Internals.TwoPhaseStartCoordinator.DefaultPhaseBBudget.TotalSeconds));
-                var start = startOverride ?? RunTwoPhaseStartAsync;
-                var (startTask, outcome) = await start(capturedSettings, cts.Token, skipConflictCheck);
+                var (startTask, outcome) = startOverride is { } overrideStart
+                    ? await overrideStart(capturedSettings, cts.Token, skipConflictCheck)
+                    : await RunTwoPhaseStartAsync(capturedSettings, cts.Token, skipConflictCheck,
+                        verifiedLaunch, callerOwnsRetrySelection);
 
                 if (outcome == Internals.TwoPhaseStartOutcome.Connected)
                 {
@@ -468,6 +472,22 @@ public partial class MainWindowViewModel
                 await AbortStartAsync(Strings.StartTimeoutPhaseA);
                 return null;
             }
+            catch (SelectedOutboundRejectedException) when (callerOwnsRetrySelection)
+            {
+                var stopped = await AbortStartAsync(Strings.FailedStartVpn, setError: false);
+                if (!stopped)
+                    CompleteManualRollbackFailure(rollbackAttemptId,
+                        new ConnectionAttemptAssessment(ConnectionFailureCategory.Technical, "pre-start-check-failed"));
+                return stopped ? Internals.TwoPhaseStartOutcome.SelectedOutboundRejected : null;
+            }
+            catch (InvalidOperationException) when (verifiedLaunch?.Rejected == true)
+            {
+                _logger.Warning("[VM] Verified server went stale before the tunnel launched");
+                CompleteManualRollbackFailure(rollbackAttemptId,
+                    new ConnectionAttemptAssessment(ConnectionFailureCategory.NetworkUnavailable, "network-changed"));
+                await AbortStartAsync(Core.Localization.Strings.SmpAutoPickInterrupted);
+                return Internals.TwoPhaseStartOutcome.Cancelled;
+            }
             catch (Exception ex)
             {
                 _logger.Error("Failed to start VPN ({ExceptionType})", ex.GetType().Name);
@@ -517,16 +537,19 @@ public partial class MainWindowViewModel
     }
 
     private async Task<(Task StartTask, Internals.TwoPhaseStartOutcome Outcome)> RunTwoPhaseStartAsync(
-        AppSettings capturedSettings, CancellationToken ct, bool skipConflictCheck)
+        AppSettings capturedSettings, CancellationToken ct, bool skipConflictCheck,
+        Internals.VerifiedLaunchAdmission? verifiedLaunch = null, bool callerOwnsRetrySelection = false)
         => await RunGuardedTwoPhaseStartAsync(capturedSettings, ct, skipConflictCheck,
-            () => CanSubmitDesktopSettings(capturedSettings));
+            () => CanSubmitDesktopSettings(capturedSettings) && (verifiedLaunch?.IsCurrent() ?? true),
+            callerOwnsRetrySelection);
 
     private async Task<(Task StartTask, Internals.TwoPhaseStartOutcome Outcome)> RunGuardedTwoPhaseStartAsync(
-        AppSettings capturedSettings, CancellationToken ct, bool skipConflictCheck, Func<bool> mayLaunchTunnel)
+        AppSettings capturedSettings, CancellationToken ct, bool skipConflictCheck, Func<bool> mayLaunchTunnel,
+        bool callerOwnsRetrySelection = false)
     {
         var startTask = Task.Run(
             () => _engine.StartAsync(capturedSettings, ct, skipConflictCheck, restoreAcceptedImport: false,
-                mayLaunchTunnel: mayLaunchTunnel),
+                mayLaunchTunnel: mayLaunchTunnel, callerOwnsStartupRetry: callerOwnsRetrySelection),
             ct);
 
         var outcome = await Internals.TwoPhaseStartCoordinator.RunAsync(

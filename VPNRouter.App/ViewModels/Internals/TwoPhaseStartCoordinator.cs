@@ -15,6 +15,8 @@ internal enum TwoPhaseStartOutcome
 
     PhaseBTimeout,
 
+    SelectedOutboundRejected,
+
     Cancelled,
 }
 

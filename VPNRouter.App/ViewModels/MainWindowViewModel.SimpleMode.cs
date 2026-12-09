@@ -296,6 +296,42 @@ public partial class MainWindowViewModel
     private readonly record struct VerifiedHomePick(
         VlessServerEntry Server, int LatencyMs, long Network, (string Url, DateTimeOffset? Generation) Cache);
 
+    // Completed probe verdicts for one Connect click. A retry after a Phase B timeout reuses them
+    // while the network generation and the feed cache generation that produced them stay current,
+    // so a ranked intent does not reverify the pool it already ranked. A probe cancelled by an
+    // early success never becomes a verdict.
+    private sealed class AutoPickProbeLedger
+    {
+        private sealed record Verdict(long Network, DeepVerifyResult Result);
+
+        private readonly Dictionary<string, Verdict> _verdicts = new(StringComparer.Ordinal);
+        private readonly object _gate = new();
+
+        // The outbound identity plus the feed cache that produced the verdict: a mirrored row in
+        // another feed keeps its own entry and revocation still invalidates it.
+        private static string Key(VlessServerEntry row, (string Url, DateTimeOffset? Generation) cache) =>
+            $"{SubscriptionEntry.AutoSelectOutboundKey(row)}|{cache.Url}|{cache.Generation?.UtcTicks}";
+
+        internal DeepVerifyResult? TryReuse(VlessServerEntry row, long network,
+            (string Url, DateTimeOffset? Generation) cache)
+        {
+            var key = Key(row, cache);
+            lock (_gate)
+            {
+                return _verdicts.TryGetValue(key, out var verdict) && verdict.Network == network
+                    ? verdict.Result
+                    : null;
+            }
+        }
+
+        internal void Record(VlessServerEntry row, long network,
+            (string Url, DateTimeOffset? Generation) cache, DeepVerifyResult result)
+        {
+            var key = Key(row, cache);
+            lock (_gate) _verdicts[key] = new Verdict(network, result);
+        }
+    }
+
     private readonly record struct AutoPickMeasurement(
         int LatencyMs, long Network, NicSnapshot? Uplink, long VerifiedAt);
     private (ServerViewModel Row, (string Url, DateTimeOffset? Generation) Cache, AutoPickMeasurement Measurement)? _autoPickResult;
@@ -590,6 +626,10 @@ public partial class MainWindowViewModel
     internal Func<AppSettings, CancellationToken, bool,
         Task<(Task StartTask, Internals.TwoPhaseStartOutcome Outcome)>>? SimpleTunnelStart { get; set; }
 
+    // The verified pick's admission gate for the start currently in flight. The guarded engine
+    // re-checks the same gate at its final launch admission; regressions drive it through here.
+    internal Internals.VerifiedLaunchAdmission? PendingVerifiedLaunch { get; private set; }
+
     private bool IsCurrentConnectionPreparation(int generation) =>
         !_disposed && IsConnecting && !IsConnected && !IsApplying && !_isReconnecting
         && generation == _connectionGeneration;
@@ -599,25 +639,33 @@ public partial class MainWindowViewModel
 
     private async Task PrepareSubscriptionConnectionAsync(bool useSimpleInput)
     {
-        var failedEndpoints = new HashSet<(string Host, int Port)>();
+        // One Connect click owns one exclusion set, one completed-probe ledger and one retry loop.
+        var failedOutbounds = new HashSet<string>(StringComparer.Ordinal);
+        var probes = new AutoPickProbeLedger();
         string? pendingFailure = null;
-        while (await PrepareSubscriptionConnectionAttemptAsync(useSimpleInput, failedEndpoints) is { } retry)
+        string pendingFailureCode = "phase-b-timeout";
+        while (await PrepareSubscriptionConnectionAttemptAsync(useSimpleInput, failedOutbounds, probes) is { } retry)
         {
             pendingFailure = retry.FailureId;
+            pendingFailureCode = retry.FailureCode;
             if (!retry.CanContinue()) break;
         }
-        if (!IsConnected && pendingFailure != null)
+        if (IsConnected)
+        {
+            if (pendingFailure != null && _manualRollbackAttempt?.Id == pendingFailure)
+                _manualRollbackAttempt = null;
+            return;
+        }
+
+        if (pendingFailure != null)
             CompleteManualRollbackFailure(pendingFailure,
-                new ConnectionAttemptAssessment(ConnectionFailureCategory.Technical, "phase-b-timeout"));
+                new ConnectionAttemptAssessment(ConnectionFailureCategory.Technical, pendingFailureCode));
     }
 
-    private static (string Host, int Port) AutoConnectEndpoint(VlessServerEntry server) =>
-        (server.Server.ToUpperInvariant(), server.Port);
-
-    private async Task<(Func<bool> CanContinue, string? FailureId)?> PrepareSubscriptionConnectionAttemptAsync(
-        bool useSimpleInput, HashSet<(string Host, int Port)> failedEndpoints)
+    private async Task<(Func<bool> CanContinue, string? FailureId, string FailureCode)?> PrepareSubscriptionConnectionAttemptAsync(
+        bool useSimpleInput, HashSet<string> failedOutbounds, AutoPickProbeLedger probes)
     {
-        var retrying = failedEndpoints.Count > 0;
+        var retrying = failedOutbounds.Count > 0;
         if (SimpleCtaIsConnecting || _isReconnecting) return null;
 
         if (IsConnected)
@@ -699,6 +747,11 @@ public partial class MainWindowViewModel
             SaveSettingsFromControls(preserveConfigMode: scoped);
             var submitted = CaptureConnectionSettings();
             if (RejectRetiredDesktopSelection(submitted)) return null;
+            (string Url, DateTimeOffset? Generation)? FeedCacheOf(string? feedId) =>
+                submitted.App.Subscriptions.FirstOrDefault(feed =>
+                    feed.Id == feedId && feed.Enabled && !feed.CacheRejected) is { } feed
+                    ? (feed.Url, feed.LastRefreshedAt)
+                    : null;
             RejectionJournal?.RetireRevokedCaches(submitted);
             revision = _routingSettingsRevision;
             choiceUnchanged = CaptureSimpleChoice(out editorInput, includePresentation: !scoped);
@@ -792,6 +845,7 @@ public partial class MainWindowViewModel
 
             VlessServerEntry? verifiedForStart = null;
             VerifiedHomePick? newlyVerified = null;
+            Internals.VerifiedLaunchAdmission? verifiedLaunch = null;
             if (isSubscribe)
             {
                 if (RejectRetiredDesktopSelection(submitted)) return null;
@@ -833,7 +887,9 @@ public partial class MainWindowViewModel
                 else if (automatic || preference == null && !SubscriptionChainSelection.RequiresMatchingSuccessor(preferred))
                 {
                     bool CanUseVerification() => Preparing() && revision == _routingSettingsRevision && choiceUnchanged();
+                    var cachedMeasurement = _autoPickResult;
                     var verified = !retrying && automatic && CanUseVerification() && AutoPickResult != null &&
+                        cachedMeasurement is not null &&
                         preference!.Preferred(submitted.App) is { } cachedRow &&
                         cachedRow.Feed.Id == preference.FeedId &&
                         SubscriptionEntry.RowKey(cachedRow.Server) == preference.RowKey
@@ -845,16 +901,33 @@ public partial class MainWindowViewModel
                         WatchAutoPickNetwork();
                         var network = Interlocked.Read(ref _autoPickNetworkGeneration);
                         newlyVerified = await PickVerifiedHomeServerAsync(
-                            submitted, preferred, CanUseVerification, failedEndpoints, network);
+                            submitted, preferred, CanUseVerification, failedOutbounds, network, probes);
                         verificationInterrupted = !IsCurrentAutoPickNetwork(network, null);
                         if (!verificationInterrupted) verified = newlyVerified?.Server;
                     }
                     if (!Preparing() || RejectRevokedCache()) return null;
+                    if (retrying && !CanUseVerification())
+                    {
+                        FailPreparation(Core.Localization.Strings.SmpAutoPickInterrupted);
+                        return null;
+                    }
                     if (verified != null)
                     {
                         chosen = verifiedForStart = verified;
                         // Use this click's verified exit. Keep the user's runtime auto-select setting on disk.
                         submitted.Vless.AutoSelectBestServer = false;
+                        // The guarded engine start re-checks this at its final launch admission, after
+                        // cold-start cleanup or macOS privilege setup may have awaited.
+                        verifiedLaunch = newlyVerified is { } fresh
+                            ? new Internals.VerifiedLaunchAdmission(() =>
+                                IsCurrentAutoPickNetwork(fresh.Network, null) &&
+                                IsAutoPickCacheAvailable(RejectionJournal, fresh.Cache))
+                            : cachedMeasurement is { } cachedPick
+                                ? new Internals.VerifiedLaunchAdmission(() =>
+                                    IsCurrentAutoPickNetwork(cachedPick.Measurement.Network, cachedPick.Measurement.Uplink) &&
+                                    FeedCacheOf(cachedPick.Row.SubscriptionId) == cachedPick.Cache &&
+                                    IsAutoPickCacheAvailable(RejectionJournal, cachedPick.Cache))
+                                : null;
                     }
                     else if (automatic || retrying)
                     {
@@ -936,27 +1009,37 @@ public partial class MainWindowViewModel
             IsConnecting = false;
             var usedMeasurement = _autoPickResult;
             var canRetryPhaseB = verifiedForStart != null;
-            var outcome = await ToggleConnectionCoreAsync(submitted, manual: true, deferPhaseBFailure: canRetryPhaseB);
+            Internals.TwoPhaseStartOutcome? outcome;
+            PendingVerifiedLaunch = verifiedLaunch;
+            try
+            {
+                outcome = await ToggleConnectionCoreAsync(submitted, manual: true, deferPhaseBFailure: canRetryPhaseB,
+                    verifiedLaunch: verifiedLaunch, callerOwnsRetrySelection: canRetryPhaseB);
+            }
+            finally { PendingVerifiedLaunch = null; }
             if (!IsConnected && usedMeasurement != null && _autoPickResult == usedMeasurement)
             {
                 _autoPickResult = null;
                 RaiseSimpleHomeProps();
             }
-            if (canRetryPhaseB && outcome == Internals.TwoPhaseStartOutcome.PhaseBTimeout)
+            if (canRetryPhaseB && outcome is (Internals.TwoPhaseStartOutcome.PhaseBTimeout or
+                Internals.TwoPhaseStartOutcome.SelectedOutboundRejected))
             {
+                var rejectedBeforeLaunch = outcome == Internals.TwoPhaseStartOutcome.SelectedOutboundRejected;
+                var failureCode = rejectedBeforeLaunch ? "pre-start-check-failed" : "phase-b-timeout";
                 var expectedChoice = choiceUnchanged;
                 bool CanContinue() =>
                     !_disposed && !SimpleCtaIsConnecting && !IsConnected && !_isReconnecting && !_engine.HasActiveTunnel &&
                     revision == _routingSettingsRevision && expectedChoice?.Invoke() == true;
-                if (CanContinue() && failedEndpoints.Add(AutoConnectEndpoint(verifiedForStart!)))
+                if (CanContinue() && failedOutbounds.Add(SubscriptionEntry.AutoSelectOutboundKey(verifiedForStart!)))
                 {
-                    _logger.Information("[SmartConnect] Verified server failed TUN readiness; checking an alternative");
+                    _logger.Information("[SmartConnect] Verified route failed ({Outcome}); checking an alternative", outcome);
                     choiceUnchanged = null;
-                    return (CanContinue, _manualRollbackAttempt?.Id);
+                    return (CanContinue, _manualRollbackAttempt?.Id, failureCode);
                 }
                 CompleteManualRollbackFailure(_manualRollbackAttempt?.Id,
-                    new ConnectionAttemptAssessment(ConnectionFailureCategory.Technical, "phase-b-timeout"));
-                FailPreparation(Strings.StartTimeoutPhaseB);
+                    new ConnectionAttemptAssessment(ConnectionFailureCategory.Technical, failureCode));
+                FailPreparation(rejectedBeforeLaunch ? Strings.FailedStartVpn : Strings.StartTimeoutPhaseB);
             }
         }
         catch (OperationCanceledException) when (!Preparing()) { }
@@ -1007,7 +1090,7 @@ public partial class MainWindowViewModel
     internal TimeSpan HomeVerifyCandidateLimit { get; set; } = TimeSpan.FromSeconds(5);
 
     private async Task<VerifiedHomePick?> PickVerifiedHomeServerAsync(AppSettings submitted, VlessServerEntry preferred,
-        Func<bool> isCurrent, HashSet<(string Host, int Port)> failedEndpoints, long network)
+        Func<bool> isCurrent, HashSet<string> failedOutbounds, long network, AutoPickProbeLedger probes)
     {
         var journal = RejectionJournal;
         var caches = new Dictionary<VlessServerEntry, (string Url, DateTimeOffset? Generation)>(ReferenceEqualityComparer.Instance);
@@ -1017,7 +1100,7 @@ public partial class MainWindowViewModel
             if (!IsAutoPickCacheAvailable(journal, cache)) continue;
             foreach (var row in feed.Servers.Where(SubscriptionServerPreference.CanAutoSelect))
             {
-                if (failedEndpoints.Contains(AutoConnectEndpoint(row))) continue;
+                if (failedOutbounds.Contains(SubscriptionEntry.AutoSelectOutboundKey(row))) continue;
                 caches.TryAdd(row, cache);
             }
         }
@@ -1025,6 +1108,18 @@ public partial class MainWindowViewModel
 
         bool IsAvailable(VlessServerEntry row) => IsCurrentAutoPickNetwork(network, null) &&
             IsAutoPickCacheAvailable(journal, caches[row]);
+
+        // A completed verdict is reused only while its network generation and feed cache are
+        // current. Revocation and refresh both fail this lookup and force a fresh probe.
+        DeepVerifyResult? Reuse(VlessServerEntry row) =>
+            caches.TryGetValue(row, out var cache) && IsCurrentAutoPickNetwork(network, null) &&
+            IsAutoPickCacheAvailable(journal, cache)
+                ? probes.TryReuse(row, network, cache)
+                : null;
+        void Retain(VlessServerEntry row, DeepVerifyResult result)
+        {
+            if (caches.TryGetValue(row, out var cache)) probes.Record(row, network, cache, result);
+        }
 
         var generation = _connectionGeneration;
         _homeServerCheckGeneration = generation;
@@ -1038,7 +1133,7 @@ public partial class MainWindowViewModel
             {
                 var current = await VerifyServerCandidatesAsync([preferred], submitted.Dns.LocalDns,
                     CancellationToken.None, IsAvailable, timeLimit: HomeVerifyPreferredLimit,
-                    perCandidateLimit: HomeVerifyPreferredLimit);
+                    perCandidateLimit: HomeVerifyPreferredLimit, reuse: Reuse, retain: Retain);
                 if (!isCurrent()) return null;
                 if (current is { } verifiedPreferred && IsAvailable(preferred))
                     return new(preferred, verifiedPreferred.LatencyMs, network, caches[preferred]);
@@ -1048,7 +1143,8 @@ public partial class MainWindowViewModel
                 CancellationToken.None, IsAvailable, timeLimit: Timeout.InfiniteTimeSpan,
                 perCandidateLimit: HomeVerifyCandidateLimit,
                 stopOnFirstVerified: isGeneral,
-                rank: results => ConnectionIntentScorer.PickRegisteredServer(results, intent, preferred));
+                rank: results => ConnectionIntentScorer.PickRegisteredServer(results, intent, preferred),
+                reuse: Reuse, retain: Retain);
             return winner is { } verified && isCurrent() && IsAvailable(verified.Server)
                 ? new(verified.Server, verified.LatencyMs, network, caches[verified.Server])
                 : null;
@@ -1068,7 +1164,9 @@ public partial class MainWindowViewModel
         List<VlessServerEntry> candidates, string? localDns, CancellationToken cancellation,
         Func<VlessServerEntry, bool>? isAvailable = null, string? outboundInterface = null,
         TimeSpan? timeLimit = null, Func<IEnumerable<ServerLiveness>, VlessServerEntry?>? rank = null,
-        TimeSpan? perCandidateLimit = null, bool stopOnFirstVerified = false)
+        TimeSpan? perCandidateLimit = null, bool stopOnFirstVerified = false,
+        Func<VlessServerEntry, DeepVerifyResult?>? reuse = null,
+        Action<VlessServerEntry, DeepVerifyResult>? retain = null)
     {
         if (candidates.Count == 0) return null;
         const int concurrency = 2;
@@ -1087,6 +1185,9 @@ public partial class MainWindowViewModel
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(request.Token);
         deadline.CancelAfter(timeLimit ?? TimeSpan.FromSeconds(20));
         var results = new DeepVerifyResult?[candidates.Count];
+        if (reuse != null)
+            for (var index = 0; index < candidates.Count; index++)
+                results[index] = reuse(candidates[index]);
         CancelCategoryVerification();
         _categoryProbeCts = request;
         try
@@ -1098,6 +1199,8 @@ public partial class MainWindowViewModel
             }, async (index, token) =>
             {
                 var entry = candidates[index];
+                // A completed verdict from an earlier attempt in this click is not probed again.
+                if (results[index] != null) return;
                 if (isAvailable?.Invoke(entry) == false) return;
                 using var attempt = perCandidateLimit.HasValue
                     ? CancellationTokenSource.CreateLinkedTokenSource(token)
@@ -1108,6 +1211,7 @@ public partial class MainWindowViewModel
                 {
                     var result = await probe(entry, localDns, probeToken);
                     results[index] = result;
+                    retain?.Invoke(entry, result);
                     if (stopOnFirstVerified && result is { Ok: true, HttpLatencyMs: > 0 } && isAvailable?.Invoke(entry) != false)
                     {
                         try { deadline.Cancel(); } catch (ObjectDisposedException) { }
@@ -1116,6 +1220,7 @@ public partial class MainWindowViewModel
                 catch (OperationCanceledException) when (attempt?.IsCancellationRequested == true && !token.IsCancellationRequested)
                 {
                     results[index] = DeepVerifyResult.Failed("timeout", DeepVerifyFailurePhase.Timeout);
+                    retain?.Invoke(entry, results[index]!);
                 }
             });
         }

@@ -32,6 +32,13 @@ public class SubscriptionEntry
 
     internal static string OutboundKey(VlessServerEntry entry) => Hash(Outbound(entry));
 
+    internal static string AutoSelectOutboundKey(VlessServerEntry entry)
+    {
+        var outbound = Outbound(entry);
+        outbound[nameof(VlessServerEntry.Server)] = JsonValue.Create(entry.Server.Trim().ToLowerInvariant());
+        return Hash(outbound);
+    }
+
     private static JsonObject Outbound(VlessServerEntry server)
     {
         var json = JsonSerializer.SerializeToNode(server, AppJsonContext.Default.VlessServerEntry)!.AsObject();
