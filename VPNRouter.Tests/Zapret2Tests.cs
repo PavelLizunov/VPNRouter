@@ -211,10 +211,10 @@ public sealed class Zapret2Tests : IDisposable
     }
 
     [Theory]
-    [InlineData(ZapretActions.GameFilterMode.Off, "--wf-tcp-out=80,443,12", "--wf-udp-out=443,12")]
-    [InlineData(ZapretActions.GameFilterMode.All, "--wf-tcp-out=80,443,1024-65535", "--wf-udp-out=443,1024-65535")]
-    [InlineData(ZapretActions.GameFilterMode.TcpOnly, "--wf-tcp-out=80,443,1024-65535", "--wf-udp-out=443,12")]
-    [InlineData(ZapretActions.GameFilterMode.UdpOnly, "--wf-tcp-out=80,443,12", "--wf-udp-out=443,1024-65535")]
+    [InlineData(ZapretActions.GameFilterMode.Off, "--wf-tcp-out=80,443 ", "--wf-udp-out=443 ")]
+    [InlineData(ZapretActions.GameFilterMode.All, "--wf-tcp-out=80,443,1024-65535 ", "--wf-udp-out=443,1024-65535 ")]
+    [InlineData(ZapretActions.GameFilterMode.TcpOnly, "--wf-tcp-out=80,443,1024-65535 ", "--wf-udp-out=443 ")]
+    [InlineData(ZapretActions.GameFilterMode.UdpOnly, "--wf-tcp-out=80,443 ", "--wf-udp-out=443,1024-65535 ")]
     public void ExtractWinwsArgsFromLines_V2_GameFilterModes_ExpandTcpAndUdpIndependently(
         ZapretActions.GameFilterMode mode, string expectedTcp, string expectedUdp)
     {
