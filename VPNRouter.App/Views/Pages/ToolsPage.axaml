@@ -21,8 +21,10 @@
                 </ItemsPanelTemplate>
             </ListBox.ItemsPanel>
             <ListBoxItem Content="{Binding LblToolZapret}"
+                         ToolTip.Tip="{Binding L_TipToolZapret}"
                          IsVisible="{Binding IsZapretAvailable}"/>
             <ListBoxItem Content="{Binding LblToolZapret2}"
+                         ToolTip.Tip="{Binding L_TipToolZapret2}"
                          IsVisible="{Binding IsZapretAvailable}"/>
             <ListBoxItem Content="{Binding LblToolTgProxy}"
                          IsVisible="{Binding IsTgProxyAvailable}"/>

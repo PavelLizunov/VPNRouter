@@ -53,6 +53,55 @@ public static partial class Strings
     public static string YoutubeWsFake => "ws-fake";
     public static string WmZapret2CustomArgs => "--wf-tcp-out=443 --lua-desync=…";
 
+    public static string TipToolZapret => Ru
+        ? "Zapret 1 — проверенная классическая версия 1.10.4 (winws)"
+        : "Zapret 1 — proven classic 1.10.4 engine (winws)";
+    public static string TipToolZapret2 => Ru
+        ? "Zapret 2 — новое поколение 2.0 (winws2 + Lua + YouTube WS)"
+        : "Zapret 2 — next-gen 2.0 engine (winws2 + Lua + YouTube WS)";
+
+    private static string? NormalizeDisplayVersion(string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version)) return null;
+        var trimmed = version.Trim().TrimStart('v', 'V');
+        return trimmed.Length > 0 && char.IsAsciiDigit(trimmed[0]) ? trimmed : null;
+    }
+
+    public static string Zapret1EditionBadge(string? version) => NormalizeDisplayVersion(version) is { } v
+        ? (Ru ? $"Zapret 1 · Классический · v{v}" : $"Zapret 1 · Classic · v{v}")
+        : (Ru ? "Zapret 1 · Классический · 1.10.4" : "Zapret 1 · Classic · 1.10.4");
+
+    public static string Zapret2EditionBadge(string? version) => NormalizeDisplayVersion(version) is { } v
+        ? (Ru ? $"Zapret 2 · Новое ядро · v{v}" : $"Zapret 2 · Next-gen · v{v}")
+        : (Ru ? "Zapret 2 · Новое ядро · 2.0 (winws2 + Lua)" : "Zapret 2 · Next-gen · 2.0 (winws2 + Lua)");
+
+    public static string Zapret2TitleStopped => "Zapret 2";
+    public static string Zapret2TitleProbing => Ru ? "Подбираю стратегию Zapret 2..." : "Picking Zapret 2 strategy...";
+    public static string Zapret2TitleRunning(string strategy) => Ru
+        ? $"Zapret 2 · {strategy}"
+        : $"Zapret 2 · {strategy}";
+    public static string Zapret2LedeStoppedNotInstalled => Ru
+        ? "Движок winws2 + Lua + ускорение YouTube WS. Один клик — скачаем 2.0, настроим и подберём стратегию."
+        : "Next-gen winws2 + Lua + YouTube WS engine. One click to download 2.0, configure, and pick a strategy.";
+    public static string Zapret2LedeStoppedInstalled => Ru
+        ? "Движок winws2 + Lua + YouTube WS. Запустится в один клик с рабочей стратегией."
+        : "Next-gen winws2 + Lua + YouTube WS engine. Starts in one click with a working strategy.";
+    public static string Zapret2LedeRunning => Ru ? "Zapret 2 запущен." : "Zapret 2 is running.";
+    public static string Zapret2StartButtonNotInstalled => Ru ? "Установить и включить Zapret 2" : "Install & Enable Zapret 2";
+    public static string Zapret2StartButtonInstalled => Ru ? "Включить Zapret 2" : "Enable Zapret 2";
+    public static string Zapret2StopButton => Ru ? "Остановить Zapret 2" : "Stop Zapret 2";
+    public static string ZapretOtherEditionRunningNotice(string otherEdition, string thisEdition) => Ru
+        ? $"Сейчас работает {otherEdition}. При запуске {thisEdition} он остановится автоматически."
+        : $"{otherEdition} is currently running. Starting {thisEdition} will stop it automatically.";
+    public static string Zapret2QuickControlHeader => Ru ? "Быстрое управление" : "Quick control";
+    public static string Zapret2AdvancedToggle => Ru ? "Тонкая настройка и диагностика" : "Advanced settings & diagnostics";
+    public static string Zapret2TabFiltersHosts => Ru ? "Фильтры и хосты" : "Filters & hosts";
+    public static string Zapret2TabPackageService => Ru ? "Пакет и служба" : "Package & service";
+    public static string Zapret2TabDiagnostics => Ru ? "Диагностика" : "Diagnostics";
+    public static string Zapret2YoutubeWsRestartHint => Ru
+        ? "YouTube WS обновлён — перезапустите Zapret 2 для применения."
+        : "YouTube WS updated — restart Zapret 2 to apply.";
+
     public static string UpdateIpSet => Ru ? "Обновить IPSet список" : "Update IPSet list";
     public static string AutoUpdateCheckLabel => Ru
         ? "Обновлять Zapret при автонастройке"

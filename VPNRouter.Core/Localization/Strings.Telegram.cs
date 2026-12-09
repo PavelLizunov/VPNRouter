@@ -94,8 +94,8 @@ public static partial class Strings
     public static string TgProxyTabHelp     => Ru ? "Помощь"    : "Help";
 
     public static string ZapretOneTapTitleStopped => Ru
-        ? "Обход блокировок"
-        : "DPI bypass";
+        ? "Zapret 1 (классический)"
+        : "Zapret 1 (classic)";
     public static string ZapretOneTapTitleProbing => Ru
         ? "Подбираю стратегию..."
         : "Picking strategy...";
@@ -106,8 +106,8 @@ public static partial class Strings
         ? "Стратегия не подобрана"
         : "No strategy matched";
     public static string ZapretOneTapLedeStopped => Ru
-        ? "Откроем заблокированные сайты — Discord, YouTube и другие. Один клик — всё настроим автоматически."
-        : "Unblock sites your ISP filters — Discord, YouTube and more. One click, fully automatic.";
+        ? "Проверенная версия 1.10.4 для Discord и YouTube. Один клик — подберём рабочую стратегию."
+        : "Proven 1.10.4 engine for Discord and YouTube. One click to pick a working strategy.";
     public static string ZapretOneTapLedeProbing(int index, int total, string strategy) => Ru
         ? $"Тестирую ({index}/{total}): {strategy} — проверяю Discord и YouTube..."
         : $"Probing ({index}/{total}): {strategy} — checking Discord and YouTube...";
@@ -133,11 +133,11 @@ public static partial class Strings
         ? "Тонкая настройка"
         : "Advanced settings";
     public static string ZapretOneTapStartButton => Ru
-        ? "Включить обход блокировок"
-        : "Enable DPI bypass";
+        ? "Включить Zapret 1"
+        : "Enable Zapret 1";
     public static string ZapretOneTapStopButton => Ru
-        ? "Остановить обход"
-        : "Stop bypass";
+        ? "Остановить Zapret 1"
+        : "Stop Zapret 1";
     public static string ZapretOneTapAirPill(string strategy, int pid) => Ru
         ? $"В эфире · {strategy} · PID {pid}"
         : $"On the air · {strategy} · PID {pid}";

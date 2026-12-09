@@ -36,8 +36,8 @@ public static partial class Strings
     public static string TabApps => Ru ? "Приложения" : "Applications";
     public static string TabNetwork => Ru ? "Сеть" : "Network";
     public static string TabSettings => Ru ? "Настройки" : "Settings";
-    public static string TabZapret => "Zapret";
-    public static string TabZapret2 => "Zapret2";
+    public static string TabZapret => "Zapret 1";
+    public static string TabZapret2 => "Zapret 2";
     public static string TabTgWsProxy => Ru ? "Telegram-прокси" : "Telegram proxy";
 
     public static string TabAdvServers => Ru ? "Серверы" : "Servers";

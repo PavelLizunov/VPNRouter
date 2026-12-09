@@ -55,7 +55,16 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(LblZapretHeroLede))]
     [NotifyPropertyChangedFor(nameof(LblZapretMagicButton))]
     [NotifyPropertyChangedFor(nameof(HasZapretStrategiesForQuickStart))]
+    [NotifyPropertyChangedFor(nameof(IsOtherZapretEditionRunning))]
     private bool _zapretEnabled;
+
+    partial void OnZapretEnabledChanged(bool value)
+    {
+#if PLATFORM_WINDOWS
+        _activeOwner = value && _zapret?.HasOwnedProcess == true ? _zapret : null;
+#endif
+        Parent.NotifySiblingZapretRunningStateChanged();
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsCustomStrategy))]
@@ -67,7 +76,34 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty] private string _zapretCustomArgs = string.Empty;
     [ObservableProperty] private string _zapretStatus = Strings.Stopped;
-    [ObservableProperty] private string _zapretVersionText = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsZapretInstalled))]
+    [NotifyPropertyChangedFor(nameof(IsQuickControlVisible))]
+    [NotifyPropertyChangedFor(nameof(LblZapretEditionBadge))]
+    [NotifyPropertyChangedFor(nameof(LblZapretMagicButton))]
+    [NotifyPropertyChangedFor(nameof(LblZapretHeroLede))]
+    private string _zapretVersionText = string.Empty;
+
+    [ObservableProperty]
+    private bool _isAdvancedExpanded;
+
+    [RelayCommand]
+    private void ToggleAdvanced() => IsAdvancedExpanded = !IsAdvancedExpanded;
+
+    public bool IsZapretInstalled => _parsedStrategies.Count > 0 || ZapretUpdater.IsInstalled(ZapretEdition.V2);
+
+    public bool IsQuickControlVisible => IsZapretInstalled && !IsZapretProbing;
+
+    public string LblZapretEditionBadge => Strings.Zapret2EditionBadge(
+        IsZapretInstalled ? ZapretVersionText : null);
+
+    public bool IsOtherZapretEditionRunning => Parent.ZapretEnabled && !ZapretEnabled;
+
+    public string LblOtherZapretEditionNotice =>
+        Strings.ZapretOtherEditionRunningNotice("Zapret 1", "Zapret 2");
+
+    internal void NotifySiblingRunningStateChanged() =>
+        OnPropertyChanged(nameof(IsOtherZapretEditionRunning));
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsZapretMagicButtonEnabled))]
@@ -92,6 +128,7 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(LblZapretHeroLede))]
     [NotifyPropertyChangedFor(nameof(IsZapretMagicButtonEnabled))]
     [NotifyPropertyChangedFor(nameof(HasZapretStrategiesForQuickStart))]
+    [NotifyPropertyChangedFor(nameof(IsQuickControlVisible))]
     private bool _isZapretProbing;
 
     [ObservableProperty]
@@ -147,13 +184,11 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsZapretTab0))]
     [NotifyPropertyChangedFor(nameof(IsZapretTab1))]
     [NotifyPropertyChangedFor(nameof(IsZapretTab2))]
-    [NotifyPropertyChangedFor(nameof(IsZapretTab3))]
     private int _zapretActiveTabIndex;
 
     public bool IsZapretTab0 => ZapretActiveTabIndex == 0;
     public bool IsZapretTab1 => ZapretActiveTabIndex == 1;
     public bool IsZapretTab2 => ZapretActiveTabIndex == 2;
-    public bool IsZapretTab3 => ZapretActiveTabIndex == 3;
 
     [ObservableProperty] private int _gameFilterModeIndex = -1;
     [ObservableProperty] private int _ipSetModeIndex;
@@ -168,8 +203,8 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
     public ObservableCollection<string> ZapretActionOutput { get; } = new();
 
     public string LblZapretMagicButton => ZapretEnabled || _stopPending
-        ? Strings.ZapretOneTapStopButton
-        : Strings.ZapretOneTapStartButton;
+        ? Strings.Zapret2StopButton
+        : (IsZapretInstalled ? Strings.Zapret2StartButtonInstalled : Strings.Zapret2StartButtonNotInstalled);
 
     public bool IsZapretMagicButtonEnabled =>
         !Parent.IsRestartReserved && !IsZapretDownloading && !IsZapretProbing && !IsZapretActionRunning;
@@ -237,6 +272,11 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
     public string L_OpenGitHub => Strings.OpenGitHub;
     public string L_ZapretForceFreshProbeButton => Strings.ZapretForceFreshProbeButton;
     public string L_ZapretClearCacheButton => Strings.ZapretClearCacheButton;
+    public string L_Zapret2QuickControlHeader => Strings.Zapret2QuickControlHeader;
+    public string L_Zapret2AdvancedToggle => Strings.Zapret2AdvancedToggle;
+    public string L_Zapret2TabFiltersHosts => Strings.Zapret2TabFiltersHosts;
+    public string L_Zapret2TabPackageService => Strings.Zapret2TabPackageService;
+    public string L_Zapret2TabDiagnostics => Strings.Zapret2TabDiagnostics;
 
     internal void NotifyRestartReservedChanged() => OnPropertyChanged(nameof(IsZapretMagicButtonEnabled));
 
@@ -310,11 +350,6 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
     }
 
 #if PLATFORM_WINDOWS
-    partial void OnZapretEnabledChanged(bool value)
-    {
-        _activeOwner = value && _zapret?.HasOwnedProcess == true ? _zapret : null;
-    }
-
     private void MarkOwnedActive()
     {
         SetStopPending(false);
@@ -471,6 +506,8 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
         ZapretActions.SetYoutubeWsMode((ZapretActions.YoutubeWsMode)value, ZapretEdition.V2);
         if (ZapretUpdater.IsInstalled(ZapretEdition.V2))
             LoadStrategies(SelectedStrategyName());
+        if (ZapretEnabled)
+            ZapretStatus = Strings.Zapret2YoutubeWsRestartHint;
     }
 
     partial void OnZapretAutoUpdateCheckChanged(bool value)
@@ -517,7 +554,12 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
         names.Add("custom");
 
         ZapretStrategies = new ObservableCollection<string>(names);
+        OnPropertyChanged(nameof(IsZapretInstalled));
+        OnPropertyChanged(nameof(IsQuickControlVisible));
         OnPropertyChanged(nameof(HasZapretStrategiesForQuickStart));
+        OnPropertyChanged(nameof(LblZapretEditionBadge));
+        OnPropertyChanged(nameof(LblZapretMagicButton));
+        OnPropertyChanged(nameof(LblZapretHeroLede));
         RefreshStrategiesDisplay();
         TryRestoreLastProbeLog();
 
@@ -596,7 +638,7 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void SetZapretTab(string indexStr)
     {
-        if (int.TryParse(indexStr, out var idx) && idx >= 0 && idx <= 3)
+        if (int.TryParse(indexStr, out var idx) && idx >= 0 && idx <= 2)
             ZapretActiveTabIndex = idx;
     }
 
@@ -1473,12 +1515,12 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
     {
         get
         {
-            if (IsZapretProbing) return Strings.ZapretOneTapTitleProbing;
+            if (IsZapretProbing) return Strings.Zapret2TitleProbing;
             if (_stopPending) return Core.Localization.Strings.ZapretStopPendingTitle;
             if (ZapretEnabled && !string.IsNullOrEmpty(ZapretWinningStrategy))
-                return Strings.ZapretOneTapTitleRunning(ZapretWinningStrategy);
+                return Strings.Zapret2TitleRunning(ZapretWinningStrategy);
             if (IsZapretFallback) return Strings.ZapretOneTapTitleFallback;
-            return Strings.ZapretOneTapTitleStopped;
+            return Strings.Zapret2TitleStopped;
         }
     }
 
@@ -1500,9 +1542,9 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
             if (ZapretEnabled)
                 return ZapretProbeTotalCount > 0
                     ? Core.Localization.Strings.ZapretRunningProbeScore(ZapretProbePassCount, ZapretProbeTotalCount)
-                    : Strings.ZapretOneTapLedeRunning;
+                    : Strings.Zapret2LedeRunning;
             if (IsZapretFallback) return Strings.ZapretOneTapLedeFallback;
-            return Strings.ZapretOneTapLedeStopped;
+            return IsZapretInstalled ? Strings.Zapret2LedeStoppedInstalled : Strings.Zapret2LedeStoppedNotInstalled;
         }
     }
 

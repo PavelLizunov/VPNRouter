@@ -23,6 +23,7 @@ public partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(LblZapretHeroLede))]
     [NotifyPropertyChangedFor(nameof(LblZapretMagicButton))]
     [NotifyPropertyChangedFor(nameof(HasZapretStrategiesForQuickStart))]
+    [NotifyPropertyChangedFor(nameof(IsOtherZapretEditionRunning))]
     private bool _zapretEnabled = false;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsCustomStrategy))]
@@ -32,13 +33,27 @@ public partial class MainWindowViewModel
     [ObservableProperty] private string _zapretCustomArgs = string.Empty;
     [ObservableProperty] private string _zapretStatus = Strings.Stopped;
     private bool _zapretStopPending = false;
-#if PLATFORM_WINDOWS
-    private ZapretManager? _activeZapretOwner;
-
     partial void OnZapretEnabledChanged(bool value)
     {
+#if PLATFORM_WINDOWS
         _activeZapretOwner = value && _zapret?.HasOwnedProcess == true ? _zapret : null;
+#endif
+        Zapret2Vm?.NotifySiblingRunningStateChanged();
     }
+
+    public string LblZapretEditionBadge => Strings.Zapret1EditionBadge(
+        ZapretUpdater.IsInstalled() ? ZapretVersionText : null);
+
+    public bool IsOtherZapretEditionRunning => Zapret2Vm?.ZapretEnabled == true && !ZapretEnabled;
+
+    public string LblOtherZapretEditionNotice =>
+        Strings.ZapretOtherEditionRunningNotice("Zapret 2", "Zapret 1");
+
+    internal void NotifySiblingZapretRunningStateChanged() =>
+        OnPropertyChanged(nameof(IsOtherZapretEditionRunning));
+
+#if PLATFORM_WINDOWS
+    private ZapretManager? _activeZapretOwner;
 
     private void MarkOwnedZapretActive()
     {
@@ -81,7 +96,9 @@ public partial class MainWindowViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LblDiscordHosts))]
     private bool _discordHostsInstalled = false;
-    [ObservableProperty] private string _zapretVersionText = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LblZapretEditionBadge))]
+    private string _zapretVersionText = "";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsZapretMagicButtonEnabled))]
     private bool _isZapretDownloading = false;

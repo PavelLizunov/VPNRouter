@@ -395,13 +395,19 @@ public sealed class Zapret2Tests : IDisposable
         Assert.False(vm.IsZapret2ToolSelected);
 
         var page = new DpiBypass2Page { DataContext = vm };
+        var pageV1 = new DpiBypassPage { DataContext = vm };
         var tools = new ToolsPage { DataContext = vm };
         var window = new Window { Content = page };
         window.Show();
         try
         {
             Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Zapret 1", vm.LblToolZapret);
+            Assert.Equal("Zapret 2", vm.LblToolZapret2);
             Assert.NotNull(page.FindControl<ComboBox>("YoutubeWsModePicker"));
+            Assert.NotNull(page.FindControl<Button>("Zapret2AdvancedToggleButton"));
+            window.Content = pageV1;
+            Dispatcher.UIThread.RunJobs();
             window.Content = tools;
             Dispatcher.UIThread.RunJobs();
         }
@@ -409,6 +415,66 @@ public sealed class Zapret2Tests : IDisposable
         {
             window.Close();
         }
+    }
+
+    [AvaloniaFact]
+    public void ZapretEditions_IdentityBadges_CrossEditionNotice_And_SimpleV2Flow_Work()
+    {
+        Assert.Contains("v1.10.4", VPNRouter.Core.Localization.Strings.Zapret1EditionBadge("1.10.4"));
+        Assert.DoesNotContain("vNot", VPNRouter.Core.Localization.Strings.Zapret1EditionBadge("Not installed"));
+        Assert.Contains("v2.0.0", VPNRouter.Core.Localization.Strings.Zapret2EditionBadge("2.0.0"));
+        Assert.DoesNotContain("v?", VPNRouter.Core.Localization.Strings.Zapret2EditionBadge("?"));
+
+        var vm = new MainWindowViewModel(new InMemorySettingsStore());
+        _models.Add(vm);
+
+        Assert.Contains("Zapret 1", vm.LblZapretEditionBadge);
+        Assert.Contains("Zapret 2", vm.Zapret2Vm.LblZapretEditionBadge);
+        Assert.False(vm.Zapret2Vm.IsZapretInstalled);
+        Assert.False(vm.Zapret2Vm.IsQuickControlVisible);
+        Assert.Equal(VPNRouter.Core.Localization.Strings.Zapret2StartButtonNotInstalled, vm.Zapret2Vm.LblZapretMagicButton);
+
+        Assert.False(vm.Zapret2Vm.IsAdvancedExpanded);
+        vm.Zapret2Vm.ToggleAdvancedCommand.Execute(null);
+        Assert.True(vm.Zapret2Vm.IsAdvancedExpanded);
+        vm.Zapret2Vm.ToggleAdvancedCommand.Execute(null);
+        Assert.False(vm.Zapret2Vm.IsAdvancedExpanded);
+
+        vm.Zapret2Vm.SetZapretTabCommand.Execute("2");
+        Assert.True(vm.Zapret2Vm.IsZapretTab2);
+        vm.Zapret2Vm.SetZapretTabCommand.Execute("3");
+        Assert.Equal(2, vm.Zapret2Vm.ZapretActiveTabIndex);
+
+        var v1Notified = false;
+        var v2Notified = false;
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MainWindowViewModel.IsOtherZapretEditionRunning))
+                v1Notified = true;
+        };
+        vm.Zapret2Vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Zapret2ViewModel.IsOtherZapretEditionRunning))
+                v2Notified = true;
+        };
+
+        Assert.False(vm.IsOtherZapretEditionRunning);
+        Assert.False(vm.Zapret2Vm.IsOtherZapretEditionRunning);
+
+        vm.ZapretEnabled = true;
+        Assert.True(v2Notified);
+        Assert.True(vm.Zapret2Vm.IsOtherZapretEditionRunning);
+        Assert.False(vm.IsOtherZapretEditionRunning);
+        Assert.Contains("Zapret 1", vm.Zapret2Vm.LblOtherZapretEditionNotice);
+        Assert.Contains("Zapret 2", vm.Zapret2Vm.LblOtherZapretEditionNotice);
+
+        vm.ZapretEnabled = false;
+        vm.Zapret2Vm.ZapretEnabled = true;
+        Assert.True(v1Notified);
+        Assert.True(vm.IsOtherZapretEditionRunning);
+        Assert.False(vm.Zapret2Vm.IsOtherZapretEditionRunning);
+        Assert.Contains("Zapret 2", vm.LblOtherZapretEditionNotice);
+        Assert.Contains("Zapret 1", vm.LblOtherZapretEditionNotice);
     }
 
 #if PLATFORM_WINDOWS
@@ -421,6 +487,10 @@ public sealed class Zapret2Tests : IDisposable
         var vm = new MainWindowViewModel(new InMemorySettingsStore());
         _models.Add(vm);
 
+        Assert.True(vm.Zapret2Vm.IsZapretInstalled);
+        Assert.True(vm.Zapret2Vm.IsQuickControlVisible);
+        Assert.Equal(VPNRouter.Core.Localization.Strings.Zapret2StartButtonInstalled, vm.Zapret2Vm.LblZapretMagicButton);
+        Assert.Contains("v2.0.0", vm.Zapret2Vm.LblZapretEditionBadge);
         Assert.Equal((int)ZapretActions.YoutubeWsMode.WsDisorder, vm.Zapret2Vm.YoutubeWsModeIndex);
         Assert.Contains("general", vm.Zapret2Vm.ZapretStrategies);
 
@@ -429,6 +499,10 @@ public sealed class Zapret2Tests : IDisposable
         Assert.Equal(ZapretActions.YoutubeWsMode.WsFake, ZapretActions.GetYoutubeWsMode(ZapretEdition.V2));
         var general = Assert.Single(ZapretUpdater.ParseStrategies(ZapretEdition.V2));
         Assert.Contains("--blob=gz:0x00000000", general.Arguments);
+
+        vm.Zapret2Vm.ZapretEnabled = true;
+        vm.Zapret2Vm.YoutubeWsModeIndex = (int)ZapretActions.YoutubeWsMode.WsDisorder2;
+        Assert.Equal(VPNRouter.Core.Localization.Strings.Zapret2YoutubeWsRestartHint, vm.Zapret2Vm.ZapretStatus);
     }
 
     [AvaloniaFact]
