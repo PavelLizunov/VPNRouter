@@ -19,6 +19,7 @@ public static class Strings
     public static string TabNetwork => global::VPNRouter.Core.Localization.Strings.TabNetwork;
     public static string TabSettings => global::VPNRouter.Core.Localization.Strings.TabSettings;
     public static string TabZapret => global::VPNRouter.Core.Localization.Strings.TabZapret;
+    public static string TabZapret2 => global::VPNRouter.Core.Localization.Strings.TabZapret2;
     public static string TabTgWsProxy => global::VPNRouter.Core.Localization.Strings.TabTgWsProxy;
 
     public static string VlessServers => global::VPNRouter.Core.Localization.Strings.VlessServers;
@@ -105,6 +106,7 @@ public static class Strings
 
     public static string BadgeTooltipVpn => global::VPNRouter.Core.Localization.Strings.BadgeTooltipVpn;
     public static string BadgeTooltipZapret => global::VPNRouter.Core.Localization.Strings.BadgeTooltipZapret;
+    public static string BadgeTooltipZapret2 => global::VPNRouter.Core.Localization.Strings.BadgeTooltipZapret2;
     public static string BadgeTooltipTgProxy => global::VPNRouter.Core.Localization.Strings.BadgeTooltipTgProxy;
     public static string SubscriptionEnterUrl => global::VPNRouter.Core.Localization.Strings.SubscriptionEnterUrl;
     public static string SubscriptionCleared => global::VPNRouter.Core.Localization.Strings.SubscriptionCleared;
@@ -459,6 +461,12 @@ public static class Strings
     public static string IpSetAny => global::VPNRouter.Core.Localization.Strings.IpSetAny;
     public static string IpSetLoaded => global::VPNRouter.Core.Localization.Strings.IpSetLoaded;
     public static string IpSetNone => global::VPNRouter.Core.Localization.Strings.IpSetNone;
+
+    public static string YoutubeWsFilter => global::VPNRouter.Core.Localization.Strings.YoutubeWsFilter;
+    public static string YoutubeWsDisabled => global::VPNRouter.Core.Localization.Strings.YoutubeWsDisabled;
+    public static string YoutubeWsDisorder => global::VPNRouter.Core.Localization.Strings.YoutubeWsDisorder;
+    public static string YoutubeWsDisorder2 => global::VPNRouter.Core.Localization.Strings.YoutubeWsDisorder2;
+    public static string YoutubeWsFake => global::VPNRouter.Core.Localization.Strings.YoutubeWsFake;
 
     public static string UpdateIpSet => global::VPNRouter.Core.Localization.Strings.UpdateIpSet;
     public static string AutoUpdateCheckLabel => global::VPNRouter.Core.Localization.Strings.AutoUpdateCheckLabel;
@@ -974,6 +982,7 @@ public static class Strings
     public static string LblCustomBadge => global::VPNRouter.Core.Localization.Strings.LblCustomBadge;
 
     public static string WmZapretCustomArgs => global::VPNRouter.Core.Localization.Strings.WmZapretCustomArgs;
+    public static string WmZapret2CustomArgs => global::VPNRouter.Core.Localization.Strings.WmZapret2CustomArgs;
     public static string WmVlessUri => global::VPNRouter.Core.Localization.Strings.WmVlessUri;
     public static string WmTgProxyPort => global::VPNRouter.Core.Localization.Strings.WmTgProxyPort;
     public static string WmTgProxySecret => global::VPNRouter.Core.Localization.Strings.WmTgProxySecret;

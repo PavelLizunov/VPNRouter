@@ -34,7 +34,11 @@ public class ZapretManager : IDisposable
         get { lock (_processGate) return _handle is { } handle && handle.QueryHasExited() == false ? handle.Pid : null; }
     }
 
-    public static bool IsWinwsRunning() => WinwsPid.HasValue;
+    public ZapretEdition Edition { get; }
+
+    public static bool IsWinwsRunning() => IsWinwsRunning(ZapretEdition.V1);
+
+    public static bool IsWinwsRunning(ZapretEdition edition) => GetWinwsPid(edition).HasValue;
 
     internal static bool AnyHelperRunning() =>
         OperatingSystem.IsWindows() && ZapretRuntimeDirectory.TestRoot == null && AnyHelperRunning(null);
@@ -58,21 +62,23 @@ public class ZapretManager : IDisposable
         }
     }
 
-    public static int? WinwsPid
+    public static int? WinwsPid => GetWinwsPid(ZapretEdition.V1);
+
+    public static int? GetWinwsPid(ZapretEdition edition)
     {
-        get
+        if (!OperatingSystem.IsWindows() || !ZapretUpdater.IsInstalled(edition)) return null;
+        var expected = Path.Combine(
+            ZapretUpdater.GetPackageDisplayPath(edition),
+            "bin",
+            ZapretEditionSpec.ExecutableName(edition));
+        var processes = Process.GetProcessesByName(ZapretEditionSpec.ProcessName(edition));
+        try
         {
-            if (!OperatingSystem.IsWindows() || !ZapretUpdater.IsInstalled()) return null;
-            var expected = Path.Combine(ZapretUpdater.PackageDisplayPath, "bin", "winws.exe");
-            var processes = Process.GetProcessesByName("winws");
-            try
-            {
-                foreach (var process in processes)
-                    if (ProcessOwnership.IsSamePath(ProcessOwnership.ImagePathOf(process), expected)) return process.Id;
-                return null;
-            }
-            finally { foreach (var process in processes) process.Dispose(); }
+            foreach (var process in processes)
+                if (ProcessOwnership.IsSamePath(ProcessOwnership.ImagePathOf(process), expected)) return process.Id;
+            return null;
         }
+        finally { foreach (var process in processes) process.Dispose(); }
     }
 
     public event Action? ImmediateExitDetected;
@@ -80,7 +86,13 @@ public class ZapretManager : IDisposable
     public static readonly TimeSpan ImmediateExitWindow = TimeSpan.FromSeconds(2);
 
     public ZapretManager(ILogger? logger = null, IProcessRunner? runner = null)
+        : this(ZapretEdition.V1, logger, runner)
     {
+    }
+
+    public ZapretManager(ZapretEdition edition, ILogger? logger = null, IProcessRunner? runner = null)
+    {
+        Edition = edition;
         _logger = logger ?? Log.Logger;
         _runner = runner ?? Runner;
     }
@@ -88,31 +100,32 @@ public class ZapretManager : IDisposable
     public void StartFromBat(string batPath, string parsedArgs) => StartInstalledStrategy(batPath);
 
     private void StartInstalledStrategy(string batPath) =>
-        ZapretRuntimeDirectory.WithPackage(_ => StartWinws(ResolveInstalledStrategyArguments(batPath),
+        ZapretRuntimeDirectory.WithPackage(Edition, _ => StartWinws(ResolveInstalledStrategyArguments(batPath, Edition),
             () => StartInstalledStrategy(batPath)));
 
-    public static string[] ResolveInstalledStrategyArguments(string batPath)
+    public static string[] ResolveInstalledStrategyArguments(string batPath, ZapretEdition edition = ZapretEdition.V1)
     {
         // Read the strategy from the installed package even when the caller has cached its arguments.
         var fullPath = Path.GetFullPath(batPath);
-        var installed = ZapretUpdater.ParseStrategies().FirstOrDefault(strategy =>
+        var installed = ZapretUpdater.ParseStrategies(edition).FirstOrDefault(strategy =>
             string.Equals(strategy.BatPath, fullPath, StringComparison.OrdinalIgnoreCase));
         if (installed is null)
             throw new ArgumentException("Select a strategy from the installed Zapret package.", nameof(batPath));
 
-        return ExpandArguments(installed.Arguments, fromPackage: true);
+        return ExpandArguments(installed.Arguments, fromPackage: true, edition);
     }
 
     public void Start(string args) =>
-        ZapretRuntimeDirectory.WithPackage(_ => StartWinws(ExpandArguments(args, fromPackage: false), () => Start(args)));
+        ZapretRuntimeDirectory.WithPackage(Edition, _ => StartWinws(ExpandArguments(args, fromPackage: false, Edition), () => Start(args)));
 
-    internal static string[] ExpandArguments(string args, bool fromPackage)
+    internal static string[] ExpandArguments(string args, bool fromPackage, ZapretEdition edition = ZapretEdition.V1)
     {
         var tokens = FirewallManager.SplitShellArgs(args);
         if (tokens.Length == 0) throw new ArgumentException("Select a Zapret strategy or enter its options.", nameof(args));
-        var root = ZapretUpdater.ZapretDir;
+        var root = ZapretUpdater.GetZapretDir(edition);
         var bin = Path.Combine(root, "bin") + Path.DirectorySeparatorChar;
         var lists = Path.Combine(root, "lists") + Path.DirectorySeparatorChar;
+        var lua = Path.Combine(root, "lua") + Path.DirectorySeparatorChar;
         for (var index = 0; index < tokens.Length; index++)
         {
             var token = tokens[index];
@@ -121,27 +134,48 @@ public class ZapretManager : IDisposable
             var value = split < 0 ? string.Empty : token[(split + 1)..];
             if (!fromPackage)
             {
-                bool supported = option is "--new" or "--wf-tcp" or "--wf-udp" or "--wf-l3"
-                    or "--filter-tcp" or "--filter-udp" or "--filter-l3" or "--filter-l7"
-                    or "--hostlist" or "--hostlist-exclude" or "--hostlist-domains" or "--hostlist-exclude-domains"
-                    or "--ip-id" or "--ipset" or "--ipset-exclude"
-                    or "--dpi-desync" || option.StartsWith("--dpi-desync-", StringComparison.Ordinal);
-                var file = value.StartsWith("%BIN%", StringComparison.OrdinalIgnoreCase) ? value[5..]
-                    : value.StartsWith("%LISTS%", StringComparison.OrdinalIgnoreCase) ? value[7..] : value;
-                if (!supported || file is "." or ".." || !file.All(c =>
-                        char.IsAsciiLetterOrDigit(c) || c is ',' or '.' or '-' or '_' or '+' or '='))
-                    throw new ArgumentException("This custom winws option or file path is unsupported. Select an installed strategy or use a file from BIN or LISTS.", nameof(args));
+                bool supported = edition == ZapretEdition.V2
+                    ? option is "--new" or "--chdir" or "--name" or "--template" or "--import"
+                        or "--wf-tcp-out" or "--wf-udp-out" or "--wf-tcp-in" or "--wf-udp-in"
+                        or "--wf-tcp-empty" or "--wf-raw-part" or "--wf-l3" or "--ipcache-hostname"
+                        or "--filter-tcp" or "--filter-udp" or "--filter-l3" or "--filter-l7"
+                        or "--payload" or "--in-range" or "--out-range"
+                        or "--hostlist" or "--hostlist-exclude" or "--hostlist-domains" or "--hostlist-exclude-domains"
+                        or "--ipset" or "--ipset-exclude"
+                        or "--lua-init" or "--lua-desync" or "--blob"
+                    : option is "--new" or "--wf-tcp" or "--wf-udp" or "--wf-l3"
+                        or "--filter-tcp" or "--filter-udp" or "--filter-l3" or "--filter-l7"
+                        or "--hostlist" or "--hostlist-exclude" or "--hostlist-domains" or "--hostlist-exclude-domains"
+                        or "--ip-id" or "--ipset" or "--ipset-exclude"
+                        or "--dpi-desync" || option.StartsWith("--dpi-desync-", StringComparison.Ordinal);
+
+                var trimmedValue = edition == ZapretEdition.V2 && option == "--lua-init" && value.StartsWith('@') ? value[1..] : value;
+                var file = trimmedValue.StartsWith("%BIN%", StringComparison.OrdinalIgnoreCase) ? trimmedValue[5..]
+                    : trimmedValue.StartsWith("%LISTS%", StringComparison.OrdinalIgnoreCase) ? trimmedValue[7..]
+                    : edition == ZapretEdition.V2 && trimmedValue.StartsWith("%LUA%", StringComparison.OrdinalIgnoreCase) ? trimmedValue[5..]
+                    : trimmedValue;
+                bool isLuaInitValid = edition != ZapretEdition.V2 || option != "--lua-init"
+                    || (value.StartsWith('@') && trimmedValue.StartsWith("%LUA%", StringComparison.OrdinalIgnoreCase) && file.Length > 0);
+                bool allowColonAndSpace = edition == ZapretEdition.V2 && option is "--lua-desync" or "--blob" or "--name";
+                bool validChars = isLuaInitValid && file is not ("." or "..") && file.All(c =>
+                    char.IsAsciiLetterOrDigit(c) || c is ',' or '.' or '-' or '_' or '+' or '='
+                    || (allowColonAndSpace && c is ':' or ' '));
+                if (!supported || !validChars)
+                    throw new ArgumentException("This custom winws option or file path is unsupported. Select an installed strategy or use a file from BIN, LISTS or LUA.", nameof(args));
             }
-            tokens[index] = token
+            var expanded = token
                 .Replace("%BIN%", bin, StringComparison.OrdinalIgnoreCase)
                 .Replace("%LISTS%", lists, StringComparison.OrdinalIgnoreCase);
+            if (edition == ZapretEdition.V2)
+                expanded = expanded.Replace("%LUA%", lua, StringComparison.OrdinalIgnoreCase);
+            tokens[index] = expanded;
         }
         return tokens;
     }
 
     private void StartWinws(string[] arguments, Action restartStrategy)
     {
-        var exe = ZapretUpdater.WinwsExePath;
+        var exe = ZapretUpdater.GetWinwsExePath(Edition);
         if (!File.Exists(exe))
             throw new FileNotFoundException("Download Zapret in VPNRouter to install the protected runtime.", exe);
         lock (_processGate)
@@ -165,12 +199,12 @@ public class ZapretManager : IDisposable
                 throw new InvalidOperationException(Localization.Strings.ZapretOtherHelper);
 
             var startedAt = Stopwatch.GetTimestamp();
-            _handle = _runner.Start(new ProcessRequest(exe, arguments, ZapretUpdater.BinDir,
+            _handle = _runner.Start(new ProcessRequest(exe, arguments, ZapretUpdater.GetBinDir(Edition),
                 EnvironmentOverrides: OperatingSystem.IsWindows() ? ZapretRuntimeDirectory.ProcessEnvironment() : null,
                 CaptureStdout: false, CaptureStderr: false) { ClearInheritedEnvironment = OperatingSystem.IsWindows() },
                 handle => handle.Exited += (_, code) => DetectImmediateExit(Stopwatch.GetElapsedTime(startedAt), code));
             _restartStrategy = restartStrategy;
-            _logger.Information("[Zapret] Started winws (PID {Pid})", _handle.Pid);
+            _logger.Information("[Zapret] Started {Process} (PID {Pid})", ZapretEditionSpec.ProcessName(Edition), _handle.Pid);
         }
     }
 

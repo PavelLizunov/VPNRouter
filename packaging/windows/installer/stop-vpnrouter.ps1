@@ -23,6 +23,7 @@ $editionData = if ($DataDir) { [IO.Path]::GetFullPath($DataDir) } else {
 }
 $legacyWinws = Join-Path $editionData 'zapret\bin\winws.exe'
 $protectedWinws = Join-Path $runtime 'zapret\bin\winws.exe'
+$protectedWinws2 = Join-Path $runtime 'zapret2\bin\winws2.exe'
 
 function Get-InstallProcessImages($appDirectory, $dataDirectory) {
     $appImages = @('VPNRouter.App.exe','VPNRouter.CLI.exe','VPNRouter.GUI.exe','VPNRouter.Service.exe',
@@ -55,11 +56,12 @@ function Open-ZapretLaunchLock {
 }
 
 function Test-DesktopZapretHelper($desktop) {
-    foreach ($helper in Get-CimInstance Win32_Process -Filter "Name='winws.exe'") {
+    foreach ($helper in Get-CimInstance Win32_Process -Filter "Name='winws.exe' OR Name='winws2.exe'") {
         if ($helper.ParentProcessId -ne $desktop.Id) { continue }
         if ($helper.CreationDate -and $helper.CreationDate -lt $desktop.StartTime) { continue }
         $image = $helper.ExecutablePath
         if (!$image -or [string]::Equals($image, $protectedWinws, [StringComparison]::OrdinalIgnoreCase) -or
+            [string]::Equals($image, $protectedWinws2, [StringComparison]::OrdinalIgnoreCase) -or
             [string]::Equals($image, $legacyWinws, [StringComparison]::OrdinalIgnoreCase)) { return $true }
     }
     return $false

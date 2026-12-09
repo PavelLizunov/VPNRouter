@@ -446,6 +446,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsZapretToolSelected))]
+    [NotifyPropertyChangedFor(nameof(IsZapret2ToolSelected))]
     [NotifyPropertyChangedFor(nameof(IsTgProxyToolSelected))]
     private int _selectedToolIndex = Internals.ToolTabAvailability.DefaultToolIndex(
         OperatingSystem.IsWindows(),
@@ -473,6 +474,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     public UpdateNotificationViewModel UpdateVm { get; }
     public ServiceViewModel ServiceVm { get; }
     public FreeConfigsPageViewModel FreeConfigsVm { get; private set; } = null!;
+    public Zapret2ViewModel Zapret2Vm { get; }
 
     public MainWindowViewModel() : this(null) { }
 
@@ -545,6 +547,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         RefreshRollbackAssistance();
         ServiceVm = new ServiceViewModel(_logger);
         FreeConfigsVm = new FreeConfigsPageViewModel(_logger, ApplyFreeConfigAsync, () => _settings);
+        Zapret2Vm = new Zapret2ViewModel(this, _logger);
 
         ServiceVm.PropertyChanged += (_, e) =>
         {
@@ -773,53 +776,85 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         return true;
     }
 
+    internal bool IsRestartReserved => _restartReserved;
+    internal bool IsDisposed => _disposed;
+    internal bool IsLoadingUI => _isLoadingUI;
+    internal void SaveSettingsFromChild() => SaveSettings();
+    internal string FormatRelativeTimeForChild(DateTime utcWhen) => FormatRelativeTime(utcWhen);
+    internal void OpenFolderForChild(string path) => OpenFolderInExplorer(path);
+    internal void OpenUrlForChild(string url) => OpenUrl(url);
+
     private bool _restartReserved;
 
     private Action<bool> ReserveRestart()
     {
-        if (_disposed || !IsZapretMagicButtonEnabled)
+        if (_disposed || !IsZapretMagicButtonEnabled || !Zapret2Vm.IsZapretMagicButtonEnabled)
             throw new InvalidOperationException(Core.Localization.Strings.ZapretRestartPending);
         _restartReserved = true;
         Action? restore = null;
+        Action? restoreV2 = null;
         try
         {
 #if PLATFORM_WINDOWS
             restore = _zapret?.SuspendOwnedStrategy();
+            restoreV2 = Zapret2Vm.SuspendOwnedStrategy();
 #endif
             _engine.StopOwnedSession();
             OnPropertyChanged(nameof(IsZapretMagicButtonEnabled));
+            Zapret2Vm.NotifyRestartReservedChanged();
         }
         catch
         {
-            try { restore?.Invoke(); }
-            finally { _restartReserved = false; }
+            try
+            {
+                restore?.Invoke();
+                restoreV2?.Invoke();
+            }
+            finally
+            {
+                _restartReserved = false;
+                OnPropertyChanged(nameof(IsZapretMagicButtonEnabled));
+                Zapret2Vm.NotifyRestartReservedChanged();
+            }
             throw;
         }
         return committed =>
         {
-            try { if (!committed) restore?.Invoke(); }
+            try
+            {
+                if (!committed)
+                {
+                    restore?.Invoke();
+                    restoreV2?.Invoke();
+                }
+            }
             catch (Exception ex)
             {
                 ZapretEnabled = IsZapretRunning();
                 ZapretStatus = ex.Message;
+#if PLATFORM_WINDOWS
+                Zapret2Vm.RefreshAfterFailedRestore(ex.Message);
+#endif
                 throw;
             }
             finally
             {
                 _restartReserved = false;
                 OnPropertyChanged(nameof(IsZapretMagicButtonEnabled));
+                Zapret2Vm.NotifyRestartReservedChanged();
             }
         };
     }
 
     private bool TryReleaseZapretForShutdown()
     {
-        if (_restartReserved || IsZapretDownloading)
+        if (_restartReserved || IsZapretDownloading || Zapret2Vm.IsZapretDownloading)
         {
             StatusText = ZapretStatus = Core.Localization.Strings.ZapretRestartPending;
             return false;
         }
 #if PLATFORM_WINDOWS
+        bool v1Released = false;
         if (_zapretProbeCts != null)
         {
             _zapretProbeCts.Cancel();
@@ -828,8 +863,11 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             if (_zapret != null) _zapret.ImmediateExitDetected -= OnZapretImmediateExit;
             _zapret = null;
-            return true;
+            v1Released = true;
         }
+
+        bool v2Released = Zapret2Vm.TryReleaseForShutdown();
+        if (v1Released && v2Released) return true;
 
         ZapretStatus = StatusText = Core.Localization.Strings.ZapretQuitPending;
         if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
@@ -887,6 +925,12 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             FreeConfigsVm?.Dispose();
         }
         catch (Exception ex) { _logger.Debug(ex, "[VM] Dispose: FreeConfigsVm.Dispose failed"); }
+
+        try
+        {
+            Zapret2Vm?.Dispose();
+        }
+        catch (Exception ex) { _logger.Debug(ex, "[VM] Dispose: Zapret2Vm.Dispose failed"); }
 
         try
         {
@@ -966,6 +1010,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             server.NotifyLocalizationChanged();
 
         UpdateVm?.NotifyLangChanged();
+        Zapret2Vm?.NotifyLocalizationChanged();
     }
 
     private static Window? GetMainWindow()

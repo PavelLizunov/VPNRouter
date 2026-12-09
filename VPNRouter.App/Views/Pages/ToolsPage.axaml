@@ -22,12 +22,15 @@
             </ListBox.ItemsPanel>
             <ListBoxItem Content="{Binding LblToolZapret}"
                          IsVisible="{Binding IsZapretAvailable}"/>
+            <ListBoxItem Content="{Binding LblToolZapret2}"
+                         IsVisible="{Binding IsZapretAvailable}"/>
             <ListBoxItem Content="{Binding LblToolTgProxy}"
                          IsVisible="{Binding IsTgProxyAvailable}"/>
         </ListBox>
 
         <Grid Grid.Row="1">
             <ctrl:DeferredPage IsActive="{Binding IsZapretToolSelected}" PageType="{x:Type pages:DpiBypassPage}"/>
+            <ctrl:DeferredPage IsActive="{Binding IsZapret2ToolSelected}" PageType="{x:Type pages:DpiBypass2Page}"/>
             <ctrl:DeferredPage IsActive="{Binding IsTgProxyToolSelected}" PageType="{x:Type pages:TelegramPage}"/>
         </Grid>
 

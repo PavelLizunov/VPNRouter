@@ -37,6 +37,7 @@ public static partial class Strings
     public static string TabNetwork => Ru ? "Сеть" : "Network";
     public static string TabSettings => Ru ? "Настройки" : "Settings";
     public static string TabZapret => "Zapret";
+    public static string TabZapret2 => "Zapret2";
     public static string TabTgWsProxy => Ru ? "Telegram-прокси" : "Telegram proxy";
 
     public static string TabAdvServers => Ru ? "Серверы" : "Servers";
@@ -113,6 +114,7 @@ public static partial class Strings
 
     public static string BadgeTooltipVpn => "VPN";
     public static string BadgeTooltipZapret => Ru ? "Zapret обход DPI" : "Zapret DPI bypass";
+    public static string BadgeTooltipZapret2 => Ru ? "Zapret2 (2.0) обход DPI" : "Zapret2 (2.0) DPI bypass";
     public static string BadgeTooltipTgProxy => Ru ? "Telegram прокси" : "Telegram proxy";
     public static string SubscriptionEnterUrl => Ru ? "Введите URL подписки" : "Enter subscription URL";
     public static string SubscriptionCleared => Ru ? "Подписка удалена" : "Subscription cleared";

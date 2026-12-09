@@ -37,6 +37,12 @@ public partial class MainWindowViewModel
     private ComponentRuntimeStatus _zapretRuntimeStatus = ComponentRuntimeStatus.Idle;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Zapret2BadgeText))]
+    [NotifyPropertyChangedFor(nameof(Zapret2BadgeBrush))]
+    [NotifyPropertyChangedFor(nameof(Zapret2BadgeTooltip))]
+    private ComponentRuntimeStatus _zapret2RuntimeStatus = ComponentRuntimeStatus.Idle;
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TgProxyBadgeText))]
     [NotifyPropertyChangedFor(nameof(TgProxyBadgeBrush))]
     [NotifyPropertyChangedFor(nameof(TgProxyBadgeTooltip))]
@@ -44,10 +50,12 @@ public partial class MainWindowViewModel
 
     public string VpnBadgeText      => FormatBadgeText("VPN", VpnRuntimeStatus);
     public string ZapretBadgeText   => FormatBadgeText("Zapret", ZapretRuntimeStatus);
+    public string Zapret2BadgeText  => FormatBadgeText("Zapret2", Zapret2RuntimeStatus);
     public string TgProxyBadgeText  => FormatBadgeText("TgProxy", TgProxyRuntimeStatus);
 
     public IBrush VpnBadgeBrush     => BadgeBrush(VpnRuntimeStatus);
     public IBrush ZapretBadgeBrush  => BadgeBrush(ZapretRuntimeStatus);
+    public IBrush Zapret2BadgeBrush => BadgeBrush(Zapret2RuntimeStatus);
     public IBrush TgProxyBadgeBrush => BadgeBrush(TgProxyRuntimeStatus);
 
     public string VpnBadgeTooltip     => SmpStopUnconfirmed
@@ -56,7 +64,12 @@ public partial class MainWindowViewModel
     public string ZapretBadgeTooltip  => _zapretStopPending
         ? Core.Localization.Strings.ZapretStopPending
         : FormatTooltip(Strings.BadgeTooltipZapret, ZapretRuntimeStatus);
+    public string Zapret2BadgeTooltip => Zapret2Vm.IsStopPending
+        ? Core.Localization.Strings.ZapretStopPending
+        : FormatTooltip(Strings.BadgeTooltipZapret2, Zapret2RuntimeStatus);
     public string TgProxyBadgeTooltip => FormatTooltip(Strings.BadgeTooltipTgProxy, TgProxyRuntimeStatus);
+
+    internal void NotifyZapret2BadgeTooltipChanged() => OnPropertyChanged(nameof(Zapret2BadgeTooltip));
 
     private void StartRuntimeStatusPolling()
     {
@@ -88,6 +101,7 @@ public partial class MainWindowViewModel
 
             var vpnRunning = RuntimeStatusDetector.IsVpnRunning();
             var zapretRunning = RuntimeStatusDetector.IsZapretRunning();
+            var zapret2Running = RuntimeStatusDetector.IsZapret2Running();
 
             var tgProxyRunning = false;
 #if PLATFORM_WINDOWS
@@ -99,7 +113,7 @@ public partial class MainWindowViewModel
             {
                 _runtimeSkipRemaining = 14;
             }
-            else if (vpnRunning || zapretRunning || tgProxyRunning)
+            else if (vpnRunning || zapretRunning || zapret2Running || tgProxyRunning)
             {
                 _runtimeIdleStreak = 0;
                 _runtimeSkipRemaining = 0;
@@ -123,6 +137,7 @@ public partial class MainWindowViewModel
                 VpnRuntimeStatus = nextVpn;
 
             SyncZapretWithRuntime(zapretRunning);
+            SyncZapret2WithRuntime(zapret2Running);
 
             if (TgProxyRuntimeStatus != ComponentRuntimeStatus.Failed || nextTgProxy == ComponentRuntimeStatus.Running)
                 TgProxyRuntimeStatus = nextTgProxy;
@@ -161,6 +176,16 @@ public partial class MainWindowViewModel
         var next = zapretRunning ? ComponentRuntimeStatus.Running : ComponentRuntimeStatus.Idle;
         if (ZapretRuntimeStatus != ComponentRuntimeStatus.Failed || next == ComponentRuntimeStatus.Running)
             ZapretRuntimeStatus = next;
+    }
+
+    internal void SyncZapret2WithRuntime(bool zapret2Running)
+    {
+#if PLATFORM_WINDOWS
+        zapret2Running |= Zapret2Vm.SyncWithRuntime(_disposed);
+#endif
+        var next = zapret2Running ? ComponentRuntimeStatus.Running : ComponentRuntimeStatus.Idle;
+        if (Zapret2RuntimeStatus != ComponentRuntimeStatus.Failed || next == ComponentRuntimeStatus.Running)
+            Zapret2RuntimeStatus = next;
     }
 
     internal void SyncConnectedWithVpnRuntime(bool vpnRunning)
@@ -278,7 +303,7 @@ public partial class MainWindowViewModel
     }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
-    private void NavigateToTgProxy()
+    private void NavigateToZapret2()
     {
         if (IsSimpleMode)
         {
@@ -288,5 +313,18 @@ public partial class MainWindowViewModel
         }
         SelectedTabIndex = 4;
         SelectedToolIndex = 1;
+    }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void NavigateToTgProxy()
+    {
+        if (IsSimpleMode)
+        {
+            IsSimpleMode = false;
+            _settings.App.UiMode = "advanced";
+            SaveSettings();
+        }
+        SelectedTabIndex = 4;
+        SelectedToolIndex = 2;
     }
 }

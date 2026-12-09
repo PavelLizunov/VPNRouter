@@ -15,7 +15,7 @@ public class ToolTabAvailabilityTests
 
     [Theory]
     [InlineData(true, true, 0)]
-    [InlineData(false, true, 1)]
+    [InlineData(false, true, 2)]
     [InlineData(false, false, 0)]
     public void DefaultToolIndex_FirstAvailableSubTab(bool z, bool t, int expected)
         => Assert.Equal(expected, ToolTabAvailability.DefaultToolIndex(z, t));

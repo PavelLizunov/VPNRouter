@@ -33,8 +33,8 @@ public enum ZapretErrorCategory
 public class ZapretUpdater
 {
     private const string FlowsealRepo = "Flowseal/zapret-discord-youtube";
-    internal const string CompatibleReleaseTag = "1.10.4";
-    private const string CompatibleAssetName = $"zapret-discord-youtube-{CompatibleReleaseTag}.zip";
+    internal const string CompatibleReleaseTag = ZapretEditionSpec.V1ReleaseTag;
+    internal const string CompatibleV2ReleaseTag = ZapretEditionSpec.V2ReleaseTag;
 
     public const string FlowsealRepoPublic = FlowsealRepo;
     private const int MaxArchiveBytes = 64 * 1024 * 1024;
@@ -49,26 +49,49 @@ public class ZapretUpdater
 
     private readonly IHttpClient _http;
 
+    public ZapretEdition Edition { get; }
+
     private static readonly TimeSpan DefaultDownloadTimeout = TimeSpan.FromMinutes(5);
 
-    public static string ZapretDir => ZapretRuntimeDirectory.Package;
-    public static string PackageDisplayPath => Path.Combine(ZapretRuntimeDirectory.Root, "zapret");
-    public static string BinDir => Path.Combine(ZapretDir, "bin");
-    public static string ListsDir => Path.Combine(ZapretDir, "lists");
-    public static string WinwsExePath => Path.Combine(BinDir, "winws.exe");
-    public static string VersionFilePath => Path.Combine(ZapretDir, "version.txt");
+    public static string ZapretDir => GetZapretDir(ZapretEdition.V1);
+    public static string PackageDisplayPath => GetPackageDisplayPath(ZapretEdition.V1);
+    public static string BinDir => GetBinDir(ZapretEdition.V1);
+    public static string ListsDir => GetListsDir(ZapretEdition.V1);
+    public static string WinwsExePath => GetWinwsExePath(ZapretEdition.V1);
+    public static string VersionFilePath => GetVersionFilePath(ZapretEdition.V1);
+
+    public static string GetZapretDir(ZapretEdition edition) => ZapretRuntimeDirectory.GetPackage(edition);
+    public static string GetPackageDisplayPath(ZapretEdition edition) =>
+        Path.Combine(ZapretRuntimeDirectory.Root, ZapretEditionSpec.PackageDirectoryName(edition));
+    public static string GetBinDir(ZapretEdition edition) => Path.Combine(GetZapretDir(edition), "bin");
+    public static string GetListsDir(ZapretEdition edition) => Path.Combine(GetZapretDir(edition), "lists");
+    public static string GetLuaDir(ZapretEdition edition) => Path.Combine(GetZapretDir(edition), "lua");
+    public static string GetWinwsExePath(ZapretEdition edition) =>
+        Path.Combine(GetBinDir(edition), ZapretEditionSpec.ExecutableName(edition));
+    public static string GetVersionFilePath(ZapretEdition edition) => Path.Combine(GetZapretDir(edition), "version.txt");
 
     public event Action<string>? StatusChanged;
 
     public ZapretUpdater(ILogger logger)
-        : this(logger, PolicyHttpClient.Shared)
+        : this(logger, PolicyHttpClient.Shared, ZapretEdition.V1)
+    {
+    }
+
+    public ZapretUpdater(ILogger logger, ZapretEdition edition)
+        : this(logger, PolicyHttpClient.Shared, edition)
     {
     }
 
     public ZapretUpdater(ILogger logger, IHttpClient http)
+        : this(logger, http, ZapretEdition.V1)
+    {
+    }
+
+    public ZapretUpdater(ILogger logger, IHttpClient http, ZapretEdition edition)
     {
         _logger = logger;
         _http = http ?? throw new ArgumentNullException(nameof(http));
+        Edition = edition;
     }
 
     private static readonly IReadOnlyDictionary<string, string> GitHubApiHeaders =
@@ -77,21 +100,25 @@ public class ZapretUpdater
             ["Accept"] = "application/vnd.github.v3+json",
         };
 
-    public static bool IsInstalled()
+    public static bool IsInstalled() => IsInstalled(ZapretEdition.V1);
+
+    public static bool IsInstalled(ZapretEdition edition)
     {
         try
         {
             if (!Directory.Exists(ZapretRuntimeDirectory.Root)) return false;
-            return ZapretRuntimeDirectory.WithPackage(HasInstalledPackage);
+            return ZapretRuntimeDirectory.WithPackage(edition, package => HasInstalledPackage(package, edition));
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return false; }
     }
 
-    public static string? GetLocalVersion()
+    public static string? GetLocalVersion() => GetLocalVersion(ZapretEdition.V1);
+
+    public static string? GetLocalVersion(ZapretEdition edition)
     {
         try
         {
-            return ZapretRuntimeDirectory.WithPackage(package =>
+            return ZapretRuntimeDirectory.WithPackage(edition, package =>
             {
                 var version = Path.Combine(package, "version.txt");
                 if (File.Exists(version)) return File.ReadAllText(version).Trim();
@@ -112,11 +139,11 @@ public class ZapretUpdater
         return null;
     }
 
-    internal static bool ShouldUpdateToCompatibleRelease(string? localTag)
+    internal static bool ShouldUpdateToCompatibleRelease(string? localTag, ZapretEdition edition = ZapretEdition.V1)
     {
         // Older Flowseal releases can have a letter suffix, such as 1.9.7b.
         var localVersion = Regex.Replace(RemoteVersionChecker.NormalizeTag(localTag), @"[A-Za-z]+\z", "");
-        return Version.TryParse(localVersion, out var version) && version < Version.Parse(CompatibleReleaseTag);
+        return Version.TryParse(localVersion, out var version) && version < Version.Parse(ZapretEditionSpec.ReleaseTag(edition));
     }
 
     public Task DownloadAndExtractAsync(CancellationToken ct) => DownloadAndExtractAsync(ct, null);
@@ -130,12 +157,15 @@ public class ZapretUpdater
                 "A download is already in progress — wait for it to finish.");
         }
 
+        var releaseTag = ZapretEditionSpec.ReleaseTag(Edition);
+        var assetName = ZapretEditionSpec.AssetName(Edition);
+        var exeName = ZapretEditionSpec.ExecutableName(Edition);
         try
         {
             StatusChanged?.Invoke("Fetching release info...");
-            _logger.Information("[ZapretUpdater] Checking Flowseal release {Tag}", CompatibleReleaseTag);
+            _logger.Information("[ZapretUpdater] Checking Flowseal release {Tag} ({Edition})", releaseTag, Edition);
 
-            var apiUrl = $"{GitHubApiBase}/{FlowsealRepo}/releases/tags/{CompatibleReleaseTag}";
+            var apiUrl = $"{GitHubApiBase}/{FlowsealRepo}/releases/tags/{releaseTag}";
             string resp;
             try
             {
@@ -186,7 +216,7 @@ public class ZapretUpdater
                 || assets.ValueKind != JsonValueKind.Array)
                 throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Invalid Flowseal release metadata.");
             if (!root.TryGetProperty("tag_name", out var tag) || tag.ValueKind != JsonValueKind.String
-                || tag.GetString() != CompatibleReleaseTag)
+                || tag.GetString() != releaseTag)
                 throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Unexpected Flowseal release tag.");
 
             string? zipUrl = null;
@@ -197,7 +227,7 @@ public class ZapretUpdater
                 if (asset.ValueKind != JsonValueKind.Object || !asset.TryGetProperty("name", out var name)
                     || name.ValueKind != JsonValueKind.String)
                     throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Invalid Flowseal release asset metadata.");
-                if (name.GetString() != CompatibleAssetName) continue;
+                if (name.GetString() != assetName) continue;
                 if (!asset.TryGetProperty("browser_download_url", out var downloadUrl) || downloadUrl.ValueKind != JsonValueKind.String)
                     throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Unexpected Zapret release asset location.");
                 zipUrl = downloadUrl.GetString();
@@ -217,7 +247,7 @@ public class ZapretUpdater
 
             if (!Uri.TryCreate(zipUrl, UriKind.Absolute, out var assetUri) || assetUri.Scheme != Uri.UriSchemeHttps
                 || !assetUri.IsDefaultPort || assetUri.UserInfo.Length != 0 || assetUri.Host != "github.com"
-                || assetUri.AbsolutePath != $"/{FlowsealRepo}/releases/download/{CompatibleReleaseTag}/{CompatibleAssetName}"
+                || assetUri.AbsolutePath != $"/{FlowsealRepo}/releases/download/{releaseTag}/{assetName}"
                 || assetUri.Query.Length != 0 || assetUri.Fragment.Length != 0)
                 throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Unexpected Zapret release asset location.");
 
@@ -228,7 +258,7 @@ public class ZapretUpdater
                 throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "Unexpected Zapret archive size.");
             var runtimeRoot = ZapretRuntimeDirectory.Root;
             using var installLock = OpenInstallLock(runtimeRoot);
-            StatusChanged?.Invoke($"Downloading {CompatibleReleaseTag}...");
+            StatusChanged?.Invoke($"Downloading {releaseTag}...");
             _logger.Information("[ZapretUpdater] Downloading: {Url} (expected {Size} bytes)",
                 zipUrl, expectedSize);
 
@@ -319,25 +349,25 @@ public class ZapretUpdater
                     if (subdirs.Length == 1 && rootFiles.Length == 0)
                         extractedRoot = subdirs[0];
 
-                    var testWinws = Path.Combine(extractedRoot, "bin", "winws.exe");
+                    var testWinws = Path.Combine(extractedRoot, "bin", exeName);
                     if (!File.Exists(testWinws))
                     {
                         var actualContents = string.Join(", ",
                             Directory.GetFileSystemEntries(extractedRoot).Select(Path.GetFileName));
                         throw new ZapretDownloadException(
                             ZapretErrorCategory.Invalid,
-                            $"Release doesn't contain bin/winws.exe (found: [{actualContents}]). " +
+                            $"Release doesn't contain bin/{exeName} (found: [{actualContents}]). " +
                             "Upstream release format changed — report a bug.");
                     }
 
-                    ValidatePackage(extractedRoot);
+                    ValidatePackage(extractedRoot, Edition);
 
                     StatusChanged?.Invoke("Installing...");
-                    var version = ParseVersionFromServiceBat(extractedRoot) ?? CompatibleReleaseTag;
+                    var version = ParseVersionFromServiceBat(extractedRoot) ?? releaseTag;
                     File.WriteAllText(Path.Combine(extractedRoot, "version.txt"), version);
                     ct.ThrowIfCancellationRequested();
-                    PublishVerifiedPackage(extractedRoot, owner: owner);
-                    _logger.Information("[ZapretUpdater] Installed version {Version}", version);
+                    PublishVerifiedPackage(extractedRoot, owner: owner, edition: Edition);
+                    _logger.Information("[ZapretUpdater] Installed {Edition} version {Version}", Edition, version);
                     StatusChanged?.Invoke($"Installed {version}");
                 }
                 catch (ZapretDownloadException)
@@ -505,13 +535,19 @@ public class ZapretUpdater
         }
     }
 
-    private static void ValidatePackage(string root, bool verifyStrategyFiles = false)
+    private static void ValidatePackage(string root, ZapretEdition edition = ZapretEdition.V1, bool verifyStrategyFiles = false)
     {
-        string[] required =
-        [
-            "bin/winws.exe", "bin/cygwin1.dll", "bin/WinDivert.dll", "bin/WinDivert64.sys",
-            "lists/list-general.txt"
-        ];
+        string[] required = edition == ZapretEdition.V2
+            ? [
+                "bin/winws2.exe", "bin/cygwin1.dll", "bin/WinDivert.dll", "bin/WinDivert64.sys",
+                "lists/list-general.txt",
+                "lua/blobs.lua", "lua/zapret-lib.lua", "lua/zapret-antidpi.lua",
+                "lua/wssize-compensate.lua", "lua/wssize-retry.lua"
+            ]
+            : [
+                "bin/winws.exe", "bin/cygwin1.dll", "bin/WinDivert.dll", "bin/WinDivert64.sys",
+                "lists/list-general.txt"
+            ];
         foreach (var name in required)
         {
             var file = new FileInfo(Path.Combine(root, name));
@@ -520,21 +556,28 @@ public class ZapretUpdater
             if (name.StartsWith("bin/", StringComparison.Ordinal) && !IsAmd64Image(file))
                 throw new ZapretDownloadException(ZapretErrorCategory.Invalid, $"Expected a 64-bit Windows image at {name}.");
         }
+        var youtubeWs = edition == ZapretEdition.V2
+            ? ZapretActions.GetYoutubeWsMode(root)
+            : ZapretActions.YoutubeWsMode.Disabled;
         if (!Directory.EnumerateFiles(root, "general*.bat").Any(file =>
-                ExtractWinwsArgs(file, "%BIN%", "%LISTS%") is { } options &&
-                (options.Contains("--wf-tcp=", StringComparison.Ordinal) || options.Contains("--wf-udp=", StringComparison.Ordinal)) &&
-                options.Contains("--dpi-desync=", StringComparison.Ordinal) &&
-                (!verifyStrategyFiles || StrategyFilesExist(root, options))))
+                ExtractWinwsArgs(file, "%BIN%", "%LISTS%", edition: edition, luaPath: "%LUA%", youtubeWs: youtubeWs) is { } options &&
+                (edition == ZapretEdition.V2
+                    ? (options.Contains("--wf-tcp-out=", StringComparison.Ordinal) || options.Contains("--wf-udp-out=", StringComparison.Ordinal))
+                      && options.Contains("--lua-desync=", StringComparison.Ordinal)
+                    : (options.Contains("--wf-tcp=", StringComparison.Ordinal) || options.Contains("--wf-udp=", StringComparison.Ordinal))
+                      && options.Contains("--dpi-desync=", StringComparison.Ordinal)) &&
+                (!verifyStrategyFiles || StrategyFilesExist(root, options, edition))))
             throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "The Zapret package has no usable strategy.");
     }
 
-    private static bool StrategyFilesExist(string package, string options)
+    private static bool StrategyFilesExist(string package, string options, ZapretEdition edition = ZapretEdition.V1)
     {
         foreach (var argument in FirewallManager.SplitShellArgs(options))
         {
             var separator = argument.IndexOf('=');
             if (separator < 0) continue;
             var value = argument[(separator + 1)..];
+            if (value.StartsWith('@')) value = value[1..];
             string directory;
             string relative;
             if (value.StartsWith("%BIN%", StringComparison.OrdinalIgnoreCase))
@@ -547,6 +590,11 @@ public class ZapretUpdater
                 directory = "lists";
                 relative = value[7..];
             }
+            else if (edition == ZapretEdition.V2 && value.StartsWith("%LUA%", StringComparison.OrdinalIgnoreCase))
+            {
+                directory = "lua";
+                relative = value[5..];
+            }
             else continue;
 
             var root = Path.Combine(package, directory) + Path.DirectorySeparatorChar;
@@ -557,11 +605,13 @@ public class ZapretUpdater
         return true;
     }
 
-    internal static bool HasUsableInstalledPackage(string package)
+    internal static bool HasUsableInstalledPackage(string package) => HasUsableInstalledPackage(package, ZapretEdition.V1);
+
+    internal static bool HasUsableInstalledPackage(string package, ZapretEdition edition)
     {
         try
         {
-            ValidatePackage(package, verifyStrategyFiles: true);
+            ValidatePackage(package, edition, verifyStrategyFiles: true);
             return true;
         }
         catch (Exception ex) when (ex is ZapretDownloadException or IOException or UnauthorizedAccessException or ArgumentException)
@@ -683,11 +733,11 @@ public class ZapretUpdater
         }
     }
 
-    private static void SeedUserLists(string staged, string package)
+    private static void SeedUserLists(string staged, string package, ZapretEdition edition = ZapretEdition.V1)
     {
         // A published package can lose its executable and still have user settings.
-        var installed = HasInstalledPackage(package) || File.Exists(Path.Combine(package, "version.txt"));
-        using var legacy = installed ? null : OpenLegacyDirectory(package);
+        var installed = HasInstalledPackage(package, edition) || File.Exists(Path.Combine(package, "version.txt"));
+        using var legacy = edition == ZapretEdition.V1 && !installed ? OpenLegacyDirectory(package) : null;
         var lists = Directory.CreateDirectory(Path.Combine(staged, "lists")).FullName;
         var oldLists = Path.Combine(package, "lists");
         foreach (var (name, fallback) in new[]
@@ -715,12 +765,12 @@ public class ZapretUpdater
             }
             else if (installed || File.Exists(source + ZapretActions.PreinstallDisabledSuffix))
             {
-                ZapretActions.SetFilterFlag(staged, target, null);
+                ZapretActions.SetFilterFlag(staged, target, null, edition);
             }
             else if (legacy != null)
             {
                 var text = legacy.ReadText(Path.Combine("utils", name), 4096, out var missing);
-                if (missing) ZapretActions.SetFilterFlag(staged, target, null);
+                if (missing) ZapretActions.SetFilterFlag(staged, target, null, edition);
                 if (text == null) continue;
                 // The update flag encodes presence alone. Never carry its bytes into the package.
                 var setting = name == "check_updates.enabled" ? "ENABLED" : ZapretActions.NormalizeLegacyGameFilter(text);
@@ -729,9 +779,22 @@ public class ZapretUpdater
                 File.WriteAllText(target, setting);
             }
         }
+        if (edition == ZapretEdition.V2)
+        {
+            var ytSource = Path.Combine(package, "utils", "youtube_ws.enabled");
+            if (File.Exists(ytSource))
+            {
+                var ytTarget = Path.Combine(staged, "utils", "youtube_ws.enabled");
+                Directory.CreateDirectory(Path.GetDirectoryName(ytTarget)!);
+                File.Copy(ytSource, ytTarget, overwrite: true);
+            }
+        }
     }
 
-    internal static bool HasInstalledPackage(string package) => File.Exists(Path.Combine(package, "bin", "winws.exe"));
+    internal static bool HasInstalledPackage(string package) => HasInstalledPackage(package, ZapretEdition.V1);
+
+    internal static bool HasInstalledPackage(string package, ZapretEdition edition) =>
+        File.Exists(Path.Combine(package, "bin", ZapretEditionSpec.ExecutableName(edition)));
 
     private static ZapretLegacyFilterDirectory? OpenLegacyDirectory(string package)
     {
@@ -851,13 +914,14 @@ public class ZapretUpdater
             uint.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var prefix) && prefix <= (ipv4 ? 32u : 128u));
     }
 
-    internal static void PublishVerifiedPackage(string staged, Action? afterDetach = null, ZapretManager? owner = null) =>
-        ZapretRuntimeDirectory.WithPackage(destination =>
+    internal static void PublishVerifiedPackage(string staged, Action? afterDetach = null, ZapretManager? owner = null,
+        ZapretEdition edition = ZapretEdition.V1) =>
+        ZapretRuntimeDirectory.WithPackage(edition, destination =>
         {
             if (!Directory.Exists(staged)) throw new DirectoryNotFoundException(staged);
-            if (ZapretRuntimeDirectory.HasWinws2(Path.GetDirectoryName(destination)!))
+            if (edition == ZapretEdition.V1 && ZapretRuntimeDirectory.HasWinws2(Path.GetDirectoryName(destination)!))
                 throw new ZapretDownloadException(ZapretErrorCategory.Blocked, Localization.Strings.ZapretWinws2PackageRetained);
-            SeedUserLists(staged, destination);
+            SeedUserLists(staged, destination, edition);
             if (owner?.HasDriverConflict() == true)
                 throw new InvalidOperationException(Localization.Strings.ZapretServiceOutcome(ZapretActions.ServiceApply.Conflict));
             var restore = owner?.SuspendOwnedStrategy();
@@ -907,31 +971,37 @@ public class ZapretUpdater
         return null;
     }
 
-    public static List<ZapretStrategy> ParseStrategies()
+    public static List<ZapretStrategy> ParseStrategies() => ParseStrategies(ZapretEdition.V1);
+
+    public static List<ZapretStrategy> ParseStrategies(ZapretEdition edition)
     {
         try
         {
             if (!Directory.Exists(ZapretRuntimeDirectory.Root)) return [];
-            return ZapretRuntimeDirectory.WithPackage(ParseStrategies);
+            return ZapretRuntimeDirectory.WithPackage(edition, package => ParseStrategies(package, edition));
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return []; }
     }
 
-    private static List<ZapretStrategy> ParseStrategies(string package)
+    private static List<ZapretStrategy> ParseStrategies(string package, ZapretEdition edition)
     {
         var result = new List<ZapretStrategy>();
         if (!Directory.Exists(package)) return result;
 
         var binPath = "%BIN%";
         var listsPath = "%LISTS%";
+        var luaPath = "%LUA%";
 
         var game = ZapretActions.ReadGameFilter(package);
+        var youtubeWs = edition == ZapretEdition.V2
+            ? ZapretActions.GetYoutubeWsMode(package)
+            : ZapretActions.YoutubeWsMode.Disabled;
         foreach (var batFile in Directory.GetFiles(package, "general*.bat"))
         {
             try
             {
                 var name = Path.GetFileNameWithoutExtension(batFile);
-                var args = ExtractWinwsArgs(batFile, binPath, listsPath, game.Mode, game.Tcp, game.Udp);
+                var args = ExtractWinwsArgs(batFile, binPath, listsPath, game.Mode, game.Tcp, game.Udp, edition, luaPath, youtubeWs);
                 if (!string.IsNullOrWhiteSpace(args))
                     result.Add(new ZapretStrategy(name, args, batFile));
             }
@@ -960,16 +1030,20 @@ public class ZapretUpdater
     }
 
     private static string? ExtractWinwsArgs(string batPath, string binPath, string listsPath, ZapretActions.GameFilterMode game = ZapretActions.GameFilterMode.Off,
-        string tcpPorts = "1024-65535", string udpPorts = "1024-65535")
+        string tcpPorts = "1024-65535", string udpPorts = "1024-65535",
+        ZapretEdition edition = ZapretEdition.V1, string luaPath = "%LUA%",
+        ZapretActions.YoutubeWsMode youtubeWs = ZapretActions.YoutubeWsMode.WsDisorder)
     {
         var lines = File.ReadAllLines(batPath);
-        return ExtractWinwsArgsFromLines(lines, binPath, listsPath, game, tcpPorts, udpPorts);
+        return ExtractWinwsArgsFromLines(lines, binPath, listsPath, game, tcpPorts, udpPorts, edition, luaPath, youtubeWs);
     }
 
     internal static string? ExtractWinwsArgsFromLines(string[] lines, string binPath, string listsPath, ZapretActions.GameFilterMode game = ZapretActions.GameFilterMode.Off,
-        string tcpPorts = "1024-65535", string udpPorts = "1024-65535")
+        string tcpPorts = "1024-65535", string udpPorts = "1024-65535",
+        ZapretEdition edition = ZapretEdition.V1, string luaPath = "%LUA%",
+        ZapretActions.YoutubeWsMode youtubeWs = ZapretActions.YoutubeWsMode.WsDisorder)
     {
-
+        var exeName = ZapretEditionSpec.ExecutableName(edition);
         var cmdBuilder = new System.Text.StringBuilder();
         bool inCommand = false;
 
@@ -979,7 +1053,7 @@ public class ZapretUpdater
 
             if (!inCommand)
             {
-                if (line.Contains("winws.exe"))
+                if (line.Contains(exeName, StringComparison.OrdinalIgnoreCase))
                 {
                     inCommand = true;
                     cmdBuilder.Append(line);
@@ -988,6 +1062,12 @@ public class ZapretUpdater
                     cmdBuilder.Length -= 1;
                 }
                 continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                if (edition == ZapretEdition.V2) continue;
+                break;
             }
 
             cmdBuilder.Append(' ');
@@ -1004,14 +1084,22 @@ public class ZapretUpdater
 
         var fullCmd = cmdBuilder.ToString();
 
-        var exeIdx = fullCmd.IndexOf("winws.exe\"", StringComparison.OrdinalIgnoreCase);
+        var exeIdx = fullCmd.IndexOf(exeName + "\"", StringComparison.OrdinalIgnoreCase);
         if (exeIdx < 0)
-            exeIdx = fullCmd.IndexOf("winws.exe", StringComparison.OrdinalIgnoreCase);
+            exeIdx = fullCmd.IndexOf(exeName, StringComparison.OrdinalIgnoreCase);
         if (exeIdx < 0) return null;
 
         var afterExe = fullCmd.IndexOf('"', exeIdx);
-        var argsStart = afterExe >= 0 ? afterExe + 1 : exeIdx + "winws.exe".Length;
+        var argsStart = afterExe >= 0 ? afterExe + 1 : exeIdx + exeName.Length;
         var args = fullCmd[argsStart..].Trim();
+
+        if (edition == ZapretEdition.V2)
+        {
+            var (ytOptions, ytProfile) = ZapretActions.ResolveYoutubeWsExpansion(youtubeWs);
+            args = args.Replace("%YoutubeWSOptions%", ytOptions, StringComparison.OrdinalIgnoreCase);
+            args = args.Replace("%YoutubeWSProfile%", ytProfile, StringComparison.OrdinalIgnoreCase);
+            args = args.Replace("%LUA%", luaPath, StringComparison.OrdinalIgnoreCase);
+        }
 
         args = args.Replace("%BIN%", binPath, StringComparison.OrdinalIgnoreCase);
         args = args.Replace("%LISTS%", listsPath, StringComparison.OrdinalIgnoreCase);

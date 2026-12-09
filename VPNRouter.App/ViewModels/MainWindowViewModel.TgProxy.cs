@@ -78,7 +78,7 @@ public partial class MainWindowViewModel
         SaveSettings();
     }
 
-    public bool IsTgProxyToolSelected => SelectedToolIndex == 1;
+    public bool IsTgProxyToolSelected => SelectedToolIndex == 2;
 
     public string L_TgProxyTabSettings => Strings.TgProxyTabSettings;
     public string L_TgProxyTabVersion  => Strings.TgProxyTabVersion;
