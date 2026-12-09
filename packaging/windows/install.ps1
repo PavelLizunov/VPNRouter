@@ -325,7 +325,7 @@ if ($RepairApplicationDir) {
 }
 if ($Repair) { $repairMarker = Open-TargetFailureMarker $AppDir }
 
-$stopBytes = Get-InstallerHelper '__VPNROUTER_STOP_BASE64__' 'stop-vpnrouter.ps1' '5e3f81f995242911fc6eacb14f0d5140ed9b1d8b79f2ea5c1a3b2680ebfe1a45'
+$stopBytes = Get-InstallerHelper '__VPNROUTER_STOP_BASE64__' 'stop-vpnrouter.ps1' '7811c9d49bba4609b2cb7aadff3616cb35a54f05ff20edcf4a31dd3953302f31'
 $stopDesktop = Join-Path $stagingDir 'stop-vpnrouter.ps1'
 [IO.File]::WriteAllBytes($stopDesktop, $stopBytes)
 & $WindowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $stopDesktop -InstallDir $InstallRoot -ApplicationDir $AppDir -DataDir $DataRoot -DesktopOnly
@@ -335,7 +335,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not stop VPNRouter Desktop safely.' }
 # Capture the old service's start mode and running state before stopping the old app.
 $canRestoreZapret = [IO.File]::Exists((Join-Path $payloadDir 'app\zapret-maintenance.ps1'))
 # Prepare belongs to the running installer even if the selected release contains an older helper.
-$maintenanceBytes = Get-InstallerHelper '__VPNROUTER_MAINTENANCE_BASE64__' 'zapret-maintenance.ps1' '87a7e58202b3a050e634abf8d8bf9cfebc5a03bc893b1972b39feb2f94ff8e6f'
+$maintenanceBytes = Get-InstallerHelper '__VPNROUTER_MAINTENANCE_BASE64__' 'zapret-maintenance.ps1' '63b940336a3fb5dfc4d72d3faa8f5c9d1c9dad948c0f2c7aa8c9ae5393b0f781'
 $prepare = Join-Path $stagingDir 'zapret-maintenance.ps1'
 [IO.File]::WriteAllBytes($prepare, $maintenanceBytes)
 & $WindowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $prepare -Edition VPNRouter -Operation Prepare
