@@ -213,14 +213,31 @@ begin
       RegDeleteKeyIncludingSubkeys(HKLM, OldUninstallKey);
 end;
 
+function GetFileAttributesW(const FileName: string): LongWord;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+
 procedure RestrictDataDirectoryAcl;
 var
   Code: Integer;
+  Attributes: LongWord;
+  AclTool, SystemDir, PathArg: string;
 begin
-  ForceDirectories(DataDirectory);
-  Exec(ExpandConstant('{sys}\icacls.exe'),
-    '"' + DataDirectory + '" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F',
-    '', SW_HIDE, ewWaitUntilTerminated, Code);
+  if not ForceDirectories(DataDirectory) then
+    RaiseException('Could not create the VPNRouter data directory.');
+
+  Attributes := GetFileAttributesW(DataDirectory);
+  if (Attributes = $FFFFFFFF) or ((Attributes and $400) <> 0) then
+    RaiseException('VPNRouter requires a local data directory without redirection.');
+
+  SystemDir := ExpandConstant('{sys}');
+  AclTool := SystemDir + '\icacls.exe';
+  PathArg := '"' + DataDirectory + '"';
+  if not Exec(AclTool, PathArg + ' /reset /L', SystemDir, SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    RaiseException('Could not reset the VPNRouter data directory ACL.');
+  if not Exec(AclTool,
+    PathArg + ' /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /L',
+    SystemDir, SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    RaiseException('Could not restrict the VPNRouter data directory to SYSTEM and Administrators.');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

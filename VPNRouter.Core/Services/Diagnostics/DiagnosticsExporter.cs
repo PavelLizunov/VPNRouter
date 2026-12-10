@@ -227,48 +227,34 @@ public static class DiagnosticsExporter
         }
 
         var scPath = WindowsServiceCommand.GetSystemScPath();
-        AppendCommand(sb, "sc qc VPNRouter", scPath, "qc", "VPNRouter");
-        AppendCommand(sb, "sc query VPNRouter", scPath, "query", "VPNRouter");
-        AppendCommand(sb, "sc qc mullvad-split-tunnel", scPath, "qc", "mullvad-split-tunnel");
-        AppendCommand(sb, "sc query mullvad-split-tunnel", scPath, "query", "mullvad-split-tunnel");
-        AppendCommand(sb, "sc qc AmneziaVPNSplitTunnel", scPath, "qc", "AmneziaVPNSplitTunnel");
-        AppendCommand(sb, "sc query AmneziaVPNSplitTunnel", scPath, "query", "AmneziaVPNSplitTunnel");
-        AppendCommand(sb, "sc qc AmneziaVPN-service", scPath, "qc", "AmneziaVPN-service");
-        AppendCommand(sb, "sc query AmneziaVPN-service", scPath, "query", "AmneziaVPN-service");
+        AppendSc("sc qc VPNRouter", "qc", "VPNRouter");
+        AppendSc("sc query VPNRouter", "query", "VPNRouter");
+        AppendSc("sc qc mullvad-split-tunnel", "qc", "mullvad-split-tunnel");
+        AppendSc("sc query mullvad-split-tunnel", "query", "mullvad-split-tunnel");
+        AppendSc("sc qc AmneziaVPNSplitTunnel", "qc", "AmneziaVPNSplitTunnel");
+        AppendSc("sc query AmneziaVPNSplitTunnel", "query", "AmneziaVPNSplitTunnel");
+        AppendSc("sc qc AmneziaVPN-service", "qc", "AmneziaVPN-service");
+        AppendSc("sc query AmneziaVPN-service", "query", "AmneziaVPN-service");
 
-        AppendCommand(sb, "matching Win32_SystemDriver rows", "powershell.exe",
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+        AppendPowerShell(sb, warnings, "matching Win32_SystemDriver rows",
             "Get-CimInstance Win32_SystemDriver | " +
             "? { $_.Name -match 'mullvad|split|vpnrouter' -or $_.PathName -match 'mullvad|split|vpnrouter' } | " +
             "Select Name,State,Started,StartMode,PathName | Format-Table -AutoSize | Out-String -Width 4096");
 
-        AppendCommand(sb, "matching processes", "powershell.exe",
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+        AppendPowerShell(sb, warnings, "matching processes",
             "Get-Process *mullvad*,*vpnrouter*,sing-box -ErrorAction SilentlyContinue | " +
             "Select Id,ProcessName,Path | Format-Table -AutoSize | Out-String -Width 4096");
 
-        AppendCommand(sb, "recent System driver/service events", "powershell.exe",
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+        AppendPowerShell(sb, warnings, "recent System driver/service events",
             "Get-WinEvent -FilterHashtable @{LogName='System'; StartTime=(Get-Date).AddHours(-12)} -ErrorAction SilentlyContinue | " +
             "? { $_.ProviderName -match 'Service Control Manager|BugCheck|WER-SystemErrorReporting' -or $_.Message -match 'mullvad|Amnezia|split|BugCheck|bugcheck' } | " +
             "Select -First 80 TimeCreated,Id,ProviderName,LevelDisplayName,Message | Format-List | Out-String -Width 4096");
 
         return sb.ToString();
 
-        void AppendCommand(StringBuilder dest, string title, string fileName, params string[] args)
-        {
-            dest.AppendLine();
-            dest.AppendLine("---- " + title + " ----");
-            try
-            {
-                dest.AppendLine(RunCapture(fileName, args));
-            }
-            catch (Exception ex)
-            {
-                warnings.Add($"{title} failed: {ex.GetType().Name}");
-                dest.AppendLine($"(failed: {ex.GetType().Name}: {ex.Message})");
-            }
-        }
+        void AppendSc(string title, params string[] args) =>
+            AppendCommand(sb, warnings, title,
+                () => CreateWindowsCaptureStartInfo(Environment.SystemDirectory, scPath, args));
     }
 
     private static string BuildAntivirusSnapshot(List<string> warnings)
@@ -329,57 +315,39 @@ public static class DiagnosticsExporter
             return sb.ToString();
         }
 
-        AppendCommand(sb, "Defender status (RTP / Tamper Protection / mode / version)", "powershell.exe",
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+        AppendPowerShell(sb, warnings, "Defender status (RTP / Tamper Protection / mode / version)",
             "try { Get-MpComputerStatus | Select AMRunningMode,RealTimeProtectionEnabled,IsTamperProtected," +
             "AntivirusEnabled,AMProductVersion,AntivirusSignatureLastUpdated | Format-List | Out-String -Width 4096 } " +
             "catch { 'Get-MpComputerStatus unavailable: ' + $_.Exception.Message }");
 
-        AppendCommand(sb, "registered antivirus products (catches 3rd-party)", "powershell.exe",
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+        AppendPowerShell(sb, warnings, "registered antivirus products (catches 3rd-party)",
             "try { Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName AntiVirusProduct -ErrorAction Stop | " +
             "Select displayName,productState,pathToSignedProductExe | Format-List | Out-String -Width 4096 } " +
             "catch { 'SecurityCenter2 query failed: ' + $_.Exception.Message }");
 
-        AppendCommand(sb, "our Defender exclusion present?", "powershell.exe",
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+        AppendPowerShell(sb, warnings, "our Defender exclusion present?",
             "try { (Get-MpPreference).ExclusionPath | Out-String -Width 4096 } catch { 'n/a' }");
 
-        AppendCommand(sb, "past threat detections (Defender)", "powershell.exe",
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+        AppendPowerShell(sb, warnings, "past threat detections (Defender)",
             "try { Get-MpThreatDetection -ErrorAction SilentlyContinue | " +
             "Select InitialDetectionTime,@{n='Threat';e={$_.ThreatID}},@{n='Files';e={($_.Resources -join '; ')}} | " +
             "Sort InitialDetectionTime -Descending | Select -First 30 | Format-List | Out-String -Width 4096 } " +
             "catch { 'Get-MpThreatDetection unavailable' }");
 
-        AppendCommand(sb, "Defender quarantine/remove events naming our binaries (30d)", "powershell.exe",
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+        AppendPowerShell(sb, warnings, "Defender quarantine/remove events naming our binaries (30d)",
             "try { Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Windows Defender/Operational';" +
             "StartTime=(Get-Date).AddDays(-30)} -ErrorAction SilentlyContinue | " +
             "? { $_.Message -match 'VPNRouter|sing-box|singbox' } | " +
             "Select -First 40 TimeCreated,Id,LevelDisplayName,Message | Format-List | Out-String -Width 4096 } " +
             "catch { 'Defender event log unavailable' }");
 
-        AppendCommand(sb, "Authenticode status of our binaries (unsigned = AV-prone)", "powershell.exe",
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+        AppendPowerShell(sb, warnings, "Authenticode status of our binaries (unsigned = AV-prone)",
             "@('VPNRouter.App.exe','sing-box.exe','VPNRouter.Service.exe') | % { " +
             "$p = Join-Path '" + appDir.Replace("'", "''").TrimEnd('\\') + "' $_; " +
             "if (Test-Path $p) { $s = Get-AuthenticodeSignature $p; \"$_ -> $($s.Status)\" } else { \"$_ -> MISSING\" } } | " +
             "Out-String -Width 4096");
 
         return sb.ToString();
-
-        void AppendCommand(StringBuilder dest, string title, string fileName, params string[] args)
-        {
-            dest.AppendLine();
-            dest.AppendLine("---- " + title + " ----");
-            try { dest.AppendLine(RunCapture(fileName, args)); }
-            catch (Exception ex)
-            {
-                warnings.Add($"{title} failed: {ex.GetType().Name}");
-                dest.AppendLine($"(failed: {ex.GetType().Name}: {ex.Message})");
-            }
-        }
     }
 
     private static string BuildGeoManifest()
@@ -413,16 +381,57 @@ public static class DiagnosticsExporter
         return sb.ToString();
     }
 
-    private static string RunCapture(string fileName, IReadOnlyList<string> args)
-    {
-        using var proc = new System.Diagnostics.Process();
-        proc.StartInfo.FileName = fileName;
-        proc.StartInfo.UseShellExecute = false;
-        proc.StartInfo.CreateNoWindow = true;
-        proc.StartInfo.RedirectStandardOutput = true;
-        proc.StartInfo.RedirectStandardError = true;
-        foreach (var arg in args) proc.StartInfo.ArgumentList.Add(arg);
+    private static void AppendPowerShell(StringBuilder dest, List<string> warnings, string title, string command) =>
+        AppendCommand(dest, warnings, title, () => CreatePowerShellStartInfo(Environment.SystemDirectory, command));
 
+    private static void AppendCommand(StringBuilder dest, List<string> warnings, string title,
+        Func<ProcessStartInfo> createStartInfo)
+    {
+        dest.AppendLine();
+        dest.AppendLine("---- " + title + " ----");
+        try { dest.AppendLine(RunCapture(createStartInfo())); }
+        catch (Exception ex)
+        {
+            warnings.Add($"{title} failed: {ex.GetType().Name}");
+            dest.AppendLine($"(failed: {ex.GetType().Name}: {ex.Message})");
+        }
+    }
+
+    internal static ProcessStartInfo CreatePowerShellStartInfo(string systemDirectory, string command) =>
+        CreateWindowsCaptureStartInfo(systemDirectory,
+            Path.Combine(systemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
+            ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command]);
+
+    private static ProcessStartInfo CreateWindowsCaptureStartInfo(string systemDirectory, string executable,
+        IReadOnlyList<string> args)
+    {
+        if (!Path.IsPathFullyQualified(systemDirectory) || !Path.IsPathFullyQualified(executable))
+            throw new IOException("The Windows system command path could not be resolved.");
+
+        var windows = Directory.GetParent(systemDirectory)!.FullName;
+        var powershell = Path.Combine(systemDirectory, "WindowsPowerShell", "v1.0");
+        var start = new ProcessStartInfo(executable)
+        {
+            WorkingDirectory = systemDirectory,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        start.Environment.Clear();
+        start.Environment["SystemRoot"] = start.Environment["WINDIR"] = windows;
+        start.Environment["SystemDrive"] = Path.GetPathRoot(systemDirectory)!.TrimEnd(Path.DirectorySeparatorChar);
+        start.Environment["ComSpec"] = Path.Combine(systemDirectory, "cmd.exe");
+        start.Environment["PATHEXT"] = ".COM;.EXE;.BAT;.CMD";
+        start.Environment["PATH"] = string.Join(';', systemDirectory, windows, Path.Combine(systemDirectory, "Wbem"), powershell);
+        start.Environment["PSModulePath"] = Path.Combine(powershell, "Modules");
+        foreach (var arg in args) start.ArgumentList.Add(arg);
+        return start;
+    }
+
+    private static string RunCapture(ProcessStartInfo start)
+    {
+        using var proc = new Process { StartInfo = start };
         if (!proc.Start()) return "(failed to start)";
         var stdoutTask = proc.StandardOutput.ReadToEndAsync();
         var stderrTask = proc.StandardError.ReadToEndAsync();

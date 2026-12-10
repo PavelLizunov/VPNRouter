@@ -503,35 +503,45 @@ try {
     if (-not (Test-Path $DataRoot)) {
         New-Item -ItemType Directory -Path $DataRoot -Force | Out-Null
     }
-    $acl = Get-Acl $DataRoot
-    $acl.SetAccessRuleProtection($true, $true)
+    $dataDir = Get-Item -LiteralPath $DataRoot -ErrorAction Stop
+    if ($dataDir.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'VPNRouter requires a data directory without redirection.'
+    }
+    $acl = Get-Acl -LiteralPath $DataRoot -ErrorAction Stop
+    if ($Service -or $svcWasRunning) {
+        $acl.SetSecurityDescriptorSddlForm(
+            'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)', [System.Security.AccessControl.AccessControlSections]::Access)
+    } else {
+        $acl.SetAccessRuleProtection($true, $true)
 
-    $inherit = [System.Security.AccessControl.InheritanceFlags]"ContainerInherit,ObjectInherit"
-    $noProp  = [System.Security.AccessControl.PropagationFlags]::None
+        $inherit = [System.Security.AccessControl.InheritanceFlags]"ContainerInherit,ObjectInherit"
+        $noProp  = [System.Security.AccessControl.PropagationFlags]::None
 
-    $systemSid = New-Object System.Security.Principal.SecurityIdentifier(
-        [System.Security.Principal.WellKnownSidType]::LocalSystemSid, $null)
-    $adminsSid = New-Object System.Security.Principal.SecurityIdentifier(
-        [System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null)
-    $usersSid  = New-Object System.Security.Principal.SecurityIdentifier(
-        [System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
+        $systemSid = New-Object System.Security.Principal.SecurityIdentifier(
+            [System.Security.Principal.WellKnownSidType]::LocalSystemSid, $null)
+        $adminsSid = New-Object System.Security.Principal.SecurityIdentifier(
+            [System.Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null)
+        $usersSid  = New-Object System.Security.Principal.SecurityIdentifier(
+            [System.Security.Principal.WellKnownSidType]::BuiltinUsersSid, $null)
 
-    $acl.SetAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-        $systemSid,"FullControl",$inherit,$noProp,"Allow")))
-    $acl.SetAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-        $adminsSid,"FullControl",$inherit,$noProp,"Allow")))
-    try {
-        $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
         $acl.SetAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-            $me,"Modify",$inherit,$noProp,"Allow")))
-    } catch { }
+            $systemSid,"FullControl",$inherit,$noProp,"Allow")))
+        $acl.SetAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+            $adminsSid,"FullControl",$inherit,$noProp,"Allow")))
+        try {
+            $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+            $acl.SetAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+                $me,"Modify",$inherit,$noProp,"Allow")))
+        } catch { }
 
-    $acl.RemoveAccessRuleAll((New-Object System.Security.AccessControl.FileSystemAccessRule(
-        $usersSid,"ReadAndExecute",$inherit,$noProp,"Allow"))) | Out-Null
+        $acl.RemoveAccessRuleAll((New-Object System.Security.AccessControl.FileSystemAccessRule(
+            $usersSid,"ReadAndExecute",$inherit,$noProp,"Allow"))) | Out-Null
+    }
 
-    Set-Acl $DataRoot $acl
+    Set-Acl -LiteralPath $DataRoot -AclObject $acl -ErrorAction Stop
     Ok "Data directory ACL restricted (SYSTEM + Administrators FullControl, Users read removed)"
 } catch {
+    if ($Service -or $svcWasRunning) { throw }
     Warn "Could not restrict data directory ACL: $_"
     Warn "  => On a shared box, local users may still read $DataRoot (config / logs)."
     Warn "     Restrict it manually: icacls `"$DataRoot`" /inheritance:r /grant:r SYSTEM:F Administrators:F"
