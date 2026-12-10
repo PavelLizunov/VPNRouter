@@ -153,7 +153,7 @@ public partial class MainWindowViewModel
                     UpdateVm?.ClearConnectionRollbackSuggestion();
                 }
             }
-            if (IsConnecting || _isReconnecting) return;
+            if (IsConnecting || IsSimpleConnectActive || _isReconnecting) return;
 
             _displayExternalTunnel = false;
             IsConnected = true;
@@ -225,6 +225,8 @@ public partial class MainWindowViewModel
         Internals.VerifiedLaunchAdmission? verifiedLaunch = null,
         bool callerOwnsRetrySelection = false)
     {
+        if (cancellationToken.IsCancellationRequested) return Internals.TwoPhaseStartOutcome.Cancelled;
+
         var toggle = ConnectionSyncPolicy.DecideToggle(
             IsConnected,
             inTransition: IsConnecting || IsApplying || _isReconnecting,
@@ -357,16 +359,22 @@ public partial class MainWindowViewModel
 
             try
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var capturedSettings = submitted ?? CaptureConnectionSettings();
                 var skipConflictCheck = _skipVpnConflictThisSession;
-                if (OperatingSystem.IsMacOS())
-                {
-                    var setupError = await Task.Run(EnsureMacPrivilege);
-                    if (setupError != null)
-                        throw new InvalidOperationException(setupError);
-                }
                 if (startOverride == null)
+                {
+                    if (OperatingSystem.IsMacOS())
+                    {
+                        var setupError = await Task.Run(EnsureMacPrivilege);
+                        if (setupError != null)
+                            throw new InvalidOperationException(setupError);
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
                     await PrepareColdStartAsync();
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
 
                 if (RejectionJournal?.RetireRevokedCaches(capturedSettings) == true)
                     throw new UnsupportedServerOptionException("previously rejected subscription cache");
@@ -382,8 +390,17 @@ public partial class MainWindowViewModel
 
                 if (outcome == Internals.TwoPhaseStartOutcome.Connected)
                 {
-                    try { await startTask; } catch {
- }
+                    try { await startTask; } catch { }
+                }
+
+                if (cancellationToken.IsCancellationRequested)
+                    return await CancelConnectionStartAsync(rollbackAttemptId);
+
+                if (outcome == Internals.TwoPhaseStartOutcome.Connected)
+                {
+                    // Cancel and this commit both run on the UI thread. Close the click's
+                    // cancel scope before publishing Connected or raising its notifications.
+                    if (_simpleConnectCts?.Token == cancellationToken) _simpleConnectCts = null;
                     _displayExternalTunnel = false;
                     IsConnected = true;
                     IsConnecting = false;
@@ -423,22 +440,16 @@ public partial class MainWindowViewModel
                 }
                 else
                 {
-                    if (cancellationToken.IsCancellationRequested)
-                    {
-                        _logger.Information("[VM] Two-phase start cancelled by user");
-                        CompleteManualRollbackFailure(rollbackAttemptId,
-                            new ConnectionAttemptAssessment(ConnectionFailureCategory.UserCancelled, "user-cancelled"));
-                        await AbortStartAsync(Strings.NotConnected, setError: false);
-                    }
-                    else
-                    {
-                        _logger.Error("[VM] Two-phase start cancelled by outer CTS");
-                        CompleteManualRollbackFailure(rollbackAttemptId,
-                            new ConnectionAttemptAssessment(ConnectionFailureCategory.UserCancelled, "outer-timeout"));
-                        await AbortStartAsync(Strings.StartTimeoutPhaseA);
-                    }
+                    _logger.Error("[VM] Two-phase start cancelled by outer CTS");
+                    CompleteManualRollbackFailure(rollbackAttemptId,
+                        new ConnectionAttemptAssessment(ConnectionFailureCategory.UserCancelled, "outer-timeout"));
+                    await AbortStartAsync(Strings.StartTimeoutPhaseA);
                 }
                 return outcome;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return await CancelConnectionStartAsync(rollbackAttemptId);
             }
             catch (TunOwnershipException)
             {
@@ -578,6 +589,18 @@ public partial class MainWindowViewModel
             },
             cancellationToken: ct);
         return (startTask, outcome);
+    }
+
+    private async Task<Internals.TwoPhaseStartOutcome> CancelConnectionStartAsync(string? rollbackAttemptId)
+    {
+        _logger.Information("[VM] Two-phase start cancelled by user");
+        CompleteManualRollbackFailure(rollbackAttemptId,
+            new ConnectionAttemptAssessment(ConnectionFailureCategory.UserCancelled, "user-cancelled"));
+        if (await AbortStartAsync(Strings.NotConnected, setError: false))
+            StatusText = Strings.NotConnected;
+        else
+            ShowUnconfirmedStop();
+        return Internals.TwoPhaseStartOutcome.Cancelled;
     }
 
     private async Task<bool> AbortStartAsync(string statusText, bool setError = true)

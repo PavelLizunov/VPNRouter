@@ -27,4 +27,8 @@ Cancel must prevent an in-flight refresh from publishing and a ready attempt fro
 
 ## Outcome
 
-Pending implementation and CI.
+- The Connect click token covers generated-DNSTT refresh, required and best-effort subscription refresh, and preflight probes. A late result cannot publish a refreshed cache or record a rejection after cancellation.
+- Typed readiness reaches Connected only after the UI closes the Cancel path. A winning Cancel retires the engine session and returns to Not connected after confirmed teardown.
+- Auto-select measurements carry the normalized intent. The picker and Connect use the same scorer. Retry probes survive owned TUN changes and expire after an observed change in uplink address, link state, or gateway.
+- Deterministic regressions cover canceled and late HTTP responses, rejection journaling, both winners of the Cancel/readiness race, intent changes, and TUN versus uplink changes during retries.
+- `git diff --check` and source review completed. Release build and Linux/Windows tests run in PR CI. Independent review and live WINBRAT verification remain outside this implementation assignment.

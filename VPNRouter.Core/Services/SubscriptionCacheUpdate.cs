@@ -23,6 +23,7 @@ internal sealed record SubscriptionCacheUpdate(SubscriptionEntry Origin, List<Vl
         try
         {
             var (count, rejectedOption) = await SubscriptionFetcher.RefreshEntryWithRejectionAsync(candidate, logger, ct);
+            ct.ThrowIfCancellationRequested();
             update = new(origin, previous, candidate, count == 0, rejectedOption, previousRefreshedAt);
         }
         catch (Exception) when (!ct.IsCancellationRequested)

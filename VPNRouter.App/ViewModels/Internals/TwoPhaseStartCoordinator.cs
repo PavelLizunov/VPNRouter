@@ -107,6 +107,9 @@ internal static class TwoPhaseStartCoordinator
                 }
             }
 
+            if (cancellationToken.IsCancellationRequested)
+                return TwoPhaseStartOutcome.Cancelled;
+
             if (connectedTcs.Task.IsCompletedSuccessfully)
                 return TwoPhaseStartOutcome.Connected;
 
