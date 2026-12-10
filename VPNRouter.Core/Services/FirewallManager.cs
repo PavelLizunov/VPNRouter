@@ -41,6 +41,7 @@ public class FirewallManager : IFirewallManager
     private readonly IProcessRunner _runner;
     private IFirewallRuleStore? _store;
     private readonly bool _resolveInProcess;
+    private readonly Func<string, string?>? _resolvePath;
     private readonly List<string> _managedRules = new();
     private List<string> _requestedNames = new();
     private bool _disposed;
@@ -80,11 +81,19 @@ public class FirewallManager : IFirewallManager
         }
     }
 
-    internal FirewallManager(ILogger? logger, IProcessRunner? runner, IFirewallRuleStore? store)
+    internal FirewallManager(ILogger? logger, IProcessRunner? runner, IFirewallRuleStore? store,
+        Func<string, string?>? resolvePath = null)
     {
         _logger = logger ?? Log.Logger;
         _runner = runner ?? Runner;
         _store = store;
+        _resolvePath = resolvePath;
+    }
+
+    internal static void TryCleanupUnownedRules(ILogger? logger = null)
+    {
+        try { TunOwnershipLock.RunWithCleanupReservation(() => TryCleanupOrphanedRulesSafe(logger), logger); }
+        catch (Exception ex) { logger?.Debug(ex, "[Firewall] Could not reserve the TUN for orphan cleanup"); }
     }
 
     public static void TryCleanupOrphanedRulesSafe(ILogger? logger = null)
@@ -113,13 +122,21 @@ public class FirewallManager : IFirewallManager
     public void CreateBlockRules(IEnumerable<string> processNames, bool isFullTunnel = true)
     {
         _ = isFullTunnel;
-        CleanupOrphanedRules();
+        UpdateCommittedProfile(processNames, enabled: true);
+    }
+
+    // DNS lockdown has its own reconciliation. Rebuilding the app scope must leave those rules alone.
+    internal void UpdateCommittedProfile(IEnumerable<string> processNames, bool enabled)
+    {
+        RemoveRules(FindRulesByPrefixes([RulePrefix]).Union(_managedRules, StringComparer.OrdinalIgnoreCase).ToList());
         _managedRules.Clear();
 
-        var exact = processNames
-            .Where(n => !n.Contains('*') && !n.Contains('?'))
-            .ToList();
+        List<string> exact = enabled
+            ? processNames.Where(n => !n.Contains('*') && !n.Contains('?'))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            : [];
         _requestedNames = exact;
+        if (exact.Count == 0) return;
 
         // Resolving a name that is not running costs a where.exe process; do them side by side.
         var resolved = exact
@@ -249,6 +266,7 @@ public class FirewallManager : IFirewallManager
     {
         RemoveRules(_managedRules.ToList());
         _managedRules.Clear();
+        _requestedNames.Clear();
         _logger.Information("[Firewall] All VPNRouter firewall rules deleted");
     }
 
@@ -294,6 +312,8 @@ public class FirewallManager : IFirewallManager
 
     private string? ResolveProcessPath(string processName)
     {
+        if (_resolvePath != null) return _resolvePath(processName);
+
         if (OperatingSystem.IsWindows())
         {
             var running = ProcessImagePath.ResolveRunningPath(processName);

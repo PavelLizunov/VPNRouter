@@ -151,6 +151,24 @@ public static class AppPaths
         writer.Write(content);
     }
 
+    internal static string WriteSingBoxConfigPreview(string json)
+    {
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            EnsurePrivateUnixDirectory(ConfigDir);
+        else
+            Directory.CreateDirectory(ConfigDir);
+
+        var preview = Path.Combine(ConfigDir, "dry-run.json");
+        var staged = Path.Combine(ConfigDir, $"dry-run-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            WritePrivateText(staged, json);
+            File.Move(staged, preview, overwrite: true);
+            return preview;
+        }
+        finally { File.Delete(staged); }
+    }
+
     [SupportedOSPlatform("windows")]
     private static void TryRestrictWindowsDataDirAcl(string dir)
     {

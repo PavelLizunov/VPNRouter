@@ -27,8 +27,10 @@ public sealed class WindowsDnsLockdownOrderingCharacterizationTests : IDisposabl
         EffectiveField.SetValue(null, false);
     }
 
-    [Fact]
-    public async Task EnableThenDisable_RunInCallOrder_EvenWhenEnableIsSlow()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EnableThenDisable_RunInCallOrder_EvenWhenEnableIsSlow(bool disableSetting)
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows firewall commands only.");
 
@@ -36,6 +38,8 @@ public sealed class WindowsDnsLockdownOrderingCharacterizationTests : IDisposabl
         var gate = new object();
         var firstAddEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirstAdd = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lastDelete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var deletes = 0;
 
         var runner = new FakeProcessRunner().OnRun(_ => true, async request =>
         {
@@ -45,6 +49,8 @@ public sealed class WindowsDnsLockdownOrderingCharacterizationTests : IDisposabl
             {
                 first = commands.Count == 0;
                 commands.Add(op);
+                if (op == "delete" && ++deletes == FirewallManager.DnsLockdownRuleNames.Length)
+                    lastDelete.TrySetResult();
             }
 
             if (first)
@@ -67,8 +73,8 @@ public sealed class WindowsDnsLockdownOrderingCharacterizationTests : IDisposabl
             WindowsDnsHardening.ReconcileLockdownForHealth(tunnelServing: true, settings);
             await firstAddEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
-            WindowsDnsHardening.ReconcileLockdownForHealth(tunnelServing: false, settings);
-            await Task.Delay(300, TestContext.Current.CancellationToken);
+            settings.App.DnsLeakLockdown = !disableSetting;
+            WindowsDnsHardening.ReconcileLockdownForHealth(tunnelServing: disableSetting, settings);
 
             lock (gate)
                 Assert.DoesNotContain("delete", commands);
@@ -78,13 +84,7 @@ public sealed class WindowsDnsLockdownOrderingCharacterizationTests : IDisposabl
             releaseFirstAdd.TrySetResult(true);
         }
 
-        var deadline = DateTime.UtcNow.AddSeconds(15);
-        while (DateTime.UtcNow < deadline)
-        {
-            lock (gate)
-                if (commands.Count(c => c == "delete") >= 9) break;
-            await Task.Delay(50, TestContext.Current.CancellationToken);
-        }
+        await lastDelete.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
 
         lock (gate)
         {
