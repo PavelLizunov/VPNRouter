@@ -75,7 +75,7 @@ public static class AndroidConfigBuilder
         settings.App.ConfigMode = configMode;
         settings.App.BypassRussianTraffic = AndroidStorage.GetBypassRussianTraffic();
         settings.App.BlockAds = AndroidStorage.GetBlockAds();
-        settings.App.ForceIpv4Only = AndroidStorage.GetDnsStrategy() is not ("prefer_ipv4" or "prefer_ipv6");
+        AndroidDnsPreference.Apply(settings, AndroidStorage.GetDnsStrategy());
         return settings;
     }
 

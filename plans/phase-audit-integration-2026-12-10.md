@@ -39,4 +39,14 @@ Reconcile all defect ledger updates without duplicates or status downgrades.
 
 ## Outcome
 
-Integration and CI are pending.
+Integrated all eight heads. The #800 and #801 merges kept the distinct
+ledger entries from both sides. The #804 merge kept cached-source validation
+for Android restores and verified-network admission for explicit starts, including
+the check immediately before first TUN establishment. The TUN config uses the
+shared interface naming helper and the full address list, including IPv6 in
+dual-stack mode.
+
+The combined diff passed the whitespace and conflict-marker checks. Static
+inspection checked 13 Android lifecycle source-order assertions against the
+merged files. Hosted builds and test suites are pending on the integration PR.
+The Android and Windows live checks were not run for this integration.

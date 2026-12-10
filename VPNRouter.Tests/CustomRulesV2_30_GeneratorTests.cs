@@ -144,6 +144,55 @@ public class CustomRulesV2_30_GeneratorTests
     }
 
     [Theory]
+    [InlineData("domain", "proxy.example")]
+    [InlineData("domain_suffix", "proxy.example")]
+    [InlineData("domain_keyword", "proxy")]
+    public void Generate_SplitDomainProxyRules_PrecedeProcessAndDefaultDns(string type, string value)
+    {
+        var settings = new AppSettings();
+        settings.App.RoutingMode = "split";
+        settings.App.StrictDns = false;
+        settings.App.BlockAds = false;
+        settings.App.BypassRussianTraffic = false;
+        settings.App.CustomRules =
+        [
+            new() { Action = "direct", Type = "domain", Value = "direct.proxy.example" },
+            new() { Action = "block", Type = "domain", Value = "blocked.proxy.example" },
+            new() { Action = "proxy", Type = type, Value = value },
+        ];
+        settings.Vless.Servers = [new() { Name = "fixture", Server = "192.0.2.8", Port = 443, Uuid = "fixture", Security = "none" }];
+        var config = ConfigGenerator.Generate(new Profile { DnsMode = "smart" }, ["browser.exe"], settings);
+        using var json = JsonDocument.Parse(ConfigGenerator.Serialize(config));
+        var rules = json.RootElement.GetProperty("dns").GetProperty("rules");
+        Assert.Equal("HTTPS", rules[0].GetProperty("query_type")[0].GetString());
+        Assert.Equal("local-dns", rules[1].GetProperty("server").GetString());
+        Assert.Equal("direct.proxy.example", rules[1].GetProperty("domain")[0].GetString());
+        Assert.Equal("reject", rules[2].GetProperty("action").GetString());
+        Assert.Equal("vpn-dns", rules[3].GetProperty("server").GetString());
+        Assert.Equal(value, rules[3].GetProperty(type)[0].GetString());
+        Assert.Equal("local-dns", config.Dns.Final);
+        Assert.Equal("local-dns", Assert.Single(config.Dns.Rules, rule => rule.ProcessName != null).Server);
+        var route = config.Route.Rules.Where(rule => rule.Domain != null || rule.DomainSuffix != null || rule.DomainKeyword != null).ToArray();
+        Assert.Equal("direct", route[0].Outbound);
+        Assert.Equal("reject", route[1].Action);
+        Assert.Equal("proxy", route[2].Outbound);
+    }
+
+    [Fact]
+    public void Apply_StrictDns_DirectDomainRuleDoesNotOpenDirectResolver()
+    {
+        var config = NewConfigWithEmptyRoutes();
+        config.Dns.Final = "vpn-dns";
+        ConfigGenerator.ApplyCustomRules(config,
+        [
+            new() { Action = "direct", Type = "domain", Value = "direct.proxy.example" },
+            new() { Action = "proxy", Type = "domain_suffix", Value = "proxy.example" },
+        ]);
+        Assert.Equal(2, config.Dns.Rules.Count);
+        Assert.All(config.Dns.Rules, rule => Assert.Equal("vpn-dns", rule.Server));
+    }
+
+    [Theory]
     [InlineData("geosite")]
     [InlineData("geoip")]
     public void Apply_ReferencesOnlyRegisteredSetsAndResolvesEachOnce(string type)

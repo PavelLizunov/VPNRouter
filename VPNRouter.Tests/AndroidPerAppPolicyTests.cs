@@ -75,4 +75,65 @@ public sealed class AndroidPerAppPolicyTests
         Assert.Contains("(1)", Strings.PerAppPolicySummary(partial, "include", apps));
         Assert.False(partial.HasSavedChanges("include", apps));
     }
+
+    [Theory]
+    [InlineData("include")]
+    [InlineData("exclude")]
+    public void SharedUidPreview_ExpandsInstalledGroupsOnceAndKeepsRequestedSelection(string mode)
+    {
+        string[] selected = ["fixture.reader", "fixture.charts", "fixture.removed", "fixture.reader"];
+        var reads = new List<int>();
+        var extra = AndroidPerAppPolicy.FindSharedUidPackages(mode, selected, "fixture.client",
+            package => package switch
+            {
+                "fixture.reader" or "fixture.charts" => 42,
+                "fixture.client" => 77,
+                _ => null,
+            },
+            uid =>
+            {
+                reads.Add(uid);
+                return uid == 42
+                    ? ["fixture.system", "fixture.reader", "fixture.charts", "fixture.system"]
+                    : ["fixture.client", "fixture.client.helper"];
+            });
+
+        Assert.Equal(mode == "include" ? new[] { 42 } : new[] { 42, 77 }, reads.Order().ToArray());
+        Assert.Equal(mode == "include" ? new[] { "fixture.system" } : new[] { "fixture.client.helper", "fixture.system" }, extra);
+        Assert.Contains("fixture.system", Strings.PerAppPolicySummary(null, mode, selected, extra));
+    }
+
+    [Fact]
+    public void SharedUidSnapshot_ExposesImplicitExclusionAndKeepsSavedPolicyDistinct()
+    {
+        const string json = """
+            {"ActiveMode":"exclude","ActivePackages":["fixture.reader","fixture.system"],
+             "RequestedMode":"exclude","RequestedPackages":["fixture.reader"],
+             "SharedUidPackages":["fixture.system"]}
+            """;
+        var active = JsonSerializer.Deserialize<AndroidPerAppPolicy>(json)!;
+        Assert.Equal(new[] { "fixture.reader", "fixture.system" }, active.ActivePackages);
+        Assert.Equal("fixture.system", Assert.Single(active.SharedUidPackages));
+        Assert.False(active.HasSavedChanges("exclude", ["fixture.reader"]));
+        var current = Strings.PerAppPolicySummary(active, "exclude", ["fixture.reader"], ["fixture.system"]);
+        Assert.Contains("(2)", current);
+        Assert.EndsWith("fixture.system", current);
+        var changedGroup = Strings.PerAppPolicySummary(active, "exclude", ["fixture.reader"], ["fixture.new-sibling"]);
+        Assert.StartsWith(current, changedGroup);
+        Assert.EndsWith("fixture.new-sibling", changedGroup);
+        Assert.Empty(JsonSerializer.Deserialize<AndroidPerAppPolicy>(ConnectedInclude)!.SharedUidPackages);
+    }
+
+    [Fact]
+    public void SharedUidPreview_OffIgnoresRememberedPackagesButIncludesOwnUidSiblings()
+    {
+        var extra = AndroidPerAppPolicy.FindSharedUidPackages("off", ["fixture.previous"], "fixture.client",
+            package =>
+            {
+                Assert.Equal("fixture.client", package);
+                return 42;
+            },
+            _ => ["fixture.client", "fixture.client.helper"]);
+        Assert.Equal("fixture.client.helper", Assert.Single(extra));
+    }
 }

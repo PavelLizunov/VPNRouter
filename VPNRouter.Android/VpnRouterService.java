@@ -35,12 +35,18 @@ import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.nekohasekai.libbox.CommandClient;
 import io.nekohasekai.libbox.CommandClientHandler;
@@ -70,6 +76,8 @@ public final class VpnRouterService extends VpnService {
     public static final String EXTRA_CONFIG_JSON = "config_json";
     public static final String EXTRA_COLD_START_ONLY = "cold_start_only";
     private static final String EXTRA_PROBE_MANAGED_DNSTT = "probe_managed_dnstt";
+    private static final String EXTRA_VERIFIED_NETWORK = "verified_network";
+    private static final String REASON_VERIFIED_NETWORK_CHANGED = "verified-network-changed";
     public static final String EXTRA_ALLOWED_PACKAGES = "allowed_packages";
     public static final String EXTRA_PER_APP_MODE = "per_app_mode";
     public static final String EXTRA_PER_APP_PACKAGES = "per_app_packages";
@@ -455,6 +463,7 @@ public final class VpnRouterService extends VpnService {
             final String source = intent.getStringExtra(EXTRA_RESTORE_SOURCE);
             final boolean coldStartOnly = intent.getBooleanExtra(EXTRA_COLD_START_ONLY, false);
             final boolean probeManagedDnstt = intent.getBooleanExtra(EXTRA_PROBE_MANAGED_DNSTT, false);
+            final long verifiedNetwork = intent.getLongExtra(EXTRA_VERIFIED_NETWORK, 0L);
             final String[] allowed = intent.getStringArrayExtra(EXTRA_ALLOWED_PACKAGES);
             final String perAppMode = intent.getStringExtra(EXTRA_PER_APP_MODE);
             final String[] perAppPkgs = intent.getStringArrayExtra(EXTRA_PER_APP_PACKAGES);
@@ -495,7 +504,7 @@ public final class VpnRouterService extends VpnService {
                         pendingPerAppMode = mode;
                         pendingPerAppPackages = packages;
                         pendingPerAppPrefs = sourcePrefs;
-                    });
+                    }, verifiedNetwork);
                 }
             });
         } else if (ACTION_STOP.equals(action)) {
@@ -706,11 +715,27 @@ public final class VpnRouterService extends VpnService {
         }
     }
 
-    private void startTunnel(AndroidTunnelStart.Preflight preflight, Runnable select) {
-        startTunnel(preflight, select, false, false);
+    private boolean verifiedNetworkIsCurrent(long verifiedNetwork) {
+        if (verifiedNetwork == 0L) return true;
+        ConnectivityManager manager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        Network active = manager == null ? null : manager.getActiveNetwork();
+        return active != null && active.getNetworkHandle() == verifiedNetwork;
+    }
+
+    private void startTunnel(AndroidTunnelStart.Preflight preflight, Runnable select, long verifiedNetwork) {
+        if (!verifiedNetworkIsCurrent(verifiedNetwork)) {
+            reportFailure(REASON_VERIFIED_NETWORK_CHANGED, commandServer != null);
+            return;
+        }
+        startTunnel(preflight, select, false, false, verifiedNetwork);
     }
 
     private void startTunnel(AndroidTunnelStart.Preflight preflight, Runnable select, boolean tileStart, boolean restore) {
+        startTunnel(preflight, select, tileStart, restore, 0L);
+    }
+
+    private void startTunnel(AndroidTunnelStart.Preflight preflight, Runnable select, boolean tileStart,
+                             boolean restore, long verifiedNetwork) {
         AndroidTunnelStart start = executingStart;
         AndroidTunnelStart.Available permitted = () -> !restore || allowRestore();
         if (!start.current(permitted)) {
@@ -731,6 +756,7 @@ public final class VpnRouterService extends VpnService {
         }
         String connectingEvent = serviceStateEvent;
         closeDetachedTunnel(previous, previousServer);
+        AtomicBoolean verifiedNetworkRejected = new AtomicBoolean();
         try {
             if (!start.current()) return;
             if (!closing.tracking() && !LibboxRuntime.isMainIdle()) {
@@ -752,7 +778,16 @@ public final class VpnRouterService extends VpnService {
             establishedAppPolicy = null;
             acquireConnectWakeLock();
             if (!start.current(permitted)) return;
-            startLibboxService(tunnelConfig, restore);
+            if (!verifiedNetworkIsCurrent(verifiedNetwork)) {
+                reportFailure(REASON_VERIFIED_NETWORK_CHANGED, false);
+                return;
+            }
+            startLibboxService(tunnelConfig, restore, () -> {
+                if (!attempt.hasEstablishedTun() && !verifiedNetworkIsCurrent(verifiedNetwork)) {
+                    verifiedNetworkRejected.set(true);
+                    throw new IllegalStateException(REASON_VERIFIED_NETWORK_CHANGED);
+                }
+            });
             attempt.requireEstablishedTun();
             if (pendingProbeManagedDnstt && !DnsttReadyProbe.ready(start)) {
                 retireTunnel();
@@ -771,7 +806,8 @@ public final class VpnRouterService extends VpnService {
             })) startStatsPoller();
         } catch (Exception | LinkageError e) {
             retireTunnel();
-            if (!ended && start.current(permitted)) reportFailure("start-failed", false);
+            if (!ended && start.current(permitted))
+                reportFailure(verifiedNetworkRejected.get() ? REASON_VERIFIED_NETWORK_CHANGED : "start-failed", false);
         } finally {
             if (liveService != this) {
                 retireTunnel();
@@ -1047,9 +1083,9 @@ public final class VpnRouterService extends VpnService {
         }
     }
 
-    private void startLibboxService(String tunnelConfig, boolean restore) throws Exception {
+    private void startLibboxService(String tunnelConfig, boolean restore, Runnable verifyBeforeTun) throws Exception {
         VpnRouterPlatformInterface platform = new VpnRouterPlatformInterface(this, session, executingStart,
-                pendingPerAppMode, pendingPerAppPackages, restore);
+                pendingPerAppMode, pendingPerAppPackages, restore, verifyBeforeTun);
         commandServer = LibboxRuntime.startChecked(tunnelConfig, platform, true);
 
         Log.i(LOG_TAG, "libbox service started successfully");
@@ -1395,7 +1431,7 @@ public final class VpnRouterService extends VpnService {
     }
 
     private ParcelFileDescriptor establishTun(TunOptions options, String mode, String[] packages, AndroidTunnelStart start,
-                                               boolean restore) throws Exception {
+                                               boolean restore, Runnable verifyBeforeTun) throws Exception {
         Builder builder = new Builder()
                 .setSession("Virtual Penguin Network")
                 .setMtu(options.getMTU());
@@ -1440,7 +1476,7 @@ public final class VpnRouterService extends VpnService {
         }
         List<String> selected = packages == null
                 ? java.util.Collections.emptyList() : java.util.Arrays.asList(packages);
-        java.util.Set<String> applied = new java.util.TreeSet<>();
+        Map<String, Integer> applied = new TreeMap<>();
         boolean allowlist = isInclude || (!isExclude && !profileIncludes.isEmpty());
         if (allowlist) {
             AndroidTunnelPolicy.requireAllowedPackage(isInclude ? selected : profileIncludes,
@@ -1451,15 +1487,30 @@ public final class VpnRouterService extends VpnService {
             builder.addDisallowedApplication(getPackageName());
         }
 
+        // Android applies these filters to UIDs. Report packages that inherit the policy
+        // from any accepted package, including exclusions inherited from this app.
+        Set<Integer> uids = new HashSet<>(applied.values());
+        if (!allowlist) uids.add(getApplicationInfo().uid);
+        Set<String> effective = new TreeSet<>(applied.keySet());
+        for (int uid : uids) {
+            String[] group = getPackageManager().getPackagesForUid(uid);
+            if (group != null) Collections.addAll(effective, group);
+        }
+        if (!allowlist && !applied.containsKey(getPackageName())) effective.remove(getPackageName());
+        Set<String> shared = new TreeSet<>(effective);
+        shared.removeAll(applied.keySet());
+
         // The profile can supply its own packages when the picker is off. Keep what the
         // builder accepted separate from the picker selection submitted for this session.
-        String activeMode = allowlist ? "include" : (isExclude || !applied.isEmpty() ? "exclude" : "off");
+        String activeMode = allowlist ? "include" : (isExclude || !effective.isEmpty() ? "exclude" : "off");
         String snapshot = new org.json.JSONObject()
                 .put("ActiveMode", activeMode)
-                .put("ActivePackages", new org.json.JSONArray(applied))
+                .put("ActivePackages", new org.json.JSONArray(effective))
+                .put("SharedUidPackages", new org.json.JSONArray(shared))
                 .put("RequestedMode", mode == null ? "off" : mode)
                 .put("RequestedPackages", new org.json.JSONArray(selected)).toString();
         requireMainStartPermitted(start);
+        if (establishedStart != start) verifyBeforeTun.run();
         ParcelFileDescriptor pfd = restore && establishedStart != start
                 ? start.establishRestoredTun(this::isCachedSourceEligible, builder::establish)
                 : builder.establish();
@@ -1521,13 +1572,13 @@ public final class VpnRouterService extends VpnService {
         return packages;
     }
 
-    private boolean addPackage(Builder builder, String pkg, boolean allow, java.util.Set<String> applied) {
+    private boolean addPackage(Builder builder, String pkg, boolean allow, Map<String, Integer> applied) {
         try {
             // Android 14's VPN builder accepts unknown names. Check again when registering the TUN.
-            getPackageManager().getApplicationInfo(pkg, 0);
+            int uid = getPackageManager().getApplicationInfo(pkg, 0).uid;
             if (allow) builder.addAllowedApplication(pkg);
             else builder.addDisallowedApplication(pkg);
-            applied.add(pkg);
+            applied.put(pkg, uid);
             return true;
         } catch (PackageManager.NameNotFoundException e) {
             return false;
@@ -1541,26 +1592,28 @@ public final class VpnRouterService extends VpnService {
         private final String mode;
         private final String[] packages;
         private final boolean restore;
+        private final Runnable verifyBeforeTun;
 
         private InterfaceUpdateListener defaultListener;
         private ConnectivityManager.NetworkCallback defaultCallback;
         private boolean firstUpdateFired = false;
 
         VpnRouterPlatformInterface(VpnRouterService service, AndroidTunnelSession session, AndroidTunnelStart start,
-                                   String mode, String[] packages, boolean restore) {
+                                   String mode, String[] packages, boolean restore, Runnable verifyBeforeTun) {
             this.service = service;
             this.session = session;
             this.start = start;
             this.mode = mode;
             this.packages = packages == null ? null : packages.clone();
             this.restore = restore;
+            this.verifyBeforeTun = verifyBeforeTun;
         }
 
         @Override
         public int openTun(TunOptions options) throws Exception {
             ParcelFileDescriptor pfd = session.openTun(() -> {
                 service.requireMainStartPermitted(start);
-                return service.establishTun(options, mode, packages, start, restore);
+                return service.establishTun(options, mode, packages, start, restore, verifyBeforeTun);
             }, ParcelFileDescriptor::getFileDescriptor);
             service.requireMainStartPermitted(start);
             return pfd.getFd();
