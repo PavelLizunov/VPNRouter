@@ -4,10 +4,11 @@ set -e
 
 SINGBOX=/opt/vpnrouter/sing-box
 
-if [ -x "$SINGBOX" ]; then
-    if command -v setcap >/dev/null 2>&1; then
-        setcap cap_net_admin,cap_net_bind_service=+eip "$SINGBOX" 2>/dev/null || true
-    fi
+capabilities=cap_net_admin,cap_net_bind_service=+eip
+if [ ! -x "$SINGBOX" ] ||
+    ! setcap "$capabilities" "$SINGBOX" || ! setcap -v "$capabilities" "$SINGBOX"; then
+    echo "Could not apply and verify sing-box capabilities. Check libcap2-bin and filesystem capability support." >&2
+    exit 1
 fi
 
 if command -v update-desktop-database >/dev/null 2>&1; then

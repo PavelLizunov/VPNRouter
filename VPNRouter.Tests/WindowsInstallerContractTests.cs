@@ -171,10 +171,49 @@ public sealed class WindowsInstallerContractTests
         Assert.Contains("mullvad-split-tunnel", StopScript);
         Assert.Contains("Stop-Service -Name 'mullvad-split-tunnel'", StopScript);
         Assert.Contains("Test-ProcessImage", StopScript);
+        Assert.Matches(@"(?s)\$i -lt 20.*?\$driverStopped = \$true.*?if \(!\$driverStopped\) \{ throw", StopScript);
         Assert.Contains("restartreplace", File.ReadAllText(Path.Combine(Root, "packaging", "windows", "vpnrouter.iss")));
         var updater = File.ReadAllText(Path.Combine(Root, "packaging", "windows", "installer", "publish-windows-update.ps1"));
         Assert.Contains("stop-vpnrouter.ps1", updater);
         Assert.DoesNotContain("taskkill /IM", updater, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void WebUninstaller_PreservesTheRetryEntryWhenPayloadDeletionFails()
+    {
+        var script = File.ReadAllText(Path.Combine(Root, "packaging", "windows", "uninstall.ps1"));
+        var purge = script.IndexOf("Warn \"Retained files for $operation", StringComparison.Ordinal);
+        var removeFiles = script.IndexOf("Remove-Item -LiteralPath $InstallRoot", StringComparison.Ordinal);
+        var guard = script.IndexOf("if ($incomplete) {", StringComparison.Ordinal);
+        var shortcut = script.IndexOf("Remove-Item -LiteralPath $lnkPath", StringComparison.Ordinal);
+        var registration = script.IndexOf("Remove-Item -LiteralPath $UninstallKey", StringComparison.Ordinal);
+        Assert.True(purge >= 0 && purge < removeFiles && removeFiles < guard && guard < shortcut && shortcut < registration);
+        Assert.Contains("$incomplete = $true", script[purge..removeFiles]);
+        Assert.Contains("$incomplete = $true", script[removeFiles..guard]);
+        Assert.Contains("exit 1", script[guard..shortcut]);
+    }
+
+    [Fact]
+    public void Diagnose_UsesAuthenticatedLoopbackRequestsAndRedactsReportText()
+    {
+        var script = File.ReadAllText(Path.Combine(Root, "packaging", "windows", "diagnose.ps1"));
+        Assert.Contains(@"\A(?:127\.0\.0\.1|\[::1\]|localhost):([1-9][0-9]{0,4})\z", script);
+        Assert.Contains("$controller -replace '^localhost:', '127.0.0.1:'", script);
+        Assert.Contains("if (!$clashBase) { return", script);
+        Assert.Contains("$request.Proxy = $null", script);
+        Assert.Contains("$request.AllowAutoRedirect = $false", script);
+        Assert.Contains("$request.Headers['Authorization'] = \"Bearer $clashSecret\"", script);
+        Assert.Contains("$clashSecret = $controller.secret", script);
+        Assert.Contains("$text.Replace($clashSecret, '[redacted]')", script);
+        Assert.Contains("$s = Protect-ReportText $s; Write-Host $s", script);
+        Assert.Contains("$detail = Protect-ReportText $detail", script);
+        Assert.DoesNotContain("$_.Exception.Message", script);
+        Assert.Contains("Invoke-ClashProbe '/version'", script);
+        Assert.Contains("Invoke-ClashProbe \"/proxies/proxy/delay?", script);
+        Assert.Contains("Invoke-ClashProbe '/connections'", script);
+        Assert.Contains("$delayProbe.Status -in @(401, 403)", script);
+        Assert.Contains("if ($clashAuthFailed)", script);
+        Assert.Contains("} elseif ($delayFailed) {", script);
     }
 
     [Fact]

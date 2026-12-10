@@ -39,7 +39,7 @@ try {
     catch { $blocked = $_.Exception.Message -like 'Quit VPNRouter Desktop*' }
     if (!$blocked) { throw 'An active Desktop helper must stop the standalone install before Prepare.' }
 
-    $serviceFirst = $installer.IndexOf('$svcWasRunning = $false')
+    $serviceFirst = $installer.IndexOf('if ($svc) {', $last)
     if ($serviceFirst -lt 0) { throw 'Missing service shutdown gate.' }
     $serviceLast = $installer.IndexOf('$stopped = @()', $serviceFirst)
     if ($serviceLast -le $serviceFirst) { throw 'Missing end of service shutdown gate.' }
@@ -47,6 +47,7 @@ try {
     function Say($message) { }
     function Test-OwnService { $true }
     function Stop-Service { throw 'Stop already pending; must only wait.' }
+    $svcWasRunning = $false
     $svc = [pscustomobject]@{ Status = 'StopPending'; ServiceHandle = 1; Waited = $false; Closed = $false }
     $svc | Add-Member ScriptMethod Refresh { return }
     $svc | Add-Member ScriptMethod WaitForStatus { param($status,$timeout) $this.Waited = $true; throw 'Still stopping.' }
