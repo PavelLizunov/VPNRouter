@@ -251,7 +251,7 @@ public partial class AndroidApp
 
             var source = GetOrBuildUpdateSource();
             apkPath = await source.DownloadAsync(offer.Info, progress).ConfigureAwait(false);
-            packageStatus = AndroidUpdater.CheckPackageCompatibility(apkPath);
+            packageStatus = AndroidUpdater.CheckPackageCompatibility(apkPath, offer.Info.Version);
         }
         catch (Exception ex)
         {

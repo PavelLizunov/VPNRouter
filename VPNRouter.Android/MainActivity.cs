@@ -1158,7 +1158,8 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
                 }
             }
 
-            origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly));
+            var customSource = AndroidSubscriptionRefresh.CustomRestoreSource(rawJson);
+            origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, customSource));
             return;
         }
 
@@ -1234,10 +1235,14 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         global::Android.Util.Log.Info("VpnRouter",
             $"Phase 1.H: using server {label} ({entry.Server}:{entry.Port})");
 
+        string? restoreSource;
         try
         {
-            configJson = await System.Threading.Tasks.Task.Run(
-                () => AndroidConfigBuilder.BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet));
+            (configJson, restoreSource) = await System.Threading.Tasks.Task.Run(() =>
+            {
+                var json = AndroidConfigBuilder.BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet, out var source);
+                return (json, source);
+            });
             if (!AndroidStorage.IsCurrentUiCommand(command)) return;
             // The config dump contains credentials (UUID, Reality keys): debug builds only.
             if (IsDebuggable() && singboxLogPath is not null)
@@ -1266,10 +1271,12 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             return;
         }
 
-        origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null));
+        origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly,
+            restoreSource, entry.Dnstt is not null));
     }
 
-    private void DispatchTunnelStart(string command, string configJson, bool coldStartOnly, bool probeManagedDnstt = false)
+    private void DispatchTunnelStart(string command, string configJson, bool coldStartOnly, string? restoreSource,
+        bool probeManagedDnstt = false)
     {
         if (!AndroidStorage.IsCurrentUiCommand(command)) return;
 
@@ -1277,6 +1284,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             .SetClassName(PackageName!, "com.ninitux.vpnrouter.VpnRouterService")
             .SetAction(ActionStart)
             .PutExtra(ExtraConfigJson, configJson)
+            .PutExtra(AndroidSubscriptionRefresh.RestoreSourceExtra, restoreSource)
             .PutExtra(ExtraColdStartOnly, coldStartOnly)
             .PutExtra(ExtraProbeManagedDnstt, probeManagedDnstt)
             .PutExtra(AndroidStorage.UiCommandKey, command)
