@@ -24,8 +24,8 @@ $Fixture = $false
 $SkipRelaunch = $true
 $state = @{ LiveChanges = $false }
 $events = [Collections.Generic.List[string]]::new()
+$restartedWith = [Collections.Generic.List[string]]::new()
 $copyResult = 0
-$expectedAtRestart = 'release'
 function Get-RepairScratch($path) { [IO.Directory]::CreateDirectory((Join-Path $path '.repair-temp')).FullName }
 function Invoke-FixtureShell {
     if ($args -contains '-DesktopOnly') {
@@ -36,9 +36,7 @@ function Invoke-FixtureShell {
         $global:LASTEXITCODE = $prepareResult
     } elseif ($args -contains '-RestartService') {
         $events.Add('restart')
-        if ([IO.File]::ReadAllText((Join-Path $destination 'payload.dll')) -ne $expectedAtRestart) {
-            throw 'Service was restarted with the wrong payload.'
-        }
+        $restartedWith.Add([IO.File]::ReadAllText((Join-Path $destination 'payload.dll')))
         $global:LASTEXITCODE = 0
     } else {
         $events.Add('stop')
@@ -110,24 +108,30 @@ try {
     $prepareResult = 0
     foreach ($copyResult in 4, 0) {
         $corruptCopy = $true
-        $expectedAtRestart = 'previous'
-        $failed = $false
-        try { Invoke-WindowsPublication } catch { $failed = $true }
-        if (!$failed -or ($events -join ',') -ne 'desktop,prepare,stop,copy,restart' -or $state.LiveChanges -or
+        $expectedError = if ($copyResult) { 'Unable to publish the release (xcopy exit 4).' }
+            else { 'Installed payload does not match the verified release.' }
+        $publicationError = $null
+        try { Invoke-WindowsPublication } catch { $publicationError = $_.Exception.Message }
+        if ($publicationError -ne $expectedError) { throw "Unexpected publication error: $publicationError" }
+        if (($events -join ',') -ne 'desktop,prepare,stop,copy,restart' -or $state.LiveChanges -or
+            ($restartedWith -join ',') -ne 'previous' -or
             [IO.File]::ReadAllText((Join-Path $destination 'payload.dll')) -ne 'previous' -or
             [IO.File]::Exists((Join-Path $destination 'new.dll'))) { throw 'Failed copy did not restore the prior payload and service.' }
         $events.Clear()
+        $restartedWith.Clear()
     }
     $corruptCopy = $false
-    $expectedAtRestart = 'release'
     Invoke-WindowsPublication
     if (($events -join ',') -ne 'desktop,prepare,stop,copy,environment,restore,restart' -or
+        ($restartedWith -join ',') -ne 'release' -or
         [IO.File]::ReadAllText((Join-Path $destination 'payload.dll')) -ne 'release') { throw 'Upgrade order or content is incorrect.' }
     $events.Clear()
+    $restartedWith.Clear()
     $SkipRelaunch = $false
     [IO.File]::Delete((Join-Path $Source 'zapret-maintenance.ps1'))
     Invoke-WindowsPublication
-    if (($events -join ',') -ne 'desktop,prepare,stop,copy,environment,restart,gui') { throw 'Older release was passed an unsupported migration switch.' }
+    if (($events -join ',') -ne 'desktop,prepare,stop,copy,environment,restart,gui' -or
+        ($restartedWith -join ',') -ne 'release') { throw 'Older release did not restart with the verified payload.' }
     $events.Clear()
     $SkipRelaunch = $true
     $Fixture = $true

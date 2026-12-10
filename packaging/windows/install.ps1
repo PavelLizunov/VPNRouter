@@ -159,7 +159,7 @@ function Get-InstallerHelper([string]$embedded, [string]$name, [string]$digest) 
     return ,$bytes
 }
 $installerHelpers = if ($PSScriptRoot) { [IO.Path]::Combine($PSScriptRoot, 'installer') }
-$environmentBytes = Get-InstallerHelper '__VPNROUTER_REPAIR_ENVIRONMENT__' 'repair-environment.ps1' '4941450551d3c0c79db435ebf2d66c8b018e1375a18ad3d68d9cc99fe1387b0c'
+$environmentBytes = Get-InstallerHelper '__VPNROUTER_REPAIR_ENVIRONMENT__' 'repair-environment.ps1' '4a129174b3251b72686a61923e29a13f7977abe291e84294a0a62566f7bc6622'
 . ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($environmentBytes)))
 $targetBytes = Get-InstallerHelper '__VPNROUTER_REPAIR_TARGET__' 'repair-target.ps1' '43d9c9974e0e00e200e068799d4bf6aef4bcc6b40dd17b027df3ef63361272be'
 . ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($targetBytes)))

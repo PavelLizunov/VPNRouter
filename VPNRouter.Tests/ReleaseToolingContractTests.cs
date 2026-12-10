@@ -11,8 +11,10 @@ public sealed class ReleaseToolingContractTests
         Assert.Contains("https://vpn.ninitux.com/install.ps1", cmd);
         Assert.Contains("-Repair", cmd);
         Assert.DoesNotContain("%TEMP%", cmd, StringComparison.OrdinalIgnoreCase);
-        AssertOrder(installer, "$actualSha -ne $expectedSha", "Expand-Archive", "Copy-Item -Destination $InstallRoot",
-            "--migrate-zapret", "if ($Repair) {", "'VPNRouter.CLI.exe') doctor", "Add-MpPreference");
+        AssertOrder(installer, "$actualSha -ne $expectedSha", "Expand-Archive", "$repairLock = Open-InstallerLock",
+            "Save-OverwrittenPayload $publication $source $destination", "Copy-Item -Destination $destination",
+            "Assert-PayloadCopy $source $destination", "--migrate-zapret", "if ($Repair) {",
+            "'VPNRouter.CLI.exe') doctor", "Add-MpPreference");
     }
 
     [Fact]
@@ -394,8 +396,9 @@ public sealed class ReleaseToolingContractTests
         var cleanupStart = script.LastIndexOf("} finally {", StringComparison.Ordinal);
         Assert.True(cleanupStart > extractEnd);
         AssertOrder(script[cleanupStart..],
+            "Close-PayloadPublication $publication",
             "$repairLock.Dispose()",
-            "if (-not $keepStaging) { Remove-Item -LiteralPath $stagingDir -Recurse -Force");
+            "Remove-Item -LiteralPath $stagingDir -Recurse -Force");
         Assert.DoesNotContain("$env:TEMP", verification);
         Assert.DoesNotContain("$env:ProgramFiles", script);
         Assert.DoesNotContain("$env:ProgramData", script);

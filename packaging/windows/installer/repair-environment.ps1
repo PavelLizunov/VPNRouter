@@ -87,6 +87,15 @@ function Save-OverwrittenPayload($publication, [IO.DirectoryInfo]$source, [strin
     }
 }
 
+function Get-PayloadFileSha256([string]$path) {
+    $stream = [IO.File]::OpenRead($path)
+    try {
+        $sha256 = [Security.Cryptography.SHA256]::Create()
+        try { return [BitConverter]::ToString($sha256.ComputeHash($stream)) }
+        finally { $sha256.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
 function Assert-PayloadCopy([IO.DirectoryInfo]$source, [string]$destination) {
     foreach ($dir in $source.EnumerateDirectories('*', [IO.SearchOption]::AllDirectories)) {
         $relative = $dir.FullName.Substring($source.FullName.Length + 1)
@@ -97,8 +106,7 @@ function Assert-PayloadCopy([IO.DirectoryInfo]$source, [string]$destination) {
     foreach ($file in $source.EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) {
         $relative = $file.FullName.Substring($source.FullName.Length + 1)
         $installed = [IO.Path]::Combine($destination, $relative)
-        if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne
-            (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash) {
+        if ((Get-PayloadFileSha256 $file.FullName) -ne (Get-PayloadFileSha256 $installed)) {
             throw 'Installed payload does not match the verified release.'
         }
     }
