@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using VPNRouter.Core;
@@ -52,6 +53,9 @@ public static class LifecycleChecks
 
         await CheckApplyAsync();
         Console.WriteLine("  ✓ CheckApply passed");
+
+        await CheckRejectedApplyTransitionsAsync();
+        Console.WriteLine("  [OK] CheckRejectedApplyTransitions passed");
 
         await CheckBusyConcurrencyGuardAsync();
         Console.WriteLine("  ✓ CheckBusyConcurrencyGuard passed");
@@ -461,6 +465,107 @@ public static class LifecycleChecks
         // Apply when connected must succeed
         await session.ApplyAsync(new AppSettings(), CancellationToken.None);
         AssertTrue(fake.ApplyCalled, "Engine ApplyAsync must be called");
+    }
+
+    private static async Task CheckRejectedApplyTransitionsAsync()
+    {
+        foreach (var outcome in new[] { TunnelApplyOutcome.RejectedPreviousRuntimeLive,
+            TunnelApplyOutcome.RolledBack, TunnelApplyOutcome.TunnelUnavailable })
+        {
+            const int originalPid = 7777;
+            const int rollbackPid = 8888;
+            var captures = new List<int>();
+            var fake = new FakeLifecycleEngine
+            {
+                OnStartAction = engine =>
+                {
+                    engine.FireSingBoxStarted(originalPid);
+                    engine.FireConnected(originalPid);
+                }
+            };
+            fake.ReadinessGuardFactory = pid =>
+            {
+                captures.Add(pid);
+                return () => fake.IsRunning && fake.SingBoxPid == pid;
+            };
+
+            var root = Directory.CreateTempSubdirectory();
+            try
+            {
+                var session = new RouterSession(fake, () => OwnershipCheckResult.Free(), () => true);
+                await using var backend = new RouterBackend(session, root.FullName);
+                await session.ConnectAsync(new AppSettings(), CancellationToken.None);
+                var captureCount = captures.Count;
+                var sawTerminalError = false;
+                session.Changed += () => sawTerminalError |= session.State == SessionStates.Error;
+                using var requestCancellation = new CancellationTokenSource();
+
+                fake.OnApply = engine =>
+                {
+                    if (outcome != TunnelApplyOutcome.RejectedPreviousRuntimeLive)
+                    {
+                        engine.IsRunning = false;
+                        engine.SingBoxPid = null;
+                        engine.FireStatusChanged("Stopped");
+                    }
+                    if (outcome == TunnelApplyOutcome.RolledBack)
+                    {
+                        engine.FireSingBoxStarted(rollbackPid);
+                        engine.FireConnected(rollbackPid);
+                        requestCancellation.Cancel();
+                    }
+                    engine.FireStatusChanged("Apply failed: fixture rejected candidate");
+                    return outcome;
+                };
+
+                var empty = JsonSerializer.SerializeToElement(new { });
+                string Revision() => JsonSerializer.SerializeToElement(backend.GetSnapshot())
+                    .GetProperty("revision").GetString()!;
+                var rejected = false;
+                try
+                {
+                    await backend.ExecuteAsync("settings.set", JsonSerializer.SerializeToElement(new
+                    {
+                        revision = Revision(), values = new { mtu = 1350 }
+                    }), requestCancellation.Token);
+                }
+                catch (RouterException ex) when (ex.Code == "internal_error") { rejected = true; }
+
+                AssertTrue(rejected, $"{outcome} must reject the mutation");
+                var settings = JsonSerializer.SerializeToElement(await backend.ExecuteAsync("settings.get", empty));
+                AssertEqual(TunSettings.DefaultMtu, settings.GetProperty("mtu").GetInt32(), "Prior MTU must be restored");
+
+                if (outcome == TunnelApplyOutcome.TunnelUnavailable)
+                {
+                    AssertEqual(SessionStates.Error, session.State, "Lost tunnel must reach Error");
+                    AssertEqual("connection_lost", session.ErrorCode, "Lost tunnel error code");
+                    AssertTrue(sawTerminalError, "Lost tunnel must notify observers");
+                    AssertEqual(captureCount, captures.Count, "Lost tunnel must not acquire a readiness guard");
+                    continue;
+                }
+
+                AssertEqual(SessionStates.Connected, session.State, $"{outcome} must preserve Connected");
+                AssertEqual<string?>(null, session.ErrorCode, "An Apply rejection must not poison session state");
+                AssertTrue(!sawTerminalError, "A retained or restored tunnel must not publish Error");
+                if (outcome == TunnelApplyOutcome.RolledBack)
+                {
+                    AssertEqual(captureCount + 1, captures.Count, "Rollback must refresh readiness before rejection returns");
+                    AssertEqual(rollbackPid, captures[^1], "Rollback must bind readiness to the restored child");
+                }
+                else
+                {
+                    AssertEqual(captureCount, captures.Count, "Unchanged runtime must keep its readiness guard");
+                }
+
+                fake.OnApply = _ => TunnelApplyOutcome.Applied;
+                await backend.ExecuteAsync("settings.set", JsonSerializer.SerializeToElement(new
+                {
+                    revision = Revision(), values = new { mtu = 1400 }
+                }));
+                AssertEqual(SessionStates.Connected, session.State, "A later mutation can apply to the recovered session");
+            }
+            finally { root.Delete(recursive: true); }
+        }
     }
 
     private static async Task CheckBusyConcurrencyGuardAsync()
@@ -1908,6 +2013,7 @@ public static class LifecycleChecks
         public bool DisposeCalled { get; set; }
 
         public Action<FakeLifecycleEngine>? OnStartAction { get; set; }
+        public Func<FakeLifecycleEngine, TunnelApplyOutcome>? OnApply { get; set; }
         public Func<int, Func<bool>?>? ReadinessGuardFactory { get; set; }
         public Func<bool>? CapabilityReadinessFunc { get; set; } = () => true;
 
@@ -1937,10 +2043,10 @@ public static class LifecycleChecks
             return Task.CompletedTask;
         }
 
-        public Task<bool> ApplyAsync(AppSettings settings, CancellationToken ct)
+        public Task<TunnelApplyOutcome> ApplyAsync(AppSettings settings, CancellationToken ct)
         {
             ApplyCalled = true;
-            return Task.FromResult(true);
+            return Task.FromResult(OnApply?.Invoke(this) ?? TunnelApplyOutcome.Applied);
         }
 
         public void Stop()

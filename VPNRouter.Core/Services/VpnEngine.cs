@@ -7,6 +7,14 @@ using VPNRouter.Core.Platform.macOS;
 
 namespace VPNRouter.Core.Services;
 
+public enum TunnelApplyOutcome
+{
+    Applied,
+    RejectedPreviousRuntimeLive,
+    RolledBack,
+    TunnelUnavailable,
+}
+
 public partial class VpnEngine : IDisposable
 {
     private SingBoxManager? _singBox;
@@ -290,7 +298,11 @@ public partial class VpnEngine : IDisposable
             _warmupConfirmed = false;
             _postStartPhase = false;
             if (_splitDriver is not null)
-                await _splitDriver.SweepStaleStateAsync(ct).ConfigureAwait(false);
+            {
+                using var reservation = new TunOwnershipLock(_logger);
+                if (reservation.TryReserveForCleanup())
+                    await _splitDriver.SweepStaleStateAsync(ct).ConfigureAwait(false);
+            }
         }
 
         var host = new VpnEngineStartupHost(this, mayLaunchTunnel);
@@ -365,20 +377,25 @@ public partial class VpnEngine : IDisposable
         }
     }
 
-    public Task<bool> ApplyAsync(AppSettings settings, CancellationToken ct = default, bool forceRestart = false) =>
-        ApplySettingsWithGateAsync(settings, ct, forceRestart, mayReplaceTunnel: null);
+    public async Task<bool> ApplyAsync(AppSettings settings, CancellationToken ct = default, bool forceRestart = false) =>
+        await ApplyWithOutcomeAsync(settings, ct, forceRestart).ConfigureAwait(false) == TunnelApplyOutcome.Applied;
 
-    internal Task<bool> ApplyGuardedSettingsAsync(AppSettings settings, Func<bool> mayReplaceTunnel, CancellationToken ct,
-        bool forceRestart = false) => ApplySettingsWithGateAsync(settings, ct, forceRestart, mayReplaceTunnel);
+    internal Task<TunnelApplyOutcome> ApplyWithOutcomeAsync(AppSettings settings, CancellationToken ct = default,
+        bool forceRestart = false, Func<bool>? mayReplaceTunnel = null) =>
+        ApplySettingsWithGateAsync(settings, ct, forceRestart, mayReplaceTunnel);
 
-    private async Task<bool> ApplySettingsWithGateAsync(AppSettings settings, CancellationToken ct, bool forceRestart,
+    internal async Task<bool> ApplyGuardedSettingsAsync(AppSettings settings, Func<bool> mayReplaceTunnel, CancellationToken ct,
+        bool forceRestart = false) =>
+        await ApplySettingsWithGateAsync(settings, ct, forceRestart, mayReplaceTunnel).ConfigureAwait(false) == TunnelApplyOutcome.Applied;
+
+    private async Task<TunnelApplyOutcome> ApplySettingsWithGateAsync(AppSettings settings, CancellationToken ct, bool forceRestart,
         Func<bool>? mayReplaceTunnel)
     {
         settings = CopySessionSettings(settings);
         await _lifecycleGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (mayReplaceTunnel?.Invoke() == false) return false;
+            if (mayReplaceTunnel?.Invoke() == false) return RejectedWithoutReplacement();
             return await ApplyGatedAsync(settings, ct, forceRestart, mayReplaceTunnel: mayReplaceTunnel).ConfigureAwait(false);
         }
         finally
@@ -387,31 +404,37 @@ public partial class VpnEngine : IDisposable
         }
     }
 
-    private async Task<bool> ApplyGatedAsync(AppSettings settings, CancellationToken ct, bool forceRestart, bool verifySelection = false,
+    private TunnelApplyOutcome RejectedWithoutReplacement() =>
+        _sessionCts is { IsCancellationRequested: false } && _singBox is { } manager &&
+        manager.IsRuntimeIdentityLive(manager.CaptureRuntimeIdentity())
+            ? TunnelApplyOutcome.RejectedPreviousRuntimeLive
+            : TunnelApplyOutcome.TunnelUnavailable;
+
+    private async Task<TunnelApplyOutcome> ApplyGatedAsync(AppSettings settings, CancellationToken ct, bool forceRestart, bool verifySelection = false,
         Func<AcceptedTunnelInfo, bool>? verifyRoute = null, Func<bool>? mayReplaceTunnel = null)
     {
         if (VlessServersResolver.HasRetiredSelection(settings))
         {
             OnStatus(Localization.Strings.RetiredDnsTunnelSelection);
-            return false;
+            return RejectedWithoutReplacement();
         }
 
         if (_sessionCts is null || _sessionCts.IsCancellationRequested)
         {
             _logger?.Warning("[VpnEngine] Apply skipped — no active session (stopped or never started)");
-            return false;
+            return TunnelApplyOutcome.TunnelUnavailable;
         }
 
         if (_singBox == null || !HasActiveTunnel)
         {
             _logger?.Warning("[VpnEngine] Apply called but sing-box not running");
-            return false;
+            return TunnelApplyOutcome.TunnelUnavailable;
         }
 
         if (_startupIncomplete || (ConfirmServiceReplacement != null && _healthMonitor?.IsMonitoring(_singBox) != true))
         {
             _logger?.Warning("[VpnEngine] Apply skipped while service recovery is unavailable");
-            return false;
+            return RejectedWithoutReplacement();
         }
 
         var oldConfigMode = ActiveConfigMode;
@@ -426,24 +449,31 @@ public partial class VpnEngine : IDisposable
         var rollbackAdmission = _singBox.MayRestartAcceptedTunnel;
         var launchJournal = LaunchJournal ?? _singBox.LaunchJournal;
         var acceptedAdmission = JournalAdmission(launchJournal, settings);
-        var candidateAdmission = CombineAdmission(acceptedAdmission, mayReplaceTunnel);
-        if (candidateAdmission != null)
-            candidateAdmission = CombineAdmission(() => !ct.IsCancellationRequested, candidateAdmission);
+        var routeAdmission = CombineAdmission(acceptedAdmission, mayReplaceTunnel);
+        bool CandidateAdmission() => !ct.IsCancellationRequested && !_sessionCts.IsCancellationRequested &&
+            routeAdmission?.Invoke() != false;
         bool pausedHealth = false;
         bool pausedStrictDnsFailedOver = false;
         bool pausedTelemetry = false;
         string? lastGoodJson = null;
         SingBoxManager.RuntimeIdentity? replacementRuntimeIdentity = null;
-        long? baselineSpawnGeneration = null;
+        long baselineRetirementGeneration = 0;
         bool rolledBack = false;
         bool applyProtectionArmed = false;
         IProcessHandle? confirmedServiceHandle = null;
 
-        bool ReplacementStarted() => baselineSpawnGeneration is { } generation &&
-            _singBox.SpawnGeneration != generation;
+        bool PreviousRuntimeRetired() => replacementRuntimeIdentity.HasValue &&
+            _singBox.RetirementGeneration != baselineRetirementGeneration;
 
-        bool BaselineRuntimeIsLive() => replacementRuntimeIdentity is not { } identity ||
-            _singBox.IsRuntimeIdentityLive(identity);
+        SingBoxManager.RuntimeIdentity BaselineIdentity() => replacementRuntimeIdentity ?? _singBox.CaptureRuntimeIdentity();
+
+        bool BaselineRuntimeIsLive() => !_sessionCts.IsCancellationRequested && _singBox.IsRuntimeIdentityLive(BaselineIdentity());
+
+        bool BaselineRuntimeRetained() => _singBox.RetainsRuntimeIdentity(BaselineIdentity());
+
+        TunnelApplyOutcome RejectedBaseline(bool isLive) => isLive
+            ? TunnelApplyOutcome.RejectedPreviousRuntimeLive
+            : TunnelApplyOutcome.TunnelUnavailable;
 
         bool ReleaseApplyProtection()
         {
@@ -476,20 +506,17 @@ public partial class VpnEngine : IDisposable
 
         void RestoreActiveBaseline(bool activeBaselineIsLive)
         {
-            if (activeBaselineIsLive)
+            ActiveConfigMode = oldConfigMode;
+            ActiveRoutingMode = oldRoutingMode;
+            TunFingerprint = oldTunFingerprint;
+            ActiveAppRoutingFingerprint = oldAppRoutingFingerprint;
+            ActiveServerAddress = oldServerAddress;
+            _activeProfile = oldProfile;
+            _scanResult = oldScanResult;
+
+            if (!activeBaselineIsLive)
             {
-                ActiveConfigMode = oldConfigMode;
-                ActiveRoutingMode = oldRoutingMode;
-                TunFingerprint = oldTunFingerprint;
-                ActiveAppRoutingFingerprint = oldAppRoutingFingerprint;
-                ActiveServerAddress = oldServerAddress;
-                _activeProfile = oldProfile;
-                _scanResult = oldScanResult;
-            }
-            else
-            {
-                // The rejected candidate is the live runtime. Do not present the
-                // previous accepted profile, server or health monitor as active.
+                // Neither the accepted runtime nor a confirmed rollback is available.
                 Volatile.Write(ref _acceptedTunnel, null);
                 _warmupConfirmed = false;
             }
@@ -520,11 +547,7 @@ public partial class VpnEngine : IDisposable
                 ct);
 
             if (!result.Success || result.ConfigJson == null)
-            {
-                _logger?.Warning("[VpnEngine] Apply: pipeline returned no config JSON");
-                RestoreActiveBaseline(activeBaselineIsLive: BaselineRuntimeIsLive());
-                return false;
-            }
+                throw new InvalidOperationException("The settings did not produce a tunnel configuration.");
 
             var configJson = result.ConfigJson;
             if (verifySelection)
@@ -609,7 +632,7 @@ public partial class VpnEngine : IDisposable
                 pausedHealth = true;
             }
             replacementRuntimeIdentity = _singBox.CaptureRuntimeIdentity();
-            baselineSpawnGeneration = _singBox.SpawnGeneration;
+            baselineRetirementGeneration = _singBox.RetirementGeneration;
 
             // Every replacement (desktop Apply, service and import) must be able
             // to restore the configuration the accepted tunnel is running.
@@ -618,9 +641,10 @@ public partial class VpnEngine : IDisposable
             if (!File.Exists(snapshotPath))
             {
                 _logger?.Error("[VpnEngine] Apply refused: the previous applied config is missing, so a failed replacement could not be rolled back");
-                RestoreActiveBaseline(activeBaselineIsLive: BaselineRuntimeIsLive());
+                var baselineIsLive = BaselineRuntimeIsLive();
+                RestoreActiveBaseline(BaselineRuntimeRetained());
                 OnStatus("Apply failed: the previous configuration is unavailable. Reconnect to recover.");
-                return false;
+                return RejectedBaseline(baselineIsLive);
             }
             try
             {
@@ -629,9 +653,10 @@ public partial class VpnEngine : IDisposable
             catch (Exception ex)
             {
                 _logger?.Warning(ex, "[VpnEngine] Apply refused: the previous applied config could not be read for rollback");
-                RestoreActiveBaseline(activeBaselineIsLive: BaselineRuntimeIsLive());
+                var baselineIsLive = BaselineRuntimeIsLive();
+                RestoreActiveBaseline(BaselineRuntimeRetained());
                 OnStatus("Apply failed: the previous configuration could not be read. Reconnect to recover.");
-                return false;
+                return RejectedBaseline(baselineIsLive);
             }
 
             // Keep configured protection armed from before the stop through any
@@ -659,25 +684,18 @@ public partial class VpnEngine : IDisposable
             }
             _singBox.LaunchJournal = launchJournal;
             var applyOutcome = _singBox.ReloadConfigJsonWithOutcome(configJson, forceRestart: true,
-                mayReplaceTunnel: candidateAdmission);
-            if (applyOutcome == ConfigApplyState.LaunchRejectedAfterStop)
-            {
-                RestoreActiveBaseline(activeBaselineIsLive: false);
-                OnStatus("Apply rejected after stopping the previous tunnel. Reconnect to recover.");
-                return false;
-            }
+                mayReplaceTunnel: CandidateAdmission, retainLeaseOnFailure: true);
             if (applyOutcome != ConfigApplyState.Confirmed)
             {
-                if (ReplacementStarted())
-                    throw new InvalidOperationException("The replacement runtime did not confirm the candidate configuration.");
-
-                var baselineIsLive = BaselineRuntimeIsLive();
-                RestoreActiveBaseline(activeBaselineIsLive: baselineIsLive);
-                if (baselineIsLive)
-                    ReleaseApplyProtectionOrRetry("after the unchanged runtime");
-                _logger?.Error("[VpnEngine] Apply failed: sing-box reload or restart was not confirmed");
-                OnStatus("Apply failed: sing-box reload or restart was not confirmed");
-                return false;
+                if (!PreviousRuntimeRetired())
+                {
+                    var baselineIsLive = BaselineRuntimeIsLive();
+                    if (baselineIsLive) ReleaseApplyProtectionOrRetry("after the unchanged runtime");
+                    RestoreActiveBaseline(BaselineRuntimeRetained());
+                    OnStatus("Apply failed: sing-box reload or restart was not confirmed");
+                    return RejectedBaseline(baselineIsLive);
+                }
+                throw new InvalidOperationException("The replacement runtime did not confirm the candidate configuration.");
             }
 
             if (confirm != null)
@@ -697,6 +715,7 @@ public partial class VpnEngine : IDisposable
             ActiveAppRoutingFingerprint = newAppRoutingFingerprint;
             void AcceptSettings()
             {
+                if (!CandidateAdmission()) throw new TunnelLaunchRejectedException();
                 if (confirm != null &&
                     (ct.IsCancellationRequested || _sessionCts.IsCancellationRequested ||
                      confirmedServiceHandle?.QueryHasExited() != false ||
@@ -709,6 +728,8 @@ public partial class VpnEngine : IDisposable
                 _singBox.MayRestartAcceptedTunnel = acceptedAdmission;
                 ResetFailoverContext(settings);
                 configCommitted = true;
+                ReconcileCommittedProtection(configJson, newRoutingMode, result.Profile ?? _activeProfile, settings);
+                ReleaseApplyProtectionOrRetry("after the accepted replacement");
             }
 
             if (pausedHealth && result.Profile != null)
@@ -720,12 +741,10 @@ public partial class VpnEngine : IDisposable
             if (newConfigMode == "generated") TryStartConnectionHealthStream(settings);
             // Restart replaces the link and resolved drops its per-link settings.
             ApplyUnixDnsSettings(settings);
-            UpdateFirewallCommittedConfig(configJson, newRoutingMode, result.Profile ?? _activeProfile);
-            ReleaseApplyProtectionOrRetry("after the accepted replacement");
             OnStatus($"Applied (restart, PID {_singBox.Pid})");
 
             await TryEngageSplitDriverAsync(settings, CancellationToken.None).ConfigureAwait(false);
-            return true;
+            return TunnelApplyOutcome.Applied;
         }
         catch (Exception ex)
         {
@@ -733,43 +752,35 @@ public partial class VpnEngine : IDisposable
             {
                 ReleaseApplyProtectionOrRetry("after the accepted replacement");
                 _logger?.Warning("[VpnEngine] Post-apply step failed ({ExceptionType})", ex.GetType().Name);
-                return true;
+                return TunnelApplyOutcome.Applied;
             }
-            var replacementStarted = ReplacementStarted();
-            if (lastGoodJson != null && !_sessionCts.IsCancellationRequested && replacementStarted &&
+            var previousRuntimeRetired = PreviousRuntimeRetired();
+            if (lastGoodJson != null && !_sessionCts.IsCancellationRequested && previousRuntimeRetired &&
                 (launchJournal == null || rollbackAdmission != null))
             {
                 try
                 {
-                    if (rollbackAdmission?.Invoke() == false)
-                    {
-                        _logger?.Warning("[VpnEngine] Tunnel rollback was not admitted");
-                    }
-                    else if (_singBox.HasActiveTunnel)
-                    {
-                        rolledBack = _singBox.ReloadConfigJsonWithResult(lastGoodJson, forceRestart: true,
-                            mayReplaceTunnel: rollbackAdmission);
-                        if (!rolledBack) _logger?.Error("[VpnEngine] Tunnel rollback was not confirmed");
-                    }
-                    else
-                    {
-                        _singBox.StartWithJson(lastGoodJson, rollbackAdmission);
-                        rolledBack = _singBox.IsRunning() && _singBox.VerifyAppliedConfigTags(lastGoodJson);
-                        if (!rolledBack) _logger?.Error("[VpnEngine] Tunnel rollback start was not confirmed");
-                    }
+                    bool CanRestore() => !_sessionCts.IsCancellationRequested && rollbackAdmission?.Invoke() != false;
+                    rolledBack = _singBox.ReloadConfigJsonWithOutcome(lastGoodJson, forceRestart: true,
+                        mayReplaceTunnel: CanRestore, retainLeaseOnFailure: true) == ConfigApplyState.Confirmed;
+                    if (!rolledBack) _logger?.Error("[VpnEngine] Tunnel rollback was not confirmed");
                 }
                 catch (Exception) { _logger?.Error("[VpnEngine] Tunnel rollback failed"); }
             }
 
-            var activeBaselineIsLive = rolledBack || (!replacementStarted && BaselineRuntimeIsLive());
+            var activeBaselineIsLive = rolledBack || (!previousRuntimeRetired && BaselineRuntimeIsLive());
+            var canResumeBaseline = rolledBack || (!previousRuntimeRetired && BaselineRuntimeRetained());
             if (activeBaselineIsLive)
             {
                 if (rolledBack && previousSettings != null)
-                    ApplyUnixDnsSettings(previousSettings);
+                {
+                    try { ApplyUnixDnsSettings(previousSettings); }
+                    catch (Exception) { _logger?.Warning("[VpnEngine] Could not restore DNS steering after rollback"); }
+                }
                 ReleaseApplyProtectionOrRetry("after the restored runtime");
             }
             else if (!activeBaselineIsLive && !applyProtectionArmed &&
-                     !_sessionCts.IsCancellationRequested && _activeProfile?.BlockOnVpnFail == true)
+                     !_sessionCts.IsCancellationRequested && oldProfile?.BlockOnVpnFail == true)
             {
                 // A live rejected candidate must not be presented as the old
                 // accepted tunnel, and configured protection must not be left
@@ -777,27 +788,37 @@ public partial class VpnEngine : IDisposable
                 try { _firewall?.EnableBlockRules(); }
                 catch (Exception fwEx) { _logger?.Error(fwEx, "[VpnEngine] Failed to arm protection after an unconfirmed apply rollback"); }
             }
-            if (!activeBaselineIsLive && replacementStarted && launchJournal != null && _singBox.HasActiveTunnel)
+            if (!activeBaselineIsLive && previousRuntimeRetired && _singBox.HasActiveTunnel)
             {
-                try { _singBox.Stop(); }
+                try { _singBox.KillWedgedForRecovery(); }
                 catch (Exception) { _logger?.Error("[VpnEngine] Could not stop the unconfirmed replacement tunnel"); }
             }
-            RestoreActiveBaseline(activeBaselineIsLive);
+            RestoreActiveBaseline(canResumeBaseline);
             _logger?.Error("[VpnEngine] Apply failed ({ExceptionType})", ex.GetType().Name);
-            OnStatus(activeBaselineIsLive
+            OnStatus(canResumeBaseline
                 ? "Apply failed: check the selected configuration and required rule sets, then retry."
                 : "Apply failed: the previous configuration could not be restored. Reconnect to recover.");
-            return false;
+            return rolledBack ? TunnelApplyOutcome.RolledBack : RejectedBaseline(activeBaselineIsLive);
         }
     }
 
-    private void UpdateFirewallCommittedConfig(string configJson, string routingMode, Profile? profile)
+    private void ReconcileCommittedProtection(string configJson, string routingMode, Profile? profile,
+        AppSettings settings)
     {
-        if (_firewall is ICommittedFirewallConfig committed)
+        try
         {
-            var isFullTunnel = routingMode.Equals("full", StringComparison.OrdinalIgnoreCase);
-            var enabledForFullTunnel = (profile?.BlockOnVpnFail == true) && isFullTunnel;
-            committed.UpdateCommittedConfig(configJson, enabledForFullTunnel);
+            var blockOnFailure = profile?.BlockOnVpnFail == true;
+            if (_firewall is FirewallManager windowsFirewall)
+                windowsFirewall.UpdateCommittedProfile(_scanResult?.ProcessNames ?? [], blockOnFailure);
+            else if (_firewall is ICommittedFirewallConfig committed)
+                committed.UpdateCommittedConfig(configJson, blockOnFailure && routingMode == "full");
+        }
+        catch (Exception ex) { _logger?.Warning(ex, "[VpnEngine] Could not reconcile the committed firewall profile"); }
+
+        if (!settings.App.DnsLeakLockdown)
+        {
+            try { _dnsHardening.ReconcileLockdownForHealth(tunnelServing: true, settings, _logger); }
+            catch (Exception ex) { _logger?.Warning(ex, "[VpnEngine] Could not lift DNS lockdown after apply"); }
         }
     }
 
@@ -889,13 +910,15 @@ public partial class VpnEngine : IDisposable
         try { _connHealthStream?.Dispose(); } catch { }
         _connHealthStream = null;
 
-        try { _dnsHardening.Restore(_logger); } catch { }
-        try { _unixDns.Restore(_logger); } catch { }
-
         try { _etw?.Dispose(); } catch { }
 
-        if (!_retainReplacementFirewall || releaseRetainedFirewall)
+        var releaseFirewall = !_retainReplacementFirewall || releaseRetainedFirewall;
+        void RestoreMachinePolicy()
         {
+            try { _dnsHardening.Restore(_logger); } catch { }
+            try { _unixDns.Restore(_logger); } catch { }
+
+            if (!releaseFirewall) return;
             if (_retainReplacementFirewall || _activeProfile?.BlockOnVpnFail == true)
             {
                 try { _firewall?.DisableBlockRules(); } catch { }
@@ -905,6 +928,21 @@ public partial class VpnEngine : IDisposable
             try { _firewall?.Dispose(); } catch { }
             if (_firewall is MacFirewallManager macFirewall)
                 macFirewall.RecoverInactivePolicy();
+        }
+
+        // Retirement releases the runtime's lease. A new owner may already have taken it.
+        if (OperatingSystem.IsWindows())
+        {
+            try { TunOwnershipLock.RunWithCleanupReservation(RestoreMachinePolicy, _logger); }
+            catch (Exception ex) { _logger?.Warning(ex, "[VpnEngine] Could not reserve the TUN for policy cleanup"); }
+        }
+        else
+        {
+            RestoreMachinePolicy();
+        }
+
+        if (releaseFirewall)
+        {
             _firewall = null;
             _retainReplacementFirewall = false;
         }
@@ -925,36 +963,13 @@ public partial class VpnEngine : IDisposable
         _logger?.Information("[VpnEngine] Stopped");
     }
 
-    public void Dispose() => Dispose(onlyOwnedSession: false);
+    public void Dispose() => DisposeOwnedSession();
 
-    internal void DisposeOwnedSession() => Dispose(onlyOwnedSession: true);
-
-    private void Dispose(bool onlyOwnedSession)
+    internal void DisposeOwnedSession()
     {
         if (_disposed) return;
 
-        if (onlyOwnedSession)
-        {
-            StopOwnedSession();
-        }
-        else if (_singBox != null || _retainReplacementFirewall)
-        {
-            Stop();
-        }
-        else
-        {
-            try { _healthMonitor?.Dispose(); } catch { }
-            _healthMonitor = null;
-            try { _etw?.Dispose(); } catch { }
-            _etw = null;
-            try { _connHealthStream?.Stop(); } catch { }
-            try { _connHealthStream?.Dispose(); } catch { }
-            _connHealthStream = null;
-            try { _dnsHardening.Restore(_logger); } catch { }
-            try { _unixDns.Restore(_logger); } catch { }
-            try { _firewall?.Dispose(); } catch { }
-            _firewall = null;
-        }
+        StopOwnedSession();
         _disposed = true;
         try { _sanityCheck?.Dispose(); } catch { }
         _sanityCheck = null;

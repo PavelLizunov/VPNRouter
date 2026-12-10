@@ -711,10 +711,13 @@ public sealed class VpnEngineLifecycleTests
     {
         var dns = new NullWindowsDnsHardening();
         var engine = BuildEngine(dns, out _, out _);
+        var states = new List<string>();
+        engine.StatusChanged += states.Add;
 
         engine.DisposeOwnedSession();
 
         Assert.Equal(0, dns.RestoreCount);
+        Assert.Empty(states);
     }
 
     [Fact]

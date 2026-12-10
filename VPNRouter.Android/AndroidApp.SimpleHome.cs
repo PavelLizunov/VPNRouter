@@ -191,7 +191,12 @@ public partial class AndroidApp
         var packages = AndroidStorage.GetPerAppPackages();
         var policy = Strings.PerAppPolicySummary(active, savedMode, packages);
         if (_appPickerModeHint is not null)
-            _appPickerModeHint.Text = _appPickerMode == savedMode ? policy : policy + "\n" + Localization.PerAppSaveModeHint;
+        {
+            var shared = AppListLoader.FindSharedUidPackages(_appPickerMode, packages);
+            _appPickerModeHint.Text = _appPickerMode == savedMode
+                ? Strings.PerAppPolicySummary(active, savedMode, packages, shared)
+                : policy + "\n" + Localization.PerAppSaveModeHint + Strings.PerAppSharedUidSummary(_appPickerMode, shared);
+        }
         if (_homeApps == null || _homeAll == null) return;
 
         var split = PerAppFilterMode.IsSplit(savedMode);

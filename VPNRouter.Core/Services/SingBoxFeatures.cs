@@ -234,14 +234,8 @@ public static class SingBoxFeatures
 
     private static string ResolveBinaryPath()
     {
-        try
-        {
-            var bundled = Path.Combine(AppContext.BaseDirectory,
-                OperatingSystem.IsWindows() ? "sing-box.exe" : "sing-box");
-            if (File.Exists(bundled)) return bundled;
-        }
-        catch { }
-        return AppPaths.SingBoxExePath;
+        var bundled = AppPaths.BundledSingBoxExePath;
+        return AppPaths.VerifyLocalSystemSingBoxPath(File.Exists(bundled) ? bundled : AppPaths.SingBoxExePath);
     }
 
     private static string ReadVersionOutput(string path)

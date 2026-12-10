@@ -22,6 +22,16 @@ case "$DST" in
         ;;
 esac
 
+if [ -x /usr/bin/dpkg-query ]; then
+    owner_status=0
+    /usr/bin/dpkg-query --search -- "${DST%/}/VPNRouter.App" >/dev/null 2>&1 || owner_status=$?
+    case "$owner_status" in
+        0) echo "This installation is managed by dpkg. Update it through APT." >&2; exit 7 ;;
+        1) ;;
+        *) echo "Could not check dpkg ownership of $DST." >&2; exit 7 ;;
+    esac
+fi
+
 if [ ! -d "$SRC" ]; then
     echo "Source is not a directory: $SRC" >&2
     exit 4
@@ -49,8 +59,12 @@ cp -rfT "$SRC" "$DST"
 [ -f "$DST/VPNRouter.App" ] && chmod +x "$DST/VPNRouter.App"
 [ -f "$DST/sing-box" ]       && chmod +x "$DST/sing-box"
 
-if [ -f "$DST/sing-box" ] && command -v setcap >/dev/null 2>&1; then
-    setcap cap_net_admin,cap_net_bind_service=+eip "$DST/sing-box" 2>/dev/null || true
+if [ -f "$DST/sing-box" ]; then
+    capabilities=cap_net_admin,cap_net_bind_service=+eip
+    if ! setcap "$capabilities" "$DST/sing-box" || ! setcap -v "$capabilities" "$DST/sing-box"; then
+        echo "Could not apply and verify sing-box capabilities. Check libcap2-bin and filesystem capability support." >&2
+        exit 8
+    fi
 fi
 
 exit 0

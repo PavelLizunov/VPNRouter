@@ -22,6 +22,64 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
 
     private static string Link(string name) => $"vless://{Id}@{name}.invalid:443?security=none#{name}";
 
+    [AvaloniaTheory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task CancelSubscriptionPreparationLeavesLiveAndSavedCacheUnchanged(bool required, bool lateResponse)
+    {
+        var generation = DateTimeOffset.UnixEpoch;
+        var feed = new SubscriptionEntry
+        {
+            Url = Feed, LastRefreshedAt = generation,
+            Servers = required ? [] : [ServerUriParser.Parse(Link("cached"))],
+        };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        vm.SmpInput = Feed;
+        var starts = CaptureSimpleStarts(vm);
+        var http = new ControlledSubscriptionResponse(new FakeHttpClient().Setup(Feed, Link("refreshed")), lateResponse);
+        SubscriptionFetcher.Http = http;
+        var timeout = TimeSpan.FromSeconds(10);
+        var ct = TestContext.Current.CancellationToken;
+        var connect = vm.SmpToggleConnectCommand.ExecuteAsync(null);
+        try
+        {
+            var requestToken = await http.Request.WaitAsync(timeout, ct);
+            var before = store.SaveCount;
+            Assert.True(vm.SmpSubscriptionsRefreshing);
+            vm.CancelSimpleConnectCommand.Execute(null);
+            Assert.True(requestToken.IsCancellationRequested);
+            if (lateResponse) http.Release();
+            await connect.WaitAsync(timeout, ct);
+
+            var live = Assert.Single(vm.Subscriptions).UnderlyingEntry;
+            var saved = Assert.Single(store.Load(AppPaths.ConfigYamlPath).App.Subscriptions);
+            foreach (var cache in new[] { live, saved })
+            {
+                Assert.Equal(generation, cache.LastRefreshedAt);
+                if (required) Assert.Empty(cache.Servers);
+                else Assert.Equal("cached", Assert.Single(cache.Servers).Name);
+            }
+            Assert.Equal(before, store.SaveCount);
+            Assert.Empty(starts);
+            Assert.False(vm.SmpSubscriptionsRefreshing);
+            Assert.False(vm.SimpleCtaIsConnecting);
+            Assert.False(vm.IsConnected);
+            Assert.Equal(Core.Localization.Strings.NotConnected, vm.StatusText);
+        }
+        finally
+        {
+            http.Release();
+        }
+    }
+
     [AvaloniaFact]
     public async Task DisablingFeedKeepsItsCacheButCannotRestoreItFromTheSimpleUrl()
     {

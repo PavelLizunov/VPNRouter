@@ -105,6 +105,7 @@ internal sealed class AndroidFreeConfigDeepVerifier(ILogger logger)
                         .ConfigureAwait(false);
                 return canVerify() ? result : (false, 0, null);
             },
-            timeout.Token).ConfigureAwait(false);
+            timeout.Token, canVerify != null ? static ex => ex is Java.Lang.Reflect.InvocationTargetException : null)
+            .ConfigureAwait(false);
     }, ct);
 }

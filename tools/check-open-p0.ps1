@@ -11,21 +11,30 @@ if (-not (Test-Path -LiteralPath $ledger)) {
 }
 
 $lines = Get-Content -LiteralPath $ledger -Encoding UTF8
-$openHeadings = @($lines | Where-Object { $_ -match '(?i)^##\s+Open\b' })
+$openHeading = '(?i)^##\s+Open\b\s*$'
+$openHeadings = @($lines | Where-Object { $_ -match $openHeading })
 if ($openHeadings.Count -ne 1) {
     Write-Host "[check-open-p0] BLOCK: ledger must contain exactly one Open section (found $($openHeadings.Count))."
     exit 3
 }
 $inOpen = $false
 $open = @()
+$misplaced = @()
 foreach ($line in $lines) {
-    if ($line -match '^##\s+') {
-        $inOpen = ($line -match '(?i)^##\s+Open\b')
+    if ($line -match '^ {0,3}#{1,2}\s+') {
+        $inOpen = ($line -match $openHeading)
         continue
     }
-    if ($inOpen -and ($line -match '^\s*-\s*\[\s\]\s') -and ($line -match '\*\*P[01]\b[^*]*\*\*')) {
-        $open += $line.Trim()
+    if ($line -match '^\s*-\s*\[\s\]\s+\*\*P[01]\b[^*]*\*\*') {
+        if ($inOpen) { $open += $line.Trim() }
+        else { $misplaced += $line.Trim() }
     }
+}
+
+if ($misplaced.Count -gt 0) {
+    Write-Host '[check-open-p0] BLOCK: unchecked P0/P1 entries must be under ## Open.'
+    foreach ($entry in $misplaced) { Write-Host "  $entry" }
+    exit 3
 }
 
 if ($open.Count -eq 0) {

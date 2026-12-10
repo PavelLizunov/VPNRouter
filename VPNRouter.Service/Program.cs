@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Serilog;
 using Serilog.Events;
 using System.Diagnostics;
+using VPNRouter.Core;
 using VPNRouter.Service;
 
 const string EventSource = "VPNRouter";
@@ -22,6 +23,17 @@ void WriteEvent(string msg, EventLogEntryType type = EventLogEntryType.Informati
 }
 
 WriteEvent($"VPNRouter Service process started. PID={Environment.ProcessId}, Args=[{string.Join(", ", args)}], Exe={Environment.ProcessPath}");
+
+try
+{
+    AppPaths.VerifyLocalSystemSettings();
+    AppPaths.VerifyLocalSystemPath(AppPaths.LogsDir, directory: true, allowMissing: true);
+}
+catch (Exception ex)
+{
+    WriteEvent($"VPNRouter Service refused to start: {ex.Message}", EventLogEntryType.Error);
+    return 1;
+}
 
 try
 {
@@ -94,7 +106,7 @@ catch (Exception ex)
 
 try
 {
-    var logDir = Environment.ExpandEnvironmentVariables(@"%ProgramData%\VPNRouter\logs");
+    var logDir = AppPaths.LogsDir;
     Directory.CreateDirectory(logDir);
 
     Log.Logger = new LoggerConfiguration()
@@ -115,18 +127,8 @@ catch (Exception ex)
 
 try
 {
-    if (!VPNRouter.Core.Services.TunOwnershipLock.IsOwnedByAnyone())
-        VPNRouter.Core.Services.FirewallManager.TryCleanupOrphanedRulesSafe(Log.Logger);
-
-    AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-    {
-        try
-        {
-            if (!VPNRouter.Core.Services.TunOwnershipLock.IsOwnedByAnyone())
-                VPNRouter.Core.Services.FirewallManager.TryCleanupOrphanedRulesSafe(Log.Logger);
-        }
-        catch { }
-    };
+    VPNRouter.Core.Services.FirewallManager.TryCleanupUnownedRules(Log.Logger);
+    AppDomain.CurrentDomain.ProcessExit += (_, _) => VPNRouter.Core.Services.FirewallManager.TryCleanupUnownedRules(Log.Logger);
 }
 catch (Exception ex)
 {

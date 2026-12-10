@@ -63,11 +63,11 @@ public sealed record ZapretConflictSnapshot(
         foreach (var svc in Services)
         {
             if (mentionedServices.Contains(svc.Name)) continue;
-            lines.Add(Text.ZapretConflictServiceLine(svc.Name, svc.ImagePath));
+            lines.Add(Text.ZapretConflictServiceLine(svc.Name, ZapretConflictResolver.ExtractExecutablePath(svc.ImagePath)));
         }
         foreach (var drv in Drivers)
         {
-            lines.Add(Text.ZapretConflictDriverLine(drv.Name, drv.ImagePath, drv.IsActive));
+            lines.Add(Text.ZapretConflictDriverLine(drv.Name, ZapretConflictResolver.NormalizeDriverPath(drv.ImagePath), drv.IsActive));
         }
         return string.Join(Environment.NewLine, lines);
     }
@@ -216,11 +216,12 @@ public static class ZapretConflictResolver
                     bool isProtected = IsProtectedSystemOrVpnService(proc.OwningServiceName, image, paths);
                     if (IsProtectedSiblingPath(image, paths))
                         hasProtectedSibling = true;
-                    bool canStop = isActive && cfg?.Type == ServiceWin32OwnProcess && !isProtected;
+                    bool canStop = isActive && cfg?.Type == ServiceWin32OwnProcess
+                        && !string.IsNullOrWhiteSpace(image) && !isProtected;
                     services.Add(new ZapretConflictService(
                         proc.OwningServiceName,
                         proc.OwningServiceDisplayName ?? proc.OwningServiceName,
-                        ExtractExecutablePath(image),
+                        image,
                         isActive,
                         canStop));
                 }
@@ -246,9 +247,10 @@ public static class ZapretConflictResolver
                     services.Add(new ZapretConflictService(
                         ZapretServiceOwnership.Service,
                         ZapretServiceOwnership.Service,
-                        ExtractExecutablePath(cfg.Image),
+                        cfg.Image,
                         IsActive: true,
-                        CanStop: cfg.Type == ServiceWin32OwnProcess && !isProtected));
+                        CanStop: cfg.Type == ServiceWin32OwnProcess
+                            && !string.IsNullOrWhiteSpace(cfg.Image) && !isProtected));
                 }
             }
             catch (Exception ex) when (ex is Win32Exception or UnauthorizedAccessException or IOException)
@@ -270,7 +272,7 @@ public static class ZapretConflictResolver
                     hasProtectedSibling = true;
                 drivers.Add(new ZapretConflictDriver(
                     driverName,
-                    NormalizeDriverPath(cfg.Image),
+                    cfg.Image,
                     driver?.IsActive == true));
             }
             catch (Exception ex) when (ex is Win32Exception or UnauthorizedAccessException or IOException)
@@ -306,22 +308,25 @@ public static class ZapretConflictResolver
 
         // 1. Stop detected owning non-system Win32 own-process services (never delete third-party services).
         bool stoppedAnyService = false;
+        var changedServices = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var svc in conflict.Services.Where(s => s.CanStop))
         {
             ct.ThrowIfCancellationRequested();
             try
             {
                 using var reg = openRegistration(svc.Name, true);
-                if (reg == null) continue;
+                if (reg?.IsActive != true) continue;
                 var cfg = reg.Config;
-                if (cfg.Type != ServiceWin32OwnProcess || IsProtectedSystemOrVpnService(svc.Name, cfg.Image, paths))
-                    continue;
-                if (reg.IsActive)
+                if (cfg.Type != ServiceWin32OwnProcess || !MatchesInspectedImage(svc.ImagePath, cfg.Image)
+                    || IsProtectedSystemOrVpnService(svc.Name, cfg.Image, paths))
                 {
-                    logger?.Information("[ZapretConflict] Stopping conflicting service {Service}", svc.Name);
-                    reg.Stop();
-                    stoppedAnyService = true;
+                    changedServices.Add(svc.Name);
+                    logger?.Information("[ZapretConflict] Service {Service} changed since inspection", svc.Name);
+                    continue;
                 }
+                reg.Stop();
+                stoppedAnyService = true;
+                logger?.Information("[ZapretConflict] Stopped conflicting service {Service}", svc.Name);
             }
             catch (Exception ex)
             {
@@ -339,6 +344,7 @@ public static class ZapretConflictResolver
         {
             ct.ThrowIfCancellationRequested();
             if (excludedPid.HasValue && proc.Pid == excludedPid.Value) continue;
+            if (proc.OwningServiceName is { } name && changedServices.Contains(name)) continue;
             if (IsProtectedSiblingPath(proc.ExecutablePath, paths)) continue;
             try
             {
@@ -351,41 +357,36 @@ public static class ZapretConflictResolver
         }
 
         // 3. Stop and remove foreign WinDivert* kernel driver registrations.
-        foreach (var driverName in ZapretServiceOwnership.DriverNames)
+        foreach (var entry in conflict.Drivers)
         {
             ct.ThrowIfCancellationRequested();
+            var driverName = entry.Name;
+            if (!ZapretServiceOwnership.DriverNames.Contains(driverName, StringComparer.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(entry.ImagePath)) continue;
+
             try
             {
                 using var lookup = openRegistration(driverName, false);
-                var lookupCfg = lookup?.Config;
-                if (lookupCfg == null) continue;
-                if (lookupCfg.Type == 1 && paths.MatchesProtected(driverName, lookupCfg.Image)) continue;
-                if (IsProtectedSiblingPath(lookupCfg.Image, paths)) continue;
-            }
-            catch (Exception ex) when (ex is Win32Exception or UnauthorizedAccessException or IOException)
-            {
-                logger?.Debug(ex, "[ZapretConflict] Read lookup failed for driver {Driver}", driverName);
-            }
-
-            try
-            {
-                using var driver = openRegistration(driverName, true);
-                if (driver == null) continue;
-                var cfg = driver.Config;
-                if (cfg.Type != 1 || paths.MatchesProtected(driverName, cfg.Image) || IsProtectedSiblingPath(cfg.Image, paths))
+                if (lookup == null || !IsConfirmedForeignDriver(entry, lookup.Config, paths))
                     continue;
 
-                if (driver.IsActive)
+                using var driver = openRegistration(driverName, true);
+                if (driver == null) continue;
+                var active = driver.IsActive;
+                if (!IsConfirmedForeignDriver(entry, driver.Config, paths))
+                    continue;
+
+                if (active)
                 {
-                    logger?.Information("[ZapretConflict] Stopping foreign driver {Driver}", driverName);
                     driver.Stop();
+                    logger?.Information("[ZapretConflict] Stopped foreign driver {Driver}", driverName);
                 }
 
                 // Re-check: stopping a delete-pending WinDivert registration may already remove it from SCM.
-                if (!driver.IsActive)
+                if (!driver.IsActive && IsConfirmedForeignDriver(entry, driver.Config, paths))
                 {
-                    logger?.Information("[ZapretConflict] Deleting stopped foreign driver {Driver}", driverName);
                     driver.Delete();
+                    logger?.Information("[ZapretConflict] Deleted stopped foreign driver {Driver}", driverName);
                 }
             }
             catch (Exception ex)
@@ -394,13 +395,20 @@ public static class ZapretConflictResolver
             }
         }
 
-        // 4. Re-inspect to confirm the conflict is actually gone.
+        // 4. A read-only rescan reports new or remaining conflicts for a separate confirmation.
         var remaining = InspectCore(paths, enumerateProcesses, openRegistration, excludedPid, logger);
         if (!remaining.HasConflict)
             return new ZapretConflictResolutionResult(true, Text.ZapretConflictCleared, remaining);
 
         return new ZapretConflictResolutionResult(false, Text.ZapretConflictStillBlocked, remaining);
     }
+
+    private static bool MatchesInspectedImage(string? inspected, string live) =>
+        !string.IsNullOrWhiteSpace(inspected) && string.Equals(inspected, live, StringComparison.Ordinal);
+
+    private static bool IsConfirmedForeignDriver(ZapretConflictDriver entry, ServiceConfig live, ZapretServiceOwnership paths) =>
+        live.Type == 1 && MatchesInspectedImage(entry.ImagePath, live.Image)
+        && !paths.MatchesProtected(entry.Name, live.Image) && !IsProtectedSiblingPath(live.Image, paths);
 
     internal static bool IsProtectedSystemOrVpnService(
         string serviceName,
@@ -581,13 +589,8 @@ public static class ZapretConflictResolver
                 && !name.Equals("winws2", StringComparison.OrdinalIgnoreCase))
                 return false;
 
-            if (target.StartedAtUtcTicks > 0)
-            {
-                long liveStart;
-                try { liveStart = process.StartTime.ToUniversalTime().Ticks; }
-                catch { return false; }
-                if (liveStart != target.StartedAtUtcTicks) return false;
-            }
+            if (target.StartedAtUtcTicks <= 0 || process.StartTime.ToUniversalTime().Ticks != target.StartedAtUtcTicks)
+                return false;
 
             if (!string.IsNullOrWhiteSpace(target.ExecutablePath))
             {

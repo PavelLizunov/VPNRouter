@@ -2,6 +2,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using System.Net.NetworkInformation;
+using VPNRouter.Core;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 
@@ -50,10 +51,12 @@ public class VPNRouterService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _logger.LogInformation("[Service] ExecuteAsync started");
-        await ZapretLegacyServices.RetireAsync(Serilog.Log.Logger, stoppingToken);
 
         try
         {
+            AppPaths.VerifyLocalSystemSettings();
+            await ZapretLegacyServices.RetireAsync(Serilog.Log.Logger, stoppingToken);
+
             _acceptedRejectionRevision = SubscriptionRejectionJournal.ForStore(_store)?.CaptureRevision();
             var rejected = ReadPreviouslyRejectedSettings();
             _currentSettings = rejected == null
@@ -186,6 +189,14 @@ public class VPNRouterService : BackgroundService
             return;
         }
 
+        if (TunOwnershipLock.IsOwnedByAnyone())
+        {
+            _logger.LogInformation(
+                "[Service] TUN already owned by another VPNRouter process. Entering watcher mode.");
+            _startupComplete.TrySetResult();
+            return;
+        }
+
         _engine = VPNRouter.Core.Platform.PlatformServices
             .CreateVpnEngine(Serilog.Log.Logger);
         _engine.LaunchJournal = journal;
@@ -198,15 +209,6 @@ public class VPNRouterService : BackgroundService
             WriteEventLog($"sing-box restart attempt {attempt}/{max}", EventLogEntryType.Warning);
         _engine.Warning += msg =>
             _logger.LogWarning("[Service] {Warn}", msg);
-
-        if (TunOwnershipLock.IsOwnedByAnyone())
-        {
-            _logger.LogInformation(
-                "[Service] TUN already owned by another VPNRouter process — " +
-                "entering watcher mode, will not contend for sing-box.");
-            _startupComplete.TrySetResult();
-            return;
-        }
 
         var vpnStarted = false;
         try
@@ -402,7 +404,8 @@ public class VPNRouterService : BackgroundService
                 var engine = _engine;
                 if (engine?.HasActiveTunnel != true) return;
                 // A previous timer may have delivered an older snapshot after this file changed.
-                var latest = File.ReadAllText(VPNRouter.Core.AppPaths.ConfigYamlPath);
+                AppPaths.VerifyLocalSystemSettings();
+                var latest = File.ReadAllText(AppPaths.ConfigYamlPath);
                 if (SettingsLoader.GetRevision(latest) != revision) return;
 
                 var journal = SubscriptionRejectionJournal.ForStore(_store);
@@ -414,9 +417,13 @@ public class VPNRouterService : BackgroundService
                     return;
                 }
 
-                bool MayReplaceTunnel() => !ct.IsCancellationRequested &&
-                    SettingsLoader.GetRevision(File.ReadAllText(VPNRouter.Core.AppPaths.ConfigYamlPath)) == revision &&
-                    journal?.CaptureRevision() == rejectionRevision;
+                bool MayReplaceTunnel()
+                {
+                    if (ct.IsCancellationRequested) return false;
+                    AppPaths.VerifyLocalSystemSettings();
+                    return SettingsLoader.GetRevision(File.ReadAllText(AppPaths.ConfigYamlPath)) == revision &&
+                        journal?.CaptureRevision() == rejectionRevision;
+                }
 
                 var applied = false;
                 try
@@ -440,6 +447,10 @@ public class VPNRouterService : BackgroundService
             finally { _reloadGate.Release(); }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.LogWarning("[Service] Live settings apply refused: {Reason}", ex.Message);
+        }
         catch (Exception ex)
         {
             _logger.LogWarning("[Service] Live settings apply failed ({ErrorType})", ex.GetType().Name);
@@ -461,10 +472,8 @@ public class VPNRouterService : BackgroundService
         }
         catch (OperationCanceledException) { }
 
-        try { _engine?.Stop(); }
-        catch (Exception ex) { _logger.LogWarning(ex, "[Service] _engine.Stop failed (non-fatal)"); }
-        try { _engine?.Dispose(); }
-        catch (Exception ex) { _logger.LogWarning(ex, "[Service] _engine.Dispose failed (non-fatal)"); }
+        try { _engine?.DisposeOwnedSession(); }
+        catch (Exception ex) { _logger.LogWarning(ex, "[Service] Owned VPN session shutdown failed (non-fatal)"); }
         await zapretStopped;
         try { _tgProxy?.Stop(); }
         catch (Exception ex) { _logger.LogWarning(ex, "[Service] _tgProxy.Stop failed (non-fatal)"); }
