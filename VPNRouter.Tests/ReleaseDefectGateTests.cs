@@ -11,7 +11,10 @@ public sealed class ReleaseDefectGateTests
     [InlineData("## Open\n- [x] **P1 SECURITY** resolved\n- [X] **P0** resolved\n- [ ] **P2** deferred", 0)]
     [InlineData("## Open\n- [ ] **P10** nonblocking\n- [ ] **P1foo** nonblocking", 0)]
     [InlineData("## Open\n### Follow-ups\n- [ ] **P1 SECURITY** blocker", 2)]
-    [InlineData("## Open\n\n## Resolved\n- [ ] **P1** history", 0)]
+    [InlineData("## Open\n\n## Resolved\n- [ ] **P1** misplaced", 3)]
+    [InlineData("## Open\n  ## Resolved\n- [ ] **P1** misplaced", 3)]
+    [InlineData("- [ ] **P0** misplaced\n## Open\n", 3)]
+    [InlineData("## Open\n\n## Resolved\n- [x] **P1** resolved\n- [ ] **P2** follow-up", 0)]
     [InlineData("## Open\n", 0)]
     public void Gate_RecognizesSeverityAndSectionScope(string ledger, int expectedExitCode)
     {
@@ -25,8 +28,10 @@ public sealed class ReleaseDefectGateTests
     [InlineData(false, "", "owner-approved fixture waiver")]
     [InlineData(true, "", "")]
     [InlineData(true, "# Ledger\n## Resolved\n", "owner-approved fixture waiver")]
+    [InlineData(true, "## Open questions\n", "")]
     [InlineData(true, "## Open\n## Open\n", "")]
     [InlineData(true, "## Open\n## Resolved\n## OPEN\n", "owner-approved fixture waiver")]
+    [InlineData(true, "## Open\n## Resolved (history)\n- [ ] **P1 SECURITY** misplaced\n", "owner-approved fixture waiver")]
     public void Gate_RejectsInvalidStructureBeforeWaiver(bool createLedger, string ledger, string waiver)
     {
         if (!OperatingSystem.IsWindows()) return;

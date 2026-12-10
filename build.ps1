@@ -11,6 +11,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+if ($Upload -and $AndroidAlso) {
+    throw 'Local Android release uploads are disabled. Use .github/scripts/prepare_release.py and the tag-bound build-android.yml workflow.'
+}
 $Root = $PSScriptRoot
 $bundleSplitDriver = $BundleSplitDriver -or $Upload
 $buildInstaller = $Installer -or $Upload
@@ -640,10 +643,6 @@ if ($Upload) {
 
         $releaseAssets = @($InstallZipPath, $UpdateZipPath, $InstallShaPath, $UpdateShaPath)
         if ($InstallerPath) { $releaseAssets += @($InstallerPath, $InstallerShaPath) }
-        if ($AndroidBuilt) {
-            $releaseAssets += @($ApkPath, $ApkShaPath)
-            Write-Host "       Including local Android APK in release assets" -ForegroundColor Gray
-        }
 
         $currentHead = (& git -C $Root rev-parse HEAD | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or $currentHead -ne $releaseCommit) { throw 'Release HEAD changed during build.' }
