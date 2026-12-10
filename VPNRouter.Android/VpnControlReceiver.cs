@@ -3,6 +3,7 @@ using Android.App;
 using Android.Content;
 using Android.OS;
 using Android.Util;
+using VPNRouter.Core.Services;
 
 namespace VPNRouter.Android;
 
@@ -42,7 +43,12 @@ public class VpnControlReceiver : BroadcastReceiver
             {
                 case ActExtStart: start = true; break;
                 case ActExtStop: start = false; break;
-                case ActExtToggle: start = !AndroidStorage.GetTunnelLive(); break;
+                case ActExtToggle:
+                    var toggle = TileClickPlanner.Plan(AndroidStorage.ResolveVpnState().State,
+                        vpnPermissionGranted: true, hasSavedConfig: true);
+                    if (toggle == TileClickAction.Ignore) return;
+                    start = toggle == TileClickAction.StartVpn;
+                    break;
                 default: return;
             }
 

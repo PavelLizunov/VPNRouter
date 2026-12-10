@@ -6,6 +6,23 @@ public sealed class AndroidUpdatePackageTests
 {
     private const string PackageName = "com.ninitux.vpnrouter";
 
+    [Theory]
+    [InlineData("v2.52.0-r2", "2.52.0-r2", 2_052_002L, 2_052_003L, true)]
+    [InlineData("2.52.0", "2.52.0", 2_052_099L, 2_052_100L, true)]
+    [InlineData("v2.52.0-r2", "2.52.0-r1", 2_052_002L, 2_052_003L, false)]
+    [InlineData("v2.52.0", "2.52.1", 2_052_000L, 2_052_200L, false)]
+    [InlineData("v2.52.0", "2.52.0+testhook", 2_052_000L, 2_052_100L, false)]
+    [InlineData("v2.52.0", "2.52.0", 2_052_100L, 2_052_100L, false)]
+    [InlineData("v2.52.0", "2.52.0", 2_052_101L, 2_052_100L, false)]
+    [InlineData("v2.52.0", null, 2_052_000L, 2_052_100L, false)]
+    [InlineData("v", "", 1L, 2L, false)]
+    [InlineData("v2.52.0", "2.52.0", 4_294_967_296L, 4_294_967_297L, true)]
+    public void IsOfferedUpgrade_RequiresTheExactOfferedVersionAndAHigherCode(string offer, string? archive,
+        long installedCode, long archiveCode, bool expected)
+    {
+        Assert.Equal(expected, AndroidUpdatePackage.IsOfferedUpgrade(offer, archive, installedCode, archiveCode));
+    }
+
     [Fact]
     public void CreateDownloadFile_SecondAttemptPreservesFirstFileForInstaller()
     {

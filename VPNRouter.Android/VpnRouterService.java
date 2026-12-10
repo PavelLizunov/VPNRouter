@@ -95,6 +95,8 @@ public final class VpnRouterService extends VpnService {
 
     private static final String PREFS_NAME = "vpnrouter_settings";
     private static final String KEY_LAST_GOOD_CONFIG = "last_good_config_json";
+    private static final String KEY_LAST_GOOD_SOURCE = "last_good_config_source";
+    private static final String EXTRA_RESTORE_SOURCE = "restore_source";
     private static final String KEY_LAST_GOOD_PROBE_MANAGED_DNSTT = "last_good_probe_managed_dnstt";
     private static final String KEY_LAST_GOOD_PER_APP_MODE = "last_good_per_app_mode";
     private static final String KEY_LAST_GOOD_PER_APP_PACKAGES = "last_good_per_app_packages_lines";
@@ -105,8 +107,9 @@ public final class VpnRouterService extends VpnService {
     // Single connection-state record read by the quick-settings tile and the app screen
     // (VPNRouter.Core VpnStateCodec parses these four words; this service is the only writer).
     public static final String ACTION_TILE_START = "com.ninitux.vpnrouter.TILE_START";
-    // Installed by the managed tile in this process before dispatching ACTION_TILE_START.
-    private static volatile java.util.concurrent.Callable<Boolean> tileSelectionSupported;
+    // The managed application installs this when Android creates the process.
+    @androidx.annotation.Keep
+    private static volatile java.util.concurrent.Callable<?> restoreSourceCheck;
     private static final String UI_COMMAND = AndroidTunnelStart.COMMAND;
     private static final String STATE_EVENT = "vpn_state_event";
     private static final String STATE_COMMAND = "vpn_state_command";
@@ -138,6 +141,7 @@ public final class VpnRouterService extends VpnService {
     private static final String KEY_LAST_GOOD_DNS_TUNNEL_USE_SYSTEM_RESOLVER = "last_good_dns_tunnel_use_system_resolver";
 
     private String pendingConfigJson;
+    private String pendingRestoreSource;
     private boolean pendingProbeManagedDnstt;
     private String pendingPerAppMode;
     private String[] pendingPerAppPackages;
@@ -448,6 +452,7 @@ public final class VpnRouterService extends VpnService {
                 return START_NOT_STICKY;
             }
             final String cfg = intent.getStringExtra(EXTRA_CONFIG_JSON);
+            final String source = intent.getStringExtra(EXTRA_RESTORE_SOURCE);
             final boolean coldStartOnly = intent.getBooleanExtra(EXTRA_COLD_START_ONLY, false);
             final boolean probeManagedDnstt = intent.getBooleanExtra(EXTRA_PROBE_MANAGED_DNSTT, false);
             final String[] allowed = intent.getStringArrayExtra(EXTRA_ALLOWED_PACKAGES);
@@ -485,6 +490,7 @@ public final class VpnRouterService extends VpnService {
                     }
                     startTunnel(() -> prepareTunnelConfig(cfg, mode, packages), () -> {
                         pendingConfigJson = cfg;
+                        pendingRestoreSource = source;
                         pendingProbeManagedDnstt = probeManagedDnstt;
                         pendingPerAppMode = mode;
                         pendingPerAppPackages = packages;
@@ -529,16 +535,13 @@ public final class VpnRouterService extends VpnService {
                                 broadcastTunnelEvent(new Intent(ACTION_TUNNEL_UP));
                             });
                         }
-                    } else if (!start.current(() -> allowTileRestore(tileStart))) {
-                        if (!start.current()) finishSupersededStart(startId, start, tileStart);
-                        return;
                     } else if (prefs.contains(KEY_LAST_GOOD_DNS_TUNNEL_DOMAIN)) {
                         // Old clients wrote this marker only for a cached Slipstream route.
                         // Leave its configuration untouched for rollback.
                         reportFailure("retired-transport", false);
                     } else if (loadLastGoodConfig()) {
                         startTunnel(() -> prepareTunnelConfig(pendingConfigJson, pendingPerAppMode,
-                                pendingPerAppPackages), () -> { }, tileStart);
+                                pendingPerAppPackages), () -> { }, tileStart, true);
                     } else {
                         Log.w(LOG_TAG, "AND-NETRES: no last-good config saved; "
                                 + "user must launch app and tap Connect at least once");
@@ -578,20 +581,27 @@ public final class VpnRouterService extends VpnService {
         }
     }
 
-    private boolean allowTileRestore(boolean tileStart) {
-        if (!tileStart || isTileSelectionSupported()) return true;
-        reportFailure("retired-transport", false);
+    private boolean allowRestore() {
+        if (isCachedSourceEligible()) return true;
+        reportFailure("no-config", false);
         return false;
     }
 
-    private boolean isTileSelectionSupported() {
-        java.util.concurrent.Callable<Boolean> check = tileSelectionSupported;
+    private boolean isCachedSourceEligible() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        return pendingConfigJson.equals(prefs.getString(KEY_LAST_GOOD_CONFIG, null)) &&
+                java.util.Objects.equals(pendingRestoreSource, prefs.getString(KEY_LAST_GOOD_SOURCE, null)) &&
+                isSourceCurrent(pendingRestoreSource);
+    }
+
+    private boolean isSourceCurrent(String source) {
+        java.util.concurrent.Callable<?> check = restoreSourceCheck;
         try {
-            if (check != null && Boolean.TRUE.equals(check.call())) return true;
+            return source != null && check != null && source.equals(check.call());
         } catch (Exception e) {
-            Log.w(LOG_TAG, "Tile selection check failed: " + e.getClass().getSimpleName());
+            Log.w(LOG_TAG, "Restore source check failed: " + e.getClass().getSimpleName());
+            return false;
         }
-        return false;
     }
 
     private void finishSupersededStart(int startId, AndroidTunnelStart start, boolean tileStart) {
@@ -697,12 +707,16 @@ public final class VpnRouterService extends VpnService {
     }
 
     private void startTunnel(AndroidTunnelStart.Preflight preflight, Runnable select) {
-        startTunnel(preflight, select, false);
+        startTunnel(preflight, select, false, false);
     }
 
-    private void startTunnel(AndroidTunnelStart.Preflight preflight, Runnable select, boolean tileStart) {
+    private void startTunnel(AndroidTunnelStart.Preflight preflight, Runnable select, boolean tileStart, boolean restore) {
         AndroidTunnelStart start = executingStart;
-        AndroidTunnelStart.Available permitted = () -> allowTileRestore(tileStart);
+        AndroidTunnelStart.Available permitted = () -> !restore || allowRestore();
+        if (!start.current(permitted)) {
+            if (!start.current()) finishSupersededStart(executingStartId, start, tileStart);
+            return;
+        }
         AndroidTunnelSession previous = session;
         CommandServer previousServer = commandServer;
         String tunnelConfig = start.prepareAndClaim(preflight, permitted, () -> {
@@ -738,7 +752,7 @@ public final class VpnRouterService extends VpnService {
             establishedAppPolicy = null;
             acquireConnectWakeLock();
             if (!start.current(permitted)) return;
-            startLibboxService(tunnelConfig, tileStart);
+            startLibboxService(tunnelConfig, restore);
             attempt.requireEstablishedTun();
             if (pendingProbeManagedDnstt && !DnsttReadyProbe.ready(start)) {
                 retireTunnel();
@@ -926,7 +940,14 @@ public final class VpnRouterService extends VpnService {
         try {
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             SharedPreferences.Editor editor = prefs.edit();
+            if (!isSourceCurrent(pendingRestoreSource)) {
+                editor.remove(KEY_LAST_GOOD_CONFIG).remove(KEY_LAST_GOOD_SOURCE)
+                        .remove(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT).remove(KEY_LAST_GOOD_PER_APP_PREFS)
+                        .remove(KEY_LAST_GOOD_PER_APP_MODE).remove(KEY_LAST_GOOD_PER_APP_PACKAGES).apply();
+                return;
+            }
             editor.putString(KEY_LAST_GOOD_CONFIG, pendingConfigJson);
+            editor.putString(KEY_LAST_GOOD_SOURCE, pendingRestoreSource);
             editor.putBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, pendingProbeManagedDnstt);
             editor.putString(KEY_LAST_GOOD_PER_APP_PREFS, pendingPerAppPrefs);
             editor.putString(KEY_LAST_GOOD_PER_APP_MODE,
@@ -972,6 +993,7 @@ public final class VpnRouterService extends VpnService {
             if (json == null || json.isEmpty()) return false;
 
             pendingConfigJson = json;
+            pendingRestoreSource = prefs.getString(KEY_LAST_GOOD_SOURCE, null);
             pendingProbeManagedDnstt = prefs.getBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, false);
             pendingPerAppMode = prefs.getString(KEY_LAST_GOOD_PER_APP_MODE, "off");
             String packed = prefs.getString(KEY_LAST_GOOD_PER_APP_PACKAGES, null);
@@ -1025,9 +1047,9 @@ public final class VpnRouterService extends VpnService {
         }
     }
 
-    private void startLibboxService(String tunnelConfig, boolean tileStart) throws Exception {
+    private void startLibboxService(String tunnelConfig, boolean restore) throws Exception {
         VpnRouterPlatformInterface platform = new VpnRouterPlatformInterface(this, session, executingStart,
-                pendingPerAppMode, pendingPerAppPackages, tileStart);
+                pendingPerAppMode, pendingPerAppPackages, restore);
         commandServer = LibboxRuntime.startChecked(tunnelConfig, platform, true);
 
         Log.i(LOG_TAG, "libbox service started successfully");
@@ -1373,7 +1395,7 @@ public final class VpnRouterService extends VpnService {
     }
 
     private ParcelFileDescriptor establishTun(TunOptions options, String mode, String[] packages, AndroidTunnelStart start,
-                                               boolean tileStart) throws Exception {
+                                               boolean restore) throws Exception {
         Builder builder = new Builder()
                 .setSession("Virtual Penguin Network")
                 .setMtu(options.getMTU());
@@ -1438,8 +1460,8 @@ public final class VpnRouterService extends VpnService {
                 .put("RequestedMode", mode == null ? "off" : mode)
                 .put("RequestedPackages", new org.json.JSONArray(selected)).toString();
         requireMainStartPermitted(start);
-        ParcelFileDescriptor pfd = tileStart && establishedStart != start
-                ? start.establishTileTun(this::isTileSelectionSupported, builder::establish)
+        ParcelFileDescriptor pfd = restore && establishedStart != start
+                ? start.establishRestoredTun(this::isCachedSourceEligible, builder::establish)
                 : builder.establish();
         if (pfd == null) {
             throw new Exception("VpnService.Builder.establish returned null");
@@ -1518,27 +1540,27 @@ public final class VpnRouterService extends VpnService {
         private final AndroidTunnelStart start;
         private final String mode;
         private final String[] packages;
-        private final boolean tileStart;
+        private final boolean restore;
 
         private InterfaceUpdateListener defaultListener;
         private ConnectivityManager.NetworkCallback defaultCallback;
         private boolean firstUpdateFired = false;
 
         VpnRouterPlatformInterface(VpnRouterService service, AndroidTunnelSession session, AndroidTunnelStart start,
-                                   String mode, String[] packages, boolean tileStart) {
+                                   String mode, String[] packages, boolean restore) {
             this.service = service;
             this.session = session;
             this.start = start;
             this.mode = mode;
             this.packages = packages == null ? null : packages.clone();
-            this.tileStart = tileStart;
+            this.restore = restore;
         }
 
         @Override
         public int openTun(TunOptions options) throws Exception {
             ParcelFileDescriptor pfd = session.openTun(() -> {
                 service.requireMainStartPermitted(start);
-                return service.establishTun(options, mode, packages, start, tileStart);
+                return service.establishTun(options, mode, packages, start, restore);
             }, ParcelFileDescriptor::getFileDescriptor);
             service.requireMainStartPermitted(start);
             return pfd.getFd();
