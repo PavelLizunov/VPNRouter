@@ -170,6 +170,9 @@ public static partial class ConfigGenerator
     private const int LinuxIproute2TableIndex = 2350;
     private const int LinuxIproute2RuleIndex = 8900;
 
+    internal static string GetTunInterfaceName(TunSettings tun) =>
+        OperatingSystem.IsMacOS() ? "utun99" : tun.InterfaceName;
+
     private static List<SingBoxInbound> BuildInbounds(AppSettings settings, bool proxyIsUdpNative = false)
     {
         var routeExcludes = settings.Tun.GetEffectiveRouteExcludeAddress();
@@ -180,7 +183,7 @@ public static partial class ConfigGenerator
             {
                 Type                    = "tun",
                 Tag                     = "tun-in",
-                InterfaceName           = OperatingSystem.IsMacOS() ? "utun99" : settings.Tun.InterfaceName,
+                InterfaceName           = GetTunInterfaceName(settings.Tun),
                 Address                 = new List<string> { settings.Tun.Ipv4Address },
                 Mtu                     = proxyIsUdpNative
                                             ? Math.Min(mtu, AwgEndpointMtu)

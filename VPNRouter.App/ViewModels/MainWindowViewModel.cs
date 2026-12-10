@@ -282,7 +282,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         if (_isLoadingUI) return;
         _settings.App.ConnectionIntent = IntentFromIndex(value);
+        _autoPickResult = null;
         SaveSettings();
+        RaiseSimpleHomeProps();
     }
 
     private static string IntentFromIndex(int value) => value switch
