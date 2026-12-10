@@ -142,6 +142,7 @@ internal static class Localization
         "dns-invalid" => Ru ? "Проверьте режим DNS и адрес DNS-сервера в профиле VPN." : "Check the DNS mode and DNS server address in the VPN profile.",
         "proxy-unreachable" => Ru ? "Не удалось подключиться через выбранный сервер." : "Could not connect through the selected server.",
         "config-invalid" => Ru ? "Проверьте профиль VPN и настройки выбора приложений." : "Check the VPN profile and app selection settings.",
+        "verified-network-changed" => global::VPNRouter.Core.Localization.Strings.SmpAutoPickInterrupted,
         "command-unavailable" => Ru ? "Не удалось отправить команду подключения. Попробуйте ещё раз." : "Could not submit the connection request. Try again.",
         "tunnel-closing" => Ru ? "Прежний туннель ещё закрывается. Попробуйте подключиться позже." : "The previous tunnel is still closing. Try connecting again shortly.",
         "tunnel-close-stuck" => Ru ? "Предыдущий VPN-движок не остановился. Перезапустите VPNRouter и подключитесь снова." : "The previous VPN engine did not stop. Restart VPNRouter, then connect again.",

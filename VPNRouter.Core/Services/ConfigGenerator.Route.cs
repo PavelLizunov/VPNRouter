@@ -4,7 +4,7 @@ namespace VPNRouter.Core.Services;
 
 public static partial class ConfigGenerator
 {
-    private static SingBoxRoute BuildRoute(Profile profile, List<string> processes, string tunAddress,
+    private static SingBoxRoute BuildRoute(Profile profile, List<string> processes, List<string> tunAddresses,
         string routingMode = "split", bool hasUdpProxy = false, bool isExcludeMode = false,
         bool blockQuicOnTcpProxy = true,
         bool proxyIsUdpNative = false, bool tcpOnlyProxy = false)
@@ -21,7 +21,7 @@ public static partial class ConfigGenerator
         // The virtual peer is not a LAN host. Direct ICMP forwarding to it
         // re-enters this TUN and recursively allocates raw sockets in sing-box.
         // DNS must still reach hijack-dns before this infrastructure guard.
-        rules.Add(new RouteRule { IpCidr = [tunAddress], Network = "icmp", Action = "reject", IsInfrastructure = true });
+        rules.Add(new RouteRule { IpCidr = [..tunAddresses], Network = "icmp", Action = "reject", IsInfrastructure = true });
 
         rules.Add(new RouteRule
         {

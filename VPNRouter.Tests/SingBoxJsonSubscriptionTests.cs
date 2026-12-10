@@ -434,6 +434,23 @@ public sealed class SingBoxJsonSubscriptionTests : IDisposable
         Assert.Equal("unpinned", Assert.Single(SubscriptionFetcher.ParseBody(Config(pinned, Hy2("unpinned")))).Name);
     }
 
+    [Theory]
+    [InlineData("hop_interval", "hopInterval")]
+    [InlineData("hop_interval_max", "hop-interval-max")]
+    public void Hysteria2_HopInterval_IsRejectedInBothNativeJsonAndShareLinks(string jsonKey, string uriKey)
+    {
+        var extra = ",\"" + jsonKey + "\":\"15s\"";
+        var rejected = Hy2("custom-hop", extra: extra);
+        using var doc = JsonDocument.Parse(Config(rejected));
+        Assert.Empty(SingBoxJsonSubscription.ParseOutboundsToUris(doc.RootElement, out _, out var option));
+        Assert.Equal("Hysteria2 hop_interval", option);
+        Assert.Equal("default-hop", Assert.Single(SubscriptionFetcher.ParseBody(Config(rejected, Hy2("default-hop")))).Name);
+
+        var error = Assert.Throws<UnsupportedServerOptionException>(() =>
+            ServerUriParser.Parse("hysteria2://fixture@192.0.2.42:443?ports=443,8443&" + uriKey + "=15s"));
+        Assert.Equal(option, error.Option);
+    }
+
     [Fact]
     public void ParseBody_Tuic_MapsCredentialsAndTransportOptions()
     {

@@ -94,7 +94,8 @@ public final class AndroidTunnelLifecycleTest {
                 "BuildConfigJsonFromCustom(rawJson, singboxLogPath, OnMissingRuleSet)",
                 "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly))",
                 "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet)",
-                "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null))",
+                "origin.CompletePreparation(ReadTunnelEvent, _ =>",
+                "DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null, verifiedNetwork)",
                 ".PutExtra(ExtraColdStartOnly, coldStartOnly)");
         String imported = builder.substring(builder.indexOf("internal static string BuildConfigJsonFromCustom("));
         requireOrdered(imported, "CreateAndroidSettings(\"custom\")",
@@ -138,6 +139,7 @@ public final class AndroidTunnelLifecycleTest {
                 "return;", "if (!start.current()) return;",
                 "AndroidTunnelSession attempt = new AndroidTunnelSession();", "session = attempt;",
                 "acquireConnectWakeLock();", "if (!start.current(permitted)) return;",
+                "if (!verifiedNetworkIsCurrent(verifiedNetwork))", "reportFailure(REASON_VERIFIED_NETWORK_CHANGED, false);",
                 "startLibboxService(tunnelConfig, tileStart);",
                 "attempt.requireEstablishedTun();", "if (pendingProbeManagedDnstt && !DnsttReadyProbe.ready(start)) {",
                 "retireTunnel();", "reportFailure(\"proxy-unreachable\", false);", "start.commit(permitted, () -> {",
@@ -161,7 +163,7 @@ public final class AndroidTunnelLifecycleTest {
         require(libbox.contains("options.setCommandServerListenPort(0);"), "Native status socket must remain private");
 
         requireOrdered(activity, "if (configMode == \"custom\")", "DispatchTunnelStart(command, configJson, coldStartOnly)",
-                "DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null)",
+                "DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null, verifiedNetwork)",
                 ".PutExtra(ExtraProbeManagedDnstt, probeManagedDnstt)");
         requireOrdered(source, "intent.getBooleanExtra(EXTRA_PROBE_MANAGED_DNSTT, false)",
                 "pendingProbeManagedDnstt = probeManagedDnstt;",
@@ -211,7 +213,19 @@ public final class AndroidTunnelLifecycleTest {
                 "AndroidApp.RefreshPerAppSelection();", "case ActionTunnelError:");
         requireOrdered(activity, "private void DispatchTunnelStart(", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;",
                 ".PutExtra(AndroidStorage.UiCommandKey, command)", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;",
-                "StartForegroundService(intent)");
+                "AndroidVerifiedNetwork.TryDispatch(verifiedNetwork, ReadAutoPickNetwork",
+                "StartForegroundService(intent)", "RetryVerifiedConnect(command)");
+        require(activity.contains("ExtraVerifiedNetwork = \"verified_network\"")
+                && source.contains("EXTRA_VERIFIED_NETWORK = \"verified_network\""), "verified network keys differ");
+        requireOrdered(dispatch, "intent.getLongExtra(EXTRA_VERIFIED_NETWORK, 0L)", "pendingConfigJson = cfg;", "}, verifiedNetwork);");
+        requireOrdered(activity, "case ActionTunnelError:", "reason == ReasonVerifiedNetworkChanged",
+                "activity.RetryVerifiedConnect(command, owner.StateEvent);", "PresentTunnelError(context, owner,");
+        requireOrdered(activity, "private void RetryVerifiedConnect(", "AndroidStorage.IsCurrentUiCommand(command)",
+                "AndroidApp.InvalidateAutoPickNetwork(force: true);", "StartTunnelService(command);");
+        requireOrdered(source, "Map<String, Integer> applied = new TreeMap<>();",
+                "new HashSet<>(applied.values())", "getPackagesForUid(uid)", "shared.removeAll(applied.keySet())",
+                ".put(\"ActivePackages\", new org.json.JSONArray(effective))",
+                ".put(\"SharedUidPackages\", new org.json.JSONArray(shared))", "establishedAppPolicy = snapshot;");
         requireOrdered(dispatch, "if (!start.current())", "return;",
                 "AndroidTunnelPolicy.Preferences selection = readAppPreferences(prefs);", "sourcePrefs = selection.snapshot();",
                 "mode = selection.mode", "packages = selection.packages", "startTunnel(() -> prepareTunnelConfig(cfg,",
@@ -265,7 +279,8 @@ public final class AndroidTunnelLifecycleTest {
                 "if (edited)", "command = ReserveConnectCommand();", "!TrySaveServerInput(command)",
                 "activity.RequestConnect(command);");
         requireOrdered(activity, "await app.PrepareSubscriptionConnectAsync(command);",
-                "if (!AndroidStorage.IsCurrentUiCommand(command)) return;", "AndroidStorage.GetActiveServer(command);");
+                "if (!AndroidStorage.IsCurrentUiCommand(command)) return;", "verifiedNetwork = network;",
+                "AndroidStorage.GetActiveServer(command);");
         requireOrdered(simple, "private string? ReserveConnectCommand()", "AndroidStorage.BeginUiCommand();",
                 "if (command == null) ShowMenuFeedback(Localization.TunnelError(\"command-unavailable\"));", "return command;");
         String external = Files.readString(root.resolve("VPNRouter.Android/VpnControlReceiver.cs"));
@@ -337,6 +352,7 @@ public final class AndroidTunnelLifecycleTest {
                 home.indexOf("private void UpdateConfigSummary("));
         requireOrdered(summary, "AndroidStorage.GetPerAppMode()", "AndroidStorage.GetActivePerAppPolicy()",
                 "AndroidStorage.GetPerAppPackages()", "Strings.PerAppPolicySummary(active, savedMode, packages)",
+                "AppListLoader.FindSharedUidPackages(_appPickerMode, packages)",
                 "_appPickerModeHint.Text =", "PerAppFilterMode.IsSplit(savedMode)",
                 "_homeRoutingSummary!.Text = policy;", "_homeRoutingSummary.IsVisible = active is not null;");
         require(!summary.contains("AndroidStorage.SetPerApp"), "rendering Home must not change the saved app filter");

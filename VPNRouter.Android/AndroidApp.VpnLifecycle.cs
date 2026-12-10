@@ -18,11 +18,11 @@ public partial class AndroidApp
     private string? _subscriptionConnectCommand;
     private string? _subscriptionConnectProgress;
 
-    internal async Task<string?> PrepareSubscriptionConnectAsync(string command)
+    internal async Task<(string? Error, AndroidVerifiedNetwork? VerifiedNetwork)> PrepareSubscriptionConnectAsync(string command)
     {
         var (feed, revision) = AndroidStorage.ReadConnectSubscription();
         if (_autoPickFinished is { } previousScan) await previousScan.Task;
-        if (feed == null || !AndroidStorage.IsCurrentUiCommand(command)) return null;
+        if (feed == null || !AndroidStorage.IsCurrentUiCommand(command)) return default;
 
         _subscriptionConnectCommand = command;
         try
@@ -37,23 +37,25 @@ public partial class AndroidApp
                 RebuildSubsList();
             }
 
-            if (!AndroidStorage.IsCurrentUiCommand(command)) return null;
+            if (!AndroidStorage.IsCurrentUiCommand(command)) return default;
             var (currentFeed, currentRevision) = AndroidStorage.ReadConnectSubscription();
             if (currentFeed == null || currentFeed.Id != feed.Id || currentFeed.Url != feed.Url || currentRevision != revision)
-                return Localization.TunnelError("config-invalid");
+                return (Localization.TunnelError("config-invalid"), null);
             var sources = AndroidStorage.ReadSimpleHomeSources();
-            if (!sources.AutoPickSelected || currentFeed.Servers?.Any(SubscriptionServerPreference.CanAutoSelect) != true ||
-                !CanRunAutoPick() || CurrentAutoPickResult() != null)
-                return null;
+            if (!sources.AutoPickSelected || currentFeed.Servers?.Any(SubscriptionServerPreference.CanAutoSelect) != true)
+                return default;
+            if (CurrentAutoPickResult() is { } cached) return (null, cached.Network);
+            if (!CanRunAutoPick()) return (Strings.SmpAutoPickInterrupted, null);
 
-            if (await PickVerifiedServerAsync(home: true, connectCommand: command, feed: currentFeed)) return null;
-            return _homeAutoPickStatus == AutoPickStatus.Interrupted ? Strings.SmpAutoPickInterrupted : Strings.SmpAutoPickFailed;
+            if (await PickVerifiedServerAsync(home: true, connectCommand: command, feed: currentFeed) is { } verified)
+                return (null, verified);
+            return (_homeAutoPickStatus == AutoPickStatus.Interrupted ? Strings.SmpAutoPickInterrupted : Strings.SmpAutoPickFailed, null);
         }
         catch (Exception ex) when (ex is UnsupportedSubscriptionChainException or UnsupportedServerOptionException)
         {
             UpdateConfigSummary();
             RebuildSubsList();
-            return ex.Message;
+            return (ex.Message, null);
         }
         finally
         {
