@@ -29,4 +29,9 @@ Cover W2-P2.5 through W2-P2.8 and W2-P3.1 from the v2.52.0 audit. A failed Zapre
 
 ## Outcome
 
-Pending implementation.
+- Zapret validates the target runtime and strategy under the package lock. The previous edition stays active during download and is restarted with its original arguments if the replacement fails. Fresh probes use the same handoff.
+- Linux relaunches use the existing raise-window message through a per-user mutex and pipe. Unsupported tray checks keep non-Windows windows on the taskbar.
+- The trampoline checks the staged and installed payload, retains failed staging, and checks native app hosts against the managed release revision. `build.ps1` supplies the expected bundled sing-box version. Local engine overrides retain the executable format check.
+- Regression coverage includes selected and OneTap failures, stalled and truncated pipe frames, native payload mismatches, retained bootstrap files, tray decisions, and narrow status tooltips.
+- Static checks passed for the scoped diff, Go formatting and parsing, C# syntax, and AXAML XML and status bindings. The released Windows update archive was inspected to confirm its executable version metadata.
+- Build and test execution belongs to PR CI. The task calls for handing back the open PR without a watch. Independent review and live device verification were outside the authorized implementation workflow.

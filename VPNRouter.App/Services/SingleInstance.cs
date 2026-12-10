@@ -12,7 +12,12 @@ namespace VPNRouter.App.Services;
 public static class SingleInstance
 {
     private const string MutexName = "Global\\VPNRouter.App.SingleInstance.v2";
-    private const string PipeName = "VPNRouter.App.ShowWindow.v2";
+    private const string WindowsPipeName = "VPNRouter.App.ShowWindow.v2";
+    private const string LinuxMutexName = "VPNRouter.App.SingleInstance.v2";
+
+    private static string PipeName => OperatingSystem.IsWindows()
+        ? WindowsPipeName
+        : $"{WindowsPipeName}.{Environment.UserName}";
 
     private const byte SignalShowWindow = 0x01;
 
@@ -23,6 +28,9 @@ public static class SingleInstance
     private const int MaxRouteAppPayloadBytes = 64 * 1024;
 
     private const int RouteProbeConnectMs = 400;
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromMilliseconds(300);
+
+    internal readonly record struct Request(byte Verb, string? Path = null, string? Category = null);
 
     private static Mutex? _mutex;
     private static CancellationTokenSource? _serverCts;
@@ -37,7 +45,11 @@ public static class SingleInstance
     {
         try
         {
-            _mutex = new Mutex(initiallyOwned: false, MutexName, out var createdNew);
+            bool createdNew;
+            _mutex = OperatingSystem.IsWindows()
+                ? new Mutex(initiallyOwned: false, MutexName, out createdNew)
+                : new Mutex(initiallyOwned: false, LinuxMutexName,
+                    new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = false }, out createdNew);
 
             bool acquired;
             try
@@ -60,7 +72,8 @@ public static class SingleInstance
             }
 
             _serverCts = new CancellationTokenSource();
-            _ = Task.Run(() => RunPipeServerLoop(_serverCts.Token, logger));
+            var token = _serverCts.Token;
+            _ = ListenAsync(PipeName, RequestTimeout, request => Dispatch(request, logger), token, logger);
             logger?.Debug("[SingleInstance] acquired single-instance slot (createdNew={CreatedNew})", createdNew);
             return true;
         }
@@ -73,7 +86,9 @@ public static class SingleInstance
 
     public static void Release()
     {
-        try { _serverCts?.Cancel(); } catch { }
+        var server = Interlocked.Exchange(ref _serverCts, null);
+        try { server?.Cancel(); } catch { }
+        server?.Dispose();
         try
         {
             _mutex?.ReleaseMutex();
@@ -149,25 +164,14 @@ public static class SingleInstance
         }
     }
 
-    private static bool ReadExact(Stream s, byte[] buf, int count)
-    {
-        int read = 0;
-        while (read < count)
-        {
-            int n = s.Read(buf, read, count - read);
-            if (n <= 0) return false;
-            read += n;
-        }
-        return true;
-    }
-
-    private static NamedPipeServerStream CreateServerStream(ILogger? logger)
+    private static NamedPipeServerStream CreateServerStream(string pipeName, ILogger? logger)
     {
         if (OperatingSystem.IsWindows())
         {
             try
             {
-                var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User;
+                using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+                var sid = identity.User;
                 if (sid != null)
                 {
                     var ps = new PipeSecurity();
@@ -175,112 +179,118 @@ public static class SingleInstance
                         sid, PipeAccessRights.FullControl,
                         System.Security.AccessControl.AccessControlType.Allow));
                     return NamedPipeServerStreamAcl.Create(
-                        PipeName, PipeDirection.In, maxNumberOfServerInstances: 1,
-                        PipeTransmissionMode.Byte, PipeOptions.None,
+                        pipeName, PipeDirection.In, maxNumberOfServerInstances: 1,
+                        PipeTransmissionMode.Byte, PipeOptions.Asynchronous,
                         inBufferSize: 0, outBufferSize: 0, pipeSecurity: ps);
                 }
             }
             catch (Exception ex)
             {
-                logger?.Debug(ex, "[SingleInstance] current-user pipe ACL setup failed — falling back to default DACL");
+                logger?.Debug(ex, "[SingleInstance] current-user pipe ACL setup failed; using the default DACL");
             }
         }
-        return new NamedPipeServerStream(PipeName, PipeDirection.In, maxNumberOfServerInstances: 1);
+
+        var options = PipeOptions.Asynchronous;
+        if (!OperatingSystem.IsWindows()) options |= PipeOptions.CurrentUserOnly;
+        return new NamedPipeServerStream(pipeName, PipeDirection.In, maxNumberOfServerInstances: 1,
+            PipeTransmissionMode.Byte, options);
     }
 
-    private static void RunPipeServerLoop(CancellationToken ct, ILogger? logger)
+    internal static async Task ListenAsync(string pipeName, TimeSpan requestTimeout, Action<Request> received,
+        CancellationToken ct, ILogger? logger = null)
     {
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                using var server = CreateServerStream(logger);
-
-                var connectTask = server.WaitForConnectionAsync(ct);
-                connectTask.GetAwaiter().GetResult();
-
-                if (ct.IsCancellationRequested) break;
-
-                var verb = server.ReadByte();
-                if (verb == SignalShowWindow)
+                using var server = CreateServerStream(pipeName, logger);
+                while (!ct.IsCancellationRequested)
                 {
-                    Dispatcher.UIThread.Post(() =>
+                    await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    deadline.CancelAfter(requestTimeout);
+                    Request? request = null;
+                    try
                     {
-                        try { ShowWindowRequested?.Invoke(); }
-                        catch (Exception ex) { logger?.Warning(ex, "[SingleInstance] show-window handler threw"); }
-                    });
-                }
-                else if (verb == SignalRouteApp)
-                {
-                    var lenBuf = new byte[4];
-                    if (ReadExact(server, lenBuf, 4))
-                    {
-                        int len = BitConverter.ToInt32(lenBuf, 0);
-                        if (len > 0 && len <= MaxRouteAppPayloadBytes)
-                        {
-                            var pathBuf = new byte[len];
-                            if (ReadExact(server, pathBuf, len))
-                            {
-                                var path = Encoding.UTF8.GetString(pathBuf);
-
-                                string? category = null;
-                                var catLenBuf = new byte[4];
-                                if (ReadExact(server, catLenBuf, 4))
-                                {
-                                    int catLen = BitConverter.ToInt32(catLenBuf, 0);
-                                    if (catLen > 0 && catLen <= MaxRouteAppPayloadBytes)
-                                    {
-                                        var catBuf = new byte[catLen];
-                                        if (ReadExact(server, catBuf, catLen))
-                                            category = Encoding.UTF8.GetString(catBuf);
-                                    }
-                                }
-
-                                Dispatcher.UIThread.Post(() =>
-                                {
-                                    try { RouteAppRequested?.Invoke(path, category); }
-                                    catch (Exception ex) { logger?.Warning(ex, "[SingleInstance] route-app handler threw"); }
-                                });
-                            }
-                        }
-                        else
-                        {
-                            logger?.Warning("[SingleInstance] route-app payload length {Len} out of range — ignoring", len);
-                        }
+                        request = await ReadRequestAsync(server, deadline.Token).ConfigureAwait(false);
                     }
-                }
-                else if (verb == SignalUnrouteApp)
-                {
-                    var lenBuf = new byte[4];
-                    if (ReadExact(server, lenBuf, 4))
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {
-                        int len = BitConverter.ToInt32(lenBuf, 0);
-                        if (len > 0 && len <= MaxRouteAppPayloadBytes)
-                        {
-                            var pathBuf = new byte[len];
-                            if (ReadExact(server, pathBuf, len))
-                            {
-                                var path = Encoding.UTF8.GetString(pathBuf);
-                                Dispatcher.UIThread.Post(() =>
-                                {
-                                    try { UnrouteAppRequested?.Invoke(path); }
-                                    catch (Exception ex) { logger?.Warning(ex, "[SingleInstance] unroute-app handler threw"); }
-                                });
-                            }
-                        }
-                        else
-                        {
-                            logger?.Warning("[SingleInstance] unroute-app payload length {Len} out of range — ignoring", len);
-                        }
+                        logger?.Debug("[SingleInstance] incomplete pipe message timed out");
                     }
+                    catch (IOException ex)
+                    {
+                        logger?.Debug(ex, "[SingleInstance] pipe peer disconnected during a request");
+                    }
+                    finally
+                    {
+                        server.Disconnect();
+                    }
+
+                    if (request is { } complete && !ct.IsCancellationRequested) received(complete);
                 }
             }
-            catch (OperationCanceledException) { break; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception ex)
             {
                 logger?.Debug(ex, "[SingleInstance] pipe server iteration error");
-                try { Thread.Sleep(200); } catch { }
+                try { await Task.Delay(200, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
             }
         }
     }
+
+    private static async Task<Request?> ReadRequestAsync(Stream stream, CancellationToken ct)
+    {
+        var verbBuffer = new byte[1];
+        if (await ReadFieldAsync(stream, verbBuffer, ct).ConfigureAwait(false) != 1) return null;
+        var verb = verbBuffer[0];
+        if (verb == SignalShowWindow) return new Request(verb);
+        if (verb is not (SignalRouteApp or SignalUnrouteApp)) return null;
+
+        var length = new byte[sizeof(int)];
+        if (await ReadFieldAsync(stream, length, ct).ConfigureAwait(false) != length.Length) return null;
+        var path = await ReadStringAsync(stream, BitConverter.ToInt32(length), ct).ConfigureAwait(false);
+        if (path == null) return null;
+        if (verb == SignalUnrouteApp) return new Request(verb, path);
+
+        // Older route clients close the pipe immediately after the path when no category is given.
+        int read = await ReadFieldAsync(stream, length, ct).ConfigureAwait(false);
+        if (read == 0) return new Request(verb, path);
+        if (read != length.Length) return null;
+        var category = await ReadStringAsync(stream, BitConverter.ToInt32(length), ct).ConfigureAwait(false);
+        return category == null ? null : new Request(verb, path, category);
+    }
+
+    private static ValueTask<int> ReadFieldAsync(Stream stream, byte[] buffer, CancellationToken ct) =>
+        stream.ReadAtLeastAsync(buffer, buffer.Length, throwIfEndOfStream: false, cancellationToken: ct);
+
+    private static async Task<string?> ReadStringAsync(Stream stream, int length, CancellationToken ct)
+    {
+        if (length <= 0 || length > MaxRouteAppPayloadBytes) return null;
+        var buffer = new byte[length];
+        return await ReadFieldAsync(stream, buffer, ct).ConfigureAwait(false) == length
+            ? Encoding.UTF8.GetString(buffer)
+            : null;
+    }
+
+    private static void Dispatch(Request request, ILogger? logger) => Dispatcher.UIThread.Post(() =>
+    {
+        try
+        {
+            switch (request.Verb)
+            {
+                case SignalShowWindow:
+                    ShowWindowRequested?.Invoke();
+                    break;
+                case SignalRouteApp:
+                    RouteAppRequested?.Invoke(request.Path!, request.Category);
+                    break;
+                case SignalUnrouteApp:
+                    UnrouteAppRequested?.Invoke(request.Path!);
+                    break;
+            }
+        }
+        catch (Exception ex) { logger?.Warning(ex, "[SingleInstance] request handler threw"); }
+    });
 }

@@ -629,20 +629,18 @@
                 BorderBrush="{DynamicResource BorderDefaultBrush}"
                 Background="{DynamicResource SurfaceSunkenBrush}">
             <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center" ColumnSpacing="8">
-                <StackPanel Grid.Column="0"
-                            Orientation="Horizontal"
-                            Spacing="6"
-                            VerticalAlignment="Center">
+                <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="6" VerticalAlignment="Center">
                     <icons:Pictogram Id="status" Width="16" Height="16"
                              VerticalAlignment="Center"
                              Foreground="{Binding ZapretEnabled, Converter={StaticResource StatusColorConverter}}"/>
-                    <TextBlock Text="{Binding ZapretStatus}"
+                    <TextBlock Grid.Column="1" Text="{Binding ZapretStatus}"
+                               ToolTip.Tip="{Binding ZapretStatus}"
                                FontSize="10"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource TextSecondaryBrush}"
                                VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"/>
-                </StackPanel>
+                </Grid>
                 <Button Grid.Column="1"
                         IsVisible="False"
                         Content="{Binding LblZapretMagicButton}"
