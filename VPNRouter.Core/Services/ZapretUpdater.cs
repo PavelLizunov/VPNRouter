@@ -570,7 +570,7 @@ public class ZapretUpdater
             throw new ZapretDownloadException(ZapretErrorCategory.Invalid, "The Zapret package has no usable strategy.");
     }
 
-    private static bool StrategyFilesExist(string package, string options, ZapretEdition edition = ZapretEdition.V1)
+    internal static bool StrategyFilesExist(string package, string options, ZapretEdition edition = ZapretEdition.V1)
     {
         foreach (var argument in FirewallManager.SplitShellArgs(options))
         {

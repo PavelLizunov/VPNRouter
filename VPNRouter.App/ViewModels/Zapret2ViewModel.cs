@@ -8,6 +8,7 @@ using Serilog;
 using VPNRouter.App.Localization;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
+using VPNRouter.App.ViewModels.Internals;
 
 namespace VPNRouter.App.ViewModels;
 
@@ -420,9 +421,10 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
         return _zapret?.IsRunning == true;
     }
 
-    internal bool TryStopOwnedForSwitch()
+    internal bool TrySuspendOwnedForSwitch(out Action? restore)
     {
-        if (IsBusy)
+        restore = null;
+        if (IsBusy || StartZapretWithSelectedStrategyCommand.IsRunning)
         {
             Parent.ZapretStatus = Core.Localization.Strings.ZapretRestartPending;
             return false;
@@ -433,16 +435,48 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
             Parent.ZapretStatus = Core.Localization.Strings.ZapretStopPending;
             return false;
         }
-        if (ZapretEnabled || IsRunning())
+        if (!ZapretEnabled && !IsRunning()) return true;
+
+        Action? restart;
+        try { restart = _zapret?.SuspendOwnedStrategy(); }
+        catch (InvalidOperationException ex)
         {
-            if (!StopOwned())
-            {
-                Parent.ZapretStatus = Core.Localization.Strings.ZapretStopPending;
-                return false;
-            }
-            ClearRunningState();
-            Parent.SaveSettingsFromChild();
+            _logger.Warning(ex, "[VM] Could not suspend Zapret2 for the edition switch");
+            SetStopPending(true);
+            Parent.ZapretStatus = Core.Localization.Strings.ZapretStopPending;
+            return false;
         }
+
+        var strategy = ZapretWinningStrategy;
+        var (passed, total) = (ZapretProbePassCount, ZapretProbeTotalCount);
+        if (restart != null)
+        {
+            restore = () =>
+            {
+                if (_disposed || Parent.IsDisposed || Parent.IsRestartReserved) return;
+                try
+                {
+                    restart();
+                    if (_zapret?.Pid is int pid)
+                    {
+                        MarkOwnedActive();
+                        ZapretWinningStrategy = strategy;
+                        (ZapretProbePassCount, ZapretProbeTotalCount) = (passed, total);
+                        ZapretStatus = Strings.ZapretRunningSelected(strategy, pid);
+                    }
+                    else if (!StopOwned()) return;
+                    else ZapretStatus = Strings.ZapretSelectedStrategyFailed(strategy);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warning(ex, "[VM] Could not restore Zapret2 after the edition switch failed");
+                    ZapretStatus = Strings.ZapretSelectedStrategyFailed(strategy) + " (" + ex.Message + ")";
+                }
+                Parent.SaveSettingsFromChild();
+            };
+        }
+        ClearRunningState();
+        Parent.SaveSettingsFromChild();
         return true;
     }
 
@@ -519,7 +553,6 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
         ZapretActions.SetAutoUpdateCheck(value, ZapretEdition.V2);
     }
 #else
-    internal bool TryStopOwnedForSwitch() => true;
     internal bool TryReleaseForShutdown() => !IsZapretDownloading;
 #endif
 
@@ -900,8 +933,7 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
             Parent.SaveSettingsFromChild();
             return;
         }
-        if (!Parent.TryStopOwnedZapretV1ForSwitch()) return;
-        if (ReportOtherZapretInstance()) return;
+        if (!Parent.IsZapretV1OwnedOrRunning() && ReportOtherZapretInstance()) return;
 
         bool installed = false;
         bool needsRepair = false;
@@ -967,7 +999,7 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
             {
                 if ((ZapretRuntimeDirectory.TestRoot == null && !ZapretAutoStrategy.IsRunningAsAdmin()) ||
                     _zapret is not { HasOwnedProcess: false } || _zapret.HasDriverConflict() ||
-                    ZapretAutoStrategy.AnyWinwsRunning() ||
+                    (!Parent.IsZapretV1OwnedOrRunning() && ZapretAutoStrategy.AnyWinwsRunning()) ||
                     !ZapretRuntimeDirectory.WithPackage(ZapretEdition.V2,
                         package => ZapretUpdater.HasUsableInstalledPackage(package, ZapretEdition.V2)))
                     return;
@@ -1033,7 +1065,6 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
         if (!IsZapretMagicButtonEnabled || _disposed || Parent.IsDisposed) return;
         ReconcileOwnedExit();
         if (_stopPending) return;
-        if (!Parent.TryStopOwnedZapretV1ForSwitch()) return;
         if (_zapret == null)
         {
             _zapret = new ZapretManager(ZapretEdition.V2, _logger);
@@ -1042,28 +1073,34 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
 
         ZapretStatus = Strings.ZapretStartingSelected(strategyName);
 
+        Action? restore = null;
+        IDisposable? packagePin = null;
         try
         {
             var parsed = _parsedStrategies.FirstOrDefault(s => s.Name == strategyName);
-            if (parsed == null)
+            if (parsed == null && string.IsNullOrWhiteSpace(ZapretCustomArgs))
             {
-                if (string.IsNullOrWhiteSpace(ZapretCustomArgs))
-                {
-                    ZapretStatus = IsRussian
-                        ? $"Стратегия «{strategyName}» не настроена (пустые аргументы). Выбери другую."
-                        : $"Strategy '{strategyName}' is not configured (empty arguments). Pick another.";
-                    return;
-                }
-                _zapret.Start(ZapretCustomArgs);
+                ZapretStatus = IsRussian
+                    ? $"Стратегия «{strategyName}» не настроена (пустые аргументы). Выбери другую."
+                    : $"Strategy '{strategyName}' is not configured (empty arguments). Pick another.";
+                return;
             }
-            else if (!string.IsNullOrEmpty(parsed.BatPath) && File.Exists(parsed.BatPath))
+            var root = ZapretRuntimeDirectory.Root;
+            if (!Directory.Exists(root))
             {
-                _zapret.StartFromBat(parsed.BatPath, parsed.Arguments);
+                ZapretStatus = Core.Localization.Strings.ZapretRepairPackage;
+                return;
             }
-            else
+            packagePin = ZapretRuntimeDirectory.TryLockInstallation(root);
+            if (packagePin == null)
             {
-                _zapret.Start(parsed.Arguments);
+                ZapretStatus = DownloadBusyStatus;
+                return;
             }
+            var launch = _zapret.PrepareStrategyStart(parsed?.BatPath, parsed?.Arguments ?? ZapretCustomArgs,
+                verifyPackage: Parent.IsZapretV1OwnedOrRunning());
+            if (!Parent.TrySuspendOwnedZapretV1ForSwitch(out restore)) return;
+            launch();
 
             await Task.Delay(1500);
             if (_zapret.Pid is int pid)
@@ -1093,6 +1130,11 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
             if (ex is InvalidOperationException) Parent.RefreshZapretConflictBanner();
             ZapretStatus = Strings.ZapretSelectedStrategyFailed(strategyName) + " (" + ex.Message + ")";
         }
+        finally
+        {
+            using (packagePin)
+                ZapretEditionSwitch.RestoreIfFailed(restore, ZapretEnabled, _zapret, StopOwned);
+        }
         NotifySummaryChanged();
 #else
         await Task.CompletedTask;
@@ -1104,7 +1146,6 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
     {
 #if PLATFORM_WINDOWS
         if (!IsZapretMagicButtonEnabled || _disposed || Parent.IsDisposed) return;
-        if (!Parent.TryStopOwnedZapretV1ForSwitch()) return;
         _forceFreshProbe = true;
         try
         {
@@ -1124,7 +1165,7 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
     private async Task ProbeAndStartAsync(bool packagePinned = false)
     {
         if (!IsZapretMagicButtonEnabled || _disposed || Parent.IsDisposed) return;
-        if (ReportOtherZapretInstance()) return;
+        if (!Parent.IsZapretV1OwnedOrRunning() && ReportOtherZapretInstance()) return;
         if (_zapret == null)
         {
             _zapret = new ZapretManager(ZapretEdition.V2, _logger);
@@ -1137,6 +1178,8 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
         IsZapretProbing = true;
         _suppressAvToast = true;
         StartProbeElapsedTimer();
+        Action? restore = null;
+        IDisposable? installLock = null;
         try
         {
             if (ZapretRuntimeDirectory.TestRoot == null && !ZapretAutoStrategy.IsRunningAsAdmin())
@@ -1149,7 +1192,7 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
                 ReportSweepWithoutWinner("missing_package");
                 return;
             }
-            using var installLock = packagePinned ? null : ZapretRuntimeDirectory.LockInstallation(ZapretRuntimeDirectory.Root);
+            installLock = packagePinned ? null : ZapretRuntimeDirectory.LockInstallation(ZapretRuntimeDirectory.Root);
             if (!ZapretUpdater.IsInstalled(ZapretEdition.V2))
             {
                 ReportSweepWithoutWinner("missing_package");
@@ -1161,6 +1204,14 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
                 Parent.RefreshZapretConflictBanner();
                 return;
             }
+            if (Parent.IsZapretV1OwnedOrRunning() && !ZapretRuntimeDirectory.WithPackage(ZapretEdition.V2,
+                    package => ZapretUpdater.HasUsableInstalledPackage(package, ZapretEdition.V2)))
+            {
+                ReportSweepWithoutWinner("missing_package");
+                return;
+            }
+            if (!Parent.TrySuspendOwnedZapretV1ForSwitch(out restore) || ReportOtherZapretInstance()) return;
+
             if (_forceFreshProbe && (ZapretEnabled || IsRunning()))
             {
                 if (!StopOwned()) return;
@@ -1228,6 +1279,9 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
         }
         finally
         {
+            using (installLock)
+                ZapretEditionSwitch.RestoreIfFailed(restore, ZapretEnabled, _zapret, StopOwned);
+
             _probeCts = null;
             IsZapretProbing = false;
             _suppressAvToast = false;

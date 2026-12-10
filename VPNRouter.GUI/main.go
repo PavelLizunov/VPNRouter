@@ -45,14 +45,20 @@ func main() {
 	logf("trampoline start dir=%s channel=%s", dir, ChannelHint)
 
 	bootstrapDir := filepath.Join(dir, "_bootstrap")
-	if info, err := os.Stat(bootstrapDir); err == nil && info.IsDir() {
+	if _, err := os.Stat(bootstrapDir); err == nil {
 		logPath := filepath.Join(os.TempDir(), "vpnrouter-bootstrap.log")
-		_ = runBootstrap(dir, bootstrapDir, logPath)
+		if err := runBootstrap(dir, bootstrapDir, logPath); err != nil {
+			logf("bootstrap failed: %v", err)
+			os.Exit(4)
+		}
+	} else if !os.IsNotExist(err) {
+		logf("could not inspect bootstrap staging: %v", err)
+		os.Exit(4)
 	}
 
 	rep := CheckIntegrity(dir)
-	logf("integrity hashes=%v skip=%v mismatched=%v",
-		rep.Hashes, rep.SkipReasons, rep.Mismatched)
+	logf("integrity hashes=%v failures=%v mismatched=%v",
+		rep.Hashes, rep.Failures, rep.Mismatched)
 
 	if rep.Mismatched {
 		if recentRepair() {
@@ -128,40 +134,45 @@ func runBootstrap(dir, bootstrapDir, logPath string) error {
 		time.Sleep(time.Duration(bootstrapPostParentDelayMs) * time.Millisecond)
 	}
 
-	logf("copying _bootstrap/* over %s", dir)
-	copied := 0
-	failed := 0
-	walkErr := filepath.Walk(bootstrapDir, func(srcPath string, info os.FileInfo, err error) error {
-		if err != nil {
-			logf("walk error at %s: %v", srcPath, err)
-			return nil
-		}
-		relPath, relErr := filepath.Rel(bootstrapDir, srcPath)
-		if relErr != nil || relPath == "." {
-			return nil
-		}
-		destPath := filepath.Join(dir, relPath)
-		if info.IsDir() {
-			if err := os.MkdirAll(destPath, 0755); err != nil {
-				logf("mkdir %s: %v", destPath, err)
-			}
-			return nil
-		}
-		if err := copyFileWithRetry(srcPath, destPath); err != nil {
-			failed++
-			logf("copy %s -> %s: %v", relPath, destPath, err)
-		} else {
-			copied++
-		}
-		return nil
-	})
-	logf("walk done: copied=%d failed=%d walkErr=%v", copied, failed, walkErr)
+	staged := checkPayload(bootstrapDir, readProductVersion, checkBundledEngine)
+	if staged.Mismatched {
+		return fmt.Errorf("bootstrap staging failed integrity validation: %v", staged.Failures)
+	}
 
-	if err := os.RemoveAll(bootstrapDir); err != nil {
-		logf("cleanup _bootstrap/: %v", err)
+	logf("copying _bootstrap/* over %s", dir)
+	if err := applyBootstrap(dir, bootstrapDir, copyFileWithRetry, CheckIntegrity); err != nil {
+		logf("%v", err)
 		return err
 	}
 	logf("bootstrap cleanup done; relaunching App.exe")
+	return nil
+}
+
+func applyBootstrap(dir, bootstrapDir string, copyFile func(string, string) error,
+	verify func(string) IntegrityReport) error {
+	if err := filepath.Walk(bootstrapDir, func(srcPath string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		relPath, err := filepath.Rel(bootstrapDir, srcPath)
+		if err != nil || relPath == "." {
+			return err
+		}
+		destPath := filepath.Join(dir, relPath)
+		if info.IsDir() {
+			return os.MkdirAll(destPath, 0755)
+		}
+		return copyFile(srcPath, destPath)
+	}); err != nil {
+		return fmt.Errorf("bootstrap copy failed: %w", err)
+	}
+
+	if result := verify(dir); result.Mismatched {
+		return fmt.Errorf("installed bootstrap payload failed integrity validation: %v", result.Failures)
+	}
+	if err := os.RemoveAll(bootstrapDir); err != nil {
+		return fmt.Errorf("cleanup _bootstrap: %w", err)
+	}
 	return nil
 }
 
@@ -193,12 +204,15 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	defer d.Close()
-
 	if _, err := io.Copy(d, s); err != nil {
+		d.Close()
 		return err
 	}
-	return d.Sync()
+	if err := d.Sync(); err != nil {
+		d.Close()
+		return err
+	}
+	return d.Close()
 }
 
 func isProcessRunning(name string) bool {
