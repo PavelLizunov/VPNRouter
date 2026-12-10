@@ -198,6 +198,8 @@ public partial class AndroidApp
                         CanVerifyOnNetwork, attempt.Token);
                 }
                 catch (OperationCanceledException) when (!request.IsCancellationRequested) { }
+                // A candidate failure reaches this point after its verification session closes.
+                catch (AndroidVerificationSession.CandidateStartupException) { }
                 _autoPickProgress.Checked++;
                 if (result.ok && result.latencyMs > 0 && !attempt.IsCancellationRequested && CanContinue() &&
                     ApplyServerSelection(candidate.Feed, candidate.Row,

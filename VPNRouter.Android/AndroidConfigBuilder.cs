@@ -15,19 +15,15 @@ public static class AndroidConfigBuilder
     }
 
     public static string BuildConfigJson(VlessServerEntry entry, string? logOutputPath = null) =>
-        BuildConfigJson(entry, logOutputPath, onMissingRuleSet: null);
+        BuildConfigJson(entry, logOutputPath, onMissingRuleSet: null, out _);
 
-    internal static string BuildConfigJson(VlessServerEntry entry, string? logOutputPath, Action<string>? onMissingRuleSet)
+    internal static string BuildConfigJson(VlessServerEntry entry, string? logOutputPath, Action<string>? onMissingRuleSet,
+        out string? restoreSource)
     {
         if (AndroidSubscriptionRefresh.IsRetiredRow(entry))
             throw new AndroidSubscriptionRefresh.RetiredTransportException();
         var settings = CreateAndroidSettings("generated");
-        if (!string.IsNullOrEmpty(entry.DetourVia) || (!entry.UseAsSingleOutbound && AndroidStorage.GetAutoSelectBestServer()))
-            AndroidStorage.PrepareServerPool(settings.Vless, entry);
-        else
-        {
-            settings.Vless.Servers.Add(entry);
-        }
+        restoreSource = AndroidStorage.PrepareServerPool(settings.Vless, entry);
 
         var profile = new Profile
         {

@@ -53,10 +53,10 @@ final class AndroidTunnelStart {
         }
     }
 
-    <T> T establishTileTun(Available supportedSelection, java.util.concurrent.Callable<T> establish) throws Exception {
+    <T> T establishRestoredTun(Available eligibleSource, java.util.concurrent.Callable<T> establish) throws Exception {
         synchronized (monitor) {
             if (!current()) throw new IllegalStateException("tunnel-closing");
-            if (!supportedSelection.get()) throw new IllegalStateException("retired-transport");
+            if (!eligibleSource.get()) throw new IllegalStateException("no-config");
             return establish.call();
         }
     }
