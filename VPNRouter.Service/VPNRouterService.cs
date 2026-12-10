@@ -2,6 +2,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using System.Net.NetworkInformation;
+using VPNRouter.Core;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 
@@ -50,10 +51,12 @@ public class VPNRouterService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _logger.LogInformation("[Service] ExecuteAsync started");
-        await ZapretLegacyServices.RetireAsync(Serilog.Log.Logger, stoppingToken);
 
         try
         {
+            AppPaths.VerifyLocalSystemSettings();
+            await ZapretLegacyServices.RetireAsync(Serilog.Log.Logger, stoppingToken);
+
             _acceptedRejectionRevision = SubscriptionRejectionJournal.ForStore(_store)?.CaptureRevision();
             var rejected = ReadPreviouslyRejectedSettings();
             _currentSettings = rejected == null
@@ -402,7 +405,8 @@ public class VPNRouterService : BackgroundService
                 var engine = _engine;
                 if (engine?.HasActiveTunnel != true) return;
                 // A previous timer may have delivered an older snapshot after this file changed.
-                var latest = File.ReadAllText(VPNRouter.Core.AppPaths.ConfigYamlPath);
+                AppPaths.VerifyLocalSystemSettings();
+                var latest = File.ReadAllText(AppPaths.ConfigYamlPath);
                 if (SettingsLoader.GetRevision(latest) != revision) return;
 
                 var journal = SubscriptionRejectionJournal.ForStore(_store);
@@ -414,9 +418,13 @@ public class VPNRouterService : BackgroundService
                     return;
                 }
 
-                bool MayReplaceTunnel() => !ct.IsCancellationRequested &&
-                    SettingsLoader.GetRevision(File.ReadAllText(VPNRouter.Core.AppPaths.ConfigYamlPath)) == revision &&
-                    journal?.CaptureRevision() == rejectionRevision;
+                bool MayReplaceTunnel()
+                {
+                    if (ct.IsCancellationRequested) return false;
+                    AppPaths.VerifyLocalSystemSettings();
+                    return SettingsLoader.GetRevision(File.ReadAllText(AppPaths.ConfigYamlPath)) == revision &&
+                        journal?.CaptureRevision() == rejectionRevision;
+                }
 
                 var applied = false;
                 try
@@ -440,6 +448,10 @@ public class VPNRouterService : BackgroundService
             finally { _reloadGate.Release(); }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.LogWarning("[Service] Live settings apply refused: {Reason}", ex.Message);
+        }
         catch (Exception ex)
         {
             _logger.LogWarning("[Service] Live settings apply failed ({ErrorType})", ex.GetType().Name);
