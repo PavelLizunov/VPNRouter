@@ -701,7 +701,7 @@ public static class RuntimePolicyChecks
             return Task.CompletedTask;
         }
 
-        public Task<bool> ApplyAsync(AppSettings settings, CancellationToken ct) => Task.FromResult(true);
+        public Task<TunnelApplyOutcome> ApplyAsync(AppSettings settings, CancellationToken ct) => Task.FromResult(TunnelApplyOutcome.Applied);
         public void Stop() { }
         public Func<bool>? CaptureReadinessGuard(int pid) => () => true;
         public void Dispose() { }

@@ -31,4 +31,8 @@ Scope covers CLI start, Service watcher shutdown and firewall sweep, Core runtim
 
 ## Outcome
 
-Pending implementation and hosted verification.
+- CLI and Service sweeps require an exclusive reservation. An idle watcher exits without invoking machine cleanup. The CLI preview publishes a separate private file.
+- Apply keeps its lease through rollback, records exact retirement separately from spawn, and resumes previous recovery after a retained or restored runtime. An unconfirmed rollback leaves no accepted tunnel.
+- Accepted settings reconcile Windows executable protection and remove disabled DNS lockdown. Startup DNS warmup uses the same settings gate as Apply to prevent a delayed old callback from rearming policy.
+- Headless passes mutation failures to the caller while preserving unchanged or restored readiness and compensating the settings write.
+- Static review covered admission ordering, late failure, lease continuity, both boolean Apply wrappers, and the Headless protocol mutation path. `git diff --check` passed. The worker performed no build or test commands. Hosted results and independent parent review are pending.

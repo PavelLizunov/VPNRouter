@@ -83,6 +83,8 @@ public partial class SingBoxManager : IDisposable
     internal Func<bool>? MayRestartAcceptedTunnel { get; set; }
     internal long SpawnGeneration => Interlocked.Read(ref _spawnGeneration);
     private long _spawnGeneration;
+    internal long RetirementGeneration => Interlocked.Read(ref _retirementGeneration);
+    private long _retirementGeneration;
 
     internal readonly record struct RuntimeIdentity(IProcessHandle? Handle, string? MacLaunchId);
 
@@ -133,6 +135,14 @@ public partial class SingBoxManager : IDisposable
         {
             return false;
         }
+    }
+
+    internal bool RetainsRuntimeIdentity(RuntimeIdentity identity)
+    {
+        if (OperatingSystem.IsMacOS() && identity.MacLaunchId is { Length: > 0 })
+            return _macLaunchPending && IsSameRuntimeIdentity(identity);
+
+        return identity.Handle is { } handle && ReferenceEquals(handle, _handle) && handle.QueryHasExited() != true;
     }
     internal bool ExactStopUnconfirmed => _exactStopUnconfirmed;
     public event EventHandler? Crashed;
@@ -208,7 +218,7 @@ public partial class SingBoxManager : IDisposable
         ReloadConfigJsonWithOutcome(configJson, forceRestart, mayReplaceTunnel) == ConfigApplyState.Confirmed;
 
     internal ConfigApplyState ReloadConfigJsonWithOutcome(string configJson, bool forceRestart = false,
-        Func<bool>? mayReplaceTunnel = null)
+        Func<bool>? mayReplaceTunnel = null, bool retainLeaseOnFailure = false)
     {
         lock (_lifecycleGate)
         {
@@ -224,13 +234,9 @@ public partial class SingBoxManager : IDisposable
             }
 
             mayReplaceTunnel ??= MayRestartAcceptedTunnel;
-            if (_exactStopUnconfirmed)
+            if (_exactStopUnconfirmed && !retainLeaseOnFailure)
             {
-                if (mayReplaceTunnel != null) return ConfigApplyState.NotStarted;
-                StopInternal(releaseLock: false);
-                if (State != SingBoxState.Stopped)
-                    return ConfigApplyState.NotStarted;
-
+                if (mayReplaceTunnel != null || !TryStopForRestart()) return ConfigApplyState.NotStarted;
                 forceRestart = true;
             }
 
@@ -251,7 +257,7 @@ public partial class SingBoxManager : IDisposable
                 forceRestart ? " (forced)" : "");
             var previousRuntime = CaptureRuntimeIdentity();
             bool restarted;
-            try { restarted = RestartWithConfig(configJson, mayReplaceTunnel); }
+            try { restarted = RestartWithConfig(configJson, mayReplaceTunnel, retainLeaseOnFailure); }
             catch (TunnelLaunchRejectedException) { return ConfigApplyState.LaunchRejectedAfterStop; }
             if (!restarted && (IsSameRuntimeIdentity(previousRuntime) || !MacHelperRuntimeHandoffStarted))
                 return ConfigApplyState.NotStarted;

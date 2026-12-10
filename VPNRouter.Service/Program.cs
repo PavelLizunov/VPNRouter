@@ -115,18 +115,8 @@ catch (Exception ex)
 
 try
 {
-    if (!VPNRouter.Core.Services.TunOwnershipLock.IsOwnedByAnyone())
-        VPNRouter.Core.Services.FirewallManager.TryCleanupOrphanedRulesSafe(Log.Logger);
-
-    AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-    {
-        try
-        {
-            if (!VPNRouter.Core.Services.TunOwnershipLock.IsOwnedByAnyone())
-                VPNRouter.Core.Services.FirewallManager.TryCleanupOrphanedRulesSafe(Log.Logger);
-        }
-        catch { }
-    };
+    VPNRouter.Core.Services.FirewallManager.TryCleanupUnownedRules(Log.Logger);
+    AppDomain.CurrentDomain.ProcessExit += (_, _) => VPNRouter.Core.Services.FirewallManager.TryCleanupUnownedRules(Log.Logger);
 }
 catch (Exception ex)
 {
