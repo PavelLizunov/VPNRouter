@@ -87,6 +87,18 @@ public sealed class ReleaseToolingContractTests
     }
 
     [Fact]
+    public void LegacyBuilds_RejectLocalReleaseUploadsBeforeBuildSideEffects()
+    {
+        var windows = Read("build.ps1");
+        AssertOrder(windows, "if ($Upload -and $AndroidAlso)", "prepare_release.py", "build-android.yml", "$Root = $PSScriptRoot");
+        Assert.DoesNotContain("$releaseAssets += @($ApkPath, $ApkShaPath)", windows);
+
+        var linux = Read("build-linux.ps1");
+        AssertOrder(linux, "if ($Upload)", "prepare_release.py", "build-linux.yml", "$Root = $PSScriptRoot");
+        Assert.DoesNotContain("gh release upload", linux);
+    }
+
+    [Fact]
     public void AndroidReleaseBuild_SelectsAndroidArm64Rid()
     {
         var workflow = Read(".github", "workflows", "build-android.yml");
