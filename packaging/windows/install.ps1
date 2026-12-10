@@ -99,17 +99,6 @@ pause
 }
 
 
-function Assert-TargetRepairCopy([IO.DirectoryInfo]$source, [string]$applicationDir) {
-    foreach ($file in $source.EnumerateFiles('*', [IO.SearchOption]::AllDirectories)) {
-        $relative = $file.FullName.Substring($source.FullName.Length + 1)
-        $installed = [IO.Path]::Combine($applicationDir, $relative)
-        if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne
-            (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash) {
-            throw 'Installed repair payload does not match the verified release.'
-        }
-    }
-}
-
 function Open-TargetFailureMarker([string]$applicationDir) {
     $path = [IO.Path]::Combine($applicationDir, '.update-failed')
     try { return [IO.File]::Open($path, 'Open', 'Read', 'Read') }
@@ -170,7 +159,7 @@ function Get-InstallerHelper([string]$embedded, [string]$name, [string]$digest) 
     return ,$bytes
 }
 $installerHelpers = if ($PSScriptRoot) { [IO.Path]::Combine($PSScriptRoot, 'installer') }
-$environmentBytes = Get-InstallerHelper '__VPNROUTER_REPAIR_ENVIRONMENT__' 'repair-environment.ps1' '4a3f68e87e16be9e4837ce12cf64825f1fa2c01948ff5a8dea054019eb8eaf53'
+$environmentBytes = Get-InstallerHelper '__VPNROUTER_REPAIR_ENVIRONMENT__' 'repair-environment.ps1' '4a129174b3251b72686a61923e29a13f7977abe291e84294a0a62566f7bc6622'
 . ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($environmentBytes)))
 $targetBytes = Get-InstallerHelper '__VPNROUTER_REPAIR_TARGET__' 'repair-target.ps1' '43d9c9974e0e00e200e068799d4bf6aef4bcc6b40dd17b027df3ef63361272be'
 . ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($targetBytes)))
@@ -258,7 +247,6 @@ if ($shaAssets.Count -ne 1) {
 }
 $shaAsset = $shaAssets[0]
 
-$keepStaging = $false
 $stagingDir = Join-Path $ProgramFilesRoot ("VPNRouter-Installer-" + [Guid]::NewGuid().ToString("N"))
 # Keep the creating user's filtered token from changing the ACL of downloaded files.
 $acl = New-Object Security.AccessControl.DirectorySecurity
@@ -270,7 +258,9 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
 } else {
     $stage.Create($acl)
 }
-$repairLock = $repairMarker = $null
+$repairLock = $repairMarker = $publication = $null
+$payloadCommitted = $false
+$svcWasRunning = $false
 try {
 $zipPath = Join-Path $stagingDir $expectedZipName
 $shaTmp = Join-Path $stagingDir $expectedShaName
@@ -325,7 +315,7 @@ if ($RepairApplicationDir) {
 }
 if ($Repair) { $repairMarker = Open-TargetFailureMarker $AppDir }
 
-$stopBytes = Get-InstallerHelper '__VPNROUTER_STOP_BASE64__' 'stop-vpnrouter.ps1' '7811c9d49bba4609b2cb7aadff3616cb35a54f05ff20edcf4a31dd3953302f31'
+$stopBytes = Get-InstallerHelper '__VPNROUTER_STOP_BASE64__' 'stop-vpnrouter.ps1' 'aa495d5b894747505ef22f50dc6a0e030ba11f6514881140417101aa012458f8'
 $stopDesktop = Join-Path $stagingDir 'stop-vpnrouter.ps1'
 [IO.File]::WriteAllBytes($stopDesktop, $stopBytes)
 & $WindowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $stopDesktop -InstallDir $InstallRoot -ApplicationDir $AppDir -DataDir $DataRoot -DesktopOnly
@@ -356,10 +346,10 @@ function Start-OwnService {
     try {
         $null = $controller.ServiceHandle
         if (!(Test-OwnService)) { throw 'The VPNRouter service owner changed.' }
+        if ($controller.Status -eq 'StopPending') { $controller.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(10)) }
         Start-Service -InputObject $controller -ErrorAction Stop
     } finally { $controller.Dispose() }
 }
-$svcWasRunning = $false
 if ($svc) {
     try {
         if (Test-OwnService) {
@@ -399,66 +389,61 @@ if ($stopped.Count -gt 0) { Say "Stopped running: $($stopped -join ', ')" }
 
 Start-Sleep -Milliseconds 500
 
-# The split-tunnel kernel driver that VPNRouter loads from <InstallRoot>\app\driver stays loaded after the app is killed and locks
-# its .sys file. Without stopping it, the folder wipe below leaves that file behind and the extraction then fails on it, which
-# used to leave a half-deleted installation behind (the shortcut said "the item has been moved or deleted"). Stop it only when its
-# image lives inside this install folder: a Mullvad client or another copy keeps its own driver.
-$driver = Get-CimInstance Win32_SystemDriver -Filter "Name='mullvad-split-tunnel'" -ErrorAction SilentlyContinue
+# The installed driver locks its .sys file until it stops. Verify that the image belongs to this installation.
+$driver = Get-CimInstance Win32_SystemDriver -Filter "Name='mullvad-split-tunnel'"
 if ($driver -and $driver.State -ne 'Stopped') {
     $driverImage = ([string]$driver.PathName) -replace '^\\\?\?\\', ''
     if ($driverImage.Trim('"') -eq (Join-Path $AppDir 'driver\mullvad-split-tunnel.sys')) {
         Say "Stopping the split-tunnel driver (it locks its file inside $InstallRoot)"
         Stop-Service -Name 'mullvad-split-tunnel' -ErrorAction Stop
+        $driverStopped = $false
         for ($i = 0; $i -lt 20; $i++) {
-            if ((Get-CimInstance Win32_SystemDriver -Filter "Name='mullvad-split-tunnel'").State -eq 'Stopped') { break }
             Start-Sleep -Milliseconds 500
+            if ((Get-CimInstance Win32_SystemDriver -Filter "Name='mullvad-split-tunnel'").State -eq 'Stopped') {
+                $driverStopped = $true
+                break
+            }
         }
+        if (!$driverStopped) { throw 'Timed out waiting for the split-tunnel driver to stop.' }
     }
 }
 
 Say "Installing to $InstallRoot"
+$publication = New-PayloadPublication $InstallRoot
 if (!$Repair) {
-    Get-ChildItem -LiteralPath $InstallRoot -Force | ForEach-Object {
-        if ([string]::Equals($_.FullName, $repairLock.Name, [StringComparison]::OrdinalIgnoreCase)) { return }
-        try { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop } catch {
-            Warn "Could not remove $($_.FullName): $_"
-        }
+    foreach ($entry in Get-ChildItem -LiteralPath $InstallRoot -Force) {
+        if ($entry.FullName -in @($repairLock.Name, $publication.Scratch)) { continue }
+        Save-PayloadPath $publication $entry.FullName
     }
 }
 
-try {
-    if ($RepairApplicationDir -or $AppDir -eq $InstallRoot) {
-        $source = [IO.DirectoryInfo]::new((Join-Path $payloadDir 'app'))
-        Get-ChildItem -LiteralPath $source.FullName -Force | Copy-Item -Destination $AppDir -Recurse -Force -ErrorAction Stop
-        if ($Repair) { Assert-TargetRepairCopy $source $AppDir }
-    } else {
-        Get-ChildItem -LiteralPath $payloadDir -Force | Copy-Item -Destination $InstallRoot -Recurse -Force -ErrorAction Stop
-        if ($Repair) { Assert-TargetRepairCopy ([IO.DirectoryInfo]::new($payloadDir)) $InstallRoot }
-    }
-} catch {
-    Err "Copying the new files failed: $_"
-    Err "The unpacked payload is kept in $payloadDir; run the installer again once the file named above is no longer in use."
-    $keepStaging = $true
-    exit 1
+$source = [IO.DirectoryInfo]::new($payloadDir)
+$destination = $InstallRoot
+if ($RepairApplicationDir -or $AppDir -eq $InstallRoot) {
+    $source = [IO.DirectoryInfo]::new((Join-Path $payloadDir 'app'))
+    $destination = $AppDir
 }
+Save-OverwrittenPayload $publication $source $destination
+Get-ChildItem -LiteralPath $source.FullName -Force | Copy-Item -Destination $destination -Recurse -Force -ErrorAction Stop
+Assert-PayloadCopy $source $destination
 
-if (-not (Test-Path -LiteralPath (Join-Path $AppDir "VPNRouter.App.exe"))) {
-    Err "Expected VPNRouter.App.exe not found after extraction. ZIP layout may have changed."
-    exit 1
-}
 # Historical App/GUI versions may run their own automatic repair using inherited TEMP and PATH.
 Set-RepairEnvironment (Resolve-RepairApplication $AppDir $repairLock)
 
 if ($canRestoreZapret) {
     $migration = Start-Process -FilePath (Join-Path $AppDir 'VPNRouter.App.exe') -ArgumentList '--migrate-zapret' -WorkingDirectory $AppDir -Wait -PassThru
-    if ($migration.ExitCode -notin @(0, 2)) { throw 'Zapret migration failed. Rerun VPNRouter.App.exe --migrate-zapret as administrator before restarting Windows.' }
-    if ($migration.ExitCode -eq 2) { Warn 'Zapret migration remains pending. Run VPNRouter.App.exe --migrate-zapret as administrator for details.' }
+    try {
+        if ($migration.ExitCode -notin @(0, 2)) { throw 'Zapret migration failed.' }
+        if ($migration.ExitCode -eq 2) { Warn 'Zapret migration remains pending. Run VPNRouter.App.exe --migrate-zapret as administrator for details.' }
+    } finally { $migration.Dispose() }
 } elseif ($null -ne (Get-ItemPropertyValue -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\zapret' -Name VPNRouterPreUpgradeState -ErrorAction SilentlyContinue)) {
     Warn 'The previous Zapret service choice is saved. Install a migration-capable version and run VPNRouter.App.exe --migrate-zapret as administrator.'
 }
 
+if ($svcWasRunning) { Start-OwnService }
+$payloadCommitted = $true
+
 if ($Repair) {
-    if ($svcWasRunning -and (Test-OwnService)) { Start-OwnService }
     & (Join-Path $AppDir 'VPNRouter.CLI.exe') doctor
     $doctorExit = $LASTEXITCODE
     if ($doctorExit -notin @(0,1,2)) { throw "Repair verification failed: doctor exited with code $doctorExit." }
@@ -579,13 +564,11 @@ if ($Service) {
         if ($LASTEXITCODE -ne 0) { Warn "Service install exited with code $LASTEXITCODE" }
     }
     if (Test-OwnService) {
-        Start-OwnService
+        if (!$svcWasRunning) { Start-OwnService }
         Ok "Windows Service installed and started"
     } else {
         Warn 'Could not verify a VPNRouter service from this installation. Check its registration before starting it.'
     }
-} elseif ($svcWasRunning -and (Test-OwnService)) {
-    Start-OwnService
 }
 
 if (-not $NoLaunch) {
@@ -605,8 +588,20 @@ Write-Host "  Upgrade:       iwr -useb https://vpn.ninitux.com/install.ps1 | iex
 Write-Host "  Uninstall:     iwr -useb https://vpn.ninitux.com/uninstall.ps1 | iex"
 Write-Host "                 (or Settings -> Apps -> VPNRouter -> Uninstall)"
 Write-Host ""
+} catch {
+    if (!$payloadCommitted) {
+        $failure = $_
+        try {
+            if ($publication) { Restore-PayloadPublication $publication }
+            if ($svcWasRunning) { Start-OwnService }
+        } catch {
+            throw "Installation failed: $($failure.Exception.Message) Recovery failed: $($_.Exception.Message)"
+        }
+    }
+    throw
 } finally {
+    Close-PayloadPublication $publication
     if ($repairMarker) { $repairMarker.Dispose() }
     if ($repairLock) { $repairLock.Dispose() }
-    if (-not $keepStaging) { Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue
 }

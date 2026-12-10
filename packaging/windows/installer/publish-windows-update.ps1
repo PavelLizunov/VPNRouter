@@ -34,29 +34,55 @@ function Invoke-WindowsPublication {
         if ($LASTEXITCODE -notin @(0, 10)) { throw 'Could not stop the installed VPNRouter.' }
         $restart = $LASTEXITCODE -eq 10
     }
-    $state.LiveChanges = $true
-    $lines = & $copy (Join-Path $Source '*') $destination /E /Y /Q /R /I
-    $result = $LASTEXITCODE
-    [IO.File]::AppendAllText($log, ($lines -join [Environment]::NewLine) + [Environment]::NewLine + "xcopy exit=$result" + [Environment]::NewLine)
-    if ($result -ne 0) { throw "Unable to publish the release (xcopy exit $result)." }
-    if (!$Fixture) { Set-RepairEnvironment $destination }
-    if (!$Fixture -and [IO.File]::Exists((Join-Path $Source 'zapret-maintenance.ps1'))) {
-        $process = Start-Process -FilePath (Join-Path $destination 'VPNRouter.App.exe') -ArgumentList '--migrate-zapret' -WorkingDirectory $destination -Wait -PassThru
-        try {
-            if ($process.ExitCode -notin @(0, 2)) { throw 'Could not restore Zapret configuration.' }
-            if ($process.ExitCode -eq 2) {
-                [IO.File]::AppendAllText($log, 'Zapret migration remains pending. Run VPNRouter.App.exe --migrate-zapret as administrator for details.' + [Environment]::NewLine)
+    $publication = $null
+    try {
+        $sourceTree = [IO.DirectoryInfo]::new($Source)
+        foreach ($name in '.update-failed','.update-backup.lock','.repair-temp','update.log') {
+            if ([int][IO.FileInfo]::new((Join-Path $Source $name)).Attributes -ne -1) {
+                throw 'Release payload contains reserved installation state.'
             }
         }
-        finally { $process.Dispose() }
-    }
-    if ($restart) {
-        & $systemShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $stop -InstallDir $InstallDir -ApplicationDir $destination -DataDir $DataDir -RestartService
-        if ($LASTEXITCODE -ne 0) { throw 'Could not restart the installed VPNRouter service.' }
+        $publication = New-PayloadPublication $InstallDir
+        $state.LiveChanges = $true
+        Save-OverwrittenPayload $publication $sourceTree $destination
+        $lines = & $copy (Join-Path $Source '*') $destination /E /H /Y /Q /R /I
+        $result = $LASTEXITCODE
+        [IO.File]::AppendAllText($log, ($lines -join [Environment]::NewLine) + [Environment]::NewLine + "xcopy exit=$result" + [Environment]::NewLine)
+        if ($result -ne 0) { throw "Unable to publish the release (xcopy exit $result)." }
+        Assert-PayloadCopy $sourceTree $destination
+        if (!$Fixture) { Set-RepairEnvironment $destination }
+        if (!$Fixture -and [IO.File]::Exists((Join-Path $Source 'zapret-maintenance.ps1'))) {
+            $process = Start-Process -FilePath (Join-Path $destination 'VPNRouter.App.exe') -ArgumentList '--migrate-zapret' -WorkingDirectory $destination -Wait -PassThru
+            try {
+                if ($process.ExitCode -notin @(0, 2)) { throw 'Could not restore Zapret configuration.' }
+                if ($process.ExitCode -eq 2) {
+                    [IO.File]::AppendAllText($log, 'Zapret migration remains pending. Run VPNRouter.App.exe --migrate-zapret as administrator for details.' + [Environment]::NewLine)
+                }
+            } finally { $process.Dispose() }
+        }
+        if ($restart) { Restart-PublishedService }
+        $state.LiveChanges = $false
+    } catch {
+        $failure = $_
+        try {
+            if ($publication) { Restore-PayloadPublication $publication }
+            if ($restart) { Restart-PublishedService }
+            $state.LiveChanges = $false
+        } catch {
+            throw "Update failed: $($failure.Exception.Message) Recovery failed: $($_.Exception.Message)"
+        }
+        throw
+    } finally {
+        Close-PayloadPublication $publication
     }
     if (!$SkipRelaunch) {
         Start-Process -FilePath (Join-Path $destination 'VPNRouter.GUI.exe') -WorkingDirectory $destination
     }
+}
+
+function Restart-PublishedService {
+    & $systemShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $stop -InstallDir $InstallDir -ApplicationDir $destination -DataDir $DataDir -RestartService
+    if ($LASTEXITCODE -ne 0) { throw 'Could not restart the installed VPNRouter service.' }
 }
 
 try {

@@ -47,11 +47,17 @@ $response = Invoke-WebRequest -Uri 'https://vpn.ninitux.com/uninstall.ps1' -UseB
 $body = $response.Content
 if ($body -is [byte[]]) { $body = [Text.Encoding]::UTF8.GetString($body) }
 & ([ScriptBlock]::Create([string]$body)) @params
+exit $LASTEXITCODE
 '@
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($bootstrap.Replace('__FLAGS__', [string]$flags)))
     $shell = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
-    Start-Process -FilePath $shell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded"
-    exit 0
+    try {
+        $child = Start-Process -FilePath $shell -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded" -Wait -PassThru -ErrorAction Stop
+        try { exit $child.ExitCode } finally { $child.Dispose() }
+    } catch {
+        Err "Could not run the elevated uninstaller: $_"
+        exit 1
+    }
 }
 
 Say "VPNRouter uninstaller running as Administrator"
@@ -113,6 +119,7 @@ if ([IO.File]::Exists($stop) -and [IO.File]::Exists($maintenance)) {
         & $sc delete mullvad-split-tunnel
     }
 }
+$incomplete = $false
 if ($Purge) {
     # Web publication embeds the release's own guard for installations predating the helper.
     $embedded = '__VPNROUTER_MAINTENANCE_BASE64__'
@@ -128,32 +135,46 @@ if ($Purge) {
             & $ps -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $maintenance -Edition VPNRouter -Operation $operation
         } else {
             Warn "Retained $DataRoot and the Zapret runtime. Run the current published uninstaller with -Purge to check ownership."
+            $incomplete = $true
             break
         }
-        if ($LASTEXITCODE -ne 0) { Warn "Retained files for $operation. See the preceding ownership diagnostic." }
+        if ($LASTEXITCODE -ne 0) {
+            Warn "Retained files for $operation. See the preceding ownership diagnostic."
+            $incomplete = $true
+        }
     }
 }
 
-if (Test-Path $InstallRoot) {
-    Say "Removing $InstallRoot..."
-    try {
-        Remove-Item $InstallRoot -Recurse -Force -ErrorAction Stop
+try {
+    if (!$incomplete -and (Test-Path -LiteralPath $InstallRoot -ErrorAction Stop)) {
+        Say "Removing $InstallRoot..."
+        Remove-Item -LiteralPath $InstallRoot -Recurse -Force -ErrorAction Stop
+        if (Test-Path -LiteralPath $InstallRoot -ErrorAction Stop) { throw 'Installation directory still exists.' }
         Ok "Removed $InstallRoot"
-    } catch {
-        Warn "Could not remove $InstallRoot cleanly: $_"
-        Warn "A file may still be locked. Re-run uninstaller after reboot."
     }
+} catch {
+    Warn "Could not remove $InstallRoot cleanly: $_"
+    $incomplete = $true
 }
 
-$lnkPath = Join-Path $StartMenuDir "VPNRouter.lnk"
-if (Test-Path $lnkPath) {
-    Remove-Item $lnkPath -Force -ErrorAction SilentlyContinue
-    Ok "Removed Start Menu shortcut"
+if ($incomplete) {
+    Err 'VPNRouter was partially uninstalled. The uninstall entry was kept so you can retry after closing VPNRouter or rebooting.'
+    exit 1
 }
 
-if (Test-Path $UninstallKey) {
-    Remove-Item -Path $UninstallKey -Recurse -Force -ErrorAction SilentlyContinue
-    Ok "Removed Add/Remove Programs entry"
+try {
+    $lnkPath = Join-Path $StartMenuDir "VPNRouter.lnk"
+    if (Test-Path -LiteralPath $lnkPath -ErrorAction Stop) {
+        Remove-Item -LiteralPath $lnkPath -Force -ErrorAction Stop
+        Ok "Removed Start Menu shortcut"
+    }
+    if (Test-Path -LiteralPath $UninstallKey -ErrorAction Stop) {
+        Remove-Item -LiteralPath $UninstallKey -Recurse -Force -ErrorAction Stop
+        Ok "Removed Add/Remove Programs entry"
+    }
+} catch {
+    Err "VPNRouter was partially uninstalled. Could not remove its shortcuts or registration: $_"
+    exit 1
 }
 
 Say "Removing Explorer context-menu entry..."
@@ -188,3 +209,4 @@ if (!$Purge -and (Test-Path -LiteralPath $DataRoot)) { Say "Preserved user data 
 Write-Host ""
 Ok "VPNRouter uninstalled"
 Write-Host ""
+exit 0
