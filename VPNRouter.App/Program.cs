@@ -90,6 +90,9 @@ sealed class Program
 #endif
 
         InitializeLogging();
+        if (OperatingSystem.IsLinux() && !Services.SingleInstance.TryAcquireOrSignal(Log.Logger))
+            return;
+
         RecordLaunchAttempt();
 
 #if PLATFORM_WINDOWS

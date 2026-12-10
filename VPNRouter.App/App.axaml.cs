@@ -92,7 +92,7 @@ public partial class App : Application
             {
                 if (_viewModel?.IsShutdownPrepared == true) return;
                 e.Cancel = true;
-                if (e.CloseReason == WindowCloseReason.WindowClosing)
+                if (e.CloseReason == WindowCloseReason.WindowClosing || !OperatingSystem.IsWindows())
                     HideToTray(mainWindow);
                 else
                     mainWindow.Hide();
@@ -135,7 +135,9 @@ public partial class App : Application
                 try { Serilog.Log.CloseAndFlush(); } catch { }
             };
 
-            if (Program.StartMinimized)
+            if (Program.StartMinimized && !OperatingSystem.IsWindows())
+                HideToTray(mainWindow);
+            else if (Program.StartMinimized)
                 mainWindow.Hide();
             else
                 mainWindow.Show();
@@ -233,11 +235,12 @@ public partial class App : Application
     // The user closed the window: hide it to the tray only while the shell really shows our icon, otherwise keep it on the taskbar (see TrayGuard).
     private void HideToTray(Window window)
     {
-        var registered = _trayIcon is null ? null : VPNRouter.App.Services.TrayGuard.EnsureIconRegistered(_trayIcon, Serilog.Log.Logger);
+        var registered = _trayIcon is null ? false : VPNRouter.App.Services.TrayGuard.EnsureIconRegistered(_trayIcon, Serilog.Log.Logger);
         if (VPNRouter.App.Services.TrayGuard.DecideClose(registered) == VPNRouter.App.Services.TrayCloseAction.MinimizeToTaskbar)
         {
             Serilog.Log.Warning("[Tray] the icon cannot be added to the notification area; window minimized to the taskbar instead of hidden");
             window.WindowState = WindowState.Minimized;
+            if (!window.IsVisible) window.Show();
             _trayMemoryTrimmer?.ScheduleTrim();
             return;
         }

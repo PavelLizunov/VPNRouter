@@ -139,6 +139,7 @@ if ($Version -match '-r\d+$') { $stubChannel = "prerelease" } else { $stubChanne
 $stubEdition = if (!$env:VPNRouterEdition -or $env:VPNRouterEdition -eq 'Standard') { 'Standard' }
                elseif ($env:VPNRouterEdition -eq 'Business') { 'Business' } else { 'Unknown' }
 $stubLdflags = "-s -w -H windowsgui -X main.ChannelHint=$stubChannel -X main.RepairEdition=$stubEdition"
+if (!$SingBoxPath) { $stubLdflags += " -X main.ExpectedSingBoxVersion=v$SingBoxVersion" }
 Push-Location "$Root\VPNRouter.GUI"
 go build -ldflags="$stubLdflags" -o $stubExe . 2>&1 | Out-Null
 $stubExitCode = $LASTEXITCODE

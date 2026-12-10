@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using VPNRouter.Core.Services;
+using VPNRouter.App.ViewModels.Internals;
 using VPNRouter.App.Localization;
 
 namespace VPNRouter.App.ViewModels;
@@ -435,33 +436,67 @@ public partial class MainWindowViewModel
 
     internal bool IsZapretV1OwnedOrRunning() => IsZapretRunning();
 
-    internal bool TryStopOwnedZapretV1ForSwitch()
+#if PLATFORM_WINDOWS
+    internal bool TrySuspendOwnedZapretV1ForSwitch(out Action? restore)
     {
-        if (IsZapretDownloading || IsZapretProbing || IsZapretActionRunning)
+        restore = null;
+        if (IsZapretDownloading || IsZapretProbing || IsZapretActionRunning
+            || StartZapretWithSelectedStrategyCommand.IsRunning || ToggleZapretCommand.IsRunning)
         {
             Zapret2Vm.ZapretStatus = Core.Localization.Strings.ZapretRestartPending;
             return false;
         }
-#if PLATFORM_WINDOWS
         ReconcileOwnedZapretExit();
         if (_zapretStopPending)
         {
             Zapret2Vm.ZapretStatus = Core.Localization.Strings.ZapretStopPending;
             return false;
         }
-        if (ZapretEnabled || IsZapretRunning())
+        if (!ZapretEnabled && !IsZapretRunning()) return true;
+
+        Action? restart;
+        try { restart = _zapret?.SuspendOwnedStrategy(); }
+        catch (InvalidOperationException ex)
         {
-            if (!StopZapret())
-            {
-                Zapret2Vm.ZapretStatus = Core.Localization.Strings.ZapretStopPending;
-                return false;
-            }
-            ClearZapretRunningState();
-            SaveSettings();
+            _logger.Warning(ex, "[VM] Could not suspend Zapret for the edition switch");
+            SetZapretStopPending(true);
+            Zapret2Vm.ZapretStatus = Core.Localization.Strings.ZapretStopPending;
+            return false;
         }
-#endif
+
+        var strategy = ZapretWinningStrategy;
+        var (passed, total) = (ZapretProbePassCount, ZapretProbeTotalCount);
+        if (restart != null)
+        {
+            restore = () =>
+            {
+                if (_disposed || _restartReserved) return;
+                try
+                {
+                    restart();
+                    if (_zapret?.Pid is int pid)
+                    {
+                        MarkOwnedZapretActive();
+                        ZapretWinningStrategy = strategy;
+                        (ZapretProbePassCount, ZapretProbeTotalCount) = (passed, total);
+                        ZapretStatus = Strings.ZapretRunningSelected(strategy, pid);
+                    }
+                    else if (!StopZapret()) return;
+                    else ZapretStatus = Strings.ZapretSelectedStrategyFailed(strategy);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warning(ex, "[VM] Could not restore Zapret after the edition switch failed");
+                    ZapretStatus = Strings.ZapretSelectedStrategyFailed(strategy) + " (" + ex.Message + ")";
+                }
+                SaveSettings();
+            };
+        }
+        ClearZapretRunningState();
+        SaveSettings();
         return true;
     }
+#endif
 
     private bool StopZapret()
     {
@@ -741,7 +776,6 @@ public partial class MainWindowViewModel
             SaveSettings();
             return;
         }
-        if (!Zapret2Vm.TryStopOwnedForSwitch()) return;
 
         if (!VPNRouter.Core.Services.ZapretUpdater.IsInstalled())
         {
@@ -749,6 +783,8 @@ public partial class MainWindowViewModel
             if (_disposed || _restartReserved || !VPNRouter.Core.Services.ZapretUpdater.IsInstalled()) return;
         }
 
+        Action? restore = null;
+        IDisposable? packagePin = null;
         try
         {
             if (_zapret == null)
@@ -759,27 +795,27 @@ public partial class MainWindowViewModel
             var strategyName = ZapretStrategyIndex >= 0 && ZapretStrategyIndex < ZapretStrategies.Count
                 ? ZapretStrategies[ZapretStrategyIndex] : "multisplit";
 
-            if (strategyName == "custom")
+            packagePin = ZapretRuntimeDirectory.TryLockInstallation(ZapretRuntimeDirectory.Root);
+            if (packagePin == null)
             {
-                _zapret.Start(ZapretCustomArgs);
+                ZapretStatus = ZapretDownloadBusyStatus;
+                return;
             }
-            else if (strategyName == "multisplit" || strategyName == "fake+multisplit")
+            var parsed = _parsedStrategies.FirstOrDefault(s => s.Name == strategyName);
+            if (parsed == null && strategyName is not ("custom" or "multisplit" or "fake+multisplit"))
             {
-                _zapret.Start(ZapretManager.BuildLegacyArgs(strategyName));
+                ZapretStatus = $"Strategy not found: {strategyName}";
+                return;
             }
-            else
+            var args = strategyName switch
             {
-                var parsed = _parsedStrategies.FirstOrDefault(s => s.Name == strategyName);
-                if (parsed == null)
-                {
-                    ZapretStatus = $"Strategy not found: {strategyName}";
-                    return;
-                }
-                if (!string.IsNullOrEmpty(parsed.BatPath) && File.Exists(parsed.BatPath))
-                    _zapret.StartFromBat(parsed.BatPath, parsed.Arguments);
-                else
-                    _zapret.Start(parsed.Arguments);
-            }
+                "custom" => ZapretCustomArgs,
+                "multisplit" or "fake+multisplit" => ZapretManager.BuildLegacyArgs(strategyName),
+                _ => parsed!.Arguments,
+            };
+            var launch = _zapret.PrepareStrategyStart(parsed?.BatPath, args, verifyPackage: Zapret2Vm.IsRunning());
+            if (!Zapret2Vm.TrySuspendOwnedForSwitch(out restore)) return;
+            launch();
 
             await Task.Delay(1500);
             if (_zapret.Pid is int pid)
@@ -808,6 +844,11 @@ public partial class MainWindowViewModel
             _logger.Error(ex, "[VM] Zapret start failed");
             ZapretStatus = $"Error: {ex.Message}";
             ZapretEnabled = false;
+        }
+        finally
+        {
+            using (packagePin)
+                if (_zapret != null) ZapretEditionSwitch.RestoreIfFailed(restore, ZapretEnabled, _zapret, StopZapret);
         }
 #endif
     }
@@ -847,8 +888,7 @@ public partial class MainWindowViewModel
             SaveSettings();
             return;
         }
-        if (!Zapret2Vm.TryStopOwnedForSwitch()) return;
-        if (ReportOtherZapretInstance()) return;
+        if (!Zapret2Vm.IsRunning() && ReportOtherZapretInstance()) return;
 
         bool installed = false;
         bool needsRepair = false;
@@ -923,7 +963,7 @@ public partial class MainWindowViewModel
             {
                 if ((ZapretRuntimeDirectory.TestRoot == null && !ZapretAutoStrategy.IsRunningAsAdmin()) ||
                     _zapret is not { HasOwnedProcess: false } || _zapret.HasDriverConflict() ||
-                    ZapretAutoStrategy.AnyWinwsRunning() ||
+                    (!Zapret2Vm.IsRunning() && ZapretAutoStrategy.AnyWinwsRunning()) ||
                     !ZapretRuntimeDirectory.WithPackage(ZapretUpdater.HasUsableInstalledPackage))
                     return;
                 _logger.Information("[VM] OneTap: continuing with installed Zapret after update failure");
@@ -1023,7 +1063,6 @@ public partial class MainWindowViewModel
         if (!IsZapretMagicButtonEnabled || _disposed) return;
         ReconcileOwnedZapretExit();
         if (_zapretStopPending) return;
-        if (!Zapret2Vm.TryStopOwnedForSwitch()) return;
         if (_zapret == null)
         {
             _zapret = new ZapretManager(_logger);
@@ -1032,32 +1071,34 @@ public partial class MainWindowViewModel
 
         ZapretStatus = Strings.ZapretStartingSelected(strategyName);
 
+        Action? restore = null;
+        IDisposable? packagePin = null;
         try
         {
             var parsed = _parsedStrategies.FirstOrDefault(s => s.Name == strategyName);
-            if (parsed == null)
+            if (parsed == null && string.IsNullOrWhiteSpace(ZapretCustomArgs))
             {
-                if (string.IsNullOrWhiteSpace(ZapretCustomArgs))
-                {
-                    _logger.Warning(
-                        "[VM] Selected strategy {Name} not in parsed list AND ZapretCustomArgs is empty — refusing to spawn winws with no args",
-                        strategyName);
-                    ZapretStatus = IsRussian
-                        ? $"Стратегия «{strategyName}» не настроена (пустые аргументы). Выбери другую."
-                        : $"Strategy '{strategyName}' is not configured (empty arguments). Pick another.";
-                    return;
-                }
-                _logger.Warning("[VM] Selected strategy {Name} not in parsed list — using custom args path", strategyName);
-                _zapret!.Start(ZapretCustomArgs);
+                ZapretStatus = IsRussian
+                    ? $"Стратегия «{strategyName}» не настроена (пустые аргументы). Выбери другую."
+                    : $"Strategy '{strategyName}' is not configured (empty arguments). Pick another.";
+                return;
             }
-            else if (!string.IsNullOrEmpty(parsed.BatPath) && File.Exists(parsed.BatPath))
+            var root = ZapretRuntimeDirectory.Root;
+            if (!Directory.Exists(root))
             {
-                _zapret!.StartFromBat(parsed.BatPath, parsed.Arguments);
+                ZapretStatus = Core.Localization.Strings.ZapretRepairPackage;
+                return;
             }
-            else
+            packagePin = ZapretRuntimeDirectory.TryLockInstallation(root);
+            if (packagePin == null)
             {
-                _zapret!.Start(parsed.Arguments);
+                ZapretStatus = ZapretDownloadBusyStatus;
+                return;
             }
+            var launch = _zapret.PrepareStrategyStart(parsed?.BatPath, parsed?.Arguments ?? ZapretCustomArgs,
+                verifyPackage: Zapret2Vm.IsRunning());
+            if (!Zapret2Vm.TrySuspendOwnedForSwitch(out restore)) return;
+            launch();
 
             await Task.Delay(1500);
             if (_zapret.Pid is int pid)
@@ -1086,6 +1127,11 @@ public partial class MainWindowViewModel
             _logger.Error(ex, "[VM] StartZapretWithSelectedStrategy threw");
             if (ex is InvalidOperationException) RefreshZapretConflictBanner();
             ZapretStatus = Strings.ZapretSelectedStrategyFailed(strategyName) + " (" + ex.Message + ")";
+        }
+        finally
+        {
+            using (packagePin)
+                ZapretEditionSwitch.RestoreIfFailed(restore, ZapretEnabled, _zapret, StopZapret);
         }
         NotifyZapretSummaryChanged();
 #else
@@ -1199,7 +1245,6 @@ public partial class MainWindowViewModel
     {
 #if PLATFORM_WINDOWS
         if (!IsZapretMagicButtonEnabled || _disposed) return;
-        if (!Zapret2Vm.TryStopOwnedForSwitch()) return;
         _forceFreshProbe = true;
         try
         {
@@ -1232,7 +1277,7 @@ public partial class MainWindowViewModel
     private async Task ProbeAndStartZapretAsync(bool packagePinned = false)
     {
         if (!IsZapretMagicButtonEnabled || _disposed) return;
-        if (ReportOtherZapretInstance()) return;
+        if (!Zapret2Vm.IsRunning() && ReportOtherZapretInstance()) return;
         if (_zapret == null)
         {
             _zapret = new ZapretManager(_logger);
@@ -1245,6 +1290,8 @@ public partial class MainWindowViewModel
         IsZapretProbing = true;
         _suppressZapretAvToast = true;
         StartZapretProbeElapsedTimer();
+        Action? restore = null;
+        IDisposable? installLock = null;
         try
         {
             if (ZapretRuntimeDirectory.TestRoot == null && !ZapretAutoStrategy.IsRunningAsAdmin())
@@ -1257,7 +1304,7 @@ public partial class MainWindowViewModel
                 ReportSweepWithoutWinner("missing_package");
                 return;
             }
-            using var installLock = packagePinned ? null : ZapretRuntimeDirectory.LockInstallation(ZapretRuntimeDirectory.Root);
+            installLock = packagePinned ? null : ZapretRuntimeDirectory.LockInstallation(ZapretRuntimeDirectory.Root);
             if (!ZapretUpdater.IsInstalled())
             {
                 ReportSweepWithoutWinner("missing_package");
@@ -1269,6 +1316,13 @@ public partial class MainWindowViewModel
                 RefreshZapretConflictBanner();
                 return;
             }
+            if (Zapret2Vm.IsRunning() && !ZapretRuntimeDirectory.WithPackage(ZapretUpdater.HasUsableInstalledPackage))
+            {
+                ReportSweepWithoutWinner("missing_package");
+                return;
+            }
+            if (!Zapret2Vm.TrySuspendOwnedForSwitch(out restore) || ReportOtherZapretInstance()) return;
+
             if (_forceFreshProbe && (ZapretEnabled || IsZapretRunning()))
             {
                 if (!StopZapret()) return;
@@ -1335,6 +1389,9 @@ public partial class MainWindowViewModel
         }
         finally
         {
+            using (installLock)
+                ZapretEditionSwitch.RestoreIfFailed(restore, ZapretEnabled, _zapret, StopZapret);
+
             _zapretProbeCts = null;
             IsZapretProbing = false;
             _suppressZapretAvToast = false;
