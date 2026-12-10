@@ -263,7 +263,7 @@ public static class SingleInstance
     }
 
     private static ValueTask<int> ReadFieldAsync(Stream stream, byte[] buffer, CancellationToken ct) =>
-        stream.ReadAtLeastAsync(buffer, buffer.Length, throwIfEndOfStream: false, cancellationToken: ct);
+        stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken: ct);
 
     private static async Task<string?> ReadStringAsync(Stream stream, int length, CancellationToken ct)
     {
