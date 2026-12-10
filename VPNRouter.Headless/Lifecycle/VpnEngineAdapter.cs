@@ -71,10 +71,10 @@ public sealed class VpnEngineAdapter : ILifecycleEngine
         return _engine.StartAsync(settings, ct);
     }
 
-    public Task<bool> ApplyAsync(AppSettings settings, CancellationToken ct)
+    public Task<TunnelApplyOutcome> ApplyAsync(AppSettings settings, CancellationToken ct)
     {
         using var _ = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
-        return _engine.ApplyAsync(settings, ct);
+        return _engine.ApplyWithOutcomeAsync(settings, ct);
     }
 
     public void Stop()

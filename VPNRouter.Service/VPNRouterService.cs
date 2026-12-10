@@ -189,6 +189,14 @@ public class VPNRouterService : BackgroundService
             return;
         }
 
+        if (TunOwnershipLock.IsOwnedByAnyone())
+        {
+            _logger.LogInformation(
+                "[Service] TUN already owned by another VPNRouter process. Entering watcher mode.");
+            _startupComplete.TrySetResult();
+            return;
+        }
+
         _engine = VPNRouter.Core.Platform.PlatformServices
             .CreateVpnEngine(Serilog.Log.Logger);
         _engine.LaunchJournal = journal;
@@ -201,15 +209,6 @@ public class VPNRouterService : BackgroundService
             WriteEventLog($"sing-box restart attempt {attempt}/{max}", EventLogEntryType.Warning);
         _engine.Warning += msg =>
             _logger.LogWarning("[Service] {Warn}", msg);
-
-        if (TunOwnershipLock.IsOwnedByAnyone())
-        {
-            _logger.LogInformation(
-                "[Service] TUN already owned by another VPNRouter process — " +
-                "entering watcher mode, will not contend for sing-box.");
-            _startupComplete.TrySetResult();
-            return;
-        }
 
         var vpnStarted = false;
         try
@@ -473,10 +472,8 @@ public class VPNRouterService : BackgroundService
         }
         catch (OperationCanceledException) { }
 
-        try { _engine?.Stop(); }
-        catch (Exception ex) { _logger.LogWarning(ex, "[Service] _engine.Stop failed (non-fatal)"); }
-        try { _engine?.Dispose(); }
-        catch (Exception ex) { _logger.LogWarning(ex, "[Service] _engine.Dispose failed (non-fatal)"); }
+        try { _engine?.DisposeOwnedSession(); }
+        catch (Exception ex) { _logger.LogWarning(ex, "[Service] Owned VPN session shutdown failed (non-fatal)"); }
         await zapretStopped;
         try { _tgProxy?.Stop(); }
         catch (Exception ex) { _logger.LogWarning(ex, "[Service] _tgProxy.Stop failed (non-fatal)"); }

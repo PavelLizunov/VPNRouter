@@ -111,17 +111,8 @@ public class StartCommand : AsyncCommand<StartSettings>
             return 1;
         }
 
-        VPNRouter.Core.Services.FirewallManager.TryCleanupOrphanedRulesSafe(Serilog.Log.Logger);
-
-        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-        {
-            try
-            {
-                if (!VPNRouter.Core.Services.TunOwnershipLock.IsOwnedByAnyone())
-                    VPNRouter.Core.Services.FirewallManager.TryCleanupOrphanedRulesSafe(Serilog.Log.Logger);
-            }
-            catch { }
-        };
+        FirewallManager.TryCleanupUnownedRules(Serilog.Log.Logger);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => FirewallManager.TryCleanupUnownedRules(Serilog.Log.Logger);
 
         using var engine = VPNRouter.Core.Platform.PlatformServices
             .CreateVpnEngine(Serilog.Log.Logger);
@@ -393,10 +384,7 @@ public class StartCommand : AsyncCommand<StartSettings>
                 configJson = ConfigGenerator.Serialize(sbConfig);
             }
 
-            var configDir = Environment.ExpandEnvironmentVariables(@"%ProgramData%\VPNRouter\config");
-            Directory.CreateDirectory(configDir);
-            var configPath = Path.Combine(configDir, "current.json");
-            AppPaths.WritePrivateText(configPath, configJson);
+            var configPath = AppPaths.WriteSingBoxConfigPreview(configJson);
 
             AnsiConsole.MarkupLine($"[green]✔[/] Config written to: [grey]{configPath}[/]");
             AnsiConsole.MarkupLine("[cyan]Dry run complete — sing-box not started.[/]");

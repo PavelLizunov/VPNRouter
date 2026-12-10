@@ -105,8 +105,8 @@ public static class WindowsDnsHardening
             case DnsLockdownAction.Disable:
                 _lockdownEffective = false;
                 log.Information(
-                    "[DnsHardening] DnsLeakLockdown lifted (fail-open) — tunnel not serving; " +
-                    "DNS restored so the user keeps internet while the VPN is down / reconnecting");
+                    "[DnsHardening] DnsLeakLockdown lifted ({Reason})",
+                    settingEnabled ? "tunnel not serving" : "disabled in settings");
                 _ = QueueLockdown(async () =>
                 {
                     try { await FirewallManager.DisableDnsLockdownAsync(log); }
