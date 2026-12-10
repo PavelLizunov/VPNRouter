@@ -11,8 +11,10 @@ public sealed class ReleaseToolingContractTests
         Assert.Contains("https://vpn.ninitux.com/install.ps1", cmd);
         Assert.Contains("-Repair", cmd);
         Assert.DoesNotContain("%TEMP%", cmd, StringComparison.OrdinalIgnoreCase);
-        AssertOrder(installer, "$actualSha -ne $expectedSha", "Expand-Archive", "Copy-Item -Destination $InstallRoot",
-            "--migrate-zapret", "if ($Repair) {", "'VPNRouter.CLI.exe') doctor", "Add-MpPreference");
+        AssertOrder(installer, "$actualSha -ne $expectedSha", "Expand-Archive", "$repairLock = Open-InstallerLock",
+            "Save-OverwrittenPayload $publication $source $destination", "Copy-Item -Destination $destination",
+            "Assert-PayloadCopy $source $destination", "--migrate-zapret", "if ($Repair) {",
+            "'VPNRouter.CLI.exe') doctor", "Add-MpPreference");
     }
 
     [Fact]
@@ -406,8 +408,9 @@ public sealed class ReleaseToolingContractTests
         var cleanupStart = script.LastIndexOf("} finally {", StringComparison.Ordinal);
         Assert.True(cleanupStart > extractEnd);
         AssertOrder(script[cleanupStart..],
+            "Close-PayloadPublication $publication",
             "$repairLock.Dispose()",
-            "if (-not $keepStaging) { Remove-Item -LiteralPath $stagingDir -Recurse -Force");
+            "Remove-Item -LiteralPath $stagingDir -Recurse -Force");
         Assert.DoesNotContain("$env:TEMP", verification);
         Assert.DoesNotContain("$env:ProgramFiles", script);
         Assert.DoesNotContain("$env:ProgramData", script);
@@ -421,7 +424,7 @@ public sealed class ReleaseToolingContractTests
     }
 
     [Fact]
-    public void WindowsInstaller_StopsTheDriverAndChecksThePayloadBeforeWipingTheInstallation()
+    public void WindowsInstaller_StopsTheDriverBeforeBackingUpAndVerifyingTheReplacement()
     {
         // The web installer is also what SelfRepair and the launcher stub run to repair a broken install. It used to wipe the
         // install folder first and extract afterwards; the loaded split-tunnel driver kept its .sys file locked, the extraction
@@ -435,17 +438,23 @@ public sealed class ReleaseToolingContractTests
             "if ($LASTEXITCODE -ne 0) { throw",
             "Get-CimInstance Win32_SystemDriver -Filter \"Name='mullvad-split-tunnel'\"",
             "Stop-Service -Name 'mullvad-split-tunnel' -ErrorAction Stop",
-            "Get-ChildItem -LiteralPath $InstallRoot -Force | ForEach-Object",
-            "Copy-Item -Destination $InstallRoot -Recurse -Force -ErrorAction Stop",
+            "if (!$driverStopped) { throw",
+            "Save-PayloadPath $publication $entry.FullName",
+            "Save-OverwrittenPayload $publication $source $destination",
+            "Copy-Item -Destination $destination -Recurse -Force -ErrorAction Stop",
+            "Assert-PayloadCopy $source $destination",
             "-ArgumentList '--migrate-zapret'");
         Assert.DoesNotContain("-DestinationPath $InstallRoot", script, StringComparison.Ordinal);
         Assert.Contains("Join-Path $AppDir 'driver\\mullvad-split-tunnel.sys'", script, StringComparison.Ordinal);
+        AssertOrder(script, "if (!$payloadCommitted)", "Restore-PayloadPublication $publication",
+            "if ($svcWasRunning) { Start-OwnService }", "Close-PayloadPublication $publication");
     }
 
     [Theory]
     [InlineData("Test-InstallerPrepare.ps1")]
     [InlineData("Test-RepairEnvironment.ps1")]
     [InlineData("Test-InstallerRepair.ps1")]
+    [InlineData("Test-WindowsUpdatePublisher.ps1")]
     [InlineData("Test-RollbackRelaunch.ps1")]
     [InlineData("Test-DeferredRollback.ps1")]
     public async Task WindowsMaintenanceFixtureCompletes(string fixture)
