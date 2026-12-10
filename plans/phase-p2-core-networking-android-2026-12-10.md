@@ -47,3 +47,20 @@ Rollback is a revert of the task code commit.
   parsing. The scoped diff passed `git diff --check`. The Release build and
   test gates are assigned to the PR workflows. Independent review and device
   behavior have no verification evidence in this worker.
+
+## Final TUN admission follow-up
+
+Review of PR #804 at 188827c0 found that the last network check ran on the
+lifecycle executor before libbox invoked the platform callback. The verified
+network can change in that interval. Recheck it at the first
+VpnService.Builder.establish() boundary and preserve the typed interruption
+reason if JNI propagates the callback failure. Keep the existing early
+check and later opens of an already admitted session. The existing Android
+lifecycle test will pin the ordering. Validate the updated head in hosted
+Android compile and test workflows. Revert the follow-up commit to roll back.
+
+The Android callback checks the probed handle immediately before first TUN
+establishment, and the lifecycle executor reports network interruption
+even when the native API wraps the callback error. Source-order verification
+failed on the original code and passed on the patch. Diff validation passed.
+Hosted gates and native device exercise remain pending.

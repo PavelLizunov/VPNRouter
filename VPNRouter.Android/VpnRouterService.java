@@ -46,6 +46,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.nekohasekai.libbox.CommandClient;
 import io.nekohasekai.libbox.CommandClientHandler;
@@ -740,6 +741,7 @@ public final class VpnRouterService extends VpnService {
         }
         String connectingEvent = serviceStateEvent;
         closeDetachedTunnel(previous, previousServer);
+        AtomicBoolean verifiedNetworkRejected = new AtomicBoolean();
         try {
             if (!start.current()) return;
             if (!closing.tracking() && !LibboxRuntime.isMainIdle()) {
@@ -765,7 +767,12 @@ public final class VpnRouterService extends VpnService {
                 reportFailure(REASON_VERIFIED_NETWORK_CHANGED, false);
                 return;
             }
-            startLibboxService(tunnelConfig, tileStart);
+            startLibboxService(tunnelConfig, tileStart, () -> {
+                if (!attempt.hasEstablishedTun() && !verifiedNetworkIsCurrent(verifiedNetwork)) {
+                    verifiedNetworkRejected.set(true);
+                    throw new IllegalStateException(REASON_VERIFIED_NETWORK_CHANGED);
+                }
+            });
             attempt.requireEstablishedTun();
             if (pendingProbeManagedDnstt && !DnsttReadyProbe.ready(start)) {
                 retireTunnel();
@@ -784,7 +791,8 @@ public final class VpnRouterService extends VpnService {
             })) startStatsPoller();
         } catch (Exception | LinkageError e) {
             retireTunnel();
-            if (!ended && start.current(permitted)) reportFailure("start-failed", false);
+            if (!ended && start.current(permitted))
+                reportFailure(verifiedNetworkRejected.get() ? REASON_VERIFIED_NETWORK_CHANGED : "start-failed", false);
         } finally {
             if (liveService != this) {
                 retireTunnel();
@@ -1052,9 +1060,9 @@ public final class VpnRouterService extends VpnService {
         }
     }
 
-    private void startLibboxService(String tunnelConfig, boolean tileStart) throws Exception {
+    private void startLibboxService(String tunnelConfig, boolean tileStart, Runnable verifyBeforeTun) throws Exception {
         VpnRouterPlatformInterface platform = new VpnRouterPlatformInterface(this, session, executingStart,
-                pendingPerAppMode, pendingPerAppPackages, tileStart);
+                pendingPerAppMode, pendingPerAppPackages, tileStart, verifyBeforeTun);
         commandServer = LibboxRuntime.startChecked(tunnelConfig, platform, true);
 
         Log.i(LOG_TAG, "libbox service started successfully");
@@ -1400,7 +1408,7 @@ public final class VpnRouterService extends VpnService {
     }
 
     private ParcelFileDescriptor establishTun(TunOptions options, String mode, String[] packages, AndroidTunnelStart start,
-                                               boolean tileStart) throws Exception {
+                                               boolean tileStart, Runnable verifyBeforeTun) throws Exception {
         Builder builder = new Builder()
                 .setSession("Virtual Penguin Network")
                 .setMtu(options.getMTU());
@@ -1479,6 +1487,7 @@ public final class VpnRouterService extends VpnService {
                 .put("RequestedMode", mode == null ? "off" : mode)
                 .put("RequestedPackages", new org.json.JSONArray(selected)).toString();
         requireMainStartPermitted(start);
+        if (establishedStart != start) verifyBeforeTun.run();
         ParcelFileDescriptor pfd = tileStart && establishedStart != start
                 ? start.establishTileTun(this::isTileSelectionSupported, builder::establish)
                 : builder.establish();
@@ -1560,26 +1569,28 @@ public final class VpnRouterService extends VpnService {
         private final String mode;
         private final String[] packages;
         private final boolean tileStart;
+        private final Runnable verifyBeforeTun;
 
         private InterfaceUpdateListener defaultListener;
         private ConnectivityManager.NetworkCallback defaultCallback;
         private boolean firstUpdateFired = false;
 
         VpnRouterPlatformInterface(VpnRouterService service, AndroidTunnelSession session, AndroidTunnelStart start,
-                                   String mode, String[] packages, boolean tileStart) {
+                                   String mode, String[] packages, boolean tileStart, Runnable verifyBeforeTun) {
             this.service = service;
             this.session = session;
             this.start = start;
             this.mode = mode;
             this.packages = packages == null ? null : packages.clone();
             this.tileStart = tileStart;
+            this.verifyBeforeTun = verifyBeforeTun;
         }
 
         @Override
         public int openTun(TunOptions options) throws Exception {
             ParcelFileDescriptor pfd = session.openTun(() -> {
                 service.requireMainStartPermitted(start);
-                return service.establishTun(options, mode, packages, start, tileStart);
+                return service.establishTun(options, mode, packages, start, tileStart, verifyBeforeTun);
             }, ParcelFileDescriptor::getFileDescriptor);
             service.requireMainStartPermitted(start);
             return pfd.getFd();

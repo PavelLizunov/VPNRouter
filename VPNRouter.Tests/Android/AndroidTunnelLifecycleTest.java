@@ -140,12 +140,20 @@ public final class AndroidTunnelLifecycleTest {
                 "AndroidTunnelSession attempt = new AndroidTunnelSession();", "session = attempt;",
                 "acquireConnectWakeLock();", "if (!start.current(permitted)) return;",
                 "if (!verifiedNetworkIsCurrent(verifiedNetwork))", "reportFailure(REASON_VERIFIED_NETWORK_CHANGED, false);",
-                "startLibboxService(tunnelConfig, tileStart);",
+                "startLibboxService(tunnelConfig, tileStart, () -> {",
+                "if (!attempt.hasEstablishedTun() && !verifiedNetworkIsCurrent(verifiedNetwork))",
+                "verifiedNetworkRejected.set(true);", "throw new IllegalStateException(REASON_VERIFIED_NETWORK_CHANGED);",
                 "attempt.requireEstablishedTun();", "if (pendingProbeManagedDnstt && !DnsttReadyProbe.ready(start)) {",
                 "retireTunnel();", "reportFailure(\"proxy-unreachable\", false);", "start.commit(permitted, () -> {",
                 "if (session != attempt)", "attempt.requireEstablishedTun();",
                 "persistLastGoodConfig();", "liveService = this;",
                 "writeVpnState(STATE_CONNECTED,", "setTunnelLive(true);", "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_UP))");
+        requireOrdered(start, "catch (Exception | LinkageError e)", "retireTunnel();",
+                "reportFailure(verifiedNetworkRejected.get() ? REASON_VERIFIED_NETWORK_CHANGED :");
+        requireOrdered(source, "private ParcelFileDescriptor establishTun(", "requireMainStartPermitted(start);",
+                "if (establishedStart != start) verifyBeforeTun.run();", "builder.establish();");
+        requireOrdered(source, "public int openTun(TunOptions options)", "session.openTun(() -> {",
+                "service.establishTun(options, mode, packages, start, tileStart, verifyBeforeTun)");
         String probe = start.substring(start.indexOf("class DnsttReadyProbe"));
         requireOrdered(probe, "new Thread(() -> probe.run(start)", "long startedAt = SystemClock.elapsedRealtime()",
                 "worker.start();", "start.awaitDnsttReadiness(startedAt, SystemClock::elapsedRealtime,",
