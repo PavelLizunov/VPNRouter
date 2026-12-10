@@ -337,28 +337,23 @@ app:
     }
 
     [Fact]
-    public void Yaml_MalformedYaml_RedactsSecretsAndPreservesStructure()
+    public void Yaml_MalformedYaml_OmitsMultilinePasswordAndRemainingContent()
     {
+        const string firstFragment = "fixture-first-line";
+        const string secondFragment = "fixture-second-line";
         var malformedYaml =
             "app:\n" +
             "  routing_mode: split\n" +
-            "  subscription_url: https://ninitux.com/api/v1/app/config/" + SubToken + "\n" +
-            "  uuid: " + Uuid + "\n" +
-            "  password: " + Password + "\n" +
-            "  bad_line: [unclosed quote \"foo\n" +
-            "  unknown_secret_key: " + PrivKey + "\n";
+            "  password: |\n" +
+            "    " + firstFragment + "\n" +
+            "    " + secondFragment + "\n" +
+            "  bad_line: [unterminated\n";
 
         var outp = DiagnosticsRedactor.RedactConfigYaml(malformedYaml);
 
-        Assert.DoesNotContain(SubToken, outp);
-        Assert.DoesNotContain(Uuid, outp);
-        Assert.DoesNotContain(Password, outp);
-        Assert.DoesNotContain(PrivKey, outp);
-
-        Assert.Contains("routing_mode: split", outp);
-        Assert.Contains("ninitux.com", outp);
-        Assert.Contains("bad_line: ***", outp);
-        Assert.Contains("unknown_secret_key: ***", outp);
+        Assert.Equal(DiagnosticsRedactor.OmittedOnParseFailure, outp);
+        Assert.DoesNotContain(firstFragment, outp);
+        Assert.DoesNotContain(secondFragment, outp);
     }
 
     [Fact]

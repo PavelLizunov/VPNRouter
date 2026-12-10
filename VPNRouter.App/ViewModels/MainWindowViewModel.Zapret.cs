@@ -103,7 +103,7 @@ public partial class MainWindowViewModel
 
     internal void RefreshZapretConflictBanner()
     {
-        if (_disposed || IsResolvingZapretConflict) return;
+        if (_disposed || IsResolvingZapretConflict || IsZapretConflictConfirming) return;
         var snapshot = ZapretConflictResolver.Inspect(CurrentOwnedZapretPid(), _logger);
         ZapretConflict = snapshot;
         if (!snapshot.HasConflict)
@@ -139,9 +139,10 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private async Task ConfirmResolveZapretConflictAsync()
     {
-        if (_disposed || IsResolvingZapretConflict || !ZapretConflict.HasConflict || !ZapretConflict.CanResolve)
+        if (_disposed || IsResolvingZapretConflict || !IsZapretConflictConfirming || !ZapretConflict.CanResolve)
             return;
 
+        var confirmedConflict = ZapretConflict;
         IsZapretConflictConfirming = false;
         IsResolvingZapretConflict = true;
         ZapretStatus = Strings.ZapretConflictResolving;
@@ -149,7 +150,7 @@ public partial class MainWindowViewModel
         try
         {
             var result = await ZapretConflictResolver.ResolveAsync(
-                ZapretConflict,
+                confirmedConflict,
                 CurrentOwnedZapretPid(),
                 _logger);
             ZapretConflict = result.RemainingConflict;

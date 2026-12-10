@@ -24,3 +24,11 @@ Prevent unprivileged modification of inputs used by the Windows service, restric
 4. Review: inspect the complete scoped diff. The assignment prohibits further delegation.
 5. UI: exercise the existing confirmation command through its headless ViewModel test.
 6. Characterization: N/A. The four changes intentionally alter behavior.
+
+## Outcome
+
+- The Inno installer replaces the data-directory DACL. The PowerShell installer uses the same principals when installing or restarting the service.
+- LocalSystem checks protected settings and sing-box paths, including the core used for feature detection. Existing settings or runtime files with unsafe ownership or ACLs cause refusal.
+- Diagnostics use a system-only process environment and retain a fixed notice in place of unparseable config contents. Zapret keeps the consent snapshot and rechecks registrations before mutation.
+- Source review and `git -c core.whitespace=cr-at-eol diff --check` passed. The PR provides hosted compilation and test results. No workstation build or test ran.
+- Independent review and live service installation were outside the delegated assignment. The Windows ACL cases use deterministic security descriptors and skip on Linux.

@@ -12,6 +12,14 @@ public static class AppPaths
         UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
     private static string? _dataDir;
+    private static readonly Lazy<bool> WindowsLocalSystem = new(() =>
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        using var identity = WindowsIdentity.GetCurrent();
+        return identity.IsSystem;
+    });
+
+    internal static bool IsWindowsLocalSystem => WindowsLocalSystem.Value;
 
     public static string DataDir => _dataDir ??= ResolveDataDir();
 
@@ -42,17 +50,43 @@ public static class AppPaths
     internal static string BundledSingBoxExePath => Path.Combine(AppContext.BaseDirectory,
         OperatingSystem.IsWindows() ? "sing-box.exe" : "sing-box");
 
-    internal static string DeployedSingBoxExePath(Models.SingBoxSettings? settings) =>
-        OperatingSystem.IsWindows() && settings != null
+    internal static string DeployedSingBoxExePath(Models.SingBoxSettings? settings)
+    {
+        var path = OperatingSystem.IsWindows() && settings != null
             ? Environment.ExpandEnvironmentVariables(settings.ExecutablePath)
             : SingBoxExePath;
+        return VerifyLocalSystemSingBoxPath(path);
+    }
+
+    internal static string VerifyLocalSystemSingBoxPath(string path)
+    {
+        if (!OperatingSystem.IsWindows() || !IsWindowsLocalSystem) return path;
+
+        // Program Files may grant the Windows servicing identity access to bundled binaries.
+        path = WindowsServicePathTrust.Verify(path, directory: false, allowMissing: true, trustServicingAccount: true);
+        WindowsServicePathTrust.Verify(Path.Combine(Path.GetDirectoryName(path)!, "libcronet.dll"),
+            directory: false, allowMissing: true, trustServicingAccount: true);
+        return path;
+    }
 
     // Startup keeps a same-size deployment and copies the bundle when the deployment is absent or differs.
     internal static string SingBoxDeploymentSource(string bundled, string deployed)
     {
+        bundled = VerifyLocalSystemSingBoxPath(bundled);
         var bundle = new FileInfo(bundled);
         var installed = new FileInfo(deployed);
         return bundle.Exists && (!installed.Exists || installed.Length != bundle.Length) ? bundled : deployed;
+    }
+
+    internal static void VerifyLocalSystemSettings()
+    {
+        VerifyLocalSystemPath(ConfigYamlPath, allowMissing: true);
+    }
+
+    internal static void VerifyLocalSystemPath(string path, bool directory = false, bool allowMissing = false)
+    {
+        if (OperatingSystem.IsWindows() && IsWindowsLocalSystem)
+            WindowsServicePathTrust.Verify(path, directory, allowMissing);
     }
 
     public static void EnsureDirectories()
@@ -71,6 +105,13 @@ public static class AppPaths
             return;
         }
 
+        if (OperatingSystem.IsWindows() && IsWindowsLocalSystem)
+        {
+            // Check existing deployment/config directories before creating or modifying their ACLs.
+            WindowsServicePathTrust.Verify(ConfigDir, directory: true, allowMissing: true);
+            WindowsServicePathTrust.Verify(BinDir, directory: true, allowMissing: true);
+        }
+
         Directory.CreateDirectory(ConfigDir);
         Directory.CreateDirectory(LogsDir);
         Directory.CreateDirectory(CacheDir);
@@ -78,7 +119,9 @@ public static class AppPaths
         Directory.CreateDirectory(ProfilesDir);
         Directory.CreateDirectory(GeoDir);
 
-        if (OperatingSystem.IsWindows())
+        VerifyLocalSystemPath(CurrentConfigPath, allowMissing: true);
+
+        if (OperatingSystem.IsWindows() && !IsWindowsLocalSystem)
         {
             TryRestrictWindowsDataDirAcl(DataDir);
             RestrictWindowsBinDirAcl(BinDir);
