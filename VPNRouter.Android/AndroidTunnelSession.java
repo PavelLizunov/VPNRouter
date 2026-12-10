@@ -40,9 +40,13 @@ final class AndroidTunnelSession {
         }
     }
 
+    synchronized boolean hasEstablishedTun() {
+        return establishedTun != null && establishedTun.valid();
+    }
+
     synchronized void requireEstablishedTun() {
         requireActive();
-        if (establishedTun == null || !establishedTun.valid()) throw new IllegalStateException("tun-not-established");
+        if (!hasEstablishedTun()) throw new IllegalStateException("tun-not-established");
     }
 
     private void requireActive() {

@@ -7,6 +7,7 @@ using Android.Content.PM;
 using Android.Graphics.Drawables;
 using Android.Util;
 using Avalonia.Media.Imaging;
+using VPNRouter.Core.Models;
 
 namespace VPNRouter.Android;
 
@@ -30,6 +31,21 @@ internal static class AppListLoader
     public static List<AppEntry> ListAllApps()
     {
         return Load(includeSystem: true, curatedHintAllowlist: null);
+    }
+
+    internal static string[] FindSharedUidPackages(string mode, IEnumerable<string> packages)
+    {
+        var ctx = Application.Context;
+        if (ctx?.PackageManager is not { } pm || ctx.PackageName is not { } ownPackage) return [];
+
+        int? PackageUid(string packageName)
+        {
+            try { return pm.GetApplicationInfo(packageName, 0)?.Uid; }
+            catch (PackageManager.NameNotFoundException) { return null; }
+        }
+
+        return AndroidPerAppPolicy.FindSharedUidPackages(mode, packages, ownPackage,
+            PackageUid, uid => pm.GetPackagesForUid(uid));
     }
 
     private static List<AppEntry> Load(bool includeSystem, HashSet<string>? curatedHintAllowlist)

@@ -55,6 +55,8 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     private const string ExtraConfigJson = "config_json";
     private const string ExtraColdStartOnly = "cold_start_only";
     private const string ExtraProbeManagedDnstt = "probe_managed_dnstt";
+    private const string ExtraVerifiedNetwork = "verified_network";
+    private const string ReasonVerifiedNetworkChanged = "verified-network-changed";
     private const string ExtraNotifText = "notif_text";
     private const string ExtraNotifDisconnect = "notif_disconnect";
     private const string ActionTunnelUp = "com.ninitux.vpnrouter.TUNNEL_UP";
@@ -92,6 +94,8 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     private const string ActiveSessionKey = "vpn_active_tunnel_session";
     private static AndroidTunnelEvent? _intentOwner;
     private static string? _connectingCommand;
+    private string? _networkRetriedCommand;
+    private string? _networkRetryEvent;
     internal static bool IsPreparing(AndroidTunnelEvent owner) => owner.OwnsCommand(_connectingCommand);
     private ISharedPreferences? _statePreferences;
 
@@ -491,7 +495,10 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
                 // The service may have announced completion between activity instances.
                 var state = AndroidStorage.ResolveVpnState();
                 if (ReadServiceEvent() != owner || state.State == VpnConnectionState.Connecting) return;
-                if (state.State == VpnConnectionState.Error)
+                if (state.State == VpnConnectionState.Error && state.Reason == ReasonVerifiedNetworkChanged &&
+                    owner.Command is { } command)
+                    RetryVerifiedConnect(command, owner.StateEvent);
+                else if (state.State == VpnConnectionState.Error)
                     PresentTunnelError(this, owner, Localization.TunnelError(state.Reason), false);
                 else SetIntent(AndroidStorage.HasConfirmedTunnel(), owner, refresh: true);
                 return;
@@ -619,7 +626,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         }
     }
 
-    internal static (long Handle, long Generation)? ReadAutoPickNetwork()
+    internal static AndroidVerifiedNetwork? ReadAutoPickNetwork()
     {
         try
         {
@@ -629,7 +636,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
                 activity.GetSystemService(ConnectivityService) is not ConnectivityManager manager ||
                 manager.ActiveNetwork is not { } active || generation != Interlocked.Read(ref _autoPickNetworkGeneration))
                 return null;
-            return (active.NetworkHandle, generation);
+            return new(active.NetworkHandle, generation);
         }
         catch (Exception) { return null; }
     }
@@ -643,7 +650,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         private static void Changed()
         {
             AdvanceAutoPickNetwork();
-            Avalonia.Threading.Dispatcher.UIThread.Post(AndroidApp.InvalidateAutoPickNetwork);
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => AndroidApp.InvalidateAutoPickNetwork());
         }
     }
 
@@ -691,8 +698,15 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
                     AndroidApp.RefreshPerAppSelection();
                     break;
                 case ActionTunnelError:
-                    PresentTunnelError(context, owner, Localization.TunnelError(intent?.GetStringExtra(ExtraErrorMessage)),
-                        intent?.GetBooleanExtra("previous_tunnel_active", false) == true);
+                    var reason = intent?.GetStringExtra(ExtraErrorMessage);
+                    var previousActive = intent?.GetBooleanExtra("previous_tunnel_active", false) == true;
+                    if (reason == ReasonVerifiedNetworkChanged && !previousActive && IsPreparing(owner) &&
+                        owner.Command is { } command && Instance is { } activity)
+                    {
+                        activity.RetryVerifiedConnect(command, owner.StateEvent);
+                        break;
+                    }
+                    PresentTunnelError(context, owner, Localization.TunnelError(reason), previousActive);
                     break;
                 case ActionStats:
                     if (_isActivityPaused) break;
@@ -1163,6 +1177,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         }
 
         VPNRouter.Core.Models.VlessServerEntry entry;
+        AndroidVerifiedNetwork? verifiedNetwork = null;
         try
         {
             string? testUri = null;
@@ -1200,13 +1215,14 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
                 if (!IntendedConnected && !VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel() &&
                     Avalonia.Application.Current is AndroidApp app)
                 {
-                    var error = await app.PrepareSubscriptionConnectAsync(command);
+                    var (error, network) = await app.PrepareSubscriptionConnectAsync(command);
                     if (!AndroidStorage.IsCurrentUiCommand(command)) return;
                     if (error != null)
                     {
                         ShowPreparationError(error);
                         return;
                     }
+                    verifiedNetwork = network;
                 }
                 var resolved = AndroidStorage.GetActiveServer(command);
                 if (resolved is null)
@@ -1266,10 +1282,27 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             return;
         }
 
-        origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null));
+        origin.CompletePreparation(ReadTunnelEvent, _ =>
+            DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null, verifiedNetwork));
     }
 
-    private void DispatchTunnelStart(string command, string configJson, bool coldStartOnly, bool probeManagedDnstt = false)
+    private void RetryVerifiedConnect(string command, string? serviceEvent = null)
+    {
+        if (!ReferenceEquals(Instance, this) || !AndroidStorage.IsCurrentUiCommand(command)) return;
+        if (_networkRetriedCommand == command)
+        {
+            if (serviceEvent != null && serviceEvent == _networkRetryEvent) return;
+            PresentStartError(Localization.TunnelError(ReasonVerifiedNetworkChanged), command);
+            return;
+        }
+        _networkRetriedCommand = command;
+        _networkRetryEvent = serviceEvent;
+        AndroidApp.InvalidateAutoPickNetwork(force: true);
+        StartTunnelService(command);
+    }
+
+    private void DispatchTunnelStart(string command, string configJson, bool coldStartOnly, bool probeManagedDnstt = false,
+        AndroidVerifiedNetwork? verifiedNetwork = null)
     {
         if (!AndroidStorage.IsCurrentUiCommand(command)) return;
 
@@ -1282,12 +1315,16 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             .PutExtra(AndroidStorage.UiCommandKey, command)
             .PutExtra(ExtraNotifText, Localization.NotifTunnelActive)
             .PutExtra(ExtraNotifDisconnect, Localization.NotifDisconnect);
+        if (verifiedNetwork is { } verified) intent.PutExtra(ExtraVerifiedNetwork, verified.Handle);
 
         try
         {
             if (!AndroidStorage.IsCurrentUiCommand(command)) return;
-            if (Build.VERSION.SdkInt >= BuildVersionCodes.O) StartForegroundService(intent);
-            else StartService(intent);
+            if (!AndroidVerifiedNetwork.TryDispatch(verifiedNetwork, ReadAutoPickNetwork, () =>
+            {
+                if (Build.VERSION.SdkInt >= BuildVersionCodes.O) StartForegroundService(intent);
+                else StartService(intent);
+            })) RetryVerifiedConnect(command);
         }
         catch (Exception ex)
         {
