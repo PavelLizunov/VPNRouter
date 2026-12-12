@@ -45,6 +45,9 @@ public partial class AndroidApp
         };
         for (int i = 0; i < 6; i++)
         {
+#if VPNROUTER_PLAY
+            if (i == AndroidStorage.UpdatesSettingsSubSection) continue;
+#endif
             var button = MakeSettingsSubSectionButton(i);
             // Custom routing rules are not wired into the Android tunnel: that page only holds a note, so no chip for it.
             if (i == 1) button.IsVisible = false;
@@ -97,7 +100,9 @@ public partial class AndroidApp
         1 => Localization.SettingsSectionRules,
         2 => Localization.SettingsSectionLeak,
         3 => Localization.SettingsSectionContent,
-        4 => Localization.SettingsSectionUpdates,
+#if !VPNROUTER_PLAY
+        AndroidStorage.UpdatesSettingsSubSection => Localization.SettingsSectionUpdates,
+#endif
         AutostartSubSection => Localization.SettingsSectionAutostart,
         _ => string.Empty,
     };
@@ -129,7 +134,9 @@ public partial class AndroidApp
         _settingsSubSectionPanels[1] = WrapSubSectionScroller(BuildSettingsRulesSection());
         _settingsSubSectionPanels[2] = WrapSubSectionScroller(BuildSettingsLeakSection());
         _settingsSubSectionPanels[3] = WrapSubSectionScroller(BuildSettingsContentSection());
-        _settingsSubSectionPanels[4] = WrapSubSectionScroller(BuildSettingsUpdatesSection());
+#if !VPNROUTER_PLAY
+        _settingsSubSectionPanels[AndroidStorage.UpdatesSettingsSubSection] = WrapSubSectionScroller(BuildSettingsUpdatesSection());
+#endif
 
         _settingsSubSectionPanels[AutostartSubSection] = WrapSubSectionScroller(BuildSettingsAutostartSection());
 
@@ -451,6 +458,7 @@ public partial class AndroidApp
         return WrapSection(stack);
     }
 
+#if !VPNROUTER_PLAY
     private Control BuildSettingsUpdatesSection()
     {
         var sectionTitle = MakeSectionTitle(Localization.SettingsSectionUpdates);
@@ -552,6 +560,7 @@ public partial class AndroidApp
         };
         return WrapSection(stack);
     }
+#endif
 
     private Control BuildSettingsAutostartSection()
     {
