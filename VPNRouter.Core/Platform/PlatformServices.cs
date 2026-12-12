@@ -1,8 +1,10 @@
 using Serilog;
 using VPNRouter.Core.Interfaces;
-using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
+#if !VPNROUTER_PLAY
+using VPNRouter.Core.Models;
 using VPNRouter.Core.Services.UpdateSources;
+#endif
 
 #if !PLATFORM_WINDOWS
 using VPNRouter.Core.Platform.macOS;
@@ -68,6 +70,7 @@ public static class PlatformServices
 #pragma warning restore CS0618
     }
 
+#if !VPNROUTER_PLAY
     public static IUpdateSource CreateUpdateSource(
         UpdateSettings settings,
         string currentVersion,
@@ -94,4 +97,5 @@ public static class PlatformServices
                 "pass an UpdateChecker instance (which implements IDesktopInstaller).");
         return new GitHubReleaseSource(settings, currentVersion, http, desktopInstaller);
     }
+#endif
 }

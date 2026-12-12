@@ -704,12 +704,17 @@ public static class AndroidStorage
         => SetString(KeyAdvancedActiveTab, tabName ?? "Servers");
 
     private const string KeySettingsActiveSubSection = "settings_active_subsection";
+    internal const int UpdatesSettingsSubSection = 4;
 
     public static int GetSettingsActiveSubSection()
     {
         var raw = GetString(KeySettingsActiveSubSection);
         if (string.IsNullOrEmpty(raw)) return 0;
-        return int.TryParse(raw, out var idx) && idx >= 0 && idx <= 5 ? idx : 0;
+        if (!int.TryParse(raw, out var idx) || idx < 0 || idx > 5) return 0;
+#if VPNROUTER_PLAY
+        if (idx == UpdatesSettingsSubSection) return 0;
+#endif
+        return idx;
     }
 
     public static bool SetSettingsActiveSubSection(int index)

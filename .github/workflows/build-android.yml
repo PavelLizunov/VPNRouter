@@ -229,6 +229,19 @@ jobs:
             exit 1
           fi
 
+      - name: Verify packaged GitHub distribution contracts
+        env:
+          APK: ${{ steps.apk.outputs.apk }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          MANIFEST="$(mktemp "$RUNNER_TEMP/android-release-manifest.XXXXXX")"
+          trap 'rm -f "$MANIFEST"' EXIT
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$APK" > "$MANIFEST"
+          python -B .github/scripts/verify_android_distribution.py --github-only \
+            --app-version-source VPNRouter.Core/AppVersion.cs --tag-version "$VERSION" \
+            --default-apk "$APK" "$MANIFEST"
+
       - name: Compute SHA256
         run: |
           set -euo pipefail
@@ -263,8 +276,9 @@ jobs:
         with:
           name: android-build-v${{ steps.version.outputs.version }}
           path: |
-            VPNRouter-v*-android-arm64.apk
-            VPNRouter-v*-android-arm64.apk.sha256
+            ${{ steps.apk.outputs.apk }}
+            ${{ steps.apk.outputs.apk }}.sha256
+          if-no-files-found: error
           retention-days: 30
 
       - name: Upload to GitHub Release

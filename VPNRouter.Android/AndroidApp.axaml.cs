@@ -100,7 +100,9 @@ public partial class AndroidApp : Avalonia.Application
     private Avalonia.Controls.Button? _menuExportDiagItem;
     private Avalonia.Controls.Button? _menuCopyLogPathItem;
     private Avalonia.Controls.Button? _menuViewCrashLogItem;
+#if !VPNROUTER_PLAY
     private Avalonia.Controls.Button? _menuUpdateCheckItem;
+#endif
     private Avalonia.Controls.Button? _menuResetSettingsItem;
     private Avalonia.Controls.Button? _menuVersionItem;
     private TextBlock? _menuAboutLabel;
@@ -124,6 +126,7 @@ public partial class AndroidApp : Avalonia.Application
     private Grid? _pageRoot;
     private double _imeBottom;
     private bool _imeVisible;
+#if !VPNROUTER_PLAY
     private Grid? _updateBannerFloating;
 
     private Border? _updateBanner;
@@ -131,6 +134,7 @@ public partial class AndroidApp : Avalonia.Application
     private TextBlock? _updateBannerSubtitle;
     private Avalonia.Controls.Button? _updateBannerAction;
     private Avalonia.Controls.Button? _updateBannerDismiss;
+#endif
 
     private Border? _logOverlay;
     private TextBlock? _logViewerContent;
@@ -146,8 +150,10 @@ public partial class AndroidApp : Avalonia.Application
     private Avalonia.Controls.ComboBox? _settingsDpiBypassMode;
     private Avalonia.Controls.ComboBox? _settingsDnsStrategy;
     private Avalonia.Controls.CheckBox? _settingsBlockAds;
+#if !VPNROUTER_PLAY
     private Avalonia.Controls.CheckBox? _settingsReceivePrereleases;
     private TextBlock? _settingsCurrentVersion;
+#endif
     private Avalonia.Controls.Button? _menuSettingsItem;
     private TextBlock? _reliabilityBatteryStatusLabel;
     private IconView? _reliabilityBatteryStatusIcon;
@@ -234,7 +240,9 @@ public partial class AndroidApp : Avalonia.Application
             UpdateConnectionState(MainActivity.IntendedConnected);
             ReloadServerList();
 
+#if !VPNROUTER_PLAY
             Avalonia.Threading.Dispatcher.UIThread.Post(() => { _ = RunUpdateCheckAsync(manual: false); });
+#endif
 
             MainActivity.SafeAreaChanged += OnMainActivitySafeAreaChanged;
             MainActivity.ImeChanged += (ime, visible) => Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyImeInset(ime, visible));
@@ -334,11 +342,13 @@ public partial class AndroidApp : Avalonia.Application
         if (_mainContentGrid != null)
             _mainContentGrid.Margin = new Thickness(16 + insets.Left, 10, 16 + insets.Right, insets.Bottom);
 
+#if !VPNROUTER_PLAY
         if (_updateBannerFloating is not null)
         {
             var top = Math.Max(16.0, insets.Top + 8.0);
             _updateBannerFloating.Margin = new Thickness(16, top, 16, 0);
         }
+#endif
 
         if (_menuFeedbackFloating is not null)
             _menuFeedbackFloating.Margin = new Thickness(16, 0, 16, Math.Max(16.0, insets.Bottom + 16.0));
@@ -436,7 +446,9 @@ public partial class AndroidApp : Avalonia.Application
         _menuFeedback.BindToken(TextBlock.ForegroundProperty, "TextMutedBrush");
         _menuFeedback.BindToken(TextBlock.BackgroundProperty, "SurfaceSunkenBrush");
 
+#if !VPNROUTER_PLAY
         BuildUpdateBanner(radiusMd);
+#endif
 
         var body = new StackPanel
         {
@@ -488,6 +500,7 @@ public partial class AndroidApp : Avalonia.Application
         var assistantOverlay = BuildHomeAssistantOverlay();
         RefreshHomeStrings();
 
+#if !VPNROUTER_PLAY
         _updateBannerFloating = new Grid
         {
             VerticalAlignment = VerticalAlignment.Top,
@@ -496,7 +509,7 @@ public partial class AndroidApp : Avalonia.Application
             Background = Brushes.Transparent,
             Children = { _updateBanner! },
         };
-        var updateBannerFloating = _updateBannerFloating;
+#endif
 
         _menuFeedbackFloating = new Grid
         {
@@ -516,7 +529,10 @@ public partial class AndroidApp : Avalonia.Application
         {
             Children = { _homeLayout, _advShellOverlay, _logOverlay, _aboutOverlay,
                          _cfgExportOverlay, _cfgImportOverlay, _profilesOverlay, _quickAddOverlay,
-                         updateBannerFloating, _menuFeedbackFloating, assistantOverlay }
+#if !VPNROUTER_PLAY
+                         _updateBannerFloating,
+#endif
+                         _menuFeedbackFloating, assistantOverlay }
         };
         _pageRoot.BindToken(Grid.BackgroundProperty, "SurfaceAppBrush");
         return _pageRoot;
@@ -608,8 +624,10 @@ public partial class AndroidApp : Avalonia.Application
                                            "TextPrimaryBrush", OnMenuExportDiagClicked, UiIcons.Upload);
         _menuCopyLogPathItem = null;
         _menuViewCrashLogItem = null;
+#if !VPNROUTER_PLAY
         _menuUpdateCheckItem = MakeMenuItem(Localization.MenuItemUpdateCheck,
                                             "TextPrimaryBrush", OnMenuUpdateCheckClicked, UiIcons.RefreshCw);
+#endif
         _menuExportConfigItem = null;
         _menuImportConfigItem = null;
         _menuResetSettingsItem = MakeMenuItem(Localization.MenuItemResetSettings,
@@ -672,7 +690,10 @@ public partial class AndroidApp : Avalonia.Application
                                       new Control[] { themeRow, langRow });
         AppendMenuSection(menuStack, Localization.MenuSectionDiagnostics,
                           new[] { _menuOpenLogItem, _menuExportDiagItem, _menuCheckLeaksItem,
-                                  _menuUpdateCheckItem });
+#if !VPNROUTER_PLAY
+                                  _menuUpdateCheckItem,
+#endif
+                          });
         AppendMenuSection(menuStack, Localization.MenuSectionTroubleshooting,
                           new[] { _menuHealthCheckItem, _menuRestartSafeModeItem,
                                   _menuResetSettingsItem });
@@ -1386,7 +1407,9 @@ public partial class AndroidApp : Avalonia.Application
         if (_menuExportDiagItem is not null) SetMenuItemText(_menuExportDiagItem, Localization.MenuItemExportDiag);
         if (_menuCopyLogPathItem is not null) SetMenuItemText(_menuCopyLogPathItem, Localization.MenuItemCopyLogPath);
         if (_menuViewCrashLogItem is not null) SetMenuItemText(_menuViewCrashLogItem, Localization.MenuItemViewCrashLog);
+#if !VPNROUTER_PLAY
         if (_menuUpdateCheckItem is not null) SetMenuItemText(_menuUpdateCheckItem, Localization.MenuItemUpdateCheck);
+#endif
         if (_menuResetSettingsItem is not null && !_resetConfirmPending)
             SetMenuItemText(_menuResetSettingsItem, Localization.MenuItemResetSettings);
         if (_menuAboutLabel is not null) _menuAboutLabel.Text = Localization.SmpMenuAbout;
@@ -1426,9 +1449,11 @@ public partial class AndroidApp : Avalonia.Application
         SetSubscriptionConnectProgress(_subscriptionConnectProgress);
         if (_ctaDisconnect is not null) _ctaDisconnect.Content = Localization.ButtonDisconnect;
         RefreshSubsLocalizedStrings();
+#if !VPNROUTER_PLAY
         if (_updateBannerDismiss is not null) _updateBannerDismiss.Content = Localization.UpdateButtonDismiss;
         if (_updateBannerSubtitle is not null && _updateBannerSubtitle.IsVisible)
             _updateBannerSubtitle.Text = Localization.UpdateBannerSubtitle;
+#endif
         RefreshServerListLocalizedStrings();
         RefreshQuickAddLocalization();
         RefreshHomeStrings();

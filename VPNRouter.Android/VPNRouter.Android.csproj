@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk" InitialTargets="ValidateAndroidVersion">
+<Project Sdk="Microsoft.NET.Sdk" InitialTargets="ValidateAndroidDistribution;ValidatePlayDistribution;ValidateAndroidVersion">
 
   <!-- Android port. Build when Android SDK is available:
            dotnet build VPNRouter.Android/VPNRouter.Android.csproj \
@@ -31,6 +31,8 @@
 
     <!-- Android-only define so VPNRouter.Core's Android branches compile. -->
     <DefineConstants>$(DefineConstants);PLATFORM_ANDROID</DefineConstants>
+    <VpnRouterDistribution Condition="'$(VpnRouterDistribution)' == ''">GitHub</VpnRouterDistribution>
+    <DefineConstants Condition="'$(VpnRouterDistribution)' == 'Play'">$(DefineConstants);VPNROUTER_PLAY</DefineConstants>
 
     <!-- Test-only adb hook (plans/phase-h68-*): compiled in ONLY when a build is started with
          -p:VpnRouterTestHook=true. Release and CI builds never set it (guarded by AndroidTestHookGuardTests).
@@ -39,8 +41,11 @@
     <ApplicationDisplayVersion Condition="'$(VpnRouterTestHook)' == 'true'">$(VpnRouterVersion)+testhook</ApplicationDisplayVersion>
 
     <!-- Android-specific build flags. -->
-    <RuntimeIdentifiers Condition="'$(RuntimeIdentifier)' == ''">android-arm64;android-arm;android-x64;android-x86</RuntimeIdentifiers>
-    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <RuntimeIdentifiers Condition="'$(VpnRouterDistribution)' == 'GitHub' and '$(RuntimeIdentifier)' == ''">android-arm64;android-arm;android-x64;android-x86</RuntimeIdentifiers>
+    <AndroidPackageFormat Condition="'$(VpnRouterDistribution)' == 'GitHub'">apk</AndroidPackageFormat>
+    <AndroidPackageFormat Condition="'$(VpnRouterDistribution)' == 'Play'">aab</AndroidPackageFormat>
+    <AndroidPackageFormats Condition="'$(VpnRouterDistribution)' == 'Play'">aab</AndroidPackageFormats>
+    <RuntimeIdentifier Condition="'$(VpnRouterDistribution)' == 'Play' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-arm64</RuntimeIdentifier>
     <AndroidSigningKeyStore Condition="'$(Configuration)' == 'Release'">vpnrouter.keystore</AndroidSigningKeyStore>
     <AndroidSigningKeyAlias Condition="'$(Configuration)' == 'Release'">vpnrouter</AndroidSigningKeyAlias>
   </PropertyGroup>
@@ -55,6 +60,43 @@
     <_VpnPatchCode>$([MSBuild]::Multiply($([System.Version]::Parse($(_VpnVerCore)).Build), 100))</_VpnPatchCode>
     <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Add($(_VpnMajorCode), $(_VpnMinorCode))), $([MSBuild]::Add($(_VpnPatchCode), $(_VpnVerSlot)))))</ApplicationVersion>
   </PropertyGroup>
+
+  <Target Name="ValidateAndroidDistribution">
+    <Error Condition="'$(VpnRouterDistribution)' != 'GitHub' and '$(VpnRouterDistribution)' != 'Play'"
+           Text="Unknown VpnRouterDistribution '$(VpnRouterDistribution)'. Use GitHub or Play." />
+    <Error Condition="'$(VpnRouterDistribution)' == 'GitHub' and '$(AndroidPackageFormat)' != 'apk'"
+           Text="Use VpnRouterDistribution=Play to build an Android App Bundle." />
+    <Error Condition="'$(AndroidManifestMerger)' != '' and '$(AndroidManifestMerger)' != 'manifestmerger.jar'"
+           Text="The Android distribution manifests require the SDK's default manifest merger." />
+  </Target>
+
+  <Target Name="ValidatePlayDistribution" Condition="'$(VpnRouterDistribution)' == 'Play'">
+    <Error Condition="'$(Configuration)' != 'Release'"
+           Text="VpnRouterDistribution=Play requires Configuration=Release." />
+    <Error Condition="'$(VpnRouterTestHook)' == 'true' or $([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(?:^|[;,\s])VPNROUTER_TESTHOOK(?:$|[;,\s])'))"
+           Text="VpnRouterDistribution=Play cannot include the Android test hook." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(DefineConstants)', '(?:^|[;,\s])VPNROUTER_PLAY(?:$|[;,\s])'))"
+           Text="VpnRouterDistribution=Play requires the project's VPNROUTER_PLAY compile constant." />
+    <Error Condition="'$(AndroidPackageFormat)' != 'aab' or '$(AndroidPackageFormats)' != 'aab'
+                      or '$(AndroidCreatePackagePerAbi)' == 'true' or '$(AndroidUseApkSigner)' == 'true'"
+           Text="VpnRouterDistribution=Play packages only an AAB. Remove conflicting Android package format options." />
+    <Error Condition="('$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == '')
+                      or ('$(RuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' != 'android-arm64')
+                      or ('$(RuntimeIdentifiers)' != '' and '$(RuntimeIdentifiers)' != 'android-arm64')
+                      or ('$(PublishRuntimeIdentifier)' != '' and '$(PublishRuntimeIdentifier)' != 'android-arm64')
+                      or ('$(AndroidSupportedAbis)' != '' and '$(AndroidSupportedAbis)' != 'arm64-v8a')
+                      or ('$(PlatformTarget)' != '' and '$(PlatformTarget)' != 'AnyCPU' and '$(PlatformTarget)' != 'arm64')"
+           Text="VpnRouterDistribution=Play supports only android-arm64 (arm64-v8a)." />
+    <PropertyGroup>
+      <_PlayObj>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', 'obj/Play'))</_PlayObj>
+      <_PlayBin>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', 'bin/Play'))</_PlayBin>
+      <_PlayIntermediate>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))</_PlayIntermediate>
+      <_PlayRestore>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(MSBuildProjectExtensionsPath)'))</_PlayRestore>
+      <_PlayOutput>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(OutDir)'))</_PlayOutput>
+    </PropertyGroup>
+    <Error Condition="!$(_PlayIntermediate.StartsWith('$(_PlayObj)')) or !$(_PlayRestore.StartsWith('$(_PlayObj)')) or !$(_PlayOutput.StartsWith('$(_PlayBin)'))"
+           Text="VpnRouterDistribution=Play requires isolated build paths under obj/Play and bin/Play. Remove conflicting build path options." />
+  </Target>
 
   <Target Name="ValidateAndroidVersion">
     <Error Condition="'$(_VpnVersionValid)' != 'true'"
@@ -119,6 +161,25 @@
              LinkBase="Core" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(VpnRouterDistribution)' == 'GitHub'">
+    <AndroidManifestOverlay Include="AndroidManifest.GitHub.xml" />
+    <AndroidResource Remove="Resources/xml/file_paths_play.xml" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(VpnRouterDistribution)' == 'Play'">
+    <AndroidManifestOverlay Include="AndroidManifest.Play.xml" />
+    <AndroidResource Remove="Resources/xml/file_paths.xml" />
+    <!-- Core is source-linked above. Remove both Android sideload and the desktop updater/recovery graph. -->
+    <Compile Remove="AndroidApp.AutoUpdate.cs;AndroidInstallerAdapter.cs;AndroidUpdater.cs;AndroidUpdatePackage.cs;AndroidUpdateSession.cs" />
+    <Compile Remove="../VPNRouter.Core/Services/UpdateSources/*.cs;../VPNRouter.Core/Services/UpdateChecker*.cs;../VPNRouter.Core/Services/UpdateBackup.cs" />
+    <Compile Remove="../VPNRouter.Core/Services/ConnectionRollbackHistory.cs;../VPNRouter.Core/Services/RollbackArtifactPolicy.cs;../VPNRouter.Core/Services/RollbackConfigCompatibility.cs;../VPNRouter.Core/Services/SignedRecoveryManifest.cs;../VPNRouter.Core/Models/UpdateInfo.cs" />
+  </ItemGroup>
+
+  <!-- The .NET 10 Android merger tracks project inputs but omits overlay timestamps. -->
+  <ItemGroup>
+    <_AndroidMSBuildAllProjects Include="@(AndroidManifestOverlay)" />
+  </ItemGroup>
+
   <!-- Cross-platform packages that VPNRouter.Core depends on. Mirror
        what's declared in VPNRouter.Core.csproj because we're consuming
        Core's source files directly above (no ProjectReference to pull
@@ -157,12 +218,7 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.0.3" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.0.3" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <!-- v2.32.0 (2026-05-07) — FileProvider for auto-update APK
-         hand-off (Android 7+ requires content:// URIs in cross-app
-         intents). Avalonia.Android already pulls in much of AndroidX
-         transitively, but Core.Content.FileProvider isn't in the
-         transitive set, so we add it explicitly. ~50 KB on top of
-         the existing AndroidX surface. -->
+    <!-- FileProvider shares diagnostic ZIPs in both channels and APK updates in GitHub. -->
     <PackageReference Include="Xamarin.AndroidX.Core" Version="1.17.0.2" />
   </ItemGroup>
 

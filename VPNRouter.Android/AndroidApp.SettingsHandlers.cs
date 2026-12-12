@@ -46,9 +46,11 @@ public partial class AndroidApp
                     _ => 0,
                 };
             }
+#if !VPNROUTER_PLAY
             if (_settingsReceivePrereleases is not null)
                 _settingsReceivePrereleases.IsChecked = AndroidStorage.GetUpdateChannel() == "experimental";
             if (_settingsCurrentVersion is not null) _settingsCurrentVersion.Text = VPNRouter.Core.AppVersion.Version;
+#endif
             if (_settingsDpiBypassMode is not null)
             {
                 _settingsDpiBypassMode.SelectedIndex = AndroidStorage.GetDpiBypassMode() switch
@@ -112,6 +114,7 @@ public partial class AndroidApp
         MarkSettingsDirty();
     }
 
+#if !VPNROUTER_PLAY
     private void OnSettingsChannelChanged(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_settingsLoading || _settingsReceivePrereleases is null) return;
@@ -123,7 +126,7 @@ public partial class AndroidApp
     {
         _ = RunUpdateCheckAsync(manual: true);
     }
-
+#endif
 
     private void MarkSettingsDirty()
     {
