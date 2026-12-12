@@ -7,7 +7,11 @@ using System.Linq;
 using System.Text;
 using Serilog;
 using VPNRouter.Core.Models;
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 using YamlDotNet.Serialization;
+using YamlDotNet.Serialization.NodeDeserializers;
+using YamlDotNet.Serialization.ObjectFactories;
 
 namespace VPNRouter.Core.Services;
 
@@ -45,9 +49,17 @@ internal static class ClashYamlParser
         }
 
         Dictionary<object, object>? document;
+        var scalarTypes = new Dictionary<string, Type>(ReferenceEqualityComparer.Instance);
         try
         {
-            var de = new DeserializerBuilder().IgnoreUnmatchedProperties().Build();
+            var factory = new DefaultObjectFactory();
+            var de = new DeserializerBuilder().IgnoreUnmatchedProperties()
+                .WithObjectFactory(type => type == typeof(Dictionary<object, object>) || type == typeof(IDictionary<object, object>)
+                    ? new ProxyMap() : factory.Create(type))
+                .WithAttemptingUnquotedStringTypeDeserialization()
+                .WithNodeDeserializer(inner => new RecordScalarTypes(inner, scalarTypes),
+                    registration => registration.InsteadOf<ScalarNodeDeserializer>())
+                .Build();
             document = de.Deserialize<Dictionary<object, object>>(body);
         }
         catch (Exception)
@@ -82,25 +94,33 @@ internal static class ClashYamlParser
 
         foreach (var p in proxies)
         {
-            if (ReadRoutingMap(p, ref mergeBudget, out var resolved) is not { } proxy) continue;
+            var securityMaps = new List<Dictionary<object, object>>();
+            if (ReadRoutingMap(p, ref mergeBudget, out var resolved, securityMaps) is not { } proxy) continue;
             var name = Str(proxy, "name");
+            string? via = null;
             if (!resolved)
             {
                 allowChains &= name != null;
-                rows.Add(name, string.Empty, false, null);
-                continue;
+                via = string.Empty;
             }
-            string? via = null;
-            if (proxy.TryGetValue("dialer-proxy", out var dialer) && dialer is not "")
+            else if (proxy.TryGetValue("dialer-proxy", out var dialer) && dialer is not "")
                 via = dialer as string ?? string.Empty;
+
             string? uri = null;
             try
             {
-                uri = MapProxyToUri(proxy);
+                var isVless = Str(proxy, "type")?.Equals("vless", StringComparison.OrdinalIgnoreCase) == true;
+                if (isVless && securityMaps.Any(map => map is ProxyMap tracked && tracked.RepeatedKeys.Contains("<<")))
+                    throw new UnsupportedServerOptionException(VlessSecurityOptions.Security);
+                if (resolved)
+                {
+                    var mode = isVless ? ReadVlessSecurity(proxy, securityMaps, scalarTypes) : null;
+                    uri = MapProxyToUri(proxy, mode);
+                }
             }
             catch (UnsupportedServerOptionException ex)
             {
-                rejectedOption ??= ex.Option;
+                rejectedOption = VlessSecurityOptions.PreferRejection(rejectedOption, ex.Option);
                 logger?.Information("[Clash] Skipped unsupported option {Option}", ex.Option);
             }
             catch (Exception)
@@ -117,13 +137,15 @@ internal static class ClashYamlParser
 
     // The document-wide YamlDotNet merge parser rejects inline merge maps. Resolve
     // only root, proxy and group fields so an unsupported merge does not discard other rows.
-    private static Dictionary<string, object>? ReadRoutingMap(object? value, ref int budget, out bool resolved)
+    private static Dictionary<string, object>? ReadRoutingMap(object? value, ref int budget, out bool resolved,
+        List<Dictionary<object, object>>? sourceMaps = null)
     {
         resolved = true;
         if (value is not Dictionary<object, object> local) return null;
         string? dialerSpelling = null;
         if (!local.ContainsKey("<<"))
         {
+            sourceMaps?.Add(local);
             resolved = HasConsistentDialerKey(local, ref dialerSpelling);
             return ToStringMap(local);
         }
@@ -136,6 +158,7 @@ internal static class ClashYamlParser
             if (node is Dictionary<object, object> source && source.Count < budget)
             {
                 budget -= 1 + source.Count;
+                sourceMaps?.Add(source);
                 if (!HasConsistentDialerKey(source, ref dialerSpelling)) break;
                 // Explicit keys win, even if the merge appears after them.
                 foreach (var pair in source)
@@ -187,6 +210,7 @@ internal static class ClashYamlParser
             "name" or "type" or "server" or "uuid" or "flow" or "network" or "dialer-proxy"
                 or "sni" or "servername" or "client-fingerprint" => pair.Value is string,
             "port" => true,
+            "security" or "encryption" => true,
             "tls" => bool.TryParse(pair.Value.ToString(), out _),
             "udp" => Bool(proxy, "udp"),
             "packet-encoding" or "packet-addr" or "xudp" => true,
@@ -216,7 +240,7 @@ internal static class ClashYamlParser
     private static bool CanMapAlpn(object value) =>
         value is string { Length: > 0 } s && !s.Contains(',') && s.Trim() == s;
 
-    private static string? MapProxyToUri(Dictionary<string, object> p)
+    private static string? MapProxyToUri(Dictionary<string, object> p, string? vlessSecurity)
     {
         var type = Str(p, "type")?.ToLowerInvariant();
         var server = Str(p, "server");
@@ -228,14 +252,14 @@ internal static class ClashYamlParser
 
         return type switch
         {
-            "vless" => MapVless(p, server!, port!, name),
+            "vless" => MapVless(p, server!, port!, name, vlessSecurity!),
             "tuic" => MapTuic(p, server!, port!, name),
             "ss" or "shadowsocks" => MapShadowsocks(p, server!, port!, name),
             _ => null,
         };
     }
 
-    private static string? MapVless(Dictionary<string, object> p, string server, string port, string name)
+    private static string? MapVless(Dictionary<string, object> p, string server, string port, string name, string security)
     {
         var uuid = Str(p, "uuid") ?? "";
         var q = new List<(string, string?)>();
@@ -252,15 +276,11 @@ internal static class ClashYamlParser
 
         var reality = SubMap(p, "reality-opts");
         bool tls = Bool(p, "tls");
+        q.Add(("security", security));
         if (reality is not null)
         {
-            q.Add(("security", "reality"));
             q.Add(("pbk", Str(reality, "public-key")));
             q.Add(("sid", Str(reality, "short-id")));
-        }
-        else
-        {
-            q.Add(("security", tls ? "tls" : "none"));
         }
 
         q.Add(("flow", Str(p, "flow")));
@@ -324,6 +344,137 @@ internal static class ClashYamlParser
         if (!server.StartsWith('[') && Uri.CheckHostName(server) == UriHostNameType.IPv6)
             server = $"[{server}]";
         return $"vless://{Enc(uuid)}@{server}:{port}?{Query(q)}#{Enc(name)}";
+    }
+
+    private static string ReadVlessSecurity(Dictionary<string, object> proxy,
+        List<Dictionary<object, object>> sourceMaps, Dictionary<string, Type> scalarTypes)
+    {
+        const string tlsOption = VlessSecurityOptions.Tls;
+        const string realityOption = VlessSecurityOptions.Reality;
+        bool IsText(object? value) => value is string text && !scalarTypes.ContainsKey(text);
+        bool TryReadBoolean(object? value, out bool enabled) =>
+            bool.TryParse(value?.ToString(), out enabled) &&
+            (value is bool || value is string text && scalarTypes.GetValueOrDefault(text) == typeof(bool));
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var source in sourceMaps)
+        {
+            foreach (var field in ReadSecurityFields(source, seen, reality: false))
+            {
+                switch (field.Key)
+                {
+                    case "encryption" when field.Value is not string encryption || !VlessSecurityOptions.IsNone(encryption):
+                        throw new UnsupportedServerOptionException(VlessSecurityOptions.Encryption);
+                    case "security" when !IsText(field.Value):
+                        throw new UnsupportedServerOptionException(VlessSecurityOptions.Security);
+                    case "tls" when !TryReadBoolean(field.Value, out _):
+                    case "skip-cert-verify" when !TryReadBoolean(field.Value, out var skip) || skip:
+                    case "servername" or "sni" or "client-fingerprint" when !IsText(field.Value):
+                    case "alpn" when !IsText(field.Value) &&
+                        (field.Value is not IEnumerable<object> alpn || alpn.Any(item => !IsText(item))):
+                        throw new UnsupportedServerOptionException(tlsOption);
+                    case "reality-opts":
+                        if (field.Value is not Dictionary<object, object> reality || reality.ContainsKey("<<") ||
+                            ReadSecurityFields(reality, new(StringComparer.OrdinalIgnoreCase), reality: true)
+                                .Any(option => !IsText(option.Value)))
+                            throw new UnsupportedServerOptionException(realityOption);
+                        break;
+                }
+            }
+        }
+
+        var hasReality = proxy.ContainsKey("reality-opts");
+        if (hasReality && ((proxy.ContainsKey("tls") && !Bool(proxy, "tls")) ||
+            (proxy.TryGetValue("alpn", out var realityAlpn) &&
+                (realityAlpn is string { Length: > 0 } || realityAlpn is IEnumerable<object> protocols && protocols.Any()))))
+            throw new UnsupportedServerOptionException(realityOption);
+        var mode = hasReality ? "reality" : Bool(proxy, "tls") ? "tls" : "none";
+        if (Str(proxy, "security") is { } declared && VlessSecurityOptions.ReadMode(declared) != mode)
+            throw new UnsupportedServerOptionException(VlessSecurityOptions.Security);
+        return mode;
+    }
+
+    private static IEnumerable<KeyValuePair<string, object?>> ReadSecurityFields(Dictionary<object, object> map,
+        HashSet<string> seen, bool reality)
+    {
+        foreach (var field in map)
+        {
+            if (field.Key is not string name) continue;
+            if (VlessSecurityOptions.IsPostQuantumVerification(name))
+                throw new UnsupportedServerOptionException(VlessSecurityOptions.PostQuantumVerification);
+            var key = name.ToLowerInvariant();
+            var option = key switch
+            {
+                "encryption" when !reality => VlessSecurityOptions.Encryption,
+                "security" when !reality => VlessSecurityOptions.Security,
+                "tls" or "skip-cert-verify" or "servername" or "sni" or "client-fingerprint" or "alpn" when !reality =>
+                    VlessSecurityOptions.Tls,
+                "reality-opts" when !reality => VlessSecurityOptions.Reality,
+                "public-key" or "short-id" when reality => VlessSecurityOptions.Reality,
+                _ when !reality && IsUnsupportedVlessTlsKey(key) =>
+                    throw new UnsupportedServerOptionException(VlessSecurityOptions.Tls),
+                "reality" or "reality_opts" or "realityopts" or "server_name" or "server-name" or
+                    "client_fingerprint" or "clientfingerprint" when !reality =>
+                    throw new UnsupportedServerOptionException(VlessSecurityOptions.Security),
+                _ when reality => throw new UnsupportedServerOptionException(VlessSecurityOptions.Reality),
+                _ => null
+            };
+            if (option == null) continue;
+            if (!seen.Add(key == "sni" ? "servername" : key) ||
+                (map is ProxyMap tracked && tracked.RepeatedKeys.Contains(name)))
+                throw new UnsupportedServerOptionException(option);
+            yield return new(key, field.Value);
+        }
+    }
+
+    private static bool IsUnsupportedVlessTlsKey(string key) =>
+        key.Replace("-", "", StringComparison.Ordinal).Replace("_", "", StringComparison.Ordinal) is
+            "skipcertverify" or "fingerprint" or "namecertverify" or "certificate" or "privatekey" or "pinsha256" or
+            "echopts" or "shadowtlsopts" or "restlsopts" or "jlsopts";
+
+    // Keep row-local duplicate evidence through YamlDotNet's last-write-wins mapping.
+    private sealed class ProxyMap : Dictionary<object, object>, System.Collections.IDictionary, IDictionary<object, object>
+    {
+        internal HashSet<object> RepeatedKeys { get; } = [];
+
+        object? System.Collections.IDictionary.this[object key]
+        {
+            get => TryGetValue(key, out var value) ? value : null;
+            set => SetValue(key, value!);
+        }
+
+        object IDictionary<object, object>.this[object key]
+        {
+            get => this[key];
+            set => SetValue(key, value);
+        }
+
+        void System.Collections.IDictionary.Add(object key, object? value) => SetValue(key, value!);
+        void IDictionary<object, object>.Add(object key, object value) => SetValue(key, value);
+
+        private void SetValue(object key, object value)
+        {
+            if (ContainsKey(key)) RepeatedKeys.Add(key);
+            this[key] = value;
+        }
+    }
+
+    // Preserve the original strings consumed by the converters and keep the
+    // inferred type available to the VLESS validator.
+    private sealed class RecordScalarTypes(INodeDeserializer inner, Dictionary<string, Type> types) : INodeDeserializer
+    {
+        public bool Deserialize(IParser reader, Type expectedType, Func<IParser, Type, object?> nestedObjectDeserializer,
+            out object? value, ObjectDeserializer rootDeserializer)
+        {
+            var scalar = reader.Current as Scalar;
+            if (!inner.Deserialize(reader, expectedType, nestedObjectDeserializer, out value, rootDeserializer)) return false;
+            if (expectedType == typeof(object) && scalar != null && value != null && value is not string)
+            {
+                var copy = new string(scalar.Value.AsSpan());
+                types.Add(copy, value.GetType());
+                value = copy;
+            }
+            return true;
+        }
     }
 
     private static bool ReadWsFlag(Dictionary<object, object> options, string name)

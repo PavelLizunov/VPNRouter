@@ -43,6 +43,10 @@ public static class SubscriptionRefreshChecks
             await CheckRejectedAliasGenerationsAsync(Path.Combine(root, "alias-generations"));
             await CheckUnavailablePinAsync(Path.Combine(root, "unavailable-pin"), legacy: false);
             await CheckUnavailablePinAsync(Path.Combine(root, "unavailable-legacy-pin"), legacy: true);
+            foreach (var scenario in new[] { "mixed", "mixed-batch-failed", "all-rejected", "transient" })
+                await CheckVlessSecurityRefreshAsync(Path.Combine(root, "vless-security-" + scenario), scenario);
+            foreach (var scenario in new[] { "mixed", "all-rejected", "transient", "later-failure", "targeted", "disabled", "success", "detour" })
+                await CheckSameUrlRefreshAsync(Path.Combine(root, "same-url-" + scenario), scenario);
             foreach (var scenario in new[] { "success", "rejected", "transient" })
                 await CheckLegacyRefreshAsync(Path.Combine(root, "legacy-" + scenario), scenario);
             await CheckLegacyRefreshAsync(Path.Combine(root, "legacy-scalar-only"), "rejected", scalarOnly: true);
@@ -545,6 +549,204 @@ public static class SubscriptionRefreshChecks
         Assert(selected.Error == null &&
             new ConfigStorage(dir).GetSettings().App.ActiveSubscriptionId == replacement.Id,
             "An explicit supported replacement must still be selectable");
+    }
+
+    private static async Task CheckVlessSecurityRefreshAsync(string dir, string scenario)
+    {
+        const string oldUri = "vless://00000000-0000-4000-8000-000000000001@old.invalid:443?security=none#same";
+        const string freshUri = "vless://00000000-0000-4000-8000-000000000002@fresh.invalid:443?security=none#same";
+        var storage = new ConfigStorage(dir);
+        var settings = storage.GetSettings();
+        var old = ServerUriParser.Parse(oldUri);
+        var feed = Entry("security");
+        feed.Servers = [old];
+        var other = Entry("other");
+        var mixed = scenario is "mixed" or "mixed-batch-failed";
+        settings.App.Subscriptions = scenario == "mixed-batch-failed" ? [feed, other] : [feed];
+        settings.App.ConfigMode = "subscribe";
+        settings.App.ActiveSubscriptionServer = settings.Vless.ActiveServer = old.Name;
+        settings.App.ActiveSubscriptionId = feed.Id; // Legacy name pin without a row key.
+        settings.App.SubscriptionUrl = feed.Url;
+        settings.App.SubscriptionServers = [old];
+        settings.Vless.Servers = [old];
+        settings.Vless.Server = old.Server;
+        settings.Vless.Port = old.Port;
+        settings.Vless.Uuid = old.Uuid;
+        settings.Vless.Security = old.Security;
+        storage.SaveSettings(settings, storage.CurrentRevision);
+        var before = File.ReadAllBytes(storage.ConfigPath);
+        var body = oldUri.Replace("#", "&pqv=synthetic-verification#", StringComparison.Ordinal);
+        if (mixed) body += "\n" + freshUri;
+        SubscriptionFetcher.Http = new RefreshHttp((request, _) => Task.FromResult(
+            Reply(body, scenario == "transient" || request.Uri.AbsolutePath == "/other" ? 503 : 200)));
+        var response = await DispatchRefreshAsync(dir, storage.CurrentRevision, scenario == "mixed-batch-failed" ? null : feed.Id);
+        var reopened = new ConfigStorage(dir);
+        var saved = reopened.GetSettings();
+        var registered = saved.App.Subscriptions.Single(source => source.Id == feed.Id);
+        if (scenario == "transient")
+        {
+            Assert(response.Error?.Code == "subscription_refresh_failed" && before.SequenceEqual(File.ReadAllBytes(reopened.ConfigPath)),
+                "A transient security-feed failure must keep the saved cache and selection");
+            return;
+        }
+
+        var expected = scenario switch
+        {
+            "all-rejected" => "subscription_server_option_unsupported",
+            "mixed-batch-failed" => "subscription_refresh_failed",
+            _ => null
+        };
+        Assert(response.Error?.Code == expected &&
+            !Encoding.UTF8.GetString(response.ToUtf8Bytes()).Contains("synthetic-verification", StringComparison.Ordinal),
+            "Refresh should preserve its result without exposing a security option value");
+        Assert(registered.CacheRejected &&
+            (mixed ? registered.Servers.Single().Server == "fresh.invalid" : registered.Servers.Count == 0) &&
+            saved.App.SubscriptionServers.Count == 0 && saved.Vless.Servers.Count == 0 &&
+            string.IsNullOrEmpty(saved.Vless.Server), "A rejected cache must lose its old routes and flattened copies");
+        Assert(saved.App.SubscriptionPreference?.RowKey == SubscriptionEntry.RowKey(old) &&
+            VlessServersResolver.Resolve(saved).Count == 0, "The legacy pin must not move to a same-name sibling or a fallback");
+
+        var session = new FakeRouterSession();
+        await using var handler = new RouterBackendHandler(new RouterBackend(session, dir));
+        var dispatcher = new ProtocolDispatcher(handler);
+        var revision = reopened.CurrentRevision;
+        var blocked = await dispatcher.DispatchAsync(new(1, "blocked", "connect", JsonSerializer.SerializeToElement(new { revision })),
+            CancellationToken.None);
+        Assert(blocked.Error?.Code == "subscription_server_option_unsupported" && session.ConnectCallCount == 0,
+            "Connect must refuse the rejected pin before dispatching to the session");
+        if (!mixed || scenario == "mixed-batch-failed") return;
+
+        var listed = await dispatcher.DispatchAsync(new(1, "list", "servers.list", JsonSerializer.SerializeToElement(new { })),
+            CancellationToken.None);
+        using var list = JsonDocument.Parse(listed.ToUtf8Bytes());
+        var id = list.RootElement.GetProperty("result").GetProperty("items").EnumerateArray().Single().GetProperty("id").GetString();
+        var selected = await dispatcher.DispatchAsync(new(1, "select", "servers.select", JsonSerializer.SerializeToElement(new { revision, id })),
+            CancellationToken.None);
+        Assert(selected.Error == null, "The supported sibling must remain selectable");
+        var connected = await dispatcher.DispatchAsync(new(1, "connect", "connect", JsonSerializer.SerializeToElement(
+            new { revision = new ConfigStorage(dir).CurrentRevision })), CancellationToken.None);
+        Assert(connected.Error == null && session.ConnectCallCount == 1 &&
+            VlessServersResolver.GetActiveServers(session.LastSettings!).Single().Server == "fresh.invalid",
+            "Connect must admit the supported sibling after explicit selection");
+    }
+
+    private static async Task CheckSameUrlRefreshAsync(string dir, string scenario)
+    {
+        const string uuid = "00000000-0000-4000-8000-000000000001";
+        const string hopUri = $"vless://{uuid}@hop.invalid:443?security=none&outbound=hop#hop";
+        const string rejectedUri = $"vless://{uuid}@old.invalid:443?security=none#old";
+        var detour = scenario == "detour";
+        var supportedUri = $"vless://{uuid}@supported.invalid:443?security=none" + (detour ? "&detour=hop" : "") + "#supported";
+        var storage = new ConfigStorage(dir);
+        var first = Entry("first");
+        var second = Entry("second");
+        second.Url = first.Url;
+        second.Enabled = scenario != "disabled";
+        first.LastRefreshedAt = DateTimeOffset.UnixEpoch.AddDays(1);
+        second.LastRefreshedAt = DateTimeOffset.UnixEpoch.AddDays(2);
+        first.UserInfo = "first quota";
+        second.UserInfo = "second quota";
+        var supported = ServerUriParser.Parse(supportedUri);
+        var old = ServerUriParser.Parse(rejectedUri);
+        first.Servers = [supported, old];
+        if (detour) first.Servers.Add(ServerUriParser.Parse(hopUri));
+        first.LastServerCount = first.Servers.Count;
+        second.Servers = [old];
+        var rowKey = SubscriptionEntry.RowKey(supported);
+        var staged = Entry("staged");
+        var laterFailure = scenario == "later-failure";
+        var settings = storage.GetSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = laterFailure ? [staged, first, second, Entry("failure")] : [first, second];
+        settings.App.ActiveSubscriptionId = first.Id;
+        settings.App.ActiveSubscriptionRow = rowKey;
+        settings.App.ActiveSubscriptionServer = supported.Name;
+        if (!detour) settings.App.SubscriptionPreference = new() { FeedId = first.Id, RowKey = rowKey };
+        storage.SaveSettings(settings, storage.CurrentRevision);
+        var before = File.ReadAllBytes(storage.ConfigPath);
+        var journal = new SubscriptionRejectionJournal(storage.ConfigPath);
+        var admitted = journal.CaptureAdmission(storage.GetSettings());
+        var requests = new List<string>();
+        var rejectedBody = rejectedUri.Replace("#", "&pqv=synthetic-verification#", StringComparison.Ordinal);
+        var body = scenario switch
+        {
+            "all-rejected" => rejectedBody,
+            "success" => supportedUri,
+            _ => (detour ? supportedUri + "\n" + hopUri : supportedUri) + "\n" + rejectedBody
+        };
+        SubscriptionFetcher.Http = new RefreshHttp((request, _) =>
+        {
+            var path = request.Uri.AbsolutePath;
+            requests.Add(path);
+            return Task.FromResult(Reply(path == "/staged" ? FreshBody : body,
+                scenario == "transient" || path == "/failure" ? 503 : 200));
+        });
+        var session = new FakeRouterSession();
+        await using var handler = new RouterBackendHandler(new RouterBackend(session, dir));
+        var dispatcher = new ProtocolDispatcher(handler);
+        var progress = new List<(int Completed, int Total)>();
+        handler.ProgressChanged += value =>
+        {
+            var frame = JsonSerializer.SerializeToElement(value);
+            progress.Add((frame.GetProperty("completed").GetInt32(), frame.GetProperty("total").GetInt32()));
+        };
+        var target = scenario == "targeted";
+        var revision = storage.CurrentRevision;
+        var parameters = target ? JsonSerializer.SerializeToElement(new { revision, id = first.Id })
+            : JsonSerializer.SerializeToElement(new { revision });
+        var response = await dispatcher.DispatchAsync(new(1, "refresh", "subscriptions.refresh", parameters), CancellationToken.None);
+        Assert(requests.SequenceEqual(laterFailure ? new[] { "/staged", "/first", "/failure" } : new[] { "/first" }),
+            "Each URL must be fetched only once per refresh operation");
+        var expectedError = scenario switch
+        {
+            "all-rejected" => "subscription_server_option_unsupported",
+            "transient" or "later-failure" => "subscription_refresh_failed",
+            _ => null
+        };
+        Assert(response.Error?.Code == expectedError, "The refresh must return the appropriate batch result");
+        if (scenario == "transient")
+        {
+            Assert(before.SequenceEqual(File.ReadAllBytes(storage.ConfigPath)) && admitted(),
+                "An isolated 503 must preserve both caches and their admission");
+            return;
+        }
+
+        var reopened = new ConfigStorage(dir);
+        var saved = reopened.GetSettings();
+        var firstCache = saved.App.Subscriptions.Single(feed => feed.Id == first.Id);
+        var secondCache = saved.App.Subscriptions.Single(feed => feed.Id == second.Id);
+        var allRejected = scenario == "all-rejected";
+        var authoritative = scenario != "success";
+        var expectedRows = first.Servers.Where(row => !allRejected && row != old).Select(SubscriptionEntry.RowKey).ToArray();
+        var expectedAliasRows = target || !second.Enabled ? Array.Empty<string>() : expectedRows;
+        Assert(firstCache.UserInfo == first.UserInfo && secondCache.UserInfo == second.UserInfo &&
+            secondCache.Enabled == second.Enabled && firstCache.LastServerCount == expectedRows.Length &&
+            secondCache.LastServerCount == expectedAliasRows.Length &&
+            firstCache.Servers.Select(SubscriptionEntry.RowKey).SequenceEqual(expectedRows) &&
+            secondCache.Servers.Select(SubscriptionEntry.RowKey).SequenceEqual(expectedAliasRows),
+            "Each refreshed ID must own its supported rows and retain its own quota");
+        Assert(firstCache.CacheRejected == authoritative && secondCache.CacheRejected == authoritative &&
+            journal.IsCacheRevoked(first.Url, first.LastRefreshedAt) == authoritative &&
+            journal.IsCacheRevoked(second.Url, second.LastRefreshedAt) == authoritative && admitted() != authoritative,
+            "Only an authoritative response must retire every old generation");
+        if (laterFailure)
+            Assert(saved.App.Subscriptions.Single(feed => feed.Id == staged.Id).Servers.Single().Server == staged.Servers.Single().Server,
+                "The later 503 must keep the earlier ordinary success staged");
+        if (scenario == "mixed")
+            Assert(progress.SequenceEqual(new[] { (0, 2), (1, 2), (1, 2), (2, 2) }),
+                "Progress must still advance once per registration");
+
+        var connected = await dispatcher.DispatchAsync(new(1, "connect", "connect",
+            JsonSerializer.SerializeToElement(new { revision = reopened.CurrentRevision })), CancellationToken.None);
+        if (allRejected)
+            Assert(connected.Error?.Code == expectedError && session.ConnectCallCount == 0,
+                "A fully rejected pin must never reach the session");
+        else
+            Assert(connected.Error == null && session.ConnectCallCount == 1 &&
+                session.LastSettings!.App.SubscriptionPreference?.FeedId == first.Id &&
+                session.LastSettings.App.ActiveSubscriptionId == first.Id &&
+                VlessServersResolver.GetActiveServers(session.LastSettings).Select(SubscriptionEntry.RowKey).SequenceEqual(expectedRows),
+                "Connect must use the supported pin from the first registration");
     }
 
     private static async Task CheckRetiredPinDuringSuccessfulRefreshAsync(string dir)

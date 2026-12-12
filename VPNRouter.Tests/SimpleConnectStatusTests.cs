@@ -504,6 +504,269 @@ public sealed class SimpleConnectStatusTests
     }
 
     [AvaloniaTheory]
+    [InlineData("all-rejected")]
+    [InlineData("legacy-pin")]
+    [InlineData("exact-pin")]
+    [InlineData("automatic")]
+    [InlineData("transient")]
+    public async Task SimpleConnectAdmitsOnlyUsableRoutesAfterAuthoritativeSecurityRefresh(string result)
+    {
+        const string url = "https://feed.invalid/simple-vless-security";
+        const string oldUri = "vless://00000000-0000-4000-8000-000000000001@old.invalid:443?security=none#same";
+        const string supportedUri = "vless://00000000-0000-4000-8000-000000000002@fresh.invalid:443?security=none#same";
+        var old = ServerUriParser.Parse(oldUri);
+        var feed = new SubscriptionEntry { Url = url, Servers = [old] };
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.UiMode = "simple";
+        settings.App.Subscriptions = [feed];
+        settings.Vless.Servers = [old];
+        if (result is "legacy-pin" or "exact-pin")
+            settings.App.ActiveSubscriptionServer = old.Name;
+        if (result == "legacy-pin") settings.App.ActiveSubscriptionId = feed.Id;
+        if (result == "automatic")
+            settings.App.SubscriptionPreference = new() { Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(old) };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        using var view = new OpenPage(vm, width: 380);
+        if (result == "exact-pin") vm.ConfirmSimpleServer(Assert.Single(vm.SubscriptionServers));
+        var previousHttp = SubscriptionFetcher.Http;
+        var body = oldUri.Replace("#", "&pqv=synthetic-verification#", StringComparison.Ordinal);
+        if (result != "all-rejected") body += "\n" + supportedUri;
+        var http = new FakeHttpClient().Setup(url, body, statusCode: result == "transient" ? 503 : 200);
+        var starts = new List<AppSettings>();
+        var checkedServers = new List<string>();
+        try
+        {
+            SubscriptionFetcher.Http = http;
+            vm.CategoryProbe = (row, _, _) =>
+            {
+                checkedServers.Add(row.Server);
+                return Task.FromResult(new DeepVerifyResult(true, 10, null, null));
+            };
+            vm.SimpleProbe = (rows, _) => Task.FromResult(rows.Select(row => new ServerLiveness(row, Alive: true, LatencyMs: 12)).ToList());
+            vm.SimpleTunnelStart = (snapshot, _, _) =>
+            {
+                starts.Add(snapshot);
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+            };
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
+
+            Assert.Single(http.SentRequests);
+            var saved = store.Load(AppPaths.ConfigYamlPath).App;
+            var cached = Assert.Single(saved.Subscriptions);
+            Assert.Equal(result != "transient", cached.CacheRejected);
+            if (result == "transient") Assert.Equal(old.Server, Generate(Assert.Single(starts)).Server.Address);
+            else if (result == "automatic")
+            {
+                Assert.Equal("fresh.invalid", Generate(Assert.Single(starts)).Server.Address);
+                Assert.DoesNotContain(old.Server, checkedServers);
+            }
+            else
+            {
+                Assert.Empty(starts);
+                Assert.Equal(Strings.UnsupportedServerOption("VLESS pqv"), vm.SmpErrorText);
+                Assert.DoesNotContain("synthetic-verification", vm.SmpErrorText);
+            }
+
+            if (result != "transient") Assert.DoesNotContain(cached.Servers, row => row.Server == old.Server);
+            if (result is "legacy-pin" or "exact-pin")
+            {
+                Assert.Equal(SubscriptionEntry.RowKey(old), saved.SubscriptionPreference?.RowKey);
+                Assert.Equal("fresh.invalid", Assert.Single(cached.Servers).Server);
+            }
+        }
+        finally { SubscriptionFetcher.Http = previousHttp; }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RejectionOfOneRegistrationRevokesDuplicateBeforeConnectProbes(bool refreshFirst)
+    {
+        const string url = "https://feed.invalid/shared?key=synthetic";
+        const string rejected = "vless://00000000-0000-4000-8000-000000000001@revoked.invalid:443?security=none&pqv=synthetic#old";
+        const string accepted = "vless://00000000-0000-4000-8000-000000000002@fresh.invalid:443?security=none#fresh";
+        var old = Entry("old", "revoked.invalid");
+        var duplicate = Entry("duplicate", "old-duplicate.invalid");
+        var first = new SubscriptionEntry { Url = url, Servers = [old], LastRefreshedAt = DateTimeOffset.UtcNow.AddDays(-2) };
+        var second = new SubscriptionEntry { Url = url, Servers = [duplicate], LastRefreshedAt = DateTimeOffset.UtcNow.AddDays(-1) };
+        var firstGeneration = first.LastRefreshedAt;
+        var secondGeneration = second.LastRefreshedAt;
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.UiMode = "simple";
+        settings.App.Subscriptions = [first, second];
+        settings.App.SubscriptionPreference = new() { Automatic = true, FeedId = second.Id, RowKey = SubscriptionEntry.RowKey(duplicate) };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        var directory = Directory.CreateTempSubdirectory("vpnrouter-duplicate-rejection-");
+        var journal = new SubscriptionRejectionJournal(Path.Combine(directory.FullName, "config.yaml"));
+        vm.OverrideRejectionJournal = journal;
+        var before = journal.CaptureAdmission(settings);
+        var originalHttp = SubscriptionFetcher.Http;
+        var mixed = SubscriptionResponse(rejected + "\n" + accepted);
+        var unavailable = SubscriptionResponse("", statusCode: 503);
+        var ct = TestContext.Current.CancellationToken;
+        var starts = new List<AppSettings>();
+        var probes = new ConcurrentQueue<string>();
+        try
+        {
+            if (refreshFirst)
+            {
+                SubscriptionFetcher.Http = new FakeHttpClient().Setup(url, mixed);
+                await vm.RefreshSubscriptionCommand.ExecuteAsync(vm.Subscriptions[0]).WaitAsync(ct);
+                Assert.Equal("fresh.invalid", Assert.Single(vm.SubscriptionServers).Server);
+                SubscriptionFetcher.Http = new FakeHttpClient().Setup(url, unavailable);
+            }
+            else
+            {
+                SubscriptionFetcher.Http = new FakeHttpClient().SetupSequence(url, mixed, unavailable);
+            }
+
+            vm.CategoryProbe = (row, _, _) =>
+            {
+                probes.Enqueue(row.Server);
+                return Task.FromResult(new DeepVerifyResult(true, 10, null, null));
+            };
+            vm.SimpleProbe = (rows, _) =>
+            {
+                foreach (var row in rows) probes.Enqueue(row.Server);
+                return Task.FromResult(rows.Select(row => new ServerLiveness(row, Alive: true, LatencyMs: 10)).ToList());
+            };
+            vm.SimpleTunnelStart = (snapshot, _, _) =>
+            {
+                starts.Add(snapshot);
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+            };
+
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(ct);
+
+            Assert.True(journal.IsCacheRevoked(url, firstGeneration));
+            Assert.True(journal.IsCacheRevoked(url, secondGeneration));
+            Assert.False(before());
+            Assert.NotEmpty(probes);
+            Assert.All(probes, host => Assert.Equal("fresh.invalid", host));
+            var submitted = Assert.Single(starts);
+            Assert.Equal("fresh.invalid", Generate(submitted).Server.Address);
+            Assert.True(journal.CaptureAdmission(submitted)());
+            var saved = store.Load(AppPaths.ConfigYamlPath).App.Subscriptions;
+            Assert.Empty(saved.Single(feed => feed.Id == second.Id).Servers);
+            Assert.Equal("fresh.invalid", Assert.Single(saved.Single(feed => feed.Id == first.Id).Servers).Server);
+        }
+        finally
+        {
+            SubscriptionFetcher.Http = originalHttp;
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task RejectedFeedMirrorsStayRemovedWhenGeneratedConnectSavesTheEditor(bool scalar, bool late)
+    {
+        const string url = "https://feed.invalid/shared?key=synthetic";
+        const string supported = "vless://00000000-0000-4000-8000-000000000005@fresh.invalid:443?security=none#fresh";
+        const string rejected = "vless://00000000-0000-4000-8000-000000000001@shared.invalid:443?security=none&pqv=synthetic#shared";
+        var old = Entry("shared", "shared.invalid");
+        var manual = Entry(old.Name, old.Server);
+        manual.Uuid = "00000000-0000-4000-8000-000000000002";
+        var other = Entry("other owner", "other.invalid");
+        var feed = new SubscriptionEntry { Url = url, Servers = [old, other], LastRefreshedAt = DateTimeOffset.UtcNow.AddDays(-1) };
+        var oldGeneration = feed.LastRefreshedAt;
+        var independent = new SubscriptionEntry { Url = "https://other.invalid/sub", Servers = [other] };
+        var mirror = Entry("editor copy", old.Server);
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "generated";
+        settings.App.UiMode = "advanced";
+        settings.App.Subscriptions = [feed, independent];
+        settings.Vless.Servers = scalar ? [manual, other] : [mirror, manual, other];
+        settings.Vless.ActiveServer = scalar ? manual.Name : mirror.Name;
+        if (scalar)
+        {
+            settings.Vless.Server = old.Server;
+            settings.Vless.Uuid = old.Uuid;
+            settings.Vless.Security = old.Security;
+        }
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        var directory = Directory.CreateTempSubdirectory("vpnrouter-generated-rejection-");
+        var journal = new SubscriptionRejectionJournal(Path.Combine(directory.FullName, "config.yaml"));
+        vm.OverrideRejectionJournal = journal;
+        var originalHttp = SubscriptionFetcher.Http;
+        var response = SubscriptionResponse(rejected + "\n" + supported);
+        var pending = new DeferredSubscriptionResponse();
+        var ct = TestContext.Current.CancellationToken;
+        var starts = new List<AppSettings>();
+        try
+        {
+            SubscriptionFetcher.Http = late ? pending : new FakeHttpClient().Setup(url, response);
+            var refreshing = vm.RefreshSubscriptionCommand.ExecuteAsync(vm.Subscriptions[0]);
+            if (late)
+            {
+                await pending.Started.Task.WaitAsync(ct);
+                // An apply supersedes this fetch. A newer accepted cache already replaced its origin.
+                vm.IsApplying = true;
+                vm.Subscriptions[0].UnderlyingEntry.Servers = [ServerUriParser.Parse(supported)];
+                vm.Subscriptions[0].LastRefreshedAt = DateTimeOffset.UtcNow;
+                pending.Response.TrySetResult(response);
+            }
+            await refreshing.WaitAsync(ct);
+            vm.IsApplying = false;
+            Assert.True(journal.IsCacheRevoked(url, oldGeneration));
+            Assert.False(journal.IsCacheRevoked(url, vm.Subscriptions[0].LastRefreshedAt));
+            Assert.Equal("fresh.invalid", Assert.Single(vm.Subscriptions[0].UnderlyingEntry.Servers).Server);
+            Assert.DoesNotContain(vm.Servers, row => row.Uuid == old.Uuid && row.Server == old.Server);
+            Assert.Contains(vm.Servers, row => row.Uuid == manual.Uuid);
+
+            vm.SimpleTunnelStart = (snapshot, _, _) =>
+            {
+                starts.Add(snapshot);
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+            };
+            await vm.ToggleConnectionCommand.ExecuteAsync(null).WaitAsync(ct);
+
+            var submitted = Assert.Single(starts);
+            var saved = store.Load(AppPaths.ConfigYamlPath);
+            Assert.Equal("generated", saved.App.ConfigMode);
+            Assert.Empty(saved.Vless.Server);
+            Assert.DoesNotContain(saved.Vless.Servers, row => row.Uuid == old.Uuid && row.Server == old.Server);
+            Assert.Contains(saved.Vless.Servers, row => row.Server == other.Server);
+            Assert.Equal(manual.Uuid, Assert.Single(VlessServersResolver.GetActiveServers(submitted)).Uuid);
+            Assert.Equal(manual.Server, Generate(submitted).Server.Address);
+        }
+        finally
+        {
+            pending.Response.TrySetCanceled();
+            SubscriptionFetcher.Http = originalHttp;
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static HttpResponse SubscriptionResponse(string body, int statusCode = 200) =>
+        new(statusCode, new Dictionary<string, string>(), System.Text.Encoding.UTF8.GetBytes(body), TimeSpan.Zero);
+
+    private sealed class DeferredSubscriptionResponse : IHttpClient
+    {
+        internal TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<HttpResponse> Response { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<HttpResponse> SendAsync(HttpRequest request, CancellationToken ct = default)
+        {
+            Started.TrySetResult();
+            return Response.Task.WaitAsync(ct);
+        }
+
+        public Task<IHttpStreamingResponse> SendStreamingAsync(HttpRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    [AvaloniaTheory]
     [InlineData(false, true)]
     [InlineData(true, false)]
     public void DesktopOverflowMenuShowsAlignedActionIcons(bool dark, bool advanced)

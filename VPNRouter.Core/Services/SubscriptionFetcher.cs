@@ -51,9 +51,12 @@ public static class SubscriptionFetcher
     public static async Task<List<VlessServerEntry>> FetchAsync(string url, ILogger? logger = null, CancellationToken ct = default)
     {
         var result = await FetchWithDiagnosticsAsync(url, logger, ct);
-        if (result.Entries.Count == 0 && result.SkippedChains) throw new UnsupportedSubscriptionChainException();
-        if (result.Entries.Count == 0 && result.RejectedOption is { } rejected)
-            throw new UnsupportedServerOptionException(rejected);
+        if (result.Entries.Count == 0)
+        {
+            if (result.SkippedChains && !VlessSecurityOptions.IsRejection(result.RejectedOption))
+                throw new UnsupportedSubscriptionChainException();
+            if (result.RejectedOption is { } rejected) throw CreateRejection(rejected);
+        }
         return result.Entries;
     }
 
@@ -144,7 +147,7 @@ public static class SubscriptionFetcher
             logger?.Warning("[Subscription] Skipped entries with an unsupported proxy chain");
         var rows = ParseShareUris(lines, logger, out droppedPlaceholders, out var rejectedUriOption, allowSecureTransports);
         var result = DeduplicateServers(rows, logger);
-        rejectedOption = rejectedStructuredOption ?? rejectedUriOption;
+        rejectedOption = VlessSecurityOptions.PreferRejection(rejectedStructuredOption, rejectedUriOption);
 
         if (result.Count >= 500)
             logger?.Warning("[Subscription] Large subscription: {Count} servers — may impact performance", result.Count);
@@ -248,7 +251,7 @@ public static class SubscriptionFetcher
             }
             catch (UnsupportedServerOptionException ex)
             {
-                rejectedOption ??= ex.Option;
+                rejectedOption = VlessSecurityOptions.PreferRejection(rejectedOption, ex.Option);
                 logger?.Information("[Subscription] Skipped unsupported option {Option}", ex.Option);
             }
             catch (Exception)

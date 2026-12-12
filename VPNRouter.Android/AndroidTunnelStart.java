@@ -1,6 +1,7 @@
 package com.ninitux.vpnrouter;
 
 import java.util.Objects;
+import java.util.concurrent.Callable;
 
 /** Serializes short ownership decisions with the managed profile transaction. */
 final class AndroidTunnelStart {
@@ -12,6 +13,8 @@ final class AndroidTunnelStart {
 
     static final String COMMAND = "vpn_ui_command";
     static final String SUPERSEDED = "vpn_superseded_selection";
+    static final String LAST_GOOD_CONFIG = "last_good_config_json";
+    static final String LAST_GOOD_REVISION = "last_good_config_revision";
     // libbox's 15-second HTTP timeout starts after its transport dial.
     private static final long DNSTT_READINESS_MILLIS = 25_000L;
     private static final long READINESS_CANCEL_POLL_MILLIS = 100L;
@@ -20,6 +23,8 @@ final class AndroidTunnelStart {
     private final Read read;
     private final Available available;
     private final boolean reserved;
+    private boolean restoring;
+    private String restoreRevision;
 
     AndroidTunnelStart(Object monitor, Read read, Available available, String command, boolean reserved) {
         this.monitor = monitor;
@@ -37,7 +42,16 @@ final class AndroidTunnelStart {
         synchronized (monitor) {
             return available.get() && Objects.equals(command, read.get(COMMAND))
                     && (!reserved || command != null && !command.equals(read.get(SUPERSEDED)))
+                    && (!restoring || read.get(LAST_GOOD_CONFIG) != null
+                        && Objects.equals(restoreRevision, read.get(LAST_GOOD_REVISION)))
                     && permitted.get();
+        }
+    }
+
+    void bindRestore(String revision) {
+        synchronized (monitor) {
+            restoreRevision = revision;
+            restoring = true;
         }
     }
 
@@ -53,7 +67,11 @@ final class AndroidTunnelStart {
         }
     }
 
-    <T> T establishTileTun(Available supportedSelection, java.util.concurrent.Callable<T> establish) throws Exception {
+    <T> T establishTun(Callable<T> establish) throws Exception {
+        return establishTileTun(() -> true, establish);
+    }
+
+    <T> T establishTileTun(Available supportedSelection, Callable<T> establish) throws Exception {
         synchronized (monitor) {
             if (!current()) throw new IllegalStateException("tunnel-closing");
             if (!supportedSelection.get()) throw new IllegalStateException("retired-transport");

@@ -30,6 +30,7 @@ public static class VlessUriParser
             throw new FormatException("Invalid VLESS URI: server is missing");
 
         var query = HttpUtility.ParseQueryString(parsed.Query);
+        var security = ReadSecurity(query);
         if (Array.Exists(query.GetValues(null) ?? [], value =>
             string.Equals(value, "ed", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(value, "eh", StringComparison.OrdinalIgnoreCase)))
@@ -45,7 +46,7 @@ public static class VlessUriParser
             Uuid = uuid,
             Flow = query["flow"] ?? string.Empty,
             PacketEncoding = ReadPacketEncoding(query),
-            Security = query["security"] ?? "tls",
+            Security = security,
             OutboundId = query["outbound"] ?? string.Empty,
             DetourVia = query["detour"] ?? string.Empty
         };
@@ -131,6 +132,25 @@ public static class VlessUriParser
     }
 
     internal static bool IsSupportedPacketEncoding(string? encoding) => encoding is "" or "xudp" or "packetaddr";
+
+    private static string ReadSecurity(NameValueCollection query)
+    {
+        var flags = query.GetValues(null) ?? [];
+        if (query.AllKeys.OfType<string>().Concat(flags).Any(VlessSecurityOptions.IsPostQuantumVerification))
+            throw new UnsupportedServerOptionException(VlessSecurityOptions.PostQuantumVerification);
+
+        var encryption = query.GetValues("encryption");
+        if (flags.Contains("encryption", StringComparer.OrdinalIgnoreCase) ||
+            (encryption != null && (encryption is not [var value] || !VlessSecurityOptions.IsNone(value))))
+            throw new UnsupportedServerOptionException(VlessSecurityOptions.Encryption);
+
+        var security = query.GetValues("security");
+        if (flags.Contains("security", StringComparer.OrdinalIgnoreCase) || security?.Length > 1)
+            throw new UnsupportedServerOptionException(VlessSecurityOptions.Security);
+        if (security == null) return "tls";
+        VlessSecurityOptions.ReadMode(security[0]);
+        return security[0];
+    }
 
     private static string? ReadPacketEncoding(NameValueCollection query)
     {

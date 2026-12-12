@@ -485,6 +485,7 @@ public static class AndroidStorage
         WithCommandPreferences(prefs =>
         {
             if (HasRetiredSelection(prefs)) return false;
+            if (string.IsNullOrEmpty(prefs.GetString(AndroidSubscriptionRefresh.LastGoodConfig, null))) return false;
             if (BeginUiCommand() is { } command) dispatch(command);
             return true;
         });
@@ -505,11 +506,25 @@ public static class AndroidStorage
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.ReadAutoPickSource(
             key => prefs.GetString(key, null), GetSubscriptions, GetDpiBypassMode()));
 
-    internal static void PrepareServerPool(VlessConfig config, VlessServerEntry selected) =>
+    internal static Func<SingBoxConfig, string> PrepareServerPool(VlessConfig config, VlessServerEntry selected, bool usePool) =>
         WithCommandPreferences(prefs =>
         {
-            AndroidSubscriptionRefresh.PreparePool(config, selected, GetServers(), GetSubscriptions(), GetConfigMode(),
-                key => prefs.GetString(key, null), JsonOptions);
+            string? Read(string key) => prefs.GetString(key, null);
+            var subscriptions = GetSubscriptions();
+            if (usePool)
+                AndroidSubscriptionRefresh.PreparePool(config, selected, GetServers(), subscriptions, GetConfigMode(), Read, JsonOptions);
+            else
+                config.Servers.Add(selected);
+            return AndroidSubscriptionRefresh.CaptureSources(selected, subscriptions, Read);
+        });
+
+    internal static bool TryDispatchPreparedConnect(string command, string sources, Action dispatch) =>
+        WithCommandPreferences(prefs =>
+        {
+            string? Read(string key) => prefs.GetString(key, null);
+            if (!AndroidSubscriptionRefresh.SavePreparedConnect(command, sources, GetSubscriptions, Read,
+                changes => CommitStrings(prefs, changes))) return false;
+            dispatch();
             return true;
         });
 

@@ -1197,23 +1197,19 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             }
             else
             {
-                if (!IntendedConnected && !VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel() &&
-                    Avalonia.Application.Current is AndroidApp app)
+                async Task<string?> PrepareSubscriptionAsync()
                 {
-                    var error = await app.PrepareSubscriptionConnectAsync(command);
-                    if (!AndroidStorage.IsCurrentUiCommand(command)) return;
-                    if (error != null)
+                    if (!IntendedConnected && !VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel() &&
+                        Avalonia.Application.Current is AndroidApp app)
                     {
-                        ShowPreparationError(error);
-                        return;
+                        return await app.PrepareSubscriptionConnectAsync(command);
                     }
+                    return null;
                 }
-                var resolved = AndroidStorage.GetActiveServer(command);
-                if (resolved is null)
-                {
-                    ShowPreparationError(Localization.AndroidErrorNoServerConfigured);
-                    return;
-                }
+                var resolved = await AndroidSubscriptionRefresh.PrepareAndResolveAsync(PrepareSubscriptionAsync,
+                    () => AndroidStorage.IsCurrentUiCommand(command), () => AndroidStorage.GetActiveServer(command),
+                    error => ShowPreparationError(error ?? Localization.AndroidErrorNoServerConfigured));
+                if (resolved is null) return;
                 entry = resolved;
             }
         }
@@ -1234,10 +1230,11 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         global::Android.Util.Log.Info("VpnRouter",
             $"Phase 1.H: using server {label} ({entry.Server}:{entry.Port})");
 
+        string configSources = string.Empty;
         try
         {
             configJson = await System.Threading.Tasks.Task.Run(
-                () => AndroidConfigBuilder.BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet));
+                () => AndroidConfigBuilder.BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet, sources => configSources = sources));
             if (!AndroidStorage.IsCurrentUiCommand(command)) return;
             // The config dump contains credentials (UUID, Reality keys): debug builds only.
             if (IsDebuggable() && singboxLogPath is not null)
@@ -1266,10 +1263,12 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             return;
         }
 
-        origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null));
+        origin.CompletePreparation(ReadTunnelEvent, _ =>
+            DispatchTunnelStart(command, configJson, coldStartOnly, entry.Dnstt is not null, configSources));
     }
 
-    private void DispatchTunnelStart(string command, string configJson, bool coldStartOnly, bool probeManagedDnstt = false)
+    private void DispatchTunnelStart(string command, string configJson, bool coldStartOnly, bool probeManagedDnstt = false,
+        string configSources = "")
     {
         if (!AndroidStorage.IsCurrentUiCommand(command)) return;
 
@@ -1285,9 +1284,16 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
 
         try
         {
-            if (!AndroidStorage.IsCurrentUiCommand(command)) return;
-            if (Build.VERSION.SdkInt >= BuildVersionCodes.O) StartForegroundService(intent);
-            else StartService(intent);
+            AndroidStorage.TryDispatchPreparedConnect(command, configSources, () =>
+            {
+                if (Build.VERSION.SdkInt >= BuildVersionCodes.O) StartForegroundService(intent);
+                else StartService(intent);
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            global::Android.Util.Log.Warn("VpnRouter", $"Prepared VPN could not be saved ({ex.GetType().Name})");
+            PresentStartError(Localization.TunnelError("config-invalid"), command);
         }
         catch (Exception ex)
         {
