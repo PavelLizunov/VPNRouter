@@ -29,7 +29,7 @@
        Phase4StjRoundTripTests pin wire-format compat). -->
   <ItemGroup>
     <PackageReference Include="Serilog" Version="4.4.2" />
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.1" />
     <!-- Phase 6 Wave 31a (2026-05-18): YamlDotNet source-generator analyzer.
          Emits a `YamlStaticContext` partial class so `StaticDeserializerBuilder`
          + `StaticSerializerBuilder` replace the reflective `DeserializerBuilder` /
@@ -41,7 +41,7 @@
          publisher. Must stay in lockstep with the YamlDotNet pin above.
          `PrivateAssets=all` keeps the analyzer out of downstream
          consumers (App / Service / CLI / Tests). -->
-    <PackageReference Include="Vecc.YamlDotNet.Analyzers.StaticGenerator" Version="18.1.0">
+    <PackageReference Include="Vecc.YamlDotNet.Analyzers.StaticGenerator" Version="18.1.1">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
