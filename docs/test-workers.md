@@ -19,7 +19,7 @@ Observed on 2026-08-30. Capacity and installed-tool facts are point-in-time obse
 |---|---|---|---|
 | `windows-worker` | `WINBRAT`, Proxmox VM 100; fixed Windows UI/dataplane verification target | Windows 10 Enterprise LTSC 10.0.17763; 8 logical CPUs; 16 GiB RAM; about 20 GiB free | Git 2.55.0; .NET absent |
 | `linux-worker` | Debian build/test worker | Debian 12; 4 CPUs; about 4 GiB RAM; about 10 GiB free | Git 2.39.5; .NET absent |
-| `mac-worker` | macOS build/test worker | macOS 26.5.2; 10 CPUs; 16 GiB RAM; about 8 GiB free | Xcode 26.6; .NET and adb absent |
+| `mac-worker` | macOS build/test worker & ARM64 Android emulator host | macOS 26.5.2; 10 CPUs; 16 GiB RAM; external `/Volumes/ssd_512gb` | Xcode 26.6; Temurin JDK 17; ARM64 Android 14 SDK + AVD `pixel6-arm34` in `/Volumes/ssd_512gb/android-build`; `.NET` and system-PATH `adb` absent |
 
 Observed on 2026-09-29 (historical): `windows-worker` has 16 GiB RAM and about 17 GiB free on `C:` with a private Android/.NET toolchain in `C:\android-build\`. Its Proxmox host runs with `nested_amd=1` and VM 100 uses `cpu: host`, so AMD-V is visible in the guest, but the Windows Hypervisor Platform feature is disabled: hardware-accelerated Android emulators would need that feature (a reboot) and more disk, which requires owner authorization.
 
@@ -63,4 +63,5 @@ Before a build, deployment, package operation, or test scenario:
   workflow. WINBRAT remains the live verification worker.
 - Post-ship on the `windows-worker`: `tools/post-ship-local.ps1 -Version X.Y.Z-rN` (see the ship skill) runs the deploy and the cold connect cycles on the VM itself. Start it through `Invoke-CimMethod Win32_Process Create` (a process started from an ssh session dies with it) and read the transcript `C:\android-build\post-<version>.log`; the interactive desktop session of the same user must exist (console session).
 - `linux-worker`: use only after confirming the required SDK/toolchain and sufficient disk/RAM; keep parallelism conservative on the 4 GiB node.
-- `mac-worker`: use only after a fresh disk check; its observed free space is constrained, so do not start heavy builds until dependencies and output headroom are proven.
+- `mac-worker`: use only after a fresh disk check; its internal free space is constrained, so do not start heavy builds until dependencies and output headroom are proven. Its external SSD `/Volumes/ssd_512gb/android-build` holds the ARM64 Android 14 emulator (`avd/pixel6-arm34.avd`, `system-images/android-34/google_apis_playstore/arm64-v8a/`) used for signed ARM64-only APK upgrade verification; driving it through T3 Devices (`device_list` / `device_open`) requires **Device hub** and **Agent device access** enabled in T3 `Settings -> Integrations -> Devices` on Mac mini.
+- Local workstation Android AVDs (`VPNRouter_Lab_API36_x86_64`, `VPNRouter_API36_x86_64`, `VPNRouter_Stable2513_Upgrade_API36`) are `x86_64` Android 16 emulators for UI/functional runs only — they cannot install ARM64-only release APKs (`pixel6-arm34` on `mac-worker` is the ARM64 target).

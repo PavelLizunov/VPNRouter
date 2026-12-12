@@ -5,6 +5,32 @@ namespace VPNRouter.Tests;
 public class AndroidVerificationSessionTests
 {
     [Fact]
+    public async Task CandidateStartupFailure_IsReportedAfterCloseAndSkipsTheProbe()
+    {
+        var nativeFailure = new InvalidOperationException("native startup failed");
+        var closed = false;
+
+        var failure = await Assert.ThrowsAsync<AndroidVerificationSession.CandidateStartupException>(() =>
+            AndroidVerificationSession.RunAsync<bool>(() => throw nativeFailure, () => { }, () => closed = true,
+                () => throw new InvalidOperationException("unexpected probe"), CancellationToken.None,
+                ex => ReferenceEquals(ex, nativeFailure)));
+
+        Assert.True(closed);
+        Assert.Same(nativeFailure, failure.InnerException);
+    }
+
+    [Fact]
+    public async Task CandidateStartupWithCleanupPending_PreservesTheCleanupFailure()
+    {
+        var cleanupFailure = new InvalidOperationException("native engine cleanup pending");
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => AndroidVerificationSession.RunAsync(
+            () => throw new InvalidOperationException("native startup failed"), () => { }, () => throw cleanupFailure,
+            () => Task.FromResult(false), CancellationToken.None, _ => true));
+
+        Assert.Same(cleanupFailure, failure);
+    }
+
+    [Fact]
     public async Task CancelDuringStartup_WakesItsWaitAndSkipsTheProbe()
     {
         using var source = new CancellationTokenSource();

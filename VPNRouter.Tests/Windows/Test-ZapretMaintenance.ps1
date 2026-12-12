@@ -62,13 +62,13 @@ function Test-DesktopStop {
     }
     function Get-CimInstance {
         param($ClassName, $Filter)
-        if ($ClassName -ne 'Win32_Process' -or $Filter -ne "Name='winws.exe'") { throw 'Unexpected process query' }
+        if ($ClassName -ne 'Win32_Process' -or $Filter -ne "Name='winws.exe' OR Name='winws2.exe'") { throw 'Unexpected process query' }
         return $processes
     }
     $target = [pscustomobject]@{ ProcessId = $live.Id; Name = 'VPNRouter.App.exe'; ExecutablePath = $desktopExe }
     $helper = [pscustomobject]@{ ParentProcessId = $live.Id; CreationDate = $started.AddSeconds(1); ExecutablePath = $protectedWinws }
     $processes = @($helper)
-    foreach ($image in @($protectedWinws, $legacyWinws, $null)) {
+    foreach ($image in @($protectedWinws, $protectedWinws2, $legacyWinws, $null)) {
         $helper.ExecutablePath = $image
         Check (!(Stop-InstallProcess $target)) 'a live owned or unverifiable child prevents a forced Desktop stop'
         Check (!$state.LockHeld -and $state.Kills -eq 0) 'declining releases the lock and leaves Desktop running'
@@ -89,7 +89,7 @@ function Test-DesktopStop {
     Check (Stop-InstallProcess $target) 'an unrelated image, owner or earlier parent cannot block the Desktop stop'
     $processes = @()
     Check (Stop-InstallProcess $target) 'Desktop can be stopped when no helper is active'
-    Check ($state.Kills -eq 2 -and !$state.LockHeld -and $state.Disposals -eq 7) 'stop and handle disposal are scoped to verified Desktop'
+    Check ($state.Kills -eq 2 -and !$state.LockHeld -and $state.Disposals -eq 8) 'stop and handle disposal are scoped to verified Desktop'
 }
 
 function Test-MainServiceStop {
@@ -185,6 +185,7 @@ foreach ($edition in @('VPNRouter','VPNRouterBusiness')) {
     $desktopExe = "$app\VPNRouter.App.exe"
     $legacyWinws = "$legacyBin\winws.exe"
     $protectedWinws = "$package\zapret\bin\winws.exe"
+    $protectedWinws2 = "$package\zapret2\bin\winws2.exe"
     $main = "$app\VPNRouter.Service.exe"
     $data = "D:\Program Data\$edition"
     $images = Get-InstallProcessImages $app $data
@@ -200,6 +201,7 @@ foreach ($edition in @('VPNRouter','VPNRouterBusiness')) {
     $images = Get-InstallProcessImages $app $data
     Check (!(Test-ProcessImage "$legacyBin\winws.exe")) 'legacy winws is managed by the migration'
     Check (!(Test-ProcessImage "$package\zapret\bin\winws.exe")) 'protected winws is managed by its owner'
+    Check (!(Test-ProcessImage "$package\zapret2\bin\winws2.exe")) 'protected winws2 is managed by its owner'
     Check (!(Test-ProcessImage "D:\Program Data\$other\zapret\bin\winws.exe")) 'other edition process'
     Check (!(Test-ProcessImage "$app\unknown.exe")) 'unknown process beside installed app'
     Check (!(Test-ProcessImage '')) 'unreadable process'
@@ -211,7 +213,11 @@ foreach ($edition in @('VPNRouter','VPNRouterBusiness')) {
     Test-PrepareSequence
     $verified = [pscustomobject]@{ Name='zapret'; Type=16; Image=('"' + $legacyBin + '\winws.exe" --wf-tcp=443') }
     $ownDriver = [pscustomobject]@{ Name='WinDivert14'; Type=1; Image=('\??\' + $legacyBin + '\WinDivert64.sys') }
-    Assert-PrepareOwnership @($verified, $ownDriver) @([pscustomobject]@{ ExecutablePath=($legacyBin + '\winws.exe') })
+    $v2Driver = [pscustomobject]@{ Name='WinDivert'; Type=1; Image=('\??\' + $package + '\zapret2\bin\WinDivert64.sys') }
+    Assert-PrepareOwnership @($verified, $ownDriver, $v2Driver) @(
+        [pscustomobject]@{ ExecutablePath=($legacyBin + '\winws.exe') },
+        [pscustomobject]@{ ExecutablePath=($package + '\zapret2\bin\winws2.exe') }
+    )
     $foreign = [pscustomobject]@{ Name='WinDivert15'; Type=1; Image='C:\Other\WinDivert64.sys' }
     $blocked = $false
     try { Assert-PrepareOwnership @($verified, $ownDriver, $foreign) @() } catch { $blocked = $true }
@@ -232,6 +238,8 @@ foreach ($edition in @('VPNRouter','VPNRouterBusiness')) {
     Check (!(Test-LegacyImage 'unrelated' ($legacyBin + '\WinDivert64.sys') 1)) 'unknown driver name'
     Check (!(Test-LegacyImage 'unrelated' ('"' + $legacyBin + '\winws.exe"') 16)) 'other service'
     Check (Test-ReferencesRoot 'WinDivert15' ('\??\' + $package + '\zapret\bin\WinDivert64.sys') $package) 'retain registered driver'
+    Check (Test-ReferencesRoot 'WinDivert' ('\??\' + $package + '\zapret2\bin\WinDivert64.sys') $package) 'retain registered v2 driver'
+    Check (Test-ReferencesRoot 'zapret' ('"' + $package + '\zapret2\bin\winws2.exe" --chdir') $package) 'retain registered v2 service'
     Check (Test-ReferencesRoot 'unrelated' ('"' + $package + '\zapret\bin\winws.exe"') $package) 'retain other registered consumer'
     Check (Test-ReferencesRoot 'WinDivert' $null $package) 'retain unverifiable WinDivert'
     Check (Test-ReferencesRoot 'zapret' 'D:\PROGRA~1\VPNROU~1\zapret\bin\winws.exe' $package) 'retain ambiguous alias'

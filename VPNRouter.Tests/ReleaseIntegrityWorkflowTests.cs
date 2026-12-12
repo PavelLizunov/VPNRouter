@@ -58,7 +58,7 @@ public sealed class ReleaseIntegrityWorkflowTests
         Assert.Contains("jq -r '.assets[].name' release-before.json", script);
         Assert.Contains("releases/assets/$asset_id", script);
         Assert.Contains("{id,name,size,updated_at,digest,state}", script);
-        Assert.Contains("if ! diff -u expected-assets.txt actual-assets.txt", script);
+        Assert.Contains("diff -u expected-assets.txt actual-assets.txt", script);
         Assert.Contains("exit 1", script);
         Assert.DoesNotContain("--pattern", script);
         Assert.True(script.IndexOf("diff -u", StringComparison.Ordinal) < script.IndexOf("releases/assets/$asset_id", StringComparison.Ordinal));
@@ -68,7 +68,7 @@ public sealed class ReleaseIntegrityWorkflowTests
     }
 
     [Fact]
-    public void Hashes_PrecedeAllParsingAndWindowsEmbeddedVersionRemainsHard()
+    public void Hashes_PrecedeAllParsingAndEveryPayloadInspectionIsHard()
     {
         var script = Script("Verify integrity");
         Assert.Contains("re.fullmatch(r'([0-9a-fA-F]{64})", script);
@@ -78,8 +78,9 @@ public sealed class ReleaseIntegrityWorkflowTests
         var stop = script.IndexOf("if errors:\n    finish()", hashes, StringComparison.Ordinal);
         var parse = script.IndexOf("with zipfile.ZipFile", StringComparison.Ordinal);
         Assert.True(hashes >= 0 && stop > hashes && parse > stop);
-        Assert.Contains("hard = name.endswith(('-win.zip', '.exe'))", script);
-        Assert.Contains("sink = errors if hard else warnings", script);
+        Assert.Contains("errors.append(f'{name}: data inspection failed", script);
+        Assert.Contains("errors.append(f'{name}: embedded AppVersion mismatch", script);
+        Assert.DoesNotContain("warnings", script);
         Assert.Contains("not all(version in versions(data) for data in blobs)", script);
         Assert.Contains("raise SystemExit(1)", script);
         Assert.Contains("('utf-16-le', 1)", script);
@@ -90,14 +91,34 @@ public sealed class ReleaseIntegrityWorkflowTests
     public void Inspection_IsDataOnlyAndDoesNotWriteArchivePaths()
     {
         var script = Script("Verify integrity");
-        Assert.Contains("embedded version inspection unavailable; hash verified; payload never executed", script);
         Assert.Contains("archive.read(m)", script);
         Assert.Contains("archive.extractfile(m).read()", script);
         Assert.Contains("if m.isfile()", script);
         Assert.Contains("['dpkg-deb', '--fsys-tarfile', str(path)]", script);
-        Assert.Contains("['7z', 'x', '-so', str(path)", script);
+        Assert.Contains("['7zz', 'x', '-so', str(path)", script);
+        Assert.Contains("['unsquashfs', '-offset', str(offset), '-cat', str(path)", script);
         foreach (var forbidden in new[] { "--appimage-extract", "chmod +x", "extractall(", "archive.extract(", "shell=True", "unzip -", "tar -x", "ar x ", "7z x -y", "eval " })
             Assert.DoesNotContain(forbidden, Source());
+    }
+
+    [Fact]
+    public void Withdrawal_UsesTypedCorruptionAndLeavesFailedTransfersUnflagged()
+    {
+        var flag = Steps().Single(s => Text(s, "name") == "Flag release on failure");
+        var condition = Text(flag, "if");
+        Assert.Contains("failure()", condition);
+        foreach (var step in new[] { "inventory", "verify", "final" })
+            Assert.Contains($"steps.{step}.outputs.FAILED == '1'", condition);
+        var inventory = Script("Require exact inventory and download release assets");
+        var transfer = inventory.IndexOf("releases/assets/$asset_id", StringComparison.Ordinal);
+        Assert.True(transfer >= 0);
+        Assert.Contains("FAILED=1", inventory[..transfer]);
+        Assert.DoesNotContain("FAILED=1", inventory[transfer..]);
+        Assert.Contains("Incomplete download", inventory[transfer..]);
+        Assert.Contains("FAILED=1", Script("Confirm final tag-bound inventory"));
+        var withdrawal = Text(flag, "run");
+        var recheck = withdrawal.IndexOf("cmp -s \"$snapshot\" inventory-now.json", StringComparison.Ordinal);
+        Assert.True(recheck >= 0 && recheck < withdrawal.IndexOf("gh release edit", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -134,6 +155,7 @@ public sealed class ReleaseIntegrityWorkflowTests
         python = python[..python.LastIndexOf("\nPY", StringComparison.Ordinal)];
         const string fixture = """
             import ast, hashlib, io, os, pathlib, subprocess, sys, tarfile, tempfile, zipfile
+            from unittest.mock import patch
             source = sys.stdin.read()
             tree = ast.parse(source)
             # Exercise the actual scanner and data readers without executing workflow/network commands.
@@ -145,6 +167,23 @@ public sealed class ReleaseIntegrityWorkflowTests
                     assert version in scope['versions'](prefix + version.encode('utf-16-le'))
             assert '3.0.0' not in scope['versions']('13.0.0'.encode('utf-16-le'))
             assert '3.0.0' not in scope['versions']('3.0.0-r1'.encode('utf-16-le'))
+            cert = 'a' * 64
+            apk = pathlib.Path('test-fixture.apk')
+            identity = "package: name='com.ninitux.vpnrouter' versionCode='300000099' versionName='3.0.0'\n"
+            signer = f'Signer #1 certificate SHA-256 digest: {cert}\n'
+            with patch.dict(os.environ, ANDROID_HOME='/fixture/sdk'), \
+                    patch('subprocess.run') as signature, patch('subprocess.check_output') as manifest:
+                signature.return_value = subprocess.CompletedProcess([], 0, signer)
+                manifest.return_value = identity
+                assert scope['inspect_apk'](apk, '3.0.0', cert) is None
+                assert scope['inspect_apk'](apk, '3.0.0-r1', cert) is not None
+                manifest.return_value = identity.replace('com.ninitux.vpnrouter', 'com.example.other')
+                assert scope['inspect_apk'](apk, '3.0.0', cert) is not None
+                manifest.return_value = identity
+                for code, output in [(1, signer), (0, signer.replace(cert, 'b' * 64)),
+                                     (0, signer + signer.replace('#1', '#2')), (0, '')]:
+                    signature.return_value = subprocess.CompletedProcess([], code, output)
+                    assert 'signer' in scope['inspect_apk'](apk, '3.0.0', cert)
             with tempfile.TemporaryDirectory() as temp:
                 root = pathlib.Path(temp)
                 archive = root / 'safe.zip'
@@ -192,12 +231,29 @@ public sealed class ReleaseIntegrityWorkflowTests
                     result = subprocess.run([sys.executable, '-c', isolated], cwd=root, env=env, capture_output=True, text=True)
                     assert result.returncode == 1 and 'BadZipFile' in result.stdout, result
                 (assets / 'extra.txt').write_text('extra')
+                (root / 'output').unlink()
                 result = subprocess.run([sys.executable, '-c', isolated], cwd=root, env=env, capture_output=True, text=True)
-                assert result.returncode != 0 and 'inventory' in result.stderr, result
+                assert result.returncode != 0 and 'inventory' in result.stdout, result
+                assert (root / 'output').read_text() == 'FAILED=1\n'
                 (assets / 'extra.txt').unlink()
                 sidecar.unlink()
+                (root / 'output').unlink()
                 result = subprocess.run([sys.executable, '-c', isolated], cwd=root, env=env, capture_output=True, text=True)
-                assert result.returncode != 0 and 'inventory' in result.stderr, result
+                assert result.returncode != 0 and 'inventory' in result.stdout, result
+                assert (root / 'output').read_text() == 'FAILED=1\n'
+                (assets / name).unlink()
+
+                # A correct sidecar does not turn an unreadable non-Windows payload into a warning.
+                mac = 'VPNRouter-v3.0.0-mac.zip'
+                (assets / mac).write_bytes(b'not a ZIP')
+                (assets / (mac + '.sha256')).write_text(hashlib.sha256(b'not a ZIP').hexdigest())
+                expected.write_text(mac + '\n' + mac + '.sha256\n')
+                (root / 'output').unlink()
+                result = subprocess.run([sys.executable, '-c', isolated], cwd=root, env=env, capture_output=True, text=True)
+                assert result.returncode == 1 and 'BadZipFile' in result.stdout, result
+                assert (root / 'output').read_text() == 'FAILED=1\n'
+                (assets / mac).unlink()
+                (assets / (mac + '.sha256')).unlink()
 
                 def write_windows_zip(version, with_driver, prefix):
                     with zipfile.ZipFile(assets / name, 'w') as z:

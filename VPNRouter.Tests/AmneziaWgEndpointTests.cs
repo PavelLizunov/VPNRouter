@@ -14,6 +14,50 @@ public sealed class AmneziaWgEndpointTests : IDisposable
     public AmneziaWgEndpointTests() => SingBoxFeatures.OverrideAwg = true;
     public void Dispose() => SingBoxFeatures.ResetForTests();
 
+    private const string ImportedProfile = """
+        [Interface]
+        PrivateKey = fixture-private-key
+        Address = 10.8.0.2/32
+        [Peer]
+        PublicKey = fixture-peer-key
+        Endpoint = 192.0.2.42:51820
+
+        """;
+
+    [Fact]
+    public void ImportWireGuard_SingleDefaultPeer_SurvivesEndpointGeneration()
+    {
+        var entry = ServerUriParser.Parse(ImportedProfile + "AllowedIPs = 0.0.0.0/0 # IPv4 default");
+        var endpoint = ConfigGenerator.BuildAmneziaWgEndpoint(entry, "proxy");
+        var peer = Assert.Single(endpoint.Peers!);
+        Assert.Equal("192.0.2.42", peer.Address);
+        Assert.Equal("fixture-peer-key", peer.PublicKey);
+        Assert.Equal("0.0.0.0/0", Assert.Single(peer.AllowedIps!));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("AllowedIPs =")]
+    [InlineData("AllowedIPs = 10.8.0.0/24")]
+    [InlineData("AllowedIPs = 0.0.0.0/0, ::/0")]
+    [InlineData("AllowedIPs = 10.0.0.0/8\nAllowedIPs = 0.0.0.0/0")]
+    public void ImportWireGuard_UnsupportedAllowedIps_FailsInsteadOfReplacingThem(string declaration)
+    {
+        var error = Assert.Throws<FormatException>(() => ServerUriParser.Parse(ImportedProfile + declaration));
+        Assert.Contains("AllowedIPs", error.Message);
+    }
+
+    [Theory]
+    [InlineData("[Peer]\nEndpoint = 192.0.2.43:51900")]
+    [InlineData("[pEeR] # another peer\nPublicKey = fixture-other-key")]
+    [InlineData("[Peer]")]
+    public void ImportWireGuard_AdditionalPeer_IsNeverMerged(string secondPeer)
+    {
+        var error = Assert.Throws<FormatException>(() =>
+            ServerUriParser.Parse(ImportedProfile + "AllowedIPs = 0.0.0.0/0\n" + secondPeer));
+        Assert.Contains("one [Peer]", error.Message);
+    }
+
     private static VlessServerEntry Entry() => new()
     {
         Protocol = "amneziawg", Server = "1.2.3.4", Port = 51820,

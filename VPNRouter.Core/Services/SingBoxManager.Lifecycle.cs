@@ -130,6 +130,8 @@ public partial class SingBoxManager
     {
         if (_ownsTunLock) return !_exactStopUnconfirmed;
         if (!_tunLock.TryAcquireExclusive()) return false;
+        // On Windows a failed semaphore operation cannot authorize machine-wide policy changes.
+        if (OperatingSystem.IsWindows() && !_tunLock.HasOwnership) return false;
         _ownsTunLock = true;
         return true;
     }
@@ -213,7 +215,7 @@ public partial class SingBoxManager
     private void StopLinuxCapabilityMode(bool releaseLock)
     {
         var targetHandle = _handle;
-        var capabilityStopped = false;
+        var capabilityStopped = targetHandle == null;
         try
         {
             if (targetHandle != null)
@@ -327,6 +329,11 @@ public partial class SingBoxManager
     private void StopWindows(bool releaseLock)
     {
         var winTargetHandle = _handle;
+        if (!_ownsTunLock && winTargetHandle == null)
+        {
+            State = SingBoxState.Stopped;
+            return;
+        }
         if (winTargetHandle == null)
         {
             _logger.Information(
@@ -547,12 +554,12 @@ public partial class SingBoxManager
         }
     }
 
-    private bool RestartWithConfig(string json, Func<bool>? mayReplaceTunnel)
+    private bool RestartWithConfig(string json, Func<bool>? mayReplaceTunnel, bool retainLeaseOnFailure)
     {
         var staged = StageConfig(json);
         try
         {
-            return RestartCore(staged, mayReplaceTunnel);
+            return RestartCore(staged, mayReplaceTunnel, retainLeaseOnFailure);
         }
         finally
         {
@@ -560,7 +567,17 @@ public partial class SingBoxManager
         }
     }
 
-    private bool RestartCore(string? stagedConfig = null, Func<bool>? mayReplaceTunnel = null)
+    private bool TryStopForRestart()
+    {
+        StopInternal(releaseLock: false);
+        if (State != SingBoxState.Stopped || _exactStopUnconfirmed) return false;
+
+        Interlocked.Increment(ref _retirementGeneration);
+        return true;
+    }
+
+    private bool RestartCore(string? stagedConfig = null, Func<bool>? mayReplaceTunnel = null,
+        bool retainLeaseOnFailure = false)
     {
         // A stale HealthMonitor restart continuation can arrive after Dispose: never relaunch a disposed manager.
         if (Volatile.Read(ref _disposed) != 0)
@@ -577,6 +594,7 @@ public partial class SingBoxManager
         catch (TunnelLaunchRejectedException) { return false; }
 
         _logger.Information("[SingBoxManager] Restarting sing-box");
+        var oldState = State;
         State = SingBoxState.Restarting;
 
         // Set before StopInternal so a late Exited event during Restart is not reported as a crash.
@@ -584,12 +602,14 @@ public partial class SingBoxManager
         var oldHandle = _handle;
         try
         {
-            StopInternal(releaseLock: false);
-            if (State != SingBoxState.Stopped || _exactStopUnconfirmed)
+            if (!TryStopForRestart())
             {
                 _logger.Error(
                     "[SingBoxManager] Restart aborted: exact stop was not confirmed (state={State})",
                     State);
+                if (retainLeaseOnFailure && oldState == SingBoxState.Running && oldHandle is not null &&
+                    ReferenceEquals(oldHandle, _handle) && oldHandle.QueryHasExited() == false)
+                    State = oldState;
                 return false;
             }
             State = SingBoxState.Restarting;
@@ -604,7 +624,7 @@ public partial class SingBoxManager
             if (_handle is null)
             {
                 State = SingBoxState.Failed;
-                ReleaseTunOwnership();
+                if (!retainLeaseOnFailure) ReleaseTunOwnership();
                 return false;
             }
 
@@ -617,12 +637,12 @@ public partial class SingBoxManager
         catch (TunnelLaunchRejectedException)
         {
             State = SingBoxState.Stopped;
-            ReleaseTunOwnership();
+            if (!retainLeaseOnFailure) ReleaseTunOwnership();
             throw;
         }
         catch
         {
-            CleanupAfterLaunchFailure();
+            if (!retainLeaseOnFailure) CleanupAfterLaunchFailure();
             State = SingBoxState.Failed;
             throw;
         }

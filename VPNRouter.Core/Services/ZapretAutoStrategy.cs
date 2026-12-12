@@ -147,8 +147,9 @@ public static class ZapretAutoStrategy
         ZapretManager manager, IProgress<StrategyProgress>? progress, ILogger? logger,
         TimeSpan startupDelay, CancellationToken ct)
     {
-        var candidates = ZapretUpdater.ParseStrategies();
-        if (!ZapretUpdater.IsInstalled() || candidates.Count == 0)
+        var edition = manager.Edition;
+        var candidates = ZapretUpdater.ParseStrategies(edition);
+        if (!ZapretUpdater.IsInstalled(edition) || candidates.Count == 0)
             return new StrategySweepResult(null, 0, candidates.Count, Diagnostic: "missing_package");
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -218,17 +219,18 @@ public static class ZapretAutoStrategy
 
         if (!anyStarted && diagnostic == null) diagnostic = "missing_package";
         var winner = diagnostic == null ? BestStrategyByScore(scores) : null;
-        var logPath = WriteProbeLog(scores, winner, diagnostic, logger);
+        var logPath = WriteProbeLog(scores, winner, diagnostic, logger, edition);
         return new StrategySweepResult(winner, tested, candidates.Count, diagnostic,
             PerStrategyResults: scores, ProbeLogPath: logPath, EarlyWinner: winner != null && tested < candidates.Count);
     }
 
     private static string? WriteProbeLog(Dictionary<string, ZapretStrategyTestResult> scores,
-        string? winner, string? diagnostic, ILogger? logger)
+        string? winner, string? diagnostic, ILogger? logger, ZapretEdition edition = ZapretEdition.V1)
     {
         try
         {
-            var path = Path.Combine(ZapretRuntimeDirectory.PrepareRoot(), $"zapret-probe-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.log");
+            var prefix = ZapretEditionSpec.ProbeLogPrefix(edition);
+            var path = Path.Combine(ZapretRuntimeDirectory.PrepareRoot(), $"{prefix}{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.log");
             using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
             using var log = new StreamWriter(stream);
             log.WriteLine($"VPNRouter HTTPS probe {DateTime.UtcNow:O}");

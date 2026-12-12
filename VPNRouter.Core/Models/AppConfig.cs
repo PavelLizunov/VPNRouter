@@ -127,6 +127,15 @@ public class AppConfig
     [YamlMember(Alias = "zapret_custom_args")]
     public string ZapretCustomArgs { get; set; } = string.Empty;
 
+    [YamlMember(Alias = "zapret2_enabled")]
+    public bool Zapret2Enabled { get; set; } = false;
+
+    [YamlMember(Alias = "zapret2_strategy")]
+    public string Zapret2Strategy { get; set; } = string.Empty;
+
+    [YamlMember(Alias = "zapret2_custom_args")]
+    public string Zapret2CustomArgs { get; set; } = string.Empty;
+
     [YamlMember(Alias = "tg_proxy_enabled")]
     public bool TgProxyEnabled { get; set; } = false;
 

@@ -46,6 +46,118 @@ public static partial class Strings
     public static string IpSetLoaded => Ru ? "Из файла (список загружен)" : "Loaded (from list file)";
     public static string IpSetNone => Ru ? "Выкл" : "Off";
 
+    public static string YoutubeWsFilter => Ru ? "YouTube WS (googlevideo wssize)" : "YouTube WS (googlevideo wssize)";
+    public static string YoutubeWsDisabled => Ru ? "Выкл" : "Disabled";
+    public static string YoutubeWsDisorder => Ru ? "ws-disorder (по умолчанию)" : "ws-disorder (default)";
+    public static string YoutubeWsDisorder2 => "ws-disorder2";
+    public static string YoutubeWsFake => "ws-fake";
+    public static string WmZapret2CustomArgs => "--wf-tcp-out=443 --lua-desync=…";
+
+    public static string TipToolZapret => Ru
+        ? "Zapret 1 — проверенная классическая версия 1.10.4 (winws)"
+        : "Zapret 1 — proven classic 1.10.4 engine (winws)";
+    public static string TipToolZapret2 => Ru
+        ? "Zapret 2 — новое поколение 2.0 (winws2 + Lua + YouTube WS)"
+        : "Zapret 2 — next-gen 2.0 engine (winws2 + Lua + YouTube WS)";
+
+    private static string? NormalizeDisplayVersion(string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version)) return null;
+        var trimmed = version.Trim().TrimStart('v', 'V');
+        return trimmed.Length > 0 && char.IsAsciiDigit(trimmed[0]) ? trimmed : null;
+    }
+
+    public static string Zapret1EditionBadge(string? version) => NormalizeDisplayVersion(version) is { } v
+        ? (Ru ? $"Zapret 1 · Классический · v{v}" : $"Zapret 1 · Classic · v{v}")
+        : (Ru ? "Zapret 1 · Классический · 1.10.4" : "Zapret 1 · Classic · 1.10.4");
+
+    public static string Zapret2EditionBadge(string? version) => NormalizeDisplayVersion(version) is { } v
+        ? (Ru ? $"Zapret 2 · Новое ядро · v{v}" : $"Zapret 2 · Next-gen · v{v}")
+        : (Ru ? "Zapret 2 · Новое ядро · 2.0 (winws2 + Lua)" : "Zapret 2 · Next-gen · 2.0 (winws2 + Lua)");
+
+    public static string Zapret2TitleStopped => "Zapret 2";
+    public static string Zapret2TitleProbing => Ru ? "Подбираю стратегию Zapret 2..." : "Picking Zapret 2 strategy...";
+    public static string Zapret2TitleRunning(string strategy) => Ru
+        ? $"Zapret 2 · {strategy}"
+        : $"Zapret 2 · {strategy}";
+    public static string Zapret2LedeStoppedNotInstalled => Ru
+        ? "Движок winws2 + Lua + ускорение YouTube WS. Один клик — скачаем 2.0, настроим и подберём стратегию."
+        : "Next-gen winws2 + Lua + YouTube WS engine. One click to download 2.0, configure, and pick a strategy.";
+    public static string Zapret2LedeStoppedInstalled => Ru
+        ? "Движок winws2 + Lua + YouTube WS. Запустится в один клик с рабочей стратегией."
+        : "Next-gen winws2 + Lua + YouTube WS engine. Starts in one click with a working strategy.";
+    public static string Zapret2LedeRunning => Ru ? "Zapret 2 запущен." : "Zapret 2 is running.";
+    public static string Zapret2StartButtonNotInstalled => Ru ? "Установить и включить Zapret 2" : "Install & Enable Zapret 2";
+    public static string Zapret2StartButtonInstalled => Ru ? "Включить Zapret 2" : "Enable Zapret 2";
+    public static string Zapret2StopButton => Ru ? "Остановить Zapret 2" : "Stop Zapret 2";
+    public static string ZapretOtherEditionRunningNotice(string otherEdition, string thisEdition) => Ru
+        ? $"Сейчас работает {otherEdition}. При запуске {thisEdition} он остановится автоматически."
+        : $"{otherEdition} is currently running. Starting {thisEdition} will stop it automatically.";
+    public static string Zapret2QuickControlHeader => Ru ? "Быстрое управление" : "Quick control";
+    public static string Zapret2AdvancedToggle => Ru ? "Тонкая настройка и диагностика" : "Advanced settings & diagnostics";
+    public static string Zapret2TabFiltersHosts => Ru ? "Фильтры и хосты" : "Filters & hosts";
+    public static string Zapret2TabPackageService => Ru ? "Пакет и служба" : "Package & service";
+    public static string Zapret2TabDiagnostics => Ru ? "Диагностика" : "Diagnostics";
+    public static string Zapret2YoutubeWsRestartHint => Ru
+        ? "YouTube WS обновлён — перезапустите Zapret 2 для применения."
+        : "YouTube WS updated — restart Zapret 2 to apply.";
+
+    public static string ZapretConflictBannerTitle => Ru
+        ? "Конфликт с другим обходом DPI"
+        : "Conflicting DPI bypass detected";
+    public static string ZapretConflictBannerIntro => Ru
+        ? "Другая программа уже использует winws или драйвер WinDivert:"
+        : "Another application is already using winws or the WinDivert driver:";
+    public static string ZapretConflictStopButton => Ru
+        ? "Остановить и освободить"
+        : "Stop & release";
+    public static string ZapretConflictConfirmButton => Ru
+        ? "Подтвердить остановку"
+        : "Confirm stop";
+    public static string ZapretConflictCancelButton => Ru ? "Отмена" : "Cancel";
+    public static string ZapretConflictOpenServicesButton => Ru ? "Службы Windows" : "Windows Services";
+    public static string ZapretConflictResolving => Ru
+        ? "Останавливаю конфликтующий обход и освобождаю WinDivert..."
+        : "Stopping conflicting bypass and releasing WinDivert...";
+    public static string ZapretConflictCleared => Ru
+        ? "Конфликт устранён — теперь можно включать Zapret."
+        : "Conflict cleared — you can enable Zapret now.";
+    public static string ZapretConflictStillBlocked => Ru
+        ? "Не удалось полностью освободить драйвер или процесс — возможно, его держит другая программа или нужна перезагрузка Windows."
+        : "Could not fully release the driver or process — another app may still hold it, or a Windows reboot is required.";
+    public static string ZapretConflictProtectedNotice => Ru
+        ? "Обход запущен другой редакцией VPNRouter. Остановите его в том приложении."
+        : "Another VPNRouter edition is running DPI bypass. Stop it in that app first.";
+    public static string ZapretConflictConfirmPrompt(string actions) => Ru
+        ? $"Будут выполнены действия: {actions}. Продолжить?"
+        : $"This will perform: {actions}. Continue?";
+    public static string ZapretConflictProcessLine(string name, int pid, string? path, string? service)
+    {
+        var where = string.IsNullOrWhiteSpace(path) ? $"{name} (PID {pid})" : $"{name} (PID {pid}) — {path}";
+        if (string.IsNullOrWhiteSpace(service))
+            return Ru ? $"Процесс: {where}" : $"Process: {where}";
+        return Ru ? $"Процесс: {where} [служба {service}]" : $"Process: {where} [service {service}]";
+    }
+    public static string ZapretConflictServiceLine(string name, string? path) => string.IsNullOrWhiteSpace(path)
+        ? (Ru ? $"Служба: {name}" : $"Service: {name}")
+        : (Ru ? $"Служба: {name} — {path}" : $"Service: {name} — {path}");
+    public static string ZapretConflictDriverLine(string name, string? path, bool active)
+    {
+        var state = active ? (Ru ? "активен" : "running") : (Ru ? "остановлен" : "stopped");
+        return string.IsNullOrWhiteSpace(path)
+            ? (Ru ? $"Драйвер: {name} ({state})" : $"Driver: {name} ({state})")
+            : (Ru ? $"Драйвер: {name} ({state}) — {path}" : $"Driver: {name} ({state}) — {path}");
+    }
+    public static string ZapretConflictActionStopService(string name) => Ru
+        ? $"остановка службы «{name}»"
+        : $"stop service '{name}'";
+    public static string ZapretConflictActionStopProcess(string name, int pid) => Ru
+        ? $"завершение {name} (PID {pid})"
+        : $"stop {name} (PID {pid})";
+    public static string ZapretConflictActionReleaseDriver(string name) => Ru
+        ? $"освобождение драйвера {name}"
+        : $"release driver {name}";
+
     public static string UpdateIpSet => Ru ? "Обновить IPSet список" : "Update IPSet list";
     public static string AutoUpdateCheckLabel => Ru
         ? "Обновлять Zapret при автонастройке"

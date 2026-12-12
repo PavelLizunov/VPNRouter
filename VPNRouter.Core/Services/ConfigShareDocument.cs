@@ -120,6 +120,8 @@ public sealed class ConfigShareDocument
             return ConfigShareDocumentParseResult.Failure("deserialised to null");
 
         document.Subscriptions ??= new List<SubscriptionEntry>();
+        if (document.Subscriptions.Any(subscription => subscription is null))
+            return ConfigShareDocumentParseResult.Failure("subscriptions contains a null entry");
         document.ExportedFrom ??= new ExportedFromInfo();
 
         var allowedModes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

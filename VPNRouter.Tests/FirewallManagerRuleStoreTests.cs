@@ -69,6 +69,33 @@ public sealed class FirewallManagerRuleStoreTests
     }
 
     [Fact]
+    public void CommittedProfile_UpdatesExecutableScopeAndDisabledStateWithoutRemovingDnsRules()
+    {
+        var store = new FakeStore();
+        store.Existing.AddRange(["VPNRouter_Block_stale", FirewallManager.DnsLockdownUdp53Rule]);
+        var runner = OkRunner();
+        using var firewall = new FirewallManager(null, runner, store, name => $"fixture/{name}");
+
+        firewall.UpdateCommittedProfile(["OldApp.exe", "oldapp.exe", "wild*.exe"], enabled: true);
+        firewall.EnableBlockRules();
+        Assert.Equal(new[] { "VPNRouter_Block_OldApp" }, store.Toggled[^1].Names);
+
+        firewall.UpdateCommittedProfile(["NewApp.exe"], enabled: true);
+        Assert.Contains("VPNRouter_Block_OldApp", store.Removed[^1]);
+        Assert.Equal(("VPNRouter_Block_NewApp", "fixture/NewApp.exe", false), store.Added[^1]);
+        firewall.EnableBlockRules();
+        Assert.Equal(new[] { "VPNRouter_Block_NewApp" }, store.Toggled[^1].Names);
+
+        firewall.UpdateCommittedProfile(["NewApp.exe"], enabled: false);
+        Assert.Contains("VPNRouter_Block_NewApp", store.Removed[^1]);
+        firewall.EnableBlockRules();
+        Assert.Empty(store.Toggled[^1].Names);
+        Assert.Equal(2, store.Added.Count);
+        Assert.All(store.Removed, rules => Assert.DoesNotContain(FirewallManager.DnsLockdownUdp53Rule, rules));
+        Assert.Empty(runner.RunCalls);
+    }
+
+    [Fact]
     public void WithAStore_RulesAreAddedTogglesAndRemovedWithoutStartingNetsh()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "FirewallManager is Windows-only");

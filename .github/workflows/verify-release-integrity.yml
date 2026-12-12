@@ -59,13 +59,22 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
-      - name: Install extraction tools
+      - name: Install payload inspection tools
         run: |
           set -euo pipefail
           sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends p7zip-full zstd
+          sudo apt-get install -y --no-install-recommends 7zip squashfs-tools zstd
+          command -v 7zz
+          command -v unsquashfs
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          if [ ! -x "$BUILD_TOOLS/apksigner" ] || [ ! -x "$BUILD_TOOLS/aapt2" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;36.0.0'
+          fi
+          "$BUILD_TOOLS/apksigner" version
+          "$BUILD_TOOLS/aapt2" version
 
       - name: Require exact inventory and download release assets
+        id: inventory
         env:
           EXPECTED_TAG: ${{ steps.tag.outputs.tag }}
           EXPECTED_VERSION: ${{ steps.tag.outputs.version }}
@@ -94,17 +103,29 @@ jobs:
           printf '%s\n' "${EXPECTED_FILES[@]}" | LC_ALL=C sort > expected-assets.txt
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.tag_name == env.EXPECTED_TAG)' \
             | jq -s 'if length == 1 then .[0] else error("expected exactly one release for the tag") end' > release-before.json
-          jq -e '.id > 0 and (.assets | all(.id > 0 and .size > 0 and .state == "uploaded"))' release-before.json > /dev/null
           jq -r '.assets[].name' release-before.json | LC_ALL=C sort > actual-assets.txt
           jq -S '{id, tag_name, draft, prerelease, assets: [.assets[] | {id,name,size,updated_at,digest,state}] | sort_by(.name)}' release-before.json > inventory-before.json
-          if ! diff -u expected-assets.txt actual-assets.txt; then
+          diff -u expected-assets.txt actual-assets.txt || {
+            status=$?
+            if [ "$status" -ne 1 ]; then exit "$status"; fi
             echo '::error::Release inventory must be exactly the expected 18 assets; complete the draft and rerun'
+            echo 'FAILED=1' >> "$GITHUB_OUTPUT"
+            exit 1
+          }
+          if ! jq -e '.assets | all(.id > 0 and .size > 0 and .state == "uploaded")' release-before.json > /dev/null; then
+            echo '::error::Release inventory has incomplete uploads'
+            echo 'FAILED=1' >> "$GITHUB_OUTPUT"
             exit 1
           fi
           mkdir assets
-          while IFS=$'\t' read -r asset_id asset_name; do
+          jq -r '.assets[] | [.id,.name,.size] | @tsv' release-before.json > download-assets.txt
+          while IFS=$'\t' read -r asset_id asset_name asset_size; do
             gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id" > "assets/$asset_name"
-          done < <(jq -r '.assets[] | [.id,.name] | @tsv' release-before.json)
+            if [ "$(stat -c %s "assets/$asset_name")" != "$asset_size" ]; then
+              echo "::error::Incomplete download for $asset_name; rerun verification"
+              exit 1
+            fi
+          done < download-assets.txt
           echo 'All 18 expected assets present'
 
       - name: Verify integrity
@@ -112,20 +133,21 @@ jobs:
         env:
           EXPECTED_VERSION: ${{ steps.tag.outputs.version }}
           EXPECTED_TAG: ${{ steps.tag.outputs.tag }}
+          # Public certificate fingerprint pinned by the canonical Android build.
+          EXPECTED_CERT_SHA256: 6e50af0f51ff021db30883eca9fd5d4e66c18d7d64fab3b1b346942bf045a221
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import hashlib, io, os, pathlib, re, subprocess, tarfile, zipfile
+          import hashlib, io, os, pathlib, re, struct, subprocess, tarfile, zipfile
 
           version = os.environ['EXPECTED_VERSION']
           tag = os.environ['EXPECTED_TAG']
           root = pathlib.Path('assets')
           expected = pathlib.Path('expected-assets.txt').read_text().splitlines()
-          errors, warnings = [], []
+          errors = []
 
           def finish():
               summary = f'# Release integrity verification — `{tag}`\n\n'
-              summary += '\n'.join(f'- WARNING: {w}' for w in warnings) + '\n'
               summary += '\n'.join(f'- FAILURE: {e}' for e in errors) if errors else 'All checks passed'
               with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
                   output.write(summary + '\n')
@@ -141,15 +163,21 @@ jobs:
 
           # Recheck local inventory after download; reject races and non-regular files.
           if sorted(p.name for p in root.iterdir()) != sorted(expected):
-              raise SystemExit('Downloaded inventory is not exactly the expected 18 assets')
+              errors.append('Downloaded inventory is not exactly the expected 18 assets')
+              finish()
           if any(not (root / name).is_file() or (root / name).is_symlink() for name in expected):
-              raise SystemExit('Downloaded assets must be regular files')
+              errors.append('Downloaded assets must be regular files')
+              finish()
 
           # Verify EVERY pair before opening any archive. Never trust sidecar paths.
           for name in expected:
               if name.endswith('.sha256'):
                   continue
-              sidecar = (root / (name + '.sha256')).read_text(encoding='utf-8-sig').strip()
+              try:
+                  sidecar = (root / (name + '.sha256')).read_text(encoding='utf-8-sig').strip()
+              except UnicodeDecodeError:
+                  errors.append(f'{name}: SHA256 sidecar is not UTF-8')
+                  continue
               match = re.fullmatch(r'([0-9a-fA-F]{64})(?:[ \t]+\*?([^\r\n]+))?', sidecar)
               if not match or (match.group(2) is not None and match.group(2) != name):
                   errors.append(f'{name}: malformed SHA256 sidecar or wrong filename')
@@ -179,9 +207,6 @@ jobs:
               with zipfile.ZipFile(path) as archive:
                   members = [m for m in archive.infolist() if not m.is_dir()
                              and pathlib.PurePosixPath(m.filename.replace('\\', '/')).name == 'VPNRouter.Core.dll']
-                  if not members and path.suffix == '.apk':
-                      members = [m for m in archive.infolist() if m.filename.startswith('assemblies/')
-                                 and m.filename.endswith(('.blob', '.dll')) and not m.is_dir()]
                   return [archive.read(m) for m in members]
 
           def inspect_tar(stream):
@@ -189,32 +214,65 @@ jobs:
                   return [archive.extractfile(m).read() for m in archive
                           if m.isfile() and pathlib.PurePosixPath(m.name.replace('\\', '/')).name == 'VPNRouter.Core.dll']
 
+          def inspect_appimage(path):
+              # Type 2 x86-64 AppImages append SquashFS immediately after the ELF section table.
+              with path.open('rb') as image:
+                  header = image.read(64)
+                  if len(header) != 64 or header[:6] != b'\x7fELF\x02\x01' or header[8:11] != b'AI\x02':
+                      raise ValueError('Expected a 64-bit little-endian Type 2 AppImage')
+                  section_offset = struct.unpack_from('<Q', header, 40)[0]
+                  entry_size, section_count = struct.unpack_from('<HH', header, 58)
+                  offset = section_offset + entry_size * section_count
+                  image.seek(offset)
+                  if image.read(4) != b'hsqs':
+                      raise ValueError('AppImage SquashFS header not found')
+              return subprocess.check_output(['unsquashfs', '-offset', str(offset), '-cat', str(path),
+                                              'usr/bin/VPNRouter.Core.dll'], stderr=subprocess.PIPE)
+
+          def inspect_apk(path, version, expected_cert):
+              tools = pathlib.Path(os.environ['ANDROID_HOME']) / 'build-tools/36.0.0'
+              signature = subprocess.run([tools / 'apksigner', 'verify', '--print-certs', path],
+                                         capture_output=True, text=True)
+              signers = re.findall(r'^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]{64})$',
+                                   signature.stdout, flags=re.MULTILINE)
+              if signature.returncode != 0 or [s.lower() for s in signers] != [expected_cert]:
+                  return 'APK signature verification failed or the production signer differs'
+              # .NET Android stores compressed assemblies in the APK. Read the signed manifest for identity.
+              info = subprocess.check_output([tools / 'aapt2', 'dump', 'badging', path],
+                                             text=True, stderr=subprocess.PIPE)
+              package = re.search(r"^package: name='com\.ninitux\.vpnrouter' versionCode='[1-9][0-9]*' versionName='([^']*)'",
+                                  info, flags=re.MULTILINE)
+              if not package or package[1] != version:
+                  return f'APK manifest package or versionName differs; expected com.ninitux.vpnrouter {version}'
+
           for name in expected:
               if name.endswith('.sha256'):
                   continue
               path = root / name
-              hard = name.endswith(('-win.zip', '.exe'))
-              sink = errors if hard else warnings
               try:
                   if name.endswith('.exe'):
                       # The Inno Setup payload is compressed. Check the PE signature and the version text that
                       # tools/build-installer.ps1 writes into the file version resource.
                       exe = path.read_bytes()
                       if exe[:2] != b'MZ':
-                          sink.append(f'{name}: not a Windows executable')
+                          errors.append(f'{name}: not a Windows executable')
                       elif version not in versions(exe):
-                          sink.append(f'{name}: embedded version text missing or mismatch; expected {version}')
+                          errors.append(f'{name}: embedded version text missing or mismatch; expected {version}')
                       continue
-                  if name.endswith('.AppImage'):
-                      warnings.append(f'{name}: embedded version inspection unavailable; hash verified; payload never executed')
+                  if name.endswith('.apk'):
+                      failure = inspect_apk(path, version, os.environ['EXPECTED_CERT_SHA256'])
+                      if failure:
+                          errors.append(f'{name}: {failure}')
                       continue
-                  if name.endswith(('.zip', '.apk')):
+                  if name.endswith('.zip'):
                       blobs = inspect_zip(path)
                       if name.endswith('-win.zip'):
                           prefix = '_bootstrap' if name.startswith('VPNRouter-update-') else 'app'
                           with zipfile.ZipFile(path) as archive:
                               if missing_driver_files(archive, prefix):
-                                  sink.append(f'{name}: True Split driver bundle missing under {prefix}/')
+                                  errors.append(f'{name}: True Split driver bundle missing under {prefix}/')
+                  elif name.endswith('.AppImage'):
+                      blobs = [inspect_appimage(path)]
                   elif name.endswith('.tar.gz'):
                       with path.open('rb') as stream:
                           blobs = inspect_tar(stream)
@@ -224,20 +282,22 @@ jobs:
                       blobs = inspect_tar(io.BytesIO(data))
                   elif name.endswith('.dmg'):
                       # Stream matching members to stdout: no symlink/path writes or mounts.
-                      data = subprocess.check_output(['7z', 'x', '-so', str(path), '-r', '*VPNRouter.Core.dll'], stderr=subprocess.DEVNULL)
+                      data = subprocess.check_output(['7zz', 'x', '-so', str(path),
+                                                      'VPNRouter.app/Contents/MacOS/VPNRouter.Core.dll'], stderr=subprocess.PIPE)
                       blobs = [data] if data else []
                   else:
                       raise ValueError('Unsupported asset type')
                   if not blobs:
-                      sink.append(f'{name}: VPNRouter.Core.dll/assembly store not found')
+                      errors.append(f'{name}: VPNRouter.Core.dll not found')
                   elif not all(version in versions(data) for data in blobs):
-                      sink.append(f'{name}: embedded AppVersion mismatch or missing literal; expected {version}')
+                      errors.append(f'{name}: embedded AppVersion mismatch or missing literal; expected {version}')
               except Exception as error:
-                  sink.append(f'{name}: data inspection failed ({type(error).__name__})')
+                  errors.append(f'{name}: data inspection failed ({type(error).__name__})')
           finish()
           PY
 
       - name: Confirm final tag-bound inventory
+        id: final
         env:
           EXPECTED_TAG: ${{ steps.tag.outputs.tag }}
         run: |
@@ -247,14 +307,28 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.tag_name == env.EXPECTED_TAG)' \
             | jq -s 'if length == 1 then .[0] else error("expected exactly one release for the tag") end' > release-after.json
           jq -r '.assets[].name' release-after.json | LC_ALL=C sort > final-assets.txt
-          diff -u expected-assets.txt final-assets.txt
           jq -S '{id, tag_name, draft, prerelease, assets: [.assets[] | {id,name,size,updated_at,digest,state}] | sort_by(.name)}' release-after.json > inventory-after.json
+          diff -u expected-assets.txt final-assets.txt || {
+            status=$?
+            if [ "$status" -ne 1 ]; then exit "$status"; fi
+            echo '::error::Release inventory changed and no longer has the expected 18 assets'
+            echo 'FAILED=1' >> "$GITHUB_OUTPUT"
+            exit 1
+          }
+          if ! jq -e '.assets | all(.id > 0 and .size > 0 and .state == "uploaded")' release-after.json > /dev/null; then
+            echo '::error::Final release inventory has incomplete uploads'
+            echo 'FAILED=1' >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
           diff -u inventory-before.json inventory-after.json
 
       - name: Flag release on failure
-        if: failure() && steps.verify.outputs.FAILED == '1' && (github.event_name != 'workflow_dispatch' || inputs.auto_draft_on_failure)
+        if: >-
+          failure() && (steps.inventory.outputs.FAILED == '1' || steps.verify.outputs.FAILED == '1' || steps.final.outputs.FAILED == '1')
+          && (github.event_name != 'workflow_dispatch' || inputs.auto_draft_on_failure)
         env:
           TAG: ${{ steps.tag.outputs.tag }}
+          FINAL_INVENTORY_FAILED: ${{ steps.final.outputs.FAILED }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$AUTO_DRAFT_INPUT" != "true" ]; then
@@ -263,6 +337,20 @@ jobs:
           fi
           REMOTE_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq '.sha')
           test "$REMOTE_SHA" = "$WORKFLOW_SHA"
+          snapshot=inventory-before.json
+          if [ "$FINAL_INVENTORY_FAILED" = 1 ]; then snapshot=inventory-after.json; fi
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.tag_name == env.TAG)' \
+            | jq -sS 'if length == 1 then .[0] | {id, tag_name, draft, prerelease, assets: [.assets[] | {id,name,size,updated_at,digest,state}] | sort_by(.name)} else error("expected exactly one release for the tag") end' > inventory-now.json
+          if ! cmp -s "$snapshot" inventory-now.json; then
+            echo '::error::Release changed after verification; rerun before withdrawal'
+            exit 1
+          fi
+          if [ ! -s /tmp/failure_banner.md ]; then
+            printf '%s\n' '<!-- verify-release-integrity: FAILED -->' \
+              '**AUTO-FLAGGED BY CI: release inventory check failed.**' '' \
+              'The release did not have the required 18 complete assets. See the verification run for details.' '' '---' '' \
+              > /tmp/failure_banner.md
+          fi
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=true
           OLD_BODY=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq '.body')
           if [[ "$OLD_BODY" == '<!-- verify-release-integrity: FAILED -->'* ]]; then

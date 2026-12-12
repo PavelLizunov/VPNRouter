@@ -30,12 +30,20 @@ internal static class ZapretRuntimeDirectory
     private static readonly HashSet<string> PinnedRoots = new(StringComparer.Ordinal);
     internal static Action? TestLockContended { get; set; }
 
-    internal static string Package => WithPackage(package => package);
+    internal static string Package => GetPackage(ZapretEdition.V1);
+
+    internal static string GetPackage(ZapretEdition edition) => WithPackage(edition, package => package);
 
     internal static void WithPackage(Action<string> operation) =>
-        WithPackage(package => { operation(package); return true; });
+        WithPackage(ZapretEdition.V1, operation);
 
-    internal static T WithPackage<T>(Func<string, T> operation)
+    internal static void WithPackage(ZapretEdition edition, Action<string> operation) =>
+        WithPackage(edition, package => { operation(package); return true; });
+
+    internal static T WithPackage<T>(Func<string, T> operation) =>
+        WithPackage(ZapretEdition.V1, operation);
+
+    internal static T WithPackage<T>(ZapretEdition edition, Func<string, T> operation)
     {
         var root = Root;
         while (true)
@@ -48,14 +56,14 @@ internal static class ZapretRuntimeDirectory
             try
             {
                 if (PinnedRoots.Contains(root))
-                    return operation(PreparePackage(root));
+                    return operation(PreparePackage(root, edition: edition));
 
                 InstallationPin? pin;
                 try { pin = PinInstallation(root, FileAccess.Read); }
                 catch (IOException ex) when (IsLockContention(ex)) { pin = null; }
                 if (pin != null)
                 {
-                    using (pin) return operation(PreparePackage(root));
+                    using (pin) return operation(PreparePackage(root, edition: edition));
                 }
             }
             finally { Monitor.Exit(PinnedRoots); }
@@ -121,7 +129,7 @@ internal static class ZapretRuntimeDirectory
 
     internal static string PrepareRoot() => Path.GetDirectoryName(Package)!;
 
-    private static string PreparePackage(string root, bool repair = false)
+    private static string PreparePackage(string root, bool repair = false, ZapretEdition edition = ZapretEdition.V1)
     {
         if (OperatingSystem.IsWindows() && TestRoot is null)
         {
@@ -130,9 +138,9 @@ internal static class ZapretRuntimeDirectory
         }
         else Directory.CreateDirectory(root);
 
-        var package = Path.Combine(root, "zapret");
+        var package = Path.Combine(root, ZapretEditionSpec.PackageDirectoryName(edition));
         var previous = package + ".previous";
-        if (!Directory.Exists(package) && Directory.Exists(previous) && !HasWinws2(root))
+        if (!Directory.Exists(package) && Directory.Exists(previous) && (edition == ZapretEdition.V2 || !HasWinws2(root)))
             Directory.Move(previous, package);
         return package;
     }
@@ -166,7 +174,7 @@ internal static class ZapretRuntimeDirectory
     private static void CheckInstallation(string root)
     {
         PrepareWindowsRoot(root);
-        foreach (var name in new[] { "zapret", "zapret.previous", "temp" })
+        foreach (var name in new[] { "zapret", "zapret.previous", "zapret2", "zapret2.previous", "temp" })
         {
             var dir = new DirectoryInfo(Path.Combine(root, name));
             if (dir.LinkTarget != null || File.Exists(dir.FullName))
