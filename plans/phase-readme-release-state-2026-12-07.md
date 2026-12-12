@@ -42,3 +42,27 @@ Static documentation links and anchors, bilingual structure, install commands,
 image blobs, scoped diff and `git diff --check` passed. The README checker
 reported zero failures for both 97-line front pages. Implementation CI is
 pending. The docs-only changes required no SDK, build, or runtime execution.
+
+## r6 follow-up
+
+Preserve the publication and failed Windows acceptance as historical
+evidence. Keep the newer stable release in CURRENT_STATE.md. Check the
+original receipt against the later WINBRAT results and verify local links.
+
+The [v2.51.4-r6 prerelease](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.51.4-r6)
+shipped from `f66fac21343605baae1f955b13e6f5382ba057cf` with 18 assets
+while v2.51.3 was stable. [Integrity](https://github.com/PavelLizunov/VPNRouter/actions/runs/47944701541),
+APT, Pages and 28 Windows visual checks passed. The [production ARM64 APK](https://github.com/PavelLizunov/VPNRouter/actions/runs/47942588140)
+passed signature and version code checks (`205100406`). The native ARM64
+upgrade test was deferred for r6.
+
+WINBRAT completed 0 of 2 cycles. After UI Automation invoked Connect,
+287 observations showed no core process or active TUN. Traffic probes
+were never reached. The original app and profile were restored and the VM
+stopped. The cause remains unknown. This run did not verify the stale TUN
+field case in #765.
+
+The [subsequent release receipt](phase-stable-2.52.0-2026-12-09.md)
+records two successful cold cycles each on v2.52.0-r4 and v2.52.0.
+The r6 result applies only to that older candidate. The current release
+summary remains unchanged.
