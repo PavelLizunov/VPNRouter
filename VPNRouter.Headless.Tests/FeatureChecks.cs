@@ -270,6 +270,23 @@ public static class FeatureChecks
         var settingsElem = JsonSerializer.SerializeToElement(settingsObj);
         Assert(settingsElem.TryGetProperty("mtu", out var mtuVal) && mtuVal.GetInt32() == TunSettings.DefaultMtu, "Default MTU mismatch");
         Assert(settingsElem.TryGetProperty("strictDns", out _), "Missing strictDns in settings.get");
+        Assert(settingsElem.TryGetProperty("superStrictMode", out var ssVal) && !ssVal.GetBoolean(), "Default superStrictMode must be false");
+
+        // 4b. Reject superStrictMode=true when session does not verify OS guard support
+        bool unsupportedSuperStrictRejected = false;
+        try
+        {
+            await backend.ExecuteAsync("settings.set", ToJsonElement(new
+            {
+                revision,
+                values = new { superStrictMode = true }
+            }));
+        }
+        catch (RouterException ex) when (ex.Code == "unsupported")
+        {
+            unsupportedSuperStrictRejected = true;
+        }
+        Assert(unsupportedSuperStrictRejected, "superStrictMode=true must throw unsupported when session lacks verified OS guard");
 
         // 2. Reject unknown setting
         bool unknownRejected = false;
