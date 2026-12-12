@@ -223,7 +223,7 @@ jobs:
       - name: Upload as workflow artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: linux-build-v${{ steps.version.outputs.version }}
+          name: linux-build-v${{ steps.version.outputs.version }}-${{ github.run_attempt }}
           path: |
             VPNRouter-v*-linux-x86_64.AppImage
             VPNRouter-v*-linux-x86_64.AppImage.sha256

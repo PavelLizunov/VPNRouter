@@ -190,13 +190,47 @@ manifest_tmp="$MANIFEST.tmp"
 lock_path="$ROOT_DIR/.install.lock"
 helper_tmp="$HELPER_DEST.tmp"
 singbox_tmp="$ROOT_BIN.tmp"
-policy_pending=0
+backup_dir=""
+bundle_pending=0
 
 cleanup() {
-    if [ "$policy_pending" -eq 1 ] && [ ! -e "$policy_tmp" ] && ! rm -f "$policy_path"; then
-        echo "install-privileged: could not remove the unconfirmed managed rule" >&2
+    local restored=1
+    if [ "${bundle_pending:-0}" -eq 1 ]; then
+        if [ ! -e "$policy_tmp" ]; then
+            rm -f "$policy_path" || restored=0
+        fi
+        restore_artifact "$HELPER_DEST" "$helper_tmp" helper || restored=0
+        restore_artifact "$ROOT_BIN" "$singbox_tmp" sing-box || restored=0
+        restore_artifact "$MANIFEST" "$manifest_tmp" manifest || restored=0
+        if [ "$restored" -eq 1 ]; then
+            restore_artifact "$policy_path" "$policy_tmp" policy || restored=0
+        fi
+    fi
+    if [ "$restored" -eq 0 ]; then
+        echo "install-privileged: rollback incomplete; previous artifacts retained in $backup_dir" >&2
+    elif [ -n "${backup_dir:-}" ]; then
+        rm -rf "$backup_dir" || echo "install-privileged: could not remove $backup_dir" >&2
     fi
     rm -f "$policy_tmp" "$manifest_tmp" "$helper_tmp" "$singbox_tmp" 2>/dev/null || true
+}
+
+backup_artifact() {
+    if [ -e "$1" ]; then
+        cp -p "$1" "$backup_dir/$2"
+    fi
+}
+
+restore_artifact() {
+    local dest="$1" staged="$2" name="$3"
+    # A staged file still present means the rename did not change its destination.
+    if [ -e "$staged" ]; then
+        return 0
+    fi
+    if [ -e "$backup_dir/$name" ]; then
+        cp -p "$backup_dir/$name" "$staged" && /bin/mv -f "$staged" "$dest"
+    else
+        rm -f "$dest"
+    fi
 }
 
 case "$(readlink /etc)" in
@@ -298,6 +332,12 @@ fi
 check_legacy_runtime after-grant-removal
 
 # Publish the rule only after independently checking the installed set.
+backup_dir="$(mktemp -d "$(dirname "$MANIFEST")/.install-backup.XXXXXX")"
+backup_artifact "$HELPER_DEST" helper
+backup_artifact "$ROOT_BIN" sing-box
+backup_artifact "$MANIFEST" manifest
+backup_artifact "$policy_path" policy
+bundle_pending=1
 mv -f "$helper_tmp" "$HELPER_DEST"
 mv -f "$singbox_tmp" "$ROOT_BIN"
 mv -f "$manifest_tmp" "$MANIFEST"
@@ -306,13 +346,10 @@ verify_root_artifact "$ROOT_BIN" 0755 "$singbox_sha256"
 verify_root_artifact "$MANIFEST" 0600 "$manifest_sha256"
 verify_root_artifact "$policy_tmp" 0440 "$policy_sha256"
 
-# Arm cleanup before the atomic rename. If rename fails, the staged file is
-# still present and cleanup keeps any existing policy.
-policy_pending=1
 mv -f "$policy_tmp" "$policy_path"
 verify_root_artifact "$policy_path" 0440 "$policy_sha256"
 
-# A failed installed-helper probe removes the newly published rule.
+# Keep the backup until the installed helper confirms the complete bundle.
 probe_output="$(printf '%s' '{"version":1,"op":"probe"}' | env -i SUDO_UID="$uid" "$HELPER_DEST" 9>&-)" || {
     echo "install-privileged: installed helper probe failed" >&2
     exit 78
@@ -326,5 +363,5 @@ case "$probe_output" in
     *) echo "install-privileged: helper is not ready after installation" >&2; exit 78 ;;
 esac
 
-policy_pending=0
+bundle_pending=0
 echo "install-privileged: managed policy=2 uid=$uid"

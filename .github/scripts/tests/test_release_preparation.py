@@ -39,6 +39,33 @@ class ReleasePreparationTests(unittest.TestCase):
                 version.stamp(TAG[1:], "refs/heads/main", SHA)
         fetch.assert_not_called()
 
+    def test_android_slots_and_version_code_boundaries(self):
+        for valid in ("2.52.0-r1", "2.52.0-r98", "20.999.999-r98", "20.999.999"):
+            with self.subTest(valid=valid):
+                version.validate_version(valid)
+        for invalid, reason in (
+            ("2.52.0-r0", "1..98"), ("2.52.0-r01", "1..98"),
+            ("2.52.0-r99", "1..98"), ("2.52.0-r100", "1..98"),
+            ("2.1000.0", "0..999"), ("2.0.1000", "0..999"),
+            ("21.0.0-r1", "versionCode"), ("21.0.0", "versionCode"),
+        ):
+            with self.subTest(invalid=invalid), patch.object(version.subprocess, "check_output") as git:
+                with self.assertRaisesRegex(ValueError, re.escape(reason)):
+                    version.stamp(invalid, f"refs/tags/v{invalid}", SHA)
+                git.assert_not_called()
+
+    def test_invalid_android_release_tags_never_reach_git_or_github(self):
+        for tag, candidate in (
+            ("v2.52.0-r99", None), ("v21.0.0-r1", None),
+            ("v2.52.0", "v2.52.0-r99"), ("v21.0.0", "v21.0.0-r1"),
+        ):
+            with self.subTest(tag=tag, candidate=candidate), patch.object(release, "command") as command, \
+                    patch.object(release, "create_draft") as create:
+                with self.assertRaises(release.PreparationError):
+                    release.prepare(tag, None, candidate)
+                command.assert_not_called()
+                create.assert_not_called()
+
     def test_stamp_refuses_moved_remote_tag_before_touching_version(self):
         with patch.object(version.subprocess, "check_output", side_effect=[SHA, "b" * 40]), \
                 patch.object(version.subprocess, "run"), patch.object(version, "VERSION_SOURCE") as source:
@@ -94,6 +121,12 @@ class ReleasePreparationTests(unittest.TestCase):
                 with self.assertRaisesRegex(release.PreparationError, "exact tag"):
                     release.wait_for_runs({release.UPDATE: 42}, TAG, SHA, deadline=release.monotonic() + 1)
 
+    def test_wait_refuses_wrong_run_id_or_missing_attempt_identity(self):
+        for changes in ({"id": 43}, {"run_attempt": None}, {"run_attempt": 0}, {"run_attempt": "2"}):
+            with self.subTest(changes=changes), patch.object(release, "api", return_value=dict(RUN, **changes)):
+                with self.assertRaisesRegex(release.PreparationError, "invalid workflow run or attempt"):
+                    release.wait_for_runs({release.UPDATE: 42}, TAG, SHA, deadline=release.monotonic() + 1)
+
     def test_stable_source_uses_the_verified_candidate_commit(self):
         with patch.object(release, "api", side_effect=[{"commit": {"sha": "b" * 40}}, {"status": "ahead"}]), \
                 patch.object(release, "find_release", return_value={"draft": False, "prerelease": True}), \
@@ -134,8 +167,8 @@ class ReleasePreparationTests(unittest.TestCase):
         existing = {"id": 1, "name": "present", "state": "uploaded", "size": 1, "digest": "sha256:same"}
         draft = {"tag_name": TAG, "draft": True, "prerelease": True, "assets": [existing]}
         with patch.object(release, "gh") as gh, \
-                patch.object(release, "verify_windows_files", return_value={"present": "sha256:same",
-                                                                          "missing": "sha256:other"}), \
+                patch.object(release, "verify_artifact_files", return_value={"present": "sha256:same",
+                                                                             "missing": "sha256:other"}), \
                 patch.object(release, "signing_configured", return_value=False), \
                 patch.object(release, "tag_commit", return_value=SHA), patch.object(release, "api", return_value=draft):
             release.stage_windows(RUN, TAG, SHA, 1)
@@ -149,7 +182,7 @@ class ReleasePreparationTests(unittest.TestCase):
 
     def test_enabling_signing_during_build_blocks_unsigned_upload(self):
         with patch.object(release, "gh") as gh, \
-                patch.object(release, "verify_windows_files", return_value={}), \
+                patch.object(release, "verify_artifact_files", return_value={}), \
                 patch.object(release, "signing_configured", return_value=True):
             with self.assertRaisesRegex(release.PreparationError, "Signing policy"):
                 release.stage_windows(RUN, TAG, SHA, 1)
@@ -159,24 +192,50 @@ class ReleasePreparationTests(unittest.TestCase):
     def test_windows_artifact_must_match_the_exact_inventory_and_sidecar(self):
         with tempfile.TemporaryDirectory() as workspace:
             directory = Path(workspace)
-            for name in release.windows_binaries(TAG):
+            binaries = release.windows_binaries(TAG)
+            for name in binaries:
                 (directory / name).write_bytes(b"binary")
                 good = hashlib.sha256(b"binary").hexdigest()
                 (directory / f"{name}.sha256").write_text(f"{good}  {name}")
-            self.assertEqual(len(release.verify_windows_files(directory, TAG)), 6)
+            self.assertEqual(len(release.verify_artifact_files(directory, binaries, "windows")), 6)
             (directory / "extra").touch()
-            with self.assertRaisesRegex(release.PreparationError, "six expected assets"):
-                release.verify_windows_files(directory, TAG)
+            with self.assertRaisesRegex(release.PreparationError, "exact expected assets"):
+                release.verify_artifact_files(directory, binaries, "windows")
             (directory / "extra").unlink()
             (directory / f"{name}.sha256").write_text(f"{good}  other.exe")
             with self.assertRaisesRegex(release.PreparationError, "checksum or sidecar"):
-                release.verify_windows_files(directory, TAG)
+                release.verify_artifact_files(directory, binaries, "windows")
+
+    def test_platform_assets_must_match_the_artifact_from_the_completed_attempt(self):
+        workflow = "build-android.yml"
+        prefix, suffixes = release.PLATFORM_BUILDS[workflow]
+        binary = f"VPNRouter-{TAG}{suffixes[0]}"
+        run = dict(RUN, id=71, run_attempt=4)
+        digests = {binary: "sha256:apk", binary + ".sha256": "sha256:sidecar"}
+        assets = {name: {"digest": value} for name, value in digests.items()}
+        with patch.dict(release.PLATFORM_BUILDS, {workflow: (prefix, suffixes)}, clear=True), \
+                patch.object(release, "gh") as gh, \
+                patch.object(release, "verify_artifact_files", return_value=digests) as verify:
+            release.verify_platform_assets({workflow: run}, TAG, assets)
+            directory = gh.call_args.args[-1]
+            gh.assert_called_once_with("run", "download", "71", "--name", f"{prefix}-{TAG}-4", "--dir", directory,
+                                       timeout=release.TRANSFER_TIMEOUT)
+            verify.assert_called_once_with(Path(directory), (binary,), f"{prefix}-{TAG}-4")
+            # Another internally consistent APK and sidecar cannot replace the bytes from this run.
+            assets[binary]["digest"] = "sha256:substitute"
+            with self.assertRaisesRegex(release.PreparationError, "differs from the verified workflow artifact"):
+                release.verify_platform_assets({workflow: run}, TAG, assets)
+            assets.pop(binary)
+            with self.assertRaisesRegex(release.PreparationError, "differs from the verified workflow artifact"):
+                release.verify_platform_assets({workflow: run}, TAG, assets)
 
     def test_inventory_comparison_ignores_download_counts_but_detects_replacement(self):
-        asset = {"id": 1, "state": "uploaded", "size": 100, "digest": "sha256:one", "download_count": 0}
+        asset = {"id": 1, "state": "uploaded", "size": 100, "digest": "sha256:one",
+                 "updated_at": "2026-12-10T01:00:00Z", "download_count": 0}
         before = release.inventory_identity({"asset": asset})
         self.assertEqual(before, release.inventory_identity({"asset": dict(asset, download_count=1)}))
         self.assertNotEqual(before, release.inventory_identity({"asset": dict(asset, digest="sha256:two")}))
+        self.assertNotEqual(before, release.inventory_identity({"asset": dict(asset, updated_at="2026-12-10T02:00:00Z")}))
 
     def test_hosted_windows_artifact_name_and_inventory_match_staging_consumer(self):
         workflow = (release.ROOT / ".github/workflows/test-windows-update.yml").read_text()
@@ -192,10 +251,16 @@ class ReleasePreparationTests(unittest.TestCase):
         checked = {name.replace("${EXPECTED_VERSION}", TAG[1:]) for name in re.findall(r'"(VPNRouter-[^"]+)"', source)
                    if "${EXPECTED_VERSION}" in name}
         built = release.with_sidecars(release.windows_binaries(TAG))
-        for suffixes in release.PLATFORM_BUILDS.values():
+        for _, suffixes in release.PLATFORM_BUILDS.values():
             built |= release.with_sidecars(f"VPNRouter-{TAG}{suffix}" for suffix in suffixes)
         self.assertEqual(len(checked), 18)
         self.assertEqual(checked, built)
+
+    def test_platform_producers_name_artifacts_for_the_run_attempt(self):
+        for workflow, (prefix, _) in release.PLATFORM_BUILDS.items():
+            with self.subTest(workflow=workflow):
+                source = (release.ROOT / ".github/workflows" / workflow).read_text()
+                self.assertIn(f"name: {prefix}-v${{{{ steps.version.outputs.version }}}}-${{{{ github.run_attempt }}}}", source)
 
 
 if __name__ == "__main__":

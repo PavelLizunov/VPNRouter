@@ -1,24 +1,67 @@
 package main
 
 import (
+	"debug/buildinfo"
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestCheckIntegrity_EmptyDir(t *testing.T) {
-	tmp := t.TempDir()
-	rep := CheckIntegrity(tmp)
-	if rep.Mismatched {
-		t.Errorf("expected NOT mismatched on empty dir, got: %+v", rep)
+	rep := CheckIntegrity(t.TempDir())
+	if !rep.Mismatched || len(rep.Hashes) != 0 || len(rep.Failures) != len(expectedDlls)+len(appHosts)+2 {
+		t.Fatalf("missing payload must fail verification: %+v", rep)
 	}
-	if len(rep.Hashes) != 0 {
-		t.Errorf("expected zero readable hashes, got: %v", rep.Hashes)
+}
+
+func TestCheckPayload_RejectsMissingInvalidAndMixedNativeExecutables(t *testing.T) {
+	for _, scenario := range []string{"matching", "missing", "invalid-image", "old-version", "engine-missing"} {
+		t.Run(scenario, func(t *testing.T) {
+			dir := t.TempDir()
+			fixture, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range append(append([]string{}, appHosts...), "sing-box.exe") {
+				if name == "VPNRouter.Service.exe" && scenario == "missing" || name == "sing-box.exe" && scenario == "engine-missing" {
+					continue
+				}
+				path := filepath.Join(dir, name)
+				if name == "VPNRouter.Service.exe" && scenario == "invalid-image" {
+					if err := os.WriteFile(path, []byte("not a Windows executable"), 0644); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := copyFile(fixture, path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			readVersion := func(path string) (string, error) {
+				if filepath.Base(path) == "VPNRouter.Service.exe" && scenario == "old-version" {
+					return "2.51.0+old", nil
+				}
+				return "2.52.0+current", nil
+			}
+			rep := checkPayload(dir, readVersion, checkNativeExecutable)
+			if rep.Mismatched != (scenario != "matching") {
+				t.Fatalf("unexpected integrity result: %+v", rep)
+			}
+		})
 	}
-	if len(rep.SkipReasons) != len(expectedDlls) {
-		t.Errorf("expected one skip reason per expected DLL (%d), got %d: %v",
-			len(expectedDlls), len(rep.SkipReasons), rep.SkipReasons)
+}
+
+func TestCheckEngineVersion_RejectsAnotherSingBoxRelease(t *testing.T) {
+	engine := &buildinfo.BuildInfo{
+		Path: "github.com/sagernet/sing-box/cmd/sing-box",
+		Main: debug.Module{Path: "github.com/sagernet/sing-box", Version: "v1.14.7-vpnctl.1"},
+	}
+	if err := checkEngineVersion(engine, "v1.14.7-vpnctl.1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkEngineVersion(engine, "v1.14.7-vpnctl.2"); err == nil || !strings.Contains(err.Error(), engine.Main.Version) {
+		t.Fatalf("expected a sing-box version mismatch, got %v", err)
 	}
 }
 

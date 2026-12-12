@@ -7,18 +7,16 @@ namespace VPNRouter.Tests;
 
 public class TrayGuardTests
 {
-    [Fact]
-    public void Missing_icon_keeps_the_window_on_the_taskbar()
-    {
-        Assert.Equal(TrayCloseAction.MinimizeToTaskbar, TrayGuard.DecideClose(false));
-    }
-
     [Theory]
-    [InlineData(true)]
-    [InlineData(null)]
-    public void Present_or_unknown_icon_hides_to_the_tray(bool? registered)
+    [InlineData(false, false, TrayCloseAction.MinimizeToTaskbar)]
+    [InlineData(false, true, TrayCloseAction.MinimizeToTaskbar)]
+    [InlineData(true, false, TrayCloseAction.HideToTray)]
+    [InlineData(true, true, TrayCloseAction.HideToTray)]
+    [InlineData(null, false, TrayCloseAction.MinimizeToTaskbar)]
+    [InlineData(null, true, TrayCloseAction.HideToTray)]
+    public void Tray_close_policy_considers_platform_and_registration(bool? registered, bool isWindows, TrayCloseAction expected)
     {
-        Assert.Equal(TrayCloseAction.HideToTray, TrayGuard.DecideClose(registered));
+        Assert.Equal(expected, TrayGuard.DecideClose(registered, isWindows));
     }
 
     [Fact]

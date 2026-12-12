@@ -3,6 +3,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using VPNRouter.Core.Models;
+using VPNRouter.Core.Services;
 
 namespace VPNRouter.Headless.Lifecycle;
 
@@ -28,7 +29,7 @@ public interface ILifecycleEngine : IAsyncDisposable, IDisposable
     event Action? SingBoxCrashed { add { } remove { } }
 
     Task StartAsync(AppSettings settings, CancellationToken ct);
-    Task<bool> ApplyAsync(AppSettings settings, CancellationToken ct);
+    Task<TunnelApplyOutcome> ApplyAsync(AppSettings settings, CancellationToken ct);
     void Stop();
 
     /// <summary>

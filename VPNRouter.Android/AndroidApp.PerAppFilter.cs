@@ -875,6 +875,9 @@ public partial class AndroidApp
             try
             {
                 AndroidStorage.ResetServerSelection();
+                if (_ccCustomInput is not null) _ccCustomInput.Text = string.Empty;
+                RefreshConfigModeUiFromStorage();
+                UpdateConfigSummary();
                 ShowMenuFeedback(Localization.MenuItemResetDone);
             }
             catch (Exception ex)

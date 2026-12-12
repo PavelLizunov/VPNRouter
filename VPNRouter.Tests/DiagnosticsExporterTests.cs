@@ -14,6 +14,28 @@ public sealed class DiagnosticsExporterTests
     private const string LogSecret = "vless://2d54442d-158f-49e2-b225-67ba1a5b77f4@9.9.9.9:443";
 
     [Fact]
+    public void CreatePowerShellStartInfo_UsesSystemExecutableWorkingDirectoryAndModulePath()
+    {
+        var windows = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "fixture-windows"));
+        var system = Path.Combine(windows, "System32");
+        var shellDir = Path.Combine(system, "WindowsPowerShell", "v1.0");
+        const string script = "Get-Process";
+
+        var start = DiagnosticsExporter.CreatePowerShellStartInfo(system, script);
+
+        Assert.Equal(Path.Combine(shellDir, "powershell.exe"), start.FileName);
+        Assert.Equal(system, start.WorkingDirectory);
+        Assert.False(start.UseShellExecute);
+        Assert.Equal(Path.Combine(shellDir, "Modules"), start.Environment["PSModulePath"]);
+        Assert.Equal(string.Join(';', system, windows, Path.Combine(system, "Wbem"), shellDir),
+            start.Environment["PATH"]);
+        Assert.Equal(new[] { "ComSpec", "PATH", "PATHEXT", "PSModulePath", "SystemDrive", "SystemRoot", "WINDIR" },
+            start.Environment.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script },
+            start.ArgumentList);
+    }
+
+    [Fact]
     public void Export_ProducesZip_WithNoSecretsAndExpectedEntries()
     {
         var previous = AppPaths.DataDir;
@@ -58,18 +80,15 @@ vless:
             File.WriteAllText(Path.Combine(AppPaths.LogsDir, "slipstream-events.log"), legacyEndpoint);
 
             var newestBackup = Path.Combine(AppPaths.DataDir, "config.yaml.unloadable-20260815-120000");
-            File.WriteAllText(newestBackup, $@"
-app:
-  config_mode: subscribe
-  subscriptions:
-    - name: backup_sub
-      url: https://ninitux.com/api/v1/app/config/{SubToken}
-      enabled: true
-vless:
-  servers:
-    - name: backup_srv
-      uuid: {Uuid}
-");
+            const string backupFirstFragment = "backup-fixture-first-line";
+            const string backupSecondFragment = "backup-fixture-second-line";
+            File.WriteAllText(newestBackup, $"""
+                app:
+                  password: |
+                    {backupFirstFragment}
+                    {backupSecondFragment}
+                  invalid: [
+                """);
             File.SetLastWriteTimeUtc(newestBackup, new DateTime(2026, 8, 15, 12, 0, 0, DateTimeKind.Utc));
             for (var i = 1; i <= 5; i++)
             {
@@ -92,7 +111,10 @@ vless:
                 {
                     entryNames.Add(entry.Name);
                     using var sr = new StreamReader(entry.Open());
-                    all.Append(sr.ReadToEnd());
+                    var content = sr.ReadToEnd();
+                    if (entry.Name == "config.unloadable-20260815-120000.redacted.yaml")
+                        Assert.Equal(DiagnosticsRedactor.OmittedOnParseFailure, content);
+                    all.Append(content);
                 }
             }
             var bundle = all.ToString();
@@ -103,6 +125,8 @@ vless:
             Assert.DoesNotContain(SubToken, bundle);
             Assert.DoesNotContain(LogSecret, bundle);
             Assert.DoesNotContain(legacyEndpoint, bundle);
+            Assert.DoesNotContain(backupFirstFragment, bundle);
+            Assert.DoesNotContain(backupSecondFragment, bundle);
             Assert.Contains("Core log entry", bundle);
             Assert.DoesNotContain(entryNames, name => name.StartsWith("slipstream", StringComparison.OrdinalIgnoreCase));
 

@@ -12,6 +12,19 @@ public sealed class VpnTileLogicTests
     private static VpnStateSnapshot Stored(VpnConnectionState state, int pid = Pid, TimeSpan? age = null, string? reason = null) =>
         new(state, reason, pid, Now - (age ?? TimeSpan.Zero));
 
+    [Theory]
+    [InlineData(VpnConnectionState.Connected, Pid, TileClickAction.StopVpn)]
+    [InlineData(VpnConnectionState.Connected, 111, TileClickAction.StartVpn)]
+    [InlineData(VpnConnectionState.Connecting, Pid, TileClickAction.Ignore)]
+    [InlineData(VpnConnectionState.Connecting, 111, TileClickAction.StartVpn)]
+    [InlineData(VpnConnectionState.Disconnected, Pid, TileClickAction.StartVpn)]
+    public void AutomationToggle_UsesThePidValidatedTileDecision(VpnConnectionState state, int owner,
+        TileClickAction expected)
+    {
+        var resolved = VpnStateResolver.Resolve(Stored(state, owner), Pid, Now);
+        Assert.Equal(expected, TileClickPlanner.Plan(resolved.State, vpnPermissionGranted: true, hasSavedConfig: true));
+    }
+
     // ---- resolver -------------------------------------------------------------------------------
 
     [Fact]

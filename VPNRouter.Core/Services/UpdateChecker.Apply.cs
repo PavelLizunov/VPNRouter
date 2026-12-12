@@ -115,11 +115,6 @@ public partial class UpdateChecker
         var installDir = AppContext.BaseDirectory.TrimEnd('/');
         Log($"Install dir: {installDir}");
 
-        var ownedTarget = ProcessOwnership.FindOwnedSingBox(ProcessOwnership.ConfiguredExePath);
-        Log(ownedTarget is { } target
-            ? $"Owned sing-box target: PID {target.Pid}"
-            : "Owned sing-box target: none");
-
         if (installDir.Contains("/.mount_", StringComparison.OrdinalIgnoreCase) ||
             installDir.StartsWith("/tmp/", StringComparison.OrdinalIgnoreCase))
         {
@@ -129,6 +124,19 @@ public partial class UpdateChecker
                 "Please download the new VPNRouter-linux-x86_64.AppImage " +
                 "manually from the Releases page.");
         }
+
+        const string dpkgQuery = "/usr/bin/dpkg-query";
+        if (File.Exists(dpkgQuery))
+        {
+            var (exit, _, _) = RunWithCapture(dpkgQuery,
+                new[] { "--search", "--", Path.Combine(installDir, "VPNRouter.App") }, timeoutMs: 5_000);
+            EnsureDpkgAllowsSelfUpdate(exit);
+        }
+
+        var ownedTarget = ProcessOwnership.FindOwnedSingBox(ProcessOwnership.ConfiguredExePath);
+        Log(ownedTarget is { } target
+            ? $"Owned sing-box target: PID {target.Pid}"
+            : "Owned sing-box target: none");
 
         var needsRoot = installDir.StartsWith("/opt/", StringComparison.OrdinalIgnoreCase) ||
                         installDir.StartsWith("/usr/", StringComparison.OrdinalIgnoreCase);
@@ -167,6 +175,8 @@ public partial class UpdateChecker
                         4   => " (helper: staging dir missing or not a directory)",
                         5   => " (helper: source missing VPNRouter.App)",
                         6   => " (helper: exact owned sing-box stop failed)",
+                        7   => " (helper: dpkg ownership check blocked the update)",
+                        8   => " (helper: sing-box capabilities could not be applied and verified)",
                         _   => ""
                     };
                     throw new InvalidOperationException(
@@ -239,6 +249,16 @@ public partial class UpdateChecker
                 $"Failed to launch relaunch helper: {ex.Message}. See {logPath}.");
         }
         Log("Update successful, old instance exiting");
+    }
+
+    internal static void EnsureDpkgAllowsSelfUpdate(int queryExitCode)
+    {
+        if (queryExitCode == 0)
+            throw new InvalidOperationException(
+                "This VPNRouter installation is managed by dpkg. Update it with APT " +
+                "(sudo apt update, then sudo apt install --only-upgrade vpnrouter).");
+        if (queryExitCode != 1)
+            throw new InvalidOperationException("Could not check dpkg ownership of the current VPNRouter installation.");
     }
 
     private void RunLegacyPrivilegedSteps(string sourceDir, string installDir,

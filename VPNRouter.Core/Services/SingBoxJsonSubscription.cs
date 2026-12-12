@@ -694,6 +694,8 @@ internal static class SingBoxJsonSubscription
         var password = Str(ob, "password");
         if (string.IsNullOrEmpty(password)) { skipReason = "missing password"; return null; }
         RejectUnmappableCertificateOptions(ob, "Hysteria2");
+        if (ob.EnumerateObject().Any(field => ServerUriParser.IsHysteria2HopIntervalOption(field.Name)))
+            throw new UnsupportedServerOptionException("Hysteria2 hop_interval");
 
         var tls = Obj(ob, "tls") ?? default;
         var obfs = Obj(ob, "obfs") ?? default;

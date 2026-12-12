@@ -103,17 +103,34 @@ public class ZapretManager : IDisposable
         ZapretRuntimeDirectory.WithPackage(Edition, _ => StartWinws(ResolveInstalledStrategyArguments(batPath, Edition),
             () => StartInstalledStrategy(batPath)));
 
-    public static string[] ResolveInstalledStrategyArguments(string batPath, ZapretEdition edition = ZapretEdition.V1)
-    {
-        // Read the strategy from the installed package even when the caller has cached its arguments.
-        var fullPath = Path.GetFullPath(batPath);
-        var installed = ZapretUpdater.ParseStrategies(edition).FirstOrDefault(strategy =>
-            string.Equals(strategy.BatPath, fullPath, StringComparison.OrdinalIgnoreCase));
-        if (installed is null)
-            throw new ArgumentException("Select a strategy from the installed Zapret package.", nameof(batPath));
+    public static string[] ResolveInstalledStrategyArguments(string batPath, ZapretEdition edition = ZapretEdition.V1) =>
+        ExpandArguments(FindInstalledStrategy(batPath, edition).Arguments, fromPackage: true, edition);
 
-        return ExpandArguments(installed.Arguments, fromPackage: true, edition);
+    private static ZapretStrategy FindInstalledStrategy(string batPath, ZapretEdition edition)
+    {
+        // Resolve the current installed strategy even when the caller has cached its arguments.
+        var fullPath = Path.GetFullPath(batPath);
+        return ZapretUpdater.ParseStrategies(edition).FirstOrDefault(strategy =>
+            string.Equals(strategy.BatPath, fullPath, StringComparison.OrdinalIgnoreCase))
+            ?? throw new ArgumentException("Select a strategy from the installed Zapret package.", nameof(batPath));
     }
+
+    internal Action PrepareStrategyStart(string? batPath, string args, bool verifyPackage = false) =>
+        ZapretRuntimeDirectory.WithPackage<Action>(Edition, package =>
+        {
+            if (!ZapretUpdater.HasInstalledPackage(package, Edition) ||
+                (verifyPackage && !ZapretUpdater.HasUsableInstalledPackage(package, Edition)))
+                throw new FileNotFoundException(Localization.Strings.ZapretRepairPackage);
+            if (HasDriverConflict())
+                throw new InvalidOperationException(Localization.Strings.ZapretServiceOutcome(ZapretActions.ServiceApply.Conflict));
+
+            var options = batPath == null ? args : FindInstalledStrategy(batPath, Edition).Arguments;
+            ExpandArguments(options, fromPackage: batPath != null, Edition);
+            if (!ZapretUpdater.StrategyFilesExist(package, options, Edition))
+                throw new FileNotFoundException(Localization.Strings.ZapretRepairPackage);
+
+            return batPath == null ? () => Start(args) : () => StartInstalledStrategy(batPath);
+        });
 
     public void Start(string args) =>
         ZapretRuntimeDirectory.WithPackage(Edition, _ => StartWinws(ExpandArguments(args, fromPackage: false, Edition), () => Start(args)));

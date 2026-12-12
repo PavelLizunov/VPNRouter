@@ -1,5 +1,6 @@
 using Android.App;
 using Android.Content;
+using Java.Interop;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,6 +10,7 @@ using System.Text.Json.Serialization.Metadata;
 using VPNRouter.Android.Json;
 using VPNRouter.Core.Json;
 using VPNRouter.Core.Models;
+using VPNRouter.Core.Platform.Android;
 using VPNRouter.Core.Services;
 
 namespace VPNRouter.Android;
@@ -104,7 +106,7 @@ public static class AndroidStorage
         VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.ResolveVpnState();
 
     public static string? GetCustomConfigJson() => GetString(KeyCustomConfigJson);
-    public static bool SetCustomConfigJson(string? value) => SetString(KeyCustomConfigJson, value);
+    public static bool SetCustomConfigJson(string? value) => SetSelectionString(KeyCustomConfigJson, value);
 
     public static string GetCustomConfigName() => GetString(KeyCustomConfigName) ?? "custom";
     public static bool SetCustomConfigName(string? value) => SetString(KeyCustomConfigName, value);
@@ -139,7 +141,7 @@ public static class AndroidStorage
             j => JsonSerializer.Deserialize<List<SubscriptionEntry>>(j, JsonOptions));
 
         if (result.Loaded)
-            return result.Value!;
+            return AndroidSubscriptionRefresh.NormalizeSubscriptions(result.Value);
 
         if (result.ShouldRecover)
         {
@@ -162,7 +164,8 @@ public static class AndroidStorage
         {
             return WithCommandPreferences(prefs =>
             {
-                AndroidSubscriptionRefresh.SaveRegistrations(GetSubscriptions(), subs?.ToList() ?? [], GetConfigMode(),
+                AndroidSubscriptionRefresh.SaveRegistrations(GetSubscriptions(),
+                    AndroidSubscriptionRefresh.NormalizeSubscriptions(subs), GetConfigMode(),
                     key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions);
                 return true;
             });
@@ -186,7 +189,12 @@ public static class AndroidStorage
 
     private static bool SetSelectionString(string key, string? value)
     {
-        try { return WithCommandPreferences(_ => SetString(key, value)); }
+        try
+        {
+            return WithCommandPreferences(prefs => TryCommitStrings(prefs,
+                new Dictionary<string, string?> { [key] = string.IsNullOrWhiteSpace(value) ? null : value },
+                pinServer: false, canCommitVerified: null));
+        }
         catch { return false; }
     }
 
@@ -194,15 +202,19 @@ public static class AndroidStorage
         TryCommitStrings(prefs, changes, pinServer, canCommitVerified: null);
 
     private static bool TryCommitStrings(ISharedPreferences prefs, IReadOnlyDictionary<string, string?> changes,
-        bool pinServer, Func<bool>? canCommitVerified)
+        bool pinServer, Func<bool>? canCommitVerified, bool? autoSelect = null)
     {
+        var previousAutoSelect = GetAutoSelectBestServer();
+        var nextAutoSelect = pinServer ? false : autoSelect ?? previousAutoSelect;
+        changes = AndroidSubscriptionRefresh.InvalidateRestore(changes, key => prefs.GetString(key, null),
+            nextAutoSelect, previousAutoSelect != nextAutoSelect, JsonOptions);
         using var editor = prefs.Edit() ?? throw new InvalidOperationException("Preferences unavailable.");
         foreach (var (key, value) in changes)
         {
             if (value == null) editor.Remove(key);
             else editor.PutString(key, value);
         }
-        if (pinServer) editor.PutBoolean(KeyAutoSelectBest, false);
+        if (pinServer || autoSelect != null) editor.PutBoolean(KeyAutoSelectBest, nextAutoSelect);
         void Commit()
         {
             if (!editor.Commit()) throw new InvalidOperationException("VPN settings could not be saved.");
@@ -481,13 +493,46 @@ public static class AndroidStorage
         AndroidSubscriptionRefresh.HasRetiredSelection(GetServers(), GetSubscriptions(),
             GetConfigMode(), key => prefs.GetString(key, null));
 
+    internal static bool HasRestorableTunnel() => WithCommandPreferences(CanRestore);
+
+    private static bool CanRestore(ISharedPreferences prefs) =>
+        AndroidSubscriptionRefresh.CanRestore(key => prefs.GetString(key, null),
+            GetAutoSelectBestServer(), JsonOptions);
+
     internal static bool TryDispatchTileStart(Action<string> dispatch) =>
         WithCommandPreferences(prefs =>
         {
-            if (HasRetiredSelection(prefs)) return false;
+            if (!CanRestore(prefs)) return false;
             if (BeginUiCommand() is { } command) dispatch(command);
             return true;
         });
+
+    private static readonly RestoreCheck RestoreSourceCheck = new();
+
+    internal static void RegisterRestoreSourceCheck()
+    {
+        var service = AndroidSingBoxRuntime.ServiceClassReference;
+        var field = JniEnvironment.StaticFields.GetStaticFieldID(service, "restoreSourceCheck", "Ljava/util/concurrent/Callable;");
+        JniEnvironment.StaticFields.SetStaticObjectField(service, field, RestoreSourceCheck.PeerReference);
+    }
+
+    private sealed class RestoreCheck : Java.Lang.Object, Java.Util.Concurrent.ICallable
+    {
+        public Java.Lang.Object? Call()
+        {
+            try
+            {
+                var source = WithCommandPreferences(prefs => AndroidSubscriptionRefresh.CurrentRestoreSource(
+                    key => prefs.GetString(key, null), GetAutoSelectBestServer(), JsonOptions));
+                return source == null ? null : new Java.Lang.String(source);
+            }
+            catch (Exception ex)
+            {
+                global::Android.Util.Log.Warn("VpnRouter", $"Could not check the saved VPN source ({ex.GetType().Name})");
+                return null;
+            }
+        }
+    }
 
     internal static VlessServerEntry? GetActiveServer(string command) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.ResolveForConnect(command, GetServers(), GetSubscriptions(),
@@ -505,13 +550,10 @@ public static class AndroidStorage
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.ReadAutoPickSource(
             key => prefs.GetString(key, null), GetSubscriptions, GetDpiBypassMode()));
 
-    internal static void PrepareServerPool(VlessConfig config, VlessServerEntry selected) =>
-        WithCommandPreferences(prefs =>
-        {
-            AndroidSubscriptionRefresh.PreparePool(config, selected, GetServers(), GetSubscriptions(), GetConfigMode(),
-                key => prefs.GetString(key, null), JsonOptions);
-            return true;
-        });
+    internal static string? PrepareServerPool(VlessConfig config, VlessServerEntry selected) =>
+        WithCommandPreferences(prefs => AndroidSubscriptionRefresh.PreparePool(config, selected,
+            GetServers(), GetSubscriptions(), GetConfigMode(), key => prefs.GetString(key, null), JsonOptions,
+            GetAutoSelectBestServer()));
 
     public static string? GetLanguage() => GetString(KeyLanguage);
     public static bool SetLanguage(string? value) => SetString(KeyLanguage, value);
@@ -642,7 +684,15 @@ public static class AndroidStorage
     public static bool SetBlockAds(bool value) => SetBool(KeyBlockAds, value);
 
     public static bool GetAutoSelectBestServer() => GetBool(KeyAutoSelectBest, defaultValue: false);
-    public static bool SetAutoSelectBestServer(bool value) => SetBool(KeyAutoSelectBest, value);
+    public static bool SetAutoSelectBestServer(bool value)
+    {
+        try
+        {
+            return WithCommandPreferences(prefs => TryCommitStrings(prefs, new Dictionary<string, string?>(),
+                pinServer: false, canCommitVerified: null, autoSelect: value));
+        }
+        catch { return false; }
+    }
 
     public static bool GetPostNotifPromptShown() => GetBool(KeyPostNotifPrompt, defaultValue: false);
     public static bool SetPostNotifPromptShown(bool value) => SetBool(KeyPostNotifPrompt, value);
@@ -1060,23 +1110,18 @@ public static class AndroidStorage
         {
             return WithCommandPreferences(prefs =>
             {
-                using var editor = prefs.Edit();
-                if (editor == null) return false;
-                var liveKeys = new[]
+                var changes = AndroidSubscriptionRefresh.ResetConnectionSettings();
+                var otherKeys = new[]
                 {
-                    KeyVlessUri, KeySubscriptionUrl, KeyServersJson, AndroidSubscriptionRefresh.LegacyManualOwner,
-                    KeySelectedServerName, AndroidSubscriptionRefresh.SelectedFeedId, AndroidSubscriptionRefresh.SelectedFeedRow,
-                    AndroidSubscriptionRefresh.FeedSelection, UiCommandKey,
-                    AndroidSubscriptionRefresh.SupersededSelection, KeyLanguage, KeyTheme,
-                    KeySubscriptions, KeyPerAppMode, KeyPerAppPackages,
+                    KeyLanguage, KeyTheme, KeyPerAppMode, KeyPerAppPackages,
                     KeyPerAppLastMode, KeyRoutingMode, KeyBypassRussianTraffic,
                     KeyBlockOnVpnFail, KeyDnsStrategy, KeyBlockAds, KeyUpdateChannel,
                     KeyAutostartVpn, KeyAutostartZapret, KeyAutostartTgProxy,
                     KeyDpiBypassMode, KeyActiveProfile, KeyExternalControl,
                 };
-                foreach (var k in liveKeys) editor.Remove(k);
-                editor.PutString(AndroidSubscriptionRefresh.ImportRevision, Guid.NewGuid().ToString("N"));
-                return editor.Commit();
+                foreach (var key in otherKeys) changes[key] = null;
+                CommitStrings(prefs, changes);
+                return true;
             });
         }
         catch
