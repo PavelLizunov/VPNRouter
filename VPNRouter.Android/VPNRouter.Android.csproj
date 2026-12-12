@@ -45,6 +45,7 @@
     <AndroidPackageFormat Condition="'$(VpnRouterDistribution)' == 'GitHub'">apk</AndroidPackageFormat>
     <AndroidPackageFormat Condition="'$(VpnRouterDistribution)' == 'Play'">aab</AndroidPackageFormat>
     <AndroidPackageFormats Condition="'$(VpnRouterDistribution)' == 'Play'">aab</AndroidPackageFormats>
+    <AndroidBundleConfigurationFile Condition="'$(VpnRouterDistribution)' == 'Play'">$(MSBuildProjectDirectory)/BundleConfig.Play.json</AndroidBundleConfigurationFile>
     <RuntimeIdentifier Condition="'$(VpnRouterDistribution)' == 'Play' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-arm64</RuntimeIdentifier>
     <AndroidSigningKeyStore Condition="'$(Configuration)' == 'Release'">vpnrouter.keystore</AndroidSigningKeyStore>
     <AndroidSigningKeyAlias Condition="'$(Configuration)' == 'Release'">vpnrouter</AndroidSigningKeyAlias>
