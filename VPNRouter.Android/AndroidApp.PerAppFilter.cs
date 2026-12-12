@@ -857,11 +857,13 @@ public partial class AndroidApp
     }
 
 
+#if !VPNROUTER_PLAY
     private void OnMenuUpdateCheckClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_kebabPopup is not null) _kebabPopup.IsOpen = false;
         _ = RunUpdateCheckAsync(manual: true);
     }
+#endif
 
     private void OnMenuResetSettingsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

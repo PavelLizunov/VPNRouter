@@ -1,3 +1,6 @@
+using System.Xml.Linq;
+using YamlDotNet.RepresentationModel;
+
 namespace VPNRouter.Tests;
 
 public sealed class ReleaseToolingContractTests
@@ -102,8 +105,22 @@ public sealed class ReleaseToolingContractTests
     [Fact]
     public void AndroidProject_HonoursSingleRidAndWorkflowsGuardTheApk()
     {
-        var csproj = Read("VPNRouter.Android", "VPNRouter.Android.csproj");
-        Assert.Contains("<RuntimeIdentifiers Condition=\"'$(RuntimeIdentifier)' == ''\">", csproj);
+        var project = XDocument.Parse(Read("VPNRouter.Android", "VPNRouter.Android.csproj"));
+
+        var distribution = Assert.Single(project.Descendants("VpnRouterDistribution"));
+        Assert.Equal("'$(VpnRouterDistribution)' == ''", (string?)distribution.Attribute("Condition"));
+        Assert.Equal("GitHub", distribution.Value);
+
+        var githubRids = Assert.Single(project.Descendants("RuntimeIdentifiers"));
+        Assert.True(distribution.IsBefore(githubRids));
+        Assert.Equal("'$(VpnRouterDistribution)' == 'GitHub' and '$(RuntimeIdentifier)' == ''",
+            (string?)githubRids.Attribute("Condition"));
+        Assert.Equal("android-arm64;android-arm;android-x64;android-x86", githubRids.Value);
+
+        var playRid = Assert.Single(project.Descendants("RuntimeIdentifier"));
+        Assert.Equal("'$(VpnRouterDistribution)' == 'Play' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''",
+            (string?)playRid.Attribute("Condition"));
+        Assert.Equal("android-arm64", playRid.Value);
 
         foreach (var name in new[] { "build-android.yml", "android-compile.yml" })
         {
@@ -111,6 +128,26 @@ public sealed class ReleaseToolingContractTests
             Assert.Contains("must carry arm64-v8a native libraries only", workflow);
             Assert.Contains("for NEED in with_awg with_xhttp with_turnrelay", workflow);
         }
+    }
+
+    [Theory]
+    [InlineData("android-compile.yml", "compile", "Retain the verified APK for device testing",
+        "${{ steps.distribution.outputs.apk }}")]
+    [InlineData("build-android.yml", "build", "Upload as workflow artifacts",
+        "${{ steps.apk.outputs.apk }}\n${{ steps.apk.outputs.apk }}.sha256")]
+    public void AndroidWorkflowArtifacts_UploadOnlyExactPaths(string file, string job, string uploadStep, string expectedPath)
+    {
+        static YamlNode Child(YamlNode node, string key) => ((YamlMappingNode)node).Children[new YamlScalarNode(key)];
+
+        var yaml = new YamlStream();
+        using var reader = new StringReader(Read(".github", "workflows", file));
+        yaml.Load(reader);
+        var steps = (YamlSequenceNode)Child(Child(Child(yaml.Documents[0].RootNode, "jobs"), job), "steps");
+        var upload = steps.Children.Cast<YamlMappingNode>().Single(step =>
+            step.Children.TryGetValue(new YamlScalarNode("name"), out var name) && name.ToString() == uploadStep);
+        var inputs = Child(upload, "with");
+        Assert.Equal(expectedPath, ((YamlScalarNode)Child(inputs, "path")).Value?.TrimEnd('\n'));
+        Assert.Equal("error", ((YamlScalarNode)Child(inputs, "if-no-files-found")).Value);
     }
 
     [Fact]

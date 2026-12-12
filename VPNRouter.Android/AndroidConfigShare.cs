@@ -53,7 +53,9 @@ public static class AndroidConfigShare
                 BypassRussianTraffic = AndroidStorage.GetBypassRussianTraffic(),
                 BlockOnVpnFail = AndroidStorage.GetBlockOnVpnFail(),
                 DnsStrategy = AndroidStorage.GetDnsStrategy(),
+#if !VPNROUTER_PLAY
                 UpdateChannel = AndroidStorage.GetUpdateChannel(),
+#endif
                 AutostartVpn = AndroidStorage.GetAutostartVpn(),
                 AutostartZapret = AndroidStorage.GetAutostartZapret(),
                 AutostartTgProxy = AndroidStorage.GetAutostartTgProxy(),
@@ -115,7 +117,9 @@ public static class AndroidConfigShare
                 if (s.BypassRussianTraffic.HasValue) AndroidStorage.SetBypassRussianTraffic(s.BypassRussianTraffic.Value);
                 if (s.BlockOnVpnFail.HasValue) AndroidStorage.SetBlockOnVpnFail(s.BlockOnVpnFail.Value);
                 if (!string.IsNullOrWhiteSpace(s.DnsStrategy)) AndroidStorage.SetDnsStrategy(s.DnsStrategy!);
+#if !VPNROUTER_PLAY
                 if (!string.IsNullOrWhiteSpace(s.UpdateChannel)) AndroidStorage.SetUpdateChannel(s.UpdateChannel!);
+#endif
                 if (s.AutostartVpn.HasValue) AndroidStorage.SetAutostartVpn(s.AutostartVpn.Value);
                 if (s.AutostartZapret.HasValue) AndroidStorage.SetAutostartZapret(s.AutostartZapret.Value);
                 if (s.AutostartTgProxy.HasValue) AndroidStorage.SetAutostartTgProxy(s.AutostartTgProxy.Value);

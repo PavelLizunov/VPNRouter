@@ -24,22 +24,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- A11 justification (2026-06-15): the per-app split-tunnel picker must
-         enumerate ALL installed apps so the user can choose which ones route
-         through the VPN. A <queries> element only permits querying a KNOWN, fixed
-         set of packages and cannot list arbitrary installed apps, so it is not a
-         substitute for a VPN app picker. Distribution is sideload-only (no Play
-         policy gate today); if Play distribution is ever pursued this needs a Play
-         Console declaration or a <queries>-based narrower fallback that degrades
-         the picker. -->
+    <!-- The per-app split-tunnel picker needs visibility into arbitrary installed packages.
+         The Play Console package visibility declaration still requires verification. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
                      tools:ignore="QueryAllPackagesPermission" />
-    <!-- v2.32.0 (2026-05-07) — auto-update sideload. Lets the app hand
-         a downloaded APK to the system PackageInstaller via
-         Intent.ActionView. On API 26+ the user must grant this in
-         Settings → Apps → VPNRouter → Install unknown apps; we deep-
-         link them there from the in-app banner if not yet granted. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- v2.32.0 AND-NETRES (2026-05-07) — partial wake-lock acquired by
          VpnRouterService.acquireConnectWakeLock during the connect-init
          window so a screen-off / Doze device finishes the first dial.
@@ -94,25 +82,13 @@
             </intent-filter>
         </service>
 
-        <!-- v2.32.0 (2026-05-07) — FileProvider for the auto-update
-             sideload. Android 7.0+ rejects file:// URIs in cross-app
-             intents (StrictMode FileUriExposedException), so the
-             downloaded APK gets handed to the system PackageInstaller
-             via a content:// URI minted by androidx.core.content.FileProvider.
-             The grantUriPermissions=true + ActivityFlags.GrantReadUriPermission
-             at intent-launch time gives the installer transient read
-             access without permanently opening the cache directory.
-
-             Authority is "${applicationId}.fileprovider" so the URI
-             is namespaced under our package — different VPNRouter
-             builds (debug / release / forks) won't clash. Paths are
-             defined in res/xml/file_paths.xml. -->
+        <!-- Single-file URI grants for diagnostic ZIPs. The GitHub overlay also allows update APKs. -->
         <provider android:name="androidx.core.content.FileProvider"
                   android:authorities="${applicationId}.fileprovider"
                   android:exported="false"
                   android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
-                       android:resource="@xml/file_paths" />
+                       android:resource="@xml/file_paths_play" />
         </provider>
 
         <!-- Bug-AND-023 v3 (2026-05-17) — zxing-android-embedded ships its
