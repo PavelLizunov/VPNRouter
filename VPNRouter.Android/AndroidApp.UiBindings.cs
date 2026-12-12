@@ -317,7 +317,7 @@ public partial class AndroidApp
             Foreground = GetBrush("WarningFgBrush"),
             TextWrapping = TextWrapping.Wrap,
         };
-        var openVpnSettingsBtn = new Button
+        var openVpnSettingsBtn = new Avalonia.Controls.Button
         {
             Content = new TextBlock { Text = Localization.SuperStrictAndroidOpenSettings, TextWrapping = TextWrapping.Wrap },
             HorizontalAlignment = HorizontalAlignment.Left,

@@ -16,6 +16,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P1** - Android Release compilation on `2fede7e9` fails with CS0104 because the Super-strict VPN settings button has two candidate types. [PR #812 repair](phase-super-strict-mode-2026-12-13.md#outcome).
+
 - [ ] **P1** - PR #812 at `b21fd78f` rewrites custom DNS rejects to hijack-dns and can silently discard legacy geo denies in compatibility normalization. An earlier proxy match must never override a later Epic block. [Policy review](phase-super-strict-mode-2026-12-13.md#outcome).
 - [ ] **P1** - PR #812 at `b21fd78f` ignores guard rollback errors and desktop toggle failures. The Arch boot unit is not installed and references a missing rules file. [Lifecycle and packaging](phase-super-strict-mode-2026-12-13.md#outcome).
 
