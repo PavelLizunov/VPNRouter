@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json.Nodes;
 using VPNRouter.Core.Models;
 
 namespace VPNRouter.Core.Services;
@@ -92,8 +93,11 @@ public static class LeakProtection
         WarnAboutProxyProcessDnsPaths(config, warnings);
         WarnAboutRealityWithoutFlow(config, warnings);
         WarnAboutFullTunnelAndRoutingMode(config, settings, warnings);
-        ValidateRequiredOutbounds(config, warnings, errors);
+        ValidateRequiredOutbounds(config, settings, warnings, errors);
         ValidateProxyOutbounds(config, errors);
+
+        if (SuperStrictPolicy.IsEnabled(settings))
+            ValidateSuperStrictGenerated(config, errors);
 
         return new ValidationResult { Errors = errors, Warnings = warnings };
     }
@@ -192,9 +196,10 @@ public static class LeakProtection
         if (settings != null
             && !string.Equals(settings.App.ConfigMode, "custom", StringComparison.OrdinalIgnoreCase))
         {
-            var routingMode = (settings.App.RoutingMode ?? "split").Trim().ToLowerInvariant();
-            var isFull = routingMode == "full";
-            var isExclude = string.Equals(settings.App.RoutingAppsMode, "exclude",
+            var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
+            var routingMode = SuperStrictPolicy.EffectiveRoutingMode(settings).Trim().ToLowerInvariant();
+            var isFull = isSuperStrict || routingMode == "full";
+            var isExclude = !isSuperStrict && string.Equals(settings.App.RoutingAppsMode, "exclude",
                 StringComparison.OrdinalIgnoreCase);
             var expectedFinal = (isFull || isExclude) ? "proxy" : "direct";
             if (config.Route.Final != expectedFinal)
@@ -206,15 +211,18 @@ public static class LeakProtection
     }
 
     private static void ValidateRequiredOutbounds(
-        SingBoxConfig config, List<string> warnings, List<string> errors)
+        SingBoxConfig config, AppSettings? settings, List<string> warnings, List<string> errors)
     {
         var hasProxy = config.Outbounds.Any(o => o.Tag == "proxy")
             || (config.Endpoints?.Any(e => e.Tag == "proxy") ?? false);
         if (!hasProxy)
             errors.Add("No 'proxy' outbound defined");
 
-        if (!config.Outbounds.Any(o => o.Tag == "direct"))
-            errors.Add("No 'direct' outbound defined");
+        if (!SuperStrictPolicy.IsEnabled(settings))
+        {
+            if (!config.Outbounds.Any(o => o.Tag == "direct"))
+                errors.Add("No 'direct' outbound defined");
+        }
 
         var hasDnsHijack = config.Route.Rules.Any(r => r.Action == "hijack-dns");
         if (!hasDnsHijack)
@@ -677,5 +685,217 @@ public static class LeakProtection
         }
 
         return legacy;
+    }
+
+    private static void ValidateSuperStrictGenerated(SingBoxConfig config, List<string> errors)
+    {
+        if (config.Outbounds.Any(o => SuperStrictPolicy.IsDirectOutboundType(o.Type)))
+            errors.Add("[SuperStrict] direct outbound is forbidden in Super-strict mode");
+
+        if (!string.Equals(config.Route.Final, "proxy", StringComparison.Ordinal))
+            errors.Add($"[SuperStrict] route.final must be 'proxy', got '{config.Route.Final}'");
+
+        if (!string.Equals(config.Dns.Final, "vpn-dns", StringComparison.Ordinal))
+            errors.Add($"[SuperStrict] dns.final must be 'vpn-dns', got '{config.Dns.Final}'");
+
+        var validProxyTags = config.Outbounds
+            .Where(o => !SuperStrictPolicy.IsDirectOutboundType(o.Type) && !SuperStrictPolicy.IsBlockOutboundType(o.Type))
+            .Select(o => o.Tag)
+            .Concat(config.Endpoints?.Select(e => e.Tag) ?? Enumerable.Empty<string>())
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var srv in config.Dns.Servers)
+        {
+            var type = srv.Type?.Trim().ToLowerInvariant() ?? string.Empty;
+            if (type is "local" or "dhcp" or "hosts")
+                errors.Add($"[SuperStrict] local/system DNS server '{srv.Tag}' is forbidden");
+            else if (type is not ("fakeip" or "rcode") &&
+                     (string.IsNullOrWhiteSpace(srv.Detour) || !validProxyTags.Contains(srv.Detour)))
+                errors.Add($"[SuperStrict] DNS server '{srv.Tag}' must detour through a verified proxy outbound");
+        }
+
+        var hasPrivateReject = false;
+        var seenRouteAction = false;
+        foreach (var rule in config.Route.Rules)
+        {
+            var action = rule.Action?.Trim().ToLowerInvariant() ?? string.Empty;
+            if (action is "direct" or "bypass" ||
+                string.Equals(rule.Outbound, "direct", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(rule.Outbound, "dns-direct", StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add("[SuperStrict] direct route rule is forbidden");
+            }
+
+            if (rule.IpIsPrivate == true)
+            {
+                if (action == "reject")
+                    hasPrivateReject = true;
+                else
+                    errors.Add("[SuperStrict] ip_is_private rule must reject, not route");
+            }
+
+            if (action == "route")
+                seenRouteAction = true;
+            else if (action == "reject" && seenRouteAction)
+                errors.Add("[SuperStrict] deny (reject) rule appears after an allow (route) rule");
+        }
+
+        if (!hasPrivateReject)
+            errors.Add("[SuperStrict] missing ip_is_private reject rule (LAN must be blocked)");
+
+        var seenDnsRoute = false;
+        foreach (var dr in config.Dns.Rules)
+        {
+            var action = dr.Action?.Trim().ToLowerInvariant() ?? string.Empty;
+            if (action == "route")
+                seenDnsRoute = true;
+            else if (action == "reject" && seenDnsRoute)
+                errors.Add("[SuperStrict] DNS deny (reject) rule appears after a DNS route rule");
+        }
+
+        foreach (var inb in config.Inbounds)
+        {
+            if (!string.Equals(inb.Type, "tun", StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (var cidr in inb.RouteExcludeAddress ?? Enumerable.Empty<string>())
+            {
+                if (!SuperStrictPolicy.IsAllowedRouteExcludeInSuperStrict(cidr))
+                    errors.Add($"[SuperStrict] TUN route_exclude_address '{cidr}' bypasses strict capture");
+            }
+        }
+    }
+
+    internal static ValidationResult ValidateSuperStrictCustomJson(JsonObject config, AppSettings? settings = null)
+    {
+        var errors = new List<string>();
+        var validProxyTags = new HashSet<string>(StringComparer.Ordinal);
+
+        if (config["outbounds"] is JsonArray outbounds)
+        {
+            foreach (var node in outbounds)
+            {
+                if (node is not JsonObject ob) continue;
+                var type = StjNodeHelpers.AsString(ob["type"])?.Trim().ToLowerInvariant() ?? string.Empty;
+                var tag = StjNodeHelpers.AsString(ob["tag"]) ?? string.Empty;
+                if (SuperStrictPolicy.IsDirectOutboundType(type))
+                    errors.Add($"[SuperStrict] custom config retains direct outbound '{tag}'");
+                else if (!SuperStrictPolicy.IsBlockOutboundType(type) && type != "dns" && !string.IsNullOrWhiteSpace(tag))
+                    validProxyTags.Add(tag);
+            }
+        }
+
+        if (config["endpoints"] is JsonArray endpoints)
+        {
+            foreach (var node in endpoints)
+            {
+                if (node is not JsonObject ep) continue;
+                var tag = StjNodeHelpers.AsString(ep["tag"]);
+                if (!string.IsNullOrWhiteSpace(tag))
+                    validProxyTags.Add(tag);
+            }
+        }
+
+        if (validProxyTags.Count == 0)
+            errors.Add("[SuperStrict] custom config has no verified proxy outbound or endpoint");
+
+        if (config["route"] is not JsonObject route)
+        {
+            errors.Add("[SuperStrict] custom config missing route object");
+        }
+        else
+        {
+            var finalTag = StjNodeHelpers.AsString(route["final"]);
+            if (string.IsNullOrWhiteSpace(finalTag) || !validProxyTags.Contains(finalTag))
+                errors.Add($"[SuperStrict] route.final '{finalTag}' is not a verified proxy outbound");
+
+            var hasPrivateReject = false;
+            var hasHijackDns = false;
+            var seenRoute = false;
+            if (route["rules"] is JsonArray rules)
+            {
+                foreach (var node in rules)
+                {
+                    if (node is not JsonObject r) continue;
+                    var action = StjNodeHelpers.AsString(r["action"])?.Trim().ToLowerInvariant() ?? string.Empty;
+                    var ob = StjNodeHelpers.AsString(r["outbound"]);
+                    if (action == "hijack-dns") hasHijackDns = true;
+                    if (action is "direct" or "bypass")
+                        errors.Add("[SuperStrict] custom config retains direct/bypass route rule");
+                    if (r["ip_is_private"] is JsonValue piv && piv.TryGetValue<bool>(out var isPriv) && isPriv)
+                    {
+                        if (action == "reject") hasPrivateReject = true;
+                        else errors.Add("[SuperStrict] custom config ip_is_private rule must reject");
+                    }
+                    if (action == "route")
+                    {
+                        seenRoute = true;
+                        if (string.IsNullOrWhiteSpace(ob) || !validProxyTags.Contains(ob))
+                            errors.Add($"[SuperStrict] custom route targets unverified outbound '{ob}'");
+                    }
+                    else if (action == "reject" && seenRoute)
+                    {
+                        errors.Add("[SuperStrict] custom config has reject rule after route rule");
+                    }
+                }
+            }
+
+            if (!hasHijackDns) errors.Add("[SuperStrict] custom config missing hijack-dns rule");
+            if (!hasPrivateReject) errors.Add("[SuperStrict] custom config missing ip_is_private reject rule");
+        }
+
+        if (config["dns"] is not JsonObject dns)
+        {
+            errors.Add("[SuperStrict] custom config missing dns object");
+        }
+        else
+        {
+            var dnsTags = new HashSet<string>(StringComparer.Ordinal);
+            if (dns["servers"] is JsonArray servers)
+            {
+                foreach (var node in servers)
+                {
+                    if (node is not JsonObject srv) continue;
+                    var tag = StjNodeHelpers.AsString(srv["tag"]) ?? string.Empty;
+                    var type = StjNodeHelpers.AsString(srv["type"])?.Trim().ToLowerInvariant() ?? string.Empty;
+                    var addr = StjNodeHelpers.AsString(srv["address"])?.Trim().ToLowerInvariant() ?? string.Empty;
+                    var detour = StjNodeHelpers.AsString(srv["detour"]);
+                    if (type is "local" or "dhcp" or "hosts" || addr is "local" or "dhcp")
+                    {
+                        errors.Add($"[SuperStrict] custom config retains local DNS server '{tag}'");
+                        continue;
+                    }
+                    var isVirtual = type is "fakeip" or "rcode" || addr == "fakeip" || addr.StartsWith("rcode://", StringComparison.Ordinal);
+                    if (!isVirtual && (string.IsNullOrWhiteSpace(detour) || !validProxyTags.Contains(detour)))
+                        errors.Add($"[SuperStrict] custom DNS server '{tag}' must detour through a verified proxy outbound");
+                    if (!string.IsNullOrWhiteSpace(tag))
+                        dnsTags.Add(tag);
+                }
+            }
+
+            var finalDns = StjNodeHelpers.AsString(dns["final"]);
+            if (string.IsNullOrWhiteSpace(finalDns) || !dnsTags.Contains(finalDns))
+                errors.Add($"[SuperStrict] custom dns.final '{finalDns}' is not a verified proxy DNS server");
+        }
+
+        if (config["inbounds"] is JsonArray inbounds)
+        {
+            foreach (var node in inbounds)
+            {
+                if (node is not JsonObject inb) continue;
+                if (!string.Equals(StjNodeHelpers.AsString(inb["type"]), "tun", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (inb["route_exclude_address"] is JsonArray excludes)
+                {
+                    foreach (var ex in excludes)
+                    {
+                        var cidr = StjNodeHelpers.AsString(ex);
+                        if (!SuperStrictPolicy.IsAllowedRouteExcludeInSuperStrict(cidr))
+                            errors.Add($"[SuperStrict] custom TUN excludes non-loopback CIDR '{cidr}'");
+                    }
+                }
+            }
+        }
+
+        _ = settings;
+        return new ValidationResult { Errors = errors };
     }
 }

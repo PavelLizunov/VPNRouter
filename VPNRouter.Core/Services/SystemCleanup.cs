@@ -129,6 +129,19 @@ public sealed class SystemCleanup
     {
         // Not disposed on purpose: its Dispose only deletes rules it created itself (none here) and logs a misleading line.
         var fw = new FirewallManager(_logger, _runner);
+        if (OperatingSystem.IsWindows() && fw.IsSuperStrictActive())
+        {
+            if (dryRun)
+            {
+                actions.Add(new CleanupAction("firewall", "Super-strict WFP guard", CleanupOutcome.WouldRemove));
+            }
+            else
+            {
+                actions.Add(fw.ReleaseSuperStrict()
+                    ? new CleanupAction("firewall", "Super-strict WFP guard", CleanupOutcome.Removed)
+                    : new CleanupAction("firewall", "Super-strict WFP guard", CleanupOutcome.Failed, "WFP provider/sublayer removal failed"));
+            }
+        }
         var rules = fw.FindRulesByPrefixes(FirewallManager.ManagedRulePrefixes);
         if (rules.Count == 0)
         {

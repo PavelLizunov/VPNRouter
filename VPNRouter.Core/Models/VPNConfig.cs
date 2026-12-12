@@ -722,6 +722,10 @@ public class RouteRule
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IpIsPrivate { get; set; }
 
+    [JsonPropertyName("ip_version")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? IpVersion { get; set; }
+
     [JsonPropertyName("action")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Action { get; set; }

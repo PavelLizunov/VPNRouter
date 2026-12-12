@@ -22,6 +22,8 @@ public partial class VpnEngine : IDisposable
     private IProcessMonitor? _etw;
     private IFirewallManager? _firewall;
     private bool _retainReplacementFirewall;
+    private bool _superStrictRequested;
+    private bool _superStrictGuardVerified;
     private Profile? _activeProfile;
     private ScanResult? _scanResult;
     private readonly IProcessScanner _scanner;
@@ -112,6 +114,98 @@ public partial class VpnEngine : IDisposable
 
     /// <summary>The current sing-box process exited unexpectedly.</summary>
     public event Action? SingBoxCrashed;
+
+    public SuperStrictStatus SuperStrictState =>
+        SuperStrictPolicy.EvaluateStatus(_superStrictRequested, _superStrictGuardVerified, _warmupConfirmed && IsRunning);
+
+    public event Action<SuperStrictStatus>? SuperStrictStateChanged;
+
+    internal void NotifySuperStrictState() =>
+        SuperStrictStateChanged?.Invoke(SuperStrictState);
+
+    internal static SuperStrictGuardSpec BuildSuperStrictGuardSpec(
+        AppSettings settings, string? configJson, ILogger? logger = null)
+    {
+        IReadOnlyList<FirewallEndpoint> endpoints = Array.Empty<FirewallEndpoint>();
+        if (!string.IsNullOrWhiteSpace(configJson))
+        {
+            endpoints = Platform.FirewallEndpointExtractor.Extract(configJson, logger: logger);
+        }
+        else if (File.Exists(AppPaths.CurrentConfigPath))
+        {
+            try
+            {
+                var persisted = File.ReadAllText(AppPaths.CurrentConfigPath);
+                endpoints = Platform.FirewallEndpointExtractor.Extract(persisted, logger: logger);
+            }
+            catch (Exception ex)
+            {
+                logger?.Debug(ex, "[VpnEngine] Could not extract cached endpoints for Super-strict guard");
+            }
+        }
+
+        var tunName = ConfigGenerator.GetTunInterfaceName(settings.Tun);
+        var allowIpv6 = settings.Tun.Ipv6Enabled && !settings.App.ForceIpv4Only;
+        var singBoxPath = AppPaths.DeployedSingBoxExePath(settings.SingBox);
+        return new SuperStrictGuardSpec(tunName, allowIpv6, endpoints, singBoxPath, PersistAcrossBoot: true);
+    }
+
+    public bool SupportsSuperStrictGuard()
+    {
+        if (_firewall is ISuperStrictFirewall existing)
+            return existing.SupportsSuperStrict();
+        using var probe = _firewallFactory();
+        return probe is ISuperStrictFirewall ss && ss.SupportsSuperStrict();
+    }
+
+    public SuperStrictGuardResult EnsureSuperStrictGuardArmed(AppSettings settings, string? configJson = null)
+    {
+        _firewall ??= _firewallFactory();
+        _superStrictRequested = true;
+        if (_firewall is not ISuperStrictFirewall ss)
+        {
+            _superStrictGuardVerified = false;
+            NotifySuperStrictState();
+            return new SuperStrictGuardResult(false, false, "OS-level Super-strict guard is not available on this platform.");
+        }
+
+        var spec = BuildSuperStrictGuardSpec(settings, configJson, _logger);
+        var result = ss.ApplySuperStrict(spec);
+        _superStrictGuardVerified = result.Applied && result.Verified;
+        NotifySuperStrictState();
+        return result;
+    }
+
+    public bool ReleaseSuperStrictGuard()
+    {
+        var released = true;
+        try
+        {
+            if (_firewall is ISuperStrictFirewall existing)
+            {
+                released = existing.ReleaseSuperStrict();
+            }
+            else
+            {
+                using var transient = _firewallFactory();
+                if (transient is ISuperStrictFirewall ss)
+                    released = ss.ReleaseSuperStrict();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger?.Warning(ex, "[VpnEngine] Failed to release Super-strict OS guard");
+            released = false;
+        }
+
+        if (released)
+        {
+            _superStrictRequested = false;
+            _superStrictGuardVerified = false;
+            NotifySuperStrictState();
+        }
+        return released;
+    }
 
     // Names the first readiness condition that fails for pid, or null when ready.
     internal string? DescribeReadiness(int pid)
@@ -305,6 +399,10 @@ public partial class VpnEngine : IDisposable
             }
         }
 
+        var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
+        if (isSuperStrict)
+            _superStrictRequested = true;
+
         var host = new VpnEngineStartupHost(this, mayLaunchTunnel);
         var pipeline = new StartupPipeline(host, dnsHardening: _dnsHardening);
         var mode = retireAfterValidation == null ? StartupMode.ColdStart : StartupMode.AutoFailover;
@@ -335,6 +433,12 @@ public partial class VpnEngine : IDisposable
                 return;
             }
 
+            if (isSuperStrict)
+            {
+                _superStrictGuardVerified = _firewall is ISuperStrictFirewall ss && ss.VerifySuperStrictActive();
+                NotifySuperStrictState();
+            }
+
             ActiveAppRoutingFingerprint = ConfigGenerator.ComputeAppRoutingFingerprint(
                 _scanResult?.ProcessNames ?? [],
                 settings);
@@ -346,6 +450,11 @@ public partial class VpnEngine : IDisposable
         }
         catch when (preparingNewRuntime)
         {
+            if (isSuperStrict)
+            {
+                _superStrictGuardVerified = _firewall is ISuperStrictFirewall ss && ss.VerifySuperStrictActive();
+                NotifySuperStrictState();
+            }
             RetireIncompleteStartup();
             throw;
         }
@@ -460,6 +569,8 @@ public partial class VpnEngine : IDisposable
         long baselineRetirementGeneration = 0;
         bool rolledBack = false;
         bool applyProtectionArmed = false;
+        bool previousWasSuperStrict = _superStrictRequested;
+        bool armedSpeculativeSuperStrict = false;
         IProcessHandle? confirmedServiceHandle = null;
 
         bool PreviousRuntimeRetired() => replacementRuntimeIdentity.HasValue &&
@@ -557,15 +668,16 @@ public partial class VpnEngine : IDisposable
                     throw new InvalidOperationException("Selected proxy configuration failed validation");
             }
 
+            var newSuperStrict = SuperStrictPolicy.IsEnabled(settings);
             var newConfigMode = (settings.App.ConfigMode ?? "generated")
                 .Equals("custom", StringComparison.OrdinalIgnoreCase)
                 ? "custom"
                 : "generated";
-            var newRoutingMode = (settings.App.RoutingMode ?? "split")
+            var newRoutingMode = SuperStrictPolicy.EffectiveRoutingMode(settings)
                 .Equals("full", StringComparison.OrdinalIgnoreCase)
                 ? "full"
                 : "split";
-            var newTunFingerprint = ComputeTunFingerprint(settings.Tun);
+            var newTunFingerprint = ComputeTunFingerprint(settings.Tun, newSuperStrict);
             var newAppRoutingFingerprint = ConfigGenerator.ComputeAppRoutingFingerprint(
                 _scanResult?.ProcessNames ?? [],
                 settings);
@@ -661,7 +773,22 @@ public partial class VpnEngine : IDisposable
 
             // Keep configured protection armed from before the stop through any
             // rollback; release it only after the accepted or restored runtime.
-            if (oldProfile?.BlockOnVpnFail == true || result.Profile?.BlockOnVpnFail == true)
+            if (newSuperStrict)
+            {
+                _firewall ??= _firewallFactory();
+                if (_firewall is not ISuperStrictFirewall ssFirewall)
+                    throw new SuperStrictGuardUnavailableException(
+                        "OS-level Super-strict guard is not available on this platform or runtime.");
+                var ssResult = ssFirewall.ApplySuperStrict(BuildSuperStrictGuardSpec(settings, configJson, _logger));
+                if (!ssResult.Applied || !ssResult.Verified)
+                    throw new SuperStrictGuardUnavailableException(
+                        ssResult.Error ?? "OS-level Super-strict guard could not be verified before apply.");
+                _superStrictRequested = true;
+                _superStrictGuardVerified = true;
+                armedSpeculativeSuperStrict = !previousWasSuperStrict;
+                NotifySuperStrictState();
+            }
+            else if (oldProfile?.BlockOnVpnFail == true || result.Profile?.BlockOnVpnFail == true)
             {
                 try
                 {
@@ -690,7 +817,17 @@ public partial class VpnEngine : IDisposable
                 if (!PreviousRuntimeRetired())
                 {
                     var baselineIsLive = BaselineRuntimeIsLive();
-                    if (baselineIsLive) ReleaseApplyProtectionOrRetry("after the unchanged runtime");
+                    if (baselineIsLive)
+                    {
+                        if (armedSpeculativeSuperStrict) ReleaseSuperStrictGuard();
+                        else if (previousWasSuperStrict && previousSettings != null && lastGoodJson != null &&
+                                 _firewall is ISuperStrictFirewall restoreSs)
+                        {
+                            try { restoreSs.ApplySuperStrict(BuildSuperStrictGuardSpec(previousSettings, lastGoodJson, _logger)); }
+                            catch { }
+                        }
+                        ReleaseApplyProtectionOrRetry("after the unchanged runtime");
+                    }
                     RestoreActiveBaseline(BaselineRuntimeRetained());
                     OnStatus("Apply failed: sing-box reload or restart was not confirmed");
                     return RejectedBaseline(baselineIsLive);
@@ -772,6 +909,16 @@ public partial class VpnEngine : IDisposable
             var canResumeBaseline = rolledBack || (!previousRuntimeRetired && BaselineRuntimeRetained());
             if (activeBaselineIsLive)
             {
+                if (armedSpeculativeSuperStrict)
+                {
+                    ReleaseSuperStrictGuard();
+                }
+                else if (previousWasSuperStrict && previousSettings != null && lastGoodJson != null &&
+                         _firewall is ISuperStrictFirewall restoreSs)
+                {
+                    try { restoreSs.ApplySuperStrict(BuildSuperStrictGuardSpec(previousSettings, lastGoodJson, _logger)); }
+                    catch { }
+                }
                 if (rolledBack && previousSettings != null)
                 {
                     try { ApplyUnixDnsSettings(previousSettings); }
@@ -805,6 +952,27 @@ public partial class VpnEngine : IDisposable
     private void ReconcileCommittedProtection(string configJson, string routingMode, Profile? profile,
         AppSettings settings)
     {
+        var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
+        if (isSuperStrict)
+        {
+            _superStrictRequested = true;
+            if (_firewall is ISuperStrictFirewall ssFirewall)
+            {
+                var res = ssFirewall.ApplySuperStrict(BuildSuperStrictGuardSpec(settings, configJson, _logger));
+                _superStrictGuardVerified = res.Applied && res.Verified;
+                if (!_superStrictGuardVerified)
+                    throw new SuperStrictGuardUnavailableException(
+                        res.Error ?? "Super-strict OS guard could not be verified after apply.");
+            }
+            NotifySuperStrictState();
+            return;
+        }
+
+        if (_superStrictRequested)
+        {
+            ReleaseSuperStrictGuard();
+        }
+
         try
         {
             var blockOnFailure = profile?.BlockOnVpnFail == true;
@@ -912,13 +1080,25 @@ public partial class VpnEngine : IDisposable
 
         try { _etw?.Dispose(); } catch { }
 
-        var releaseFirewall = !_retainReplacementFirewall || releaseRetainedFirewall;
+        var keepSuperStrictGuard = _superStrictRequested;
+        var releaseFirewall = !keepSuperStrictGuard && (!_retainReplacementFirewall || releaseRetainedFirewall);
         void RestoreMachinePolicy()
         {
-            try { _dnsHardening.Restore(_logger); } catch { }
-            try { _unixDns.Restore(_logger); } catch { }
+            if (!keepSuperStrictGuard)
+            {
+                try { _dnsHardening.Restore(_logger); } catch { }
+                try { _unixDns.Restore(_logger); } catch { }
+            }
 
-            if (!releaseFirewall) return;
+            if (!releaseFirewall)
+            {
+                if (keepSuperStrictGuard && _firewall is ISuperStrictFirewall ssFirewall)
+                {
+                    try { _superStrictGuardVerified = ssFirewall.VerifySuperStrictActive(); }
+                    catch { _superStrictGuardVerified = false; }
+                }
+                return;
+            }
             if (_retainReplacementFirewall || _activeProfile?.BlockOnVpnFail == true)
             {
                 try { _firewall?.DisableBlockRules(); } catch { }
@@ -959,8 +1139,10 @@ public partial class VpnEngine : IDisposable
         }
         catch { }
 
-        OnStatus("Stopped");
-        _logger?.Information("[VpnEngine] Stopped");
+        OnStatus(keepSuperStrictGuard ? "Network blocked (Super-strict)" : "Stopped");
+        if (keepSuperStrictGuard)
+            NotifySuperStrictState();
+        _logger?.Information("[VpnEngine] Stopped (superStrictGuardRetained={Retained})", keepSuperStrictGuard);
     }
 
     public void Dispose() => DisposeOwnedSession();

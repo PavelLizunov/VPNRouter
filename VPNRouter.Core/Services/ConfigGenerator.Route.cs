@@ -7,9 +7,10 @@ public static partial class ConfigGenerator
     private static SingBoxRoute BuildRoute(Profile profile, List<string> processes, List<string> tunAddresses,
         string routingMode = "split", bool hasUdpProxy = false, bool isExcludeMode = false,
         bool blockQuicOnTcpProxy = true,
-        bool proxyIsUdpNative = false, bool tcpOnlyProxy = false)
+        bool proxyIsUdpNative = false, bool tcpOnlyProxy = false,
+        bool isSuperStrict = false, bool allowIpv6 = false, string defaultDomainResolver = "local-dns")
     {
-        var isFullTunnel = (routingMode ?? "split").Equals("full", StringComparison.OrdinalIgnoreCase);
+        var isFullTunnel = isSuperStrict || (routingMode ?? "split").Equals("full", StringComparison.OrdinalIgnoreCase);
 
         var rules = new List<RouteRule>
         {
@@ -23,12 +24,40 @@ public static partial class ConfigGenerator
         // DNS must still reach hijack-dns before this infrastructure guard.
         rules.Add(new RouteRule { IpCidr = [..tunAddresses], Network = "icmp", Action = "reject", IsInfrastructure = true });
 
-        rules.Add(new RouteRule
+        if (isSuperStrict)
         {
-            IpIsPrivate = true,
-            Action      = "route",
-            Outbound    = "direct"
-        });
+            // Local LAN, private subnets, multicast/discovery and unsupported IPv6 are closed in Super-strict mode.
+            rules.Add(new RouteRule
+            {
+                IpIsPrivate      = true,
+                Action           = "reject",
+                IsInfrastructure = true
+            });
+            rules.Add(new RouteRule
+            {
+                IpCidr           = new List<string>(SuperStrictPolicy.MulticastBroadcastCidrs),
+                Action           = "reject",
+                IsInfrastructure = true
+            });
+            if (!allowIpv6)
+            {
+                rules.Add(new RouteRule
+                {
+                    IpVersion        = 6,
+                    Action           = "reject",
+                    IsInfrastructure = true
+                });
+            }
+        }
+        else
+        {
+            rules.Add(new RouteRule
+            {
+                IpIsPrivate = true,
+                Action      = "route",
+                Outbound    = "direct"
+            });
+        }
 
         bool excludeApps = !isFullTunnel && isExcludeMode;
         if (excludeApps)
@@ -59,7 +88,7 @@ public static partial class ConfigGenerator
             Rules                   = rules,
             Final                   = finalOutbound,
             AutoDetectInterface     = true,
-            DefaultDomainResolver   = "local-dns"
+            DefaultDomainResolver   = defaultDomainResolver
         };
     }
 

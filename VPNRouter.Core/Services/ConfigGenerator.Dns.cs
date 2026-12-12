@@ -14,9 +14,59 @@ public static partial class ConfigGenerator
     internal const string DefaultDirectDohServer = "8.8.8.8";
     internal const string DefaultDirectDohPath = "/dns-query";
     internal const string LocalBootstrapDnsTag = "local-bootstrap";
+    internal const string VpnDnsBootstrapTag = "vpn-dns-bootstrap";
+    internal const string DefaultVpnBootstrapDohServer = "1.1.1.1";
 
-    private static SingBoxDns BuildDns(Profile profile, List<string> processes, AppSettings settings, bool isExcludeMode = false, bool? strictDnsOverride = null, bool proxyIsUdpNative = false)
+    private static SingBoxDns BuildDns(
+        Profile profile,
+        List<string> processes,
+        AppSettings settings,
+        bool isExcludeMode,
+        bool? strictDnsOverride,
+        bool proxyIsUdpNative,
+        bool allowIpv6,
+        out string defaultDomainResolver)
     {
+        var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
+        if (isSuperStrict)
+        {
+            var vpnDns = BuildVpnDnsServer(settings, proxyIsUdpNative, isSuperStrict: true, out var vpnBootstrap);
+            var strictServers = new List<DnsServer> { vpnDns };
+            if (vpnBootstrap != null)
+                strictServers.Add(vpnBootstrap);
+
+            defaultDomainResolver = vpnBootstrap != null ? VpnDnsBootstrapTag : "vpn-dns";
+
+            var strictRules = new List<DnsRule>
+            {
+                new()
+                {
+                    QueryType = new List<string> { "HTTPS", "SVCB" },
+                    Action    = "reject"
+                }
+            };
+            if (!allowIpv6)
+            {
+                strictRules.Add(new DnsRule
+                {
+                    QueryType = new List<string> { "AAAA" },
+                    Action    = "reject"
+                });
+            }
+
+            return new SingBoxDns
+            {
+                Strategy = allowIpv6
+                    ? (string.Equals(settings.Dns.Strategy?.Trim(), "prefer_ipv6", StringComparison.OrdinalIgnoreCase)
+                        ? "prefer_ipv6" : "prefer_ipv4")
+                    : "ipv4_only",
+                Final = "vpn-dns",
+                Servers = strictServers,
+                Rules = strictRules,
+            };
+        }
+
+        defaultDomainResolver = "local-dns";
         var routingMode = settings.App.RoutingMode ?? "split";
         var isFullTunnel = routingMode.Equals("full", StringComparison.OrdinalIgnoreCase);
 
@@ -27,7 +77,7 @@ public static partial class ConfigGenerator
         var localDns = BuildLocalDnsServer(settings.Dns.LocalDns, out var localBootstrap);
         var servers = new List<DnsServer>
         {
-            BuildVpnDnsServer(settings, proxyIsUdpNative),
+            BuildVpnDnsServer(settings, proxyIsUdpNative, isSuperStrict: false, out _),
             localDns
         };
         if (localBootstrap != null)
@@ -35,7 +85,7 @@ public static partial class ConfigGenerator
 
         var dns = new SingBoxDns
         {
-            Strategy = UsesDualStack(settings)
+            Strategy = allowIpv6
                 ? (string.Equals(settings.Dns.Strategy?.Trim(), "prefer_ipv6", StringComparison.OrdinalIgnoreCase)
                     ? "prefer_ipv6" : "prefer_ipv4")
                 : "ipv4_only",
@@ -100,8 +150,13 @@ public static partial class ConfigGenerator
         });
     }
 
-    private static DnsServer BuildVpnDnsServer(AppSettings settings, bool proxyIsUdpNative)
+    private static DnsServer BuildVpnDnsServer(
+        AppSettings settings,
+        bool proxyIsUdpNative,
+        bool isSuperStrict,
+        out DnsServer? vpnBootstrap)
     {
+        vpnBootstrap = null;
         if (proxyIsUdpNative)
         {
             return new DnsServer
@@ -113,14 +168,47 @@ public static partial class ConfigGenerator
             };
         }
 
+        var host = settings.App.BlockAds ? "dns.adguard-dns.com" : ParseDohHost(settings.Dns.VpnDns);
+        var serverPort = settings.App.BlockAds ? 443 : ParseDohPort(settings.Dns.VpnDns);
+        var path = settings.App.BlockAds ? "/dns-query" : ParseDohPath(settings.Dns.VpnDns);
+
+        if (isSuperStrict)
+        {
+            DomainResolverValue? resolver = null;
+            if (!TryParseStrictIp(host, out _))
+            {
+                vpnBootstrap = new DnsServer
+                {
+                    Tag        = VpnDnsBootstrapTag,
+                    Type       = "https",
+                    Server     = DefaultVpnBootstrapDohServer,
+                    ServerPort = 443,
+                    Path       = DefaultDirectDohPath,
+                    Detour     = "proxy",
+                };
+                resolver = VpnDnsBootstrapTag;
+            }
+
+            return new DnsServer
+            {
+                Tag            = "vpn-dns",
+                Type           = "https",
+                Server         = host,
+                ServerPort     = serverPort,
+                Path           = path,
+                Detour         = "proxy",
+                DomainResolver = resolver,
+            };
+        }
+
         return new DnsServer
         {
-            Tag        = "vpn-dns",
-            Type       = "https",
-            Server     = settings.App.BlockAds ? "dns.adguard-dns.com" : ParseDohHost(settings.Dns.VpnDns),
-            ServerPort = settings.App.BlockAds ? 443 : ParseDohPort(settings.Dns.VpnDns),
-            Path       = settings.App.BlockAds ? "/dns-query" : ParseDohPath(settings.Dns.VpnDns),
-            Detour     = "proxy",
+            Tag            = "vpn-dns",
+            Type           = "https",
+            Server         = host,
+            ServerPort     = serverPort,
+            Path           = path,
+            Detour         = "proxy",
             DomainResolver = "local-dns"
         };
     }

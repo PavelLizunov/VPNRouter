@@ -100,6 +100,10 @@ public class AppConfig
     [YamlMember(Alias = "strict_mode")]
     public bool StrictMode { get; set; } = false;
 
+    [YamlMember(Alias = "super_strict_mode")]
+    [JsonPropertyName("super_strict_mode")]
+    public bool SuperStrictMode { get; set; } = false;
+
     [YamlMember(Alias = "free_config_security_warning_acked")]
     public bool FreeConfigSecurityWarningAcked { get; set; } = false;
 
