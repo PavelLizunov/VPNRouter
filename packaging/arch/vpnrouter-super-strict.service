@@ -1,0 +1,15 @@
+[Unit]
+Description=VPNRouter Super-strict nftables boot guard
+DefaultDependencies=no
+Before=network-pre.target
+Wants=network-pre.target
+ConditionPathExists=/etc/vpnrouter/super-strict.nft
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nft -f /etc/vpnrouter/super-strict.nft
+ExecStop=/usr/bin/nft delete table inet vpnrouter_ss
+
+[Install]
+WantedBy=sysinit.target
