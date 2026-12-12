@@ -26,6 +26,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [ ] **P1** - Corp 33503ae4 fails to compile Headless. ILifecycleEngine cannot resolve SuperStrictStatus (CS0246, line 23). See [PR #813](https://github.com/PavelLizunov/VPNRouter/pull/813) and phase-super-strict-corp-2026-12-13.md.
+
 - [ ] **P1** - Corp has a separate BusinessWindow and preset direct rules. An ordinary NetworkPage toggle alone cannot protect Corp or override the telephony bypass. See phase-super-strict-corp-2026-12-13.md for implementation and verification.
 - [ ] **P1** - The Arch package does not install a restricted nft helper or persist the guard across boot. See phase-super-strict-corp-2026-12-13.md. Verify the packaged guard before release.
 

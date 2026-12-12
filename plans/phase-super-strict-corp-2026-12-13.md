@@ -8,3 +8,9 @@ Port the isolated policy and platform changes from Standard 4b0354d6 to business
 - The signed site policy accepts direct and proxy only. Tested the composition contract in source with an embedded block under an overlapping proxy and the usual direct telephony exceptions. The regression covers route and DNS rejects plus retention of the original choices. Added a headless BusinessWindow assertion.
 - The old Slipstream sidecar requires a physical DNS route. Super-strict mode rejects that path. The Corp core lacks the TURN relay parser and refuses this unsupported first hop. macOS uses this branch's sudo PF path and requires the stock wildcard anchor. Initial activation clears existing system PF states to terminate earlier direct flows.
 - Checked the staged diff and parsed the changed AXAML as XML. No builds or full tests on the workstation. Hosted builds and test results are pending. Live traffic, physical disconnect, DNS, Docker and VM evidence is still needed. The installed Arch permissions and boot guard need a separate packaging pass before release.
+
+## Corp CI repair
+
+The Headless publish, contract and test jobs on 33503ae4 failed with CS0246 at ILifecycleEngine.cs line 23. Import the Core services namespace that owns SuperStrictStatus. Compare the lifecycle contract with the passing Standard source, check the scoped diff and submit the exact revision for hosted builds.
+
+The Windows business-surface job reported the same missing type. Added the missing import and verified all Headless uses of the policy and status resolve the same namespace. The interface now differs from Standard only in the branch-specific ApplyAsync return type. The scoped whitespace check passed. Hosted verification follows the push.

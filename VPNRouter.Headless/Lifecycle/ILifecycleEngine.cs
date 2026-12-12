@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using VPNRouter.Core.Interfaces;
 using VPNRouter.Core.Models;
+using VPNRouter.Core.Services;
 
 namespace VPNRouter.Headless.Lifecycle;
 
