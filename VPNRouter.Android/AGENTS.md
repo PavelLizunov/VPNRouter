@@ -27,6 +27,8 @@ dotnet build VPNRouter.Android/VPNRouter.Android.csproj -c Release `
 ```
 Output artifact: `bin\Release\net10.0-android36.0\com.ninitux.vpnrouter-Signed.apk`.
 
+See the [Play build invocation and verification requirements](../docs/guide/building.md#android-distribution).
+
 ## Layout & Mapped Directories
 
 - `VPNRouter.Android/`: Project root. `MainActivity.cs` and `MainApplication.cs` own Android lifecycle bootstrap; `AndroidStorage.cs` and `AndroidUpdater.cs` own persisted state and update flow. `AndroidApp.axaml.cs` plus sibling partials (`About`, `AdvancedShell`, `AutoUpdate`, `ConfigShare`, `CustomConfig`, `DpiBypass`, `FreeConfigs`, `KebabMenu`, `Notifications`, `PerAppFilter`, `Permissions`, `Profiles`, `QrScanApply`, `ServerList`, `SettingsHandlers`, `SubscribePage`, `TestHook`, `TileMenu`, `Tools`, `UiBindings`, `VpnLifecycle`) own Avalonia UI/runtime orchestration.
@@ -46,7 +48,7 @@ Output artifact: `bin\Release\net10.0-android36.0\com.ninitux.vpnrouter-Signed.a
 - `VPNRouter.Android/Controls/`: Custom Avalonia controls for Android UI: `StatusCard.cs` (state hero) and `IconView.cs` (`IconView` draws a Lucide icon from `VPNRouter.Core/Services/UiIcons.cs`; `IconLabel` is icon plus text for buttons). Use them instead of text symbols or emoji; see `tools/AGENTS.md` for adding icons.
 - `VPNRouter.Android/Json/`: STJ JSON contexts (`AndroidJsonContext.cs`).
 - `VPNRouter.Android/Lib/`: Local AAR and JAR libraries (`libbox.aar`, `zxing-android-embedded-4.3.0.aar`, `zxing-core-3.5.3.jar`).
-- `VPNRouter.Android/Resources/`: Android XML configs (`xml/file_paths.xml`) and launcher drawables (`mipmap-*/`).
+- `VPNRouter.Android/Resources/`: FileProvider path XML for GitHub (`xml/file_paths.xml`) and Play (`xml/file_paths_play.xml`), plus launcher drawables (`mipmap-*/`).
 
 ## AndroidApp partial-class architecture
 
