@@ -69,7 +69,7 @@ internal static class SingBoxJsonSubscription
             }
             catch (UnsupportedServerOptionException ex)
             {
-                rejectedOption ??= ex.Option;
+                rejectedOption = VlessSecurityOptions.PreferRejection(rejectedOption, ex.Option);
                 logger?.Information("[SingBox] Skipped unsupported option {Option}", ex.Option);
             }
             catch (Exception)
@@ -107,6 +107,7 @@ internal static class SingBoxJsonSubscription
         NativeSubscriptionRows.IsValidHost(Str(ob, "server")) && ob.EnumerateObject().All(p => p.Name switch
         {
             "type" or "tag" or "server" or "server_port" or "uuid" or "detour" => true,
+            "encryption" or "security" => true,
             "flow" => p.Value.ValueKind == JsonValueKind.String,
             "packet_encoding" => p.Value.ValueKind == JsonValueKind.Null ||
                 p.Value.ValueKind == JsonValueKind.String && VlessUriParser.IsSupportedPacketEncoding(p.Value.GetString()),
@@ -312,6 +313,7 @@ internal static class SingBoxJsonSubscription
     private static string? MapVless(JsonElement ob, string hostPort, string name, out string? skipReason)
     {
         skipReason = null;
+        var tls = ReadVlessTls(ob, out var reality, out var fingerprint);
         var uuid = Str(ob, "uuid");
         if (string.IsNullOrEmpty(uuid)) { skipReason = "missing uuid"; return null; }
         RejectUnmappableCertificateOptions(ob, "VLESS");
@@ -407,10 +409,6 @@ internal static class SingBoxJsonSubscription
                 return null;
         }
 
-        var tls = Obj(ob, "tls") ?? default;
-        var reality = Obj(tls, "reality") ?? default;
-        var fingerprint = Str(Obj(tls, "utls") ?? default, "fingerprint");
-
         if (Bool(reality, "enabled"))
         {
             q.Add(("security", "reality"));
@@ -435,6 +433,93 @@ internal static class SingBoxJsonSubscription
         q.Add(("flow", Str(ob, "flow")));
 
         return $"vless://{Enc(uuid)}@{hostPort}{Query(q)}#{Enc(name)}";
+    }
+
+    private static JsonElement ReadVlessTls(JsonElement outbound, out JsonElement reality, out string? fingerprint)
+    {
+        const string tlsOption = VlessSecurityOptions.Tls;
+        const string realityOption = VlessSecurityOptions.Reality;
+        const string utlsOption = VlessSecurityOptions.Utls;
+        var tls = ReadVlessSecurityField(outbound, "tls", tlsOption, requiredKind: JsonValueKind.Object, allowNull: true);
+        var encryption = ReadVlessSecurityField(outbound, "encryption", VlessSecurityOptions.Encryption,
+            requiredKind: JsonValueKind.String, allowCaseVariants: true);
+        if (encryption.ValueKind != JsonValueKind.Undefined && !VlessSecurityOptions.IsNone(encryption.GetString()))
+            throw new UnsupportedServerOptionException(VlessSecurityOptions.Encryption);
+
+        reality = ReadVlessSecurityField(tls, "reality", realityOption, requiredKind: JsonValueKind.Object);
+        var utls = ReadVlessSecurityField(tls, "utls", utlsOption, requiredKind: JsonValueKind.Object);
+        RejectMisplacedVlessSecurity(outbound, "reality", "reality-opts", "reality_opts", "realityOpts");
+        RejectMisplacedVlessSecurity(tls, "reality-opts", "reality_opts", "realityOpts", "security", "encryption");
+        RejectMisplacedVlessSecurity(reality, "security", "encryption");
+        RejectMisplacedVlessSecurity(utls, "security", "encryption");
+
+        var tlsEnabled = ReadVlessBoolean(tls, "enabled", tlsOption) == true;
+        var insecure = ReadVlessBoolean(tls, "insecure", tlsOption) == true;
+        var realityEnabled = ReadVlessBoolean(reality, "enabled", realityOption) == true;
+        var utlsEnabled = ReadVlessBoolean(utls, "enabled", utlsOption);
+        ReadVlessSecurityField(tls, "server_name", tlsOption, requiredKind: JsonValueKind.String, aliases: ["server-name", "serverName", "sni"]);
+        ReadVlessSecurityField(reality, "public_key", realityOption, requiredKind: JsonValueKind.String, aliases: ["public-key", "publicKey", "pbk"]);
+        ReadVlessSecurityField(reality, "short_id", realityOption, requiredKind: JsonValueKind.String, aliases: ["short-id", "shortId", "sid"]);
+        fingerprint = ReadVlessSecurityField(utls, "fingerprint", utlsOption, requiredKind: JsonValueKind.String) is
+            { ValueKind: JsonValueKind.String } fp ? fp.GetString() : null;
+
+        var alpn = ReadVlessSecurityField(tls, "alpn", tlsOption);
+        if (alpn.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.String or JsonValueKind.Array) ||
+            (alpn.ValueKind == JsonValueKind.Array && alpn.EnumerateArray().Any(item => item.ValueKind != JsonValueKind.String)))
+            throw new UnsupportedServerOptionException(tlsOption);
+        if (realityEnabled && (!tlsEnabled || insecure ||
+            alpn.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(alpn.GetString()) ||
+            alpn.ValueKind == JsonValueKind.Array && alpn.GetArrayLength() > 0))
+            throw new UnsupportedServerOptionException(realityOption);
+        if (utlsEnabled == false && !string.IsNullOrEmpty(fingerprint))
+            throw new UnsupportedServerOptionException(utlsOption);
+
+        var security = ReadVlessSecurityField(outbound, "security", VlessSecurityOptions.Security,
+            requiredKind: JsonValueKind.String, allowCaseVariants: true);
+        var mode = realityEnabled ? "reality" : tlsEnabled ? "tls" : "none";
+        if (security.ValueKind != JsonValueKind.Undefined && VlessSecurityOptions.ReadMode(security.GetString()) != mode)
+            throw new UnsupportedServerOptionException(VlessSecurityOptions.Security);
+        return tls;
+    }
+
+    private static void RejectMisplacedVlessSecurity(JsonElement obj, params string[] misplaced)
+    {
+        if (obj.ValueKind != JsonValueKind.Object) return;
+        foreach (var field in obj.EnumerateObject())
+        {
+            if (VlessSecurityOptions.IsPostQuantumVerification(field.Name))
+                throw new UnsupportedServerOptionException(VlessSecurityOptions.PostQuantumVerification);
+            if (misplaced.Contains(field.Name, StringComparer.OrdinalIgnoreCase))
+                throw new UnsupportedServerOptionException(VlessSecurityOptions.Security);
+        }
+    }
+
+    private static bool? ReadVlessBoolean(JsonElement obj, string name, string option) =>
+        ReadVlessSecurityField(obj, name, option).ValueKind switch
+        {
+            JsonValueKind.Undefined => null,
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            _ => throw new UnsupportedServerOptionException(option)
+        };
+
+    private static JsonElement ReadVlessSecurityField(JsonElement obj, string name, string option,
+        JsonValueKind? requiredKind = null, bool allowNull = false, bool allowCaseVariants = false, string[]? aliases = null)
+    {
+        if (obj.ValueKind != JsonValueKind.Object) return default;
+        JsonElement value = default;
+        foreach (var field in obj.EnumerateObject())
+        {
+            if (!field.Name.Equals(name, StringComparison.OrdinalIgnoreCase) &&
+                aliases?.Contains(field.Name, StringComparer.OrdinalIgnoreCase) != true) continue;
+            if (value.ValueKind != JsonValueKind.Undefined ||
+                !(allowCaseVariants ? field.Name.Equals(name, StringComparison.OrdinalIgnoreCase) : field.NameEquals(name)) ||
+                (requiredKind.HasValue && field.Value.ValueKind != requiredKind.Value &&
+                    !(allowNull && field.Value.ValueKind == JsonValueKind.Null)))
+                throw new UnsupportedServerOptionException(option);
+            value = field.Value;
+        }
+        return value;
     }
 
     private static string? MapVmess(

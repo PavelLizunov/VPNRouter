@@ -267,14 +267,16 @@ public partial class MainWindowViewModel
         var generatedGrant = DnsttSelectionRefresh.Capture(_settings);
         var generation = _connectionGeneration;
         var applyGeneration = _subscriptionRefreshApplyGeneration;
-        SubscriptionCacheUpdate[]? updates = null;
+        var rejections = new SubscriptionCacheUpdate.RejectionScope(_settings.App, Subscriptions.Select(row => row.ToEntry()));
+        string? rejectedOption = null;
         var succeededCount = 0;
         var failedNames = string.Empty;
         foreach (var row in targets) row.IsRefreshing = true;
         NotifySubscriptionRefreshState();
         try
         {
-            updates = await FetchSubscriptionRowsAsync(targets, ct);
+            var updates = await FetchSubscriptionRowsAsync(targets, ct, rejections);
+            rejectedOption = updates.Select(update => update.RejectedOption).FirstOrDefault(option => option != null);
             if (_disposed || ct.IsCancellationRequested || !SmpCanRefreshSubscriptions || _isReconnecting ||
                 generation != _connectionGeneration || applyGeneration != _subscriptionRefreshApplyGeneration) return;
             succeededCount = updates.Count(u => !u.Failed);
@@ -284,9 +286,15 @@ public partial class MainWindowViewModel
                 .ToList();
             failedNames = string.Join(", ", failedFeeds);
 
-            var published = PublishSubscriptionRows(targets, updates, generatedGrant: generatedGrant);
+            var published = PublishSubscriptionRows(targets, updates, rejections, generatedGrant: generatedGrant);
             if (!published.Accepted)
             {
+                if (rejectedOption != null)
+                {
+                    SetSubscriptionRefreshFeedback(null);
+                    StatusText = SmpErrorText = Core.Localization.Strings.UnsupportedServerOption(rejectedOption);
+                    return;
+                }
                 if (published.GeneratedOutcome is DnsttSelectionRefresh.RefreshOutcome.Missing
                     or DnsttSelectionRefresh.RefreshOutcome.Ambiguous)
                 {
@@ -311,6 +319,8 @@ public partial class MainWindowViewModel
         }
         finally
         {
+            if (IsConnected && rejections.HasRejections) _deferSubscriptionRefreshApply = true;
+            ApplyDesktopSubscriptionRejections(rejections);
             foreach (var row in targets) row.IsRefreshing = false;
             NotifySubscriptionRefreshState();
         }
@@ -321,11 +331,13 @@ public partial class MainWindowViewModel
             s.UnderlyingEntry.Servers.Where(row => !row.IsRetiredDnsTunnel())
                 .Select(row => ((string?)s.Id, SubscriptionEntry.RowKey(row))));
         if (!shown.SequenceEqual(refreshed)) RebuildSubscriptionPool();
-        var hasRejection = updates?.Any(update => update.RejectedOption != null) == true;
-        if (IsConnected && hasRejection) _deferSubscriptionRefreshApply = true;
         if (!_deferSubscriptionRefreshApply) SaveSettings();
         if (generatedGrant != null)
             _generatedDnsttRefreshKey = DnsttSelectionRefresh.KeyOf(DnsttSelectionRefresh.Capture(_settings));
+
+        if (rejectedOption != null && (SmpSelectableServerCount == 0 ||
+            SimpleServerPreference is { } pin && pin.Preferred(_settings.App) == null))
+            StatusText = SmpErrorText = Core.Localization.Strings.UnsupportedServerOption(rejectedOption);
 
         var selectableAfter = SmpSelectableServerCount;
         var routeChanged = sameSelection && previousRoute != null && previousRoute != SelectedSubscriptionRoute();
@@ -364,10 +376,51 @@ public partial class MainWindowViewModel
         else await ReconnectAsync(name, ReconnectIntent.Subscription);
     }
 
-    private Task<SubscriptionCacheUpdate[]> FetchSubscriptionRowsAsync(List<SubscriptionViewModel> rows, CancellationToken ct)
+    private Task<SubscriptionCacheUpdate[]> FetchSubscriptionRowsAsync(List<SubscriptionViewModel> rows, CancellationToken ct,
+        SubscriptionCacheUpdate.RejectionScope rejections)
     {
         var journal = RejectionJournal;
-        return Task.WhenAll(rows.Select(s => SubscriptionCacheUpdate.FetchAsync(s.ToEntry(), _logger, ct, journal)));
+        return Task.WhenAll(rows.Select(s => SubscriptionCacheUpdate.FetchAsync(s.ToEntry(), _logger, ct, journal, rejections)));
+    }
+
+    private void ApplyDesktopSubscriptionRejections(SubscriptionCacheUpdate.RejectionScope rejections)
+    {
+        if (_disposed || rejections.RejectedProjection() is not { } previous) return;
+        var feeds = Subscriptions.Select(row => row.ToEntry()).ToList();
+        var retired = rejections.Retire(_settings, feeds);
+        var retained = rejections.RetainedProjection(_settings.App, feeds);
+
+        // Evaluate the editable rows while the rejected pools still identify their mirrors.
+        var config = _settings.Vless;
+        var editor = Servers.ToArray();
+        var entries = editor.Select(row => row.ToEntry()).ToList();
+        var legacy = previous.LegacyMirrorKeys(config);
+        var mirrors = editor.Where((_, index) => previous.RemovesMirror(entries[index], entries, retained, legacy)).ToList();
+        previous.RemoveMirrors(config, retained);
+        if (mirrors.Count > 0)
+        {
+            var loading = _isLoadingUI;
+            _isLoadingUI = true;
+            try
+            {
+                foreach (var mirror in mirrors) Servers.Remove(mirror);
+                if (SelectedServer == null || mirrors.Contains(SelectedServer))
+                    SelectedServer = Servers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
+            }
+            finally { _isLoadingUI = loading; }
+            ServerViewModel.RefreshUdpSiblingFlags(Servers);
+            ServerViewModel.RefreshProviderRiskFlags(Servers);
+            MarkOrphanServers();
+        }
+        if (retired)
+        {
+            foreach (var view in Subscriptions.Where(row => rejections.Revokes(row.UnderlyingEntry)))
+            {
+                view.LastServerCount = view.UnderlyingEntry.LastServerCount;
+                view.LastRefreshFailed = true;
+            }
+            RebuildSubscriptionPool();
+        }
     }
 
     private readonly record struct SubscriptionPublishResult(
@@ -375,7 +428,7 @@ public partial class MainWindowViewModel
         DnsttSelectionRefresh.RefreshOutcome GeneratedOutcome);
 
     private SubscriptionPublishResult PublishSubscriptionRows(List<SubscriptionViewModel> rows, SubscriptionCacheUpdate[] updates,
-        AppSettings? submission = null, DnsttSelectionRefresh.Binding? generatedGrant = null)
+        SubscriptionCacheUpdate.RejectionScope rejections, AppSettings? submission = null, DnsttSelectionRefresh.Binding? generatedGrant = null)
     {
         var feeds = submission?.App.Subscriptions ?? Subscriptions.Select(s => s.ToEntry()).ToList();
         var app = submission?.App ?? _settings.App;
@@ -399,7 +452,7 @@ public partial class MainWindowViewModel
         var outcome = DnsttSelectionRefresh.RefreshOutcome.Invalid;
         bool PublishRows()
         {
-            if (!SubscriptionCacheUpdate.TryPublish(updates, feeds, chain, out var successor))
+            if (!SubscriptionCacheUpdate.TryPublish(updates, feeds, chain, out var successor, app, rejections))
                 return false;
             if (successor != null) chain?.RebindPin(app, feeds, successor);
             else chain?.KeepUnavailablePin(app);
@@ -695,11 +748,12 @@ public partial class MainWindowViewModel
         if (feed == null) return unavailable;
 
         var applyGeneration = _subscriptionRefreshApplyGeneration;
+        var rejections = new SubscriptionCacheUpdate.RejectionScope(_settings.App, Subscriptions.Select(row => row.ToEntry()));
         feed.IsRefreshing = true;
         NotifySubscriptionRefreshState();
         try
         {
-            var update = await SubscriptionCacheUpdate.FetchAsync(feed.ToEntry(), _logger, ct);
+            var update = await SubscriptionCacheUpdate.FetchAsync(feed.ToEntry(), _logger, ct, RejectionJournal, rejections);
             if (ct.IsCancellationRequested || !IsCurrentConnectionPreparation(generation) ||
                 applyGeneration != _subscriptionRefreshApplyGeneration) return GeneratedDnsttSelectionChanged;
             if (!ReferenceEquals(SelectedServer?.SourceEntry, binding.Active))
@@ -712,9 +766,9 @@ public partial class MainWindowViewModel
                 // A network failure preserves the last authoritative result for this grant.
                 feed.LastRefreshFailed = true;
                 _logger.Information("[DnsttSelectionRefresh] Could not refresh the selected DNSTT grant");
-                return unavailable;
+                return update.RejectedOption == null ? unavailable : Core.Localization.Strings.UnsupportedServerOption(update.RejectedOption);
             }
-            var published = PublishSubscriptionRows([feed], [update], generatedGrant: binding);
+            var published = PublishSubscriptionRows([feed], [update], rejections, generatedGrant: binding);
             if (!published.Accepted)
             {
                 if (published.GeneratedOutcome is DnsttSelectionRefresh.RefreshOutcome.Missing
@@ -724,6 +778,7 @@ public partial class MainWindowViewModel
                 }
                 return unavailable;
             }
+            ApplyDesktopSubscriptionRejections(rejections);
             RebuildSubscriptionPool();
             SaveSettings();
             // The one-shot skip is keyed by the actual saved binding. A failed save above
@@ -735,6 +790,10 @@ public partial class MainWindowViewModel
         {
             return null;
         }
+        catch (UnsupportedServerOptionException ex)
+        {
+            return Core.Localization.Strings.UnsupportedServerOption(ex.Option);
+        }
         catch (Exception ex)
         {
             _logger.Warning(
@@ -744,6 +803,7 @@ public partial class MainWindowViewModel
         }
         finally
         {
+            ApplyDesktopSubscriptionRejections(rejections);
             feed.IsRefreshing = false;
             NotifySubscriptionRefreshState();
         }

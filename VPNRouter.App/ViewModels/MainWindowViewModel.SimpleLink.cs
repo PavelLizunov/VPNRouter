@@ -52,6 +52,7 @@ public partial class MainWindowViewModel
         var wasConnected = IsConnected;
         var settings = _settings;
         _savingSimpleLink = true;
+        SubscriptionCacheUpdate.RejectionScope? rejections = null;
         try
         {
             VlessServerEntry? server = null;
@@ -86,7 +87,9 @@ public partial class MainWindowViewModel
                     ?? new SubscriptionEntry { Name = "simple", Url = input, Enabled = true };
                 if (action != SubscriptionInputAction.KeepCached)
                 {
-                    var update = await SubscriptionCacheUpdate.FetchAsync(feed, _logger, CancellationToken.None, RejectionJournal);
+                    rejections = new(_settings.App, registered);
+                    var update = await SubscriptionCacheUpdate.FetchAsync(feed, _logger, CancellationToken.None, RejectionJournal,
+                        rejections);
                     refreshFailed = update.Failed || update.Candidate.Servers.Count == 0;
                     update.Candidate.Name = feed.Name;
                     feed = update.Candidate;
@@ -132,6 +135,11 @@ public partial class MainWindowViewModel
             else
             {
                 SelectSavedSimpleFeed(candidate, feed!, action);
+                if (rejections?.RejectedProjection() is { } previousCache)
+                {
+                    rejections.Retire(candidate, candidate.App.Subscriptions);
+                    previousCache.RemoveMirrors(candidate.Vless, rejections.RetainedProjection(candidate.App, candidate.App.Subscriptions));
+                }
             }
 
             BackupConfigFile();
@@ -159,7 +167,11 @@ public partial class MainWindowViewModel
             _logger.Warning("[Simple] Link save failed ({ErrorType})", ex.GetType().Name);
             return new(Strings.ApplyFailed, null);
         }
-        finally { _savingSimpleLink = false; }
+        finally
+        {
+            _savingSimpleLink = false;
+            if (rejections != null) ApplyDesktopSubscriptionRejections(rejections);
+        }
     }
 
     private bool CanSaveSimpleLink() => !_disposed && (IsSimpleMode || IsSubscribeMode) &&

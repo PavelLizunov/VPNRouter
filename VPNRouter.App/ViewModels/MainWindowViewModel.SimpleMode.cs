@@ -460,7 +460,8 @@ public partial class MainWindowViewModel
         });
 
     private (string Url, DateTimeOffset? Generation)? AutoPickCache(ServerViewModel row) =>
-        _settings.App.Subscriptions.FirstOrDefault(feed => feed.Id == row.SubscriptionId && feed.Enabled && !feed.CacheRejected)
+        _settings.App.Subscriptions.FirstOrDefault(feed => feed.Id == row.SubscriptionId && feed.Enabled &&
+            feed.Servers.Contains(row.SourceEntry))
             is { } feed ? (feed.Url, feed.LastRefreshedAt) : null;
 
     private static bool IsAutoPickCacheAvailable(SubscriptionRejectionJournal? journal,
@@ -802,6 +803,7 @@ public partial class MainWindowViewModel
         var editorInput = input;
         var revision = _routingSettingsRevision;
         Func<bool>? choiceUnchanged = null;
+        SubscriptionCacheUpdate.RejectionScope? rejections = null;
         bool Preparing() => !cancelToken.IsCancellationRequested && IsCurrentConnectionPreparation(generation);
         void FailPreparation(string message)
         {
@@ -856,12 +858,14 @@ public partial class MainWindowViewModel
 
             if (useSimpleInput && IsSplitTunnel) _settings.ActiveProfile = SimpleSplitProfile;
             var scoped = SimpleServerPreference != null;
+            // Saving the editor drops the legacy subscription fields. Keep their pre-request provenance.
+            rejections = new(_settings.App, Subscriptions.Select(row => row.ToEntry()));
             SaveSettingsFromControls(preserveConfigMode: scoped);
             var submitted = CaptureConnectionSettings();
             if (RejectRetiredDesktopSelection(submitted)) return null;
             (string Url, DateTimeOffset? Generation)? FeedCacheOf(string? feedId) =>
                 submitted.App.Subscriptions.FirstOrDefault(feed =>
-                    feed.Id == feedId && feed.Enabled && !feed.CacheRejected) is { } feed
+                    feed.Id == feedId && feed.Enabled && feed.Servers.Any(VlessServersResolver.IsUsableRow)) is { } feed
                     ? (feed.Url, feed.LastRefreshedAt)
                     : null;
             RejectionJournal?.RetireRevokedCaches(submitted);
@@ -897,7 +901,7 @@ public partial class MainWindowViewModel
                     SubscriptionCacheUpdate[]? updates = null;
                     try
                     {
-                        updates = await FetchSubscriptionRowsAsync(rows, refreshCts.Token);
+                        updates = await FetchSubscriptionRowsAsync(rows, refreshCts.Token, rejections);
                     }
                     catch (OperationCanceledException) when (refreshCts.IsCancellationRequested)
                     {
@@ -905,11 +909,12 @@ public partial class MainWindowViewModel
                     }
                     if (!Preparing()) return null;
                     if (refreshCts.IsCancellationRequested) updates = null;
-                    rejectedOption = updates?.Select(update => update.RejectedOption).FirstOrDefault(option => option != null);
+                    rejectedOption = updates?.Select(update => update.RejectedOption).FirstOrDefault(option => option != null)
+                        ?? rejections.RejectedOption;
                     if (rejectedOption != null) previousChain = SubscriptionChainSelection.Capture(submitted.App);
                     if (refresh)
                     {
-                        if (updates == null || !PublishSubscriptionRows(rows, updates, submitted).Accepted)
+                        if (updates == null || !PublishSubscriptionRows(rows, updates, rejections, submitted).Accepted)
                         {
                             FailPreparation(rejectedOption == null ? Strings.SyncEmpty : Core.Localization.Strings.UnsupportedServerOption(rejectedOption));
                             return null;
@@ -917,7 +922,7 @@ public partial class MainWindowViewModel
                         published = true;
                     }
                     else if (updates != null && (rejectedOption != null || updates.Any(u => !u.Failed)) &&
-                             PublishSubscriptionRows(rows, updates, submitted).Accepted)
+                             PublishSubscriptionRows(rows, updates, rejections, submitted).Accepted)
                     {
                         published = true;
                     }
@@ -935,11 +940,18 @@ public partial class MainWindowViewModel
                 if (rejectedOption != null && !choiceUnchanged()) return null;
                 if (published && choiceUnchanged())
                 {
-                    PublishSimpleRefresh(submitted, liveRows, rows);
+                    rejections.Retire(submitted, submitted.App.Subscriptions);
+                    if (rejections.RejectedProjection() is { } previousCache)
+                        previousCache.RemoveMirrors(submitted.Vless, rejections.RetainedProjection(submitted.App, submitted.App.Subscriptions));
+                    PublishSimpleRefresh(submitted, liveRows, rows, rejections);
+                    rejections = null;
                     choiceUnchanged = CaptureSimpleChoice(out editorInput, includePresentation: !scoped);
                 }
                 if (rejectedOption != null && (!published ||
-                    !submitted.App.Subscriptions.Any(feed => feed.Enabled && feed.Servers.Any(row => !row.IsTurnRelay)) ||
+                    !submitted.App.Subscriptions.Any(feed => feed.Enabled &&
+                        feed.Servers.Any(row => !row.IsTurnRelay && VlessServersResolver.IsUsableRow(row))) ||
+                    VlessSecurityOptions.IsRejection(rejectedOption) &&
+                        SubscriptionServerPreference.For(submitted.App) is { } pin && pin.Preferred(submitted.App) == null ||
                     previousChain != null && previousChain.Match(
                         submitted.App.Subscriptions.FirstOrDefault(feed => feed.Id == previousChain.FeedId),
                         submitted.App.Subscriptions.Where(feed => feed.Enabled).SelectMany(feed => feed.Servers)) == null))
@@ -972,6 +984,8 @@ public partial class MainWindowViewModel
                 if (candidates.Count == 0)
                 {
                     FailPreparation(retrying ? Core.Localization.Strings.SmpAutoPickPoolExhausted :
+                        VlessServersResolver.HasRejectedSubscriptionCache(submitted.App) ?
+                            Core.Localization.Strings.UnsupportedServerOption("previously rejected subscription cache") :
                         automatic ? Core.Localization.Strings.SmpAutoPickFailed :
                         preference == null ? Strings.SyncEmpty : Core.Localization.Strings.SmpSelectionUnavailable);
                     return null;
@@ -1167,6 +1181,7 @@ public partial class MainWindowViewModel
         }
         finally
         {
+            if (rejections != null) ApplyDesktopSubscriptionRejections(rejections);
             if (_simplePreparationGeneration == generation) IsConnecting = false;
             if (!_disposed && choiceUnchanged != null && (revision != _routingSettingsRevision || !choiceUnchanged()))
             {
@@ -1182,7 +1197,7 @@ public partial class MainWindowViewModel
     }
 
     private void PublishSimpleRefresh(AppSettings submitted, List<SubscriptionViewModel> liveRows,
-        List<SubscriptionViewModel> rows)
+        List<SubscriptionViewModel> rows, SubscriptionCacheUpdate.RejectionScope rejections)
     {
         // The editor and the engine must not share mutable servers after publishing the cache.
         _settings.App.SubscriptionPreference = submitted.App.SubscriptionPreference;
@@ -1196,9 +1211,10 @@ public partial class MainWindowViewModel
             live.UnderlyingEntry.UserInfo = cache.UserInfo;
             live.UnderlyingEntry.CacheRejected = cache.CacheRejected;
             live.LastRefreshedAt = refreshed.LastRefreshedAt;
-            live.LastServerCount = refreshed.LastServerCount;
-            live.LastRefreshFailed = refreshed.LastRefreshFailed;
+            live.LastServerCount = cache.LastServerCount;
+            live.LastRefreshFailed = refreshed.LastRefreshFailed || rejections.Revokes(cache);
         }
+        ApplyDesktopSubscriptionRejections(rejections);
         RebuildSubscriptionPool();
         SaveSettingsFromControls(preserveConfigMode: SimpleServerPreference != null);
     }
@@ -1217,7 +1233,7 @@ public partial class MainWindowViewModel
     {
         var journal = RejectionJournal;
         var caches = new Dictionary<VlessServerEntry, (string Url, DateTimeOffset? Generation)>(ReferenceEqualityComparer.Instance);
-        foreach (var feed in submitted.App.Subscriptions.Where(feed => feed.Enabled && !feed.CacheRejected))
+        foreach (var feed in submitted.App.Subscriptions.Where(feed => feed.Enabled))
         {
             var cache = (feed.Url, feed.LastRefreshedAt);
             if (!IsAutoPickCacheAvailable(journal, cache)) continue;

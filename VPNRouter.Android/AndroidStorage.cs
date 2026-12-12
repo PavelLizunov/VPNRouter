@@ -550,10 +550,26 @@ public static class AndroidStorage
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.ReadAutoPickSource(
             key => prefs.GetString(key, null), GetSubscriptions, GetDpiBypassMode()));
 
-    internal static string? PrepareServerPool(VlessConfig config, VlessServerEntry selected) =>
-        WithCommandPreferences(prefs => AndroidSubscriptionRefresh.PreparePool(config, selected,
-            GetServers(), GetSubscriptions(), GetConfigMode(), key => prefs.GetString(key, null), JsonOptions,
-            GetAutoSelectBestServer()));
+    internal static (string? RestoreSource, Func<SingBoxConfig, string> DescribeSources) PrepareServerPool(
+        VlessConfig config, VlessServerEntry selected) =>
+        WithCommandPreferences(prefs =>
+        {
+            string? Read(string key) => prefs.GetString(key, null);
+            var subscriptions = GetSubscriptions();
+            var source = AndroidSubscriptionRefresh.PreparePool(config, selected, GetServers(), subscriptions,
+                GetConfigMode(), Read, JsonOptions, GetAutoSelectBestServer());
+            return (source, AndroidSubscriptionRefresh.CaptureSources(config.Servers[0], subscriptions, Read));
+        });
+
+    internal static bool TryDispatchPreparedConnect(string command, string sources, Action dispatch) =>
+        WithCommandPreferences(prefs =>
+        {
+            string? Read(string key) => prefs.GetString(key, null);
+            if (!AndroidSubscriptionRefresh.SavePreparedConnect(command, sources, GetSubscriptions, Read,
+                changes => CommitStrings(prefs, changes))) return false;
+            dispatch();
+            return true;
+        });
 
     public static string? GetLanguage() => GetString(KeyLanguage);
     public static bool SetLanguage(string? value) => SetString(KeyLanguage, value);

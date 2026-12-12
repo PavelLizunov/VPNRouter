@@ -20,6 +20,10 @@ public final class AndroidTunnelLifecycleTest {
         restoreInvalidatedDuringPreflightCannotClaimOrPublish(false);
         replacementDuringPreflightKeepsEstablishedTunnel(false);
         replacementDuringPreflightKeepsEstablishedTunnel(true);
+        revokedRestoreCannotClaimAfterPreflight(true);
+        revokedRestoreCannotClaimAfterPreflight(false);
+        revokedSourceCannotEstablishOrPublish(false);
+        revokedSourceCannotEstablishOrPublish(true);
         lateActivationCannotSaveOrPublish();
         managedDnsttReadinessWaitsForTheNativeResult();
         onlyTheSessionWithAnOpenDescriptorIsReady();
@@ -86,17 +90,17 @@ public final class AndroidTunnelLifecycleTest {
                 ".Concat(savedOutsideScan)", "selectedRows.Add(app)", "BuildAppRow(app)");
         requireOrdered(appPicker, "private Control BuildAppRow(", "_appPickerSelected.Remove(app.PackageName);",
                 "AndroidStorage.SetPerAppPackages(_appPickerSelected);");
-        requireOrdered(activity, "var resolved = AndroidStorage.GetActiveServer(command);",
-                "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet, out var source)", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;");
+        requireOrdered(activity, "() => AndroidStorage.GetActiveServer(command)",
+                "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet,", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;");
         String builder = Files.readString(root.resolve("VPNRouter.Android/AndroidConfigBuilder.cs"));
         require(activity.contains("ExtraColdStartOnly = \"cold_start_only\"")
                 && source.contains("EXTRA_COLD_START_ONLY = \"cold_start_only\""), "cold start marker keys differ");
         requireOrdered(activity, "void OnMissingRuleSet(string _) => coldStartOnly = true;",
                 "BuildConfigJsonFromCustom(rawJson, singboxLogPath, OnMissingRuleSet)",
                 "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, customSource))",
-                "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet, out var source)",
+                "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet, out var source,",
                 "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly,",
-                "restoreSource, entry.Dnstt is not null, verifiedNetwork)",
+                "restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources)",
                 ".PutExtra(ExtraColdStartOnly, coldStartOnly)");
         String imported = builder.substring(builder.indexOf("internal static string BuildConfigJsonFromCustom("));
         requireOrdered(imported, "CreateAndroidSettings(\"custom\")",
@@ -152,7 +156,7 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(start, "catch (Exception | LinkageError e)", "retireTunnel();",
                 "reportFailure(verifiedNetworkRejected.get() ? REASON_VERIFIED_NETWORK_CHANGED :");
         requireOrdered(source, "private ParcelFileDescriptor establishTun(", "requireMainStartPermitted(start);",
-                "if (establishedStart != start) verifyBeforeTun.run();", "builder.establish();");
+                "if (establishedStart != start) verifyBeforeTun.run();", "establishForStart(start, builder::establish);");
         requireOrdered(source, "public int openTun(TunOptions options)", "session.openTun(() -> {",
                 "service.establishTun(options, mode, packages, start, restore, verifyBeforeTun)");
         String probe = start.substring(start.indexOf("class DnsttReadyProbe"));
@@ -172,12 +176,13 @@ public final class AndroidTunnelLifecycleTest {
         require(libbox.contains("options.setCommandServerListenPort(0);"), "Native status socket must remain private");
 
         requireOrdered(activity, "if (configMode == \"custom\")", "DispatchTunnelStart(command, configJson, coldStartOnly, customSource)",
-                "restoreSource, entry.Dnstt is not null, verifiedNetwork)",
+                "restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources)",
                 ".PutExtra(ExtraProbeManagedDnstt, probeManagedDnstt)");
         requireOrdered(source, "intent.getBooleanExtra(EXTRA_PROBE_MANAGED_DNSTT, false)",
                 "pendingProbeManagedDnstt = probeManagedDnstt;",
                 "editor.putBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, pendingProbeManagedDnstt);",
-                "pendingProbeManagedDnstt = prefs.getBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, false);");
+                "Boolean probe = (Boolean) snapshot.get(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT);",
+                "pendingProbeManagedDnstt = probe != null && probe;");
 
         require(source.contains("ACTION_TUNNEL_STOPPING.equals(event.getAction()) ? null : tunnelSessionId"),
                 "the stopping broadcast must match the session-free stopping record");
@@ -223,6 +228,7 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(activity, "private void DispatchTunnelStart(", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;",
                 ".PutExtra(AndroidStorage.UiCommandKey, command)", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;",
                 "AndroidVerifiedNetwork.TryDispatch(verifiedNetwork, ReadAutoPickNetwork",
+                "AndroidStorage.TryDispatchPreparedConnect(command, configSources, () =>",
                 "StartForegroundService(intent)", "RetryVerifiedConnect(command)");
         require(activity.contains("ExtraVerifiedNetwork = \"verified_network\"")
                 && source.contains("EXTRA_VERIFIED_NETWORK = \"verified_network\""), "verified network keys differ");
@@ -288,8 +294,17 @@ public final class AndroidTunnelLifecycleTest {
                 "if (edited)", "command = ReserveConnectCommand();", "!TrySaveServerInput(command)",
                 "activity.RequestConnect(command);");
         requireOrdered(activity, "await app.PrepareSubscriptionConnectAsync(command);",
-                "if (!AndroidStorage.IsCurrentUiCommand(command)) return;", "verifiedNetwork = network;",
-                "AndroidStorage.GetActiveServer(command);");
+                "verifiedNetwork = network;", "return error;",
+                "await AndroidSubscriptionRefresh.PrepareAndResolveAsync(PrepareSubscriptionAsync,",
+                "() => AndroidStorage.IsCurrentUiCommand(command)", "() => AndroidStorage.GetActiveServer(command)",
+                "if (resolved is null) return;", "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet,",
+                "restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources)");
+        String refresh = Files.readString(root.resolve("VPNRouter.Android/AndroidSubscriptionRefresh.cs"));
+        requireOrdered(refresh, "Task<VlessServerEntry?> PrepareAndResolveAsync(", "var error = await prepare();",
+                "if (!current()) return null;", "if (error != null)", "rejected(error);", "return null;", "var row = resolve();");
+        requireOrdered(simple, "PrepareSubscriptionConnectAsync(string command)", "await RefreshStoredSubscriptionAsync(",
+                "catch (Exception ex) when (ex is UnsupportedSubscriptionChainException or UnsupportedServerOptionException)",
+                "return (ex.Message, null);");
         requireOrdered(simple, "private string? ReserveConnectCommand()", "AndroidStorage.BeginUiCommand();",
                 "if (command == null) ShowMenuFeedback(Localization.TunnelError(\"command-unavailable\"));", "return command;");
         String external = Files.readString(root.resolve("VPNRouter.Android/VpnControlReceiver.cs"));
@@ -328,6 +343,9 @@ public final class AndroidTunnelLifecycleTest {
                 "if (!CanRestore(prefs)) return false;", "if (BeginUiCommand() is { } command) dispatch(command);");
         requireOrdered(storage, "RegisterRestoreSourceCheck()", "\"restoreSourceCheck\", \"Ljava/util/concurrent/Callable;\"",
                 "SetStaticObjectField(service, field, RestoreSourceCheck.PeerReference)", "CurrentRestoreSource(");
+        requireOrdered(storage, "TryDispatchPreparedConnect(string command, string sources, Action dispatch)",
+                "WithCommandPreferences(prefs =>", "AndroidSubscriptionRefresh.SavePreparedConnect(command, sources,",
+                "dispatch();");
         requireOrdered(storage, "ResetServerSelection() => WithCommandPreferences(prefs =>",
                 "AndroidSubscriptionRefresh.ResetServerSelection(GetServers()", "changes => CommitStrings(prefs, changes)");
         requireOrdered(storage, "public static bool ResetUserSettings()", "WithCommandPreferences(prefs =>",
@@ -348,7 +366,17 @@ public final class AndroidTunnelLifecycleTest {
                 "start.command.equals(prefs.getString(STATE_COMMAND, null))", "writeVpnState(STATE_DISCONNECTED, null)");
         requireOrdered(service, "private ParcelFileDescriptor establishTun(", "requireMainStartPermitted(start);",
                 "restore && establishedStart != start", "start.establishRestoredTun(this::isCachedSourceEligible, builder::establish)",
-                "establishedAppPolicy = snapshot;");
+                "establishForStart(start, builder::establish)", "establishedAppPolicy = snapshot;",
+                "if (establishedStart == start) return establish.call();", "return start.establishTun(establish);");
+        requireOrdered(service, "private boolean loadLastGoodConfig()", "synchronized (VpnRouterService.class)",
+                "snapshot = prefs.getAll();", "executingStart.bindRestore((String) snapshot.get(KEY_LAST_GOOD_REVISION));",
+                "pendingConfigJson = json;", "pendingConfigSources = (String) snapshot.get(KEY_LAST_GOOD_SOURCES);");
+        requireOrdered(service, "private void persistLastGoodConfig()", "editor.putString(KEY_LAST_GOOD_CONFIG, pendingConfigJson);",
+                "editor.putString(KEY_LAST_GOOD_SOURCES, pendingConfigSources);",
+                "editor.putString(KEY_LAST_GOOD_REVISION, java.util.UUID.randomUUID().toString());", "editor.apply();");
+        requireOrdered(service, "public int openTun(TunOptions options)", "session.openTun(() ->",
+                "service.establishTun(options, mode, packages, start, restore, verifyBeforeTun);",
+                "return service.establishForStart(start, pfd::getFd);");
     }
 
     private static void simpleHomeShowsActiveAndSavedPerAppPolicy(Path root) throws IOException {
@@ -506,6 +534,81 @@ public final class AndroidTunnelLifecycleTest {
             require(Thread.holdsLock(monitor), "the TUN builder must run in the same transaction as selection admission");
             return activations.incrementAndGet();
         }) == 3, "an eligible source did not establish its TUN");
+    }
+
+    private static void revokedRestoreCannotClaimAfterPreflight(boolean reserved) throws Exception {
+        Object monitor = new Object();
+        java.util.Map<String, String> prefs = new java.util.HashMap<>();
+        String command = reserved ? "restore" : null;
+        if (reserved) prefs.put(AndroidTunnelStart.COMMAND, command);
+        prefs.put(AndroidTunnelStart.LAST_GOOD_CONFIG, "old");
+        String revision = reserved ? "old-revision" : null;
+        if (revision != null) prefs.put(AndroidTunnelStart.LAST_GOOD_REVISION, revision);
+        AndroidTunnelStart start = new AndroidTunnelStart(monitor, prefs::get, () -> true, command, reserved);
+        start.bindRestore(revision);
+        AtomicInteger claims = new AtomicInteger();
+        CountDownLatch checking = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        FutureTask<String> result = new FutureTask<>(() -> start.prepareAndClaim(() -> {
+            require(!Thread.holdsLock(monitor), "restore preflight held the refresh monitor");
+            checking.countDown();
+            await(release);
+            return "old";
+        }, claims::incrementAndGet));
+        new Thread(result).start();
+        await(checking);
+        synchronized (monitor) {
+            prefs.remove(AndroidTunnelStart.LAST_GOOD_CONFIG);
+            prefs.remove(AndroidTunnelStart.LAST_GOOD_REVISION);
+        }
+        release.countDown();
+        require(result.get(3, TimeUnit.SECONDS) == null && claims.get() == 0,
+                "revoked restore claimed an already loaded config");
+        require(!start.commit(claims::incrementAndGet), "revoked restore republished its config");
+
+        synchronized (monitor) {
+            prefs.put(AndroidTunnelStart.LAST_GOOD_CONFIG, "new");
+            prefs.put(AndroidTunnelStart.LAST_GOOD_REVISION, "new-revision");
+        }
+        require(!start.current(), "a replacement last-good snapshot revived a revoked attempt");
+        AndroidTunnelStart fresh = new AndroidTunnelStart(monitor, prefs::get, () -> true, command, reserved);
+        fresh.bindRestore("new-revision");
+        require(fresh.commit(claims::incrementAndGet) && claims.get() == 1, "new snapshot cannot restore");
+    }
+
+    private static void revokedSourceCannotEstablishOrPublish(boolean restore) throws Exception {
+        Object monitor = new Object();
+        java.util.Map<String, String> prefs = new java.util.HashMap<>();
+        prefs.put(AndroidTunnelStart.COMMAND, "connect");
+        AndroidTunnelStart start = new AndroidTunnelStart(monitor, prefs::get, () -> true, "connect", true);
+        if (restore) {
+            prefs.put(AndroidTunnelStart.LAST_GOOD_CONFIG, "old");
+            prefs.put(AndroidTunnelStart.LAST_GOOD_REVISION, "old-revision");
+            start.bindRestore("old-revision");
+        }
+        AtomicInteger calls = new AtomicInteger();
+        require("candidate".equals(start.prepareAndClaim(() -> "candidate", () -> { })), "preflight did not claim");
+        CountDownLatch beforeEstablish = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        FutureTask<Boolean> result = new FutureTask<>(() -> {
+            beforeEstablish.countDown();
+            await(release);
+            try {
+                start.establishTun(calls::incrementAndGet);
+            } catch (IllegalStateException e) {
+                return "tunnel-closing".equals(e.getMessage());
+            }
+            return false;
+        });
+        new Thread(result).start();
+        await(beforeEstablish);
+        synchronized (monitor) {
+            if (restore) prefs.remove(AndroidTunnelStart.LAST_GOOD_CONFIG);
+            else prefs.put(AndroidTunnelStart.SUPERSEDED, "connect");
+        }
+        release.countDown();
+        require(result.get(3, TimeUnit.SECONDS) && calls.get() == 0, "revocation reached TUN establishment");
+        require(!start.commit(calls::incrementAndGet) && calls.get() == 0, "revocation reached last-good commit");
     }
 
     private static void lateActivationCannotSaveOrPublish() throws Exception {
