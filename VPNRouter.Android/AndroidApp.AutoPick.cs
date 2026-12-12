@@ -130,7 +130,7 @@ public partial class AndroidApp
     {
         if (home) _homeAutoPickStatus = status;
         else _subscribeAutoPickStatus = status;
-        RebuildHomeServerGroups();
+        RebuildHomeServerList();
         RebuildAggregatedServerList();
     }
 
