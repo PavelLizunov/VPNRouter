@@ -7,7 +7,7 @@ using VPNRouter.Core.Interfaces;
 
 namespace VPNRouter.Core.Services;
 
-public class FirewallManager : IFirewallManager
+public class FirewallManager : IFirewallManager, ISuperStrictFirewall
 {
     private const string RulePrefix = "VPNRouter_Block_";
 
@@ -43,6 +43,7 @@ public class FirewallManager : IFirewallManager
     private readonly bool _resolveInProcess;
     private readonly List<string> _managedRules = new();
     private List<string> _requestedNames = new();
+    private readonly Platform.Windows.WindowsSuperStrictWfpGuard _superStrictGuard;
     private bool _disposed;
 
     private static readonly Encoding ConsoleEncoding = ResolveConsoleEncoding();
@@ -73,6 +74,7 @@ public class FirewallManager : IFirewallManager
     {
         _logger = logger ?? Log.Logger;
         _runner = runner ?? Runner;
+        _superStrictGuard = new Platform.Windows.WindowsSuperStrictWfpGuard(_logger);
         if (runner is null && ReferenceEquals(Runner, DefaultRunner) && OperatingSystem.IsWindows())
         {
             _store = ComFirewallRuleStore.TryCreate(_logger);
@@ -85,7 +87,14 @@ public class FirewallManager : IFirewallManager
         _logger = logger ?? Log.Logger;
         _runner = runner ?? Runner;
         _store = store;
+        _superStrictGuard = new Platform.Windows.WindowsSuperStrictWfpGuard(_logger);
     }
+
+    public bool SupportsSuperStrict() => _superStrictGuard.SupportsSuperStrict();
+    public bool IsSuperStrictActive() => _superStrictGuard.IsSuperStrictActive();
+    public SuperStrictGuardResult ApplySuperStrict(SuperStrictGuardSpec spec) => _superStrictGuard.ApplySuperStrict(spec);
+    public bool VerifySuperStrictActive() => _superStrictGuard.VerifySuperStrictActive();
+    public bool ReleaseSuperStrict() => _superStrictGuard.ReleaseSuperStrict();
 
     public static void TryCleanupOrphanedRulesSafe(ILogger? logger = null)
     {

@@ -23,6 +23,7 @@ public static class AndroidConfigBuilder
         settings.App.ConfigMode = "generated";
         settings.App.BypassRussianTraffic = AndroidStorage.GetBypassRussianTraffic();
         settings.App.BlockAds = AndroidStorage.GetBlockAds();
+        settings.App.SuperStrictMode = AndroidStorage.GetSuperStrictMode();
         settings.App.ForceIpv4Only = AndroidStorage.GetDnsStrategy() switch
         {
             "prefer_ipv6" => false,
@@ -43,26 +44,25 @@ public static class AndroidConfigBuilder
             BlockOnVpnFail = AndroidStorage.GetBlockOnVpnFail(),
         };
 
+        var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
         var processNames = System.Array.Empty<string>();
         var sbConfig = ConfigGenerator.Generate(profile, processNames, settings, strictDnsOverride: null,
             isServerAlive: null, resolveRuleSet: null, onMissingRuleSet: onMissingRuleSet);
 
-        try
+        var leakCheck = LeakProtection.ValidateConfig(sbConfig, settings);
+        foreach (var w in leakCheck.Warnings)
+            Serilog.Log.Logger.Warning("[AndroidConfigBuilder] LeakProtection: {Warn}", w);
+        if (!leakCheck.IsValid)
         {
-            var leakCheck = LeakProtection.ValidateConfig(sbConfig, settings);
-            foreach (var w in leakCheck.Warnings)
-                Serilog.Log.Logger.Warning("[AndroidConfigBuilder] LeakProtection: {Warn}", w);
-            if (!leakCheck.IsValid)
-                Serilog.Log.Logger.Warning(
-                    "[AndroidConfigBuilder] LeakProtection errors: {Errors}",
-                    string.Join("; ", leakCheck.Errors));
-        }
-        catch (System.Exception ex)
-        {
-            Serilog.Log.Logger.Warning(ex, "[AndroidConfigBuilder] LeakProtection.ValidateConfig threw");
+            var errSummary = string.Join("; ", leakCheck.Errors);
+            Serilog.Log.Logger.Warning("[AndroidConfigBuilder] LeakProtection errors: {Errors}", errSummary);
+            if (isSuperStrict)
+                throw new System.InvalidOperationException($"Super-strict configuration validation failed: {errSummary}");
         }
 
         var json = ConfigGenerator.Serialize(sbConfig);
+        if (isSuperStrict)
+            json = VPNRouter.Core.Platform.FirewallEndpointExtractor.PinUnderlayHostnames(json);
 
         var patched = PatchLogPathForAndroid(json, logOutputPath);
 
@@ -80,6 +80,7 @@ public static class AndroidConfigBuilder
         settings.App.ConfigMode = "custom";
         settings.App.BypassRussianTraffic = AndroidStorage.GetBypassRussianTraffic();
         settings.App.BlockAds = AndroidStorage.GetBlockAds();
+        settings.App.SuperStrictMode = AndroidStorage.GetSuperStrictMode();
         settings.App.ForceIpv4Only = AndroidStorage.GetDnsStrategy() switch
         {
             "prefer_ipv6" => false,
@@ -91,6 +92,8 @@ public static class AndroidConfigBuilder
 
         var injectedJson = CustomConfigInjector.Inject(rawJson, processNames, settings, onMissingRuleSet);
 
+        if (settings.App.SuperStrictMode)
+            injectedJson = VPNRouter.Core.Platform.FirewallEndpointExtractor.PinUnderlayHostnames(injectedJson);
         var patched = PatchLogPathForAndroid(injectedJson, logOutputPath);
 
         return InjectDpiBypass(patched, AndroidStorage.GetDpiBypassMode());

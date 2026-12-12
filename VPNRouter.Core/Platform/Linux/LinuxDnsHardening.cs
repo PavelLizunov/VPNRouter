@@ -22,10 +22,11 @@ public sealed class LinuxDnsHardening : IUnixDnsHardening
     // a private LAN bypasses the TUN's mandatory private-route exclusions.
     internal static bool ShouldSteerResolver(AppSettings settings)
         => settings.Tun.AutoRoute
-            && !string.Equals(settings.App.ConfigMode, "custom", StringComparison.OrdinalIgnoreCase)
-            && (string.Equals(settings.App.RoutingMode, "full", StringComparison.OrdinalIgnoreCase)
-                || settings.App.StrictDns
-                || string.Equals(settings.App.RoutingAppsMode, "exclude", StringComparison.OrdinalIgnoreCase));
+            && (SuperStrictPolicy.IsEnabled(settings)
+                || (!string.Equals(settings.App.ConfigMode, "custom", StringComparison.OrdinalIgnoreCase)
+                    && (string.Equals(settings.App.RoutingMode, "full", StringComparison.OrdinalIgnoreCase)
+                        || settings.App.StrictDns
+                        || string.Equals(settings.App.RoutingAppsMode, "exclude", StringComparison.OrdinalIgnoreCase))));
 
     internal static string? DeriveDnsTarget(string? tunIpv4Cidr)
     {

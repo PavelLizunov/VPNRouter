@@ -300,6 +300,12 @@ public static class Strings
 
     public static string StrictModeLabel => global::VPNRouter.Core.Localization.Strings.StrictModeLabel;
     public static string StrictModeHint => global::VPNRouter.Core.Localization.Strings.StrictModeHint;
+    public static string SuperStrictModeLabel => global::VPNRouter.Core.Localization.Strings.SuperStrictModeLabel;
+    public static string SuperStrictModeHint => global::VPNRouter.Core.Localization.Strings.SuperStrictModeHint;
+    public static string SuperStrictOverrideNotice => global::VPNRouter.Core.Localization.Strings.SuperStrictOverrideNotice;
+    public static string SuperStrictStatusProtected => global::VPNRouter.Core.Localization.Strings.SuperStrictStatusProtected;
+    public static string SuperStrictStatusBlocked => global::VPNRouter.Core.Localization.Strings.SuperStrictStatusBlocked;
+    public static string SuperStrictStatusUnverified => global::VPNRouter.Core.Localization.Strings.SuperStrictStatusUnverified;
     public static string MtuLabel => global::VPNRouter.Core.Localization.Strings.MtuLabel;
     public static string MtuHint => global::VPNRouter.Core.Localization.Strings.MtuHint;
     public static string MtuWarningLow => global::VPNRouter.Core.Localization.Strings.MtuWarningLow;

@@ -49,6 +49,9 @@ public static partial class ConfigGenerator
         IEnumerable<string> resolvedProcessNames,
         AppSettings settings)
     {
+        if (SuperStrictPolicy.IsEnabled(settings))
+            return "super_strict";
+
         if ((settings.App.RoutingMode ?? "split")
             .Equals("full", StringComparison.OrdinalIgnoreCase))
             return "full";
@@ -82,13 +85,17 @@ public static partial class ConfigGenerator
     {
         checkGeoContents ??= RuleSetFile.ForRuntime(settings.SingBox);
         resolveRuleSet ??= (url, filename) => RuleSetCacheManager.EnsureLocal(url, filename, checkGeoContents);
-        var useGeoBypass = GeoDataDownloader.UseGeoBypass(settings.App.BypassRussianTraffic, onMissingRuleSet, checkGeoContents);
+        var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
+        var effectiveOnMissingRuleSet = isSuperStrict ? RejectMissingRuleSet : onMissingRuleSet;
+        var useGeoBypass = !isSuperStrict && GeoDataDownloader.UseGeoBypass(settings.App.BypassRussianTraffic, onMissingRuleSet, checkGeoContents);
         var routingAppsMode = (settings.App.RoutingAppsMode ?? "include")
             .ToLowerInvariant();
-        var isExcludeMode = routingAppsMode == "exclude";
-        var appsProcessList = ResolveEffectiveAppProcesses(resolvedProcessNames, settings);
+        var isExcludeMode = !isSuperStrict && routingAppsMode == "exclude";
+        var appsProcessList = isSuperStrict
+            ? new List<string>()
+            : ResolveEffectiveAppProcesses(resolvedProcessNames, settings);
 
-        if (OperatingSystem.IsMacOS())
+        if (!isSuperStrict && OperatingSystem.IsMacOS())
             appsProcessList = ExpandMacHelperNames(appsProcessList);
 
         var logPath = AppPaths.SingBoxLogPath;
@@ -99,6 +106,19 @@ public static partial class ConfigGenerator
 
         var proxyIsUdpNative = endpoints != null && endpoints.Count > 0;
         var proxyCarriesUdpNatively = proxyIsUdpNative || proxyIsUdpNativeOutbound;
+        if (isSuperStrict && isDnsTunnel)
+            throw new InvalidOperationException("The legacy DNS sidecar requires a direct route and cannot run in Super-strict mode.");
+        var allowIpv6 = isSuperStrict && SuperStrictPolicy.SupportsIpv6Traffic(settings, endpoints);
+        var tunAddresses = new List<string> { settings.Tun.Ipv4Address };
+        if (allowIpv6)
+            tunAddresses.Add("fdfe:dcba:9876::1/126");
+
+        var tcpOnlyProxy = isSuperStrict
+            ? SuperStrictPolicy.IsTcpOnlyProxy(outbounds, endpoints, hasUdpProxy)
+            : outbounds.Any(outbound => outbound.Tag == "dnstt-transport");
+
+        var dns = BuildDns(profile, appsProcessList, settings, isExcludeMode, strictDnsOverride, proxyIsUdpNative,
+            allowIpv6, out var defaultDomainResolver);
 
         var config = new SingBoxConfig
         {
@@ -108,11 +128,14 @@ public static partial class ConfigGenerator
                 Timestamp = true,
                 Output = logPath
             },
-            Dns = BuildDns(profile, appsProcessList, settings, isExcludeMode, strictDnsOverride, proxyIsUdpNative),
-            Inbounds = BuildInbounds(settings, proxyIsUdpNative),
+            Dns = dns,
+            Inbounds = BuildInbounds(settings, tunAddresses, proxyIsUdpNative, allowIpv6),
             Outbounds = outbounds,
             Endpoints = endpoints,
-            Route = BuildRoute(profile, appsProcessList, settings.Tun.Ipv4Address, settings.App.RoutingMode, hasUdpProxy, isExcludeMode, settings.App.BlockQuicOnTcpProxy, isDnsTunnel, dnsTunnelResolverIps, proxyIsUdpNative: proxyCarriesUdpNatively, tcpOnlyProxy: outbounds.Any(outbound => outbound.Tag == "dnstt-transport")),
+            Route = BuildRoute(profile, appsProcessList, tunAddresses, SuperStrictPolicy.EffectiveRoutingMode(settings),
+                hasUdpProxy, isExcludeMode, settings.App.BlockQuicOnTcpProxy, isDnsTunnel, dnsTunnelResolverIps,
+                proxyIsUdpNative: proxyCarriesUdpNatively, tcpOnlyProxy: tcpOnlyProxy,
+                isSuperStrict: isSuperStrict, allowIpv6: allowIpv6, defaultDomainResolver: defaultDomainResolver),
             Experimental = new SingBoxExperimental
             {
                 ClashApi = new ClashApi
@@ -125,30 +148,41 @@ public static partial class ConfigGenerator
             }
         };
 
-        var customFirst = string.Equals(
-            settings.App.CustomRulesPriority,
-            "custom_first",
-            StringComparison.OrdinalIgnoreCase);
-
-        if (customFirst)
+        if (isSuperStrict)
         {
-            if (settings.App.BlockAds) ApplyAdBlock(config, resolveRuleSet, onMissingRuleSet);
-            if (useGeoBypass)
-                ApplyGeoBypass(config);
+            if (settings.App.BlockAds)
+                ApplyAdBlock(config, resolveRuleSet, effectiveOnMissingRuleSet);
             if (settings.App.CustomRules?.Count > 0)
-                ApplyCustomRules(config, settings.App.CustomRules, resolveRuleSet);
+                ApplyCustomRules(config, settings.App.CustomRules, resolveRuleSet, superStrictBlockOnly: true);
         }
         else
         {
-            if (settings.App.CustomRules?.Count > 0)
-                ApplyCustomRules(config, settings.App.CustomRules, resolveRuleSet);
-            if (settings.App.BlockAds) ApplyAdBlock(config, resolveRuleSet, onMissingRuleSet);
-            if (useGeoBypass)
-                ApplyGeoBypass(config);
+            var customFirst = string.Equals(
+                settings.App.CustomRulesPriority,
+                "custom_first",
+                StringComparison.OrdinalIgnoreCase);
+
+            if (customFirst)
+            {
+                if (settings.App.BlockAds) ApplyAdBlock(config, resolveRuleSet, onMissingRuleSet);
+                if (useGeoBypass)
+                    ApplyGeoBypass(config);
+                if (settings.App.CustomRules?.Count > 0)
+                    ApplyCustomRules(config, settings.App.CustomRules, resolveRuleSet);
+            }
+            else
+            {
+                if (settings.App.CustomRules?.Count > 0)
+                    ApplyCustomRules(config, settings.App.CustomRules, resolveRuleSet);
+                if (settings.App.BlockAds) ApplyAdBlock(config, resolveRuleSet, onMissingRuleSet);
+                if (useGeoBypass)
+                    ApplyGeoBypass(config);
+            }
         }
 
-        if (ProductEdition.IsBusiness)
+        if (ProductEdition.IsBusiness && !isSuperStrict)
         {
+            var customFirst = string.Equals(settings.App.CustomRulesPriority, "custom_first", StringComparison.OrdinalIgnoreCase);
             BusinessDefaults.ApplyDns(config, settings.App.CustomRules ?? [], customFirst);
             BusinessDefaults.ApplyDomainTransports(config, hasUdpProxy, proxyCarriesUdpNatively,
                 settings.App.BlockQuicOnTcpProxy);
@@ -175,9 +209,12 @@ public static partial class ConfigGenerator
     private const int LinuxIproute2TableIndex = 2350;
     private const int LinuxIproute2RuleIndex = 8900;
 
-    private static List<SingBoxInbound> BuildInbounds(AppSettings settings, bool proxyIsUdpNative = false)
+    internal static string GetTunInterfaceName(TunSettings tun) =>
+        OperatingSystem.IsMacOS() ? "utun99" : tun.InterfaceName;
+
+    private static List<SingBoxInbound> BuildInbounds(AppSettings settings, List<string> addresses, bool proxyIsUdpNative, bool allowIpv6)
     {
-        var routeExcludes = settings.Tun.GetEffectiveRouteExcludeAddress();
+        var routeExcludes = SuperStrictPolicy.GetEffectiveRouteExcludeAddress(settings);
         if (settings.BusinessPolicy?.Phone?.Rules.Any(rule => rule.Type == "ip_cidr" && rule.Value.Contains(':')) == true)
             throw new InvalidDataException("Business telephony IPv6 routes require IPv6 tunnel support.");
         if (settings.BusinessPolicy?.Phone is { } phone && phone.Rules.Any(rule =>
@@ -185,6 +222,8 @@ public static partial class ConfigGenerator
             routeExcludes.Any(excluded => BusinessPhonePolicy.IntersectsIp(rule.Value, excluded))))
             throw new InvalidDataException("Business telephony proxy conflicts with a required physical route.");
         var mtu = NormalizeTunMtu(settings.Tun.Mtu);
+        if (allowIpv6)
+            mtu = Math.Max(mtu, TunSettings.MinimumIpv6Mtu);
         return new List<SingBoxInbound>
         {
             new()
@@ -192,11 +231,11 @@ public static partial class ConfigGenerator
                 Type                    = "tun",
                 Tag                     = "tun-in",
                 InterfaceName           = OperatingSystem.IsMacOS() ? "utun99" : settings.Tun.InterfaceName,
-                Address                 = new List<string> { settings.Tun.Ipv4Address },
+                Address                 = addresses,
                 Mtu                     = proxyIsUdpNative
                                             ? Math.Min(mtu, AwgEndpointMtu)
                                             : mtu,
-                AutoRoute               = settings.Tun.AutoRoute,
+                AutoRoute               = SuperStrictPolicy.IsEnabled(settings) || settings.Tun.AutoRoute,
                 // Since 1.14, sing-box also runs native resolvectl helpers by default.
                 // They can prompt and retain the TUN fd after exit, breaking immediate
                 // restarts. Headless owns noninteractive steering and ships its DNS

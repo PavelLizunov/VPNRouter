@@ -307,6 +307,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         };
 
     [ObservableProperty] private bool _strictMode = false;
+    [ObservableProperty] private bool _superStrictMode = false;
+    [ObservableProperty] private string _superStrictStatusText = string.Empty;
+    [ObservableProperty] private string _superStrictErrorText = string.Empty;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TunMtuWarning))]
     private int _tunMtu = TunSettings.DefaultMtu;
@@ -525,6 +528,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         _engine = PlatformServices.CreateVpnEngine(_logger);
         _stopOwnedEngineForUpdate = stopOwnedEngineForUpdate ?? _engine.StopOwnedSession;
         _engine.StatusChanged += OnEngineStatus;
+        _engine.SuperStrictStateChanged += OnEngineSuperStrictStateChanged;
         _engine.Connected += OnEngineConnected;
         _engine.AutoFailoverTriggered += OnAutoFailoverMessage;
         _engine.TrueSplitEngagedChanged += OnTrueSplitEngagedChanged;
@@ -891,6 +895,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         try
         {
             _engine.StatusChanged -= OnEngineStatus;
+            _engine.SuperStrictStateChanged -= OnEngineSuperStrictStateChanged;
             _engine.Connected -= OnEngineConnected;
             _engine.AutoFailoverTriggered -= OnAutoFailoverMessage;
             _engine.TrueSplitEngagedChanged -= OnTrueSplitEngagedChanged;

@@ -353,7 +353,8 @@ public static partial class CustomConfigInjector
         return isIpv6 ? prefix >= 0 && prefix <= 128 : prefix >= 0 && prefix <= 32;
     }
 
-    private static void StripUnsupportedFeatures(JsonObject config, List<string>? excludeAddresses, bool forceIpv4Only, bool strictDns, bool ipv6Enabled, string? configuredLocalDns = null)
+    private static void StripUnsupportedFeatures(JsonObject config, List<string>? excludeAddresses, bool forceIpv4Only, bool strictDns, bool ipv6Enabled, string? configuredLocalDns = null,
+        bool preserveDenies = false)
     {
         MigrateFakeIp(config);
 
@@ -362,9 +363,9 @@ public static partial class CustomConfigInjector
         ReplaceLocalDnsServers(dnsServers, configuredLocalDns);
         RouteLocalDnsDetoursThroughDirect(config, dnsServers);
         NormalizeDnsStrategyAndFinal(config, dnsServers, forceIpv4Only, strictDns, ipv6Enabled);
-        RemoveLegacyDnsRules(config);
+        RemoveLegacyDnsRules(config, preserveDenies);
         var removedTags = RemoveBlockAndDnsOutbounds(config);
-        RewriteRouteRules(config, removedTags);
+        RewriteRouteRules(config, removedTags, preserveDenies);
         var hadInboundSniff = NormalizeInbounds(config, excludeAddresses);
         AddSniffRuleIfNeeded(config, hadInboundSniff);
         EnsureLogOutput(config);
@@ -625,7 +626,7 @@ public static partial class CustomConfigInjector
         }
     }
 
-    private static void RemoveLegacyDnsRules(JsonObject config)
+    private static void RemoveLegacyDnsRules(JsonObject config, bool preserveDenies)
     {
         var dnsRules = StjNodeHelpers.SelectToken(config, "dns.rules") as JsonArray;
         if (dnsRules != null)
@@ -637,7 +638,11 @@ public static partial class CustomConfigInjector
 
                 if (rule["geosite"] != null || rule["geoip"] != null ||
                     rule["outbound"] != null)
+                {
+                    if (preserveDenies && StjNodeHelpers.AsString(rule["action"]) == "reject")
+                        throw new InvalidOperationException("Cannot preserve a legacy DNS block in Super-strict mode.");
                     dnsRules.RemoveAt(i);
+                }
             }
         }
     }
@@ -662,7 +667,7 @@ public static partial class CustomConfigInjector
         return removedTags;
     }
 
-    private static void RewriteRouteRules(JsonObject config, Dictionary<string, string> removedTags)
+    private static void RewriteRouteRules(JsonObject config, Dictionary<string, string> removedTags, bool preserveDenies)
     {
         var routeRules = StjNodeHelpers.SelectToken(config, "route.rules") as JsonArray;
         if (routeRules != null)
@@ -674,6 +679,9 @@ public static partial class CustomConfigInjector
 
                 if (rule["geosite"] != null || rule["geoip"] != null)
                 {
+                    if (preserveDenies && (StjNodeHelpers.AsString(rule["action"]) == "reject" ||
+                        removedTags.GetValueOrDefault(StjNodeHelpers.AsString(rule["outbound"]) ?? "") == "reject"))
+                        throw new InvalidOperationException("Cannot preserve a legacy geo block in Super-strict mode.");
                     routeRules.RemoveAt(i);
                     continue;
                 }

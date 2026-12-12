@@ -185,7 +185,11 @@ public sealed class BusinessWindowTextViewModel : ViewModelBase
         ? Strings.BusinessServerPickerAutoCaption : Strings.BusinessServerPickerManualCaption;
     public string ServerLocked => _client?.BusinessActiveServerName is { } name
         ? Strings.BusinessServerLockedActive(name) : Strings.BusinessServerLocked;
-    public string ModeSummary => _client?.IsConnected == true
+    public string SuperStrictLabel => Strings.SuperStrictModeLabel;
+    public string SuperStrictHint => Strings.SuperStrictModeHint;
+    public string ModeSummary => _client?.SuperStrictMode == true
+        ? SuperStrictLabel
+        : _client?.IsConnected == true
         ? _client.BusinessActiveRoutingMode switch
         {
             "split" => Strings.BusinessSplit,

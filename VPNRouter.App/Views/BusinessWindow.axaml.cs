@@ -200,7 +200,7 @@ public partial class BusinessWindow : Window
             if (Dispatcher.UIThread.CheckAccess()) Texts.Refresh();
             else Dispatcher.UIThread.Post(Texts.Refresh);
         }
-        if (e.PropertyName == nameof(MainWindowViewModel.IsSplitTunnel))
+        if (e.PropertyName is nameof(MainWindowViewModel.IsSplitTunnel) or nameof(MainWindowViewModel.SuperStrictMode))
         {
             if (Dispatcher.UIThread.CheckAccess()) Texts.RefreshModeSummary();
             else Dispatcher.UIThread.Post(Texts.RefreshModeSummary);

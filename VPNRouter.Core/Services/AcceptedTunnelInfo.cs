@@ -25,7 +25,7 @@ internal sealed class AcceptedTunnelInfo
     {
         _controller = controller;
         ConfigMode = (settings.App.ConfigMode ?? "generated").Trim().ToLowerInvariant();
-        RoutingMode = string.Equals(settings.App.RoutingMode, "full", StringComparison.OrdinalIgnoreCase) ? "full" : "split";
+        RoutingMode = string.Equals(SuperStrictPolicy.EffectiveRoutingMode(settings), "full", StringComparison.OrdinalIgnoreCase) ? "full" : "split";
         if (ConfigMode == "custom")
         {
             var name = settings.App.ActiveCustomConfig;

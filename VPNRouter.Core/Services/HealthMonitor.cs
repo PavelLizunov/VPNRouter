@@ -124,7 +124,7 @@ public class HealthMonitor : IDisposable
         _servingConfirmed = false; _wedgeStreak = 0;
         _lastScan = initialScan;
 
-        var intervalSeconds = appSettings.App.StrictMode ? 5 : _settings.HealthCheckInterval;
+        var intervalSeconds = SuperStrictPolicy.EffectiveStrictHealthInterval(appSettings) ? 5 : _settings.HealthCheckInterval;
         var intervalMs = intervalSeconds * 1000;
 
         _healthTimer = new System.Threading.Timer(
@@ -133,8 +133,8 @@ public class HealthMonitor : IDisposable
         _powerListener = new PowerEventListener(ProbeNow, _logger);
         _powerListener.Start();
 
-        _logger.Information("[HealthMonitor] Started — check every {Sec}s, max {Max} restarts (strict mode: {Strict})",
-            intervalSeconds, _settings.MaxRestartAttempts, appSettings.App.StrictMode);
+        _logger.Information("[HealthMonitor] Started — check every {Sec}s, max {Max} restarts (strict mode: {Strict}, super-strict: {SuperStrict})",
+            intervalSeconds, _settings.MaxRestartAttempts, appSettings.App.StrictMode, appSettings.App.SuperStrictMode);
     }
 
     internal void ResumeAfterApply(Profile profile, AppSettings settings, ScanResult? scan,
@@ -388,6 +388,9 @@ public class HealthMonitor : IDisposable
 
     private void ReconcileStrictDnsFailover()
     {
+        if (SuperStrictPolicy.IsEnabled(_appSettings))
+            return;
+
         bool soleDriver = StrictDnsIsSoleDriver();
         var scan = _lastScan;
         if ((!soleDriver && !_strictDnsFailedOver) || scan is null)
@@ -475,9 +478,12 @@ public class HealthMonitor : IDisposable
         try { _firewall.EnableBlockRules(); }
         catch (Exception ex) { _logger.Error(ex, "[HealthMonitor] Failed to enable firewall block rules on crash"); }
 
-        // sing-box is gone: lift the DNS lockdown now (fail open) so the user is not stranded offline.
-        try { _dnsHardening.ReconcileLockdownForHealth(false, _appSettings, _logger); }
-        catch (Exception ex) { _logger.Error(ex, "[HealthMonitor] Failed to lift DNS lockdown on crash"); }
+        // sing-box is gone: lift the DNS lockdown now (fail open) unless Super-strict mode is active.
+        if (!SuperStrictPolicy.IsEnabled(_appSettings))
+        {
+            try { _dnsHardening.ReconcileLockdownForHealth(false, _appSettings, _logger); }
+            catch (Exception ex) { _logger.Error(ex, "[HealthMonitor] Failed to lift DNS lockdown on crash"); }
+        }
 
         if (_singBox.LastCrashWasLinuxTunPermissionFailure)
         {
@@ -792,6 +798,8 @@ public class HealthMonitor : IDisposable
             {
                 var json = CustomConfigInjector.Inject(raw, processNames, _appSettings,
                     ConfigGenerator.RejectMissingRuleSet, _singBox.CheckRuleSetAsync);
+                if (SuperStrictPolicy.IsEnabled(_appSettings))
+                    json = Platform.FirewallEndpointExtractor.PinUnderlayHostnames(json, logger: _logger);
                 if (!_singBox.CheckCandidateAsync(json, CancellationToken.None).GetAwaiter().GetResult())
                     throw new InvalidOperationException("The imported VPN configuration failed native validation.");
                 return json;
@@ -803,16 +811,20 @@ public class HealthMonitor : IDisposable
             throw new InvalidOperationException("The selected custom VPN configuration is missing.");
         }
 
-        return ConfigPipeline.Generate(
+        var isSuperStrict = SuperStrictPolicy.IsEnabled(_appSettings);
+        var generated = ConfigPipeline.Generate(
             _activeProfile,
             processNames,
             _appSettings,
-            ConfigPipeline.ValidationMode.Advisory,
+            isSuperStrict ? ConfigPipeline.ValidationMode.Strict : ConfigPipeline.ValidationMode.Advisory,
             warningSink: null,
             logger: _logger,
-            strictDnsOverride: (strictDnsFailedOverOverride ?? _strictDnsFailedOver) ? false : (bool?)null,
+            strictDnsOverride: isSuperStrict ? null : ((strictDnsFailedOverOverride ?? _strictDnsFailedOver) ? false : (bool?)null),
             onMissingRuleSet: ConfigGenerator.RejectMissingRuleSet,
             checkRuleSet: _singBox.CheckRuleSetAsync);
+        if (isSuperStrict)
+            generated = Platform.FirewallEndpointExtractor.PinUnderlayHostnames(generated, logger: _logger);
+        return generated;
     }
 
     private static List<string> FilterForSingBox(IEnumerable<string> names) =>

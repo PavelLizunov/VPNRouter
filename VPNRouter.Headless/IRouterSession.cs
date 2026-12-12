@@ -2,6 +2,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using VPNRouter.Core.Interfaces;
 using VPNRouter.Core.Models;
 
 namespace VPNRouter.Headless;
@@ -42,6 +43,21 @@ public interface IRouterSession : IAsyncDisposable
     /// Whether DNS leak lockdown is truthfully supported and verified on this host.
     /// </summary>
     bool SupportsDnsLockdown { get; }
+
+    /// <summary>
+    /// Whether verified OS-level Super-strict enforcement is supported on this host.
+    /// </summary>
+    bool SupportsSuperStrict => false;
+
+    /// <summary>
+    /// Current verified Super-strict state: "off", "protected", "network_blocked", or "unverified".
+    /// </summary>
+    string SuperStrictState => "off";
+
+    SuperStrictGuardResult EnsureSuperStrictGuardArmed(AppSettings settings) =>
+        new(false, false, "Super-strict OS enforcement is not supported by this session.");
+
+    bool ReleaseSuperStrictGuard() => false;
 
     /// <summary>
     /// Raised whenever State, ErrorCode, or capabilities transition.

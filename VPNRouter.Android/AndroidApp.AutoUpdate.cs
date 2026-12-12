@@ -118,6 +118,7 @@ public partial class AndroidApp
 
     private async Task RunUpdateCheckAsync(bool manual)
     {
+        if (!manual && AndroidStorage.GetSuperStrictMode()) return;
         if (_updateInFlight)
             return;
         _updateInFlight = true;

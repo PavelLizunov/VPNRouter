@@ -621,6 +621,20 @@
                                     </StackPanel>
                                 </RadioButton>
                             </StackPanel>
+                            <CheckBox x:Name="BusinessSuperStrictMode" IsChecked="{Binding SuperStrictMode, Mode=TwoWay}"
+                                      IsEnabled="{Binding #BusinessWindowRoot.Texts.CanToggleConnection}"
+                                      AutomationProperties.AutomationId="BusinessSuperStrictMode"
+                                      AutomationProperties.Name="{Binding #BusinessWindowRoot.Texts.SuperStrictLabel}">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="{Binding #BusinessWindowRoot.Texts.SuperStrictLabel}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding #BusinessWindowRoot.Texts.SuperStrictHint}" TextWrapping="Wrap"
+                                               FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                            </CheckBox>
+                            <TextBlock Text="{Binding SuperStrictStatusText}" IsVisible="{Binding SuperStrictMode}"
+                                       TextWrapping="Wrap" FontSize="12"/>
+                            <TextBlock Text="{Binding SuperStrictErrorText}" TextWrapping="Wrap" FontSize="12"
+                                       IsVisible="{Binding SuperStrictErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>

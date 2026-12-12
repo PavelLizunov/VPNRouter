@@ -26,6 +26,9 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [ ] **P1** - Corp has a separate BusinessWindow and preset direct rules. An ordinary NetworkPage toggle alone cannot protect Corp or override the telephony bypass. See phase-super-strict-corp-2026-12-13.md for implementation and verification.
+- [ ] **P1** - The Arch package does not install a restricted nft helper or persist the guard across boot. See phase-super-strict-corp-2026-12-13.md. Verify the packaged guard before release.
+
 - [x] **P3** - The Neon Business header replaced the product mascot with a shield. Restored the theme-aware penguin through `LogoSource` in [PR #745](https://github.com/PavelLizunov/VPNRouter/pull/745).
 
 - [x] **P1** - The Business primary Connect action and the update action rendered as the soft tonal button because `solid` had no base style in the window. The window now applies the accent-solid role to both and keeps the connected Disconnect action as the outline role. See phase-business-sync-r4-neon-2026-11-26.md. Resolved in source. CI verification pending.

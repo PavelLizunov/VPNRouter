@@ -538,6 +538,10 @@ public class TransportConfig
 
 public class SingBoxRoute
 {
+    [JsonPropertyName("default_mark")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DefaultMark { get; set; }
+
     [JsonPropertyName("rules")]
     public List<RouteRule> Rules { get; set; } = new();
 
@@ -641,6 +645,10 @@ public class RouteRule
     [JsonPropertyName("ip_is_private")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? IpIsPrivate { get; set; }
+
+    [JsonPropertyName("ip_version")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? IpVersion { get; set; }
 
     [JsonPropertyName("action")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

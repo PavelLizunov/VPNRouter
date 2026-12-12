@@ -1,0 +1,10 @@
+# Super-strict mode for Corp
+
+Port the isolated policy and platform changes from Standard 4b0354d6 to business f9ff3fac. Keep business policy authentication, versioned launch receipts and managed blocks. Ignore direct exceptions only in the active strict runtime. Require a verified guard for startup and replacement. Preserve the ordinary business path, restore saved routing choices and keep protected status truthful. Check the generated and custom policy, platform contracts and hosted branch-specific CI. The Corp branch has an older service, macOS PF integration and Android lifecycle. No live IP or physical leak claim follows from unit tests.
+
+## Outcome before hosted checks
+
+- Ported the runtime policy, generated and imported configurations, DNS, OS guard lifecycle, service, Android, headless and desktop settings. Corp has its own BusinessWindow. Its mode menu includes the toggle, status and error, independently of the saved split/full choice. The ordinary corporate preset and signed-policy version checks remain in their existing paths.
+- The signed site policy accepts direct and proxy only. Tested the composition contract in source with an embedded block under an overlapping proxy and the usual direct telephony exceptions. The regression covers route and DNS rejects plus retention of the original choices. Added a headless BusinessWindow assertion.
+- The old Slipstream sidecar requires a physical DNS route. Super-strict mode rejects that path. The Corp core lacks the TURN relay parser and refuses this unsupported first hop. macOS uses this branch's sudo PF path and requires the stock wildcard anchor. Initial activation clears existing system PF states to terminate earlier direct flows.
+- Checked the staged diff and parsed the changed AXAML as XML. No builds or full tests on the workstation. Hosted builds and test results are pending. Live traffic, physical disconnect, DNS, Docker and VM evidence is still needed. The installed Arch permissions and boot guard need a separate packaging pass before release.

@@ -24,17 +24,24 @@ public sealed class SettingsFeature
         "bypassRussianTraffic",
         "blockAds",
         "dnsLeakLockdown",
-        "routeExcludeAddress"
+        "routeExcludeAddress",
+        "superStrictMode"
     };
 
     private readonly ConfigStorage _storage;
     private readonly Func<bool> _supportsDnsLockdown;
+    private readonly Func<bool> _supportsSuperStrict;
     private readonly ILogger _logger;
 
-    public SettingsFeature(ConfigStorage storage, Func<bool> supportsDnsLockdown, ILogger? logger = null)
+    public SettingsFeature(
+        ConfigStorage storage,
+        Func<bool> supportsDnsLockdown,
+        ILogger? logger = null,
+        Func<bool>? supportsSuperStrict = null)
     {
         _storage = storage ?? throw new ArgumentNullException(nameof(storage));
         _supportsDnsLockdown = supportsDnsLockdown ?? (() => false);
+        _supportsSuperStrict = supportsSuperStrict ?? (() => false);
         _logger = logger ?? Log.Logger;
     }
 
@@ -49,7 +56,12 @@ public sealed class SettingsFeature
         string dnsMode;
         string? dnsModeSemantics = null;
 
-        if (isCustom)
+        if (SuperStrictPolicy.IsEnabled(settings))
+        {
+            dnsMode = "vpn_only";
+            dnsModeSemantics = "Super-strict mode active: all traffic and DNS forced through VPN; direct rules, country bypass, app exclusions, and LAN access are disabled";
+        }
+        else if (isCustom)
         {
             if (settings.App?.StrictDns == true)
             {
@@ -94,6 +106,7 @@ public sealed class SettingsFeature
             bypassRussianTraffic = settings.App?.BypassRussianTraffic ?? true,
             blockAds = settings.App?.BlockAds ?? false,
             dnsLeakLockdown = settings.App?.DnsLeakLockdown ?? false,
+            superStrictMode = settings.App?.SuperStrictMode ?? false,
             routeExcludeAddress = settings.Tun?.RouteExcludeAddress?.ToList() ?? new List<string>()
         };
     }
@@ -233,6 +246,19 @@ public sealed class SettingsFeature
             newLeakLockdown = enableLockdown;
         }
 
+        bool? newSuperStrict = null;
+        if (valuesProp.TryGetProperty("superStrictMode", out var ssProp))
+        {
+            if (ssProp.ValueKind != JsonValueKind.True && ssProp.ValueKind != JsonValueKind.False)
+                throw new RouterException("invalid_argument", "superStrictMode must be a boolean");
+            var enableSuperStrict = ssProp.GetBoolean();
+            if (enableSuperStrict && !_supportsSuperStrict())
+            {
+                throw new RouterException("unsupported", "Super-strict OS enforcement is not verified in this runtime/session");
+            }
+            newSuperStrict = enableSuperStrict;
+        }
+
         List<string>? newExcludeAddresses = null;
         if (valuesProp.TryGetProperty("routeExcludeAddress", out var cidrsProp))
         {
@@ -292,6 +318,9 @@ public sealed class SettingsFeature
 
         if (newLeakLockdown.HasValue)
             settings.App.DnsLeakLockdown = newLeakLockdown.Value;
+
+        if (newSuperStrict.HasValue)
+            settings.App.SuperStrictMode = newSuperStrict.Value;
 
         if (newExcludeAddresses != null)
             settings.Tun.RouteExcludeAddress = newExcludeAddresses;

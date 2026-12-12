@@ -68,7 +68,11 @@ public sealed class RouterBackend : IAsyncDisposable
         _profileFeature = new ProfileFeature(_storage, _logger);
         _rulesFeature = new RulesFeature(_storage, _logger);
         _customConfigFeature = new CustomConfigFeature(_storage, _logger);
-        _settingsFeature = new SettingsFeature(_storage, () => _session.SupportsDnsLockdown, _logger);
+        _settingsFeature = new SettingsFeature(
+            _storage,
+            () => _session.SupportsDnsLockdown,
+            _logger,
+            () => _session.SupportsSuperStrict);
         _diagnosticsFeature = new DiagnosticsFeature(() => string.Equals(_session.State, "connected", StringComparison.OrdinalIgnoreCase), _logger);
 
         _session.Changed += OnSessionChanged;
@@ -168,6 +172,8 @@ public sealed class RouterBackend : IAsyncDisposable
             activeServer,
             routingMode = settings.App?.RoutingMode?.ToLowerInvariant() ?? "split",
             routingAppsMode = settings.App?.RoutingAppsMode?.ToLowerInvariant() ?? "include",
+            superStrictMode = settings.App?.SuperStrictMode ?? false,
+            superStrictState = _session.SuperStrictState,
             configMode,
             busy = _busyState != 0,
             errorCode = _session.ErrorCode,
@@ -178,7 +184,8 @@ public sealed class RouterBackend : IAsyncDisposable
             {
                 connect = canConnect,
                 killSwitch = _session.SupportsKillSwitch,
-                dnsLockdown = _session.SupportsDnsLockdown
+                dnsLockdown = _session.SupportsDnsLockdown,
+                superStrict = _session.SupportsSuperStrict
             }
         };
     }
@@ -321,36 +328,48 @@ public sealed class RouterBackend : IAsyncDisposable
         await mutationAction();
         var committedRevision = _storage.CurrentRevision;
 
-        // 2. If session is connected, apply mutation to the active connection
-        if (string.Equals(_session.State, "connected", StringComparison.OrdinalIgnoreCase))
+        try
         {
-            try
+            var updatedSettings = _storage.GetSettings();
+            if (string.Equals(_session.State, "connected", StringComparison.OrdinalIgnoreCase))
             {
-                var updatedSettings = _storage.GetSettings();
                 await _session.ApplyAsync(updatedSettings, ct);
             }
-            catch (Exception)
+            else if (SuperStrictPolicy.IsEnabled(previousSettings) != SuperStrictPolicy.IsEnabled(updatedSettings))
             {
-                // Guarded compensation using committed revision:
-                // Only revert if disk is still at our committed revision.
-                // If an external edit occurred, fail closed with conflict to avoid overwriting user edits.
-                try
+                if (SuperStrictPolicy.IsEnabled(updatedSettings))
                 {
-                    _storage.SaveSettings(previousSettings, committedRevision);
+                    var guard = _session.EnsureSuperStrictGuardArmed(updatedSettings);
+                    if (!guard.Applied || !guard.Verified)
+                        throw new RouterException("unsupported", "Super-strict OS enforcement could not be verified");
                 }
-                catch (RouterException conflictEx) when (conflictEx.Code == "conflict")
+                else if (!_session.ReleaseSuperStrictGuard())
                 {
-                    _logger.Error("[RouterBackend] Guarded rollback conflict: external modification preserved: {ErrorType}", conflictEx.GetType().Name);
-                    throw;
+                    throw new RouterException("apply_failed", "Super-strict OS enforcement could not be released");
                 }
-                catch (Exception rollbackEx)
-                {
-                    _logger.Error("[RouterBackend] Guarded rollback failed: {ErrorType}", rollbackEx.GetType().Name);
-                    throw new RouterException("storage_error", "Rollback failed after apply failure");
-                }
-
+            }
+        }
+        catch (Exception)
+        {
+            // Guarded compensation using committed revision:
+            // Only revert if disk is still at our committed revision.
+            // If an external edit occurred, fail closed with conflict to avoid overwriting user edits.
+            try
+            {
+                _storage.SaveSettings(previousSettings, committedRevision);
+            }
+            catch (RouterException conflictEx) when (conflictEx.Code == "conflict")
+            {
+                _logger.Error("[RouterBackend] Guarded rollback conflict: external modification preserved: {ErrorType}", conflictEx.GetType().Name);
                 throw;
             }
+            catch (Exception rollbackEx)
+            {
+                _logger.Error("[RouterBackend] Guarded rollback failed: {ErrorType}", rollbackEx.GetType().Name);
+                throw new RouterException("storage_error", "Rollback failed after apply failure");
+            }
+
+            throw;
         }
 
         return GetSnapshot();

@@ -1161,6 +1161,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             .SetAction(ActionStart)
             .PutExtra(ExtraConfigJson, configJson)
             .PutExtra(ExtraColdStartOnly, coldStartOnly)
+            .PutExtra(AndroidStorage.KeySuperStrictMode, AndroidStorage.GetSuperStrictMode())
             .PutExtra(ExtraProbeManagedDnstt, dnsTunnelEntry?.Dnstt is not null)
             .PutExtra(AndroidStorage.UiCommandKey, command)
             .PutExtra(ExtraNotifText, Localization.NotifTunnelActive)
