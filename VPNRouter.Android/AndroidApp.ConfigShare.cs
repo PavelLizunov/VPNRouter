@@ -531,7 +531,9 @@ public partial class AndroidApp
         var applyPerApp = _cfgImportApplyPerApp?.IsChecked == true;
 
         var result = AndroidConfigShare.ApplySnapshot(doc, applySettings, applyPerApp);
+#if !VPNROUTER_PLAY
         SyncUpdateChannel();
+#endif
 
         if (!result.Ok)
         {

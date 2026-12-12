@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace VPNRouter.Tests;
 
@@ -13,6 +14,8 @@ public sealed class AndroidTestHookGuardTests
 {
     private const string Property = "VpnRouterTestHook";
     private const string Symbol = "VPNROUTER_TESTHOOK";
+    private const string OptInDefinition =
+        """<DefineConstants Condition="'$(VpnRouterTestHook)' == 'true'">$(DefineConstants);VPNROUTER_TESTHOOK</DefineConstants>""";
 
     private static readonly string[] HookSources =
     {
@@ -38,16 +41,35 @@ public sealed class AndroidTestHookGuardTests
     [Fact]
     public void AndroidCsproj_EnablesTheHookOnlyThroughTheExplicitProperty()
     {
-        var csproj = File.ReadAllText(Path.Combine(FindRepoRoot(), "VPNRouter.Android", "VPNRouter.Android.csproj"));
+        var csproj = Path.Combine(FindRepoRoot(), "VPNRouter.Android", "VPNRouter.Android.csproj");
+        AssertTestHookOptIn(XDocument.Load(csproj));
+    }
 
-        Assert.False(
-            Regex.IsMatch(csproj, $@"<{Property}[\s>]", RegexOptions.IgnoreCase),
-            "The csproj must not set VpnRouterTestHook itself; it is only a command-line switch.");
+    [Theory]
+    [InlineData(OptInDefinition)]
+    [InlineData("""
+        <DefineConstants
+            Condition="'$(VpnRouterTestHook)' ==
+                       'true'">
+          $(DefineConstants);
+          VPNROUTER_TESTHOOK
+        </DefineConstants>
+        """)]
+    public void ProjectTestHookGuard_AcceptsExplicitOptIn(string properties)
+    {
+        var project = XDocument.Parse($"<Project><PropertyGroup>{properties}</PropertyGroup></Project>");
+        AssertTestHookOptIn(project);
+    }
 
-        var defineLines = csproj.Split('\n').Where(l => l.Contains(Symbol, StringComparison.Ordinal)).ToList();
-        Assert.Single(defineLines);
-        Assert.Contains("<DefineConstants", defineLines[0], StringComparison.Ordinal);
-        Assert.Contains($"Condition=\"'$({Property})' == 'true'\"", defineLines[0], StringComparison.Ordinal);
+    [Theory]
+    [InlineData("<DefineConstants>\nVPNROUTER_TESTHOOK\n</DefineConstants>")]
+    [InlineData(OptInDefinition + "<DefineConstants>\n$(DefineConstants);\nVPNROUTER_TESTHOOK\n</DefineConstants>")]
+    [InlineData("""<DefineConstants Condition="'$(VpnRouterTestHook)' == 'true' or '$(Configuration)' == 'Release'">VPNROUTER_TESTHOOK</DefineConstants>""")]
+    [InlineData(OptInDefinition + "<VpnRouterTestHook>true</VpnRouterTestHook>")]
+    public void ProjectTestHookGuard_RejectsDefinitionsWithoutExclusiveOptIn(string properties)
+    {
+        var project = XDocument.Parse($"<Project><PropertyGroup>{properties}</PropertyGroup></Project>");
+        Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => AssertTestHookOptIn(project));
     }
 
     [Fact]
@@ -105,6 +127,23 @@ public sealed class AndroidTestHookGuardTests
                 Assert.True(closes, $"{relative}:{i + 1} opens the gate without closing it.");
             }
         }
+    }
+
+    private static void AssertTestHookOptIn(XDocument project)
+    {
+        Assert.False(
+            project.Descendants().Any(element => element.Name.LocalName.Equals(Property, StringComparison.OrdinalIgnoreCase)),
+            "The csproj must not set VpnRouterTestHook itself; it is only a command-line switch.");
+
+        var assignments = project.Descendants()
+            .Where(element => element.Name.LocalName.Equals("PropertyGroup", StringComparison.OrdinalIgnoreCase))
+            .Elements();
+        var definition = Assert.Single(assignments.Where(element =>
+            element.Name.LocalName.Equals("DefineConstants", StringComparison.OrdinalIgnoreCase) &&
+            Regex.IsMatch(element.Value, $@"(?:^|[;,\s]){Symbol}(?:$|[;,\s])")));
+
+        var condition = (string?)definition.Attribute("Condition") ?? string.Empty;
+        Assert.Matches($@"\A\s*'\$\({Property}\)'\s*==\s*'true'\s*\z", condition);
     }
 
     private static IEnumerable<string> EnumerateRepoFiles(string directory, string pattern) =>

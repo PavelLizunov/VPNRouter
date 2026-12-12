@@ -29,9 +29,11 @@ public static class HealthCheck
         CheckUserCatalogue(results);
         CheckSingBoxBinary(results);
 
+#if !VPNROUTER_PLAY
         var receipt = UpdateChecker.CheckInstallReceipt(VPNRouter.Core.AppVersion.Version);
         if (!string.IsNullOrEmpty(receipt))
             results.Add(new(Level.Warn, receipt));
+#endif
 
         CheckRecentProxyTimeouts(results);
         if (OperatingSystem.IsWindows() && parsedSettings != null)
