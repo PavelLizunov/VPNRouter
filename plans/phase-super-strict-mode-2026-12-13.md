@@ -1,0 +1,63 @@
+# Super-strict mode
+
+Task brief and implementation plan for Standard (`origin/main` at `b5d101ba`), structured for parity port to Corp (`origin/business`). Covers Core, Desktop (Windows, macOS, Linux), Omarchy Headless + Arch packaging, Windows Service, CLI, and Android. Existing installations start with `super_strict_mode: false`.
+
+## Why
+
+On Omarchy, `store.epicgames.com` showed a Russian IP with Full Traffic and "Strict Routing" enabled because `category-games -> direct` matched inside sing-box before `route.final`. Adding a higher-priority `proxy` rule routed Epic through the VPN.
+
+Source audit at `b5d101ba` also exposed critical existing gaps that the initial stale-branch draft (`c344b444`, 64 commits behind `origin/main`) missed:
+
+1. `TunSettings.StrictRoute` (`strictRoute` in Headless `SettingsFeature`) is hardcoded to `false` in [ConfigGenerator.cs](../VPNRouter.Core/Services/ConfigGenerator.cs), [CustomConfigInjector.Compat.cs](../VPNRouter.Core/Services/CustomConfigInjector.Compat.cs), and [AndroidConfigBuilder.cs](../VPNRouter.Android/AndroidConfigBuilder.cs), and rejected by [LeakProtection.cs](../VPNRouter.Core/Services/LeakProtection.cs). Meanwhile `AppConfig.StrictMode` only changes `HealthMonitor` check interval from 30s to 5s.
+2. [LinuxFirewallManager.cs](../VPNRouter.Core/Platform/Linux/LinuxFirewallManager.cs) and [MacFirewallManager.cs](../VPNRouter.Core/Platform/macOS/MacFirewallManager.cs) are crash-only kill-switches without TUN allow rules (`oifname "VPNRouter-TUN"` / `on utun99`), allow broad LAN CIDRs and whole server IPs, and delete their rules on `DisableBlockRules()`/`Dispose()`/`CleanupOrphanedRules()`. Linux only hooks host `output` (missing `forward` and L2 `bridge` for Docker/VMs), and macOS `validate_pf_rules()` in [vpnrouter-privileged.c](../packaging/macos/vpnrouter-privileged.c) rejects TUN and port/protocol-scoped rules.
+3. Windows [FirewallManager.cs](../VPNRouter.Core/Services/FirewallManager.cs) is per-process `netsh`/COM only (`_ = isFullTunnel;`) with no host-wide WFP or IP-forwarding enforcement for WSL2/Docker Desktop/Hyper-V.
+4. [ConfigGenerator.Dns.cs](../VPNRouter.Core/Services/ConfigGenerator.Dns.cs) sets `vpn-dns` `domain_resolver: "local-dns"` and switches `BlockAds` to hostname `dns.adguard-dns.com`, while [ConfigGenerator.Route.cs](../VPNRouter.Core/Services/ConfigGenerator.Route.cs) sets `default_domain_resolver: "local-dns"` (`dns-direct` -> `8.8.8.8`) and `IpIsPrivate = true -> direct`. [TunSettings.cs](../VPNRouter.Core/Models/TunSettings.cs) unconditionally excludes RFC1918/link-local/ULA and auto-detected WG subnets from TUN.
+5. [HealthMonitor.cs](../VPNRouter.Core/Services/HealthMonitor.cs) has fail-open paths (`StrictDnsFailover` falling back to `local-dns`, lifting `DnsLeakLockdown` on crash, and regenerating with `ValidationMode.Advisory`).
+6. [ConfigGenerator.Rules.cs](../VPNRouter.Core/Services/ConfigGenerator.Rules.cs) can evaluate custom `proxy` rules ahead of `BlockAds` or later `block` rules, and silently skips missing `BlockAds` rule-sets when `onMissingRuleSet` is null.
+7. On Android, [VpnRouterService.java](../VPNRouter.Android/VpnRouterService.java) applies per-app include/exclude filters in `establishTun` and excludes `getPackageName()`, allowing VPNRouter's own background HTTP requests and `AndroidDeepVerifyBox` to bypass the TUN; `VpnService.isAlwaysOn()` and `isLockdownEnabled()` (API 29+) are only queryable on a live service instance.
+
+## What
+
+Add an independent toggle **Super-strict mode** (`app.super_strict_mode`, default `false`):
+
+- Forces full-tunnel VPN routing for all served apps/devices while preserving user's saved `routing_mode`, `bypass_russian_traffic`, `custom_rules`, `resolve_lan_via_system_dns`, `route_exclude_address`, and per-app lists untouched.
+- Ignores all `direct` rules (including `category-games -> direct`), RU/country geo-bypass, LAN exceptions, and per-app exclusions.
+- Preserves all blocking rules (`block` custom rules, `block_ads`, managed blocks) with strict deny-before-allow precedence and fail-closed missing rule-set behavior.
+- Enforces DNS, IPv4, IPv6, and UDP under the same policy: zero `direct`/`dns-direct` outbounds, tunnel-only DNS with IP-literal or tunnel-bootstrapped resolver, LAN/private/multicast rejected, unsupported IPv6 and TCP-only UDP rejected.
+- Installs a persistent, verified OS-level always-on guard before startup that allows only loopback, the owned TUN (family-gated), minimal DHCP/NDP link control, and exact first-hop `(IP, port, protocol)` VPN endpoints. Blocks all other host output, pre-existing direct flows, and forwarded/bridged guest traffic (Docker/VMs). Keeps blocking during startup, crash, reconnect, failed Apply, manual Stop, UI/shell exit, and reboot until Super-strict mode is explicitly turned off.
+- Surfaces truthful status (`Protected`, `Network blocked`, or activation/unverified failure when OS protection cannot be confirmed) across Desktop UI, Headless (Omarchy), CLI, Windows Service, and Android (requiring API 29+ verified Always-on + Lockdown).
+- Turning Super-strict mode off restores all saved rules and exclusions verbatim and releases only VPNRouter-owned guard rules.
+
+## How
+
+1. **Core Policy & Config Compilation (`VPNRouter.Core`)**:
+   - Add `AppConfig.SuperStrictMode` (`super_strict_mode`), `SuperStrictPolicy`, `SuperStrictState`, and structured first-hop `FirewallEndpoint` extraction + hostname IP pinning (preserving TLS SNI and transport Host headers).
+   - Update `ConfigGenerator` (`.cs`, `.Route.cs`, `.Rules.cs`, `.Dns.cs`, `.Outbounds.cs`), `CustomConfigInjector` (new `.SuperStrict.cs` graph compiler/validator), `LeakProtection`, and `ConfigPipeline` (strict-only validation).
+   - Update `VpnEngine`, `StartupPipeline`, `HealthMonitor`, `WindowsDnsHardening`, and `VpnEngine.ProfileSources` (fingerprint, no fail-open, persistent guard across Stop/crash/restart/failed Apply, explicit release on disable).
+2. **OS-Level Persistent Guards**:
+   - Extend `IFirewallManager` with `ISuperStrictFirewall` (`ApplySuperStrict`, `VerifySuperStrictActive`, `ReleaseSuperStrict`, `SupportsSuperStrict`).
+   - **Linux / Omarchy**: dedicated `table inet vpnrouter_ss` (`input`, `output`, `forward` policy drop, TUN allow, scoped first-hop endpoints, minimal DHCP/NDP) + `table bridge vpnrouter_ss_br` (`forward` policy drop blocking L2 bridged VM bypass while permitting NAT Docker/VM via `inet forward` into TUN); boot persistence unit & helper in `packaging/arch/`.
+   - **Windows**: `WindowsSuperStrictWfpGuard` using `fwpuclnt.dll` persistent transactional WFP provider/sublayer (`ALE_AUTH_CONNECT_V4/V6`, `OUTBOUND_IPPACKET_V4/V6`, `IPFORWARD_V4/V6` for WSL2/Docker/Hyper-V NAT, `sing-box.exe` AppId + first-hop endpoint scoping, TUN LUID allow) + `VPNRouter.Service` startup/reload orchestration.
+   - **macOS**: extend `packaging/macos/vpnrouter-privileged.c` `validate_pf_rules()` for `utun99`, scoped `(proto, ip, port)` endpoints, and minimal DHCP/NDP; implement `ISuperStrictFirewall` in `MacFirewallManager` + C contract tests.
+   - **Android**: `AndroidStorage`, `AndroidConfigBuilder` (strict LeakProtection enforcement), `VpnRouterService.java` (ignore per-app filter in Super-strict, API 29+ `isAlwaysOn()` + `isLockdownEnabled()` check, capture `0.0.0.0/0` + `::/0`), guard own underlay HTTP/DeepVerify requests, and Android Network settings UI + VPN Settings shortcut.
+3. **Surfaces**:
+   - Bilingual localization (`Strings.cs`), Desktop `NetworkPage.axaml` + `MainWindowViewModel.*`, Headless `SettingsFeature.cs` + `RouterSession.cs` + `PlatformCapabilityVerifier.cs`, CLI `StartCommand`/`StopCommand`/`StatusCommand`/`CleanupCommand`, Windows Service `VPNRouterService.cs`.
+   - Note: the separate `omarchy-vpnrouter` QML plugin repository is outside this repository; `VPNRouter.Headless` exposes the full protocol contract (`superStrictMode`, `superStrictState`, `superStrictSupported`) for it. Corp (`origin/business`) follow-up ports the identical Core/platform contract with `BusinessPolicySnapshot` deny preservation.
+
+## Risks and rollback
+
+- A firewall ruleset bug can strand a host offline if first-hop endpoints or TUN interface matching is wrong. Mitigate via atomic transactions, dedicated VPNRouter-owned table/provider/anchor, strict unit/contract tests, and explicit privileged recovery via `VPNRouter.CLI cleanup` / `nft delete table inet vpnrouter_ss` / WFP provider removal / macOS `pf-recover`.
+- Rollback: revert PR commit(s) on branch; default `super_strict_mode: false` ensures zero behavior change for existing users when disabled.
+
+## Six tailored gates
+
+1. **Release build (zero errors)**: exact-SHA GitHub CI (`test.yml` Linux + Windows Release build, `android-compile.yml` Release APK, `macos-privileged.yml` `clang -Werror`, `arch-headless.yml`).
+2. **Focused + full automated test suites**: `VPNRouter.Tests` (including new Super-strict policy/custom-config/firewall/lifecycle tests), `VPNRouter.Headless.Tests`, `packaging/macos/tests/contract-tests.c`, `packaging/arch/tests/`.
+3. **Acceptance contract verification**: automated tests proving `category-games -> direct` routes via `proxy` in Super-strict, proxy/block overlap denies in both orders, LAN/IPv6/UDP/DNS fail closed, tunnel drop keeps OS guard armed with zero physical leak rules, and disable restores `category-games -> direct`.
+4. **Adversarial bug-hunt audit**: correctness, security, and test-coverage review across every modified file before finalizing PR.
+5. **Documentation & outcome**: update `plans/phase-super-strict-mode-2026-12-13.md` Outcome and `plans/OPEN-DEFECTS.md` with exact SHA and observed CI results.
+6. **Live installed dataplane / UI verification (deferred gate)**: WINBRAT installed scenario, physical-capture Epic/Docker/VM bridged/NAT matrix, and Android device Always-on/Lockdown testing require prepared workers / owner authorization after PR build.
+
+## Outcome
+
+In progress on branch `dsh/super-strict-mode-20261213` from `origin/main` (`b5d101ba`).

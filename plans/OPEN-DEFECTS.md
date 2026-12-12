@@ -16,6 +16,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P2** - Super-strict mode gaps at `b5d101ba`: Full Traffic retains `direct` rules and `IpIsPrivate -> direct`; `TunSettings.StrictRoute` is hardcoded `false`; `LinuxFirewallManager`/`MacFirewallManager` are crash-only without TUN allow or `forward`/`bridge` coverage; Windows `FirewallManager` is per-app only; `HealthMonitor` can fail-open DNS; Android `VpnRouterService` applies per-app filters and lacks API 29+ lockdown verification. [Super-strict mode plan](phase-super-strict-mode-2026-12-13.md).
+
 - [x] **P1** - Windows installer ACL changes leave explicit grants in place, and the LocalSystem service trusts settings and a configurable sing-box path without checking their ownership and permissions. RESOLVED in source. Hosted verification pending. [Wave 1](phase-p1-security-boundaries-2026-12-10.md).
 - [x] **P1** - Elevated diagnostic service and antivirus queries resolve a bare PowerShell executable. RESOLVED in source. Hosted verification pending. [Wave 1](phase-p1-security-boundaries-2026-12-10.md).
 - [x] **P1** - Line-based fallback for malformed diagnostic YAML can expose multiline secret continuations. This supersedes the malformed YAML fallback entry in the resolved history. RESOLVED in source. Hosted verification pending. [Wave 1](phase-p1-security-boundaries-2026-12-10.md).
