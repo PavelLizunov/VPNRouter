@@ -21,7 +21,24 @@ public class CleanupCommand : Command<CleanupSettings>
     {
         if (!OperatingSystem.IsWindows())
         {
-            AnsiConsole.MarkupLine("[yellow]cleanup only applies to Windows.[/]");
+            var fw = VPNRouter.Core.Platform.PlatformServices.CreateFirewallFactory()();
+            using (fw)
+            {
+                if (fw is VPNRouter.Core.Interfaces.ISuperStrictFirewall ss && ss.IsSuperStrictActive())
+                {
+                    if (settings.DryRun)
+                    {
+                        AnsiConsole.MarkupLine("[yellow]Dry run: would release VPNRouter Super-strict OS guard.[/]");
+                        return 0;
+                    }
+                    var released = ss.ReleaseSuperStrict();
+                    AnsiConsole.MarkupLine(released
+                        ? "[green]Released VPNRouter Super-strict OS guard.[/]"
+                        : "[red]Failed to release VPNRouter Super-strict OS guard (check root/sudo privileges).[/]");
+                    return released ? 0 : 1;
+                }
+            }
+            AnsiConsole.MarkupLine("[yellow]cleanup only applies to Windows (no active Super-strict guard found on this OS).[/]");
             return 0;
         }
 

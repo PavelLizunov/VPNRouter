@@ -39,6 +39,9 @@ public partial class MainWindowViewModel
     public string ShowLogsLabel => Strings.ShowLogs;
     public string StrictModeLabel => Strings.StrictModeLabel;
     public string StrictModeHint => Strings.StrictModeHint;
+    public string SuperStrictModeLabel => Strings.SuperStrictModeLabel;
+    public string SuperStrictModeHint => Strings.SuperStrictModeHint;
+    public string SuperStrictOverrideNotice => Strings.SuperStrictOverrideNotice;
     public string MtuLabel => Strings.MtuLabel;
     public string MtuHint => Strings.MtuHint;
     public string MtuAutoTuneButton => Strings.MtuAutoTuneButton;

@@ -2,6 +2,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using VPNRouter.Core.Interfaces;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 
@@ -19,6 +20,12 @@ public interface ILifecycleEngine : IAsyncDisposable, IDisposable
     string ActiveConfigMode { get; }
     string ActiveRoutingMode { get; }
     string ActiveServerAddress { get; }
+
+    SuperStrictStatus SuperStrictState => SuperStrictStatus.Off;
+    bool SupportsSuperStrictGuard() => false;
+    SuperStrictGuardResult EnsureSuperStrictGuardArmed(AppSettings settings) =>
+        new(false, false, "Super-strict OS enforcement is not supported by this engine.");
+    bool ReleaseSuperStrictGuard() => true;
 
     event Action<int>? SingBoxStarted;
     event Action<int>? Connected;

@@ -36,6 +36,9 @@ public partial class AndroidApp
             if (_settingsSplitRadio is not null) _settingsSplitRadio.IsChecked = routing == "split";
             if (_settingsFullRadio is not null) _settingsFullRadio.IsChecked = routing == "full";
             if (_settingsBypassRu is not null) _settingsBypassRu.IsChecked = AndroidStorage.GetBypassRussianTraffic();
+            if (_settingsSuperStrict is not null) _settingsSuperStrict.IsChecked = AndroidStorage.GetSuperStrictMode();
+            if (_settingsSuperStrictGuideCard is not null) _settingsSuperStrictGuideCard.IsVisible = AndroidStorage.GetSuperStrictMode();
+            RefreshAndroidSuperStrictStatus();
             if (_settingsBlockAds is not null) _settingsBlockAds.IsChecked = AndroidStorage.GetBlockAds();
             if (_settingsDnsStrategy is not null)
             {
@@ -92,6 +95,42 @@ public partial class AndroidApp
         if (_settingsLoading || _settingsBypassRu is null) return;
         AndroidStorage.SetBypassRussianTraffic(_settingsBypassRu.IsChecked == true);
         MarkSettingsDirty();
+    }
+
+    private void OnSettingsSuperStrictChanged(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_settingsLoading || _settingsSuperStrict is null) return;
+        var enabled = _settingsSuperStrict.IsChecked == true;
+        AndroidStorage.SetSuperStrictMode(enabled);
+        if (_settingsSuperStrictGuideCard is not null)
+            _settingsSuperStrictGuideCard.IsVisible = enabled;
+        RefreshAndroidSuperStrictStatus();
+        MarkSettingsDirty();
+    }
+
+    private void RefreshAndroidSuperStrictStatus()
+    {
+        if (_settingsSuperStrictStatus is null) return;
+        if (!AndroidStorage.GetSuperStrictMode())
+        {
+            _settingsSuperStrictStatus.Text = string.Empty;
+            return;
+        }
+        var lockdownBits = VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.GetLockdownStatus();
+        if (lockdownBits < 0)
+        {
+            _settingsSuperStrictStatus.Text = Localization.SuperStrictStatusUnverified;
+            return;
+        }
+        var verified = lockdownBits == 3;
+        var tunnelUp = VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel();
+        var status = SuperStrictPolicy.EvaluateStatus(enabled: true, guardVerified: verified, tunnelServing: tunnelUp);
+        _settingsSuperStrictStatus.Text = status switch
+        {
+            SuperStrictStatus.Protected => Localization.SuperStrictStatusProtected,
+            SuperStrictStatus.NetworkBlocked => Localization.SuperStrictStatusBlocked,
+            _ => Localization.SuperStrictStatusUnverified,
+        };
     }
 
     private void OnSettingsBlockAdsChanged(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

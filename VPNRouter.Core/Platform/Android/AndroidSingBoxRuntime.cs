@@ -131,6 +131,22 @@ public sealed class AndroidSingBoxRuntime
         }
     }
 
+    internal static int GetLockdownStatus()
+    {
+        try
+        {
+            var service = ServiceClassReference;
+            var method = JniEnvironment.StaticMethods.GetStaticMethodID(service, "getLockdownStatus", "()I");
+            return JniEnvironment.StaticMethods.CallStaticIntMethod(service, method);
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    internal static bool IsOsLockdownVerified() => GetLockdownStatus() == 3;
+
     private static JniType? _serviceClass;
 
     // JNI owns this global class reference for the process. Both the command monitor and

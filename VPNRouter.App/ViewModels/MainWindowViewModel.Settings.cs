@@ -558,6 +558,52 @@ public partial class MainWindowViewModel
         MarkRoutingSettingsChanged();
     }
 
+    partial void OnSuperStrictModeChanged(bool value)
+    {
+        if (_isLoadingUI) return;
+        SuperStrictErrorText = string.Empty;
+        try { SaveSettings(); }
+        catch (Exception ex) { _logger.Warning(ex, "[VM] Auto-save on SuperStrictMode change failed"); }
+
+        if (IsConnected)
+        {
+            MarkRoutingSettingsChanged();
+            _ = ApplyPendingChangesAsync();
+            return;
+        }
+
+        if (value)
+        {
+            var res = _engine.EnsureSuperStrictGuardArmed(_settings);
+            if (!res.Applied || !res.Verified)
+            {
+                SuperStrictErrorText = res.Error ?? Strings.SuperStrictStatusUnverified;
+            }
+            UpdateSuperStrictStatus(_engine.SuperStrictState);
+        }
+        else
+        {
+            _engine.ReleaseSuperStrictGuard();
+            UpdateSuperStrictStatus(_engine.SuperStrictState);
+        }
+    }
+
+    private void OnEngineSuperStrictStateChanged(SuperStrictStatus state)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => UpdateSuperStrictStatus(state));
+    }
+
+    private void UpdateSuperStrictStatus(SuperStrictStatus state)
+    {
+        SuperStrictStatusText = state switch
+        {
+            SuperStrictStatus.Protected => Strings.SuperStrictStatusProtected,
+            SuperStrictStatus.NetworkBlocked => Strings.SuperStrictStatusBlocked,
+            SuperStrictStatus.Unverified => Strings.SuperStrictStatusUnverified,
+            _ => string.Empty,
+        };
+    }
+
     private void LoadSettingsIntoUI()
     {
         _isLoadingUI = true;
@@ -639,6 +685,8 @@ public partial class MainWindowViewModel
     private void LoadNetworkOptionsIntoUI()
     {
         StrictMode = _settings.App.StrictMode;
+        SuperStrictMode = _settings.App.SuperStrictMode;
+        UpdateSuperStrictStatus(_engine.SuperStrictState);
         TunMtu = _settings.Tun.Mtu;
 
         ForceIpv4Only = _settings.App.ForceIpv4Only;
@@ -1059,6 +1107,7 @@ public partial class MainWindowViewModel
         _settings.App.CustomRulesPriority = CustomRulesAboveToggles ? "custom_first" : "toggles_first";
 
         _settings.App.StrictMode = StrictMode;
+        _settings.App.SuperStrictMode = SuperStrictMode;
         var minimumTunMtu = _settings.Tun.Ipv6Enabled
             ? TunSettings.MinimumIpv6Mtu
             : TunSettings.MinimumMtu;

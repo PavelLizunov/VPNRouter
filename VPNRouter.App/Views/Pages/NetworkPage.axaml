@@ -175,6 +175,38 @@
                      FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                      TextWrapping="Wrap"/>
 
+          <Border Classes="checkbox-card" Classes.active="{Binding SuperStrictMode}">
+            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
+              <CheckBox Grid.Column="0"
+                        IsChecked="{Binding SuperStrictMode}"
+                        AutomationProperties.Name="{Binding SuperStrictModeLabel}"
+                        VerticalAlignment="Top"
+                        MinWidth="0" MinHeight="0" Padding="0"
+                        Margin="0,1,0,0"/>
+              <StackPanel Grid.Column="1" Spacing="4">
+                <TextBlock Classes="card-title"
+                           Text="{Binding SuperStrictModeLabel}"/>
+                <TextBlock Classes="card-sub"
+                           Text="{Binding SuperStrictModeHint}"/>
+                <TextBlock Text="{Binding SuperStrictStatusText}"
+                           IsVisible="{Binding SuperStrictStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                           FontSize="10" FontWeight="SemiBold"
+                           Foreground="{DynamicResource AccentFgBrush}"
+                           TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding SuperStrictErrorText}"
+                           IsVisible="{Binding SuperStrictErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                           FontSize="10"
+                           Foreground="{DynamicResource DangerFgBrush}"
+                           TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding SuperStrictOverrideNotice}"
+                           IsVisible="{Binding SuperStrictMode}"
+                           FontSize="10"
+                           Foreground="{DynamicResource WarningFgBrush}"
+                           TextWrapping="Wrap"/>
+              </StackPanel>
+            </Grid>
+          </Border>
+
           <Border Classes="radio-card" Classes.active="{Binding IsSplitTunnel}">
             <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
               <RadioButton Grid.Column="0"

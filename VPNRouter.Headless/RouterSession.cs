@@ -3,6 +3,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
+using VPNRouter.Core.Interfaces;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using VPNRouter.Headless.Lifecycle;
@@ -193,6 +194,30 @@ public sealed class RouterSession : IRouterSession
 
     /// <inheritdoc />
     public bool SupportsDnsLockdown => PlatformCapabilityVerifier.VerifyDnsLockdownSupport();
+
+    /// <inheritdoc />
+    public bool SupportsSuperStrict => _killSwitchProbe != null
+        ? PlatformCapabilityVerifier.VerifyKillSwitchSupport(_killSwitchProbe, _logger)
+        : _engine.SupportsSuperStrictGuard();
+
+    /// <inheritdoc />
+    public string SuperStrictState => SuperStrictPolicy.ToProtocolState(_engine.SuperStrictState);
+
+    /// <inheritdoc />
+    public SuperStrictGuardResult EnsureSuperStrictGuardArmed(AppSettings settings)
+    {
+        var result = _engine.EnsureSuperStrictGuardArmed(settings);
+        RaiseChanged();
+        return result;
+    }
+
+    /// <inheritdoc />
+    public bool ReleaseSuperStrictGuard()
+    {
+        var released = _engine.ReleaseSuperStrictGuard();
+        RaiseChanged();
+        return released;
+    }
 
     /// <inheritdoc />
     public event Action? Changed;

@@ -653,6 +653,7 @@ public static class AndroidStorage
     private const string KeyBlockOnVpnFail = "block_on_vpn_fail";
     private const string KeyDnsStrategy = "dns_strategy";
     private const string KeyBlockAds = "block_ads";
+    private const string KeySuperStrictMode = "super_strict_mode";
     private const string KeyAutoSelectBest = "auto_select_best_server";
     private const string KeyPostNotifPrompt = "post_notif_prompt_shown";
     private const string KeyAlwaysOnPrompt = "alwayson_lockdown_prompt_shown";
@@ -688,6 +689,9 @@ public static class AndroidStorage
 
     public static bool GetBypassRussianTraffic() => GetBool(KeyBypassRussianTraffic, defaultValue: true);
     public static bool SetBypassRussianTraffic(bool value) => SetBool(KeyBypassRussianTraffic, value);
+
+    public static bool GetSuperStrictMode() => GetBool(KeySuperStrictMode, defaultValue: false);
+    public static bool SetSuperStrictMode(bool value) => SetBool(KeySuperStrictMode, value);
 
     public static bool GetBlockOnVpnFail() => GetBool(KeyBlockOnVpnFail, defaultValue: false);
     public static bool SetBlockOnVpnFail(bool value) => SetBool(KeyBlockOnVpnFail, value);
@@ -1136,7 +1140,7 @@ public static class AndroidStorage
                 {
                     KeyLanguage, KeyTheme, KeyPerAppMode, KeyPerAppPackages,
                     KeyPerAppLastMode, KeyRoutingMode, KeyBypassRussianTraffic,
-                    KeyBlockOnVpnFail, KeyDnsStrategy, KeyBlockAds, KeyUpdateChannel,
+                    KeyBlockOnVpnFail, KeyDnsStrategy, KeyBlockAds, KeySuperStrictMode, KeyUpdateChannel,
                     KeyAutostartVpn, KeyAutostartZapret, KeyAutostartTgProxy,
                     KeyDpiBypassMode, KeyActiveProfile, KeyExternalControl,
                 };

@@ -289,6 +289,58 @@ public partial class AndroidApp
         var fullCard = MakeRadioCard(_settingsFullRadio,
             Localization.FullTunnelTitle, Localization.FullTunnelSubtitle);
 
+        _settingsSuperStrict = new Avalonia.Controls.CheckBox
+        {
+            IsChecked = AndroidStorage.GetSuperStrictMode(),
+            MinHeight = 0,
+            Padding = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 1, 0, 0),
+        };
+        _settingsSuperStrict.IsCheckedChanged += OnSettingsSuperStrictChanged;
+        var superStrictCard = MakeCheckboxCard(_settingsSuperStrict,
+            Localization.SuperStrictModeLabel, Localization.SuperStrictModeHint);
+
+        _settingsSuperStrictStatus = new TextBlock
+        {
+            FontSize = UiScale.Fs(11),
+            FontWeight = Avalonia.Media.FontWeight.SemiBold,
+            Foreground = GetBrush("AccentFgBrush"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var superStrictGuideText = new TextBlock
+        {
+            Text = global::Android.OS.Build.VERSION.SdkInt >= global::Android.OS.BuildVersionCodes.Q
+                ? Localization.SuperStrictAndroidGuide + "\n" + Localization.SuperStrictOverrideNotice
+                : Localization.SuperStrictAndroidUnsupportedApi + "\n" + Localization.SuperStrictOverrideNotice,
+            FontSize = UiScale.Fs(10),
+            Foreground = GetBrush("WarningFgBrush"),
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var openVpnSettingsBtn = new Button
+        {
+            Content = new TextBlock { Text = Localization.SuperStrictAndroidOpenSettings, TextWrapping = TextWrapping.Wrap },
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(10, 6),
+        };
+        openVpnSettingsBtn.Click += OnReliabilityAlwaysOnClicked;
+
+        _settingsSuperStrictGuideCard = new Border
+        {
+            IsVisible = AndroidStorage.GetSuperStrictMode(),
+            Padding = new Thickness(10, 8),
+            CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
+            Background = GetBrush("SurfaceSunkenBrush"),
+            BorderBrush = GetBrush("BorderDefaultBrush"),
+            BorderThickness = new Thickness(1),
+            Child = new StackPanel
+            {
+                Spacing = 6,
+                Children = { _settingsSuperStrictStatus, superStrictGuideText, openVpnSettingsBtn }
+            }
+        };
+        RefreshAndroidSuperStrictStatus();
+
         _settingsBypassRu = new Avalonia.Controls.CheckBox
         {
             IsChecked = AndroidStorage.GetBypassRussianTraffic(),
@@ -304,7 +356,7 @@ public partial class AndroidApp
         var stack = new StackPanel
         {
             Spacing = 10,
-            Children = { sectionTitle, description, splitCard, fullCard, bypassCard }
+            Children = { sectionTitle, description, superStrictCard, _settingsSuperStrictGuideCard, splitCard, fullCard, bypassCard }
         };
         return WrapSection(stack);
     }

@@ -68,7 +68,11 @@ public sealed class RouterBackend : IAsyncDisposable
         _profileFeature = new ProfileFeature(_storage, _logger);
         _rulesFeature = new RulesFeature(_storage, _logger);
         _customConfigFeature = new CustomConfigFeature(_storage, _logger);
-        _settingsFeature = new SettingsFeature(_storage, () => _session.SupportsDnsLockdown, _logger);
+        _settingsFeature = new SettingsFeature(
+            _storage,
+            () => _session.SupportsDnsLockdown,
+            _logger,
+            () => _session.SupportsSuperStrict);
         _diagnosticsFeature = new DiagnosticsFeature(() => string.Equals(_session.State, "connected", StringComparison.OrdinalIgnoreCase), _logger);
 
         _session.Changed += OnSessionChanged;
@@ -168,6 +172,8 @@ public sealed class RouterBackend : IAsyncDisposable
             activeServer,
             routingMode = settings.App?.RoutingMode?.ToLowerInvariant() ?? "split",
             routingAppsMode = settings.App?.RoutingAppsMode?.ToLowerInvariant() ?? "include",
+            superStrictMode = settings.App?.SuperStrictMode ?? false,
+            superStrictState = _session.SuperStrictState,
             configMode,
             busy = _busyState != 0,
             errorCode = _session.ErrorCode,
@@ -178,7 +184,8 @@ public sealed class RouterBackend : IAsyncDisposable
             {
                 connect = canConnect,
                 killSwitch = _session.SupportsKillSwitch,
-                dnsLockdown = _session.SupportsDnsLockdown
+                dnsLockdown = _session.SupportsDnsLockdown,
+                superStrict = _session.SupportsSuperStrict
             }
         };
     }
@@ -355,6 +362,29 @@ public sealed class RouterBackend : IAsyncDisposable
                 }
 
                 throw;
+            }
+        }
+        else
+        {
+            var updatedSettings = _storage.GetSettings();
+            var prevSs = SuperStrictPolicy.IsEnabled(previousSettings);
+            var nextSs = SuperStrictPolicy.IsEnabled(updatedSettings);
+            if (prevSs != nextSs)
+            {
+                if (nextSs)
+                {
+                    var guard = _session.EnsureSuperStrictGuardArmed(updatedSettings);
+                    if (!guard.Applied || !guard.Verified)
+                    {
+                        try { _storage.SaveSettings(previousSettings, committedRevision); }
+                        catch { }
+                        throw new RouterException("unsupported", guard.Error ?? "Super-strict OS enforcement could not be verified");
+                    }
+                }
+                else
+                {
+                    _session.ReleaseSuperStrictGuard();
+                }
             }
         }
 

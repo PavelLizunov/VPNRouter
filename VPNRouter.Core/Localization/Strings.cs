@@ -529,6 +529,34 @@ public static partial class Strings
     public static string StrictModeHint => Ru
         ? "Health check каждые 5 секунд вместо 30. Уменьшает окно потенциальной утечки трафика при крахе sing-box."
         : "Health check every 5 seconds instead of 30. Reduces the leak window if sing-box silently hangs.";
+
+    public static string SuperStrictModeLabel => Ru
+        ? "Суперстрогий режим"
+        : "Super-strict mode";
+    public static string SuperStrictModeHint => Ru
+        ? "Весь трафик идёт только через VPN; правила direct, обход по странам, исключения приложений и локальная сеть закрыты. Блокирующие правила действуют. При запуске, обрыве, перезапуске и остановке сеть блокируется до выключения режима."
+        : "Routes all traffic exclusively through VPN; direct rules, country bypass, app exclusions, and LAN are closed while block rules stay active. Blocks non-VPN traffic during startup, drops, restarts, and Stop until disabled.";
+    public static string SuperStrictOverrideNotice => Ru
+        ? "Суперстрогий режим активен: сохранённые правила direct, обход по странам, режим разделения, исключения приложений и доступ к локальной сети сохранены, но временно не действуют до выключения режима."
+        : "Super-strict mode is active: saved direct rules, country bypass, split routing, app exclusions, and LAN access are preserved but temporarily inactive until this mode is turned off.";
+    public static string SuperStrictStatusProtected => Ru
+        ? "Защищено (суперстрогий)"
+        : "Protected (Super-strict)";
+    public static string SuperStrictStatusBlocked => Ru
+        ? "Сеть заблокирована (суперстрогий)"
+        : "Network blocked (Super-strict)";
+    public static string SuperStrictStatusUnverified => Ru
+        ? "Защита ОС не подтверждена"
+        : "OS protection unverified";
+    public static string SuperStrictAndroidGuide => Ru
+        ? "Для гарантированной блокировки при обрыве на Android 10+ включите «Постоянная VPN» и «Блокировать подключения без VPN» в системных настройках VPN."
+        : "For verified leak blocking on Android 10+, enable Always-on VPN and Block connections without VPN in Android VPN settings.";
+    public static string SuperStrictAndroidOpenSettings => Ru
+        ? "Открыть настройки VPN Android"
+        : "Open Android VPN settings";
+    public static string SuperStrictAndroidUnsupportedApi => Ru
+        ? "Системная проверка блокировки без VPN требует Android 10 (API 29) или выше."
+        : "Verified OS lockdown requires Android 10 (API 29) or higher.";
     public static string MtuLabel => Ru
         ? "MTU TUN-интерфейса"
         : "TUN interface MTU";

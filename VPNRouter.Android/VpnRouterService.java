@@ -247,6 +247,26 @@ public final class VpnRouterService extends VpnService {
         return liveService == this && !ended && !stopRequested && commandServer != null;
     }
 
+    // Returns -1 below API 29 (verification API absent), 0 when unverified/not attached,
+    // bit 1 = isAlwaysOn(), bit 2 = isLockdownEnabled() (3 = both confirmed).
+    @androidx.annotation.Keep
+    public static int getLockdownStatus() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
+            return -1;
+        VpnRouterService service = attachedService;
+        if (service == null || service.ended)
+            return 0;
+        try {
+            int bits = 0;
+            if (service.isAlwaysOn()) bits |= 1;
+            if (service.isLockdownEnabled()) bits |= 2;
+            if (attachedService != service || service.ended) return 0;
+            return bits;
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
     // Android can return false when this app is not the current VPN owner.
     @androidx.annotation.Keep
     public static int getAlwaysOnStatus() {
@@ -1489,11 +1509,22 @@ public final class VpnRouterService extends VpnService {
             while (dnsServers.hasNext()) builder.addDnsServer(dnsServers.next());
         }
 
-        boolean isInclude = "include".equalsIgnoreCase(mode);
-        boolean isExclude = "exclude".equalsIgnoreCase(mode);
+        boolean superStrict = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getBoolean("super_strict_mode", false);
+        if (superStrict && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Log.i(LOG_TAG, "Super-strict mode active: alwaysOn=" + isAlwaysOn()
+                    + " lockdown=" + isLockdownEnabled());
+        }
 
-        List<String> profileIncludes = packageList(options.getIncludePackage());
-        List<String> profileExcludes = packageList(options.getExcludePackage());
+        boolean isInclude = !superStrict && "include".equalsIgnoreCase(mode);
+        boolean isExclude = !superStrict && "exclude".equalsIgnoreCase(mode);
+
+        List<String> profileIncludes = superStrict
+                ? java.util.Collections.emptyList()
+                : packageList(options.getIncludePackage());
+        List<String> profileExcludes = superStrict
+                ? java.util.Collections.emptyList()
+                : packageList(options.getExcludePackage());
         if (!profileIncludes.isEmpty() && !profileExcludes.isEmpty()) {
             throw new IllegalArgumentException("TUN cannot combine included and excluded applications");
         }
