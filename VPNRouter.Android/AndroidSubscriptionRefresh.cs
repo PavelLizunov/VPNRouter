@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
@@ -29,6 +30,10 @@ internal static class AndroidSubscriptionRefresh
     private const string ResolvedSource = "vpn_resolved_feed_source";
     private const string DnsttRowPrefix = "dnstt:";
     private const string ResolvedRoute = "vpn_resolved_feed_route";
+    internal const string PreparedCommand = "vpn_prepared_config_command";
+    internal const string PreparedSources = "vpn_prepared_config_sources";
+    internal const string LastGoodSources = "last_good_config_sources";
+    internal const string LastGoodRevision = "last_good_config_revision";
     internal const string UiCommand = "vpn_ui_command";
     internal const string CustomJson = "custom_config_json";
     internal const string CustomName = "custom_config_name";
@@ -47,7 +52,8 @@ internal static class AndroidSubscriptionRefresh
 
     private static readonly string[] RestoreCacheKeys =
     [
-        LastGoodConfig, LastGoodSource, "last_good_probe_managed_dnstt", "last_good_per_app_mode",
+        LastGoodConfig, LastGoodSource, LastGoodSources, LastGoodRevision,
+        "last_good_probe_managed_dnstt", "last_good_per_app_mode",
         "last_good_per_app_packages_lines", "last_good_per_app_source_prefs",
         "last_good_dns_tunnel_domain", "last_good_dns_tunnel_resolvers_lines", "last_good_dns_tunnel_cert",
         "last_good_dns_tunnel_port", "last_good_dns_tunnel_use_system_resolver",
@@ -66,6 +72,7 @@ internal static class AndroidSubscriptionRefresh
             [SelectedFeedId] = null, [SelectedFeedRow] = null, [FeedSelection] = null,
             [UiCommand] = null, [SupersededSelection] = null,
             [ResolvedCommand] = null, [ResolvedSource] = null, [ResolvedRoute] = null,
+            [PreparedCommand] = null, [PreparedSources] = null,
             [ImportRevision] = Guid.NewGuid().ToString("N"),
         };
         ClearRestoreCache(changes);
@@ -138,17 +145,10 @@ internal static class AndroidSubscriptionRefresh
 
     private static async Task<int> FetchAndSaveAsync(SubscriptionEntry candidate, Action<SubscriptionEntry, bool> persist)
     {
-        int count;
-        try
-        {
-            count = await Task.Run(() => SubscriptionFetcher.RefreshEntryAsync(candidate));
-        }
-        catch (Exception ex) when (ex is UnsupportedSubscriptionChainException or UnsupportedServerOptionException)
-        {
-            persist(candidate, true);
-            throw;
-        }
-        if (count > 0) persist(candidate, false);
+        var (count, option) = await Task.Run(() =>
+            SubscriptionFetcher.RefreshEntryWithRejectionAsync(candidate, logger: null, CancellationToken.None));
+        if (count > 0 || option != null) persist(candidate, option != null);
+        if (count == 0 && option != null) throw SubscriptionFetcher.CreateRejection(option);
         return count;
     }
 
@@ -190,13 +190,13 @@ internal static class AndroidSubscriptionRefresh
         // Only a command which already resolved this selection can have the old row in flight.
         // An unrelated refresh must leave a newer command still awaiting its own feed untouched.
         var resolved = read(ResolvedCommand);
-        var prepared = IsCurrentSelection(resolved, read) &&
-            (read("vpn_state_command") != resolved || read("vpn_state") == "connecting");
+        var prepared = IsPendingConnect(resolved, read);
         var resolvedFeed = prepared ? read(ResolvedSource) : null;
         var retained = prepared && resolvedFeed == null ? ReadRetainedManual(read) : null;
         var oldRows = affected.SelectMany(s => s.Servers ?? []).Where(row => row != null).ToList();
         var previousRows = affected[0].Servers ?? [];
-        var migrated = retiredPin == null && !retiredManual && selectingCommand == null && legacyPin && read(FeedSelection) == null &&
+        var migrated = retiredPin == null && !retiredManual && selectingCommand == null &&
+            (legacyPin || rejected) && read(FeedSelection) == null &&
             (read(SelectedFeedRow) != null || !string.IsNullOrEmpty(read(SelectedName))) &&
             ReadMode(read) == "subscribe" && ReadRetainedManual(read) == null &&
             FindFeedRow(subscriptions, read) is { } legacy && affected.Contains(legacy.Feed) ? legacy : null;
@@ -208,15 +208,15 @@ internal static class AndroidSubscriptionRefresh
             retiredPin.Feed.Servers.Add(retiredPin.Row);
 
         var updates = new Dictionary<string, string?>();
-        // Once a registration is replaced, a later rejection cannot identify its former standalone copies.
-        RemoveSupersededCopies(refreshed.Url, oldRows, subscriptions, read, options, updates,
-            preserveSelection: retiredManual || (superseded && !rejected), rejected: rejected);
         if (migrated != null)
         {
             BindFeed(updates, migrated.Feed, migrated.Row);
             updates[FeedSelection] = ManualSelection;
         }
-        bool selected = !rejected && selectingCommand != null && !superseded;
+        // Keep the migrated identity so the pin cannot rebind, but let cleanup clear a removed display name.
+        RemoveSupersededCopies(refreshed.Url, oldRows, subscriptions, read, options, updates,
+            preserveSelection: retiredManual || (superseded && !rejected), rejected: rejected);
+        bool selected = selectingCommand != null && !superseded && (!rejected || refreshed.Servers.Any(IsSupportedExit));
         if (selected)
         {
             affected[0].Enabled = true;
@@ -265,6 +265,22 @@ internal static class AndroidSubscriptionRefresh
              !refreshed.Servers.Any(row => SubscriptionEntry.RouteKey(row, refreshed.Servers) == resolvedRoute)) ||
             (retained != null && updates.ContainsKey(ManualUri) && read(SubscriptionUrl) == refreshed.Url))
             updates[SupersededSelection] = resolved;
+        if (rejected)
+        {
+            var prefix = CacheSource(refreshed.Url) + ":";
+            var allowed = new Lazy<HashSet<string>>(() => CacheRoutes(refreshed.Servers));
+            bool Revokes(string sources) => sources.Split('\n').Any(source => source.StartsWith(prefix, StringComparison.Ordinal) &&
+                !allowed.Value.Contains(source[prefix.Length..]));
+
+            var command = read(PreparedCommand);
+            if (IsPendingConnect(command, read) && read(PreparedSources) is { } preparedSources && Revokes(preparedSources))
+                updates[SupersededSelection] = command;
+            if (read(LastGoodConfig) != null && (read(LastGoodSources) is not { } lastGoodSources || Revokes(lastGoodSources)))
+            {
+                // An older snapshot has no proof of ownership. Rebuild it on the next successful Connect.
+                ClearRestoreCache(updates);
+            }
+        }
         updates[Subscriptions] = JsonSerializer.Serialize(subscriptions, options);
         commit(updates);
         return selected;
@@ -411,6 +427,9 @@ internal static class AndroidSubscriptionRefresh
 
     internal static bool IsCurrentSelection(string? command, Func<string, string?> read) =>
         command != null && command == read(UiCommand) && command != read(SupersededSelection);
+
+    private static bool IsPendingConnect(string? command, Func<string, string?> read) =>
+        IsCurrentSelection(command, read) && (read("vpn_state_command") != command || read("vpn_state") == "connecting");
 
     internal static string RowIdentity(VlessServerEntry row) =>
         (row.Dnstt == null ? string.Empty : DnsttRowPrefix) + SubscriptionEntry.RowKey(row);
@@ -600,6 +619,14 @@ internal static class AndroidSubscriptionRefresh
         var row = ResolveActiveServer(standalone, subscriptions, mode, read, commit, options);
         if (row == null) return null;
         SelectedSources.TryGetValue(row, out var source);
+        if (source is { Url: null } && !IsExplicitManual(read))
+        {
+            var identity = RowIdentity(row);
+            var copy = subscriptions.OfType<SubscriptionEntry>().SelectMany(feed => (feed.Servers ?? [])
+                .Where(candidate => candidate != null && RowIdentity(candidate) == identity)
+                .Select(candidate => FeedSource.Capture(feed, candidate))).FirstOrDefault();
+            source = copy ?? source;
+        }
         if (source?.Url != null || ReadRetainedManual(read) != null)
             commit(new Dictionary<string, string?>
             {
@@ -607,6 +634,22 @@ internal static class AndroidSubscriptionRefresh
                 [ResolvedSource] = source?.Url == null ? null : SourceIdentity(source.Id, source.Url),
                 [ResolvedRoute] = source?.Route
             });
+        return row;
+    }
+
+    internal static async Task<VlessServerEntry?> PrepareAndResolveAsync(Func<Task<string?>> prepare,
+        Func<bool> current, Func<VlessServerEntry?> resolve, Action<string?> rejected)
+    {
+        var error = await prepare();
+        if (!current()) return null;
+        if (error != null)
+        {
+            rejected(error);
+            return null;
+        }
+
+        var row = resolve();
+        if (row == null) rejected(null);
         return row;
     }
 
@@ -865,6 +908,103 @@ internal static class AndroidSubscriptionRefresh
 
     private static readonly ConditionalWeakTable<VlessServerEntry, FeedSource> SelectedSources = new();
 
+    private static string CacheSource(string url) => SourceIdentity(null, url);
+
+    private static HashSet<string> CacheRoutes(List<VlessServerEntry> rows) =>
+        rows.Where(row => row != null && !IsRetiredRow(row))
+            .Select(row => SubscriptionEntry.RouteKey(row, rows)).ToHashSet(StringComparer.Ordinal);
+
+    private static bool IsExplicitManual(Func<string, string?> read) =>
+        ReadMode(read) == "manual" && read(ManualUri) is { Length: > 0 };
+
+    private static string? IndependentManualIdentity(Func<string, string?> read) =>
+        ReadRetainedManualUri(read) == null && ServerUriParser.TryParse(read(ManualUri) ?? string.Empty) is { } manual
+            ? RowIdentity(manual) : null;
+
+    internal static Func<SingBoxConfig, string> CaptureSources(VlessServerEntry selected,
+        List<SubscriptionEntry> subscriptions, Func<string, string?> read)
+    {
+        SelectedSources.TryGetValue(selected, out var origin);
+        bool explicitManual = IsExplicitManual(read);
+        var manualIdentity = IndependentManualIdentity(read);
+        var retained = ReadRetainedManual(read);
+        string? retainedSource = null;
+        if (retained != null && read(SubscriptionUrl) is { } url)
+        {
+            var route = SubscriptionEntry.RouteKey(retained, [retained]);
+            retained.UseAsSingleOutbound = true;
+            if (RowIdentity(selected) == RowIdentity(retained))
+                retainedSource = CacheSource(url) + ":" + route;
+        }
+
+        return config =>
+        {
+            var sources = new HashSet<string>(StringComparer.Ordinal);
+            var cached = subscriptions.OfType<SubscriptionEntry>().SelectMany(feed =>
+                (feed.Servers ?? []).OfType<VlessServerEntry>().Select(row => new FeedRow(feed, row))).ToLookup(item => item.Row);
+            var copies = new Lazy<ILookup<string, FeedRow>>(() => cached.SelectMany(group => group)
+                .ToLookup(item => RowIdentity(item.Row), StringComparer.Ordinal));
+            var rows = config.Outbounds.Select(outbound => outbound.SourceServer)
+                .Concat((config.Endpoints ?? []).Select(endpoint => endpoint.SourceServer)).OfType<VlessServerEntry>().Distinct();
+            foreach (var row in rows)
+            {
+                if (ReferenceEquals(row, selected))
+                {
+                    if (origin?.Url is { } sourceUrl)
+                    {
+                        sources.Add(CacheSource(sourceUrl) + ":" + origin.Route);
+                        continue;
+                    }
+                    if (retainedSource != null)
+                    {
+                        sources.Add(retainedSource);
+                        continue;
+                    }
+                }
+
+                var owners = cached[row];
+                if (!owners.Any() && origin != null && !explicitManual)
+                {
+                    // A legacy standalone projection can also be emitted by the generator.
+                    var identity = RowIdentity(row);
+                    if (identity != manualIdentity) owners = copies.Value[identity];
+                }
+                foreach (var owner in owners)
+                    sources.Add(CacheSource(owner.Feed.Url) + ":" + SubscriptionEntry.RouteKey(owner.Row, owner.Feed.Servers));
+            }
+            return string.Join('\n', sources.Order(StringComparer.Ordinal));
+        };
+    }
+
+    internal static bool SavePreparedConnect(string command, string sources, Func<List<SubscriptionEntry>> getFeeds,
+        Func<string, string?> read, Action<IReadOnlyDictionary<string, string?>> commit)
+    {
+        if (!IsCurrentSelection(command, read)) return false;
+        if (sources.Length > 0 && !SourcesAvailable(sources, getFeeds(), read))
+            throw new InvalidOperationException("A prepared subscription route is no longer available.");
+        commit(new Dictionary<string, string?>
+        {
+            [PreparedCommand] = command,
+            [PreparedSources] = sources,
+        });
+        return true;
+    }
+
+    private static bool SourcesAvailable(string sources, List<SubscriptionEntry> subscriptions, Func<string, string?> read)
+    {
+        var missing = sources.Split('\n').ToHashSet(StringComparer.Ordinal);
+        foreach (var feed in subscriptions.Where(feed => feed is { Servers: not null }))
+        {
+            var prefix = CacheSource(feed.Url) + ":";
+            if (missing.Any(source => source.StartsWith(prefix, StringComparison.Ordinal)))
+                foreach (var route in CacheRoutes(feed.Servers))
+                    missing.Remove(prefix + route);
+        }
+        if (missing.Count > 0 && ReadRetainedManual(read) is { } retained && read(SubscriptionUrl) is { } url)
+            missing.Remove(CacheSource(url) + ":" + SubscriptionEntry.RouteKey(retained, [retained]));
+        return missing.Count == 0;
+    }
+
     internal static string? PreparePool(VlessConfig config, VlessServerEntry selected, List<VlessServerEntry> standalone,
         List<SubscriptionEntry> subscriptions, string mode, Func<string, string?> read, JsonSerializerOptions options,
         bool autoSelect = true)
@@ -992,6 +1132,7 @@ internal static class AndroidSubscriptionRefresh
         current.Servers = [.. refreshed.Servers];
         current.LastServerCount = refreshed.LastServerCount;
         current.LastRefreshedAt = refreshed.LastRefreshedAt;
+        current.CacheRejected = refreshed.CacheRejected;
         if (refreshed.UserInfo != null) current.UserInfo = refreshed.UserInfo;
     }
 

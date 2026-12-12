@@ -129,19 +129,38 @@ internal sealed class SubscriptionRejectionJournal(string settingsPath)
         }
 
         var revoked = app.Subscriptions.Where(feed => feed.Enabled && HasRevokedFeedCache(feed)).ToList();
-        if (revoked.Count == 0) return false;
+        var legacyRevoked = !string.IsNullOrWhiteSpace(app.SubscriptionUrl) && IsCacheRevoked(app.SubscriptionUrl, null);
+        var previous = new SubscriptionCacheProjection(revoked.Select(feed => feed.Servers)
+            .Concat(legacyRevoked ? [app.SubscriptionServers] : Array.Empty<List<VlessServerEntry>>()));
+        if (!RetireCaches(settings, app.Subscriptions, revoked.Contains, legacyRevoked)) return false;
 
-        var chain = SubscriptionChainSelection.Capture(app, fallbackName: settings.Vless?.ActiveServer);
+        previous.RemoveMirrors(settings.Vless, SubscriptionCacheProjection.FromRegistered(app, app.Subscriptions,
+            feed => !HasRevokedFeedCache(feed), includeLegacy: !legacyRevoked));
+        return true;
+    }
+
+    internal static bool RetireCaches(AppSettings settings, IReadOnlyList<SubscriptionEntry> feeds,
+        Func<SubscriptionEntry, bool> isRevoked, bool legacyRevoked)
+    {
+        var app = settings.App;
+        var revoked = feeds.Where(feed => HasCachedPayload(feed) && isRevoked(feed)).ToList();
+        var retireLegacy = legacyRevoked && app.SubscriptionServers.Any(row => !row.IsRetiredDnsTunnel());
+        if (revoked.Count == 0 && !retireLegacy) return false;
+
+        var chain = SubscriptionChainSelection.Capture(app, feeds, fallbackName: settings.Vless?.ActiveServer);
+        var legacyPin = SubscriptionCacheUpdate.CaptureLegacyVlessPin(app, feeds, settings.Vless?.ActiveServer);
         foreach (var feed in revoked)
         {
             // A retired identity is still needed to refuse a saved selection after cache eviction.
             feed.Servers = feed.Servers.Where(row => row.IsRetiredDnsTunnel()).ToList();
             feed.LastServerCount = 0;
             feed.CacheRejected = true;
-            if (string.Equals(feed.Url, app.SubscriptionUrl, StringComparison.Ordinal))
-                app.SubscriptionServers = (app.SubscriptionServers ?? []).Where(row => row.IsRetiredDnsTunnel()).ToList();
         }
+        if (retireLegacy)
+            app.SubscriptionServers = app.SubscriptionServers.Where(row => row.IsRetiredDnsTunnel()).ToList();
         if (chain != null && revoked.Any(feed => feed.Id == chain.FeedId)) chain.KeepUnavailablePin(app);
+        if (app.SubscriptionPreference == null && legacyPin != null && revoked.Any(feed => feed.Id == legacyPin.FeedId))
+            app.SubscriptionPreference = legacyPin;
         return true;
     }
 

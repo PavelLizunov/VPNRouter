@@ -376,7 +376,7 @@ public partial class MainWindowViewModel
 
                 cancellationToken.ThrowIfCancellationRequested();
 
-                if (RejectionJournal?.RetireRevokedCaches(capturedSettings) == true)
+                if (RejectionJournal?.RetireRevokedCaches(capturedSettings) == true || !CanSubmitDesktopSettings(capturedSettings))
                     throw new UnsupportedServerOptionException("previously rejected subscription cache");
 
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

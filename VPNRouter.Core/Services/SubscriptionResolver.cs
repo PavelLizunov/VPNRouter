@@ -45,11 +45,27 @@ public static class SubscriptionResolver
             if (enabled.Count > 0)
             {
                 logger?.Information("[SubscriptionResolver] Refreshing {Count} subscription(s)...", enabled.Count);
-                var updates = await Task.WhenAll(enabled.Select(s => SubscriptionCacheUpdate.FetchAsync(s, logger, ct, journal)));
-                ct.ThrowIfCancellationRequested();
-                var chain = SubscriptionChainSelection.Capture(settings.App);
-                var rejection = updates.Select(update => update.RejectedOption).FirstOrDefault(option => option != null);
-                if (!SubscriptionCacheUpdate.TryPublish(updates, settings.App.Subscriptions, chain, out var selected))
+                var rejections = new SubscriptionCacheUpdate.RejectionScope(settings.App, settings.App.Subscriptions);
+                SubscriptionChainSelection? chain;
+                VlessServerEntry? selected;
+                string? rejection;
+                bool published;
+                try
+                {
+                    var updates = await Task.WhenAll(enabled.Select(s => SubscriptionCacheUpdate.FetchAsync(s, logger, ct, journal, rejections)));
+                    ct.ThrowIfCancellationRequested();
+                    chain = SubscriptionChainSelection.Capture(settings.App);
+                    rejection = updates.Select(update => update.RejectedOption).FirstOrDefault(option => option != null);
+                    published = SubscriptionCacheUpdate.TryPublish(updates, settings.App.Subscriptions, chain, out selected,
+                        settings.App, rejections);
+                }
+                finally
+                {
+                    rejections.Retire(settings, settings.App.Subscriptions);
+                    if (rejections.RejectedProjection() is { } previous)
+                        previous.RemoveMirrors(settings.Vless, rejections.RetainedProjection(settings.App, settings.App.Subscriptions));
+                }
+                if (!published)
                 {
                     if (rejection != null) throw SubscriptionFetcher.CreateRejection(rejection);
                     logger?.Warning("[SubscriptionResolver] Rejected feed replacement, retaining the registered cache");
@@ -58,6 +74,9 @@ public static class SubscriptionResolver
                             enabled.SelectMany(s => s.Servers)) ?? throw new UnsupportedSubscriptionChainException();
                 }
                 if (rejection != null && (chain != null && selected == null ||
+                    VlessSecurityOptions.IsRejection(rejection) && chain == null &&
+                        SubscriptionServerPreference.For(settings.App) is { } current &&
+                        current.Preferred(settings.App) == null ||
                     !HasSubscriptionExit(settings.App)))
                 {
                     if (selected == null) chain?.KeepUnavailablePin(settings.App);
