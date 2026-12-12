@@ -103,6 +103,50 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
         return starts;
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelGeneratedDnsttPreparationLeavesLiveAndSavedGrantUnchanged(bool lateResponse)
+    {
+        var oldLink = Link(OldDomain, 'a');
+        var feed = FeedEntry(Feed, ServerUriParser.Parse(oldLink));
+        var store = new InMemorySettingsStore();
+        store.Save(GeneratedSettings(ServerUriParser.Parse(oldLink), feed), AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(new SerializingSettingsStore(store));
+        var starts = CaptureStarts(vm);
+        var http = new ControlledSubscriptionResponse(new FakeHttpClient().Setup(Feed, Link(NewDomain, 'b')), lateResponse);
+        SubscriptionFetcher.Http = http;
+        var timeout = TimeSpan.FromSeconds(10);
+        var ct = TestContext.Current.CancellationToken;
+        var connect = vm.SmpToggleConnectCommand.ExecuteAsync(null);
+        try
+        {
+            var requestToken = await http.Request.WaitAsync(timeout, ct);
+            var before = store.SaveCount;
+            Assert.True(vm.SmpSubscriptionsRefreshing);
+            vm.CancelSimpleConnectCommand.Execute(null);
+            Assert.True(requestToken.IsCancellationRequested);
+            if (lateResponse) http.Release();
+            await connect.WaitAsync(timeout, ct);
+
+            Assert.Equal(OldDomain, vm.SelectedServer!.SourceEntry.Dnstt!.Domain);
+            Assert.Equal(OldDomain, Assert.Single(Assert.Single(vm.Subscriptions).UnderlyingEntry.Servers).Dnstt!.Domain);
+            var saved = Recovery(store);
+            Assert.Equal(OldDomain, Active(saved).Dnstt!.Domain);
+            Assert.Equal(OldDomain, Assert.Single(Assert.Single(saved.App.Subscriptions).Servers).Dnstt!.Domain);
+            Assert.Equal(before, store.SaveCount);
+            Assert.Empty(starts);
+            Assert.False(vm.SmpSubscriptionsRefreshing);
+            Assert.False(vm.SimpleCtaIsConnecting);
+            Assert.False(vm.IsConnected);
+            Assert.Equal(Core.Localization.Strings.NotConnected, vm.StatusText);
+        }
+        finally
+        {
+            http.Release();
+        }
+    }
+
     [AvaloniaFact]
     public async Task PastedStaleGrantIsConsumedAndKeepsTheRotatedRowAndManualRows()
     {

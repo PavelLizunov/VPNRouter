@@ -310,12 +310,26 @@ public class MacPrivilegedSourceContractTests
                 $"Installed file {path} must be checked before publishing the rule.");
         }
 
-        var armRollback = script.IndexOf("policy_pending=1", StringComparison.Ordinal);
+        var armRollback = script.IndexOf("bundle_pending=1", StringComparison.Ordinal);
         var probe = script.IndexOf("probe_output=", StringComparison.Ordinal);
-        var commit = script.LastIndexOf("policy_pending=0", StringComparison.Ordinal);
-        Assert.True(armRollback > replaceHelper && armRollback < publishRule && publishRule < probe && probe < commit,
+        var commit = script.LastIndexOf("bundle_pending=0", StringComparison.Ordinal);
+        Assert.True(armRollback > secondCheck && armRollback < replaceHelper && publishRule < probe && probe < commit,
             "Rollback stays armed until the installed helper reports readiness.");
-        Assert.Contains("[ \"$policy_pending\" -eq 1 ] && [ ! -e \"$policy_tmp\" ] && ! rm -f \"$policy_path\"", script,
+        var backup = script.IndexOf(".install-backup.XXXXXX", StringComparison.Ordinal);
+        Assert.True(backup > secondCheck && backup < armRollback);
+        Assert.Contains("umask 077", script, StringComparison.Ordinal);
+        foreach (var (target, stage, name) in new[]
+        {
+            ("HELPER_DEST", "helper_tmp", "helper"),
+            ("ROOT_BIN", "singbox_tmp", "sing-box"),
+            ("MANIFEST", "manifest_tmp", "manifest"),
+            ("policy_path", "policy_tmp", "policy"),
+        })
+        {
+            Assert.Contains($"backup_artifact \"${target}\" {name}", script[backup..armRollback], StringComparison.Ordinal);
+            Assert.Contains($"restore_artifact \"${target}\" \"${stage}\" {name}", script, StringComparison.Ordinal);
+        }
+        Assert.Contains("cp -p \"$backup_dir/$name\" \"$staged\" && /bin/mv -f \"$staged\" \"$dest\"", script,
             StringComparison.Ordinal);
     }
 

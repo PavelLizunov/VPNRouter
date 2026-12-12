@@ -117,8 +117,11 @@ if ($InstallService -or $RestartService) {
     }
     $owned = Get-OwnMainService
     if ($owned) {
-        try { Start-Service -InputObject $owned } finally { $owned.Dispose() }
-    } elseif ($InstallService) {
+        try {
+            if ($owned.Status -eq 'StopPending') { $owned.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(10)) }
+            Start-Service -InputObject $owned
+        } finally { $owned.Dispose() }
+    } else {
         throw 'A different or unverifiable VPNRouter service is already registered.'
     }
     exit 0
@@ -141,46 +144,67 @@ foreach ($p in $targets) {
 
 if ($DesktopOnly) { exit 0 }
 
-if ($DataDir) {
-    $owned = Get-OwnMainService
-    if ($owned) {
-        try {
-            $status = $owned.Status
-            if ($status -ne 'Stopped') {
-                $restartAfterInstall = $status -ne 'StopPending'
-                if ($restartAfterInstall) { Stop-Service -InputObject $owned }
-                $owned.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(10))
-            }
-            if ($RemoveService) {
-                $current = Get-CimInstance Win32_Service -Filter "Name='VPNRouter'"
-                if ($current -and (Test-ServiceImage $current.PathName $serviceExe)) {
-                    & (Join-Path ([Environment]::SystemDirectory) 'sc.exe') delete VPNRouter | Out-Null
-                    if ($LASTEXITCODE -notin @(0,1072)) { throw 'Could not delete the verified VPNRouter service.' }
+try {
+    if ($DataDir) {
+        $owned = Get-OwnMainService
+        if ($owned) {
+            try {
+                $status = $owned.Status
+                if ($status -ne 'Stopped') {
+                    $restartAfterInstall = $status -ne 'StopPending'
+                    if ($restartAfterInstall) { Stop-Service -InputObject $owned }
+                    $owned.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(10))
                 }
+                if ($RemoveService) {
+                    $current = Get-CimInstance Win32_Service -Filter "Name='VPNRouter'"
+                    if ($current -and (Test-ServiceImage $current.PathName $serviceExe)) {
+                        & (Join-Path ([Environment]::SystemDirectory) 'sc.exe') delete VPNRouter | Out-Null
+                        if ($LASTEXITCODE -notin @(0,1072)) { throw 'Could not delete the verified VPNRouter service.' }
+                    }
+                }
+            } finally { $owned.Dispose() }
+        }
+    }
+
+    foreach ($p in $targets) {
+        if ([string]::Equals($p.ExecutablePath, $desktopExe, [StringComparison]::OrdinalIgnoreCase) -or
+            [string]::Equals($p.ExecutablePath, $serviceExe, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $null = Stop-InstallProcess $p
+    }
+
+    if ($targets) { Start-Sleep -Milliseconds 800 }
+
+    # The split-tunnel kernel driver that VPNRouter installs from <InstallDir>\app\driver stays loaded after the app is killed and
+    # locks its .sys file, so the installer could neither delete nor replace it ("DeleteFile: code 5, access denied"). Stop it
+    # (only when its file lives in the install folder: a Mullvad client or another copy keeps its own driver); it starts on demand.
+    $driver = Get-CimInstance Win32_SystemDriver -Filter "Name='mullvad-split-tunnel'"
+    if ($DataDir -and $driver -and $driver.State -ne 'Stopped' -and ((([string]$driver.PathName) -replace '^\\\?\?\\', '').Trim('"') -eq (Join-Path $app 'driver\mullvad-split-tunnel.sys'))) {
+        Write-Output 'Stopping the split-tunnel driver'
+        Stop-Service -Name 'mullvad-split-tunnel'
+        $driverStopped = $false
+        for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Milliseconds 500
+            if ((Get-CimInstance Win32_SystemDriver -Filter "Name='mullvad-split-tunnel'").State -eq 'Stopped') {
+                $driverStopped = $true
+                break
             }
-        } finally { $owned.Dispose() }
+        }
+        if (!$driverStopped) { throw 'Timed out waiting for the split-tunnel driver to stop.' }
     }
-}
-
-foreach ($p in $targets) {
-    if ([string]::Equals($p.ExecutablePath, $desktopExe, [StringComparison]::OrdinalIgnoreCase) -or
-        [string]::Equals($p.ExecutablePath, $serviceExe, [StringComparison]::OrdinalIgnoreCase)) { continue }
-    $null = Stop-InstallProcess $p
-}
-
-if ($targets) { Start-Sleep -Milliseconds 800 }
-
-# The split-tunnel kernel driver that VPNRouter installs from <InstallDir>\app\driver stays loaded after the app is killed and
-# locks its .sys file, so the installer could neither delete nor replace it ("DeleteFile: code 5, access denied"). Stop it
-# (only when its file lives in the install folder: a Mullvad client or another copy keeps its own driver); it starts on demand.
-$driver = Get-CimInstance Win32_SystemDriver -Filter "Name='mullvad-split-tunnel'"
-if ($DataDir -and $driver -and $driver.State -ne 'Stopped' -and ((([string]$driver.PathName) -replace '^\\\?\?\\', '').Trim('"') -eq (Join-Path $app 'driver\mullvad-split-tunnel.sys'))) {
-    Write-Output 'Stopping the split-tunnel driver'
-    Stop-Service -Name 'mullvad-split-tunnel'
-    for ($i = 0; $i -lt 20; $i++) {
-        if ((Get-CimInstance Win32_SystemDriver -Filter "Name='mullvad-split-tunnel'").State -eq 'Stopped') { break }
-        Start-Sleep -Milliseconds 500
+} catch {
+    if ($restartAfterInstall -and !$RemoveService) {
+        try {
+            $owned = Get-OwnMainService
+            if (!$owned) { throw 'Could not verify the previous VPNRouter service.' }
+            try {
+                if ($owned.Status -eq 'StopPending') { $owned.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(10)) }
+                Start-Service -InputObject $owned
+            } finally { $owned.Dispose() }
+        } catch {
+            Write-Warning "Could not restore the previous VPNRouter service: $($_.Exception.Message)"
+        }
     }
+    throw
 }
 
 if ($restartAfterInstall) { exit 10 }

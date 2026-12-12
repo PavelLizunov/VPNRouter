@@ -23,6 +23,10 @@ public static partial class ConfigGenerator
         => SelectTunStack(OperatingSystem.IsMacOS(), OperatingSystem.IsLinux());
 
     internal const int AwgEndpointMtu = 1420;
+    private const string Ipv6TunAddress = "fdfe:dcba:9876::1/126";
+
+    private static bool UsesDualStack(AppSettings settings) =>
+        settings.Tun.Ipv6Enabled && !settings.App.ForceIpv4Only;
 
     internal static List<string> ResolveEffectiveAppProcesses(
         IEnumerable<string> resolvedProcessNames,
@@ -100,6 +104,9 @@ public static partial class ConfigGenerator
             out bool proxyIsUdpNativeOutbound, isServerAlive);
         var proxyIsUdpNative = endpoints != null && endpoints.Count > 0;
         var proxyCarriesUdpNatively = proxyIsUdpNative || proxyIsUdpNativeOutbound;
+        var tunAddresses = new List<string> { settings.Tun.Ipv4Address };
+        if (UsesDualStack(settings))
+            tunAddresses.Add(Ipv6TunAddress);
 
         var config = new SingBoxConfig
         {
@@ -110,10 +117,10 @@ public static partial class ConfigGenerator
                 Output = logPath
             },
             Dns = BuildDns(profile, appsProcessList, settings, isExcludeMode, strictDnsOverride, proxyIsUdpNative),
-            Inbounds = BuildInbounds(settings, proxyIsUdpNative),
+            Inbounds = BuildInbounds(settings, tunAddresses, proxyIsUdpNative),
             Outbounds = outbounds,
             Endpoints = endpoints,
-            Route = BuildRoute(profile, appsProcessList, settings.Tun.Ipv4Address, settings.App.RoutingMode,
+            Route = BuildRoute(profile, appsProcessList, tunAddresses, settings.App.RoutingMode,
                 hasUdpProxy, isExcludeMode, settings.App.BlockQuicOnTcpProxy,
                 proxyIsUdpNative: proxyCarriesUdpNatively, tcpOnlyProxy: outbounds.Any(outbound => outbound.Tag == "dnstt-transport")),
             Experimental = new SingBoxExperimental
@@ -170,18 +177,23 @@ public static partial class ConfigGenerator
     private const int LinuxIproute2TableIndex = 2350;
     private const int LinuxIproute2RuleIndex = 8900;
 
-    private static List<SingBoxInbound> BuildInbounds(AppSettings settings, bool proxyIsUdpNative = false)
+    internal static string GetTunInterfaceName(TunSettings tun) =>
+        OperatingSystem.IsMacOS() ? "utun99" : tun.InterfaceName;
+
+    private static List<SingBoxInbound> BuildInbounds(AppSettings settings, List<string> addresses, bool proxyIsUdpNative)
     {
         var routeExcludes = settings.Tun.GetEffectiveRouteExcludeAddress();
         var mtu = NormalizeTunMtu(settings.Tun.Mtu);
+        if (UsesDualStack(settings))
+            mtu = Math.Max(mtu, TunSettings.MinimumIpv6Mtu);
         return new List<SingBoxInbound>
         {
             new()
             {
                 Type                    = "tun",
                 Tag                     = "tun-in",
-                InterfaceName           = OperatingSystem.IsMacOS() ? "utun99" : settings.Tun.InterfaceName,
-                Address                 = new List<string> { settings.Tun.Ipv4Address },
+                InterfaceName           = GetTunInterfaceName(settings.Tun),
+                Address                 = addresses,
                 Mtu                     = proxyIsUdpNative
                                             ? Math.Min(mtu, AwgEndpointMtu)
                                             : mtu,

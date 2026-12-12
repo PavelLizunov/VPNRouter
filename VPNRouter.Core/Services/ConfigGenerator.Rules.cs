@@ -40,7 +40,7 @@ public static partial class ConfigGenerator
             Path = localPath,
         });
 
-        config.Dns.Rules.Insert(0, new DnsRule
+        config.Dns.Rules.Insert(FindDnsRulesInsertionPoint(config), new DnsRule
         {
             RuleSet = new List<string> { AdBlockRuleSetTag },
             Action = "reject"
@@ -110,12 +110,14 @@ public static partial class ConfigGenerator
             }
 
             routes.Add(route);
-            if ((route.Action == "reject" && IsDomainTypeForDns(rule.Type)) ||
-                (route.Outbound == "proxy" && route.RuleSet != null && IsDomainTypeForDns(rule.Type)))
+            if (IsDomainTypeForDns(rule.Type))
             {
+                // Use the existing DNS default for direct rules, including in strict DNS mode.
+                var server = route.Outbound == "proxy" ? "vpn-dns" : config.Dns.Final;
+                if (route.Action != "reject" && server == null) continue;
                 dnsRules.Add(new DnsRule
                 {
-                    Action = route.Action, Server = route.Outbound == "proxy" ? "vpn-dns" : null,
+                    Action = route.Action, Server = route.Action == "reject" ? null : server,
                     Domain = route.Domain, DomainSuffix = route.DomainSuffix,
                     DomainKeyword = route.DomainKeyword, RuleSet = route.RuleSet,
                 });
@@ -125,8 +127,12 @@ public static partial class ConfigGenerator
         if (entries.Count > 0)
             (config.Route.RuleSet ??= []).AddRange(entries);
         config.Route.Rules.InsertRange(FindCustomRulesInsertionPoint(config), routes);
-        config.Dns.Rules.InsertRange(0, dnsRules);
+        config.Dns.Rules.InsertRange(FindDnsRulesInsertionPoint(config), dnsRules);
     }
+
+    // Keep the global query-type rejection ahead of rules that select a resolver.
+    private static int FindDnsRulesInsertionPoint(SingBoxConfig config) =>
+        config.Dns.Rules.FirstOrDefault() is { Action: "reject", QueryType: not null } ? 1 : 0;
 
     private static int FindCustomRulesInsertionPoint(SingBoxConfig config)
     {
@@ -286,7 +292,7 @@ public static partial class ConfigGenerator
             Path = geoSitePath
         });
 
-        config.Dns.Rules.Insert(0, new DnsRule
+        config.Dns.Rules.Insert(FindDnsRulesInsertionPoint(config), new DnsRule
         {
             RuleSet = new List<string> { GeoSiteRuleSetTag },
             Action = "route",

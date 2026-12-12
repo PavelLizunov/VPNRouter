@@ -888,7 +888,7 @@ public sealed class SimpleConnectStatusTests
                     Assert.Equal(Strings.SmpAutoPickChecking, BoundText(view.Page, "ConnectionDetails"));
                     Assert.Empty(starts);
                     if (scenario == "verified") view.Capture("simple-home-connect-checking-360");
-                    if (scenario == "network-changed") vm.OnAutoPickNetworkChanged(null, EventArgs.Empty);
+                    if (scenario == "network-changed") vm.InvalidateAutoPickNetwork();
                     if (scenario == "revoked")
                         new SubscriptionRejectionJournal(journalPath).Record(new(feed, feed.Servers, feed, true,
                             "Hysteria2 pinSHA256", feed.LastRefreshedAt));
@@ -2196,12 +2196,12 @@ public sealed class SimpleConnectStatusTests
         vm.CategoryProbe = (row, _, _) =>
         {
             var verified = row.Name == alternative.Name;
-            if (verified && changeAt == "probe") vm.OnAutoPickNetworkChanged(null, EventArgs.Empty);
+            if (verified && changeAt == "probe") vm.InvalidateAutoPickNetwork();
             return Task.FromResult(new DeepVerifyResult(verified, 25, null, null));
         };
         var before = store.SaveCount;
         if (changeAt == "publish")
-            store.BeforeConditionalPublish = () => vm.OnAutoPickNetworkChanged(null, EventArgs.Empty);
+            store.BeforeConditionalPublish = vm.InvalidateAutoPickNetwork;
 
         var result = await vm.ConfirmVerifiedServerAsync(TestContext.Current.CancellationToken);
         var saved = changeAt == "accepted";
@@ -2210,7 +2210,7 @@ public sealed class SimpleConnectStatusTests
         {
             Assert.NotNull(result);
             Assert.NotNull(vm.AutoPickResult);
-            vm.OnAutoPickNetworkChanged(null, EventArgs.Empty);
+            vm.InvalidateAutoPickNetwork();
         }
         Assert.Null(vm.AutoPickResult);
         Assert.Equal(saved, vm.AutoPickSelected);
@@ -2429,7 +2429,7 @@ public sealed class SimpleConnectStatusTests
                 probes.Enqueue(row.Server);
                 if (row.Server != servers[0].Server)
                 {
-                    if (result == "network-interrupted") vm.OnAutoPickNetworkChanged(null, EventArgs.Empty);
+                    if (result == "network-interrupted") vm.InvalidateAutoPickNetwork();
                     if (result == "intent-interrupted")
                         await Dispatcher.UIThread.InvokeAsync(() => vm.ConnectionIntentIndex = 3);
                 }
@@ -3128,8 +3128,70 @@ public sealed class SimpleConnectStatusTests
         }
     }
 
-    [AvaloniaFact]
-    public async Task RankedConnectRetryReusesCompletedProbesWithinOneClick()
+    [AvaloniaTheory]
+    [InlineData(0, 1, "TCP", "UDP")]
+    [InlineData(1, 3, "UDP", "TCP")]
+    public async Task AutoPickRanksForPickerIntentAndRechecksWhenConnectIntentChanges(
+        int pickerIntent, int connectIntent, string pickedName, string connectedName)
+    {
+        var tcp = Entry("TCP", "tcp.invalid");
+        var udp = Entry("UDP", "udp.invalid");
+        udp.Protocol = "hysteria2";
+        udp.Password = "test-only";
+        var feed = new SubscriptionEntry { Url = "https://feed.invalid/intent", Servers = [tcp, udp] };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        vm.AutoPickInterfaces = () => [];
+        var oldHttp = SubscriptionFetcher.Http;
+        var probes = new ConcurrentQueue<string>();
+        var ct = TestContext.Current.CancellationToken;
+        try
+        {
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, "", statusCode: 503);
+            vm.CategoryProbe = (row, _, _) =>
+            {
+                probes.Enqueue(row.Name);
+                return Task.FromResult(new DeepVerifyResult(true, row.Server == tcp.Server ? 20 : 90, null, null));
+            };
+            vm.ConnectionIntentIndex = pickerIntent;
+            var picked = await vm.ConfirmVerifiedServerAsync(ct);
+            Assert.Equal(pickedName, picked?.Row.Name);
+            Assert.NotNull(vm.AutoPickResult);
+
+            probes.Clear();
+            vm.ConnectionIntentIndex = connectIntent;
+            Assert.Null(vm.AutoPickResult);
+            Assert.True(vm.AutoPickSelected);
+            AppSettings? submitted = null;
+            vm.SimpleTunnelStart = (snapshot, _, _) =>
+            {
+                submitted = snapshot;
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+            };
+
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(ct);
+
+            Assert.True(vm.IsConnected);
+            Assert.Equal(connectedName, Assert.IsType<AppSettings>(submitted).App.ActiveSubscriptionServer);
+            Assert.Equal(connectedName, vm.AutoPickResult?.Row.Name);
+            Assert.Equal(new[] { "TCP", "UDP" }, probes.Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            SubscriptionFetcher.Http = oldHttp;
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("owned-tun", false)]
+    [InlineData("uplink-address", true)]
+    [InlineData("uplink-gateway", true)]
+    public async Task RankedConnectRetryReusesCompletedProbesOnlyOnTheSameUplink(string change, bool invalidate)
     {
         var servers = Enumerable.Range(1, 5)
             .Select(index => Entry($"Server {index}", $"ranked{index}.invalid")).ToArray();
@@ -3139,6 +3201,7 @@ public sealed class SimpleConnectStatusTests
             LastRefreshedAt = DateTimeOffset.UtcNow,
         };
         var settings = new AppSettings();
+        settings.Tun.InterfaceName = "VPNRouter-Test-TUN";
         settings.App.UiMode = "simple";
         settings.App.ConfigMode = "subscribe";
         settings.App.ConnectionIntent = "compatibility";
@@ -3150,6 +3213,24 @@ public sealed class SimpleConnectStatusTests
         var store = new InMemorySettingsStore();
         store.Save(settings, AppPaths.ConfigYamlPath);
         using var vm = CreateVm(store);
+        var tunName = OperatingSystem.IsMacOS() ? "utun99" : settings.Tun.InterfaceName;
+        var physicalAddress = "192.0.2.10/24";
+        var physicalGateway = "192.0.2.1";
+        var ownedTunPresent = false;
+        var tunStateRead = false;
+        IEnumerable<(string Name, Func<string> ReadState)> ReadInterfaces()
+        {
+            yield return ("uplink", () => $"{physicalAddress}|{physicalGateway}");
+            if (ownedTunPresent)
+            {
+                yield return (tunName, () =>
+                {
+                    tunStateRead = true;
+                    return "198.18.0.1/30";
+                });
+            }
+        }
+        vm.AutoPickInterfaces = ReadInterfaces;
         var oldHttp = SubscriptionFetcher.Http;
         var starts = new List<AppSettings>();
         var probes = new ConcurrentQueue<string>();
@@ -3167,23 +3248,29 @@ public sealed class SimpleConnectStatusTests
             vm.SimpleTunnelStart = (snapshot, _, _) =>
             {
                 starts.Add(snapshot);
+                if (starts.Count == 1)
+                {
+                    ownedTunPresent = true;
+                    if (change == "uplink-address") physicalAddress = "192.0.2.11/24";
+                    if (change == "uplink-gateway") physicalGateway = "192.0.2.254";
+                    vm.ObserveAutoPickNetworkChange();
+                }
+                else if (starts.Count == 2)
+                {
+                    ownedTunPresent = false;
+                    vm.ObserveAutoPickNetworkChange();
+                }
                 return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.PhaseBTimeout));
             };
 
             await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
 
-            // One ranked click probes each candidate once; every retry reuses its completed verdict.
             Assert.Equal(servers.Length, starts.Count);
-            Assert.Equal(servers.Length, probes.Count);
+            Assert.Equal(invalidate ? 2 * servers.Length - 1 : servers.Length, probes.Count);
             Assert.Equal(servers.Select(server => server.Name),
-                probes.OrderBy(name => name, StringComparer.Ordinal));
+                probes.Distinct().OrderBy(name => name, StringComparer.Ordinal));
+            Assert.False(tunStateRead);
             Assert.Equal(Strings.SmpAutoPickPoolExhausted, vm.SmpErrorText);
-
-            // A new network generation invalidates the completed verdicts for the next click.
-            vm.OnAutoPickNetworkChanged(null, EventArgs.Empty);
-            probes.Clear();
-            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
-            Assert.Equal(servers.Length, probes.Count);
         }
         finally
         {
@@ -3232,7 +3319,7 @@ public sealed class SimpleConnectStatusTests
             {
                 starts++;
                 // The network changes while the guarded startup is still awaiting cold start.
-                vm.OnAutoPickNetworkChanged(null, EventArgs.Empty);
+                vm.InvalidateAutoPickNetwork();
                 // This is what the engine's final launch admission asks before it spawns.
                 Assert.NotNull(vm.PendingVerifiedLaunch);
                 Assert.False(vm.PendingVerifiedLaunch!.IsCurrent());
@@ -3400,6 +3487,84 @@ public sealed class SimpleConnectStatusTests
         finally
         {
             SubscriptionFetcher.Http = oldHttp;
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SimpleConnectCommitsEitherCancelOrConnectedAfterTypedReadiness(bool cancelBeforeCommit)
+    {
+        var server = Entry("Fixture", "ready.invalid");
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.Vless.Servers = [server];
+        settings.Vless.ActiveServer = server.Name;
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var engineSession = new CancellationTokenSource();
+        using var vm = CreateVm(store);
+        var engine = Engine(vm);
+        var sessionField = typeof(VpnEngine).GetField("_sessionCts", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var ready = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishStart = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var announcedConnected = false;
+        var canCancelDuringCommit = false;
+        vm.PropertyChanging += (_, args) =>
+        {
+            if (args.PropertyName != nameof(vm.IsConnected)) return;
+            canCancelDuringCommit = vm.CanCancelSimpleConnect;
+            vm.CancelSimpleConnectCommand.Execute(null);
+        };
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName != nameof(vm.IsConnected) || !vm.IsConnected) return;
+            announcedConnected = true;
+        };
+        vm.SimpleTunnelStart = (_, token, _) =>
+        {
+            // Keep this session independent of the UI token so only engine teardown cancels it.
+            sessionField.SetValue(engine, engineSession);
+            ready.SetResult(token);
+            return Task.FromResult((finishStart.Task, TwoPhaseStartOutcome.Connected));
+        };
+
+        var timeout = TimeSpan.FromSeconds(10);
+        var ct = TestContext.Current.CancellationToken;
+        var connect = vm.SmpToggleConnectCommand.ExecuteAsync(null);
+        try
+        {
+            var startToken = await ready.Task.WaitAsync(timeout, ct);
+            Assert.False(engineSession.IsCancellationRequested);
+            Assert.False(vm.IsConnected);
+            Assert.True(vm.CanCancelSimpleConnect);
+            if (cancelBeforeCommit)
+            {
+                vm.CancelSimpleConnectCommand.Execute(null);
+                Assert.True(startToken.IsCancellationRequested);
+            }
+            finishStart.SetResult();
+            await connect.WaitAsync(timeout, ct);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(!cancelBeforeCommit, announcedConnected);
+            Assert.Equal(!cancelBeforeCommit, vm.IsConnected);
+            Assert.Equal(cancelBeforeCommit, startToken.IsCancellationRequested);
+            Assert.Equal(cancelBeforeCommit, engineSession.IsCancellationRequested);
+            Assert.False(canCancelDuringCommit);
+            Assert.False(vm.CanCancelSimpleConnect);
+            Assert.False(vm.SimpleCtaIsConnecting);
+            if (cancelBeforeCommit)
+            {
+                Assert.False(engine.HasActiveTunnel);
+                Assert.False(vm.SmpStopUnconfirmed);
+                Assert.Equal(Strings.NotConnected, vm.StatusText);
+                Assert.Empty(vm.SmpErrorText);
+            }
+        }
+        finally
+        {
+            finishStart.TrySetResult();
         }
     }
 

@@ -9,9 +9,14 @@ $stamp    = Get-Date -Format 'yyyyMMdd-HHmmss'
 $outFile  = Join-Path $pd ("VPNRouter\logs\youtube-diag-$stamp.txt")
 $report   = New-Object System.Collections.Generic.List[string]
 
-function Line($s) { Write-Host $s; $report.Add($s) | Out-Null }
+function Protect-ReportText([string]$text) {
+    if ($clashSecret) { return $text.Replace($clashSecret, '[redacted]') }
+    return $text
+}
+function Line($s) { $s = Protect-ReportText $s; Write-Host $s; $report.Add($s) | Out-Null }
 function Sec($s)  { Line ''; Line ('== ' + $s + ' ==') }
 function Verdict($layer, $ok, $detail) {
+    $detail = Protect-ReportText $detail
     $tag = if ($ok -eq $true) { '[ OK ]' } elseif ($ok -eq $false) { '[FAIL]' } else { '[ ?? ]' }
     $col = if ($ok -eq $true) { 'Green' } elseif ($ok -eq $false) { 'Red' } else { 'Yellow' }
     Write-Host ("{0} {1,-14} {2}" -f $tag, $layer, $detail) -ForegroundColor $col
@@ -20,6 +25,51 @@ function Verdict($layer, $ok, $detail) {
 function Timed($block) {
     $sw = [Diagnostics.Stopwatch]::StartNew(); $r = & $block; $sw.Stop()
     [pscustomobject]@{ Result = $r; Ms = [int]$sw.ElapsedMilliseconds }
+}
+
+function Get-ClashLoopbackBase([string]$controller) {
+    if ($controller -match '\A(?:127\.0\.0\.1|\[::1\]|localhost):([1-9][0-9]{0,4})\z' -and [int]$Matches[1] -le 65535) {
+        $address = $controller -replace '^localhost:', '127.0.0.1:'
+        return "http://$address"
+    }
+}
+
+function Invoke-ClashProbe([string]$path, [int]$seconds) {
+    if (!$clashBase) { return @{ Status = 0; Body = $null } }
+    $response = $null
+    try {
+        $request = [Net.HttpWebRequest][Net.WebRequest]::Create($clashBase + $path)
+        $request.Proxy = $null
+        $request.AllowAutoRedirect = $false
+        $request.Timeout = $request.ReadWriteTimeout = $seconds * 1000
+        if ($clashSecret) { $request.Headers['Authorization'] = "Bearer $clashSecret" }
+        $response = $request.GetResponse()
+        $reader = [IO.StreamReader]::new($response.GetResponseStream())
+        try {
+            $body = $reader.ReadToEnd() | ConvertFrom-Json -ErrorAction Stop
+            return @{ Status = [int]$response.StatusCode; Body = $body }
+        } finally { $reader.Dispose() }
+    } catch [Net.WebException] {
+        $response = $_.Exception.Response
+        if ($response) { return @{ Status = [int]$response.StatusCode; Body = $null } }
+        return @{ Status = 0; Body = $null }
+    } catch {
+        return @{ Status = 0; Body = $null }
+    } finally {
+        if ($response) { $response.Dispose() }
+    }
+}
+
+$clashBase = $clashSecret = $null
+$cj = $null
+$configReadFailed = $false
+if (Test-Path -LiteralPath $curJson) {
+    try {
+        $cj = Get-Content -LiteralPath $curJson -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $controller = $cj.experimental.clash_api
+        $clashBase = Get-ClashLoopbackBase $controller.external_controller
+        if ($clashBase -and $controller.secret -is [string]) { $clashSecret = $controller.secret }
+    } catch { $configReadFailed = $true }
 }
 
 Line ("VPNRouter YouTube diagnostic  ($stamp)")
@@ -41,41 +91,54 @@ if ($routingMode -ne 'full') {
     Verdict 'config' $null "routing_mode is '$routingMode', not 'full' - this test is built for full-tunnel; results may be partial."
 }
 
-$clashAddr = '127.0.0.1:9090'; $proxyTypes = @(); $dnsFinal = '?'; $quicReject = $false; $hasUdpProxy = $false
-if (Test-Path $curJson) {
-    try {
-        $cj = Get-Content $curJson -Raw | ConvertFrom-Json
-        if ($cj.experimental.clash_api.external_controller) { $clashAddr = $cj.experimental.clash_api.external_controller }
-        if ($cj.dns.'final') { $dnsFinal = $cj.dns.'final' }
-        foreach ($o in $cj.outbounds) {
-            if ($o.type -and $o.type -notin @('direct','block','dns','selector','urltest')) { $proxyTypes += $o.type }
-        }
-        $proxyTypes = $proxyTypes | Select-Object -Unique
-        if ($proxyTypes -contains 'hysteria2' -or $proxyTypes -contains 'tuic') { $hasUdpProxy = $true }
-        foreach ($r in $cj.route.rules) { if ($r.protocol -eq 'quic' -and $r.action -eq 'reject') { $quicReject = $true } }
-    } catch { Line ("could not parse current.json: " + $_.Exception.Message) }
+$proxyTypes = @(); $dnsFinal = '?'; $quicReject = $false; $hasUdpProxy = $false
+if ($configReadFailed) { Line 'Could not read current.json.' }
+if ($cj) {
+    if ($cj.dns.'final') { $dnsFinal = $cj.dns.'final' }
+    foreach ($o in $cj.outbounds) {
+        if ($o.type -and $o.type -notin @('direct','block','dns','selector','urltest')) { $proxyTypes += $o.type }
+    }
+    $proxyTypes = $proxyTypes | Select-Object -Unique
+    if ($proxyTypes -contains 'hysteria2' -or $proxyTypes -contains 'tuic') { $hasUdpProxy = $true }
+    foreach ($r in $cj.route.rules) { if ($r.protocol -eq 'quic' -and $r.action -eq 'reject') { $quicReject = $true } }
 }
 Line ("proxy outbound(s) = " + ($(if ($proxyTypes) { $proxyTypes -join ',' } else { 'none?' })) + " | dns.final=$dnsFinal | quic-reject-rule=$quicReject")
-$clashBase = "http://$clashAddr"
 
 Sec 'VPN / TUN'
 $sb = Get-Process -Name 'sing-box' -EA SilentlyContinue
 Verdict 'sing-box' ([bool]$sb) ($(if ($sb) { "running (PID $($sb.Id))" } else { 'NOT running - connect the VPN first, then re-run' }))
 $tun = Get-NetAdapter -EA SilentlyContinue | Where-Object { $_.InterfaceDescription -match 'WireGuard|TUN|sing-box' -or $_.Name -match 'VPNRouter|sing-box|tun' }
 Verdict 'TUN adapter' ([bool]$tun) ($(if ($tun) { ($tun.Name -join ', ') } else { 'no TUN adapter found' }))
-$clashOk = $false
-try { $v = Invoke-RestMethod "$clashBase/version" -TimeoutSec 4; $clashOk = [bool]$v.version; Verdict 'Clash API' $true ("serving (sing-box $($v.version))") }
-catch { Verdict 'Clash API' $false "$clashBase not responding" }
+$versionProbe = Invoke-ClashProbe '/version' 4
+$clashOk = $versionProbe.Status -eq 200 -and [bool]$versionProbe.Body.version
+$clashAuthFailed = $versionProbe.Status -in @(401, 403)
+if ($clashOk) {
+    Verdict 'Clash API' $true "serving (sing-box $($versionProbe.Body.version))"
+} elseif ($clashAuthFailed) {
+    Verdict 'Clash API auth' $false "Controller rejected authorization (HTTP $($versionProbe.Status))."
+} else {
+    Verdict 'Clash API' $false 'Active config has no responding loopback controller.'
+}
 if (-not $sb) { Line ''; Line 'VPN is not running - stop here, connect, and re-run.'; $report -join "`r`n" | Out-File $outFile -Encoding utf8; Line "saved: $outFile"; return }
 
 Sec 'Proxy reachability'
 $delay = $null
-try {
+$delayFailed = $false
+if ($clashOk) {
     $u = [uri]::EscapeDataString('http://www.gstatic.com/generate_204')
-    $d = Invoke-RestMethod "$clashBase/proxies/proxy/delay?timeout=5000&url=$u" -TimeoutSec 8
-    $delay = $d.delay
-} catch {}
-Verdict 'proxy delay' ([bool]$delay) ($(if ($delay) { "$delay ms (server reachable through the tunnel)" } else { 'proxy could NOT reach the test URL - the selected server is dead/slow' }))
+    $delayProbe = Invoke-ClashProbe "/proxies/proxy/delay?timeout=5000&url=$u" 8
+    if ($delayProbe.Status -in @(401, 403)) {
+        $clashAuthFailed = $true
+        Verdict 'Clash API auth' $false "Delay probe authorization rejected (HTTP $($delayProbe.Status))."
+    } elseif ($delayProbe.Status -eq 0) {
+        Verdict 'proxy delay' $null 'The Clash controller did not respond to the delay probe.'
+    } else {
+        $delay = $delayProbe.Body.delay
+        $delayFailed = !$delay
+        Verdict 'proxy delay' (!$delayFailed) ($(if ($delay) { "$delay ms (server reachable through the tunnel)" } else { 'Proxy could not reach the test URL.' }))
+    }
+}
+if (!$clashOk -or $clashAuthFailed) { Verdict 'proxy delay' $null 'Unavailable because the Clash controller probe failed.' }
 
 Sec 'DNS (resolves through the tunnel in full-tunnel)'
 $ytIp = $null; $gvIp = $null
@@ -183,19 +246,29 @@ foreach ($svc in 'https://api.ipify.org','https://ifconfig.me/ip') { if (-not $e
 Verdict 'egress ip' ([bool]$eip) ($(if ($eip) { $eip } else { 'could not determine - outbound HTTP is failing' }))
 
 Sec 'Live connections (Clash)'
-try {
-    $conns = (Invoke-RestMethod "$clashBase/connections" -TimeoutSec 6).connections
-    $yt = $conns | Where-Object { $_.metadata.host -match 'youtube|googlevideo|ytimg|ggpht' }
-    if ($yt) {
-        Line ("active YouTube-related connections: " + ($yt | Measure-Object).Count)
-        $yt | Select-Object -First 8 | ForEach-Object {
-            Line ("  {0}:{1}  -> chains=[{2}]  up={3} dn={4}" -f $_.metadata.host, $_.metadata.destinationPort, ($_.chains -join '>'), $_.upload, $_.download)
-        }
-    } else { Line 'no active youtube/googlevideo connections right now (open a video, then re-run while it spins)' }
-} catch { Line "couldn't read /connections" }
+if ($clashOk -and !$clashAuthFailed) {
+    $connectionsProbe = Invoke-ClashProbe '/connections' 6
+    if ($connectionsProbe.Status -in @(401, 403)) {
+        $clashAuthFailed = $true
+        Verdict 'Clash API auth' $false "Connection list authorization rejected (HTTP $($connectionsProbe.Status))."
+    } elseif ($connectionsProbe.Status -ne 200) {
+        Line "Could not read /connections."
+    } else {
+        $conns = $connectionsProbe.Body.connections
+        $yt = $conns | Where-Object { $_.metadata.host -match 'youtube|googlevideo|ytimg|ggpht' }
+        if ($yt) {
+            Line ("active YouTube-related connections: " + ($yt | Measure-Object).Count)
+            $yt | Select-Object -First 8 | ForEach-Object {
+                Line ("  {0}:{1}  -> chains=[{2}]  up={3} dn={4}" -f $_.metadata.host, $_.metadata.destinationPort, ($_.chains -join '>'), $_.upload, $_.download)
+            }
+        } else { Line 'no active youtube/googlevideo connections right now (open a video, then re-run while it spins)' }
+    }
+}
 
 Sec 'BEST GUESS'
-if (-not $delay) {
+if ($clashAuthFailed) {
+    Line 'The Clash controller rejected authorization. Reconnect to refresh the active config and run the diagnostic again.'
+} elseif ($delayFailed) {
     Line 'Server is unreachable through the tunnel -> the selected server is dead/slow. Switch servers and retest.'
 } elseif ($h2YoutubeFailed) {
     Line "Browser-grade HTTP/2 to YouTube FAILED here too -> this REPRODUCES the browser's ERR_CONNECTION_CLOSED (the basic HTTP/1.1 probe was too lenient)."
