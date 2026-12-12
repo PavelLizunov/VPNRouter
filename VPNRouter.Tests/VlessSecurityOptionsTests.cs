@@ -47,7 +47,14 @@ public class VlessSecurityOptionsTests
         var row = ServerUriParser.Parse(UriRow(SupportedHost, query));
         Assert.Equal(mode, row.Security);
         Assert.Equal(mode.Equals("tls", StringComparison.OrdinalIgnoreCase), row.Tls?.Enabled == true);
-        Assert.Equal(mode == "reality", row.Reality?.Enabled == true);
+        var tls = ConfigGenerator.BuildVlessOutbound(row, "proxy").Tls;
+        if (mode == "none") Assert.Null(tls);
+        else
+        {
+            Assert.NotNull(tls);
+            Assert.True(tls.Enabled);
+            Assert.Equal(mode == "reality", tls.Reality?.Enabled == true);
+        }
     }
 
     [Theory]

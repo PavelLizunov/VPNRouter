@@ -145,14 +145,14 @@ internal static class AndroidSubscriptionRefresh
             retiredPin.Feed.Servers.Add(retiredPin.Row);
 
         var updates = new Dictionary<string, string?>();
-        // Once a registration is replaced, a later rejection cannot identify its former standalone copies.
-        RemoveSupersededCopies(refreshed.Url, oldRows, subscriptions, read, options, updates,
-            preserveSelection: retiredManual || (superseded && !rejected), rejected: rejected);
         if (migrated != null)
         {
             BindFeed(updates, migrated.Feed, migrated.Row);
             updates[FeedSelection] = ManualSelection;
         }
+        // Keep the migrated identity so the pin cannot rebind, but let cleanup clear a removed display name.
+        RemoveSupersededCopies(refreshed.Url, oldRows, subscriptions, read, options, updates,
+            preserveSelection: retiredManual || (superseded && !rejected), rejected: rejected);
         bool selected = selectingCommand != null && !superseded && (!rejected || refreshed.Servers.Any(IsSupportedExit));
         if (selected)
         {

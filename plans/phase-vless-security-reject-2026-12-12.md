@@ -86,6 +86,8 @@ The review traced source and fixture control flow. Compilation, parser behavior 
 
 ## Outcome
 
+- [Linux CI on e02b6e2d](https://github.com/PavelLizunov/VPNRouter/actions/runs/48967094379/job/150609251208) had six failures. Keep the legacy row identity when removing a stale Android display name, start the supported restore fixture with a fresh command, and verify generated TLS and Reality settings. The fixes cover both refresh orders and all four supported URI cases. An added all-rejected legacy case requires an absent display name and a retained row identity. Hosted rerun pending.
+
 - Headless fetches a shared URL once per refresh. Desktop captures the pre-request cache generations and removes stale editor copies while retaining independent routes.
 - Android checks the source routes of the generated pool at dispatch. An authoritative rejection invalidates affected saved JSON, and service admission checks the restore revision. Cold Connect awaits persistence before resolving the selection. [JVM regression cases](../VPNRouter.Tests/Android/AndroidTunnelLifecycleTest.java)
 

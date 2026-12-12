@@ -264,6 +264,7 @@ public class AndroidSubscriptionRefreshTests
 
     [Theory]
     [InlineData("all-rejected", true)]
+    [InlineData("all-rejected", false)]
     [InlineData("mixed", true)]
     [InlineData("mixed", false)]
     [InlineData("transient", true)]
@@ -323,7 +324,11 @@ public class AndroidSubscriptionRefreshTests
                 prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "supported-connect" });
                 Assert.Equal("fresh.invalid", prefs.GeneratePrimary(Assert.IsType<VlessServerEntry>(prefs.Resolve("supported-connect"))));
             }
-            else Assert.Empty(saved.Servers);
+            else
+            {
+                Assert.Empty(saved.Servers);
+                Assert.Null(prefs.Read(AndroidSubscriptionRefresh.SelectedName));
+            }
         }
         finally { SubscriptionFetcher.Http = http; }
     }
@@ -1247,8 +1252,8 @@ public class AndroidSubscriptionRefreshTests
         if (kind == "supported")
         {
             prefs.Select(feed, supported);
-            prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "qr-command" });
-            sources = prefs.PrepareConnect("qr-command", usePool: false).Sources;
+            prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "supported-connect" });
+            sources = prefs.PrepareConnect("supported-connect", usePool: false).Sources;
             Assert.NotEmpty(sources);
         }
         else if (kind == "manual")
