@@ -5,7 +5,9 @@ using System.Text.Json.Serialization;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using VPNRouter.Core.Services.FreeConfigs;
+#if !VPNROUTER_PLAY
 using VPNRouter.Core.Services.UpdateSources;
+#endif
 
 namespace VPNRouter.Core.Json;
 
@@ -25,11 +27,13 @@ namespace VPNRouter.Core.Json;
 [JsonSerializable(typeof(CustomRule))]
 [JsonSerializable(typeof(DnsServer))]
 [JsonSerializable(typeof(FreeConfigCache.CacheFile))]
+[JsonSerializable(typeof(LaunchFailureCounter.State))]
+#if !VPNROUTER_PLAY
 [JsonSerializable(typeof(GitHubAsset))]
 [JsonSerializable(typeof(GitHubRelease))]
 [JsonSerializable(typeof(GitHubRelease[]))]
-[JsonSerializable(typeof(LaunchFailureCounter.State))]
 [JsonSerializable(typeof(ConnectionRollbackState))]
+#endif
 [JsonSerializable(typeof(List<CustomRule>))]
 [JsonSerializable(typeof(List<RouteRule>))]
 [JsonSerializable(typeof(List<string>))]

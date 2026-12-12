@@ -11,6 +11,8 @@ namespace VPNRouter.Android;
 
 internal static class AndroidDiagnosticsExporter
 {
+    private const string ZipDirectoryName = "diagnostics";
+
     private const int LogTailLines = 800;
 
     private const int MaxCrashFiles = 3;
@@ -196,19 +198,45 @@ internal static class AndroidDiagnosticsExporter
     {
         try
         {
-            string destDir;
-            var ext = global::Android.App.Application.Context.GetExternalFilesDir(null);
-            destDir = ext?.AbsolutePath ?? AppPaths.CacheDir;
-            Directory.CreateDirectory(destDir);
-            var zipPath = Path.Combine(destDir, $"VPNRouter-diagnostics-{stamp}.zip");
-            if (File.Exists(zipPath)) File.Delete(zipPath);
-            ZipFile.CreateFromDirectory(staging, zipPath, CompressionLevel.Optimal, includeBaseDirectory: false);
-            return zipPath;
+            var context = global::Android.App.Application.Context;
+            var externalFiles = context.GetExternalFilesDir(null);
+            if (externalFiles is not null)
+            {
+                try
+                {
+                    return WriteZip(staging, stamp, externalFiles.AbsolutePath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    warnings.Add($"external diagnostics storage unavailable: {ex.GetType().Name}");
+                }
+            }
+
+            var cache = context.CacheDir ?? throw new IOException("Application cache directory unavailable.");
+            return WriteZip(staging, stamp, cache.AbsolutePath);
         }
         catch (Exception ex)
         {
             warnings.Add($"zip creation failed: {ex.GetType().Name}: {ex.Message}");
             return null;
+        }
+    }
+
+    private static string WriteZip(string staging, string stamp, string root)
+    {
+        // Each export owns its destination so a second share cannot replace an already granted ZIP.
+        var destDir = Path.Combine(root, ZipDirectoryName, Path.GetFileName(staging));
+        Directory.CreateDirectory(destDir);
+        var zipPath = Path.Combine(destDir, $"VPNRouter-diagnostics-{stamp}.zip");
+        try
+        {
+            ZipFile.CreateFromDirectory(staging, zipPath, CompressionLevel.Optimal, includeBaseDirectory: false);
+            return zipPath;
+        }
+        catch
+        {
+            try { Directory.Delete(destDir, recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
         }
     }
 

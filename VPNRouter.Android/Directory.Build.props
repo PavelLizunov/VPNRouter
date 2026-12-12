@@ -1,0 +1,10 @@
+<Project>
+  <Import Project="../Directory.Build.props" />
+
+  <!-- Set both roots before MSBuild/NuGet derive their intermediate and restore paths. -->
+  <PropertyGroup Condition="'$(VpnRouterDistribution)' == 'Play'">
+    <BaseOutputPath>bin/Play/</BaseOutputPath>
+    <BaseIntermediateOutputPath>obj/Play/</BaseIntermediateOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>
