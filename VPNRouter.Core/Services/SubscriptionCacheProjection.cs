@@ -32,6 +32,30 @@ internal sealed class SubscriptionCacheProjection
         }
     }
 
+    internal static SubscriptionCacheProjection FromRegistered(AppConfig app, IEnumerable<SubscriptionEntry> feeds,
+        Func<SubscriptionEntry, bool> retained, bool includeLegacy = true) =>
+        new(feeds.Where(retained).Select(feed => feed.Servers)
+            .Concat(includeLegacy ? [app.SubscriptionServers] : Array.Empty<List<VlessServerEntry>>()));
+
+    internal bool RemovesMirror(VlessServerEntry row, IReadOnlyList<VlessServerEntry> pool,
+        SubscriptionCacheProjection retained, ScalarKeys? legacyMirror = null) =>
+        !row.IsRetiredDnsTunnel() && MatchesMirror(row, pool, legacyMirror) && !retained.OwnsRoute(row, pool);
+
+    internal void RemoveMirrors(VlessConfig config, SubscriptionCacheProjection retained)
+    {
+        var pool = config.Servers;
+        var scalar = config.GetLegacyScalarServer();
+        var legacy = LegacyMirrorKeys(config);
+        var selected = config.FindConfiguredActiveServer(pool);
+        var kept = pool.Where(row => !RemovesMirror(row, pool, retained, legacy)).ToList();
+        var removeScalar = scalar != null && RemovesMirror(scalar, [], retained, legacy) &&
+            !new SubscriptionCacheProjection([kept]).OwnsRoute(scalar, []);
+        if (removeScalar) config.ClearLegacyScalarServer();
+        if (kept.Count != pool.Count) config.Servers = kept;
+        if (selected != null && !kept.Contains(selected) || selected == null && removeScalar)
+            config.ActiveServerRow = null;
+    }
+
     internal bool OwnsRoute(VlessServerEntry row, IReadOnlyList<VlessServerEntry> pool) =>
         _routes.Contains(SubscriptionEntry.RouteKey(row, pool));
 

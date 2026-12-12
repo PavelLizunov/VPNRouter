@@ -142,6 +142,44 @@ public sealed class SubscriptionRejectionJournalTests : IDisposable
     }
 
     [Fact]
+    public async Task VlessSecurityRejectionRevokesTheOldLaunchAndRetainsTheUnavailableLegacyPin()
+    {
+        const string oldUri = "vless://00000000-0000-4000-8000-000000000001@old.invalid:443?security=none#same";
+        const string siblingUri = "vless://00000000-0000-4000-8000-000000000002@new.invalid:443?security=none#same";
+        var old = ServerUriParser.Parse(oldUri);
+        var sibling = ServerUriParser.Parse(siblingUri);
+        var feed = new SubscriptionEntry { Url = Feed, Servers = [old] };
+        var neighbour = new SubscriptionEntry { Url = Other, Servers = [sibling] };
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed, neighbour];
+        settings.App.ActiveSubscriptionId = feed.Id;
+        settings.App.ActiveSubscriptionServer = old.Name;
+        settings.Vless.Servers = [old];
+        var reopened = SettingsLoader.Copy(settings);
+        var journal = new SubscriptionRejectionJournal(Path.Combine(_directory.FullName, "vless-security.yaml"));
+        var mayLaunch = journal.CaptureAdmission(settings);
+        Assert.True(mayLaunch());
+        SubscriptionFetcher.Http = new FakeHttpClient()
+            .Setup(Feed, oldUri.Replace("#", "&pqv=synthetic-verification#", StringComparison.Ordinal) + "\n" + siblingUri)
+            .Setup(Other, "", statusCode: 503);
+        var ct = TestContext.Current.CancellationToken;
+
+        var error = await Assert.ThrowsAsync<UnsupportedServerOptionException>(() =>
+            SubscriptionResolver.ResolveAsync(settings, true, null, ct, journal));
+        Assert.Equal("VLESS pqv", error.Option);
+        Assert.Equal(sibling.Server, Assert.Single(feed.Servers).Server);
+        Assert.Equal(SubscriptionEntry.RowKey(old), settings.App.SubscriptionPreference?.RowKey);
+        Assert.Empty(VlessServersResolver.GetActiveServers(settings));
+        Assert.Throws<TunnelLaunchRejectedException>(() => SubscriptionRejectionJournal.AdmitSpawn(journal, mayLaunch));
+        Assert.True(journal.CaptureAdmission(settings)());
+
+        Assert.True(journal.RetireRevokedCaches(reopened));
+        Assert.Equal(SubscriptionEntry.RowKey(old), reopened.App.SubscriptionPreference?.RowKey);
+        Assert.Empty(VlessServersResolver.GetActiveServers(reopened));
+    }
+
+    [Fact]
     public async Task RejectionIsRecordedBeforeAnotherFeedIsCancelled()
     {
         var path = Path.Combine(_directory.FullName, "config.yaml");
@@ -417,6 +455,46 @@ public sealed class SubscriptionRejectionJournalTests : IDisposable
         Assert.False(recovered.App.Subscriptions.Single(feed => feed.Url == Feed).CacheRejected);
         Assert.Equal(new[] { "good.invalid", "neighbor.invalid" }, recovered.Vless.Servers.Select(row => row.Server).Order());
     }
+
+    [Fact]
+    public async Task MixedResponseRevokesEachKnownGenerationOfTheSameUrl()
+    {
+        const string rejected = "vless://00000000-0000-4000-8000-000000000001@stale.invalid:443?security=none&pqv=synthetic#old";
+        var path = Path.Combine(_directory.FullName, "duplicate.yaml");
+        var journal = new SubscriptionRejectionJournal(path);
+        var settings = new AppSettings().EnsureSane();
+        settings.App.ConfigMode = "subscribe";
+        var first = DateTimeOffset.UtcNow.AddDays(-2);
+        var second = first.AddDays(1);
+        settings.App.Subscriptions =
+        [
+            new() { Url = Feed, LastRefreshedAt = first, Servers = [ServerUriParser.Parse(StaleDirect)] },
+            new() { Url = Feed, LastRefreshedAt = second, Servers = [ServerUriParser.Parse(StaleDirect)] }
+        ];
+        var store = RealSettingsStore.Instance;
+        store.Save(settings, path);
+        var before = journal.CaptureAdmission(settings);
+        var ct = TestContext.Current.CancellationToken;
+        var unavailable = Response("", 503);
+        SubscriptionFetcher.Http = new FakeHttpClient().SetupSequence(Feed, Response(rejected + "\n" + Compatible, 200), unavailable);
+
+        Assert.Equal(1, await SubscriptionResolver.ResolveAsync(settings, true, null, ct, journal));
+        Assert.Equal("good.invalid", Assert.Single(VlessServersResolver.GetActiveServers(settings)).Server);
+        Assert.True(journal.IsCacheRevoked(Feed, first));
+        Assert.True(journal.IsCacheRevoked(Feed, second));
+        Assert.False(before());
+        Assert.True(journal.CaptureAdmission(settings)());
+
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed, unavailable);
+        var reopened = store.Load(path);
+        await Assert.ThrowsAsync<UnsupportedServerOptionException>(() =>
+            SubscriptionResolver.ResolveAsync(reopened, true, null, ct, journal));
+        Assert.All(reopened.App.Subscriptions, feed => Assert.Empty(feed.Servers));
+        Assert.Empty(VlessServersResolver.GetActiveServers(reopened));
+    }
+
+    private static HttpResponse Response(string body, int status) =>
+        new(status, new Dictionary<string, string>(), System.Text.Encoding.UTF8.GetBytes(body), TimeSpan.Zero);
 
     private sealed class PendingNeighbor(IHttpClient firstFeed) : IHttpClient
     {

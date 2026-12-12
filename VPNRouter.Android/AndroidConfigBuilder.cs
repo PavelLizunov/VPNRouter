@@ -17,17 +17,18 @@ public static class AndroidConfigBuilder
     public static string BuildConfigJson(VlessServerEntry entry, string? logOutputPath = null) =>
         BuildConfigJson(entry, logOutputPath, onMissingRuleSet: null);
 
-    internal static string BuildConfigJson(VlessServerEntry entry, string? logOutputPath, Action<string>? onMissingRuleSet)
+    internal static string BuildConfigJson(VlessServerEntry entry, string? logOutputPath, Action<string>? onMissingRuleSet,
+        Action<string>? captureSources = null)
     {
         if (AndroidSubscriptionRefresh.IsRetiredRow(entry))
             throw new AndroidSubscriptionRefresh.RetiredTransportException();
         var settings = CreateAndroidSettings("generated");
-        if (!string.IsNullOrEmpty(entry.DetourVia) || (!entry.UseAsSingleOutbound && AndroidStorage.GetAutoSelectBestServer()))
-            AndroidStorage.PrepareServerPool(settings.Vless, entry);
+        bool usePool = !string.IsNullOrEmpty(entry.DetourVia) || (!entry.UseAsSingleOutbound && AndroidStorage.GetAutoSelectBestServer());
+        Func<SingBoxConfig, string>? describeSources = null;
+        if (usePool || captureSources != null)
+            describeSources = AndroidStorage.PrepareServerPool(settings.Vless, entry, usePool);
         else
-        {
             settings.Vless.Servers.Add(entry);
-        }
 
         var profile = new Profile
         {
@@ -39,6 +40,7 @@ public static class AndroidConfigBuilder
         var processNames = System.Array.Empty<string>();
         var sbConfig = ConfigGenerator.Generate(profile, processNames, settings, strictDnsOverride: null,
             isServerAlive: null, resolveRuleSet: null, onMissingRuleSet: onMissingRuleSet);
+        if (captureSources != null && describeSources != null) captureSources(describeSources(sbConfig));
 
         try
         {

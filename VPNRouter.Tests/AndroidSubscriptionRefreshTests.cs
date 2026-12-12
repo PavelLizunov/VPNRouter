@@ -263,6 +263,77 @@ public class AndroidSubscriptionRefreshTests
     }
 
     [Theory]
+    [InlineData("all-rejected", true)]
+    [InlineData("all-rejected", false)]
+    [InlineData("mixed", true)]
+    [InlineData("mixed", false)]
+    [InlineData("transient", true)]
+    public async Task ColdConnectSecurityRejectionEvictsLegacyProjectionsWithoutRebindingPins(string result, bool exact)
+    {
+        const string command = "connect";
+        var old = VlessUriParser.Parse(OldTargetUri);
+        var feed = new SubscriptionEntry { Id = "active", Url = Feed, Servers = [old] };
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.ConfigMode] = "subscribe",
+            [AndroidSubscriptionRefresh.SubscriptionUrl] = Feed,
+            [AndroidSubscriptionRefresh.SelectedName] = old.Name!,
+            [AndroidSubscriptionRefresh.UiCommand] = command,
+            [AndroidSubscriptionRefresh.StandaloneServers] = JsonSerializer.Serialize(new[] { old }),
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed })
+        });
+        if (exact)
+        {
+            prefs.Select(feed, old);
+            prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "new-connect" });
+        }
+        var connect = exact ? "new-connect" : command;
+        var pending = exact ? Assert.IsType<VlessServerEntry>(prefs.Resolve(connect)) : null;
+        var answer = OldTargetUri.Replace("#", "&encryption=synthetic-cipher#", StringComparison.Ordinal);
+        if (result == "mixed") answer += "\n" + FreshUri.Replace("#fresh", "#old%20target", StringComparison.Ordinal);
+        var http = SubscriptionFetcher.Http;
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Feed, answer, statusCode: result == "transient" ? 503 : 200);
+        try
+        {
+            var active = Assert.IsType<SubscriptionEntry>(AndroidSubscriptionRefresh.ActiveSubscription(prefs.Read, () => prefs.Feeds));
+            var refresh = AndroidSubscriptionRefresh.RefreshAsync(active, prefs.ImportRevision, (updated, rejected, revision) =>
+                AndroidSubscriptionRefresh.Save(updated, rejected, null, prefs.Read, prefs.Commit, JsonSerializerOptions.Default, revision));
+            if (result == "all-rejected")
+                Assert.Equal("VLESS encryption", (await Assert.ThrowsAsync<UnsupportedServerOptionException>(() => refresh)).Option);
+            else
+                Assert.Equal(result == "mixed" ? 1 : 0, await refresh);
+
+            var saved = Assert.Single(prefs.Feeds);
+            if (result == "transient")
+            {
+                Assert.Equal(old.Server, prefs.GeneratePrimary(Assert.IsType<VlessServerEntry>(prefs.Resolve(connect))));
+                Assert.False(saved.CacheRejected);
+                return;
+            }
+
+            Assert.True(saved.CacheRejected);
+            Assert.Empty(prefs.Standalone);
+            Assert.Null(prefs.Resolve(connect));
+            Assert.Equal(AndroidSubscriptionRefresh.RowIdentity(old), prefs.Read(AndroidSubscriptionRefresh.SelectedFeedRow));
+            if (pending != null) Assert.Throws<InvalidOperationException>(() => prefs.Prepare(pending));
+            if (result == "mixed")
+            {
+                var sibling = Assert.Single(saved.Servers);
+                Assert.Equal(old.Name, sibling.Name);
+                prefs.Select(saved, sibling);
+                prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "supported-connect" });
+                Assert.Equal("fresh.invalid", prefs.GeneratePrimary(Assert.IsType<VlessServerEntry>(prefs.Resolve("supported-connect"))));
+            }
+            else
+            {
+                Assert.Empty(saved.Servers);
+                Assert.Null(prefs.Read(AndroidSubscriptionRefresh.SelectedName));
+            }
+        }
+        finally { SubscriptionFetcher.Http = http; }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ColdConnect_keeps_an_unavailable_legacy_pin_instead_of_using_its_same_name_neighbor(bool exact)
@@ -1075,6 +1146,211 @@ public class AndroidSubscriptionRefreshTests
     }
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void RevocationFollowsTheRowsEmittedByThePreparedPool(bool crossFeed, bool emitted)
+    {
+        const string command = "connect";
+        var selected = ServerUriParser.Parse(OldTargetUri);
+        var sibling = ServerUriParser.Parse(DuplicateTargetUri);
+        if (!emitted) sibling.Protocol = "trojan";
+        var primary = new SubscriptionEntry { Id = "primary", Url = Feed, Servers = [selected] };
+        var affected = crossFeed
+            ? new SubscriptionEntry { Id = "secondary", Url = Feed + "/other", Servers = [sibling] }
+            : primary;
+        if (!crossFeed) primary.Servers.Add(sibling);
+        var feeds = crossFeed ? new[] { primary, affected } : new[] { primary };
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(feeds)
+        });
+        prefs.Select(primary, selected);
+        prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = command });
+        var (config, sources) = prefs.PrepareConnect(command, usePool: true);
+        Assert.Equal(emitted, config.Outbounds.Any(outbound => outbound.Server == sibling.Server));
+        var sourceKeys = sources.Split('\n');
+        Assert.Equal(emitted ? 2 : 1, sourceKeys.Length);
+        Assert.All(sourceKeys, key => Assert.Matches("^[0-9A-F]{64}:[0-9A-F]{64}$", key));
+        Assert.True(prefs.SavePrepared(command, sources));
+        prefs.SaveLastGood(sources, "working");
+        prefs.Commit(new Dictionary<string, string?>
+        {
+            ["vpn_state"] = "connected",
+            ["vpn_state_command"] = "previous"
+        });
+
+        var supported = ServerUriParser.Parse(FreshUri);
+        var refreshed = new SubscriptionEntry
+        {
+            Id = affected.Id, Url = affected.Url, CacheRejected = true,
+            Servers = crossFeed ? [supported] : [selected, supported]
+        };
+        var before = prefs.CommitCount;
+        prefs.SaveRefresh(refreshed, rejected: true);
+
+        Assert.Equal(before + 1, prefs.CommitCount);
+        Assert.Equal(!emitted, AndroidSubscriptionRefresh.IsCurrentSelection(command, prefs.Read));
+        Assert.Equal(emitted ? null : "working", prefs.Read(AndroidSubscriptionRefresh.LastGoodConfig));
+        Assert.Equal(emitted ? null : "revision", prefs.Read(AndroidSubscriptionRefresh.LastGoodRevision));
+        Assert.Equal("connected", prefs.Read("vpn_state"));
+        Assert.Equal("previous", prefs.Read("vpn_state_command"));
+        Assert.Equal(AndroidSubscriptionRefresh.RowIdentity(selected), prefs.Read(AndroidSubscriptionRefresh.SelectedFeedRow));
+        Assert.Contains(prefs.Feeds.Single(feed => feed.Id == affected.Id).Servers, row => row.Server == supported.Server);
+
+        if (emitted)
+        {
+            prefs.Select(primary, selected);
+            prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "new-connect" });
+            var (newConfig, newSources) = prefs.PrepareConnect("new-connect", usePool: true);
+            Assert.DoesNotContain(newConfig.Outbounds, outbound => outbound.Server == sibling.Server);
+            Assert.True(prefs.SavePrepared("new-connect", newSources));
+            prefs.SaveLastGood(newSources, "new-working");
+            Assert.Equal("new-working", prefs.Read(AndroidSubscriptionRefresh.LastGoodConfig));
+        }
+    }
+
+    [Fact]
+    public void RejectionBetweenPoolGenerationAndDispatchRefusesTheStaleJson()
+    {
+        var selected = ServerUriParser.Parse(OldTargetUri);
+        var sibling = ServerUriParser.Parse(DuplicateTargetUri);
+        var first = new SubscriptionEntry { Id = "primary", Url = Feed, Servers = [selected] };
+        var second = new SubscriptionEntry { Id = "secondary", Url = Feed + "/other", Servers = [sibling] };
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { first, second })
+        });
+        prefs.Select(first, selected);
+        prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "connect" });
+        var (_, sources) = prefs.PrepareConnect("connect", usePool: true);
+        second.Servers = [];
+        prefs.SaveRefresh(second, rejected: true);
+
+        Assert.True(AndroidSubscriptionRefresh.IsCurrentSelection("connect", prefs.Read));
+        Assert.Throws<InvalidOperationException>(() => prefs.SavePrepared("connect", sources));
+        Assert.Null(prefs.Read(AndroidSubscriptionRefresh.PreparedCommand));
+        var (_, currentSources) = prefs.PrepareConnect("connect", usePool: true);
+        Assert.True(prefs.SavePrepared("connect", currentSources));
+    }
+
+    [Theory]
+    [InlineData("legacy")]
+    [InlineData("custom")]
+    [InlineData("manual")]
+    [InlineData("supported")]
+    public async Task LastGoodRevocationPreservesIndependentProfilesAndTransientFailures(string kind)
+    {
+        var previous = ServerUriParser.Parse(OldTargetUri);
+        var supported = ServerUriParser.Parse(FreshUri);
+        var feed = new SubscriptionEntry { Id = "active", Url = Feed, Servers = [previous, supported] };
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed })
+        });
+        string? sources = null;
+        if (kind == "supported")
+        {
+            prefs.Select(feed, supported);
+            prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "supported-connect" });
+            sources = prefs.PrepareConnect("supported-connect", usePool: false).Sources;
+            Assert.NotEmpty(sources);
+        }
+        else if (kind == "manual")
+        {
+            Assert.True(AndroidSubscriptionRefresh.SaveSingleServer(previous, OldTargetUri, "qr-command",
+                prefs.Read, prefs.Commit, JsonSerializerOptions.Default));
+            sources = prefs.PrepareConnect("qr-command", usePool: false).Sources;
+            Assert.Empty(sources);
+        }
+        else if (kind == "custom")
+        {
+            AndroidSubscriptionRefresh.SaveCustomProfile("custom-fixture", prefs.Read, prefs.Commit, JsonSerializerOptions.Default);
+            sources = string.Empty;
+        }
+        prefs.SaveLastGood(sources, "working");
+        var rejectedUri = OldTargetUri.Replace("#", "&encryption=synthetic-cipher#", StringComparison.Ordinal);
+        Assert.Equal(0, await ReimportAsync(feed, prefs, rejectedUri, status: 503, command: null));
+        Assert.Equal("working", prefs.Read(AndroidSubscriptionRefresh.LastGoodConfig));
+        Assert.Equal(1, await ReimportAsync(feed, prefs, rejectedUri + "\n" + FreshUri, command: null));
+
+        Assert.Equal(kind == "legacy" ? null : "working", prefs.Read(AndroidSubscriptionRefresh.LastGoodConfig));
+        Assert.True(Assert.Single(prefs.Feeds).CacheRejected);
+        if (kind == "manual") Assert.Equal(OldTargetUri, prefs.Read(AndroidSubscriptionRefresh.ManualUri));
+        if (kind == "custom") Assert.Equal("custom-fixture", prefs.Read(AndroidSubscriptionRefresh.CustomJson));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ColdConnectAwaitsAuthoritativePersistenceBeforeResolutionAndHandoff(bool transient)
+    {
+        const string command = "connect";
+        var old = ServerUriParser.Parse(OldTargetUri);
+        var feed = new SubscriptionEntry { Id = "active", Url = Feed, Servers = [old] };
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed })
+        });
+        prefs.Select(feed, old);
+        prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = command });
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var response = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var http = SubscriptionFetcher.Http;
+        SubscriptionFetcher.Http = new OrderedHttp(_ =>
+        {
+            requested.TrySetResult();
+            return response.Task;
+        }, transient ? 503 : 200);
+        var resolutions = 0;
+        var handoffs = 0;
+        string? error = null;
+        async Task<string?> Prepare()
+        {
+            try
+            {
+                await AndroidSubscriptionRefresh.RefreshAsync(feed, prefs.ImportRevision, (updated, rejected, _) =>
+                    prefs.SaveRefresh(updated, rejected));
+                return null;
+            }
+            catch (UnsupportedServerOptionException ex) { return ex.Option; }
+        }
+        async Task Connect()
+        {
+            var row = await AndroidSubscriptionRefresh.PrepareAndResolveAsync(Prepare,
+                () => AndroidSubscriptionRefresh.IsCurrentSelection(command, prefs.Read),
+                () =>
+                {
+                    resolutions++;
+                    Assert.False(Assert.Single(prefs.Feeds).CacheRejected);
+                    return prefs.Resolve(command);
+                }, message => error = message);
+            if (row == null) return;
+            handoffs++;
+            Assert.Equal(old.Server, prefs.GeneratePrimary(row));
+        }
+
+        var connect = Connect();
+        try
+        {
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(0, resolutions);
+            Assert.Equal(0, handoffs);
+            response.SetResult(OldTargetUri.Replace("#", "&encryption=synthetic-cipher#", StringComparison.Ordinal));
+            await connect;
+            Assert.Equal(!transient, Assert.Single(prefs.Feeds).CacheRejected);
+            Assert.Equal(transient ? 1 : 0, resolutions);
+            Assert.Equal(transient ? 1 : 0, handoffs);
+            Assert.Equal(transient ? null : "VLESS encryption", error);
+        }
+        finally
+        {
+            response.TrySetResult(string.Empty);
+            SubscriptionFetcher.Http = http;
+        }
+    }
+
+    [Theory]
     [InlineData("shared", false)]
     [InlineData("shared", true)]
     [InlineData(null, false)]
@@ -1565,14 +1841,14 @@ public class AndroidSubscriptionRefreshTests
         }
     }
 
-    private sealed class OrderedHttp(Func<int, Task<string>> reply) : IHttpClient
+    private sealed class OrderedHttp(Func<int, Task<string>> reply, int status = 200) : IHttpClient
     {
         private int _requests;
 
         public async Task<HttpResponse> SendAsync(HttpRequest request, CancellationToken ct = default)
         {
             var body = await reply(Interlocked.Increment(ref _requests));
-            return new HttpResponse(200, new Dictionary<string, string>(), Encoding.UTF8.GetBytes(body), TimeSpan.Zero);
+            return new HttpResponse(status, new Dictionary<string, string>(), Encoding.UTF8.GetBytes(body), TimeSpan.Zero);
         }
 
         public Task<IHttpStreamingResponse> SendStreamingAsync(HttpRequest request, CancellationToken ct = default) =>
@@ -1623,6 +1899,30 @@ public class AndroidSubscriptionRefreshTests
             AndroidSubscriptionRefresh.PreparePool(config, selected, Standalone, Feeds, Mode, Read, JsonSerializerOptions.Default);
             return config;
         }
+
+        public (SingBoxConfig Config, string Sources) PrepareConnect(string command, bool usePool)
+        {
+            var selected = Assert.IsType<VlessServerEntry>(Resolve(command));
+            var feeds = Feeds;
+            var config = new VlessConfig();
+            if (usePool)
+                AndroidSubscriptionRefresh.PreparePool(config, selected, Standalone, feeds, Mode, Read, JsonSerializerOptions.Default);
+            else
+                config.Servers.Add(selected);
+            var describe = AndroidSubscriptionRefresh.CaptureSources(selected, feeds, Read);
+            var generated = Generate(config);
+            return (generated, describe(generated));
+        }
+        public void SaveRefresh(SubscriptionEntry feed, bool rejected) => AndroidSubscriptionRefresh.Save(
+            feed, rejected, null, Read, Commit, JsonSerializerOptions.Default, ImportRevision);
+        public bool SavePrepared(string command, string sources) =>
+            AndroidSubscriptionRefresh.SavePreparedConnect(command, sources, () => Feeds, Read, Commit);
+        public void SaveLastGood(string? sources, string config) => Commit(new Dictionary<string, string?>
+        {
+            [AndroidSubscriptionRefresh.LastGoodConfig] = config,
+            [AndroidSubscriptionRefresh.LastGoodSources] = sources,
+            [AndroidSubscriptionRefresh.LastGoodRevision] = "revision",
+        });
         public string? GeneratePrimary(VlessServerEntry selected) => GenerateMembers(Prepare(selected)).First();
 
         public static SingBoxConfig Generate(VlessConfig prepared)

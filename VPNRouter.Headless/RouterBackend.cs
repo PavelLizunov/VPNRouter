@@ -200,6 +200,9 @@ public sealed class RouterBackend : IAsyncDisposable
                 var settings = _storage.GetSettings();
                 if (VlessServersResolver.HasRetiredSelection(settings))
                     throw new RouterException("retired_transport");
+                if (VlessServersResolver.HasRejectedSubscriptionCache(settings.App) &&
+                    VlessServersResolver.Resolve(settings).Count == 0)
+                    throw new RouterException("subscription_server_option_unsupported");
                 await _session.ConnectAsync(settings, ct);
                 return GetSnapshot();
             }

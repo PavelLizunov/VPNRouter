@@ -94,7 +94,11 @@ public final class VpnRouterService extends VpnService {
     private static final String LOG_TAG = "VpnRouter";
 
     private static final String PREFS_NAME = "vpnrouter_settings";
-    private static final String KEY_LAST_GOOD_CONFIG = "last_good_config_json";
+    private static final String KEY_LAST_GOOD_CONFIG = AndroidTunnelStart.LAST_GOOD_CONFIG;
+    private static final String KEY_LAST_GOOD_SOURCES = "last_good_config_sources";
+    private static final String KEY_LAST_GOOD_REVISION = AndroidTunnelStart.LAST_GOOD_REVISION;
+    private static final String KEY_PREPARED_COMMAND = "vpn_prepared_config_command";
+    private static final String KEY_PREPARED_SOURCES = "vpn_prepared_config_sources";
     private static final String KEY_LAST_GOOD_PROBE_MANAGED_DNSTT = "last_good_probe_managed_dnstt";
     private static final String KEY_LAST_GOOD_PER_APP_MODE = "last_good_per_app_mode";
     private static final String KEY_LAST_GOOD_PER_APP_PACKAGES = "last_good_per_app_packages_lines";
@@ -138,6 +142,7 @@ public final class VpnRouterService extends VpnService {
     private static final String KEY_LAST_GOOD_DNS_TUNNEL_USE_SYSTEM_RESOLVER = "last_good_dns_tunnel_use_system_resolver";
 
     private String pendingConfigJson;
+    private String pendingConfigSources;
     private boolean pendingProbeManagedDnstt;
     private String pendingPerAppMode;
     private String[] pendingPerAppPackages;
@@ -485,6 +490,8 @@ public final class VpnRouterService extends VpnService {
                     }
                     startTunnel(() -> prepareTunnelConfig(cfg, mode, packages), () -> {
                         pendingConfigJson = cfg;
+                        pendingConfigSources = start.command.equals(prefs.getString(KEY_PREPARED_COMMAND, null))
+                                ? prefs.getString(KEY_PREPARED_SOURCES, null) : null;
                         pendingProbeManagedDnstt = probeManagedDnstt;
                         pendingPerAppMode = mode;
                         pendingPerAppPackages = packages;
@@ -927,6 +934,8 @@ public final class VpnRouterService extends VpnService {
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             SharedPreferences.Editor editor = prefs.edit();
             editor.putString(KEY_LAST_GOOD_CONFIG, pendingConfigJson);
+            editor.putString(KEY_LAST_GOOD_SOURCES, pendingConfigSources);
+            editor.putString(KEY_LAST_GOOD_REVISION, java.util.UUID.randomUUID().toString());
             editor.putBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, pendingProbeManagedDnstt);
             editor.putString(KEY_LAST_GOOD_PER_APP_PREFS, pendingPerAppPrefs);
             editor.putString(KEY_LAST_GOOD_PER_APP_MODE,
@@ -959,7 +968,11 @@ public final class VpnRouterService extends VpnService {
 
     private static AndroidTunnelPolicy.Preferences readAppPreferences(SharedPreferences prefs)
             throws org.json.JSONException {
-        java.util.Map<String, ?> values = prefs.getAll();
+        return readAppPreferences(prefs.getAll());
+    }
+
+    private static AndroidTunnelPolicy.Preferences readAppPreferences(java.util.Map<String, ?> values)
+            throws org.json.JSONException {
         String packages = (String) values.get(EXTRA_PER_APP_PACKAGES);
         return new AndroidTunnelPolicy.Preferences((String) values.get(EXTRA_PER_APP_MODE),
                 packages == null ? "[]" : packages);
@@ -968,20 +981,29 @@ public final class VpnRouterService extends VpnService {
     private boolean loadLastGoodConfig() {
         try {
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-            String json = prefs.getString(KEY_LAST_GOOD_CONFIG, null);
-            if (json == null || json.isEmpty()) return false;
+            java.util.Map<String, ?> snapshot;
+            String json;
+            synchronized (VpnRouterService.class) {
+                snapshot = prefs.getAll();
+                json = (String) snapshot.get(KEY_LAST_GOOD_CONFIG);
+                if (json == null || json.isEmpty()) return false;
+                executingStart.bindRestore((String) snapshot.get(KEY_LAST_GOOD_REVISION));
+            }
 
             pendingConfigJson = json;
-            pendingProbeManagedDnstt = prefs.getBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, false);
-            pendingPerAppMode = prefs.getString(KEY_LAST_GOOD_PER_APP_MODE, "off");
-            String packed = prefs.getString(KEY_LAST_GOOD_PER_APP_PACKAGES, null);
+            pendingConfigSources = (String) snapshot.get(KEY_LAST_GOOD_SOURCES);
+            Boolean probe = (Boolean) snapshot.get(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT);
+            pendingProbeManagedDnstt = probe != null && probe;
+            String savedMode = (String) snapshot.get(KEY_LAST_GOOD_PER_APP_MODE);
+            pendingPerAppMode = savedMode == null ? "off" : savedMode;
+            String packed = (String) snapshot.get(KEY_LAST_GOOD_PER_APP_PACKAGES);
             if (packed == null || packed.isEmpty()) {
                 pendingPerAppPackages = new String[0];
             } else {
                 pendingPerAppPackages = packed.split("\n");
             }
-            AndroidTunnelPolicy.Preferences current = readAppPreferences(prefs);
-            if (current.supersedes(prefs.getString(KEY_LAST_GOOD_PER_APP_PREFS, null), pendingPerAppMode)) {
+            AndroidTunnelPolicy.Preferences current = readAppPreferences(snapshot);
+            if (current.supersedes((String) snapshot.get(KEY_LAST_GOOD_PER_APP_PREFS), pendingPerAppMode)) {
                 pendingPerAppMode = current.mode;
                 pendingPerAppPackages = current.packages.toArray(new String[0]);
             }
@@ -1440,12 +1462,17 @@ public final class VpnRouterService extends VpnService {
         requireMainStartPermitted(start);
         ParcelFileDescriptor pfd = tileStart && establishedStart != start
                 ? start.establishTileTun(this::isTileSelectionSupported, builder::establish)
-                : builder.establish();
+                : establishForStart(start, builder::establish);
         if (pfd == null) {
             throw new Exception("VpnService.Builder.establish returned null");
         }
         establishedAppPolicy = snapshot;
         return pfd;
+    }
+
+    private <T> T establishForStart(AndroidTunnelStart start, java.util.concurrent.Callable<T> establish) throws Exception {
+        if (establishedStart == start) return establish.call();
+        return start.establishTun(establish);
     }
 
     private void requireMainStartPermitted(AndroidTunnelStart start) {
@@ -1541,7 +1568,7 @@ public final class VpnRouterService extends VpnService {
                 return service.establishTun(options, mode, packages, start, tileStart);
             }, ParcelFileDescriptor::getFileDescriptor);
             service.requireMainStartPermitted(start);
-            return pfd.getFd();
+            return service.establishForStart(start, pfd::getFd);
         }
 
         @Override

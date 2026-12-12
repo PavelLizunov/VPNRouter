@@ -368,7 +368,7 @@ public partial class MainWindowViewModel
                 if (startOverride == null)
                     await PrepareColdStartAsync();
 
-                if (RejectionJournal?.RetireRevokedCaches(capturedSettings) == true)
+                if (RejectionJournal?.RetireRevokedCaches(capturedSettings) == true || !CanSubmitDesktopSettings(capturedSettings))
                     throw new UnsupportedServerOptionException("previously rejected subscription cache");
 
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

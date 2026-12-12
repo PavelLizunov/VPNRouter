@@ -235,50 +235,93 @@ public sealed class SubscriptionFeature
         var chain = SubscriptionChainSelection.Capture(app, fallbackName: settings.Vless?.ActiveServer);
         var previousPools = targets.Select(feed => feed.Servers).ToList();
         var journal = new SubscriptionRejectionJournal(_storage.ConfigPath);
+        var targetsByUrl = targets.ToLookup(feed => UrlKey(feed.Url), StringComparer.Ordinal);
+        var fetchedUrls = new HashSet<string>(StringComparer.Ordinal);
+        var rejectedUpdates = new Dictionary<string, (SubscriptionEntry Candidate, string Option)>(StringComparer.Ordinal);
+
+        void PersistRejections()
+        {
+            if (rejectedUpdates.Count == 0) return;
+            // Keep ordinary successes staged when the batch fails, while retiring authoritatively rejected caches.
+            var persisted = _storage.GetSettingsAtRevision(revision);
+            foreach (var (url, (candidate, option)) in rejectedUpdates)
+            {
+                var evicted = ApplyRejectedSubscription(persisted, candidate, targetsByUrl[url], option);
+                RemoveRetiredCopies(persisted, evicted, UrlKey(persisted.App.SubscriptionUrl) == url, journal);
+            }
+            if (chain != null && rejectedUpdates.ContainsKey(UrlKey(chain.Url)) && persisted.App.SubscriptionPreference == null)
+            {
+                var (retained, sharedHop) = MatchSelectedChain(chain, persisted.App.Subscriptions);
+                if (retained != null && sharedHop && SubscriptionEntry.RowKey(retained) == SubscriptionEntry.RowKey(chain.Target))
+                    persisted.App.SubscriptionPreference = new() { FeedId = chain.FeedId, RowKey = SubscriptionEntry.RowKey(retained) };
+            }
+            ReconcileActiveSubscriptionServer(persisted, activateSubscription: false);
+            _storage.SaveSettings(persisted, revision);
+        }
+
         int done = 0;
         int total = targets.Count;
         foreach (var sub in targets)
         {
             ct.ThrowIfCancellationRequested();
             progress?.Invoke(new { stage = "refresh_subscription", completed = done, total });
-            SubscriptionCacheUpdate update;
-            try
+            var url = UrlKey(sub.Url);
+            if (fetchedUrls.Add(url))
             {
-                update = await SubscriptionCacheUpdate.FetchAsync(sub, _logger, ct, journal);
+                // The response belongs to the URL. Cached rows and quota belong to each registration.
+                var update = await SubscriptionCacheUpdate.FetchAsync(new() { Id = sub.Id, Url = url }, _logger, ct);
+                if (update.RejectedOption is { } rejectedOption)
+                {
+                    RecordRejectedGenerations(app, url, journal, rejectedOption);
+                    rejectedUpdates.Add(url, (update.Candidate, rejectedOption));
+                }
+                ct.ThrowIfCancellationRequested();
+                if (update.Failed)
+                {
+                    PersistRejections();
+                    throw new RouterException(update.RejectedOption switch
+                    {
+                        null => "subscription_refresh_failed",
+                        SubscriptionFetcher.UnsupportedChainOption => "subscription_chain_unsupported",
+                        _ => "subscription_server_option_unsupported"
+                    });
+                }
+
+                if (update.RejectedOption is { } option)
+                    previousPools.AddRange(ApplyRejectedSubscription(settings, update.Candidate, targetsByUrl[url], option));
+                else
+                    foreach (var target in targetsByUrl[url])
+                        PublishRefreshedCache(target, update.Candidate);
             }
-            catch (UnsupportedServerOptionException)
-            {
-                throw new RouterException("subscription_server_option_unsupported");
-            }
-            ct.ThrowIfCancellationRequested();
-            if (update.Failed && update.RejectedOption is { } rejectedOption)
-            {
-                PersistRejectedSubscription(update.Candidate, revision, journal, rejectedOption);
-                throw new RouterException(rejectedOption == SubscriptionFetcher.UnsupportedChainOption
-                    ? "subscription_chain_unsupported" : "subscription_server_option_unsupported");
-            }
-            if (update.Failed || !SubscriptionCacheUpdate.TryPublish([update], subs, chain: null, out _))
-                throw new RouterException("subscription_refresh_failed");
             done++;
             progress?.Invoke(new { stage = "refresh_subscription", completed = done, total });
         }
 
         VlessServerEntry? successor = null;
+        var sharedSuccessorHop = false;
         if (chain != null)
         {
-            successor = chain.Match(subs.FirstOrDefault(s => s.Id == chain.FeedId),
-                subs.Where(s => s.Enabled).SelectMany(s => s.Servers));
-            if (successor == null) throw new RouterException("subscription_refresh_failed");
+            (successor, sharedSuccessorHop) = MatchSelectedChain(chain, subs);
+            if (successor == null)
+            {
+                PersistRejections();
+                throw new RouterException("subscription_refresh_failed");
+            }
         }
-        RemoveRetiredCopies(settings, previousPools, targets.Any(s => s.Url == app.SubscriptionUrl), journal);
+        RemoveRetiredCopies(settings, previousPools, fetchedUrls.Contains(UrlKey(app.SubscriptionUrl)), journal);
         if (successor != null && chain is { } selection)
         {
             selection.RebindPin(app, subs, successor);
             if (SubscriptionServerPreference.For(app) is { } pin && pin.RowKey != SubscriptionEntry.RowKey(successor))
+            {
+                PersistRejections();
                 throw new RouterException("subscription_refresh_failed");
+            }
             app.ActiveSubscriptionServer = settings.Vless.ActiveServer = successor.Name;
             app.ActiveSubscriptionId = selection.FeedId;
             app.ActiveSubscriptionRow = SubscriptionEntry.RowKey(successor);
+            if (sharedSuccessorHop)
+                app.SubscriptionPreference ??= new() { FeedId = selection.FeedId, RowKey = app.ActiveSubscriptionRow };
         }
         else ReconcileActiveSubscriptionServer(settings);
 
@@ -286,44 +329,91 @@ public sealed class SubscriptionFeature
         _logger.Information("[SubscriptionFeature] Refreshed {Count} subscriptions", targets.Count);
     }
 
-    private void PersistRejectedSubscription(SubscriptionEntry rejected, string revision,
-        SubscriptionRejectionJournal journal, string rejectedOption)
-    {
-        // A failed batch must not commit successful candidates from earlier in the loop.
-        var settings = _storage.GetSettingsAtRevision(revision);
-        var app = settings.App;
-        if (app.Subscriptions.Count == 0 && app.SubscriptionUrl == rejected.Url)
-            app.Subscriptions.Add(rejected);
-        var registrations = app.Subscriptions.Where(s => s.Url == rejected.Url).ToList();
-        var fetched = registrations.FirstOrDefault(s => s.Id == rejected.Id);
-        if (fetched == null) throw new RouterException("conflict");
+    private static string UrlKey(string? url) => url?.Trim() ?? string.Empty;
 
-        var generations = registrations.Where(feed => feed.Servers.Count > 0).Select(feed => feed.LastRefreshedAt).ToList();
-        if (app.SubscriptionUrl == rejected.Url && app.SubscriptionServers.Count > 0) generations.Add(null);
+    private static (VlessServerEntry? Successor, bool SharedHop) MatchSelectedChain(SubscriptionChainSelection chain,
+        List<SubscriptionEntry> subscriptions)
+    {
+        var enabled = subscriptions.Where(feed => feed.Enabled).ToList();
+        var selected = enabled.FirstOrDefault(feed => feed.Id == chain.FeedId);
+        if (selected?.LastRefreshedAt == null || string.IsNullOrEmpty(chain.Target.DetourVia))
+            return (chain.Match(selected, enabled.SelectMany(feed => feed.Servers)), false);
+
+        // Aliases from one refresh can carry the same hop ID. Keep the selected feed's copy
+        // and leave conflicting rows from independent caches visible to chain validation.
+        var url = UrlKey(selected.Url);
+        var ownHops = selected.Servers.Where(row => string.IsNullOrEmpty(row.DetourVia) && !string.IsNullOrEmpty(row.OutboundId))
+            .Select(SubscriptionEntry.RowKey).ToHashSet(StringComparer.Ordinal);
+        var sharedHops = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rows = new List<VlessServerEntry>();
+        foreach (var feed in enabled)
+        {
+            var alias = feed != selected && feed.LastRefreshedAt == selected.LastRefreshedAt && UrlKey(feed.Url) == url;
+            foreach (var row in feed.Servers)
+            {
+                if (alias && string.IsNullOrEmpty(row.DetourVia) && !string.IsNullOrEmpty(row.OutboundId) &&
+                    ownHops.Contains(SubscriptionEntry.RowKey(row)))
+                    sharedHops.Add(row.OutboundId);
+                else
+                    rows.Add(row);
+            }
+        }
+        var successor = chain.Match(selected, rows);
+        return (successor, successor != null && sharedHops.Contains(successor.DetourVia));
+    }
+
+    private static void RecordRejectedGenerations(AppConfig app, string url, SubscriptionRejectionJournal journal,
+        string rejectedOption)
+    {
+        var generations = app.Subscriptions.Where(feed => UrlKey(feed.Url) == url).Select(feed => feed.LastRefreshedAt).ToList();
+        if (UrlKey(app.SubscriptionUrl) == url && app.SubscriptionServers.Count > 0) generations.Add(null);
         try
         {
-            journal.RecordEvictions(rejected.Url, generations, rejectedOption);
+            journal.RecordEvictions(url, generations, rejectedOption);
         }
         catch (UnsupportedServerOptionException)
         {
             throw new RouterException("subscription_server_option_unsupported");
         }
+    }
 
+    private static List<List<VlessServerEntry>> ApplyRejectedSubscription(AppSettings settings, SubscriptionEntry rejected,
+        IEnumerable<SubscriptionEntry> targets, string rejectedOption)
+    {
+        var app = settings.App;
+        if (app.Subscriptions.Count == 0 && UrlKey(app.SubscriptionUrl) == rejected.Url)
+            app.Subscriptions.Add(new() { Id = rejected.Id, Name = "Default", Url = app.SubscriptionUrl!, Servers = app.SubscriptionServers });
+        var registrations = app.Subscriptions.Where(s => UrlKey(s.Url) == rejected.Url).ToList();
+        var targetIds = targets.Select(feed => feed.Id).ToHashSet(StringComparer.Ordinal);
+        var legacyPin = VlessSecurityOptions.IsRejection(rejectedOption)
+            ? SubscriptionCacheUpdate.CaptureLegacyVlessPin(app, app.Subscriptions, settings.Vless.ActiveServer) : null;
         var evicted = registrations.Select(feed => feed.Servers).ToList();
         foreach (var registration in registrations)
         {
-            registration.Servers = registration.Servers.Where(row => row.IsRetiredDnsTunnel()).ToList();
-            registration.LastServerCount = 0;
-            registration.CacheRejected = true;
+            if (targetIds.Contains(registration.Id))
+                PublishRefreshedCache(registration, rejected);
+            else
+            {
+                registration.Servers = registration.Servers.Where(row => row.IsRetiredDnsTunnel()).ToList();
+                registration.LastServerCount = 0;
+                registration.CacheRejected = true;
+            }
         }
-        fetched.LastRefreshedAt = rejected.LastRefreshedAt;
-        fetched.UserInfo = rejected.UserInfo;
 
+        if (legacyPin != null && registrations.Any(feed => feed.Id == legacyPin.FeedId) && legacyPin.Preferred(app) == null)
+            app.SubscriptionPreference = legacyPin;
         if (app.SubscriptionPreference == null && ScopedPreference(app) is { } legacy && legacy.Preferred(app) == null)
             app.SubscriptionPreference = legacy;
-        RemoveRetiredCopies(settings, evicted, app.SubscriptionUrl == rejected.Url, journal);
-        ReconcileActiveSubscriptionServer(settings, activateSubscription: false);
-        _storage.SaveSettings(settings, revision);
+        return evicted;
+    }
+
+    private static void PublishRefreshedCache(SubscriptionEntry registration, SubscriptionEntry candidate)
+    {
+        registration.Servers = [.. registration.Servers.Where(row => row.IsRetiredDnsTunnel()), .. candidate.Servers];
+        registration.LastServerCount = candidate.LastServerCount;
+        registration.LastRefreshedAt = candidate.LastRefreshedAt;
+        registration.UserInfo = candidate.UserInfo ?? registration.UserInfo;
+        registration.CacheRejected = candidate.CacheRejected;
     }
 
     private static void RemoveRetiredCopies(AppSettings settings, List<List<VlessServerEntry>> previousPools,
@@ -337,7 +427,7 @@ public sealed class SubscriptionFeature
         if (refreshedLegacyUrl && legacyRows.Count > 0)
         {
             previousPools.Add(legacyRows);
-            var owner = new SubscriptionCacheProjection(retainedFeeds.Where(feed => feed.Url == app.SubscriptionUrl)
+            var owner = new SubscriptionCacheProjection(retainedFeeds.Where(feed => UrlKey(feed.Url) == UrlKey(app.SubscriptionUrl))
                 .Select(feed => feed.Servers));
             app.SubscriptionServers = legacyRows.Where(row => row.IsRetiredDnsTunnel() || owner.OwnsRoute(row, legacyRows)).ToList();
         }
