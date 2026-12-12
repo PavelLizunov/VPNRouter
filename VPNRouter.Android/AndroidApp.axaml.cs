@@ -1004,6 +1004,10 @@ public partial class AndroidApp : Avalonia.Application
             var p = e.GetCurrentPoint(mainScroller);
             if (p.Pointer.Type != PointerType.Touch && p.Pointer.Type != PointerType.Pen)
                 return;
+            if (e.Source is Visual source &&
+                source.FindAncestorOfType<AndroidServerPickerList>(includeSelf: true) != null)
+                return;
+
             isDragging = false;
             dragStartY = p.Position.Y;
             lastY = p.Position.Y;
@@ -1014,7 +1018,7 @@ public partial class AndroidApp : Avalonia.Application
             var p = e.GetCurrentPoint(mainScroller);
             if (p.Pointer.Type != PointerType.Touch && p.Pointer.Type != PointerType.Pen)
                 return;
-            if (activePointer is null) return;
+            if (activePointer != e.Pointer) return;
             var totalDeltaY = p.Position.Y - dragStartY;
             if (!isDragging)
             {
@@ -1046,6 +1050,7 @@ public partial class AndroidApp : Avalonia.Application
         }, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
         mainScroller.AddHandler(InputElement.PointerReleasedEvent, (_, e) =>
         {
+            if (activePointer != e.Pointer) return;
             if (isDragging)
             {
                 e.Pointer.Capture(null);
