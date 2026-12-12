@@ -252,6 +252,78 @@ public sealed class ZapretConflictTests : IDisposable
     }
 
     [Fact]
+    public void ResolveCore_NewDriverAndServiceAreOnlyReportedForFreshConsent()
+    {
+        var initial = new ZapretConflictSnapshot(
+            [new ZapretConflictProcess(100, 200, "winws.exe", @"C:\A\winws.exe", null, null)], [], []);
+        var service = new FakeRegistration(new(@"C:\B\winws.exe", 0x10, 2)) { IsActive = true };
+        var driver = new FakeRegistration(new(@"C:\B\WinDivert64.sys", 1, 3)) { IsActive = true };
+        var writableOpens = new List<string>();
+
+        IWindowsRegistration? OpenReg(string name, bool writable)
+        {
+            if (writable) writableOpens.Add(name);
+            return name switch { "zapret" => service, "WinDivert" => driver, _ => null };
+        }
+
+        var result = ZapretConflictResolver.ResolveCore(initial, TestPaths, _ => [], OpenReg, _ => true);
+
+        Assert.Empty(writableOpens);
+        Assert.False(result.Cleared);
+        Assert.Equal("zapret", Assert.Single(result.RemainingConflict.Services).Name);
+        Assert.Equal("WinDivert", Assert.Single(result.RemainingConflict.Drivers).Name);
+    }
+
+    [Fact]
+    public void ResolveCore_ReconfiguredServiceAndDriverRemainUntouched()
+    {
+        var service = new FakeRegistration(new(@"C:\A\winws.exe", 0x10, 2)) { IsActive = true };
+        var driver = new FakeRegistration(new(@"C:\A\WinDivert64.sys", 1, 3)) { IsActive = true };
+        IWindowsRegistration? OpenReg(string name, bool _) =>
+            name switch { "zapret" => service, "WinDivert" => driver, _ => null };
+        IReadOnlyList<ZapretConflictProcess> Processes(int? _) =>
+            [new(100, 200, "winws.exe", @"C:\A\winws.exe", "zapret", "zapret")];
+        var initial = ZapretConflictResolver.InspectCore(TestPaths, Processes, OpenReg);
+        service.Configure(@"C:\B\winws.exe", 2);
+        driver.Configure(@"C:\B\WinDivert64.sys", 3);
+        var terminations = 0;
+
+        var result = ZapretConflictResolver.ResolveCore(initial, TestPaths, Processes, OpenReg, _ =>
+        {
+            terminations++;
+            return true;
+        });
+
+        Assert.Equal(0, terminations);
+        Assert.True(service.IsActive);
+        Assert.True(driver.IsActive);
+        Assert.False(result.Cleared);
+        Assert.Equal(service.Config.Image, Assert.Single(result.RemainingConflict.Services).ImagePath);
+        Assert.Equal(driver.Config.Image, Assert.Single(result.RemainingConflict.Drivers).ImagePath);
+    }
+
+    [Fact]
+    public void ResolveCore_DriverReconfiguredDuringStop_IsNotDeleted()
+    {
+        var deletes = 0;
+        FakeRegistration? driver = null;
+        driver = new FakeRegistration(new(@"C:\A\WinDivert64.sys", 1, 3))
+        {
+            IsActive = true,
+            OnStop = () => driver!.Configure(@"C:\B\WinDivert64.sys", 3),
+            OnDelete = () => deletes++
+        };
+        IWindowsRegistration? OpenReg(string name, bool _) => name == "WinDivert" ? driver : null;
+        var initial = ZapretConflictResolver.InspectCore(TestPaths, _ => [], OpenReg);
+
+        var result = ZapretConflictResolver.ResolveCore(initial, TestPaths, _ => [], OpenReg, _ => true);
+
+        Assert.False(driver.IsActive);
+        Assert.Equal(0, deletes);
+        Assert.False(result.Cleared);
+    }
+
+    [Fact]
     public void InspectAndResolveCore_RefusesToTouchSystemServicesOrVpnRouterBusiness()
     {
         Assert.True(ZapretConflictResolver.IsProtectedSystemOrVpnService("VPNRouterService", @"C:\Program Files\VPNRouter\app\VPNRouter.Service.exe", TestPaths));
@@ -301,8 +373,9 @@ public sealed class ZapretConflictTests : IDisposable
 
         int resolveCalls = 0;
         ZapretConflictResolver.TestInspectOverride = _ => sampleConflict;
-        ZapretConflictResolver.TestResolveOverride = (_, _) =>
+        ZapretConflictResolver.TestResolveOverride = (confirmed, _) =>
         {
+            Assert.Same(sampleConflict, confirmed);
             resolveCalls++;
             return Task.FromResult(new ZapretConflictResolutionResult(
                 true, Strings.ZapretConflictCleared, ZapretConflictSnapshot.Empty));
@@ -357,6 +430,9 @@ public sealed class ZapretConflictTests : IDisposable
 
         // Step 2: Explicit confirm invokes resolver and clears both V1 and V2 status.
         vm.BeginResolveZapretConflictCommand.Execute(null);
+        ZapretConflictResolver.TestInspectOverride = _ => ZapretConflictSnapshot.Empty;
+        vm.RefreshZapretConflictBanner();
+        Assert.Same(sampleConflict, vm.ZapretConflict);
         await vm.ConfirmResolveZapretConflictCommand.ExecuteAsync(null);
         Assert.Equal(1, resolveCalls);
         Assert.False(vm.HasZapretConflict);

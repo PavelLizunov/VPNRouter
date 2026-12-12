@@ -229,7 +229,7 @@ public static class ServerUriParser
             Array.Exists(query.GetValues(null) ?? [], value => string.Equals(value, "pinSHA256", StringComparison.OrdinalIgnoreCase)))
             throw new UnsupportedServerOptionException("Hysteria2 pinSHA256");
         var optionNames = query.AllKeys.OfType<string>().Concat(query.GetValues(null) ?? []);
-        if (optionNames.Any(key => key.Replace("_", "").Replace("-", "").ToLowerInvariant() is "hopinterval" or "hopintervalmax"))
+        if (optionNames.Any(IsHysteria2HopIntervalOption))
             throw new UnsupportedServerOptionException("Hysteria2 hop_interval");
         if (Array.Exists(query.GetValues(null) ?? [], value => string.Equals(value, "ports", StringComparison.OrdinalIgnoreCase)))
             throw new UnsupportedServerOptionException("Hysteria2 server_ports");
@@ -410,6 +410,9 @@ public static class ServerUriParser
         return uriEntry;
     }
 
+    internal static bool IsHysteria2HopIntervalOption(string name) =>
+        name.Replace("_", "").Replace("-", "").ToLowerInvariant() is "hopinterval" or "hopintervalmax";
+
     public static bool IsWireGuardConf(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;
@@ -426,17 +429,26 @@ public static class ServerUriParser
         var lines = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
         string currentSection = string.Empty;
         var ifaceDict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var peerDict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string>? peerDict = null;
 
         foreach (var rawLine in lines)
         {
-            var line = rawLine.Trim();
-            if (line.Length == 0 || line.StartsWith("#") || line.StartsWith(";"))
+            var comment = rawLine.IndexOf('#');
+            var line = (comment >= 0 ? rawLine[..comment] : rawLine).Trim();
+            if (line.Length == 0 || line.StartsWith(";"))
                 continue;
 
-            if (line.StartsWith("[") && line.EndsWith("]"))
+            if (line.StartsWith("["))
             {
+                if (!line.EndsWith("]"))
+                    throw new FormatException("Invalid WireGuard/AmneziaWG config section");
                 currentSection = line.Substring(1, line.Length - 2).Trim();
+                if (currentSection.Equals("Peer", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (peerDict != null)
+                        throw new FormatException("WireGuard/AmneziaWG import supports only one [Peer] section");
+                    peerDict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                }
                 continue;
             }
 
@@ -448,18 +460,25 @@ public static class ServerUriParser
 
             if (currentSection.Equals("Interface", StringComparison.OrdinalIgnoreCase))
                 ifaceDict[key] = val;
-            else if (currentSection.Equals("Peer", StringComparison.OrdinalIgnoreCase))
+            else if (peerDict != null && currentSection.Equals("Peer", StringComparison.OrdinalIgnoreCase))
+            {
+                if (key.Equals("AllowedIPs", StringComparison.OrdinalIgnoreCase) && peerDict.ContainsKey(key))
+                    throw new FormatException("WireGuard/AmneziaWG import supports a single AllowedIPs declaration");
                 peerDict[key] = val;
+            }
         }
 
         if (!ifaceDict.TryGetValue("PrivateKey", out var privateKey) || string.IsNullOrEmpty(privateKey))
             throw new FormatException("Invalid WireGuard/AmneziaWG config: PrivateKey is required in [Interface]");
 
-        if (!peerDict.TryGetValue("PublicKey", out var publicKey) || string.IsNullOrEmpty(publicKey))
+        if (peerDict == null || !peerDict.TryGetValue("PublicKey", out var publicKey) || string.IsNullOrEmpty(publicKey))
             throw new FormatException("Invalid WireGuard/AmneziaWG config: PublicKey is required in [Peer]");
 
         if (!peerDict.TryGetValue("Endpoint", out var endpoint) || string.IsNullOrEmpty(endpoint))
             throw new FormatException("Invalid WireGuard/AmneziaWG config: Endpoint is required in [Peer]");
+
+        if (!peerDict.TryGetValue("AllowedIPs", out var allowedIps) || allowedIps != "0.0.0.0/0")
+            throw new FormatException("WireGuard/AmneziaWG import requires AllowedIPs = 0.0.0.0/0");
 
         string server;
         var port = 51820;

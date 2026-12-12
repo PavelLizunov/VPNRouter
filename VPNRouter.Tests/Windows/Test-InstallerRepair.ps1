@@ -7,7 +7,7 @@ $installer = Join-Path $repo 'packaging/windows/install.ps1'
 $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($installer, [ref]$null, [ref]$errors)
 if ($errors.Count) { throw $errors[0] }
-foreach ($name in 'New-DefaultInstallRoot','Open-InstallerLock','Get-DefaultApplication','Assert-PublicInstallTarget','Complete-TargetRepair','Assert-TargetRepairCopy','Open-TargetFailureMarker') {
+foreach ($name in 'New-DefaultInstallRoot','Open-InstallerLock','Get-DefaultApplication','Assert-PublicInstallTarget','Complete-TargetRepair','Open-TargetFailureMarker') {
     $entry = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
     . ([scriptblock]::Create($entry.Extent.Text))
 }
@@ -37,20 +37,26 @@ $script:waited = $false
     if ($LASTEXITCODE -ne $expected) { throw 'Installer did not return the expected elevation result.' }
 }
 $acquire = [scriptblock]::Create((Get-InstallerSlice '$repairLock = Open-InstallerLock' '$stopBytes = Get-InstallerHelper'))
-$wipe = [scriptblock]::Create((Get-InstallerSlice 'if (!$Repair) {' ('try {' + "`n" + '    if ($RepairApplicationDir')))
-$copy = [scriptblock]::Create((Get-InstallerSlice '    if ($RepairApplicationDir -or $AppDir -eq $InstallRoot)' '} catch {'))
+$publish = [scriptblock]::Create((Get-InstallerSlice 'Say "Installing to $InstallRoot"' '# Historical App/GUI'))
+$commit = [scriptblock]::Create((Get-InstallerSlice 'if ($svcWasRunning) { Start-OwnService }' ("if (`$Repair) {`n    &")))
 $complete = $ast.Find({ param($n) $n -is [Management.Automation.Language.IfStatementAst] -and
     $n.Clauses[0].Item1.Extent.Text -eq '$Repair' -and $n.Extent.Text.Contains("'VPNRouter.CLI.exe') doctor") }, $true)
 $complete = [scriptblock]::Create($complete.Extent.Text.Replace('& (Join-Path ', 'Invoke-FixtureDoctor (Join-Path '))
 $transaction = $ast.Find({ param($n) $n -is [Management.Automation.Language.TryStatementAst] -and
     $n.Finally -and $n.Finally.Extent.Text.Contains('$repairLock.Dispose()') }, $true)
 $ordered = -1
-foreach ($token in '$repairLock = Open-InstallerLock','-Operation Prepare','Get-ChildItem -LiteralPath $InstallRoot -Force | ForEach-Object','Copy-Item -Destination $InstallRoot','Complete-TargetRepair $AppDir') {
+foreach ($token in '$repairLock = Open-InstallerLock','-Operation Prepare','Save-PayloadPath $publication','Save-OverwrittenPayload $publication','Assert-PayloadCopy $source $destination','Complete-TargetRepair $AppDir') {
     $ordered = $transaction.Body.Extent.Text.IndexOf($token, $ordered + 1)
     if ($ordered -lt 0) { throw "Installer transaction does not cover $token." }
 }
 
 . (Join-Path $repo 'packaging/windows/installer/repair-target.ps1')
+. (Join-Path $repo 'packaging/windows/installer/repair-environment.ps1')
+$verifyPayload = (Get-Command Assert-PayloadCopy -CommandType Function).ScriptBlock
+function Assert-PayloadCopy($source, $destination) {
+    if ($case -eq 'bad-copy') { [IO.File]::WriteAllText($target, 'corrupt') }
+    & $verifyPayload $source $destination
+}
 if ([Environment]::OSVersion.Platform -eq 'Win32NT' -and
     ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     $fresh = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ('Installer lock fixture ' + [guid]::NewGuid().ToString('N'))
@@ -69,6 +75,7 @@ function Assert-RepairRoot($dir) {}
 function Assert-RepairObject($entry,$ancestor) {}
 function Resolve-RepairApplication($path) { return [IO.DirectoryInfo]::new($path).FullName }
 function Get-RepairScratch($app) { return [IO.Directory]::CreateDirectory((Join-Path $app '.repair-temp')).FullName }
+function Say($text) {}
 function Warn($text) {}
 function Ok($text) { $events.Add('ok') }
 function Test-OwnService { return $owned }
@@ -88,12 +95,12 @@ function Start-Process($FilePath,$WorkingDirectory) {
 
 $root = [IO.Path]::Combine([IO.Path]::GetTempPath(), [Guid]::NewGuid().ToString('N'))
 $payloadDir = Join-Path $root 'payload'
-$source = [IO.Directory]::CreateDirectory((Join-Path $payloadDir 'app'))
-$nested = [IO.Directory]::CreateDirectory((Join-Path $source.FullName 'profiles'))
+$appSource = [IO.Directory]::CreateDirectory((Join-Path $payloadDir 'app'))
+$nested = [IO.Directory]::CreateDirectory((Join-Path $appSource.FullName 'profiles'))
 $events = [Collections.Generic.List[string]]::new()
 try {
     [IO.File]::WriteAllText((Join-Path $payloadDir 'README.txt'), 'release document')
-    [IO.File]::WriteAllText((Join-Path $source.FullName 'VPNRouter.App.exe'), 'verified fixture')
+    [IO.File]::WriteAllText((Join-Path $appSource.FullName 'VPNRouter.App.exe'), 'verified fixture')
     [IO.File]::WriteAllText((Join-Path $nested.FullName 'payload.json'), '{}')
     foreach ($layout in 'flat','nested') {
         $installation = [IO.Directory]::CreateDirectory((Join-Path $root "Owner's [$layout] & router")).FullName
@@ -109,18 +116,21 @@ try {
             $cases = if ($Repair) {
                 'busy','bad-copy','missing-doctor','abnormal','abnormal-quiet','new-marker','diagnostic','warning','success','quiet'
                 if ($RepairApplicationDir) { 'failed-launch' }
-            } else { 'busy','success' }
+            } else { 'busy','bad-copy','success' }
             foreach ($case in $cases) {
                 $InstallRoot = if ($RepairApplicationDir) { Join-Path $root 'unused default' } else { $installation }
                 $events.Clear()
                 [IO.File]::WriteAllText($target,'current')
+                $added = Join-Path $application 'profiles/payload.json'
+                if ([IO.File]::Exists($added)) { [IO.File]::Delete($added) }
                 [IO.File]::WriteAllText($marker,'original')
                 if ($case -eq 'new-marker') { [IO.File]::Delete($marker) }
                 $doctorResult = switch ($case) { diagnostic {2} warning {1} abnormal {-1073741819} abnormal-quiet {255} default {0} }
                 $NoLaunch = $case -in 'abnormal-quiet','quiet'
-                $svcWasRunning = $case -in 'quiet','warning'
+                $svcWasRunning = $case -in 'quiet','bad-copy'
                 $owned = $case -ne 'warning'
-                $held = $repairLock = $repairMarker = $null
+                $held = $repairLock = $repairMarker = $publication = $null
+                $payloadCommitted = $false
                 $failed = $false
                 try {
                     if ($case -eq 'busy') {
@@ -132,13 +142,20 @@ try {
                     if ($AppDir -ne $application -or $repairLock.Name -ne $lockPath) { throw 'Wrong installation selected.' }
                     $events.Add('prepare')
                     if ($case -eq 'new-marker') { [IO.File]::WriteAllText($marker,'subsequent') }
-                    if ($case -eq 'bad-copy') { Assert-TargetRepairCopy $source $AppDir }
-                    & $wipe
+                    . $publish
                     if (![IO.File]::Exists($lockPath)) { throw 'Reinstall removed its open lock.' }
-                    & $copy
+                    . $commit
                     & $complete
-                } catch { $failed = $true; $detail = $_.Exception.Message }
+                } catch {
+                    $failed = $true
+                    $detail = $_.Exception.Message
+                    if (!$payloadCommitted -and $publication) {
+                        Restore-PayloadPublication $publication
+                        if ($svcWasRunning) { Start-OwnService }
+                    }
+                }
                 finally {
+                    Close-PayloadPublication $publication
                     if ($repairMarker) { $repairMarker.Dispose() }
                     if ($repairLock) { $repairLock.Dispose() }
                     if ($held) { $held.Dispose() }
@@ -148,6 +165,9 @@ try {
                 if ($case -eq 'busy') {
                     if ($events.Count -or [IO.File]::ReadAllText($target) -ne 'current') { throw 'Busy installer changed live state.' }
                 }
+                if ($case -eq 'bad-copy' -and ($detail -notlike '*does not match the verified release*' -or
+                    [IO.File]::ReadAllText($target) -ne 'current' -or [IO.File]::Exists($added) -or
+                    ($events -join ',') -ne 'prepare,service')) { throw 'Verification failure did not roll back the overlay and restart the prior service.' }
                 if ($case -in 'abnormal','abnormal-quiet' -and $detail -notlike "*doctor exited with code $doctorResult*") { throw 'Wrong abnormal doctor result.' }
                 if ($success) {
                     if ([IO.File]::Exists($marker) -or [IO.File]::ReadAllText($target) -ne 'verified fixture' -or
@@ -176,14 +196,16 @@ try {
     foreach ($Repair in $true,$false) {
         $InstallRoot = Join-Path $root "new-install-$Repair"
         $RepairApplicationDir = $null
-        $repairLock = $repairMarker = $null
+        $repairLock = $repairMarker = $publication = $null
         try {
             . $acquire
             if ($repairMarker -or $AppDir -ne (Join-Path $InstallRoot 'app')) { throw 'Wrong first installation target.' }
-            & $wipe
-            & $copy
+            . $publish
             if (![IO.File]::Exists($repairLock.Name) -or ![IO.File]::Exists((Join-Path $AppDir 'VPNRouter.App.exe'))) { throw 'Initial installation failed.' }
-        } finally { if ($repairLock) { $repairLock.Dispose() } }
+        } finally {
+            Close-PayloadPublication $publication
+            if ($repairLock) { $repairLock.Dispose() }
+        }
     }
 } finally {
     # Windows PowerShell file-provider handles can outlive the fixture's copy loops.

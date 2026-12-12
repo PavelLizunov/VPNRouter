@@ -1081,7 +1081,7 @@ public partial class AndroidApp
     }
 
     private bool ApplyServerSelection(SubscriptionEntry source, VlessServerEntry srv,
-        (int LatencyMs, (long Handle, long Generation) Network, string DpiMode, string? Revision)? verification = null,
+        (int LatencyMs, AndroidVerifiedNetwork Network, string DpiMode, string? Revision)? verification = null,
         Func<bool>? canCommitVerified = null, string? connectCommand = null)
     {
         if (AndroidSubscriptionRefresh.IsRetiredRow(srv))

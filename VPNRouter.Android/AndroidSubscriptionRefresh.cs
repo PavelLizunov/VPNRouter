@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using VPNRouter.Core.Models;
@@ -33,6 +35,66 @@ internal static class AndroidSubscriptionRefresh
     internal const string SupersededSelection = "vpn_superseded_selection";
     internal const string LegacyManualOwner = "subscription_manual_owner_hash";
     internal const string ImportRevision = "subscription_import_revision";
+    internal const string LastGoodConfig = "last_good_config_json";
+    internal const string LastGoodSource = "last_good_config_source";
+    internal const string RestoreSourceExtra = "restore_source";
+
+    private static readonly string[] RestoreInputKeys =
+    [
+        ConfigMode, CustomJson, ManualUri, SubscriptionUrl, Subscriptions, StandaloneServers,
+        SelectedName, SelectedFeedId, SelectedFeedRow, LegacyManualOwner,
+    ];
+
+    private static readonly string[] RestoreCacheKeys =
+    [
+        LastGoodConfig, LastGoodSource, "last_good_probe_managed_dnstt", "last_good_per_app_mode",
+        "last_good_per_app_packages_lines", "last_good_per_app_source_prefs",
+        "last_good_dns_tunnel_domain", "last_good_dns_tunnel_resolvers_lines", "last_good_dns_tunnel_cert",
+        "last_good_dns_tunnel_port", "last_good_dns_tunnel_use_system_resolver",
+    ];
+
+    internal static List<SubscriptionEntry> NormalizeSubscriptions(IEnumerable<SubscriptionEntry?>? entries) =>
+        entries?.OfType<SubscriptionEntry>().ToList() ?? [];
+
+    internal static Dictionary<string, string?> ResetConnectionSettings()
+    {
+        var changes = new Dictionary<string, string?>
+        {
+            [ConfigMode] = null, [CustomJson] = null, [CustomName] = null,
+            [ManualUri] = null, [SubscriptionUrl] = null, [Subscriptions] = null,
+            [StandaloneServers] = null, [LegacyManualOwner] = null, [SelectedName] = null,
+            [SelectedFeedId] = null, [SelectedFeedRow] = null, [FeedSelection] = null,
+            [UiCommand] = null, [SupersededSelection] = null,
+            [ResolvedCommand] = null, [ResolvedSource] = null, [ResolvedRoute] = null,
+            [ImportRevision] = Guid.NewGuid().ToString("N"),
+        };
+        ClearRestoreCache(changes);
+        return changes;
+    }
+
+    private static void ClearRestoreCache(Dictionary<string, string?> changes)
+    {
+        foreach (var key in RestoreCacheKeys) changes[key] = null;
+    }
+
+    internal static IReadOnlyDictionary<string, string?> InvalidateRestore(
+        IReadOnlyDictionary<string, string?> changes, Func<string, string?> read,
+        bool autoSelect, bool autoSelectChanged, JsonSerializerOptions options)
+    {
+        if (string.IsNullOrEmpty(read(LastGoodConfig)) || changes.ContainsKey(LastGoodConfig) ||
+            (!autoSelectChanged && !RestoreInputKeys.Any(changes.ContainsKey))) return changes;
+
+        string? Projected(string key) => changes.TryGetValue(key, out var value) ? value : read(key);
+        if (CanRestore(Projected, autoSelect, options)) return changes;
+
+        var invalidated = new Dictionary<string, string?>(changes);
+        ClearRestoreCache(invalidated);
+        return invalidated;
+    }
+
+    internal static bool CanRestore(Func<string, string?> read, bool autoSelect, JsonSerializerOptions options) =>
+        !string.IsNullOrEmpty(read(LastGoodConfig)) && read(LastGoodSource) is { Length: > 0 } source &&
+        source == CurrentRestoreSource(read, autoSelect, options);
 
     internal sealed class RetiredTransportException()
         : NotSupportedException("The selected Slipstream transport has been retired.") { }
@@ -110,7 +172,7 @@ internal static class AndroidSubscriptionRefresh
         }
         else
         {
-            subscriptions = JsonSerializer.Deserialize<List<SubscriptionEntry>>(json ?? "[]", options) ?? [];
+            subscriptions = ReadSubscriptions(json, options);
         }
 
         var affected = subscriptions.Where(s => AppliesTo(s, refreshed, rejected)).ToList();
@@ -295,18 +357,9 @@ internal static class AndroidSubscriptionRefresh
     internal static void ResetServerSelection(List<VlessServerEntry> standalone, Func<string, string?> read,
         Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options)
     {
-        var updates = new Dictionary<string, string?>
-        {
-            [ManualUri] = null,
-            [StandaloneServers] = null,
-            [FeedSelection] = null,
-            [LegacyManualOwner] = null,
-            [UiCommand] = null,
-            [SupersededSelection] = null,
-            [ImportRevision] = Guid.NewGuid().ToString("N"),
-        };
+        var updates = ResetConnectionSettings();
+        updates.Remove(Subscriptions);
         PreserveLegacyFeed(updates, read, standalone, options);
-        BindFeed(updates, null, null);
         commit(updates);
     }
 
@@ -466,7 +519,7 @@ internal static class AndroidSubscriptionRefresh
         List<SubscriptionEntry>? previousFeeds = null)
     {
         var mode = (doc.ConfigMode ?? "subscribe").ToLowerInvariant();
-        var feeds = doc.Subscriptions ?? [];
+        var feeds = NormalizeSubscriptions(doc.Subscriptions);
         var changes = new Dictionary<string, string?>
         {
             [ImportRevision] = Guid.NewGuid().ToString("N"),
@@ -592,6 +645,7 @@ internal static class AndroidSubscriptionRefresh
             var previous = standalone.Find(s => s != null && s.Name == name && s.UseAsSingleOutbound);
             var index = VPNRouter.Core.Services.FreeConfigs.FreeConfigSelection.SelectOrAdd(standalone, manual);
             var selected = standalone[index];
+            SelectedSources.AddOrUpdate(selected, FeedSource.Capture(null, selected));
             if (!ReferenceEquals(previous, selected))
                 commit?.Invoke(new Dictionary<string, string?>
                 {
@@ -806,50 +860,100 @@ internal static class AndroidSubscriptionRefresh
     private static string SourceIdentity(string? id, string url)
     {
         // A length prefix distinguishes missing and empty IDs without splitting imported text.
-        var bytes = System.Text.Encoding.UTF8.GetBytes($"{id?.Length ?? -1}:{id}{url}");
-        try { return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)); }
-        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
+        return HashRestoreInput($"{id?.Length ?? -1}:{id}{url}");
     }
 
     private static readonly ConditionalWeakTable<VlessServerEntry, FeedSource> SelectedSources = new();
 
-    internal static void PreparePool(VlessConfig config, VlessServerEntry selected, List<VlessServerEntry> standalone,
-        List<SubscriptionEntry> subscriptions, string mode, Func<string, string?> read, JsonSerializerOptions options)
+    internal static string? PreparePool(VlessConfig config, VlessServerEntry selected, List<VlessServerEntry> standalone,
+        List<SubscriptionEntry> subscriptions, string mode, Func<string, string?> read, JsonSerializerOptions options,
+        bool autoSelect = true)
     {
-        // An explicit URI passed directly to the builder has no saved pool to join.
+        // An explicit URI passed directly to the builder has no saved source to restore.
         if (!SelectedSources.TryGetValue(selected, out var origin))
         {
             config.Servers = [selected];
-            return;
+            return null;
         }
         var current = ResolveActiveServer(standalone, subscriptions, mode, read, null, options);
         if (current == null || !SelectedSources.TryGetValue(current, out var currentSource) ||
             currentSource != origin)
             throw new InvalidOperationException("Selected server is no longer available.");
 
+        return PrepareResolvedPool(config, current, currentSource, standalone, subscriptions, mode, autoSelect);
+    }
+
+    internal static string? CustomRestoreSource(string? raw) => string.IsNullOrWhiteSpace(raw)
+        ? null : HashRestoreInput("custom\n" + raw);
+
+    internal static string? CurrentRestoreSource(Func<string, string?> read, bool autoSelect, JsonSerializerOptions options)
+    {
+        var mode = ReadMode(read);
+        if (mode == "custom") return CustomRestoreSource(read(CustomJson));
+
+        try
+        {
+            var standalone = ReadStandalone(read, options);
+            var json = read(Subscriptions);
+            List<SubscriptionEntry> subscriptions = string.IsNullOrWhiteSpace(json) && read(SubscriptionUrl) is { Length: > 0 } url
+                ? [LegacyFeed(url, standalone)] : ReadSubscriptions(json, options);
+            var current = ResolveActiveServer(standalone, subscriptions, mode, read, null, options);
+            return current != null && SelectedSources.TryGetValue(current, out var source)
+                ? PrepareResolvedPool(new VlessConfig(), current, source, standalone, subscriptions, mode, autoSelect)
+                : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private static string PrepareResolvedPool(VlessConfig config, VlessServerEntry current, FeedSource origin,
+        List<VlessServerEntry> standalone, List<SubscriptionEntry> subscriptions, string mode, bool autoSelect)
+    {
+        var source = origin.Url == null ? "standalone" : SourceIdentity(origin.Id, origin.Url);
+        var identity = new StringBuilder().AppendLine(mode).AppendLine(source).AppendLine(origin.Route);
+        config.Servers = [current];
         if (!string.IsNullOrEmpty(current.DetourVia))
         {
-            var feed = origin.Id == null
+            var feed = origin.Url == null
                 ? null
                 : subscriptions.FirstOrDefault(f => f is { Enabled: true, Servers: not null } &&
                     f.Id == origin.Id && f.Url == origin.Url && f.Servers.Contains(current));
             // A manual hop + target paste keeps both rows in the standalone list.
             var siblings = feed?.Servers ?? standalone;
-            config.Servers = [current];
             config.Servers.AddRange(siblings.Where(row => row != null && !IsRetiredRow(row) && string.IsNullOrEmpty(row.DetourVia) &&
                 string.Equals(row.OutboundId, current.DetourVia, StringComparison.OrdinalIgnoreCase)));
             config.ActiveServer = current.Name ?? string.Empty;
-            return;
+            if (feed == null)
+                foreach (var hop in config.Servers.Skip(1)) identity.AppendLine(RowIdentity(hop));
         }
+        else if (autoSelect && !current.UseAsSingleOutbound)
+        {
+            var activeRow = RowIdentity(current);
+            void AddFallbacks(IEnumerable<VlessServerEntry> rows, string? owner)
+            {
+                foreach (var row in rows)
+                {
+                    if (row == null || IsRetiredRow(row)) continue;
+                    var fingerprint = RowIdentity(row);
+                    if (fingerprint == activeRow) continue;
+                    config.Servers.Add(row);
+                    identity.AppendLine(owner).AppendLine(fingerprint);
+                }
+            }
 
-        var identity = RowIdentity(current);
-        var pool = standalone.Concat(subscriptions.Where(f => f is { Enabled: true, Servers: not null })
-            .SelectMany(f => f.Servers)).Where(row => row != null && !IsRetiredRow(row)).ToList();
-        pool.RemoveAll(row => RowIdentity(row) == identity);
-        pool.Insert(0, current);
-        config.Servers = pool;
-        config.ActiveServer = current.Name ?? string.Empty;
-        config.AutoSelectBestServer = pool.Count > 1;
+            AddFallbacks(standalone, null);
+            foreach (var feed in subscriptions.Where(feed => feed is { Enabled: true, Servers: not null }))
+                AddFallbacks(feed.Servers, SourceIdentity(feed.Id, feed.Url));
+            config.ActiveServer = current.Name ?? string.Empty;
+            config.AutoSelectBestServer = config.Servers.Count > 1;
+        }
+        return HashRestoreInput(identity.ToString());
+    }
+
+    private static string HashRestoreInput(string input)
+    {
+        var bytes = Encoding.UTF8.GetBytes(input);
+        try { return Convert.ToHexString(SHA256.HashData(bytes)); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
     }
 
     internal static bool HasServerInputEdit(string? displayed, string? saved)
@@ -893,6 +997,9 @@ internal static class AndroidSubscriptionRefresh
 
     private static List<VlessServerEntry> ReadStandalone(Func<string, string?> read, JsonSerializerOptions options) =>
         JsonSerializer.Deserialize<List<VlessServerEntry>>(read(StandaloneServers) ?? "[]", options) ?? [];
+
+    private static List<SubscriptionEntry> ReadSubscriptions(string? json, JsonSerializerOptions options) =>
+        NormalizeSubscriptions(JsonSerializer.Deserialize<List<SubscriptionEntry>>(json ?? "[]", options));
 
     private static void RemoveSupersededCopies(string url, List<VlessServerEntry> oldRows,
         List<SubscriptionEntry> subscriptions, Func<string, string?> read, JsonSerializerOptions options,

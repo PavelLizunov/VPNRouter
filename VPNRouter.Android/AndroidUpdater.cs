@@ -80,7 +80,7 @@ internal static class AndroidUpdater
         }
     }
 
-    public static AndroidUpdatePackageStatus CheckPackageCompatibility(string apkPath)
+    public static AndroidUpdatePackageStatus CheckPackageCompatibility(string apkPath, string offeredVersion)
     {
         try
         {
@@ -101,9 +101,13 @@ internal static class AndroidUpdater
                 return AndroidUpdatePackageStatus.InvalidPackage;
 
             using var installed = packageManager.GetPackageInfo(packageName, flags);
+            if (installed is null || !AndroidUpdatePackage.IsOfferedUpgrade(offeredVersion, archive.VersionName,
+                ReadVersionCode(installed), ReadVersionCode(archive)))
+                return AndroidUpdatePackageStatus.InvalidPackage;
+
             if (OperatingSystem.IsAndroidVersionAtLeast(28))
             {
-                using var installedSigning = installed?.SigningInfo;
+                using var installedSigning = installed.SigningInfo;
                 using var archiveSigning = archive.SigningInfo;
                 return AndroidUpdatePackage.Evaluate(packageName, archive.PackageName,
                     ReadSignerIds(installedSigning?.GetApkContentsSigners()),
@@ -112,7 +116,7 @@ internal static class AndroidUpdater
             }
 
             return AndroidUpdatePackage.Evaluate(packageName, archive.PackageName,
-                ReadSignerIds(installed?.Signatures), ReadSignerIds(archive.Signatures));
+                ReadSignerIds(installed.Signatures), ReadSignerIds(archive.Signatures));
 #pragma warning restore CA1422, CS0618
         }
         catch (Exception)
@@ -120,6 +124,11 @@ internal static class AndroidUpdater
             return AndroidUpdatePackageStatus.InvalidPackage;
         }
     }
+
+#pragma warning disable CS0618, CA1422 // VersionCode is the available API below 28.
+    private static long ReadVersionCode(PackageInfo package) => OperatingSystem.IsAndroidVersionAtLeast(28)
+        ? package.LongVersionCode : package.VersionCode;
+#pragma warning restore CS0618, CA1422
 
     private static string?[]? ReadSignerIds(IEnumerable<Signature>? signers) =>
         signers?.Select(signer => signer?.ToCharsString()).ToArray();

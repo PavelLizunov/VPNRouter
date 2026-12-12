@@ -437,16 +437,18 @@ public sealed class RouterSession : IRouterSession
             throw new RouterException("busy", "Another session operation is in progress.");
         }
 
+        TunnelApplyOutcome? outcome = null;
         try
         {
             _applyRestartInProgress = true;
-            var success = await _engine.ApplyAsync(settings, ct).ConfigureAwait(false);
-            if (!success)
-            {
+            outcome = await _engine.ApplyAsync(settings, ct).ConfigureAwait(false);
+            if (outcome is TunnelApplyOutcome.Applied or TunnelApplyOutcome.RolledBack)
+                await RefreshReadinessGuardAfterApplyAsync().ConfigureAwait(false);
+            else if (outcome == TunnelApplyOutcome.TunnelUnavailable && !_disconnectStarted)
+                TransitionState(SessionStates.Error, "connection_lost");
+
+            if (outcome != TunnelApplyOutcome.Applied)
                 throw new RouterException("internal_error", "Failed to apply configuration changes to live engine.");
-            }
-            await RefreshReadinessGuardAfterApplyAsync(ct).ConfigureAwait(false);
-            _applyRestartInProgress = false;
         }
         catch (OperationCanceledException)
         {
@@ -464,13 +466,9 @@ public sealed class RouterSession : IRouterSession
         }
         finally
         {
-            if (_applyRestartInProgress)
-            {
-                // The apply failed after a planned stop: report what the engine now shows.
-                _applyRestartInProgress = false;
-                if (!_engine.IsRunning && _state == SessionStates.Connected)
-                    TransitionState(SessionStates.Error, "connection_lost");
-            }
+            _applyRestartInProgress = false;
+            if (outcome == null && !_disconnectStarted && _state == SessionStates.Connected && State != SessionStates.Connected)
+                TransitionState(SessionStates.Error, "connection_lost");
             try
             {
                 _gate.Release();
@@ -482,13 +480,13 @@ public sealed class RouterSession : IRouterSession
         }
     }
 
-    // Apply restarts sing-box (new PID) and bumps the failover generation, so the
-    // guard captured at connect no longer matches; recapture it for the new process.
-    private async Task RefreshReadinessGuardAfterApplyAsync(CancellationToken ct)
+    // Apply and rollback can replace the child. Refresh the guard even if the request
+    // was canceled after Core finished replacing the runtime.
+    private async Task RefreshReadinessGuardAfterApplyAsync()
     {
         // On Linux IsRunning probes the Clash API, which comes up shortly after the new process.
-        for (var i = 0; i < 25 && !_engine.IsRunning; i++)
-            await Task.Delay(200, ct).ConfigureAwait(false);
+        for (var i = 0; i < 25 && !_disconnectStarted && !_engine.IsRunning; i++)
+            await Task.Delay(200).ConfigureAwait(false);
 
         var pid = _engine.SingBoxPid;
         Func<bool>? guard = null;
@@ -761,13 +759,6 @@ public sealed class RouterSession : IRouterSession
                 TransitionState(SessionStates.Disconnected, null);
             }
         }
-        else if (status.StartsWith("Apply failed:", StringComparison.OrdinalIgnoreCase))
-        {
-            if (_state == SessionStates.Connected)
-            {
-                TransitionState(SessionStates.Error, "apply_failed");
-            }
-        }
     }
 
     private void OnEngineConnected(int pid)
@@ -775,7 +766,7 @@ public sealed class RouterSession : IRouterSession
         _logger?.Debug("[RouterSession] Engine Connected event received for PID {Pid}", pid);
 
         // 1. No promotion during disposed
-        if (_disposed)
+        if (_disposed || _applyRestartInProgress)
         {
             return;
         }

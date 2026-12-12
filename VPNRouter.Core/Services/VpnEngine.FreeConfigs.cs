@@ -36,14 +36,17 @@ public partial class VpnEngine
                 return RejectVerifiedCandidate("previous-session-unconfirmed");
 
             bool confirmed = false;
+            bool restoredByApply = false;
             _confirmingCandidate = true;
             try
             {
                 if (wasRunning)
                 {
                     // Strict generation resolves required rule sets before the owned process is replaced.
-                    if (!await ApplyGatedAsync(candidate, ct, forceRestart: true, verifySelection: true,
-                        verifyRoute: routeIntent?.VerifyRoute).ConfigureAwait(false))
+                    var outcome = await ApplyGatedAsync(candidate, ct, forceRestart: true, verifySelection: true,
+                        verifyRoute: routeIntent?.VerifyRoute).ConfigureAwait(false);
+                    restoredByApply = outcome == TunnelApplyOutcome.RolledBack;
+                    if (outcome != TunnelApplyOutcome.Applied)
                         return RejectVerifiedCandidate("replacement");
                     _warmupConfirmed = false;
                 }
@@ -106,7 +109,7 @@ public partial class VpnEngine
                     bool originalRetained = previousHandle != null && _singBox != null &&
                         ReferenceEquals(previousHandle, _singBox.OwnedProcessHandle) &&
                         (_singBox.ExactStopUnconfirmed || previousHandle.QueryHasExited() != true);
-                    if (!originalRetained)
+                    if (!originalRetained && !restoredByApply)
                     {
                         bool userStopped = _sessionCts?.IsCancellationRequested == true;
                         _sessionCts?.Cancel();

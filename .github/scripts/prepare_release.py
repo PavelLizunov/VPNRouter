@@ -10,16 +10,16 @@ import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
-# Importing the version grammar must preserve a clean release checkout.
+# Importing the version validator must preserve a clean release checkout.
 sys.dont_write_bytecode = True
-from stamp_release_version import VERSION_PATTERN
+from stamp_release_version import validate_version
 
 REPO = "PavelLizunov/VPNRouter"
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORM_BUILDS = {
-    "build-mac.yml": ("-mac.dmg", "-mac.zip"),
-    "build-linux.yml": ("-linux-amd64.deb", "-linux-x86_64.AppImage", "-linux.tar.gz"),
-    "build-android.yml": ("-android-arm64.apk",),
+    "build-mac.yml": ("macos-build", ("-mac.dmg", "-mac.zip")),
+    "build-linux.yml": ("linux-build", ("-linux-amd64.deb", "-linux-x86_64.AppImage", "-linux.tar.gz")),
+    "build-android.yml": ("android-build", ("-android-arm64.apk",)),
 }
 UPDATE = "test-windows-update.yml"
 SIGN = "sign-windows.yml"
@@ -90,8 +90,6 @@ def check_source(tag, sha, existing_tag, candidate):
     if existing_tag and existing_tag != sha:
         raise PreparationError(f"{tag}: existing tag points to another commit.")
     if candidate:
-        if not re.fullmatch(r"v" + VERSION_PATTERN, candidate) or candidate.rpartition("-r")[0] != tag:
-            raise PreparationError("Stable preparation requires a candidate of the same base version.")
         release = find_release(candidate)
         candidate_sha = tag_commit(candidate)
         if not release or release["draft"] or not release["prerelease"] or not candidate_sha:
@@ -162,13 +160,13 @@ def asset_records(release):
     assets = {asset["name"]: asset for asset in release["assets"]}
     if len(assets) != len(release["assets"]):
         raise PreparationError("Release contains duplicate asset names.")
-    if any(asset["state"] != "uploaded" or asset["size"] <= 0 for asset in assets.values()):
+    if any(asset["state"] != "uploaded" or asset["size"] <= 0 or asset["id"] <= 0 for asset in assets.values()):
         raise PreparationError("Release contains incomplete asset uploads.")
     return assets
 
 
 def inventory_identity(assets):
-    return {name: (asset["id"], asset["state"], asset["size"], asset["digest"])
+    return {name: (asset["id"], asset["state"], asset["size"], asset["digest"], asset["updated_at"])
             for name, asset in assets.items()}
 
 
@@ -212,6 +210,9 @@ def wait_for_runs(runs, tag, sha, *, deadline):
         for workflow, run_id in list(pending.items()):
             run = api(f"actions/runs/{run_id}")
             verify_run(run, workflow, tag, sha)
+            attempt = run.get("run_attempt")
+            if run.get("id") != run_id or type(attempt) is not int or attempt <= 0:
+                raise PreparationError(f"{workflow}: invalid workflow run or attempt identity.")
             if run["status"] != "completed":
                 continue
             if run["conclusion"] != "success":
@@ -231,21 +232,29 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def verify_windows_files(directory, tag):
-    expected = with_sidecars(windows_binaries(tag))
+def verify_artifact_files(directory, binaries, artifact):
+    expected = with_sidecars(binaries)
     if {path.name for path in directory.iterdir()} != expected:
-        raise PreparationError("Windows workflow artifact does not contain the six expected assets.")
+        raise PreparationError(f"{artifact}: workflow artifact does not contain the exact expected assets.")
     for name in expected:
         file = directory / name
         if not file.is_file() or file.is_symlink() or file.stat().st_size == 0:
             raise PreparationError(f"{name}: expected a nonempty regular file.")
     digests = {name: digest(directory / name) for name in expected}
-    for name in windows_binaries(tag):
+    for name in binaries:
         text = (directory / (name + ".sha256")).read_text(encoding="utf-8-sig").strip()
         match = re.fullmatch(r"([0-9a-fA-F]{64})(?:[ \t]+\*?([^\r\n]+))?", text)
         if not match or match[2] not in (None, name) or match[1].lower() != digests[name]:
-            raise PreparationError(f"{name}: Windows artifact checksum or sidecar filename differs.")
+            raise PreparationError(f"{name}: workflow artifact checksum or sidecar filename differs.")
     return {name: "sha256:" + value for name, value in digests.items()}
+
+
+def require_matching_assets(digests, assets, *, allow_missing=False):
+    for name, expected_digest in digests.items():
+        if allow_missing and name not in assets:
+            continue
+        if name not in assets or assets[name].get("digest") != expected_digest:
+            raise PreparationError(f"{name}: draft asset differs from the verified workflow artifact.")
 
 
 def stage_windows(run, tag, sha, release_id):
@@ -254,24 +263,47 @@ def stage_windows(run, tag, sha, release_id):
         gh("run", "download", str(run["id"]), "--name", artifact, "--dir", working,
            timeout=TRANSFER_TIMEOUT)
         directory = Path(working)
-        digests = verify_windows_files(directory, tag)
+        digests = verify_artifact_files(directory, windows_binaries(tag), artifact)
         if signing_configured() or tag_commit(tag) != sha:
             raise PreparationError("Signing policy or tag changed while the Windows packages built.")
         assets = asset_records(check_draft(api(f"releases/{release_id}"), tag))
-        for name in digests.keys() & assets.keys():
-            if digests[name] != assets[name]["digest"]:
-                raise PreparationError(f"{name}: existing draft asset differs from the verified Windows artifact.")
+        require_matching_assets(digests, assets, allow_missing=True)
         missing = sorted(digests.keys() - assets.keys())
         if missing:
             gh("release", "upload", tag, *(str(directory / name) for name in missing),
                timeout=TRANSFER_TIMEOUT)
+        return digests
+
+
+def verify_platform_assets(runs, tag, assets):
+    for workflow, (prefix, suffixes) in PLATFORM_BUILDS.items():
+        run = runs[workflow]
+        artifact = f"{prefix}-{tag}-{run['run_attempt']}"
+        binaries = tuple(f"VPNRouter-{tag}{suffix}" for suffix in suffixes)
+        with TemporaryDirectory(prefix="vpnrouter-release-") as working:
+            gh("run", "download", str(run["id"]), "--name", artifact, "--dir", working,
+               timeout=TRANSFER_TIMEOUT)
+            digests = verify_artifact_files(Path(working), binaries, artifact)
+            require_matching_assets(digests, assets)
+
+
+def validate_tag(tag):
+    if not tag.startswith("v"):
+        raise PreparationError("Expected vX.Y.Z or vX.Y.Z-rN.")
+    try:
+        validate_version(tag[1:])
+    except ValueError as error:
+        raise PreparationError(f"{tag}: {error}") from error
 
 
 def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES):
-    if not re.fullmatch(r"v" + VERSION_PATTERN, tag):
-        raise PreparationError("Expected vX.Y.Z or vX.Y.Z-rN.")
+    validate_tag(tag)
     if ("-r" in tag) == bool(candidate):
         raise PreparationError("Supply --from-candidate for stable tags only.")
+    if candidate:
+        validate_tag(candidate)
+        if candidate.rpartition("-r")[0] != tag:
+            raise PreparationError("Stable preparation requires a candidate of the same base version.")
     canonical = {f"https://github.com/{REPO}".lower(), f"git@github.com:{REPO}".lower(),
                  f"ssh://git@github.com/{REPO}".lower()}
     for options in ((), ("--push",)):
@@ -289,7 +321,7 @@ def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES):
     release_id = release["id"]
     assets = asset_records(release)
     groups = {workflow: with_sidecars(f"VPNRouter-{tag}{suffix}" for suffix in suffixes)
-              for workflow, suffixes in PLATFORM_BUILDS.items()}
+              for workflow, (_, suffixes) in PLATFORM_BUILDS.items()}
     windows = with_sidecars(windows_binaries(tag))
     inventory = windows.union(*groups.values())
     if assets.keys() - inventory:
@@ -311,14 +343,18 @@ def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES):
                                       staged=assets.keys() & signed_zip_assets, expected=signed_zip_assets)
     if not signed:
         windows_run = wait_for_runs({UPDATE: runs.pop(UPDATE)}, tag, sha, deadline=deadline)[UPDATE]
-        stage_windows(windows_run, tag, sha, release_id)
-    wait_for_runs(runs, tag, sha, deadline=deadline)
+        windows_digests = stage_windows(windows_run, tag, sha, release_id)
+    completed = wait_for_runs(runs, tag, sha, deadline=deadline)
+    current = asset_records(check_draft(api(f"releases/{release_id}"), tag))
+    if not signed and current.keys() != inventory:
+        missing = ", ".join(sorted(inventory - current.keys())) or "none"
+        unexpected = ", ".join(sorted(current.keys() - inventory)) or "none"
+        raise PreparationError(f"Draft asset inventory differs. Missing: {missing}. Unexpected: {unexpected}.")
+    verify_platform_assets(completed, tag, current)
     if signed:
         raise PreparationError("Signed ZIPs staged. The installer requires an approved signing and provenance gate.")
 
-    current = asset_records(check_draft(api(f"releases/{release_id}"), tag))
-    if current.keys() != inventory:
-        raise PreparationError("The draft still needs canonical assets: " + ", ".join(sorted(inventory - current.keys())))
+    require_matching_assets(windows_digests, current)
     if signing_configured() != signed or tag_commit(tag) != sha:
         raise PreparationError("Signing policy or tag changed during draft preparation.")
     integrity = dispatch(INTEGRITY, tag, {"tag": tag, "auto_draft_on_failure": "false"})

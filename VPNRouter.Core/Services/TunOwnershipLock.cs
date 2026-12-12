@@ -107,6 +107,12 @@ public sealed class TunOwnershipLock : IDisposable
 
     internal bool TryReserveForCleanup() => TryAcquireExclusive() && HasOwnership;
 
+    internal static void RunWithCleanupReservation(Action cleanup, ILogger? logger = null)
+    {
+        using var reservation = new TunOwnershipLock(logger);
+        if (reservation.TryReserveForCleanup()) cleanup();
+    }
+
     public void Release()
     {
         if (OperatingSystem.IsLinux())

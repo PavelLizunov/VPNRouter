@@ -4,8 +4,6 @@ using Android.Content;
 using Android.Graphics.Drawables;
 using Android.Net;
 using Android.Service.QuickSettings;
-using Java.Interop;
-using VPNRouter.Core.Platform.Android;
 using VPNRouter.Core.Services;
 
 namespace VPNRouter.Android;
@@ -42,7 +40,6 @@ public sealed class VpnTileService : TileService
     private const string KeyStatePid = "vpn_state_pid";
     private const string KeyStateAtMs = "vpn_state_at_ms";
     private const string KeyStateCommand = "vpn_state_command";
-    private const string KeyLastGoodConfig = "last_good_config_json";
     private const string KeyLanguage = "language";
     private const string LogTag = "VpnRouter";
 
@@ -84,7 +81,8 @@ public sealed class VpnTileService : TileService
 
         var resolved = ResolveState();
         var permissionGranted = VpnService.Prepare(this) is null;
-        var hasSavedConfig = !string.IsNullOrEmpty(Prefs().GetString(KeyLastGoodConfig, null));
+        var hasSavedConfig = resolved.State is not (VpnConnectionState.Connecting or VpnConnectionState.Connected) &&
+            AndroidStorage.HasRestorableTunnel();
         var action = TileClickPlanner.Plan(resolved.State, permissionGranted, hasSavedConfig);
         if (action is not (TileClickAction.StopVpn or TileClickAction.Ignore) && AndroidStorage.HasRetiredSelection())
             action = TileClickAction.OpenAppForSetup;
@@ -158,11 +156,6 @@ public sealed class VpnTileService : TileService
         {
             try
             {
-                // The service runs in this process and checks the same selection on its lifecycle thread.
-                var service = AndroidSingBoxRuntime.ServiceClassReference;
-                var field = JniEnvironment.StaticFields.GetStaticFieldID(service, "tileSelectionSupported", "Ljava/util/concurrent/Callable;");
-                JniEnvironment.StaticFields.SetStaticObjectField(service, field, RestoreCheck.PeerReference);
-
                 // Reserve the connecting state before a second tap or a competing UI command can arrive.
                 WriteState(VpnConnectionState.Connecting, null, command);
                 using var intent = new Intent().SetClassName(PackageName!, ServiceClass).SetAction(ActionStart)
@@ -269,16 +262,7 @@ public sealed class VpnTileService : TileService
         tile.UpdateTile();
     }
 
-    private VpnStateSnapshot ResolveState()
-    {
-        var prefs = Prefs();
-        var stored = VpnStateCodec.TryParse(
-            prefs.GetString(KeyState, null),
-            prefs.GetString(KeyStateReason, null),
-            prefs.GetInt(KeyStatePid, 0),
-            prefs.GetLong(KeyStateAtMs, 0));
-        return VpnStateResolver.Resolve(stored, global::Android.OS.Process.MyPid(), DateTimeOffset.UtcNow);
-    }
+    private static VpnStateSnapshot ResolveState() => AndroidStorage.ResolveVpnState();
 
     private void WriteState(VpnConnectionState state, string? reason, string command)
     {
@@ -301,21 +285,6 @@ public sealed class VpnTileService : TileService
     }
 
     private ISharedPreferences Prefs() => GetSharedPreferences(PrefsName, FileCreationMode.Private)!;
-
-    private static readonly TileRestoreCheck RestoreCheck = new();
-
-    private sealed class TileRestoreCheck : Java.Lang.Object, Java.Util.Concurrent.ICallable
-    {
-        public Java.Lang.Object Call()
-        {
-            try { return Java.Lang.Boolean.ValueOf(!AndroidStorage.HasRetiredSelection()); }
-            catch (Exception ex)
-            {
-                global::Android.Util.Log.Warn(LogTag, $"Tile could not check the saved selection: {ex.GetType().Name}");
-                return Java.Lang.Boolean.ValueOf(false);
-            }
-        }
-    }
 
     /// <summary>Calls back on the main thread when the VPN state record changes (the service writes it).</summary>
     private sealed class StateChangeListener : Java.Lang.Object, ISharedPreferencesOnSharedPreferenceChangeListener

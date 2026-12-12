@@ -5,6 +5,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+if ($Upload) {
+    throw 'Local Linux release uploads are disabled. Use .github/scripts/prepare_release.py and the tag-bound build-linux.yml workflow.'
+}
 $Root = $PSScriptRoot
 $PublishDir = Join-Path $Root "publish\linux-x64"
 $StageDir = Join-Path $Root "publish\linux-stage"
@@ -17,18 +20,18 @@ Write-Host "Version: $Version"
 Write-Host "Output:  $TarPath"
 Write-Host ""
 
-Write-Host "[1/5] Clean..." -ForegroundColor Yellow
+Write-Host "[1/4] Clean..." -ForegroundColor Yellow
 foreach ($d in @($PublishDir, $StageDir)) {
     if (Test-Path $d) { Remove-Item -Recurse -Force $d }
 }
 if (Test-Path $TarPath) { Remove-Item -Force $TarPath }
 
-Write-Host "[2/5] dotnet publish VPNRouter.App (linux-x64)..." -ForegroundColor Yellow
+Write-Host "[2/4] dotnet publish VPNRouter.App (linux-x64)..." -ForegroundColor Yellow
 dotnet publish "$Root\VPNRouter.App\VPNRouter.App.csproj" `
     -c Release -r linux-x64 --self-contained true -o $PublishDir 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "App publish failed" }
 
-Write-Host "[3/5] Staging..." -ForegroundColor Yellow
+Write-Host "[3/4] Staging..." -ForegroundColor Yellow
 $AppDir = Join-Path $StageDir "VPNRouter"
 New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
 Copy-Item -Path (Join-Path $PublishDir "*") -Destination $AppDir -Recurse -Force
@@ -56,7 +59,7 @@ if (Test-Path $iconSource) {
 Write-Host "    Layout:"
 Get-ChildItem $AppDir | ForEach-Object { Write-Host "      $($_.Name)" }
 
-Write-Host "[4/5] tar.gz..." -ForegroundColor Yellow
+Write-Host "[4/4] tar.gz..." -ForegroundColor Yellow
 Push-Location $StageDir
 try {
     $windowsTar = Join-Path $env:SystemRoot "System32\tar.exe"
@@ -70,20 +73,6 @@ $sha256 = (Get-FileHash -Algorithm SHA256 -Path $TarPath).Hash.ToLower()
 $shaPath = "$TarPath.sha256"
 "$sha256  $TarName" | Out-File -FilePath $shaPath -Encoding ASCII -NoNewline
 Write-Host "    SHA256: $sha256"
-
-if ($Upload) {
-    Write-Host "[5/5] gh release upload..." -ForegroundColor Yellow
-    gh release view "v$Version" --repo $GitHubRepo --json tagName 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "    Release v$Version not found — run build.ps1 -Upload first." -ForegroundColor Red
-        exit 1
-    }
-    gh release upload "v$Version" $TarPath $shaPath --repo $GitHubRepo --clobber
-    if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
-    Write-Host "    Uploaded." -ForegroundColor Green
-} else {
-    Write-Host "[5/5] Skipping upload." -ForegroundColor Yellow
-}
 
 Write-Host ""
 Write-Host "Done: $TarPath" -ForegroundColor Green
