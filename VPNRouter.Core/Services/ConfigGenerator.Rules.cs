@@ -129,7 +129,11 @@ public static partial class ConfigGenerator
 
         if (entries.Count > 0)
             (config.Route.RuleSet ??= []).AddRange(entries);
-        config.Route.Rules.InsertRange(FindCustomRulesInsertionPoint(config), routes);
+        // Explicit port, process and network denies must also govern intercepted DNS.
+        var insertionPoint = superStrictBlockOnly
+            ? config.Route.Rules.TakeWhile(r => r.Action == "sniff").Count()
+            : FindCustomRulesInsertionPoint(config);
+        config.Route.Rules.InsertRange(insertionPoint, routes);
         config.Dns.Rules.InsertRange(FindDnsRulesInsertionPoint(config), dnsRules);
     }
 

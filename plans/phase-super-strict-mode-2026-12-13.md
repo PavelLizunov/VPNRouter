@@ -56,8 +56,12 @@ Add an independent toggle **Super-strict mode** (`app.super_strict_mode`, defaul
 3. **Acceptance contract verification**: automated tests proving `category-games -> direct` routes via `proxy` in Super-strict, proxy/block overlap denies in both orders, LAN/IPv6/UDP/DNS fail closed, tunnel drop keeps OS guard armed with zero physical leak rules, and disable restores `category-games -> direct`.
 4. **Adversarial bug-hunt audit**: correctness, security, and test-coverage review across every modified file before finalizing PR.
 5. **Documentation & outcome**: update `plans/phase-super-strict-mode-2026-12-13.md` Outcome and `plans/OPEN-DEFECTS.md` with exact SHA and observed CI results.
-6. **Live installed dataplane / UI verification (deferred gate)**: WINBRAT installed scenario, physical-capture Epic/Docker/VM bridged/NAT matrix, and Android device Always-on/Lockdown testing require prepared workers / owner authorization after PR build.
+6. **Live installed dataplane / UI verification (deferred gate)**: WINBRAT installed scenario, physical-capture Epic/Docker/VM bridged/NAT matrix, and Android device Always-on/Lockdown testing require prepared workers and an installed test build.
 
 ## Outcome
 
-In progress on branch `dsh/super-strict-mode-20261213` from `origin/main` (`b5d101ba`).
+Standard implementation in [PR #812](https://github.com/PavelLizunov/VPNRouter/pull/812), based on `b5d101ba`. At `b21fd78f`, four checks passed and six failed. The .NET build stopped on Headless CS0103 errors and the Android lifecycle check rejected the missing callback forwarding contract.
+
+The repair restores the callbacks and Headless APIs, checks rollback and release results, protects startup before preparing a candidate, and prevents an old Android tunnel from being reported as strict. Linux installs host and bridge filters together and checks both. Transport sockets use the same mark as the endpoint allow rules. The Windows change corrects WFP types and layer conditions and rejects an unavailable application identity. Custom DNS denies precede interception. Tests cover both orders of the Epic block and games proxy, port 53, lost bridge enforcement, and rejected release while disconnected.
+
+Local source checks passed for whitespace, NetworkPage XML parsing, four JSON fixtures and both Android callback call sites. Hosted build and runtime verification remain pending. No installed Epic IP, mid-request disconnect, DNS capture, Docker or VM result is claimed. Follow-up work includes Arch boot policy, uncached first-hop resolution, macOS PF verification, and the separate Corp port to `business`.

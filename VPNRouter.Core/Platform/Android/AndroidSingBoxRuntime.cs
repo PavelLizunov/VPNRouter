@@ -115,6 +115,7 @@ public sealed class AndroidSingBoxRuntime
     public bool IsHealthy() => HasRecentTunnelStatus();
 
     public static bool HasLiveTunnel() => QueryService("hasLiveTunnel");
+    internal static bool HasSuperStrictTunnel() => QueryService("hasSuperStrictTunnel");
     public static bool HasRecentTunnelStatus() => QueryService("hasRecentTunnelStatus");
 
     internal static int GetAlwaysOnStatus()

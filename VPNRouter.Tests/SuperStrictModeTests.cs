@@ -55,7 +55,7 @@ public class SuperStrictModeTests : IDisposable
                 Port = 443,
                 Uuid = "11111111-1111-1111-1111-111111111111",
                 Security = "tls",
-                Tls = new TlsSettings { Enabled = true, ServerName = "nl.example.test" },
+                Tls = new VlessTlsConfig { Enabled = true, ServerName = "nl.example.test" },
             }
         };
         settings.Vless.ActiveServer = "NL-1";
@@ -86,6 +86,7 @@ public class SuperStrictModeTests : IDisposable
 
         // Turn Super-strict ON
         settings.App.SuperStrictMode = true;
+        settings.Tun.AutoRoute = false;
         var strictConfig = ConfigGenerator.Generate(
             CreateProfile(),
             new[] { "EpicGamesLauncher.exe" },
@@ -115,6 +116,10 @@ public class SuperStrictModeTests : IDisposable
         Assert.Null(privRule.Outbound);
         var tun = Assert.Single(strictConfig.Inbounds, i => i.Type == "tun");
         Assert.Equal(new[] { "127.0.0.0/8", "::1/128" }, tun.RouteExcludeAddress);
+        Assert.True(tun.AutoRoute);
+        Assert.False(settings.Tun.AutoRoute);
+        if (OperatingSystem.IsLinux())
+            Assert.Equal(SuperStrictPolicy.LinuxTransportMark, strictConfig.Route.DefaultMark);
 
         // LeakProtection validates cleanly
         var validation = LeakProtection.ValidateConfig(strictConfig, settings);
@@ -184,6 +189,26 @@ public class SuperStrictModeTests : IDisposable
         Assert.True(validation.IsValid, string.Join("; ", validation.Errors));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SuperStrict_EpicBlockPrecedesCategoryProxyAndDnsInterception(bool blockFirst)
+    {
+        var settings = CreateBaselineSettings();
+        settings.App.SuperStrictMode = true;
+        var block = new CustomRule { Action = "block", Type = "domain", Value = "store.epicgames.com", Enabled = true };
+        var proxy = new CustomRule { Action = "proxy", Type = "geosite", Value = "category-games", Enabled = true };
+        settings.App.CustomRules = blockFirst ? [block, proxy] : [proxy, block];
+        settings.App.CustomRules.Add(new CustomRule { Action = "block", Type = "port", Value = "53", Enabled = true });
+        var config = ConfigGenerator.Generate(CreateProfile(), [], settings, null, null,
+            (_, _) => throw new InvalidOperationException("Redundant proxy rule must not be loaded"));
+        Assert.DoesNotContain(config.Route.Rules, r => r.RuleSet?.Contains("user-geosite-category-games") == true);
+        Assert.Contains(config.Dns.Rules, r => r.Action == "reject" && r.Domain?.Contains(block.Value) == true);
+        var beforeHijack = config.Route.Rules.TakeWhile(r => r.Action != "hijack-dns").ToArray();
+        Assert.Contains(beforeHijack, r => r.Action == "reject" && r.Domain?.Contains(block.Value) == true);
+        Assert.Contains(beforeHijack, r => r.Action == "reject" && r.Port?.Contains(53) == true);
+    }
+
     [Fact]
     public void SuperStrict_MissingAdBlockRuleSet_FailsClosed()
     {
@@ -240,10 +265,16 @@ public class SuperStrictModeTests : IDisposable
                 ""final"": ""sys""
             },
             ""route"": {
+                ""rule_set"": [
+                    { ""type"": ""inline"", ""tag"": ""category-games"", ""rules"": [{ ""domain_suffix"": [""epicgames.com""] }] }
+                ],
                 ""rules"": [
                     { ""action"": ""sniff"" },
                     { ""protocol"": ""dns"", ""action"": ""hijack-dns"" },
                     { ""domain_suffix"": [""epicgames.com""], ""action"": ""route"", ""outbound"": ""freedom"" },
+                    { ""rule_set"": [""category-games""], ""action"": ""route"", ""outbound"": ""select"" },
+                    { ""domain"": [""store.epicgames.com""], ""outbound"": ""drop-it"" },
+                    { ""protocol"": ""dns"", ""action"": ""reject"" },
                     { ""domain_suffix"": [""bad.test""], ""outbound"": ""drop-it"" },
                     { ""ip_is_private"": true, ""action"": ""route"", ""outbound"": ""freedom"" }
                 ],
@@ -275,6 +306,12 @@ public class SuperStrictModeTests : IDisposable
         Assert.Equal("select", (string?)route["final"]);
         var rules = route["rules"]!.AsArray().OfType<JsonObject>().ToList();
         Assert.DoesNotContain(rules, r => (string?)r["outbound"] == "freedom");
+        var firstRoute = rules.FindIndex(r => (string?)r["outbound"] == "select");
+        var hijack = rules.FindIndex(r => (string?)r["action"] == "hijack-dns");
+        Assert.True(firstRoute > hijack && hijack > 0);
+        Assert.Contains(rules.Take(firstRoute), r => (string?)r["action"] == "reject" &&
+            (string?)r["domain"]?[0] == "store.epicgames.com");
+        Assert.Contains(rules.Take(hijack), r => (string?)r["action"] == "reject" && (string?)r["protocol"] == "dns");
         Assert.Contains(rules, r => (string?)r["action"] == "reject" && r["domain_suffix"]?.ToJsonString().Contains("bad.test") == true);
         Assert.Contains(rules, r => (string?)r["action"] == "reject" && r["domain"]?.ToJsonString().Contains("malware.test") == true);
         Assert.Contains(rules, r => (string?)r["action"] == "reject" && r["ip_is_private"]?.GetValue<bool>() == true);
@@ -288,6 +325,9 @@ public class SuperStrictModeTests : IDisposable
         // TUN excludes are loopback-only and exclude_package removed
         var tun = root["inbounds"]!.AsArray().OfType<JsonObject>().Single();
         Assert.Null(tun["exclude_package"]);
+        Assert.Equal(ConfigGenerator.GetTunInterfaceName(settings.Tun), (string?)tun["interface_name"]);
+        if (OperatingSystem.IsLinux())
+            Assert.Equal(SuperStrictPolicy.LinuxTransportMark, (int?)route["default_mark"]);
         Assert.Equal(new[] { "127.0.0.0/8", "::1/128" },
             tun["route_exclude_address"]!.AsArray().Select(n => (string?)n!).ToArray());
     }
@@ -404,8 +444,8 @@ public class SuperStrictModeTests : IDisposable
         Assert.Contains("forward iifname \"VPNRouter-TUN\" meta nfproto ipv4 ct state established,related accept", inetRules);
 
         // Must allow ONLY scoped first-hop IP + port + proto
-        Assert.Contains("output ip daddr 203.0.113.10 tcp dport 443 accept", inetRules);
-        Assert.Contains("output ip daddr 203.0.113.11 udp dport 20000-20500 accept", inetRules);
+        Assert.Contains($"output ip daddr 203.0.113.10 tcp dport 443 meta mark {SuperStrictPolicy.LinuxTransportMark} accept", inetRules);
+        Assert.Contains($"output ip daddr 203.0.113.11 udp dport 20000-20500 meta mark {SuperStrictPolicy.LinuxTransportMark} accept", inetRules);
 
         // Must NOT allow broad LAN/RFC1918 or IPv6 NDP when no IPv6 endpoint exists
         Assert.DoesNotContain("192.168.0.0/16", inetRules);
@@ -428,17 +468,25 @@ public class SuperStrictModeTests : IDisposable
             req =>
             {
                 var args = string.Join(" ", req.Arguments);
-                if (args.Contains("-f "))
+                if (args.EndsWith("-f -", StringComparison.Ordinal))
                 {
-                    if (args.Contains(".bridge")) loadedTables.Add("bridge:vpnrouter_ss_br");
-                    else loadedTables.Add("inet:vpnrouter_ss");
+                    if (req.StdinInput != inetRules + bridgeRules)
+                        return Task.FromResult(new ProcessResult(1, "", "Incomplete batch", TimeSpan.Zero, false));
+                    loadedTables.Add("inet:vpnrouter_ss");
+                    loadedTables.Add("bridge:vpnrouter_ss_br");
                     return Task.FromResult(new ProcessResult(0, "", "", TimeSpan.Zero, false));
                 }
-                if (args.Contains("list table inet vpnrouter_ss"))
+                if (args.Contains("list table "))
                 {
-                    if (!loadedTables.Contains("inet:vpnrouter_ss"))
+                    var family = req.Arguments[^2];
+                    var table = req.Arguments[^1];
+                    if (!loadedTables.Contains($"{family}:{table}"))
                         return Task.FromResult(new ProcessResult(1, "", "No such file or directory", TimeSpan.Zero, false));
-                    var json = "{\"nftables\":[{\"chain\":{\"family\":\"inet\",\"table\":\"vpnrouter_ss\",\"name\":\"output\",\"hook\":\"output\",\"policy\":\"drop\"}},{\"chain\":{\"family\":\"inet\",\"table\":\"vpnrouter_ss\",\"name\":\"forward\",\"hook\":\"forward\",\"policy\":\"drop\"}}]}";
+                    string[] hooks = family == "inet" ? ["input", "output", "forward"] : ["forward"];
+                    var json = JsonSerializer.Serialize(new
+                    {
+                        nftables = hooks.Select(hook => new { chain = new { family, table, hook, policy = "drop" } })
+                    });
                     return Task.FromResult(new ProcessResult(0, json, "", TimeSpan.Zero, false));
                 }
                 if (args.Contains("delete table inet vpnrouter_ss"))
@@ -455,15 +503,12 @@ public class SuperStrictModeTests : IDisposable
             });
 
         var ssMarker = Path.Combine(_tempDir, "ss.marker");
-        var ssRuleset = Path.Combine(_tempDir, "ss.conf");
         var fw = new LinuxFirewallManager(
             runner: runner,
             currentConfigPath: Path.Combine(_tempDir, "c.json"),
             markerPath: Path.Combine(_tempDir, "ks.marker"),
             rulesetPath: Path.Combine(_tempDir, "ks.conf"),
-            superStrictMarkerPath: ssMarker,
-            superStrictRulesetPath: ssRuleset,
-            hasLinuxBridge: () => false);
+            superStrictMarkerPath: ssMarker);
 
         var applied = fw.ApplySuperStrict(spec);
         Assert.True(applied.Applied);
@@ -476,9 +521,14 @@ public class SuperStrictModeTests : IDisposable
         Assert.Contains("inet:vpnrouter_ss", loadedTables);
         Assert.True(fw.VerifySuperStrictActive());
 
+        loadedTables.Remove("bridge:vpnrouter_ss_br");
+        Assert.False(fw.VerifySuperStrictActive());
+        Assert.True(fw.ApplySuperStrict(spec).Verified);
+
         // Only explicit ReleaseSuperStrict deletes vpnrouter_ss
         Assert.True(fw.ReleaseSuperStrict());
         Assert.DoesNotContain("inet:vpnrouter_ss", loadedTables);
+        Assert.DoesNotContain("bridge:vpnrouter_ss_br", loadedTables);
         Assert.False(fw.VerifySuperStrictActive());
     }
 

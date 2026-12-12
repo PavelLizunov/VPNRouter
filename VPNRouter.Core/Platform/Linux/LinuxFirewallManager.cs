@@ -24,10 +24,7 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
     private readonly string _markerPath;
     private readonly string _rulesetPath;
     private readonly string _superStrictMarkerPath;
-    private readonly string _superStrictRulesetPath;
-    private readonly string _superStrictBridgeRulesetPath;
     private readonly Func<string, IReadOnlyList<string>> _resolveHost;
-    private readonly Func<bool> _hasLinuxBridge;
 
     private bool _armed;
     private bool _loaded;
@@ -47,9 +44,7 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
         string? markerPath = null,
         Func<string, IReadOnlyList<string>>? hostResolver = null,
         string? rulesetPath = null,
-        string? superStrictMarkerPath = null,
-        string? superStrictRulesetPath = null,
-        Func<bool>? hasLinuxBridge = null)
+        string? superStrictMarkerPath = null)
     {
         _logger = logger ?? Log.Logger;
         _runner = runner ?? new ProcessRunner();
@@ -57,10 +52,7 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
         _markerPath = markerPath ?? System.IO.Path.Combine(AppPaths.DataDir, "nft-killswitch-engaged.marker");
         _rulesetPath = rulesetPath ?? System.IO.Path.Combine(AppPaths.DataDir, "vpnrouter-nft-killswitch.conf");
         _superStrictMarkerPath = superStrictMarkerPath ?? System.IO.Path.Combine(AppPaths.DataDir, "nft-superstrict-engaged.marker");
-        _superStrictRulesetPath = superStrictRulesetPath ?? System.IO.Path.Combine(AppPaths.DataDir, "vpnrouter-nft-superstrict.conf");
-        _superStrictBridgeRulesetPath = _superStrictRulesetPath + ".bridge";
         _resolveHost = hostResolver ?? DefaultResolveHost;
-        _hasLinuxBridge = hasLinuxBridge ?? DetectLinuxBridges;
     }
 
     public void CreateBlockRules(IEnumerable<string> processNames, bool isFullTunnel = true)
@@ -387,52 +379,20 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
             if (!IsValidLinuxInterfaceName(spec.TunInterfaceName))
                 return new SuperStrictGuardResult(false, false, $"Invalid TUN interface name '{spec.TunInterfaceName}'.");
 
-            var inetRuleset = BuildSuperStrictRuleset(spec);
-            var bridgeRuleset = BuildSuperStrictBridgeRuleset();
-
-            try
+            // One kernel transaction covers bridges created after activation as well.
+            var batch = BuildSuperStrictRuleset(spec) + BuildSuperStrictBridgeRuleset();
+            var applied = RunSudo(["-n", Nft, "-f", "-"], batch);
+            if (!applied.ok)
             {
-                var dir = System.IO.Path.GetDirectoryName(_superStrictRulesetPath);
-                if (!string.IsNullOrEmpty(dir) && !System.IO.Directory.Exists(dir))
-                    System.IO.Directory.CreateDirectory(dir);
-                AppPaths.WritePrivateText(_superStrictRulesetPath, inetRuleset);
-                AppPaths.WritePrivateText(_superStrictBridgeRulesetPath, bridgeRuleset);
-            }
-            catch (Exception ex)
-            {
-                _logger.Warning(ex, "[LinuxFirewall] Failed to write Super-strict nft ruleset");
-                return new SuperStrictGuardResult(false, false, "Failed to stage Super-strict nftables ruleset.");
-            }
-
-            var loadInet = RunPrivilegedNft(new[] { "-f", _superStrictRulesetPath });
-            if (!loadInet.ok)
-            {
-                var err = string.IsNullOrWhiteSpace(loadInet.stderr)
-                    ? "Privileged nftables execution unavailable (requires root or NOPASSWD nft grant)."
-                    : loadInet.stderr.Trim();
-                _logger.Warning("[LinuxFirewall] Failed to load Super-strict inet nft ruleset: {Err}", err);
-                return new SuperStrictGuardResult(false, false, err);
-            }
-
-            var loadBridge = RunPrivilegedNft(new[] { "-f", _superStrictBridgeRulesetPath });
-            if (!loadBridge.ok)
-            {
-                if (_hasLinuxBridge())
-                {
-                    _logger.Error("[LinuxFirewall] Linux bridge interface detected but bridge nftables hook failed: {Err}",
-                        loadBridge.stderr?.Trim());
-                    return new SuperStrictGuardResult(true, false,
-                        "Linux bridge detected, but bridge-level nftables enforcement could not be loaded.");
-                }
-                _logger.Warning("[LinuxFirewall] Bridge nftables table unavailable (no active Linux bridges detected): {Err}",
-                    loadBridge.stderr?.Trim());
+                _logger.Warning("[LinuxFirewall] Super-strict nftables transaction failed");
+                return new SuperStrictGuardResult(false, false, "Cannot install host and bridge nftables policies.");
             }
 
             var verified = VerifySuperStrictActiveUnlocked();
             if (!verified)
             {
                 _logger.Warning("[LinuxFirewall] Super-strict nftables table loaded but live kernel verification failed");
-                return new SuperStrictGuardResult(true, false, "Could not verify active inet vpnrouter_ss nftables table.");
+                return new SuperStrictGuardResult(true, false, "Cannot verify host and bridge nftables policies.");
             }
 
             _superStrictLoaded = true;
@@ -456,11 +416,10 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
     {
         lock (_gate)
         {
-            var inetDeleted = DeleteNamedTable("inet", SuperStrictTableName);
-            _ = DeleteNamedTable("bridge", SuperStrictBridgeTableName);
-            if (!inetDeleted)
+            if (!DeleteNamedTable("bridge", SuperStrictBridgeTableName) ||
+                !DeleteNamedTable("inet", SuperStrictTableName))
             {
-                _logger.Warning("[LinuxFirewall] Failed to remove Super-strict nft table inet {Table}", SuperStrictTableName);
+                _logger.Warning("[LinuxFirewall] Failed to remove Super-strict nftables policy");
                 return false;
             }
             TryDeleteSuperStrictMarker();
@@ -470,39 +429,42 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
         }
     }
 
-    private bool VerifySuperStrictActiveUnlocked()
-    {
-        var (ok, stdout, _) = RunPrivilegedNft(new[] { "-j", "list", "table", "inet", SuperStrictTableName });
-        if (!ok || string.IsNullOrWhiteSpace(stdout))
-            return false;
+    private bool VerifySuperStrictActiveUnlocked() =>
+        VerifyDropChains("inet", SuperStrictTableName, "input", "output", "forward") &&
+        VerifyDropChains("bridge", SuperStrictBridgeTableName, "forward");
 
+    private bool VerifyDropChains(string family, string table, params string[] hooks)
+    {
+        var (ok, stdout, _) = RunPrivilegedNft(["-j", "list", "table", family, table]);
+        if (!ok || string.IsNullOrWhiteSpace(stdout)) return false;
         try
         {
             using var doc = JsonDocument.Parse(stdout);
             if (doc.RootElement.ValueKind != JsonValueKind.Object ||
                 !doc.RootElement.TryGetProperty("nftables", out var items) ||
-                items.ValueKind != JsonValueKind.Array)
-                return false;
+                items.ValueKind != JsonValueKind.Array) return false;
 
-            bool hasOutputDrop = false;
-            bool hasForwardDrop = false;
-            foreach (var elem in items.EnumerateArray())
+            var pending = new HashSet<string>(hooks, StringComparer.Ordinal);
+            foreach (var item in items.EnumerateArray())
             {
-                if (elem.ValueKind != JsonValueKind.Object ||
-                    !elem.TryGetProperty("chain", out var chain) ||
-                    chain.ValueKind != JsonValueKind.Object)
-                    continue;
-                var hook = chain.TryGetProperty("hook", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() : null;
-                var policy = chain.TryGetProperty("policy", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
-                if (hook == "output" && policy == "drop") hasOutputDrop = true;
-                if (hook == "forward" && policy == "drop") hasForwardDrop = true;
+                if (item.ValueKind != JsonValueKind.Object ||
+                    !item.TryGetProperty("chain", out var chain) ||
+                    chain.ValueKind != JsonValueKind.Object) continue;
+                if (HasValue(chain, "family", family) && HasValue(chain, "table", table) &&
+                    HasValue(chain, "policy", "drop") && chain.TryGetProperty("hook", out var hook) &&
+                    hook.ValueKind == JsonValueKind.String)
+                    pending.Remove(hook.GetString()!);
             }
-            return hasOutputDrop && hasForwardDrop;
+            return pending.Count == 0;
         }
-        catch
+        catch (JsonException)
         {
             return false;
         }
+
+        static bool HasValue(JsonElement element, string field, string expected) =>
+            element.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.String &&
+            value.ValueEquals(expected);
     }
 
     private bool DeleteNamedTable(string family, string tableName)
@@ -617,7 +579,7 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
         var ipClause = ep.Address.AddressFamily == AddressFamily.InterNetworkV6
             ? (isInput ? $"ip6 saddr {ep.Address}" : $"ip6 daddr {ep.Address}")
             : (isInput ? $"ip saddr {ep.Address}" : $"ip daddr {ep.Address}");
-        var stateSuffix = isInput ? " ct state established,related" : string.Empty;
+        var stateSuffix = isInput ? " ct state established,related" : $" meta mark {SuperStrictPolicy.LinuxTransportMark}";
 
         string PortExpr(string proto)
         {
@@ -649,26 +611,6 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
     {
         try { if (System.IO.File.Exists(_superStrictMarkerPath)) System.IO.File.Delete(_superStrictMarkerPath); }
         catch { }
-    }
-
-    private static bool DetectLinuxBridges()
-    {
-        try
-        {
-            if (!System.IO.Directory.Exists("/sys/class/net")) return false;
-            foreach (var dir in System.IO.Directory.EnumerateDirectories("/sys/class/net"))
-            {
-                if (System.IO.Directory.Exists(System.IO.Path.Combine(dir, "bridge")))
-                {
-                    // Check if the bridge has at least one non-virtual / physical member interface.
-                    var brif = System.IO.Path.Combine(dir, "brif");
-                    if (System.IO.Directory.Exists(brif) && System.IO.Directory.EnumerateFileSystemEntries(brif).Any())
-                        return true;
-                }
-            }
-        }
-        catch { }
-        return false;
     }
 
     private (bool ok, string stdout, string stderr) RunPrivilegedNft(string[] nftArgs)
@@ -746,11 +688,11 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
         try { new LinuxFirewallManager(logger).CleanupOrphanedRules(logger); } catch { }
     }
 
-    private (bool ok, string stdout, string stderr) RunSudo(string[] args)
+    private (bool ok, string stdout, string stderr) RunSudo(string[] args, string? input = null)
     {
         try
         {
-            var req = new ProcessRequest("/usr/bin/sudo", args, CaptureStdout: true, CaptureStderr: true);
+            var req = new ProcessRequest("/usr/bin/sudo", args, CaptureStdout: true, CaptureStderr: true, StdinInput: input);
             using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));
             var r = _runner.RunAsync(req, cts.Token).GetAwaiter().GetResult();
             var ok = r.ExitCode == 0 && !r.TimedOut;

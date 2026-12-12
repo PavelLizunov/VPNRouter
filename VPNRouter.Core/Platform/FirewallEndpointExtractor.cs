@@ -34,7 +34,9 @@ internal static class FirewallEndpointExtractor
             {
                 if (IPAddress.IsLoopback(ip) || IPAddress.Any.Equals(ip) || IPAddress.IPv6Any.Equals(ip))
                     return;
-                var normalizedPort = port is >= 1 and <= 65535 ? port : null;
+                if (port is not (>= 1 and <= 65535))
+                    throw new InvalidOperationException("The VPN transport requires a valid first-hop port.");
+                var normalizedPort = port;
                 var normalizedEnd = portEnd is >= 1 and <= 65535 && normalizedPort.HasValue && portEnd >= normalizedPort
                     ? portEnd
                     : null;

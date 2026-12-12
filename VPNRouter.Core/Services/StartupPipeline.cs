@@ -514,7 +514,7 @@ internal sealed class StartupPipeline
         bool isCustomConfig)
     {
         var settings = context.Settings;
-        var isFullTunnel = (settings.App.RoutingMode ?? "split")
+        var isFullTunnel = SuperStrictPolicy.EffectiveRoutingMode(settings)
             .Equals("full", StringComparison.OrdinalIgnoreCase);
         var profileName = settings.ActiveProfile;
 
@@ -522,7 +522,7 @@ internal sealed class StartupPipeline
             && !HasExplicitAppSelection(settings.App))
             throw new InvalidOperationException("No active profile specified in config.");
 
-        if (SafeMode.Enabled)
+        if (SafeMode.Enabled && !SuperStrictPolicy.IsEnabled(settings))
         {
             _host.Logger?.Warning("[StartupPipeline] Safe mode — forcing full-tunnel routing");
             isFullTunnel = true;

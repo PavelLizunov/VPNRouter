@@ -88,6 +88,7 @@ public static partial class ConfigGenerator
             Rules                   = rules,
             Final                   = finalOutbound,
             AutoDetectInterface     = true,
+            DefaultMark             = isSuperStrict && OperatingSystem.IsLinux() ? SuperStrictPolicy.LinuxTransportMark : null,
             DefaultDomainResolver   = defaultDomainResolver
         };
     }

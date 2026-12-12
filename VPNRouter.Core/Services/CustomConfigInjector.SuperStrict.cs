@@ -138,6 +138,14 @@ public static partial class CustomConfigInjector
                     loopbackExcludes.Add(cidr);
                 inb["route_exclude_address"] = loopbackExcludes;
                 inb["strict_route"] = false;
+                inb["auto_route"] = true;
+                inb["interface_name"] = ConfigGenerator.GetTunInterfaceName(settings.Tun);
+                inb.Remove("auto_redirect");
+                inb.Remove("route_address");
+                inb.Remove("route_address_set");
+                inb.Remove("include_interface");
+                inb.Remove("exclude_interface");
+                inb.Remove("include_android_user");
                 inb.Remove("exclude_package");
                 inb.Remove("include_package");
                 inb.Remove("exclude_uid");
@@ -170,21 +178,28 @@ public static partial class CustomConfigInjector
         // Sanitize route rules with strict deny-before-allow ordering.
         var route = config["route"] as JsonObject ?? new JsonObject();
         config["route"] = route;
+        if (OperatingSystem.IsLinux())
+        {
+            route["default_mark"] = SuperStrictPolicy.LinuxTransportMark;
+            foreach (var transports in new[] { outbounds, endpoints })
+            {
+                if (transports == null) continue;
+                foreach (var transport in transports.OfType<JsonObject>())
+                    transport.Remove("routing_mark");
+            }
+        }
 
         var existingRules = route["rules"] as JsonArray ?? new JsonArray();
         var denyRules = new List<JsonObject>();
         var proxyRouteRules = new List<JsonObject>();
         var hasSniff = false;
-        var hasHijackDns = false;
         JsonObject? sniffRule = null;
-        JsonObject? hijackRule = null;
 
         foreach (var item in existingRules)
         {
             if (item is not JsonObject rule) continue;
             var action = StjNodeHelpers.AsString(rule["action"])?.Trim().ToLowerInvariant();
             var outbound = StjNodeHelpers.AsString(rule["outbound"]);
-            var protocol = StjNodeHelpers.AsString(rule["protocol"]);
 
             if (action == "sniff")
             {
@@ -196,24 +211,11 @@ public static partial class CustomConfigInjector
                 continue;
             }
 
-            if (action == "hijack-dns" || string.Equals(protocol, "dns", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!hasHijackDns)
-                {
-                    hasHijackDns = true;
-                    hijackRule = new JsonObject { ["protocol"] = "dns", ["action"] = "hijack-dns" };
-                }
-                continue;
-            }
-
-            if (action is "direct" or "bypass")
+            if (action is "hijack-dns" or "direct" or "bypass")
                 continue;
 
             if (action == "reject")
             {
-                // Skip duplicate ip_is_private reject; we emit a canonical infrastructure one below.
-                if (rule["ip_is_private"] is JsonValue piv && piv.TryGetValue<bool>(out var isPriv) && isPriv)
-                    continue;
                 denyRules.Add(rule.DeepClone().AsObject());
                 continue;
             }
@@ -267,10 +269,13 @@ public static partial class CustomConfigInjector
         if (settings.App.CustomRules?.Count > 0)
             AppendSuperStrictUserBlockRules(route, settings.App.CustomRules, resolveRuleSet, denyRules, dnsDenyRules);
 
-        // Rebuild route.rules strictly: sniff -> hijack-dns -> TUN self-ICMP -> private/multicast/IPv6 reject -> all deny rules -> proxy rules.
+        // Explicit denies (including protocol DNS and port 53) precede hijacking.
+        // The catch-all private-address guard follows it so TUN DNS still works.
         var rebuiltRouteRules = new JsonArray();
         rebuiltRouteRules.Add(sniffRule ?? new JsonObject { ["action"] = "sniff", ["timeout"] = "300ms" });
-        rebuiltRouteRules.Add(hijackRule ?? new JsonObject { ["protocol"] = "dns", ["action"] = "hijack-dns" });
+        foreach (var deny in denyRules)
+            rebuiltRouteRules.Add(deny);
+        rebuiltRouteRules.Add(new JsonObject { ["protocol"] = "dns", ["action"] = "hijack-dns" });
         if (tunAddresses.Count > 0)
         {
             var tunArr = new JsonArray();
@@ -290,9 +295,6 @@ public static partial class CustomConfigInjector
 
         if (!allowIpv6)
             rebuiltRouteRules.Add(new JsonObject { ["ip_version"] = 6, ["action"] = "reject" });
-
-        foreach (var deny in denyRules)
-            rebuiltRouteRules.Add(deny);
 
         foreach (var proxyRule in proxyRouteRules)
             rebuiltRouteRules.Add(proxyRule);

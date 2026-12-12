@@ -20,6 +20,9 @@ public sealed class SuperStrictGuardUnavailableException : InvalidOperationExcep
 
 public static class SuperStrictPolicy
 {
+    // SO_MARK on sing-box dial sockets distinguishes the first hop from app traffic to the same IP.
+    internal const int LinuxTransportMark = 0x565052;
+
     public static readonly string[] LoopbackOnlyRouteExcludeAddress =
     {
         "127.0.0.0/8",

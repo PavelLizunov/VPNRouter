@@ -188,12 +188,7 @@ public sealed class SettingsFeature
         string? newDnsMode = null;
         if (valuesProp.TryGetProperty("dnsMode", out var dmProp))
         {
-            if (SuperStrictPolicy.IsEnabled(settings))
-        {
-            dnsMode = "vpn_only";
-            dnsModeSemantics = "Super-strict mode active: all traffic and DNS forced through VPN; direct rules, country bypass, app exclusions, and LAN access are disabled";
-        }
-        else if (isCustom)
+            if (isCustom)
             {
                 throw new RouterException("invalid_argument", "dnsMode cannot be configured in custom config mode");
             }

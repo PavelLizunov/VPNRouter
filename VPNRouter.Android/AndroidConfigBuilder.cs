@@ -34,10 +34,9 @@ public static class AndroidConfigBuilder
         };
 
         var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
-        var effectiveMissingRuleSet = isSuperStrict ? ConfigGenerator.RejectMissingRuleSet : onMissingRuleSet;
         var processNames = System.Array.Empty<string>();
         var sbConfig = ConfigGenerator.Generate(profile, processNames, settings, strictDnsOverride: null,
-            isServerAlive: null, resolveRuleSet: null, onMissingRuleSet: effectiveMissingRuleSet);
+            isServerAlive: null, resolveRuleSet: null, onMissingRuleSet: onMissingRuleSet);
         captureSources?.Invoke(pool.DescribeSources(sbConfig));
 
         var leakCheck = LeakProtection.ValidateConfig(sbConfig, settings);
@@ -65,9 +64,8 @@ public static class AndroidConfigBuilder
     {
         var settings = CreateAndroidSettings("custom");
         var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
-        var effectiveMissingRuleSet = isSuperStrict ? ConfigGenerator.RejectMissingRuleSet : onMissingRuleSet;
         var processNames = System.Array.Empty<string>();
-        var injectedJson = CustomConfigInjector.Inject(rawJson, processNames, settings, effectiveMissingRuleSet);
+        var injectedJson = CustomConfigInjector.Inject(rawJson, processNames, settings, onMissingRuleSet);
         if (isSuperStrict)
             injectedJson = VPNRouter.Core.Platform.FirewallEndpointExtractor.PinUnderlayHostnames(injectedJson);
         return InjectDpiBypass(PatchLogPathForAndroid(injectedJson, logOutputPath), AndroidStorage.GetDpiBypassMode());

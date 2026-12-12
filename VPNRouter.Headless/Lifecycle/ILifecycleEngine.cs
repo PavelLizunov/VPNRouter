@@ -25,7 +25,7 @@ public interface ILifecycleEngine : IAsyncDisposable, IDisposable
     bool SupportsSuperStrictGuard() => false;
     SuperStrictGuardResult EnsureSuperStrictGuardArmed(AppSettings settings) =>
         new(false, false, "Super-strict OS enforcement is not supported by this engine.");
-    bool ReleaseSuperStrictGuard() => true;
+    bool ReleaseSuperStrictGuard() => false;
 
     event Action<int>? SingBoxStarted;
     event Action<int>? Connected;

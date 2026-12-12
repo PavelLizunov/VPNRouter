@@ -196,9 +196,7 @@ public sealed class RouterSession : IRouterSession
     public bool SupportsDnsLockdown => PlatformCapabilityVerifier.VerifyDnsLockdownSupport();
 
     /// <inheritdoc />
-    public bool SupportsSuperStrict => _killSwitchProbe != null
-        ? PlatformCapabilityVerifier.VerifyKillSwitchSupport(_killSwitchProbe, _logger)
-        : _engine.SupportsSuperStrictGuard();
+    public bool SupportsSuperStrict => _engine.SupportsSuperStrictGuard();
 
     /// <inheritdoc />
     public string SuperStrictState => SuperStrictPolicy.ToProtocolState(_engine.SuperStrictState);
@@ -207,7 +205,7 @@ public sealed class RouterSession : IRouterSession
     public SuperStrictGuardResult EnsureSuperStrictGuardArmed(AppSettings settings)
     {
         var result = _engine.EnsureSuperStrictGuardArmed(settings);
-        RaiseChanged();
+        Changed?.Invoke();
         return result;
     }
 
@@ -215,7 +213,7 @@ public sealed class RouterSession : IRouterSession
     public bool ReleaseSuperStrictGuard()
     {
         var released = _engine.ReleaseSuperStrictGuard();
-        RaiseChanged();
+        Changed?.Invoke();
         return released;
     }
 

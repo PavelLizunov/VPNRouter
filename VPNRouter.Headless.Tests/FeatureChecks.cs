@@ -35,6 +35,7 @@ public static class FeatureChecks
             await CheckRevisionConflictDetectionAsync(tempDir);
             await CheckStrictBoundedInputAsync(tempDir);
             await CheckAllowlistedSettingsAsync(tempDir);
+            await CheckSuperStrictReleaseAsync(tempDir);
             await CheckAppRoutingPreservedCasingAsync(tempDir);
             await CheckServerImportSelectRemoveAsync(tempDir);
             await CheckServerProbesRespectRouteAsync(tempDir);
@@ -252,6 +253,38 @@ public static class FeatureChecks
             badMethodNameCaught = true;
         }
         Assert(badMethodNameCaught, "Invalid method name syntax must throw invalid_request");
+    }
+
+    private static async Task CheckSuperStrictReleaseAsync(string baseDir)
+    {
+        var session = new FakeRouterSession { SupportsSuperStrict = true, FailGuardRelease = true };
+        var dir = Directory.CreateDirectory(Path.Combine(baseDir, "strict-release"));
+        await using var backend = new RouterBackend(session, dir.FullName);
+        async Task SetMode(bool enabled)
+        {
+            var snapshot = await backend.ExecuteAsync("snapshot", ToJsonElement(new { }));
+            var revision = JsonSerializer.SerializeToElement(snapshot).GetProperty("revision").GetString();
+            await backend.ExecuteAsync("settings.set", ToJsonElement(new
+            {
+                revision, values = new { superStrictMode = enabled }
+            }));
+        }
+
+        await SetMode(true);
+        try
+        {
+            await SetMode(false);
+            throw new InvalidOperationException("Failed release was accepted");
+        }
+        catch (RouterException ex) when (ex.Code == "apply_failed") { }
+        var current = await backend.ExecuteAsync("settings.get", ToJsonElement(new { }));
+        Assert(JsonSerializer.SerializeToElement(current).GetProperty("superStrictMode").GetBoolean(),
+            "Failed guard release must restore the persisted selection");
+        session.FailGuardRelease = false;
+        await SetMode(false);
+        var restored = await backend.ExecuteAsync("settings.get", ToJsonElement(new { }));
+        Assert(!JsonSerializer.SerializeToElement(restored).GetProperty("superStrictMode").GetBoolean(),
+            "Retry must release the guard and persist the disabled state");
     }
 
     private static async Task CheckAllowlistedSettingsAsync(string baseDir)

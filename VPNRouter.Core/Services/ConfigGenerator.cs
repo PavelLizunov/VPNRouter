@@ -225,7 +225,7 @@ public static partial class ConfigGenerator
                 Mtu                     = proxyIsUdpNative
                                             ? Math.Min(mtu, AwgEndpointMtu)
                                             : mtu,
-                AutoRoute               = settings.Tun.AutoRoute,
+                AutoRoute               = SuperStrictPolicy.IsEnabled(settings) || settings.Tun.AutoRoute,
                 // Since 1.14, sing-box also runs native resolvectl helpers by default.
                 // They can prompt and retain the TUN fd after exit, breaking immediate
                 // restarts. Headless owns noninteractive steering and ships its DNS

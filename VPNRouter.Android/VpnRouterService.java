@@ -152,6 +152,10 @@ public final class VpnRouterService extends VpnService {
     private static final String KEY_LAST_GOOD_DNS_TUNNEL_PORT = "last_good_dns_tunnel_port";
     private static final String KEY_LAST_GOOD_DNS_TUNNEL_USE_SYSTEM_RESOLVER = "last_good_dns_tunnel_use_system_resolver";
 
+    private static final String SUPER_STRICT = "super_strict_mode";
+    private static final String LAST_GOOD_SUPER_STRICT = "last_good_super_strict_mode";
+    private boolean pendingSuperStrict;
+    private volatile boolean establishedSuperStrict;
     private String pendingConfigJson;
     private String pendingConfigSources;
     private String pendingRestoreSource;
@@ -265,6 +269,12 @@ public final class VpnRouterService extends VpnService {
         } catch (RuntimeException e) {
             return 0;
         }
+    }
+
+    @androidx.annotation.Keep
+    public static boolean hasSuperStrictTunnel() {
+        VpnRouterService service = liveService;
+        return service != null && service.establishedSuperStrict && service.ownsLiveTunnel();
     }
 
     // Android can return false when this app is not the current VPN owner.
@@ -487,6 +497,7 @@ public final class VpnRouterService extends VpnService {
             final String cfg = intent.getStringExtra(EXTRA_CONFIG_JSON);
             final String source = intent.getStringExtra(EXTRA_RESTORE_SOURCE);
             final boolean coldStartOnly = intent.getBooleanExtra(EXTRA_COLD_START_ONLY, false);
+            final boolean strictConfig = intent.getBooleanExtra(SUPER_STRICT, false);
             final boolean probeManagedDnstt = intent.getBooleanExtra(EXTRA_PROBE_MANAGED_DNSTT, false);
             final long verifiedNetwork = intent.getLongExtra(EXTRA_VERIFIED_NETWORK, 0L);
             final String[] allowed = intent.getStringArrayExtra(EXTRA_ALLOWED_PACKAGES);
@@ -499,6 +510,11 @@ public final class VpnRouterService extends VpnService {
                         if (commandServer == null) finishCommand(startId);
                         return;
                     }
+                    if (strictConfig != prefs.getBoolean(SUPER_STRICT, false) ||
+                            (strictConfig && getLockdownStatus() != 3)) {
+                        reportFailure("config-invalid", commandServer != null);
+                        return;
+                    }
                     if (coldStartOnly && commandServer != null) {
                         reportFailure("config-invalid", true);
                         return;
@@ -509,7 +525,10 @@ public final class VpnRouterService extends VpnService {
                     try {
                         AndroidTunnelPolicy.Preferences selection = readAppPreferences(prefs);
                         sourcePrefs = selection.snapshot();
-                        if (uiCommand != null) {
+                        if (strictConfig) {
+                            mode = "off";
+                            packages = new String[0];
+                        } else if (uiCommand != null) {
                             // Establish and record the same picker revision.
                             mode = selection.mode == null ? "off" : selection.mode;
                             packages = selection.packages.toArray(new String[0]);
@@ -523,6 +542,7 @@ public final class VpnRouterService extends VpnService {
                         return;
                     }
                     startTunnel(() -> prepareTunnelConfig(cfg, mode, packages), () -> {
+                        pendingSuperStrict = strictConfig;
                         pendingConfigJson = cfg;
                         pendingConfigSources = start.command.equals(prefs.getString(KEY_PREPARED_COMMAND, null))
                                 ? prefs.getString(KEY_PREPARED_SOURCES, null) : null;
@@ -625,7 +645,9 @@ public final class VpnRouterService extends VpnService {
 
     private boolean isCachedSourceEligible() {
         SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        return pendingConfigJson.equals(prefs.getString(KEY_LAST_GOOD_CONFIG, null)) &&
+        return pendingSuperStrict == prefs.getBoolean(SUPER_STRICT, false) &&
+                pendingSuperStrict == prefs.getBoolean(LAST_GOOD_SUPER_STRICT, false) &&
+                pendingConfigJson.equals(prefs.getString(KEY_LAST_GOOD_CONFIG, null)) &&
                 java.util.Objects.equals(pendingRestoreSource, prefs.getString(KEY_LAST_GOOD_SOURCE, null)) &&
                 isSourceCurrent(pendingRestoreSource);
     }
@@ -825,6 +847,7 @@ public final class VpnRouterService extends VpnService {
                 if (session != attempt) throw new IllegalStateException("tunnel-closing");
                 attempt.requireEstablishedTun();
                 persistLastGoodConfig();
+                establishedSuperStrict = pendingSuperStrict;
                 establishedStart = start;
                 liveService = this;
                 writeVpnState(STATE_CONNECTED, null);
@@ -1010,6 +1033,7 @@ public final class VpnRouterService extends VpnService {
                         .remove(KEY_LAST_GOOD_PER_APP_MODE).remove(KEY_LAST_GOOD_PER_APP_PACKAGES).apply();
                 return;
             }
+            editor.putBoolean(LAST_GOOD_SUPER_STRICT, pendingSuperStrict);
             editor.putString(KEY_LAST_GOOD_CONFIG, pendingConfigJson);
             editor.putString(KEY_LAST_GOOD_SOURCES, pendingConfigSources);
             editor.putString(KEY_LAST_GOOD_REVISION, java.util.UUID.randomUUID().toString());
@@ -1063,6 +1087,8 @@ public final class VpnRouterService extends VpnService {
             String json;
             synchronized (VpnRouterService.class) {
                 snapshot = prefs.getAll();
+                pendingSuperStrict = Boolean.TRUE.equals(snapshot.get(LAST_GOOD_SUPER_STRICT));
+                if (pendingSuperStrict != Boolean.TRUE.equals(snapshot.get(SUPER_STRICT))) return false;
                 json = (String) snapshot.get(KEY_LAST_GOOD_CONFIG);
                 if (json == null || json.isEmpty()) return false;
                 executingStart.bindRestore((String) snapshot.get(KEY_LAST_GOOD_REVISION));
@@ -1085,6 +1111,10 @@ public final class VpnRouterService extends VpnService {
             if (current.supersedes((String) snapshot.get(KEY_LAST_GOOD_PER_APP_PREFS), pendingPerAppMode)) {
                 pendingPerAppMode = current.mode;
                 pendingPerAppPackages = current.packages.toArray(new String[0]);
+            }
+            if (pendingSuperStrict) {
+                pendingPerAppMode = "off";
+                pendingPerAppPackages = new String[0];
             }
             pendingPerAppPrefs = current.snapshot();
             Log.i(LOG_TAG, "AND-NETRES: loaded last-good config (" + json.length()
@@ -1229,6 +1259,7 @@ public final class VpnRouterService extends VpnService {
         if (session == null) return;
         if (liveService == this) liveService = null;
         establishedStart = null;
+        establishedSuperStrict = false;
         session.retire();
         session = null;
         tunnelSessionId = null;
@@ -1486,10 +1517,16 @@ public final class VpnRouterService extends VpnService {
         List<String> inet4Addrs = addPrefixesAsAddresses(builder, options.getInet4Address());
         List<String> inet6Addrs = addPrefixesAsAddresses(builder, options.getInet6Address());
 
-        List<String> inet4Routes = addPrefixesAsRoutes(builder, options.getInet4RouteAddress());
+        boolean superStrict = pendingSuperStrict;
+        if (superStrict != getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(SUPER_STRICT, false)
+                || (superStrict && getLockdownStatus() != 3))
+            throw new IllegalStateException("VPN lockdown or routing policy changed");
+        List<String> inet4Routes = superStrict ? Collections.emptyList() :
+                addPrefixesAsRoutes(builder, options.getInet4RouteAddress());
         boolean any4 = !inet4Routes.isEmpty();
         if (!any4) builder.addRoute("0.0.0.0", 0);
-        List<String> inet6Routes = addPrefixesAsRoutes(builder, options.getInet6RouteAddress());
+        List<String> inet6Routes = superStrict ? Collections.emptyList() :
+                addPrefixesAsRoutes(builder, options.getInet6RouteAddress());
         boolean any6 = !inet6Routes.isEmpty();
         if (!any6) builder.addRoute("::", 0);
 
@@ -1507,13 +1544,6 @@ public final class VpnRouterService extends VpnService {
                 throw new IllegalArgumentException("No VPN DNS server was supplied");
             }
             while (dnsServers.hasNext()) builder.addDnsServer(dnsServers.next());
-        }
-
-        boolean superStrict = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                .getBoolean("super_strict_mode", false);
-        if (superStrict && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            Log.i(LOG_TAG, "Super-strict mode active: alwaysOn=" + isAlwaysOn()
-                    + " lockdown=" + isLockdownEnabled());
         }
 
         boolean isInclude = !superStrict && "include".equalsIgnoreCase(mode);
@@ -1535,7 +1565,7 @@ public final class VpnRouterService extends VpnService {
         if (allowlist) {
             AndroidTunnelPolicy.requireAllowedPackage(isInclude ? selected : profileIncludes,
                     pkg -> addPackage(builder, pkg, true, applied));
-        } else {
+        } else if (!superStrict) {
             Iterable<String> excluded = isExclude ? selected : profileExcludes;
             AndroidTunnelPolicy.applyExcludedPackages(mode, excluded, pkg -> addPackage(builder, pkg, false, applied));
             builder.addDisallowedApplication(getPackageName());
@@ -1544,7 +1574,7 @@ public final class VpnRouterService extends VpnService {
         // Android applies these filters to UIDs. Report packages that inherit the policy
         // from any accepted package, including exclusions inherited from this app.
         Set<Integer> uids = new HashSet<>(applied.values());
-        if (!allowlist) uids.add(getApplicationInfo().uid);
+        if (!superStrict && !allowlist) uids.add(getApplicationInfo().uid);
         Set<String> effective = new TreeSet<>(applied.keySet());
         for (int uid : uids) {
             String[] group = getPackageManager().getPackagesForUid(uid);

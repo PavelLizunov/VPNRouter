@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using VPNRouter.Core.Models;
+using VPNRouter.Core.Interfaces;
 
 namespace VPNRouter.Headless.Tests;
 
@@ -16,6 +17,11 @@ public sealed class FakeRouterSession : IRouterSession
     public bool CanConnect { get; set; } = true;
     public bool SupportsKillSwitch { get; set; } = false;
     public bool SupportsDnsLockdown { get; set; } = false;
+    public bool SupportsSuperStrict { get; set; }
+    public bool FailGuardRelease { get; set; }
+    public SuperStrictGuardResult EnsureSuperStrictGuardArmed(AppSettings settings) =>
+        new(SupportsSuperStrict, SupportsSuperStrict);
+    public bool ReleaseSuperStrictGuard() => !FailGuardRelease;
     public bool FailApply { get; set; } = false;
 
     public event Action? Changed;

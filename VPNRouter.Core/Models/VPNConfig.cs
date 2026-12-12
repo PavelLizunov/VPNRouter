@@ -627,6 +627,10 @@ public class TransportConfig
 
 public class SingBoxRoute
 {
+    [JsonPropertyName("default_mark")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? DefaultMark { get; set; }
+
     [JsonPropertyName("rules")]
     public List<RouteRule> Rules { get; set; } = new();
 

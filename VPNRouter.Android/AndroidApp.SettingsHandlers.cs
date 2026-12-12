@@ -101,11 +101,24 @@ public partial class AndroidApp
     {
         if (_settingsLoading || _settingsSuperStrict is null) return;
         var enabled = _settingsSuperStrict.IsChecked == true;
-        AndroidStorage.SetSuperStrictMode(enabled);
+        if (!AndroidStorage.SetSuperStrictMode(enabled))
+        {
+            ReseedNetworkTabState();
+            ShowMenuFeedback(Localization.SuperStrictStatusUnverified);
+            return;
+        }
+        var activity = MainActivity.Instance;
+        if (activity != null && (MainActivity.IntendedConnected ||
+            VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel()))
+        {
+            if (enabled && !VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.IsOsLockdownVerified())
+                activity.RequestDisconnect();
+            else
+                activity.RequestConnect();
+        }
         if (_settingsSuperStrictGuideCard is not null)
             _settingsSuperStrictGuideCard.IsVisible = enabled;
         RefreshAndroidSuperStrictStatus();
-        MarkSettingsDirty();
     }
 
     private void RefreshAndroidSuperStrictStatus()
@@ -122,8 +135,9 @@ public partial class AndroidApp
             _settingsSuperStrictStatus.Text = Localization.SuperStrictStatusUnverified;
             return;
         }
-        var verified = lockdownBits == 3;
-        var tunnelUp = VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel();
+        var tunnelUp = VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasSuperStrictTunnel();
+        var verified = lockdownBits == 3 &&
+            (tunnelUp || !VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel());
         var status = SuperStrictPolicy.EvaluateStatus(enabled: true, guardVerified: verified, tunnelServing: tunnelUp);
         _settingsSuperStrictStatus.Text = status switch
         {

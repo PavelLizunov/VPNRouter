@@ -179,6 +179,7 @@
             <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
               <CheckBox Grid.Column="0"
                         IsChecked="{Binding SuperStrictMode}"
+                        IsEnabled="{Binding CanToggleConnection}"
                         AutomationProperties.Name="{Binding SuperStrictModeLabel}"
                         VerticalAlignment="Top"
                         MinWidth="0" MinHeight="0" Padding="0"

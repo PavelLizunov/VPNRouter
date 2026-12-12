@@ -560,31 +560,80 @@ public partial class MainWindowViewModel
 
     partial void OnSuperStrictModeChanged(bool value)
     {
-        if (_isLoadingUI) return;
+        if (!_isLoadingUI) _ = ChangeSuperStrictModeAsync(value);
+    }
+
+    private async Task ChangeSuperStrictModeAsync(bool enabled)
+    {
+        var previous = _settings.App.SuperStrictMode;
+        var wasPending = HasPendingAppChanges;
+        var revision = _routingSettingsRevision;
+        var serviceManaged = IsServiceManagedVpn;
         SuperStrictErrorText = string.Empty;
-        try { SaveSettings(); }
-        catch (Exception ex) { _logger.Warning(ex, "[VM] Auto-save on SuperStrictMode change failed"); }
-
-        if (IsConnected)
+        try
         {
-            MarkRoutingSettingsChanged();
-            _ = ApplyPendingChangesAsync();
-            return;
-        }
+            if (!CanToggleConnection || SafeMode.Enabled)
+                throw new InvalidOperationException("Cannot change network protection at this time.");
 
-        if (value)
-        {
-            var res = _engine.EnsureSuperStrictGuardArmed(_settings);
-            if (!res.Applied || !res.Verified)
+            if (IsConnected)
             {
-                SuperStrictErrorText = res.Error ?? Strings.SuperStrictStatusUnverified;
+                MarkRoutingSettingsChanged();
+                revision = _routingSettingsRevision;
+                if (!await ApplyPendingChangesInternalAsync(forceRestart: true, explicitServiceApply: true))
+                    throw new InvalidOperationException("The tunnel did not confirm the protection change.");
             }
-            UpdateSuperStrictStatus(_engine.SuperStrictState);
+            else
+            {
+                SaveSettings();
+                IsApplying = true;
+                try
+                {
+                    var settings = _settings;
+                    if (enabled)
+                    {
+                        var guard = await Task.Run(() => _engine.EnsureSuperStrictGuardArmed(settings));
+                        if (!guard.Applied || !guard.Verified)
+                        {
+                            if (guard.Applied && !await Task.Run(_engine.ReleaseSuperStrictGuard))
+                            {
+                                SuperStrictErrorText = Strings.SuperStrictStatusUnverified;
+                                return;
+                            }
+                            throw new InvalidOperationException("Could not verify the firewall policy.");
+                        }
+                    }
+                    else if (!await Task.Run(_engine.ReleaseSuperStrictGuard))
+                    {
+                        throw new InvalidOperationException("Could not release the firewall policy.");
+                    }
+                }
+                finally { IsApplying = false; }
+            }
+
+            UpdateSuperStrictStatus(serviceManaged
+                ? (enabled ? SuperStrictStatus.Protected : SuperStrictStatus.Off)
+                : _engine.SuperStrictState);
         }
-        else
+        catch (Exception ex)
         {
-            _engine.ReleaseSuperStrictGuard();
-            UpdateSuperStrictStatus(_engine.SuperStrictState);
+            _logger.Warning("[VM] Super-strict change failed ({ErrorType})", ex.GetType().Name);
+            if (_disposed || SuperStrictMode != enabled) return;
+            _isLoadingUI = true;
+            try { SuperStrictMode = previous; }
+            finally { _isLoadingUI = false; }
+            if (_settings.App.SuperStrictMode != previous)
+            {
+                _settings.App.SuperStrictMode = previous;
+                try { _settingsStore.Save(_settings, AppPaths.ConfigYamlPath); }
+                catch (Exception error)
+                {
+                    _logger.Error("[VM] Super-strict rollback failed ({ErrorType})", error.GetType().Name);
+                    StatusText = Strings.ApplyFailed;
+                }
+            }
+            if (revision == _routingSettingsRevision) HasPendingAppChanges = wasPending;
+            SuperStrictErrorText = Strings.ApplyFailed;
+            UpdateSuperStrictStatus(previous ? SuperStrictStatus.Unverified : _engine.SuperStrictState);
         }
     }
 

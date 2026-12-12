@@ -260,9 +260,9 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
         private const uint FWP_UINT16 = 2;
         private const uint FWP_UINT32 = 3;
         private const uint FWP_UINT64 = 4;
-        private const uint FWP_BYTE_ARRAY16_TYPE = 9;
-        private const uint FWP_BYTE_BLOB_TYPE = 10;
-        private const uint FWP_RANGE_TYPE = 16;
+        private const uint FWP_BYTE_ARRAY16_TYPE = 11;
+        private const uint FWP_BYTE_BLOB_TYPE = 12;
+        private const uint FWP_RANGE_TYPE = 258;
 
         private const uint FWP_MATCH_EQUAL = 0;
         private const uint FWP_MATCH_RANGE = 5;
@@ -274,18 +274,16 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
         private static readonly Guid LayerAleAuthRecvAcceptV4 = new("e1cd9fe7-f4b5-4273-96c0-592e487b8650");
         private static readonly Guid LayerAleAuthRecvAcceptV6 = new("a3b42c97-9f04-4672-b87e-cee9c483257f");
         private static readonly Guid LayerIpForwardV4 = new("a82acc24-4ee1-4ee1-b465-fd1d25cb10a4");
-        private static readonly Guid LayerIpForwardV6 = new("7b964818-19c7-493a-b71f-832c3684d28d");
+        private static readonly Guid LayerIpForwardV6 = new("7b964818-19c7-493a-b71f-832c3684d28c");
 
         private static readonly Guid CondFlags = new("632ce23b-5167-435c-86d7-e903684aa80c");
         private static readonly Guid CondLocalInterface = new("4cd62a49-59c3-4969-b7f3-bda5d32890a4");
-        private static readonly Guid CondArrivalInterface = new("618a9b6d-386b-4136-ad6e-b51587cfb1cd");
-        private static readonly Guid CondNextHopInterface = new("93ae8f5b-7f6f-4719-98c8-14e97429ef04");
+        private static readonly Guid CondForwardInterface = new("1076b8a5-6323-4c5e-9810-e8d3fc9e6136");
         private static readonly Guid CondRemoteAddress = new("b235ae9a-1d64-49b8-a44c-5ff3d9095045");
         private static readonly Guid CondRemotePort = new("c35a604d-d22b-4e1a-91b4-68f674ee674b");
         private static readonly Guid CondLocalPort = new("0c1ba1af-5765-453f-af22-a8f791ac775b");
         private static readonly Guid CondIpProtocol = new("3971ef2b-623e-4f9a-8cb1-6e79b806b9a7");
         private static readonly Guid CondAleAppId = new("d78e1e87-8644-4ea5-9437-d809ecefc971");
-        private static readonly Guid CondIcmpType = new("076dfdbe-c56c-4f72-ae8a-277576322274");
 
         private readonly ILogger _logger;
 
@@ -345,7 +343,6 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
             }
             catch (Exception ex)
             {
-                if (inTxn) FwpmTransactionAbort0(engine);
                 _logger.Warning(ex, "[WindowsWfpGuard] WFP ApplyPlan threw");
                 return new SuperStrictGuardResult(false, false, ex.Message);
             }
@@ -394,12 +391,12 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
                 var subKey = SubLayerKey;
                 var subRc = FwpmSubLayerDeleteByKey0(engine, ref subKey);
                 if (subRc != 0 && subRc != FWP_E_SUBLAYER_NOT_FOUND)
-                    _logger.Debug("[WindowsWfpGuard] FwpmSubLayerDeleteByKey0 returned 0x{Code:X8}", subRc);
+                    return false;
 
                 var provKey = ProviderKey;
                 var provRc = FwpmProviderDeleteByKey0(engine, ref provKey);
                 if (provRc != 0 && provRc != FWP_E_PROVIDER_NOT_FOUND)
-                    _logger.Debug("[WindowsWfpGuard] FwpmProviderDeleteByKey0 returned 0x{Code:X8}", provRc);
+                    return false;
 
                 status = FwpmTransactionCommit0(engine);
                 inTxn = false;
@@ -407,7 +404,6 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
             }
             catch (Exception ex)
             {
-                if (inTxn) FwpmTransactionAbort0(engine);
                 _logger.Warning(ex, "[WindowsWfpGuard] WFP Release threw");
                 return false;
             }
@@ -434,8 +430,8 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
                 while (true)
                 {
                     status = FwpmFilterEnum0(engine, enumHandle, 128, out var entriesPtr, out uint count);
-                    if (status != 0 || count == 0 || entriesPtr == IntPtr.Zero)
-                        break;
+                    if (status != 0 || (count != 0 && entriesPtr == IntPtr.Zero)) return false;
+                    if (count == 0) break;
                     try
                     {
                         for (int i = 0; i < count; i++)
@@ -504,7 +500,7 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
         {
             uint status = FwpmFilterCreateEnumHandle0(engine, IntPtr.Zero, out var enumHandle);
             if (status != 0 || enumHandle == IntPtr.Zero)
-                return;
+                throw new InvalidOperationException($"Failed to enumerate WFP filters (0x{status:X8}).");
 
             var ids = new List<ulong>();
             try
@@ -512,8 +508,9 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
                 while (true)
                 {
                     status = FwpmFilterEnum0(engine, enumHandle, 128, out var entriesPtr, out uint count);
-                    if (status != 0 || count == 0 || entriesPtr == IntPtr.Zero)
-                        break;
+                    if (status != 0 || (count != 0 && entriesPtr == IntPtr.Zero))
+                        throw new InvalidOperationException($"Failed to read WFP filters (0x{status:X8}).");
+                    if (count == 0) break;
                     try
                     {
                         for (int i = 0; i < count; i++)
@@ -537,7 +534,11 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
             }
 
             foreach (var id in ids)
-                FwpmFilterDeleteById0(engine, id);
+            {
+                status = FwpmFilterDeleteById0(engine, id);
+                if (status != 0)
+                    throw new InvalidOperationException($"Failed to remove the previous WFP rule (0x{status:X8}).");
+            }
         }
 
         private static void AddFilter(
@@ -576,7 +577,7 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
                 var ptr = AllocStruct(planned.MatchNextHopInterfaceLuid.Value, allocations);
                 conditions.Add(new FWPM_FILTER_CONDITION0
                 {
-                    fieldKey = CondNextHopInterface,
+                    fieldKey = CondForwardInterface,
                     matchType = FWP_MATCH_EQUAL,
                     conditionValue = new FWP_VALUE0 { type = FWP_UINT64, value = (ulong)ptr.ToInt64() },
                 });
@@ -587,7 +588,7 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
                 var ptr = AllocStruct(planned.MatchArrivalInterfaceLuid.Value, allocations);
                 conditions.Add(new FWPM_FILTER_CONDITION0
                 {
-                    fieldKey = CondArrivalInterface,
+                    fieldKey = CondLocalInterface,
                     matchType = FWP_MATCH_EQUAL,
                     conditionValue = new FWP_VALUE0 { type = FWP_UINT64, value = (ulong)ptr.ToInt64() },
                 });
@@ -672,25 +673,26 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
             {
                 conditions.Add(new FWPM_FILTER_CONDITION0
                 {
-                    fieldKey = CondIcmpType,
+                    fieldKey = CondLocalPort, // FWPM_CONDITION_ICMP_TYPE aliases IP_LOCAL_PORT.
                     matchType = FWP_MATCH_EQUAL,
                     conditionValue = new FWP_VALUE0 { type = FWP_UINT16, value = planned.IcmpType.Value },
                 });
             }
 
-            if (!string.IsNullOrWhiteSpace(planned.AppExecutablePath) && File.Exists(planned.AppExecutablePath))
+            if (planned.RemoteAddress != null)
             {
+                if (string.IsNullOrWhiteSpace(planned.AppExecutablePath) || !File.Exists(planned.AppExecutablePath))
+                    throw new InvalidOperationException("The VPN runtime executable is unavailable.");
                 uint appRc = FwpmGetAppIdFromFileName0(planned.AppExecutablePath, out var blobPtr);
-                if (appRc == 0 && blobPtr != IntPtr.Zero)
+                if (appRc != 0 || blobPtr == IntPtr.Zero)
+                    throw new InvalidOperationException($"Cannot bind the endpoint permission to the VPN runtime (0x{appRc:X8}).");
+                appIdBlobs.Add(blobPtr);
+                conditions.Add(new FWPM_FILTER_CONDITION0
                 {
-                    appIdBlobs.Add(blobPtr);
-                    conditions.Add(new FWPM_FILTER_CONDITION0
-                    {
-                        fieldKey = CondAleAppId,
-                        matchType = FWP_MATCH_EQUAL,
-                        conditionValue = new FWP_VALUE0 { type = FWP_BYTE_BLOB_TYPE, value = (ulong)blobPtr.ToInt64() },
-                    });
-                }
+                    fieldKey = CondAleAppId,
+                    matchType = FWP_MATCH_EQUAL,
+                    conditionValue = new FWP_VALUE0 { type = FWP_BYTE_BLOB_TYPE, value = (ulong)blobPtr.ToInt64() },
+                });
             }
 
             IntPtr condArrayPtr = IntPtr.Zero;

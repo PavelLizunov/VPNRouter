@@ -47,7 +47,7 @@ public interface IRouterSession : IAsyncDisposable
     /// <summary>
     /// Whether verified OS-level Super-strict enforcement is supported on this host.
     /// </summary>
-    bool SupportsSuperStrict => SupportsKillSwitch;
+    bool SupportsSuperStrict => false;
 
     /// <summary>
     /// Current verified Super-strict state: "off", "protected", "network_blocked", or "unverified".
@@ -57,7 +57,7 @@ public interface IRouterSession : IAsyncDisposable
     SuperStrictGuardResult EnsureSuperStrictGuardArmed(AppSettings settings) =>
         new(false, false, "Super-strict OS enforcement is not supported by this session.");
 
-    bool ReleaseSuperStrictGuard() => true;
+    bool ReleaseSuperStrictGuard() => false;
 
     /// <summary>
     /// Raised whenever State, ErrorCode, or capabilities transition.

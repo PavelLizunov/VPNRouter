@@ -16,6 +16,14 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P1** - PR #812 at `b21fd78f` rewrites custom DNS rejects to hijack-dns and can silently discard legacy geo denies in compatibility normalization. An earlier proxy match must never override a later Epic block. [Policy review](phase-super-strict-mode-2026-12-13.md#outcome).
+- [ ] **P1** - PR #812 at `b21fd78f` ignores guard rollback errors and desktop toggle failures. The Arch boot unit is not installed and references a missing rules file. [Lifecycle and packaging](phase-super-strict-mode-2026-12-13.md#outcome).
+
+- [ ] **P1** - PR #812 at `b21fd78f` uses incorrect WFP value types, IPv6 forwarding layer and forwarding conditions in WindowsSuperStrictWfpGuard, and can omit failed AppId conditions. Linux and macOS could admit an entire endpoint IP for a missing port. The saved split/exclude mode can still engage the Windows split driver. [Platform review](phase-super-strict-mode-2026-12-13.md#outcome).
+
+- [ ] **P1** - PR #812 at `b21fd78f` fails Headless compilation on undefined DNS locals and a missing event helper, and Android builder callbacks drifted from the lifecycle contract. The new test fixture also references an absent TLS model. [Repair and verification](phase-super-strict-mode-2026-12-13.md#outcome).
+- [ ] **P1** - PR #812 at `b21fd78f` can report protection before applying the strict runtime on Android, omit the Linux bridge check, and silently accept a failed guard release in Headless. Startup also resolves profiles before installing the guard. [Lifecycle review](phase-super-strict-mode-2026-12-13.md#outcome).
+
 - [ ] **P2** - Super-strict mode gaps at `b5d101ba`: Full Traffic retains `direct` rules and `IpIsPrivate -> direct`; `TunSettings.StrictRoute` is hardcoded `false`; `LinuxFirewallManager`/`MacFirewallManager` are crash-only without TUN allow or `forward`/`bridge` coverage; Windows `FirewallManager` is per-app only; `HealthMonitor` can fail-open DNS; Android `VpnRouterService` applies per-app filters and lacks API 29+ lockdown verification. [Super-strict mode plan](phase-super-strict-mode-2026-12-13.md).
 
 - [x] **P1** - Windows installer ACL changes leave explicit grants in place, and the LocalSystem service trusts settings and a configurable sing-box path without checking their ownership and permissions. RESOLVED in source. Hosted verification pending. [Wave 1](phase-p1-security-boundaries-2026-12-10.md).

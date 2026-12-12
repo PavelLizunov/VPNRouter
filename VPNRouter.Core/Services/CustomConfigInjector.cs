@@ -67,7 +67,7 @@ public static partial class CustomConfigInjector
                 settings.App.ForceIpv4Only,
                 strictDns: true,
                 settings.Tun.Ipv6Enabled,
-                settings.Dns.LocalDns);
+                settings.Dns.LocalDns, preserveDenies: true);
             EnsureClashApi(config, settings.SingBox.ClashApi, settings.SingBox.ClashApiSecret);
             EnsureUrltest(config);
             ApplySuperStrictCustomPolicy(config, settings, proxyTag, adBlockPath, resolveRuleSet);

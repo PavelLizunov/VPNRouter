@@ -13,6 +13,7 @@ public partial class AndroidApp
 
     private void RefreshHomeAutostartStatus()
     {
+        RefreshAndroidSuperStrictStatus();
         if (_autostartCardSubText == null) return;
         var sdk = (int)global::Android.OS.Build.VERSION.SdkInt;
         _autostartCardSubText.Text = AndroidSimpleHomeState.Autostart(sdk,
