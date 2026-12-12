@@ -26,6 +26,16 @@ internal static class AndroidUpdatePackage
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
+    internal static bool IsOfferedUpgrade(string offeredVersion, string? archiveVersion,
+        long installedVersionCode, long archiveVersionCode)
+    {
+        // GitHub tags carry a leading v, while APK manifests use the display version.
+        var expected = offeredVersion.StartsWith("v", StringComparison.OrdinalIgnoreCase)
+            ? offeredVersion[1..] : offeredVersion;
+        return expected.Length > 0 && string.Equals(expected, archiveVersion, StringComparison.Ordinal) &&
+            archiveVersionCode > installedVersionCode;
+    }
+
     internal static AndroidUpdatePackageStatus Evaluate(
         string installedPackageName,
         string? archivePackageName,

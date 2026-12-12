@@ -202,13 +202,15 @@ public sealed class VpnEngineHotReloadLifecycleTests
                     TimedOut: false));
 
     private static (FakeProcessRunner runner, List<FakeProcessHandle> spawnedHandles)
-        BuildFreshHandleSpawnFake(int startPid = 99301)
+        BuildFreshHandleSpawnFake(int startPid = 99301, Action<int>? beforeSpawn = null)
     {
         var spawnedHandles = new List<FakeProcessHandle>();
         var runner = new FakeProcessRunner();
         var nextPid = startPid;
+        var attempts = 0;
         runner.OnStart(_ => true, _ =>
         {
+            beforeSpawn?.Invoke(++attempts);
             var handle = new FakeProcessHandle(pid: nextPid++);
             spawnedHandles.Add(handle);
             return handle;
@@ -224,7 +226,7 @@ public sealed class VpnEngineHotReloadLifecycleTests
                                 AppSettings settings,
                                 IDisposable cleanup)>
         StartHappyPathAsync(bool isolatedProfile = false, bool blockOnVpnFail = false,
-            IHttpClient? controllerTransport = null)
+            IHttpClient? controllerTransport = null, Action<int>? beforeSpawn = null, bool dnsLockdown = false)
     {
         var previousDataDir = AppPaths.DataDir;
         var tempDataDir = Path.Combine(
@@ -238,7 +240,7 @@ public sealed class VpnEngineHotReloadLifecycleTests
         TunAdapterDiagnostics.ResetRemoveNetAdapterLatchForTests();
         TunAdapterDiagnostics.SetNetAdapterModuleAvailableForTests(false);
 
-        var (singBoxRunner, spawnedHandles) = BuildFreshHandleSpawnFake();
+        var (singBoxRunner, spawnedHandles) = BuildFreshHandleSpawnFake(beforeSpawn: beforeSpawn);
         SingBoxManager.Runner = singBoxRunner;
         TunAdapterDiagnostics.Runner = BuildTunCleanupFake();
 
@@ -247,6 +249,7 @@ public sealed class VpnEngineHotReloadLifecycleTests
         var engine = BuildEngine(dnsHardening, out var firewall, out var monitor);
 
         var settings = BuildHappyPathSettings(stubExe);
+        settings.App.DnsLeakLockdown = dnsLockdown;
         if (isolatedProfile)
         {
             var profile = Path.Combine(tempDataDir, "receipt-profile.json");
@@ -727,39 +730,42 @@ public sealed class VpnEngineHotReloadLifecycleTests
     }
 
     [Fact]
-    public async Task Apply_WhenTunPreparationFailsAfterStop_DoesNotStartRollback()
+    public async Task Apply_WhenTunPreparationFailsAfterStop_RollsBackWhenPreparationRecovers()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "The fixture exercises the Windows TUN preparation gate.");
         var (engine, _, spawnedHandles, _, _, settings, cleanup) = await StartHappyPathAsync(isolatedProfile: true);
         using var fixture = cleanup;
         var initialHandle = Assert.Single(spawnedHandles);
-        var journal = new SubscriptionRejectionJournal(Path.Combine(AppPaths.DataDir, "settings.yaml"));
-        var feed = new SubscriptionEntry { Url = "https://fixture.invalid/subscription" };
+        var previousJson = File.ReadAllText(AppPaths.CurrentConfigPath);
+        var previouslyAccepted = engine.AcceptedTunnel;
+        var manager = ReadEngineField<SingBoxManager>(engine, "_singBox");
+        var health = ReadEngineField<HealthMonitor>(engine, "_healthMonitor");
         var lookup = TunAdapterDiagnostics.ResolveNativePnpDeviceIds;
         var useNativePnp = TunAdapterDiagnostics.RequiresNativePnpApi;
         var previousRunner = TunAdapterDiagnostics.Runner;
-        var observedPreparation = false;
+        var preparationAttempts = 0;
         TunAdapterDiagnostics.RequiresNativePnpApi = () => true;
         TunAdapterDiagnostics.ResolveNativePnpDeviceIds = _ => new NativePnpLookupResult(true, [], null);
         TunAdapterDiagnostics.Runner = new FakeProcessRunner()
             .OnRun(request => request.ExecutablePath == "netsh" && request.Arguments.Contains("show"), _ =>
             {
-                observedPreparation = true;
-                journal.Record(new(feed, [], feed, true, "Hysteria2 pinSHA256"));
-                return Task.FromResult(new ProcessResult(0, "Enabled  Connected  Dedicated  VPNRouter-TUN", "",
-                    TimeSpan.Zero, false));
+                // The first enumeration names a stale adapter without an exact PnP identity.
+                var output = Interlocked.Increment(ref preparationAttempts) == 1
+                    ? "Enabled  Connected  Dedicated  VPNRouter-TUN" : "";
+                return Task.FromResult(new ProcessResult(0, output, "", TimeSpan.Zero, false));
             });
 
         try
         {
-            var applied = await engine.ApplyGuardedSettingsAsync(settings,
-                () => !journal.IsCacheRevoked(feed.Url, null), TestContext.Current.CancellationToken,
-                forceRestart: true);
-            Assert.False(applied);
-            Assert.True(observedPreparation);
+            var outcome = await engine.ApplyWithOutcomeAsync(settings, TestContext.Current.CancellationToken);
+            Assert.Equal(TunnelApplyOutcome.RolledBack, outcome);
+            Assert.Equal(2, preparationAttempts);
             Assert.True(initialHandle.HasExited);
-            Assert.Single(spawnedHandles);
-            Assert.Null(engine.AcceptedTunnel);
+            Assert.Equal(2, spawnedHandles.Count);
+            Assert.Same(previouslyAccepted, engine.AcceptedTunnel);
+            Assert.Same(spawnedHandles[1], manager.OwnedProcessHandle);
+            Assert.True(health.IsMonitoring(manager));
+            Assert.Equal(previousJson, File.ReadAllText(AppPaths.CurrentConfigPath));
         }
         finally
         {
@@ -767,6 +773,168 @@ public sealed class VpnEngineHotReloadLifecycleTests
             TunAdapterDiagnostics.RequiresNativePnpApi = useNativePnp;
             TunAdapterDiagnostics.Runner = previousRunner;
         }
+    }
+
+    [Theory]
+    [InlineData("before-retirement", true, false, TunnelApplyOutcome.RejectedPreviousRuntimeLive)]
+    [InlineData("before-publish", true, false, TunnelApplyOutcome.RolledBack)]
+    [InlineData("at-spawn-admission", true, false, TunnelApplyOutcome.RolledBack)]
+    [InlineData("before-spawn-returns", true, false, TunnelApplyOutcome.RolledBack)]
+    [InlineData("at-spawn-admission", false, false, TunnelApplyOutcome.TunnelUnavailable)]
+    [InlineData("before-spawn-returns", true, true, TunnelApplyOutcome.TunnelUnavailable)]
+    public async Task Apply_UsesConfirmedRetirementAndIndependentRollbackAdmission(string failure,
+        bool rollbackAdmitted, bool rollbackSpawnFails, TunnelApplyOutcome expected)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The fixture drives the Windows launch path with a fake process runner.");
+        var events = new List<string>();
+        var (engine, dns, handles, firewall, _, settings, cleanup) = await StartHappyPathAsync(
+            isolatedProfile: true, blockOnVpnFail: true, dnsLockdown: true, beforeSpawn: attempt =>
+            {
+                if (attempt == 1) return;
+                using var probe = new TunOwnershipLock();
+                events.Add(probe.TryReserveForCleanup() ? "lease-lost" : "lease-held");
+                events.Add("launch-attempt");
+                if (failure == "before-spawn-returns" && (attempt == 2 || rollbackSpawnFails))
+                    throw new IOException("Synthetic spawn failure.");
+            });
+        using var fixture = cleanup;
+        var original = Assert.Single(handles);
+        var currentJson = File.ReadAllText(AppPaths.CurrentConfigPath);
+        var manager = ReadEngineField<SingBoxManager>(engine, "_singBox");
+        var health = ReadEngineField<HealthMonitor>(engine, "_healthMonitor");
+        var originalGeneration = manager.SpawnGeneration;
+        var originalRetirement = manager.RetirementGeneration;
+        var accepted = engine.AcceptedTunnel;
+        var checks = 0;
+        var deniedAt = failure switch
+        {
+            "before-retirement" => 2,
+            "before-publish" => 3,
+            "at-spawn-admission" => 4,
+            _ => int.MaxValue
+        };
+
+        firewall.OnEnable = () => events.Add(original.HasExited ? "protection-late" : "protection-armed");
+        manager.MayRestartAcceptedTunnel = () =>
+        {
+            events.Add(original.HasExited ? "rollback-admission" : "rollback-too-early");
+            return rollbackAdmitted;
+        };
+        bool AdmitCandidate()
+        {
+            if (++checks != deniedAt) return true;
+            events.Add(original.HasExited ? "candidate-denied-after-stop" : "candidate-denied-before-stop");
+            return false;
+        }
+        var candidate = SettingsLoader.Copy(settings);
+        candidate.App.DnsLeakLockdown = false;
+        candidate.Vless.Servers[0].Server = "192.0.2.42";
+
+        var outcome = await engine.ApplyWithOutcomeAsync(candidate, TestContext.Current.CancellationToken,
+            mayReplaceTunnel: AdmitCandidate);
+
+        Assert.Equal(expected, outcome);
+        Assert.Equal("protection-armed", events[0]);
+        Assert.DoesNotContain("lease-lost", events);
+        Assert.DoesNotContain("rollback-too-early", events);
+        Assert.Empty(dns.ReconcileCalls);
+        Assert.Equal(expected != TunnelApplyOutcome.TunnelUnavailable, health.IsMonitoring(manager));
+        Assert.Equal(expected == TunnelApplyOutcome.RolledBack ? originalGeneration + 1 : originalGeneration,
+            manager.SpawnGeneration);
+        if (expected == TunnelApplyOutcome.RejectedPreviousRuntimeLive)
+        {
+            Assert.Equal(new[] { "protection-armed", "candidate-denied-before-stop" }, events);
+            Assert.Equal(originalRetirement, manager.RetirementGeneration);
+            Assert.Equal(0, original.KillCallCount);
+        }
+        else
+        {
+            Assert.True(original.HasExited);
+            Assert.True(manager.RetirementGeneration > originalRetirement);
+            Assert.Contains("rollback-admission", events);
+            Assert.DoesNotContain("candidate-denied-before-stop", events);
+        }
+
+        if (expected == TunnelApplyOutcome.TunnelUnavailable)
+        {
+            Assert.Null(engine.AcceptedTunnel);
+            Assert.Null(engine.SingBoxPid);
+            Assert.Equal(0, firewall.DisableBlockRulesCount);
+        }
+        else
+        {
+            Assert.Same(accepted, engine.AcceptedTunnel);
+            Assert.Equal(currentJson, File.ReadAllText(AppPaths.CurrentConfigPath));
+            Assert.Equal(handles[^1].Pid, engine.SingBoxPid);
+            Assert.Equal(1, firewall.DisableBlockRulesCount);
+        }
+    }
+
+    [Fact]
+    public async Task Apply_WhenStopIsUnconfirmed_RetainsHandleAndLeaseWithoutStartingRollback()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The fixture exercises the Windows exact-stop path.");
+        var (engine, _, handles, firewall, _, settings, cleanup) =
+            await StartHappyPathAsync(isolatedProfile: true, blockOnVpnFail: true);
+        using var fixture = cleanup;
+        var original = Assert.Single(handles);
+        var manager = ReadEngineField<SingBoxManager>(engine, "_singBox");
+        var health = ReadEngineField<HealthMonitor>(engine, "_healthMonitor");
+        var retirement = manager.RetirementGeneration;
+        var accepted = engine.AcceptedTunnel;
+        var checks = 0;
+        var rollbackChecks = 0;
+        manager.MayRestartAcceptedTunnel = () => { rollbackChecks++; return true; };
+        bool AdmitCandidate()
+        {
+            if (++checks == 2) original.ExitQueryUnavailable = true;
+            return true;
+        }
+
+        try
+        {
+            Assert.Equal(TunnelApplyOutcome.TunnelUnavailable, await engine.ApplyWithOutcomeAsync(settings,
+                TestContext.Current.CancellationToken, mayReplaceTunnel: AdmitCandidate));
+            Assert.Equal(2, checks);
+            Assert.Same(original, manager.OwnedProcessHandle);
+            Assert.Same(accepted, engine.AcceptedTunnel);
+            Assert.True(manager.ExactStopUnconfirmed);
+            Assert.True(health.IsMonitoring(manager));
+            Assert.Equal(retirement, manager.RetirementGeneration);
+            Assert.Equal(0, rollbackChecks);
+            Assert.Equal(0, original.KillCallCount);
+            Assert.Single(handles);
+            Assert.Equal(0, firewall.DisableBlockRulesCount);
+            using var contender = new TunOwnershipLock();
+            Assert.False(contender.TryReserveForCleanup());
+        }
+        finally { original.ExitQueryUnavailable = false; }
+    }
+
+    [Fact]
+    public async Task Apply_CommitsDnsLockdownDisableBeforePublishingSuccess()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The fixture starts a Windows engine.");
+        var (engine, dns, handles, _, _, settings, cleanup) = await StartHappyPathAsync(dnsLockdown: true);
+        using var fixture = cleanup;
+        var original = Assert.Single(handles);
+        var candidate = SettingsLoader.Copy(settings);
+        candidate.App.DnsLeakLockdown = false;
+        var published = false;
+        engine.StatusChanged += status =>
+        {
+            if (!status.StartsWith("Applied (", StringComparison.Ordinal)) return;
+            var reconcile = Assert.Single(dns.ReconcileCalls);
+            Assert.False(reconcile.Settings!.App.DnsLeakLockdown);
+            Assert.True(original.HasExited);
+            Assert.Equal(handles[1].Pid, engine.SingBoxPid);
+            published = true;
+        };
+
+        Assert.Equal(TunnelApplyOutcome.Applied,
+            await engine.ApplyWithOutcomeAsync(candidate, TestContext.Current.CancellationToken));
+        Assert.True(published);
+        Assert.Equal(0, dns.RestoreCount);
     }
 
     [Fact]
@@ -922,9 +1090,9 @@ public sealed class VpnEngineHotReloadLifecycleTests
     public void Apply_PausesRecoveryBeforeCapturingReplacementIdentityAndSnapshot()
     {
         var source = ReadVpnEngineSource();
-        var start = source.IndexOf("private async Task<bool> ApplyGatedAsync", StringComparison.Ordinal);
+        var start = source.IndexOf("private async Task<TunnelApplyOutcome> ApplyGatedAsync", StringComparison.Ordinal);
         Assert.True(start >= 0, "ApplyGatedAsync is missing");
-        var end = source.IndexOf("private void UpdateFirewallCommittedConfig", start, StringComparison.Ordinal);
+        var end = source.IndexOf("private void ReconcileCommittedProtection", start, StringComparison.Ordinal);
         Assert.True(end > start, "ApplyGatedAsync end marker is missing");
         var body = source[start..end];
 
@@ -939,8 +1107,11 @@ public sealed class VpnEngineHotReloadLifecycleTests
             "The replaced runtime identity must be captured before its rollback document.");
         Assert.True(snapshot >= 0 && snapshot < replacement,
             "The rollback document must be read before the runtime is replaced.");
-        Assert.Contains("_singBox.SpawnGeneration != generation", body, StringComparison.Ordinal);
-        Assert.Contains("_singBox.IsRuntimeIdentityLive(identity)", body, StringComparison.Ordinal);
+        Assert.Contains("_singBox.RetirementGeneration != baselineRetirementGeneration", body, StringComparison.Ordinal);
+        Assert.Contains("_singBox.IsRuntimeIdentityLive(BaselineIdentity())", body, StringComparison.Ordinal);
+        var commit = body.IndexOf("CommitTunnelInfo(tunnelInfo)", StringComparison.Ordinal);
+        var policy = body.IndexOf("ReconcileCommittedProtection(configJson", StringComparison.Ordinal);
+        Assert.True(replacement < commit && commit < policy);
     }
 
     [Fact]
@@ -1015,8 +1186,8 @@ public sealed class VpnEngineHotReloadLifecycleTests
         Assert.Null(engine.AcceptedTunnel);
         Assert.Equal(previousJson, File.ReadAllText(AppPaths.CurrentConfigPath));
         Assert.Equal(3, spawnedHandles.Count);
-        Assert.False(spawnedHandles[^1].HasExited);
-        Assert.True(engine.IsRunning);
+        Assert.True(spawnedHandles[^1].HasExited);
+        Assert.False(engine.IsRunning);
         Assert.Equal(1, firewall.EnableBlockRulesCount);
     }
 

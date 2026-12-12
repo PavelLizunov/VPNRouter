@@ -110,6 +110,34 @@ public sealed class AptReleaseWorkflowTests
     }
 
     [Fact]
+    public void PagesDeployment_SkipsCandidateRefsAndChecksTheSelectedStableVersionAfterDeploying()
+    {
+        var workflow = Workflow("publish-pages.yml");
+        var publish = Map(Map(workflow, "jobs"), "publish");
+        Assert.Empty(Text(publish, "if"));
+        Assert.Equal("${{ steps.deb.outputs.version }}", Text(Map(publish, "outputs"), "apt-version"));
+        var download = Steps().Single(s => Text(s, "id") == "deb");
+        Assert.Contains("echo \"version=${TAG#v}\" >> \"$GITHUB_OUTPUT\"", Text(download, "run"));
+        var deploy = Steps(workflow, "deploy");
+        var report = deploy.FindIndex(s => Text(s, "name") == "Report candidate validation without deployment");
+        var deployment = deploy.FindIndex(s => Text(s, "id") == "deployment");
+        var verification = deploy.FindIndex(s => Text(s, "name") == "Verify the public APT index");
+        Assert.True(report >= 0 && report < deployment && deployment < verification);
+        Assert.Equal("${{ contains(github.ref_name, '-r') || github.event.release.prerelease }}", Text(deploy[report], "if"));
+        Assert.Equal("${{ !contains(github.ref_name, '-r') && !github.event.release.prerelease }}", Text(deploy[deployment], "if"));
+        var verify = deploy[verification];
+        Assert.Equal("steps.deployment.outcome == 'success'", Text(verify, "if"));
+        Assert.Equal("${{ needs.publish.outputs.apt-version }}", Text(Map(verify, "env"), "EXPECTED_VERSION"));
+        var script = Text(verify, "run");
+        Assert.DoesNotContain("${{", script);
+        Assert.Contains("https://vpn.ninitux.com/apt/dists/stable/main/binary-amd64/Packages", script);
+        Assert.Contains("Package: vpnrouter", script);
+        Assert.Contains("^Version: ", script);
+        Assert.Contains("[ \"$live_version\" = \"$EXPECTED_VERSION\" ]", script);
+        Assert.Contains("exit 1", script);
+    }
+
+    [Fact]
     public void Migration_IsManualMainOnlyAndVerifiesFixedArchiveBeforeDeployment()
     {
         var workflow = Workflow("migrate-pages.yml");
@@ -169,7 +197,9 @@ public sealed class AptReleaseWorkflowTests
         Assert.Equal("github-pages", Text(Map(upload, "with"), "name"));
         Assert.Equal("gh-pages-dir", Text(Map(upload, "with"), "path"));
         Assert.Equal("1", Text(Map(upload, "with"), "retention-days"));
-        var deployment = Assert.Single(Steps(workflow, "deploy"));
+        var deploySteps = Steps(workflow, "deploy");
+        if (producer == "snapshot") Assert.Single(deploySteps);
+        var deployment = Assert.Single(deploySteps.Where(s => Text(s, "uses").StartsWith("actions/deploy-pages@", StringComparison.Ordinal)));
         Assert.Matches("^actions/deploy-pages@[a-f0-9]{40}$", Text(deployment, "uses"));
         Assert.Equal("deployment", Text(deployment, "id"));
     }

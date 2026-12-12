@@ -8,6 +8,7 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Serilog;
 using VPNRouter.App.ViewModels;
 using VPNRouter.App.Views.Pages;
@@ -477,6 +478,31 @@ public sealed class Zapret2Tests : IDisposable
         Assert.Contains("Zapret 1", vm.LblOtherZapretEditionNotice);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Narrow_status_footer_exposes_the_full_message(bool isV2)
+    {
+        var vm = new MainWindowViewModel(new InMemorySettingsStore());
+        _models.Add(vm);
+        string message = string.Concat(Enumerable.Repeat("A detailed strategy status message. ", 20));
+        vm.ZapretStatus = message;
+        vm.Zapret2Vm.ZapretStatus = message;
+        UserControl page = isV2 ? new DpiBypass2Page() : new DpiBypassPage();
+        page.DataContext = vm;
+        var window = new Window { Content = page, Width = 360, Height = 640 };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var status = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
+                text => Equals(ToolTip.GetTip(text), message));
+            Assert.Equal(message, status.Text);
+            Assert.InRange(status.Bounds.Width, 1, 360);
+        }
+        finally { window.Close(); }
+    }
+
 #if PLATFORM_WINDOWS
     [AvaloniaFact]
     public async Task Zapret2ViewModel_YoutubeWsModeChange_PersistsAndReloadsStrategies()
@@ -508,11 +534,8 @@ public sealed class Zapret2Tests : IDisposable
     [AvaloniaFact]
     public async Task Zapret2ViewModel_SwitchingBetweenV1AndV2_StopsPreviouslyOwnedHelper()
     {
-        var v1Dir = ZapretUpdater.GetZapretDir(ZapretEdition.V1);
-        Directory.CreateDirectory(Path.Combine(v1Dir, "bin"));
-        File.WriteAllText(Path.Combine(v1Dir, "bin", "winws.exe"), "stub-v1");
-        File.WriteAllText(Path.Combine(v1Dir, "general.bat"), "start \"\" \"%BIN%winws.exe\" --wf-tcp=443 --dpi-desync=fake");
-
+        await new ZapretUpdater(SilentLogger, ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true))
+            .DownloadAndExtractAsync(TestContext.Current.CancellationToken);
         await new ZapretUpdater(SilentLogger, ReleaseV2(PackageV2()), ZapretEdition.V2)
             .DownloadAndExtractAsync(TestContext.Current.CancellationToken);
 
@@ -558,6 +581,113 @@ public sealed class Zapret2Tests : IDisposable
         Assert.True(vm.ZapretEnabled);
         Assert.False(vm.Zapret2Vm.ZapretEnabled);
         Assert.False(v2Manager.HasOwnedProcess);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, "invalid-arguments")]
+    [InlineData(true, "missing-package")]
+    [InlineData(false, "start-exception")]
+    [InlineData(true, "early-exit")]
+    [InlineData(false, "acquisition-failure")]
+    [InlineData(true, "probe-failure")]
+    public async Task Failed_switch_preserves_or_restores_the_running_edition(bool v2WasRunning, string failure)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await new ZapretUpdater(SilentLogger, ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true))
+            .DownloadAndExtractAsync(ct);
+        await new ZapretUpdater(SilentLogger, ReleaseV2(PackageV2()), ZapretEdition.V2)
+            .DownloadAndExtractAsync(ct);
+
+        var previousEdition = v2WasRunning ? ZapretEdition.V2 : ZapretEdition.V1;
+        var replacementEdition = v2WasRunning ? ZapretEdition.V1 : ZapretEdition.V2;
+        var original = new FakeProcessHandle(5101);
+        var restored = new FakeProcessHandle(5102);
+        var starts = new Queue<FakeProcessHandle>([original, restored]);
+        var previousRunner = new FakeProcessRunner().OnStart(_ => true, _ => starts.Dequeue());
+        var replacementRunner = new FakeProcessRunner().OnStart(_ => true, _ =>
+        {
+            if (failure == "start-exception") throw new IOException("Simulated launch failure");
+            return new FakeProcessHandle(6201);
+        });
+        if (failure == "early-exit")
+            replacementRunner.AfterObserversAttached = (_, handle) => handle.SignalExit(1);
+
+        var vm = new MainWindowViewModel(new InMemorySettingsStore())
+        {
+            DiscordHostsInstalled = true,
+            FlowsealHostsInstalled = true,
+        };
+        _models.Add(vm);
+        var previous = SetManager(vm, previousEdition, previousRunner);
+        var replacement = SetManager(vm, replacementEdition, replacementRunner);
+        previous.Start(v2WasRunning ? "--wf-tcp-out=9443" : "--wf-tcp=9443");
+        vm.ZapretEnabled = !v2WasRunning;
+        vm.Zapret2Vm.ZapretEnabled = v2WasRunning;
+        if (v2WasRunning) vm.Zapret2Vm.ZapretWinningStrategy = "previous";
+        else vm.ZapretWinningStrategy = "previous";
+
+        vm.ZapretStrategyIndex = vm.ZapretStrategies.IndexOf("general");
+        vm.Zapret2Vm.ZapretStrategyIndex = vm.Zapret2Vm.ZapretStrategies.IndexOf("general");
+        if (failure == "invalid-arguments")
+        {
+            vm.Zapret2Vm.ZapretStrategyIndex = vm.Zapret2Vm.ZapretStrategies.IndexOf("custom");
+            vm.Zapret2Vm.ZapretCustomArgs = "--unsupported";
+        }
+        if (failure is "missing-package" or "acquisition-failure")
+            File.Delete(ZapretUpdater.GetWinwsExePath(replacementEdition));
+        if (failure == "acquisition-failure")
+            vm.Zapret2Vm.CreateZapretUpdater = logger => new ZapretUpdater(logger,
+                ReleaseV2(PackageV2(includeWssizeRetry: false)), ZapretEdition.V2);
+
+        var oldProbe = MainWindowViewModel.InstalledProbe;
+        var oldAny = ZapretAutoStrategy.AnyWinwsRunning;
+        var probed = false;
+        try
+        {
+            ZapretAutoStrategy.AnyWinwsRunning = () => previous.HasOwnedProcess;
+            if (failure == "probe-failure")
+            {
+                MainWindowViewModel.InstalledProbe = (_, _, _, _) =>
+                {
+                    probed = true;
+                    Assert.False(previous.HasOwnedProcess);
+                    return Task.FromResult(new ZapretAutoStrategy.StrategySweepResult(null, 0, 0, null));
+                };
+                await vm.ZapretOneClickCommand.ExecuteAsync(null);
+            }
+            else if (failure == "acquisition-failure") await vm.Zapret2Vm.ZapretOneClickCommand.ExecuteAsync(null);
+            else if (v2WasRunning) await vm.StartZapretWithSelectedStrategyCommand.ExecuteAsync(null);
+            else await vm.Zapret2Vm.StartZapretWithSelectedStrategyCommand.ExecuteAsync(null);
+        }
+        finally
+        {
+            MainWindowViewModel.InstalledProbe = oldProbe;
+            ZapretAutoStrategy.AnyWinwsRunning = oldAny;
+        }
+
+        bool expectedRestore = failure is "start-exception" or "early-exit" or "probe-failure";
+        Assert.Equal(failure == "probe-failure", probed);
+        Assert.Equal(expectedRestore ? 1 : 0, original.KillCallCount);
+        Assert.Equal(expectedRestore ? restored.Pid : original.Pid, previous.Pid);
+        Assert.Equal(expectedRestore ? 2 : 1, previousRunner.StartCalls.Count);
+        if (expectedRestore)
+            Assert.Equal(previousRunner.StartCalls[0].Arguments.ToArray(), previousRunner.StartCalls[1].Arguments.ToArray());
+        Assert.False(replacement.HasOwnedProcess);
+        Assert.Equal(!v2WasRunning, vm.ZapretEnabled);
+        Assert.Equal(v2WasRunning, vm.Zapret2Vm.ZapretEnabled);
+        Assert.Equal("previous", v2WasRunning ? vm.Zapret2Vm.ZapretWinningStrategy : vm.ZapretWinningStrategy);
+    }
+
+    private static ZapretManager SetManager(MainWindowViewModel vm, ZapretEdition edition, FakeProcessRunner runner)
+    {
+        var manager = new ZapretManager(edition, SilentLogger, runner)
+        {
+            HasDriverConflict = () => false,
+            HasCompetingHelper = _ => false,
+        };
+        object owner = edition == ZapretEdition.V1 ? vm : vm.Zapret2Vm;
+        owner.GetType().GetField("_zapret", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(owner, manager);
+        return manager;
     }
 #endif
 }

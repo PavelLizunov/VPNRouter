@@ -35,7 +35,10 @@ public static partial class ConfigGenerator
 
         var dns = new SingBoxDns
         {
-            Strategy = (settings.App.ForceIpv4Only || !settings.Tun.Ipv6Enabled) ? "ipv4_only" : null,
+            Strategy = UsesDualStack(settings)
+                ? (string.Equals(settings.Dns.Strategy?.Trim(), "prefer_ipv6", StringComparison.OrdinalIgnoreCase)
+                    ? "prefer_ipv6" : "prefer_ipv4")
+                : "ipv4_only",
             Final = defaultVpnDns ? "vpn-dns" : "local-dns",
             Servers = servers,
             Rules = new List<DnsRule>

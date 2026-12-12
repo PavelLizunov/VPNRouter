@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using VPNRouter.Core.Models;
 
 namespace VPNRouter.Core.Services;
@@ -98,9 +100,11 @@ public static class LeakProtection
 
     private static void ValidateDnsStrategyAndInbounds(SingBoxConfig config, List<string> errors)
     {
-        if (config.Dns.Strategy != "ipv4_only")
-            errors.Add($"dns.strategy must be 'ipv4_only', got '{config.Dns.Strategy}'");
+        var dualStackDns = config.Dns.Strategy is "prefer_ipv4" or "prefer_ipv6";
+        if (!dualStackDns && config.Dns.Strategy != "ipv4_only")
+            errors.Add($"Unsupported dns.strategy '{config.Dns.Strategy}'");
 
+        var hasTun = false;
         foreach (var inbound in config.Inbounds)
         {
             if (inbound.StrictRoute)
@@ -108,7 +112,28 @@ public static class LeakProtection
 
             if (inbound.Address == null || inbound.Address.Count == 0)
                 errors.Add($"inbound '{inbound.Tag}': address is missing");
+
+            if (inbound.Type != "tun") continue;
+            hasTun = true;
+            if (dualStackDns && (inbound.Address == null ||
+                !inbound.Address.Any(address => IsTunAddress(address, AddressFamily.InterNetwork, 32)) ||
+                !inbound.Address.Any(address => IsTunAddress(address, AddressFamily.InterNetworkV6, 128)) ||
+                inbound.Mtu < TunSettings.MinimumIpv6Mtu))
+                errors.Add($"inbound '{inbound.Tag}': dns.strategy '{config.Dns.Strategy}' requires a dual-stack TUN with IPv6 MTU");
         }
+
+        if (dualStackDns && !hasTun)
+            errors.Add($"dns.strategy '{config.Dns.Strategy}' requires a dual-stack TUN");
+    }
+
+    private static bool IsTunAddress(string? address, AddressFamily family, int maxPrefix)
+    {
+        if (string.IsNullOrEmpty(address)) return false;
+        var slash = address.IndexOf('/');
+        return slash > 0 && IPAddress.TryParse(address.AsSpan(0, slash), out var host) &&
+            host.AddressFamily == family && !host.IsIPv4MappedToIPv6 &&
+            !IPAddress.IsLoopback(host) && !host.Equals(IPAddress.Any) && !host.Equals(IPAddress.IPv6Any) &&
+            int.TryParse(address.AsSpan(slash + 1), out var prefix) && prefix >= 0 && prefix <= maxPrefix;
     }
 
     private static void WarnAboutProxyProcessDnsPaths(SingBoxConfig config, List<string> warnings)

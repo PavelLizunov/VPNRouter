@@ -15,20 +15,16 @@ public static class AndroidConfigBuilder
     }
 
     public static string BuildConfigJson(VlessServerEntry entry, string? logOutputPath = null) =>
-        BuildConfigJson(entry, logOutputPath, onMissingRuleSet: null);
+        BuildConfigJson(entry, logOutputPath, onMissingRuleSet: null, out _);
 
     internal static string BuildConfigJson(VlessServerEntry entry, string? logOutputPath, Action<string>? onMissingRuleSet,
-        Action<string>? captureSources = null)
+        out string? restoreSource, Action<string>? captureSources = null)
     {
         if (AndroidSubscriptionRefresh.IsRetiredRow(entry))
             throw new AndroidSubscriptionRefresh.RetiredTransportException();
         var settings = CreateAndroidSettings("generated");
-        bool usePool = !string.IsNullOrEmpty(entry.DetourVia) || (!entry.UseAsSingleOutbound && AndroidStorage.GetAutoSelectBestServer());
-        Func<SingBoxConfig, string>? describeSources = null;
-        if (usePool || captureSources != null)
-            describeSources = AndroidStorage.PrepareServerPool(settings.Vless, entry, usePool);
-        else
-            settings.Vless.Servers.Add(entry);
+        var pool = AndroidStorage.PrepareServerPool(settings.Vless, entry);
+        restoreSource = pool.RestoreSource;
 
         var profile = new Profile
         {
@@ -40,7 +36,7 @@ public static class AndroidConfigBuilder
         var processNames = System.Array.Empty<string>();
         var sbConfig = ConfigGenerator.Generate(profile, processNames, settings, strictDnsOverride: null,
             isServerAlive: null, resolveRuleSet: null, onMissingRuleSet: onMissingRuleSet);
-        if (captureSources != null && describeSources != null) captureSources(describeSources(sbConfig));
+        captureSources?.Invoke(pool.DescribeSources(sbConfig));
 
         try
         {
@@ -81,7 +77,7 @@ public static class AndroidConfigBuilder
         settings.App.ConfigMode = configMode;
         settings.App.BypassRussianTraffic = AndroidStorage.GetBypassRussianTraffic();
         settings.App.BlockAds = AndroidStorage.GetBlockAds();
-        settings.App.ForceIpv4Only = AndroidStorage.GetDnsStrategy() is not ("prefer_ipv4" or "prefer_ipv6");
+        AndroidDnsPreference.Apply(settings, AndroidStorage.GetDnsStrategy());
         return settings;
     }
 

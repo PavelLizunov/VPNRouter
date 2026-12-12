@@ -197,7 +197,7 @@ public partial class MainWindowViewModel
             vpnRunning,
             IsConnected,
             uiShowsExternalTunnel: _displayExternalTunnel,
-            inTransition: IsConnecting || IsApplying || _isReconnecting,
+            inTransition: IsConnecting || IsSimpleConnectActive || IsApplying || _isReconnecting,
             failedStartStatus: StatusText.StartsWith(Strings.FailedStartVpn, StringComparison.Ordinal),
             inProcessEngineRunning: _engine.SingBoxPid != null || _engine.IsRunning,
             secondsSinceConnect: (DateTime.UtcNow - _lastSuccessfulConnectAt).TotalSeconds,

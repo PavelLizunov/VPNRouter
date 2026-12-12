@@ -450,9 +450,14 @@ public static class SettingsLoader
         {
             try
             {
+                AppPaths.VerifyLocalSystemPath(configPath);
                 var yaml = File.ReadAllText(configPath);
                 var settings = ParseLiveCandidate(yaml);
                 _reloadCallback?.Invoke(settings, GetRevision(yaml));
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                Serilog.Log.Warning("[SettingsLoader] Settings reload refused: {Reason}", ex.Message);
             }
             catch { }
         };

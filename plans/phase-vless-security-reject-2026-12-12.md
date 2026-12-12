@@ -103,3 +103,16 @@ The review traced source and fixture control flow. Compilation, parser behavior 
   - [Android persisted selection](../VPNRouter.Tests/AndroidSubscriptionRefreshTests.cs)
   - [Headless refresh and Connect](../VPNRouter.Headless.Tests/SubscriptionRefreshChecks.cs)
 - Verify the YamlDotNet adapter with its pinned dependency, run the focused and full test suites, and confirm the reviewed fixes before closing the original import and cache P1. [Defect ledger](OPEN-DEFECTS.md#open)
+
+## Integration with audited main
+
+Combine #810 with 23cb669c. Preserve subscription rejection checks, the
+restore-source digest and first-TUN network verification. Check both sides
+of the JVM ordering fixtures, then verify the integrated head in hosted CI.
+
+Eight hosted checks passed on the pre-integration revision `9e0a03cb`,
+including [Windows tests](https://github.com/PavelLizunov/VPNRouter/actions/runs/48967900122/job/150611789000).
+Android now captures the restore digest and the emitted routes from the
+same resolved pool. First-TUN verification and desktop cancellation survive
+the merge. Static inspection matched all 100 JVM ordering assertions against
+their source files. Hosted compilation and tests on the new merge are pending.

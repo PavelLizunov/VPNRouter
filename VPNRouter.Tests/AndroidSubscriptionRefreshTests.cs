@@ -1905,11 +1905,9 @@ public class AndroidSubscriptionRefreshTests
             var selected = Assert.IsType<VlessServerEntry>(Resolve(command));
             var feeds = Feeds;
             var config = new VlessConfig();
-            if (usePool)
-                AndroidSubscriptionRefresh.PreparePool(config, selected, Standalone, feeds, Mode, Read, JsonSerializerOptions.Default);
-            else
-                config.Servers.Add(selected);
-            var describe = AndroidSubscriptionRefresh.CaptureSources(selected, feeds, Read);
+            AndroidSubscriptionRefresh.PreparePool(config, selected, Standalone, feeds, Mode, Read,
+                JsonSerializerOptions.Default, autoSelect: usePool);
+            var describe = AndroidSubscriptionRefresh.CaptureSources(config.Servers[0], feeds, Read);
             var generated = Generate(config);
             return (generated, describe(generated));
         }

@@ -23,6 +23,33 @@ public sealed class SubscriptionRejectionJournalTests : IDisposable
     }
 
     [Fact]
+    public async Task CancelledFetchDoesNotRecordRejectionFromLateResponse()
+    {
+        var journal = new SubscriptionRejectionJournal(Path.Combine(_directory.FullName, "config.yaml"));
+        var feed = new SubscriptionEntry { Url = Feed, LastRefreshedAt = DateTimeOffset.UnixEpoch };
+        var http = new ControlledSubscriptionResponse(new FakeHttpClient().Setup(Feed, Unsupported), ignoreCancellation: true);
+        SubscriptionFetcher.Http = http;
+        using var cancellation = new CancellationTokenSource();
+        var timeout = TimeSpan.FromSeconds(10);
+        var ct = TestContext.Current.CancellationToken;
+
+        var fetch = SubscriptionCacheUpdate.FetchAsync(feed, null, cancellation.Token, journal);
+        try
+        {
+            await http.Request.WaitAsync(timeout, ct);
+            cancellation.Cancel();
+            http.Release();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetch.WaitAsync(timeout, ct));
+            Assert.False(journal.IsCacheRevoked(Feed, feed.LastRefreshedAt));
+        }
+        finally
+        {
+            http.Release();
+        }
+    }
+
+    [Fact]
     public void SpawnOrderContendsAcrossJournalInstancesWithoutChangingRejectionRevision()
     {
         var path = Path.Combine(_directory.FullName, "config.yaml");
