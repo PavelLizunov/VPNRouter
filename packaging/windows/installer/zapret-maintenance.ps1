@@ -14,11 +14,11 @@ $known = @('zapret', 'WinDivert', 'WinDivert14', 'WinDivert15')
 $sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
 $options = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
 
-function Test-LegacyImage($name, $image, $type, $bin = $legacyBin) {
+function Test-LegacyImage($name, $image, $type, $bin = $legacyBin, $exeName = 'winws.exe') {
     if (!$image -or $image -match '[\r\n]') { return $false }
     if ($name -eq 'zapret') {
         if ($type -ne 16) { return $false }
-        $exe = Join-Path $bin 'winws.exe'
+        $exe = Join-Path $bin $exeName
         $quoted = '^"' + [regex]::Escape($exe) + '"(?:[ \t]|$)'
         return ($image -match $quoted -or ($exe -notmatch '\s' -and $image -match ('^' + [regex]::Escape($exe) + '(?:[ \t]|$)')))
     }
@@ -33,13 +33,15 @@ function Test-LegacyImage($name, $image, $type, $bin = $legacyBin) {
 
 function Assert-PrepareOwnership($registrations, $processes) {
     $protectedBin = Join-Path $runtime 'zapret\bin'
+    $protectedBinV2 = Join-Path $runtime 'zapret2\bin'
     foreach ($reg in $registrations) {
         if (!(Test-LegacyImage $reg.Name $reg.Image $reg.Type) -and
-            !(Test-LegacyImage $reg.Name $reg.Image $reg.Type $protectedBin)) {
+            !(Test-LegacyImage $reg.Name $reg.Image $reg.Type $protectedBin) -and
+            !(Test-LegacyImage $reg.Name $reg.Image $reg.Type $protectedBinV2 'winws2.exe')) {
             throw "Zapret migration blocked by service $($reg.Name). Resolve its ownership before upgrading."
         }
     }
-    $images = @((Join-Path $legacyBin 'winws.exe'), (Join-Path $protectedBin 'winws.exe'))
+    $images = @((Join-Path $legacyBin 'winws.exe'), (Join-Path $protectedBin 'winws.exe'), (Join-Path $protectedBinV2 'winws2.exe'))
     foreach ($process in $processes) {
         if (!$process.ExecutablePath -or $process.ExecutablePath -notin $images) {
             throw 'Zapret migration blocked by an unrelated or unverifiable winws process.'
@@ -79,7 +81,7 @@ function Invoke-Prepare {
         }
     })
     if (!($registrations | Where-Object { Test-LegacyImage $_.Name $_.Image $_.Type })) { return }
-    Assert-PrepareOwnership $registrations @(Get-CimInstance Win32_Process -Filter "Name='winws.exe'" -ErrorAction Stop)
+    Assert-PrepareOwnership $registrations @(Get-CimInstance Win32_Process -Filter "Name='winws.exe' OR Name='winws2.exe'" -ErrorAction Stop)
     Add-Type -AssemblyName System.ServiceProcess
     foreach ($candidate in $registrations) {
         if (!(Test-LegacyImage $candidate.Name $candidate.Image $candidate.Type)) { continue }
@@ -134,7 +136,7 @@ try {
         if ([IO.File]::Exists($lockPath) -and ([IO.File]::GetAttributes($lockPath) -band [IO.FileAttributes]::ReparsePoint)) { throw 'Redirected package lock.' }
         $purgeLock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
     }
-    foreach ($proc in Get-CimInstance Win32_Process -Filter "Name='winws.exe'") {
+    foreach ($proc in Get-CimInstance Win32_Process -Filter "Name='winws.exe' OR Name='winws2.exe'") {
         if (!$proc.ExecutablePath -or $proc.ExecutablePath.StartsWith(($target + '\'), [StringComparison]::OrdinalIgnoreCase)) {
             throw "Keeping $target while winws is running from an owned or unverifiable location."
         }

@@ -176,6 +176,10 @@
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
             <Setter Property="BorderThickness" Value="0"/>
         </Style>
+        <Style Selector="Button.cta.wait:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource DangerBgBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource DangerFgBrush}"/>
+        </Style>
 
         <!-- Cards and the quiet list. -->
         <Style Selector="Border.card">
@@ -383,11 +387,11 @@
                     <TextBlock Text="{Binding SimpleCtaText}" VerticalAlignment="Center"/>
                 </Button>
                 <Button Classes="cta wait"
-                        Command="{Binding SmpToggleConnectCommand}"
+                        Command="{Binding CancelSimpleConnectCommand}"
                         IsVisible="{Binding SimpleCtaIsConnecting}"
-                        IsEnabled="False"
-                        AutomationProperties.Name="{Binding L_SmpCtaWait}">
-                    <TextBlock Text="{Binding L_SmpCtaWait}" VerticalAlignment="Center"/>
+                        IsEnabled="{Binding CanCancelSimpleConnect}"
+                        AutomationProperties.Name="{Binding SmpWaitCtaText}">
+                    <TextBlock Text="{Binding SmpWaitCtaText}" VerticalAlignment="Center"/>
                 </Button>
             </Panel>
         </StackPanel>

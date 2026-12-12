@@ -72,9 +72,16 @@ public partial class VpnEngine
             if (!IsCurrentStart(pid) || _engine._confirmingCandidate) return;
 
             _engine._warmupConfirmed = true;
+            _engine._callerOwnsStartupRetry = false;
             _engine._failover?.ResetCycle();
             _engine.Connected?.Invoke(pid);
         }
+
+        public void RunForCurrentStart(int pid, Action work) =>
+            _engine._healthMonitor?.RunForActiveSettings(() =>
+            {
+                if (IsCurrentStart(pid)) work();
+            });
 
         public void OnRestartAttempted(int attempt, int max) =>
             _engine.RestartAttempted?.Invoke(attempt, max);
@@ -181,6 +188,7 @@ public partial class VpnEngine
             {
                 IsSelectionConfirmed = () => _engine._warmupConfirmed,
                 ProbeCandidate = (server, probeCt) => TcpTlsProbe.ProbeServerAsync(server, probeCt),
+                ReplacementSelectionDeferred = () => _engine.CallerOwnsReplacementSelection,
                 IsCurrentIntent = () =>
                 {
                     var sessionCts = _engine._sessionCts;

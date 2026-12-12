@@ -34,6 +34,7 @@ public partial class SubscriptionServerPicker : UserControl
     private bool _homeLayout;
     private CancellationTokenSource? _autoPickRequest;
     private bool _autoPickFailed;
+    private bool _autoPickFailedWhileConnected;
     private readonly DispatcherTimer _autoPickResultTimer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     internal event Action<string>? LinkTransferred;
@@ -68,6 +69,7 @@ public partial class SubscriptionServerPicker : UserControl
         if (ReferenceEquals(_viewModel, viewModel)) return;
         _autoPickRequest?.Cancel();
         _autoPickFailed = false;
+        _autoPickFailedWhileConnected = false;
         _autoPickResultTimer.Stop();
         if (_viewModel != null) _viewModel.PropertyChanged -= OnSourceChanged;
         _viewModel = viewModel;
@@ -122,7 +124,7 @@ public partial class SubscriptionServerPicker : UserControl
         var preference = vm.SimpleServerPreference;
         var selected = vm.SelectedSubscriptionServer;
         var unavailable = preference != null && selected == null;
-        choice.Text = vm.AutoPickResult != null ? Strings.SmpAutoPick : preference != null
+        choice.Text = vm.AutoPickSelected ? Strings.SmpAutoPick : preference != null
             ? selected == null ? Strings.SmpSelectionUnavailableTitle
                 : preference.GetCategory() is { } category
                     ? $"{MainWindowViewModel.SimpleCategoryName(category)} · {Strings.SmpAutoInCategory}"
@@ -147,7 +149,7 @@ public partial class SubscriptionServerPicker : UserControl
         _searchLinkHint.IsVisible = looksLikeLink;
         var filtering = IsManualListOpen && query.Length != 0 && !looksLikeLink;
         RefreshAutoPicker(vm, filtering);
-        if (!filtering && vm.AutoPickResult != null) selected = null;
+        if (vm.AutoPickSelected) selected = null;
         _serverGroups.IsVisible = IsManualListOpen && !filtering;
         _serverResults.IsVisible = _serverCount.IsVisible = filtering;
         var emptyState = this.FindControl<TextBlock>("SimplePickerEmptyState")!;
@@ -235,6 +237,7 @@ public partial class SubscriptionServerPicker : UserControl
         {
             _autoPickRequest?.Cancel();
             _autoPickFailed = false;
+            _autoPickFailedWhileConnected = false;
             _expandedByUser = null;
             ResetSearch();
         }
@@ -296,17 +299,23 @@ public partial class SubscriptionServerPicker : UserControl
         var eligible = (!_homeLayout || vm.CanPickSimpleSubscriptionServer) && vm.SubscriptionServers.Any(row =>
             VPNRouter.Core.Models.SubscriptionServerPreference.CanAutoSelect(row.SourceEntry));
         button.IsVisible = eligible && !filtering;
-        if (!eligible) _autoPickFailed = false;
+        if (!eligible || vm.IsConnecting || vm.AutoPickResult != null ||
+            (_autoPickFailed && vm.IsConnected != _autoPickFailedWhileConnected))
+        {
+            _autoPickFailed = false;
+            _autoPickFailedWhileConnected = false;
+        }
         if (_homeLayout) IsVisible = button.IsVisible || IsManualListOpen;
         button.IsEnabled = _autoPickRequest == null;
         var result = vm.AutoPickResult;
         if (result == null) _autoPickResultTimer.Stop();
         else if (!_autoPickResultTimer.IsEnabled) _autoPickResultTimer.Start();
-        button.Classes.Set("current", result != null);
-        this.FindControl<Pictogram>("AutoPickRadio")!.Id = result != null ? "radio-on" : "radio-off";
+        button.Classes.Set("current", vm.AutoPickSelected);
+        this.FindControl<Pictogram>("AutoPickRadio")!.Id = vm.AutoPickSelected ? "radio-on" : "radio-off";
         this.FindControl<TextBlock>("AutoPickTitle")!.Text = Strings.SmpAutoPick;
         var detail = _autoPickRequest != null ? Strings.SmpAutoPickChecking : _autoPickFailed ? Strings.SmpAutoPickFailed :
-            result is { } verified ? Strings.SmpAutoPickWinner(verified.Row.SimpleDisplayName) : Strings.SmpAutoPickHint;
+            result is { } verified ? Strings.SmpAutoPickWinner(verified.Row.SimpleDisplayName) :
+            vm.AutoPickSelected ? Strings.SmpAutoPickOnConnect : Strings.SmpAutoPickHint;
         this.FindControl<TextBlock>("AutoPickDetail")!.Text = detail;
         this.FindControl<Border>("AutoPickBadge")!.IsVisible = _autoPickRequest == null && !_autoPickFailed && result != null;
         this.FindControl<TextBlock>("AutoPickLatency")!.Text = result is { } measured ? Strings.SmpAutoPickLatency(measured.LatencyMs) : null;
@@ -327,6 +336,7 @@ public partial class SubscriptionServerPicker : UserControl
         using var request = new CancellationTokenSource();
         _autoPickRequest = request;
         _autoPickFailed = false;
+        _autoPickFailedWhileConnected = false;
         // Deferred pages can hide a picker without detaching it.
         var visibilityChain = _autoPickButton.GetVisualAncestors().Prepend(_autoPickButton).ToArray();
         void CancelWhenHidden(object? source, AvaloniaPropertyChangedEventArgs change)
@@ -342,6 +352,7 @@ public partial class SubscriptionServerPicker : UserControl
             RefreshServerPicker();
             var result = await vm.ConfirmVerifiedServerAsync(request.Token);
             _autoPickFailed = !request.IsCancellationRequested && ReferenceEquals(vm, _viewModel) && result == null;
+            _autoPickFailedWhileConnected = _autoPickFailed && vm.IsConnected;
         }
         catch (OperationCanceledException) { }
         finally
@@ -362,6 +373,7 @@ public partial class SubscriptionServerPicker : UserControl
     {
         _autoPickRequest?.Cancel();
         _autoPickFailed = false;
+        _autoPickFailedWhileConnected = false;
         _viewModel?.ConfirmSimpleServer(row);
         RefreshServerPicker();
         ChoiceConfirmed?.Invoke();

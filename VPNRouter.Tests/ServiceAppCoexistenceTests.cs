@@ -1,6 +1,7 @@
 using System.IO;
 using System.Linq;
 using System.Threading;
+using VPNRouter.Core;
 using VPNRouter.Core.Services;
 
 namespace VPNRouter.Tests;
@@ -86,6 +87,91 @@ public sealed class ServiceAppCoexistenceTests
         SetField(reservation, "_semaphore", semaphore);
 
         Assert.False(reservation.TryReserveForCleanup());
+    }
+
+    [Fact]
+    public void CleanupReservation_BlocksCleanupWhileAnotherOwnerExistsAndHoldsLeaseDuringCleanup()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() || OperatingSystem.IsLinux(), "Requires a managed TUN lease.");
+        var previousRuntimeDir = LinuxTunOwnership.OverrideRuntimeDirectory;
+        var root = Directory.CreateTempSubdirectory();
+        if (OperatingSystem.IsLinux())
+        {
+            File.SetUnixFileMode(root.FullName, AppPaths.PrivateUnixDirectoryMode);
+            LinuxTunOwnership.OverrideRuntimeDirectory = root.FullName;
+        }
+
+        try
+        {
+            var cleanupCalls = 0;
+            using (var owner = new TunOwnershipLock())
+            {
+                Assert.True(owner.TryReserveForCleanup());
+                TunOwnershipLock.RunWithCleanupReservation(() => cleanupCalls++);
+                Assert.Equal(0, cleanupCalls);
+                Assert.True(owner.HasOwnership);
+            }
+
+            TunOwnershipLock.RunWithCleanupReservation(() =>
+            {
+                using var contender = new TunOwnershipLock();
+                Assert.False(contender.TryReserveForCleanup());
+                cleanupCalls++;
+            });
+            Assert.Equal(1, cleanupCalls);
+            using var nextOwner = new TunOwnershipLock();
+            Assert.True(nextOwner.TryReserveForCleanup());
+        }
+        finally
+        {
+            LinuxTunOwnership.OverrideRuntimeDirectory = previousRuntimeDir;
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void DryRunPreview_ReplacesOnlyThePreview()
+    {
+        var previousDataDir = AppPaths.DataDir;
+        var root = Directory.CreateTempSubdirectory();
+        AppPaths.OverrideDataDir(root.FullName);
+        try
+        {
+            Directory.CreateDirectory(AppPaths.ConfigDir);
+            const string liveJson = "{\"route\":{\"final\":\"proxy\"}}";
+            File.WriteAllText(AppPaths.CurrentConfigPath, liveJson);
+            var preview = AppPaths.WriteSingBoxConfigPreview("{}");
+            const string updatedPreview = "{\"route\":{\"final\":\"direct\"}}";
+            Assert.Equal(preview, AppPaths.WriteSingBoxConfigPreview(updatedPreview));
+            Assert.Equal(Path.Combine(AppPaths.ConfigDir, "dry-run.json"), preview);
+            Assert.Equal(updatedPreview, File.ReadAllText(preview));
+            Assert.Equal(liveJson, File.ReadAllText(AppPaths.CurrentConfigPath));
+            Assert.Empty(Directory.GetFiles(AppPaths.ConfigDir, "*.tmp"));
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previousDataDir);
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WatcherShutdown_UsesOwnedDisposalAndCliRoutesSweepsThroughReservation()
+    {
+        var service = Assert.IsType<string>(LoadSource("VPNRouter.Service", "VPNRouterService.cs"));
+        var startup = service.IndexOf("private async Task AutostartVpnAsync", StringComparison.Ordinal);
+        var ownership = service.IndexOf("TunOwnershipLock.IsOwnedByAnyone()", startup, StringComparison.Ordinal);
+        var construction = service.IndexOf(".CreateVpnEngine(", startup, StringComparison.Ordinal);
+        Assert.True(startup < ownership && ownership < construction);
+
+        var shutdown = service[service.IndexOf("public override async Task StopAsync", StringComparison.Ordinal)..];
+        Assert.Contains("_engine?.DisposeOwnedSession()", shutdown);
+        Assert.DoesNotContain("_engine?.Stop()", shutdown);
+
+        var cli = Assert.IsType<string>(LoadSource("VPNRouter.CLI", "Commands", "StartCommand.cs"));
+        Assert.Contains("FirewallManager.TryCleanupUnownedRules", cli);
+        Assert.DoesNotContain("TryCleanupOrphanedRulesSafe", cli);
+        Assert.Contains("AppPaths.WriteSingBoxConfigPreview(configJson)", cli);
     }
 
     private static string? LoadSource(params string[] relativeParts)

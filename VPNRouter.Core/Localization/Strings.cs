@@ -36,7 +36,8 @@ public static partial class Strings
     public static string TabApps => Ru ? "Приложения" : "Applications";
     public static string TabNetwork => Ru ? "Сеть" : "Network";
     public static string TabSettings => Ru ? "Настройки" : "Settings";
-    public static string TabZapret => "Zapret";
+    public static string TabZapret => "Zapret 1";
+    public static string TabZapret2 => "Zapret 2";
     public static string TabTgWsProxy => Ru ? "Telegram-прокси" : "Telegram proxy";
 
     public static string TabAdvServers => Ru ? "Серверы" : "Servers";
@@ -113,6 +114,7 @@ public static partial class Strings
 
     public static string BadgeTooltipVpn => "VPN";
     public static string BadgeTooltipZapret => Ru ? "Zapret обход DPI" : "Zapret DPI bypass";
+    public static string BadgeTooltipZapret2 => Ru ? "Zapret2 (2.0) обход DPI" : "Zapret2 (2.0) DPI bypass";
     public static string BadgeTooltipTgProxy => Ru ? "Telegram прокси" : "Telegram proxy";
     public static string SubscriptionEnterUrl => Ru ? "Введите URL подписки" : "Enter subscription URL";
     public static string SubscriptionCleared => Ru ? "Подписка удалена" : "Subscription cleared";
@@ -1426,14 +1428,22 @@ public static partial class Strings
     };
 
     public static string PerAppPolicySummary(VPNRouter.Core.Models.AndroidPerAppPolicy? active,
-        string savedMode, IEnumerable<string> packageNames)
+        string savedMode, IEnumerable<string> packageNames) =>
+        PerAppPolicySummary(active, savedMode, packageNames, null);
+
+    internal static string PerAppPolicySummary(VPNRouter.Core.Models.AndroidPerAppPolicy? active,
+        string savedMode, IEnumerable<string> packageNames, string[]? nextSharedUidPackages)
     {
         var savedPackages = new HashSet<string>(packageNames, StringComparer.Ordinal);
         var saved = AppSelection(savedMode, savedPackages.Count);
-        if (active is null) return Ru ? $"При подключении · {saved}" : $"Next connection · {saved}";
+        var nextShared = PerAppSharedUidSummary(savedMode, nextSharedUidPackages);
+        if (active is null) return (Ru ? $"При подключении · {saved}" : $"Next connection · {saved}") + nextShared;
         var current = AppSelection(active.ActiveMode, active.ActivePackages.Length);
         var text = Ru ? $"Сейчас · {current}" : $"Active · {current}";
-        if (!active.HasSavedChanges(savedMode, savedPackages)) return text;
+        text += PerAppSharedUidSummary(active.ActiveMode, active.SharedUidPackages);
+        if (!active.HasSavedChanges(savedMode, savedPackages) &&
+            (nextSharedUidPackages == null || nextSharedUidPackages.SequenceEqual(active.SharedUidPackages, StringComparer.Ordinal)))
+            return text;
         if (active.ActiveMode == savedMode && active.ActivePackages.Length == savedPackages.Count)
         {
             var added = savedPackages.Except(active.ActivePackages, StringComparer.Ordinal).ToArray();
@@ -1443,7 +1453,16 @@ public static partial class Strings
             else if (added.Length + removed.Length > 0)
                 saved += $" (+{added.Length}, −{removed.Length})";
         }
-        return text + (Ru ? $"\nПосле переподключения · {saved}" : $"\nAfter reconnect · {saved}");
+        return text + (Ru ? $"\nПосле переподключения · {saved}" : $"\nAfter reconnect · {saved}") + nextShared;
+    }
+
+    internal static string PerAppSharedUidSummary(string mode, string[]? packages)
+    {
+        if (packages is not { Length: > 0 }) return string.Empty;
+        var names = string.Join(", ", packages);
+        if (mode == "include")
+            return Ru ? $"\nТакже через VPN (общий UID) · {names}" : $"\nAlso through VPN (shared UID) · {names}";
+        return Ru ? $"\nТакже мимо VPN (общий UID) · {names}" : $"\nAlso bypass VPN (shared UID) · {names}";
     }
 
     public static string PerAppSaveModeHint => Ru

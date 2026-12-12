@@ -174,6 +174,23 @@ public sealed class VpnEngineStartAsyncSeamTests
     }
 
     [Fact]
+    public async Task CallerOwnedStartupSelectionIsReleasedWhenTheSessionStops()
+    {
+        using var engine = BuildEngine();
+        var settings = BuildSafePreStartSettings(configMode: "subscribe");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => engine.StartAsync(
+            settings, TestContext.Current.CancellationToken, skipVpnConflictCheck: true,
+            restoreAcceptedImport: false, callerOwnsStartupRetry: true));
+
+        Assert.True(engine.CallerOwnsReplacementSelection);
+        Assert.False(engine.HasActiveTunnel);
+
+        engine.Stop();
+        Assert.False(engine.CallerOwnsReplacementSelection);
+    }
+
+    [Fact]
     public async Task StartAsync_RemembersSkipVpnConflictCheck_ForFailoverReentry()
     {
         var settings = BuildSafePreStartSettings(configMode: "subscribe");

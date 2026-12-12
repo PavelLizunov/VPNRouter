@@ -8,6 +8,9 @@ public sealed record SubscriptionServerPreference
     [YamlMember(Alias = "category", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
     public string? CategoryName { get; set; }
 
+    [YamlMember(Alias = "automatic", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
+    public bool Automatic { get; set; }
+
     [YamlMember(Alias = "feed_id", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
     public string? FeedId { get; set; }
 
@@ -20,6 +23,10 @@ public sealed record SubscriptionServerPreference
     internal ProtocolGroup? GetCategory() =>
         Enum.TryParse<ProtocolGroup>(CategoryName, out var group) && Enum.IsDefined(group) ? group : null;
 
+    internal bool IsAutomatic() => Automatic && CategoryName == null;
+
+    internal bool IsManualPin() => !Automatic && CategoryName == null;
+
     internal static SubscriptionServerPreference? For(AppConfig app) =>
         string.Equals(app.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase)
             ? app.SubscriptionPreference
@@ -29,17 +36,20 @@ public sealed record SubscriptionServerPreference
     {
         var category = GetCategory();
         if (CategoryName != null && category == null) yield break;
+        var automatic = IsAutomatic();
 
         foreach (var feed in subscriptions.Where(feed => feed.Enabled))
         {
-            if (CategoryName == null && (RowKey == null || FeedId != feed.Id)) continue;
+            if (!automatic && CategoryName == null && (RowKey == null || FeedId != feed.Id)) continue;
             foreach (var server in feed.Servers)
             {
                 if (server.IsRetiredDnsTunnel()) continue;
-                if (category is { } group
-                    ? ProtocolGroups.Of(server) == group && CanAutoSelect(server)
-                    : !string.IsNullOrWhiteSpace(server.Server) && server.Server != "your.server.com" &&
-                        SubscriptionEntry.RowKey(server) == RowKey)
+                if (automatic
+                    ? CanAutoSelect(server)
+                    : category is { } group
+                        ? ProtocolGroups.Of(server) == group && CanAutoSelect(server)
+                        : !string.IsNullOrWhiteSpace(server.Server) && server.Server != "your.server.com" &&
+                            SubscriptionEntry.RowKey(server) == RowKey)
                     yield return (feed, server);
             }
         }
@@ -56,7 +66,15 @@ public sealed record SubscriptionServerPreference
         var candidates = Candidates(subscriptions ?? app.Subscriptions).ToList();
         if (candidates.Count == 0) return null;
 
-        if (CategoryName != null && app.ActiveSubscriptionRow != null)
+        var automatic = IsAutomatic();
+        if (automatic && FeedId != null && RowKey != null)
+        {
+            var saved = candidates.FindIndex(row => row.Feed.Id == FeedId &&
+                SubscriptionEntry.RowKey(row.Server) == RowKey);
+            if (saved >= 0) return candidates[saved];
+        }
+
+        if ((CategoryName != null || automatic) && app.ActiveSubscriptionRow != null)
         {
             var active = candidates.FindIndex(row => row.Feed.Id == app.ActiveSubscriptionId &&
                 row.Server.Name == app.ActiveSubscriptionServer &&

@@ -1,6 +1,6 @@
 namespace VPNRouter.Core.Services;
 
-internal sealed record ZapretServiceOwnership(string LegacyBin, string ProtectedBin)
+internal sealed record ZapretServiceOwnership(string LegacyBin, string ProtectedBin, string? ProtectedBinV2 = null)
 {
     internal static readonly string[] DriverNames = ["WinDivert", "WinDivert14", "WinDivert15"];
     internal const string Service = "zapret";
@@ -11,17 +11,26 @@ internal sealed record ZapretServiceOwnership(string LegacyBin, string Protected
         var data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
         if (!Path.IsPathFullyQualified(data)) throw new IOException("Cannot resolve ProgramData.");
         return new(Path.Combine(data, EditionName, "zapret", "bin"),
-            Path.Combine(ZapretRuntimeDirectory.Root, "zapret", "bin"));
+            Path.Combine(ZapretRuntimeDirectory.Root, "zapret", "bin"),
+            Path.Combine(ZapretRuntimeDirectory.Root, "zapret2", "bin"));
     }
 
-    internal static bool Matches(string name, string? image, string bin) => FileName(name, image, bin) != null;
+    internal static bool Matches(string name, string? image, string bin, bool allowWinws2 = false) =>
+        FileName(name, image, bin, allowWinws2) != null;
 
-    internal static string? FileName(string name, string? image, string bin)
+    internal bool MatchesProtected(string name, string? image) =>
+        Matches(name, image, ProtectedBin) ||
+        (ProtectedBinV2 != null && Matches(name, image, ProtectedBinV2, allowWinws2: true));
+
+    internal static string? FileName(string name, string? image, string bin, bool allowWinws2 = false)
     {
         if (string.IsNullOrWhiteSpace(image)) return null;
         bool process = name.Equals(Service, StringComparison.OrdinalIgnoreCase);
         if (!process && !DriverNames.Contains(name, StringComparer.OrdinalIgnoreCase)) return null;
-        foreach (var file in process ? new[] { "winws.exe" } : new[] { "WinDivert64.sys", "WinDivert32.sys" })
+        var expectedFiles = process
+            ? (allowWinws2 ? new[] { "winws2.exe" } : new[] { "winws.exe" })
+            : new[] { "WinDivert64.sys", "WinDivert32.sys" };
+        foreach (var file in expectedFiles)
             if (IsImage(image, Path.Combine(bin, file), process)) return file;
         return null;
     }
@@ -49,7 +58,7 @@ internal sealed record ZapretServiceOwnership(string LegacyBin, string Protected
     {
         bool process = name == Service;
         return config.Type == (process ? 0x10u : 1u)
-            && (Matches(name, config.Image, ProtectedBin) || Matches(name, config.Image, LegacyBin));
+            && (MatchesProtected(name, config.Image) || Matches(name, config.Image, LegacyBin));
     }
 
     internal CleanupAction Remove(string name, Func<string, bool, IWindowsRegistration?> open, bool dryRun)

@@ -437,6 +437,18 @@
                                        Foreground="White"/>
                         </Button>
 
+                        <Button Command="{Binding NavigateToZapret2Command}"
+                                ToolTip.Tip="{Binding Zapret2BadgeTooltip}"
+                                IsVisible="{Binding IsZapretAvailable}"
+                                Classes="status-chip"
+                                Background="{Binding Zapret2BadgeBrush}"
+                                BorderThickness="0"
+                                CornerRadius="{StaticResource RadiusPill}"
+                                Cursor="Hand">
+                            <TextBlock Text="Zapret2"
+                                       Foreground="White"/>
+                        </Button>
+
                         <Button Command="{Binding NavigateToTgProxyCommand}"
                                 ToolTip.Tip="{Binding TgProxyBadgeTooltip}"
                                 IsVisible="{Binding IsTgProxyAvailable}"

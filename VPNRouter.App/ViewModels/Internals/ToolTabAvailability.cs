@@ -6,5 +6,5 @@ public static class ToolTabAvailability
         => zapret || tgProxy;
 
     public static int DefaultToolIndex(bool zapret, bool tgProxy)
-        => zapret ? 0 : tgProxy ? 1 : 0;
+        => zapret ? 0 : tgProxy ? 2 : 0;
 }

@@ -1,0 +1,205 @@
+using System.Text.Json;
+using VPNRouter.Core.Models;
+using VPNRouter.Core.Services;
+using static VPNRouter.Android.AndroidSubscriptionRefresh;
+
+namespace VPNRouter.Tests;
+
+public sealed class AndroidTunnelRestoreTests
+{
+    private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Default;
+    private const string FeedUrl = "https://feed.example.invalid/servers";
+    private const string OtherUrl = "https://other.example.invalid/servers";
+
+    [Theory]
+    [InlineData("disable")]
+    [InlineData("delete")]
+    [InlineData("replace URL")]
+    [InlineData("replace route")]
+    public void RegistrationChange_RemovesTheSavedConfigAndItsSourceInTheSameWrite(string edit)
+    {
+        var route = Row("preferred.example.invalid");
+        var feed = Feed("primary", FeedUrl, route);
+        var fallback = Feed("fallback", OtherUrl, Row("fallback.example.invalid"));
+        var prefs = new Preferences(feed, fallback);
+        prefs.SavePreparedRoute(feed, route);
+        Assert.True(prefs.Restorable);
+
+        List<SubscriptionEntry> next = edit switch
+        {
+            "disable" => [new() { Id = feed.Id, Url = FeedUrl, Enabled = false, Servers = [route] }, fallback],
+            "delete" => [fallback],
+            "replace URL" => [Feed(feed.Id, FeedUrl + "/new", route), fallback],
+            _ => [Feed(feed.Id, FeedUrl, Row("replacement.example.invalid")), fallback],
+        };
+        SaveRegistrations([feed, fallback], next, "subscribe", prefs.Read, prefs.Commit, Json);
+
+        Assert.False(prefs.Restorable);
+        Assert.Null(prefs.Read(LastGoodConfig));
+        Assert.Null(prefs.Read(LastGoodSource));
+        Assert.Null(prefs.Read("last_good_per_app_source_prefs"));
+        Assert.NotNull(prefs.Read(Subscriptions));
+    }
+
+    [Fact]
+    public void SavedFeedRoute_RejectsChangedDetourEvenWhenTheSelectedRowStaysTheSame()
+    {
+        var row = Row("exit.example.invalid");
+        row.DetourVia = "hop";
+        var hop = Row("original-hop.example.invalid");
+        hop.OutboundId = "hop";
+        var feed = Feed("primary", FeedUrl, row, hop);
+        var prefs = new Preferences(feed);
+        prefs.SavePreparedRoute(feed, row);
+        Assert.True(prefs.Restorable);
+
+        hop.Server = "replacement-hop.example.invalid";
+        prefs.Commit(new Dictionary<string, string?> { [Subscriptions] = JsonSerializer.Serialize(new[] { feed }) });
+
+        Assert.False(prefs.Restorable);
+        Assert.Null(prefs.Read(LastGoodConfig));
+    }
+
+    [Fact]
+    public void ReloadedFeed_WithTheSameRouteAndANullEntry_KeepsItsRestoreIdentity()
+    {
+        var route = Row("preferred.example.invalid");
+        var feed = Feed("primary", FeedUrl, route);
+        var prefs = new Preferences(feed);
+        prefs.SavePreparedRoute(feed, route);
+        Assert.True(prefs.Restorable);
+
+        var refreshedRoute = Row(route.Server);
+        refreshedRoute.Name = "New label";
+        SaveRegistrations([feed], [Feed(feed.Id, feed.Url, refreshedRoute)], "subscribe", prefs.Read, prefs.Commit, Json);
+        prefs.Values[Subscriptions] = JsonSerializer.Serialize(new SubscriptionEntry?[] { null, Feed(feed.Id, feed.Url, refreshedRoute) }, Json);
+
+        Assert.True(prefs.Restorable);
+        Assert.Equal("{}", prefs.Read(LastGoodConfig));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DisablingAnUnselectedFeed_InvalidatesOnlyAConfigThatIncludesItsFallback(bool includesFallback)
+    {
+        var route = Row("preferred.example.invalid");
+        var feed = Feed("primary", FeedUrl, route);
+        var other = Feed("fallback", OtherUrl, Row("fallback.example.invalid"));
+        var prefs = new Preferences(feed, other) { AutoSelect = includesFallback };
+        prefs.SavePreparedRoute(feed, route);
+        Assert.True(prefs.Restorable);
+
+        var disabled = Feed(other.Id, other.Url, other.Servers[0]);
+        disabled.Enabled = false;
+        SaveRegistrations([feed, other], [feed, disabled], "subscribe", prefs.Read, prefs.Commit, Json);
+
+        Assert.Equal(!includesFallback, prefs.Restorable);
+    }
+
+    [Fact]
+    public void RestoreWithoutSourceIdentity_RequiresAFreshConnect()
+    {
+        var feed = Feed("primary", FeedUrl, Row("preferred.example.invalid"));
+        var prefs = new Preferences(feed);
+        prefs.SavePreparedRoute(feed, feed.Servers[0]);
+        prefs.Values.Remove(LastGoodSource);
+
+        Assert.False(prefs.Restorable);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ResetClearsCustomProfileAndRestoreCacheWithOnePreferenceCommit(bool clearRegistrations)
+    {
+        var prefs = new Preferences(Feed("primary", FeedUrl, Row("preferred.example.invalid")));
+        prefs.Values[ConfigMode] = "custom";
+        prefs.Values[CustomJson] = "{}";
+        prefs.Values[CustomName] = "My profile";
+        prefs.Values[UiCommand] = "before-reset";
+        prefs.Values[ImportRevision] = "before-reset";
+        prefs.SaveCache(CustomRestoreSource("{}"));
+        Assert.True(prefs.Restorable);
+
+        if (clearRegistrations) prefs.Commit(ResetConnectionSettings());
+        else ResetServerSelection([], prefs.Read, prefs.Commit, Json);
+
+        Assert.Equal(1, prefs.CommitCount);
+        Assert.Equal("manual", ReadMode(prefs.Read));
+        Assert.Null(prefs.Read(ConfigMode));
+        Assert.Null(prefs.Read(CustomJson));
+        Assert.Null(prefs.Read(CustomName));
+        Assert.Null(prefs.Read(LastGoodConfig));
+        Assert.Null(prefs.Read(LastGoodSource));
+        Assert.False(IsCurrentSelection("before-reset", prefs.Read));
+        Assert.NotEqual("before-reset", prefs.Read(ImportRevision));
+        Assert.Equal(clearRegistrations, prefs.Read(Subscriptions) is null);
+    }
+
+    [Fact]
+    public void DocumentWithNullSubscription_RejectsImportAndStorageRecoversSurvivingFeeds()
+    {
+        var feed = Feed("primary", FeedUrl, Row("preferred.example.invalid"));
+        var doc = new ConfigShareDocument { Subscriptions = [null!, feed, null!] };
+        var parsed = ConfigShareDocument.TryParse(ConfigShareDocument.Serialize(doc));
+        Assert.False(parsed.Ok);
+        Assert.Null(parsed.Document);
+        Assert.Contains("null entry", parsed.Error);
+
+        var stored = JsonSerializer.Deserialize<List<SubscriptionEntry>>(JsonSerializer.Serialize(doc.Subscriptions), Json);
+        Assert.Equal(feed.Id, Assert.Single(NormalizeSubscriptions(stored)).Id);
+
+        var prefs = new Preferences();
+        ImportProfile(doc, prefs.Read, prefs.Commit, Json);
+        var imported = JsonSerializer.Deserialize<List<SubscriptionEntry>>(prefs.Read(Subscriptions)!, Json);
+        Assert.Equal(feed.Id, Assert.Single(imported!).Id);
+    }
+
+    private static VlessServerEntry Row(string hostname) => new() { Name = "Server", Server = hostname, Port = 443 };
+
+    private static SubscriptionEntry Feed(string id, string url, params VlessServerEntry[] servers) =>
+        new() { Id = id, Url = url, Servers = [.. servers] };
+
+    private sealed class Preferences(params SubscriptionEntry[] feeds)
+    {
+        internal Dictionary<string, string?> Values { get; } = new()
+        {
+            [Subscriptions] = JsonSerializer.Serialize(feeds, Json),
+        };
+
+        internal bool AutoSelect { get; init; }
+        internal bool Restorable => CanRestore(Read, AutoSelect, Json);
+        internal int CommitCount { get; private set; }
+        internal string? Read(string key) => Values.GetValueOrDefault(key);
+
+        internal void SavePreparedRoute(SubscriptionEntry feed, VlessServerEntry row)
+        {
+            Values[ConfigMode] = "subscribe";
+            Values[SelectedFeedId] = feed.Id;
+            Values[SubscriptionUrl] = feed.Url;
+            Values[SelectedFeedRow] = RowIdentity(row);
+            var selected = ResolveActiveServer([], [.. feeds], "subscribe", Read, null, Json);
+            Assert.NotNull(selected);
+            SaveCache(PreparePool(new VlessConfig(), selected, [], [.. feeds], "subscribe", Read, Json, AutoSelect));
+        }
+
+        internal void SaveCache(string? source)
+        {
+            Assert.NotNull(source);
+            Values[LastGoodSource] = source;
+            Values[LastGoodConfig] = "{}";
+            Values["last_good_per_app_source_prefs"] = "fixture";
+        }
+
+        internal void Commit(IReadOnlyDictionary<string, string?> changes)
+        {
+            foreach (var (key, value) in InvalidateRestore(changes, Read, AutoSelect, false, Json))
+            {
+                if (value == null) Values.Remove(key);
+                else Values[key] = value;
+            }
+            CommitCount++;
+        }
+    }
+}

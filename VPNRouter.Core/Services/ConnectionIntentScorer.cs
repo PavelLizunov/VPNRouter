@@ -24,7 +24,7 @@ public static class ConnectionIntentScorer
     }
 
     internal static VlessServerEntry? PickRegisteredServer(IEnumerable<ServerLiveness> results,
-        string? intent, VlessServerEntry selected) =>
+        string? intent, VlessServerEntry? selected) =>
         PickLiveServer(results, intent, row => ReferenceEquals(row, selected));
 
     private static VlessServerEntry? PickLiveServer(IEnumerable<ServerLiveness> results, string? intent,

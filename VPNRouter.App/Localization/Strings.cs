@@ -19,6 +19,7 @@ public static class Strings
     public static string TabNetwork => global::VPNRouter.Core.Localization.Strings.TabNetwork;
     public static string TabSettings => global::VPNRouter.Core.Localization.Strings.TabSettings;
     public static string TabZapret => global::VPNRouter.Core.Localization.Strings.TabZapret;
+    public static string TabZapret2 => global::VPNRouter.Core.Localization.Strings.TabZapret2;
     public static string TabTgWsProxy => global::VPNRouter.Core.Localization.Strings.TabTgWsProxy;
 
     public static string VlessServers => global::VPNRouter.Core.Localization.Strings.VlessServers;
@@ -105,6 +106,7 @@ public static class Strings
 
     public static string BadgeTooltipVpn => global::VPNRouter.Core.Localization.Strings.BadgeTooltipVpn;
     public static string BadgeTooltipZapret => global::VPNRouter.Core.Localization.Strings.BadgeTooltipZapret;
+    public static string BadgeTooltipZapret2 => global::VPNRouter.Core.Localization.Strings.BadgeTooltipZapret2;
     public static string BadgeTooltipTgProxy => global::VPNRouter.Core.Localization.Strings.BadgeTooltipTgProxy;
     public static string SubscriptionEnterUrl => global::VPNRouter.Core.Localization.Strings.SubscriptionEnterUrl;
     public static string SubscriptionCleared => global::VPNRouter.Core.Localization.Strings.SubscriptionCleared;
@@ -459,6 +461,44 @@ public static class Strings
     public static string IpSetAny => global::VPNRouter.Core.Localization.Strings.IpSetAny;
     public static string IpSetLoaded => global::VPNRouter.Core.Localization.Strings.IpSetLoaded;
     public static string IpSetNone => global::VPNRouter.Core.Localization.Strings.IpSetNone;
+
+    public static string YoutubeWsFilter => global::VPNRouter.Core.Localization.Strings.YoutubeWsFilter;
+    public static string YoutubeWsDisabled => global::VPNRouter.Core.Localization.Strings.YoutubeWsDisabled;
+    public static string YoutubeWsDisorder => global::VPNRouter.Core.Localization.Strings.YoutubeWsDisorder;
+    public static string YoutubeWsDisorder2 => global::VPNRouter.Core.Localization.Strings.YoutubeWsDisorder2;
+    public static string YoutubeWsFake => global::VPNRouter.Core.Localization.Strings.YoutubeWsFake;
+    public static string TipToolZapret => global::VPNRouter.Core.Localization.Strings.TipToolZapret;
+    public static string TipToolZapret2 => global::VPNRouter.Core.Localization.Strings.TipToolZapret2;
+    public static string Zapret1EditionBadge(string? version) => global::VPNRouter.Core.Localization.Strings.Zapret1EditionBadge(version);
+    public static string Zapret2EditionBadge(string? version) => global::VPNRouter.Core.Localization.Strings.Zapret2EditionBadge(version);
+    public static string Zapret2TitleStopped => global::VPNRouter.Core.Localization.Strings.Zapret2TitleStopped;
+    public static string Zapret2TitleProbing => global::VPNRouter.Core.Localization.Strings.Zapret2TitleProbing;
+    public static string Zapret2TitleRunning(string strategy) => global::VPNRouter.Core.Localization.Strings.Zapret2TitleRunning(strategy);
+    public static string Zapret2LedeStoppedNotInstalled => global::VPNRouter.Core.Localization.Strings.Zapret2LedeStoppedNotInstalled;
+    public static string Zapret2LedeStoppedInstalled => global::VPNRouter.Core.Localization.Strings.Zapret2LedeStoppedInstalled;
+    public static string Zapret2LedeRunning => global::VPNRouter.Core.Localization.Strings.Zapret2LedeRunning;
+    public static string Zapret2StartButtonNotInstalled => global::VPNRouter.Core.Localization.Strings.Zapret2StartButtonNotInstalled;
+    public static string Zapret2StartButtonInstalled => global::VPNRouter.Core.Localization.Strings.Zapret2StartButtonInstalled;
+    public static string Zapret2StopButton => global::VPNRouter.Core.Localization.Strings.Zapret2StopButton;
+    public static string ZapretOtherEditionRunningNotice(string otherEdition, string thisEdition) =>
+        global::VPNRouter.Core.Localization.Strings.ZapretOtherEditionRunningNotice(otherEdition, thisEdition);
+    public static string Zapret2QuickControlHeader => global::VPNRouter.Core.Localization.Strings.Zapret2QuickControlHeader;
+    public static string Zapret2AdvancedToggle => global::VPNRouter.Core.Localization.Strings.Zapret2AdvancedToggle;
+    public static string Zapret2TabFiltersHosts => global::VPNRouter.Core.Localization.Strings.Zapret2TabFiltersHosts;
+    public static string Zapret2TabPackageService => global::VPNRouter.Core.Localization.Strings.Zapret2TabPackageService;
+    public static string Zapret2TabDiagnostics => global::VPNRouter.Core.Localization.Strings.Zapret2TabDiagnostics;
+    public static string Zapret2YoutubeWsRestartHint => global::VPNRouter.Core.Localization.Strings.Zapret2YoutubeWsRestartHint;
+    public static string ZapretConflictBannerTitle => global::VPNRouter.Core.Localization.Strings.ZapretConflictBannerTitle;
+    public static string ZapretConflictBannerIntro => global::VPNRouter.Core.Localization.Strings.ZapretConflictBannerIntro;
+    public static string ZapretConflictStopButton => global::VPNRouter.Core.Localization.Strings.ZapretConflictStopButton;
+    public static string ZapretConflictConfirmButton => global::VPNRouter.Core.Localization.Strings.ZapretConflictConfirmButton;
+    public static string ZapretConflictCancelButton => global::VPNRouter.Core.Localization.Strings.ZapretConflictCancelButton;
+    public static string ZapretConflictOpenServicesButton => global::VPNRouter.Core.Localization.Strings.ZapretConflictOpenServicesButton;
+    public static string ZapretConflictResolving => global::VPNRouter.Core.Localization.Strings.ZapretConflictResolving;
+    public static string ZapretConflictCleared => global::VPNRouter.Core.Localization.Strings.ZapretConflictCleared;
+    public static string ZapretConflictStillBlocked => global::VPNRouter.Core.Localization.Strings.ZapretConflictStillBlocked;
+    public static string ZapretConflictProtectedNotice => global::VPNRouter.Core.Localization.Strings.ZapretConflictProtectedNotice;
+    public static string ZapretConflictConfirmPrompt(string actions) => global::VPNRouter.Core.Localization.Strings.ZapretConflictConfirmPrompt(actions);
 
     public static string UpdateIpSet => global::VPNRouter.Core.Localization.Strings.UpdateIpSet;
     public static string AutoUpdateCheckLabel => global::VPNRouter.Core.Localization.Strings.AutoUpdateCheckLabel;
@@ -974,6 +1014,7 @@ public static class Strings
     public static string LblCustomBadge => global::VPNRouter.Core.Localization.Strings.LblCustomBadge;
 
     public static string WmZapretCustomArgs => global::VPNRouter.Core.Localization.Strings.WmZapretCustomArgs;
+    public static string WmZapret2CustomArgs => global::VPNRouter.Core.Localization.Strings.WmZapret2CustomArgs;
     public static string WmVlessUri => global::VPNRouter.Core.Localization.Strings.WmVlessUri;
     public static string WmTgProxyPort => global::VPNRouter.Core.Localization.Strings.WmTgProxyPort;
     public static string WmTgProxySecret => global::VPNRouter.Core.Localization.Strings.WmTgProxySecret;

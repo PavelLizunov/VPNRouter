@@ -15,6 +15,8 @@ internal enum TwoPhaseStartOutcome
 
     PhaseBTimeout,
 
+    SelectedOutboundRejected,
+
     Cancelled,
 }
 
@@ -104,6 +106,9 @@ internal static class TwoPhaseStartCoordinator
                     try { phaseACts.Cancel(); } catch { }
                 }
             }
+
+            if (cancellationToken.IsCancellationRequested)
+                return TwoPhaseStartOutcome.Cancelled;
 
             if (connectedTcs.Task.IsCompletedSuccessfully)
                 return TwoPhaseStartOutcome.Connected;

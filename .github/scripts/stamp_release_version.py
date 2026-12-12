@@ -6,13 +6,24 @@ import re
 import subprocess
 import sys
 
-VERSION_PATTERN = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-r[1-9][0-9]*)?"
+VERSION_PATTERN = re.compile(r"(0|[1-9][0-9]?)\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(?:-r([1-9][0-9]?))?")
 VERSION_FIELD = re.compile(rb'(?m)^( *public static readonly string Version = ")[^"\r\n]+(";\r?$)')
 VERSION_SOURCE = Path("VPNRouter.Core/AppVersion.cs")
 
 
+def validate_version(version):
+    match = VERSION_PATTERN.fullmatch(version)
+    if not match or match[4] == "99":
+        raise ValueError("Expected X.Y.Z or X.Y.Z-rN with X in 0..99, Y and Z in 0..999, and N in 1..98.")
+    major, minor, patch = map(int, match.groups()[:3])
+    slot = int(match[4] or 99)
+    if major * 100_000_000 + minor * 100_000 + patch * 100 + slot > 2_100_000_000:
+        raise ValueError("Android versionCode exceeds Google's maximum of 2100000000.")
+
+
 def stamp(version, ref, sha):
-    if not re.fullmatch(VERSION_PATTERN, version) or ref != f"refs/tags/v{version}":
+    validate_version(version)
+    if ref != f"refs/tags/v{version}":
         raise ValueError("Release version must match the exact workflow tag.")
 
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()

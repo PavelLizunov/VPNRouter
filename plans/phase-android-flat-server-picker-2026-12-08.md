@@ -74,3 +74,7 @@ The existing r5 Lab app was preserved. WINBRAT returned to stopped with its
 lease released, and the disposable emulator and fixture were removed.
 [Exact x86_64 build](https://github.com/PavelLizunov/VPNRouter/actions/runs/48095238928)
 and [QA signature](https://github.com/PavelLizunov/VPNRouter/actions/runs/48099274643).
+
+After integration with main at `23cb669c`, both screens still use the flat
+picker. No references to the old group rebuild remain. Hosted checks will
+cover the combined sources. The device evidence above predates integration.

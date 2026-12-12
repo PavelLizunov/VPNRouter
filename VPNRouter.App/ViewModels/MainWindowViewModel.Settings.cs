@@ -508,6 +508,8 @@ public partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(SimpleCtaIsConnecting))]
     [NotifyPropertyChangedFor(nameof(SimpleCtaIsConnected))]
     [NotifyPropertyChangedFor(nameof(SimpleCtaIsDisconnected))]
+    [NotifyPropertyChangedFor(nameof(CanCancelSimpleConnect))]
+    [NotifyPropertyChangedFor(nameof(SmpWaitCtaText))]
     private bool _isApplying;
     private int _routingSettingsRevision;
     public bool CanApplyAppChanges => IsConnected && !IsConnecting && !IsApplying;
@@ -669,6 +671,7 @@ public partial class MainWindowViewModel
             ZapretEnabled = false;
             ZapretStatus = Strings.Stopped;
         }
+        Zapret2Vm.LoadFromSettings(_settings.App);
     }
 
     private void LoadWindowsToolsIntoUI()
@@ -689,6 +692,7 @@ public partial class MainWindowViewModel
             IpSetModeIndex = (int)VPNRouter.Core.Services.ZapretActions.GetIpSetMode();
             ZapretAutoUpdateCheck = VPNRouter.Core.Services.ZapretActions.IsAutoUpdateCheckEnabled();
         }
+        Zapret2Vm.LoadWindowsFilters();
 
         TgProxyPort = _settings.App.TgProxyPort > 0 ? _settings.App.TgProxyPort : 1443;
         TgProxySecret = _settings.App.TgProxySecret;
@@ -1075,6 +1079,7 @@ public partial class MainWindowViewModel
         _settings.App.ZapretStrategy = ZapretStrategyIndex >= 0 && ZapretStrategyIndex < ZapretStrategies.Count
             ? ZapretStrategies[ZapretStrategyIndex] : "multisplit";
         _settings.App.ZapretCustomArgs = ZapretCustomArgs;
+        Zapret2Vm.ApplyToSettings(_settings.App);
         _settings.App.TgProxyEnabled = TgProxyEnabled;
         _settings.App.TgProxyPort = TgProxyPort;
         _settings.App.TgProxySecret = TgProxySecret;

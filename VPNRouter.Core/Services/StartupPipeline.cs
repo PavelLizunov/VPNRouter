@@ -14,6 +14,12 @@ internal sealed class TunnelExitedDuringStartupException() :
 {
 }
 
+internal sealed class SelectedOutboundRejectedException() : InvalidOperationException(Diagnostic)
+{
+    internal const string Diagnostic =
+        "VPN startup rejected: check the selected server or choose another (pre_start_check_failed).";
+}
+
 public sealed record StartupContext(
     AppSettings Settings,
     StartupMode Mode,
@@ -72,6 +78,11 @@ internal interface IStartupHost
     void OnConnected(int pid);
 
     bool IsCurrentStart(int pid);
+
+    void RunForCurrentStart(int pid, Action work)
+    {
+        if (IsCurrentStart(pid)) work();
+    }
 
     bool CallerConfirmsProxy => false;
 
@@ -265,7 +276,9 @@ internal sealed class StartupPipeline
         var firewall = runtimeHost?.Firewall;
         if (firewall is MacFirewallManager macFirewall && runtimeHost?.SingBox is { } runtime)
             macFirewall.TrackRuntimeLaunch(() => runtime.MacPrivilegeLaunchId);
-        if (firewall is ICommittedFirewallConfig committedFirewall)
+        if (firewall is FirewallManager windowsFirewall && !_host.ReuseArmedFirewall)
+            windowsFirewall.UpdateCommittedProfile(scanResult.ProcessNames, profile.BlockOnVpnFail);
+        else if (firewall is ICommittedFirewallConfig committedFirewall)
         {
             var isFullTunnel = (settings.App.RoutingMode ?? "split")
                 .Equals("full", StringComparison.OrdinalIgnoreCase);
@@ -747,6 +760,9 @@ internal sealed class StartupPipeline
             preCheck.OffendingField);
 
         var failover = _host.WireFailover(sanityCheck);
+        if (failover.DefersReplacementSelection)
+            throw new SelectedOutboundRejectedException();
+
         var outcome = await failover.HandleDeadConfigAsync(
             preCheck.Reason ?? "dead config", ct);
 
@@ -760,9 +776,8 @@ internal sealed class StartupPipeline
             return true;
         }
 
-        const string rejected = "VPN startup rejected: check the selected server or choose another (pre_start_check_failed).";
-        _host.OnWarning(rejected);
-        throw new InvalidOperationException(rejected);
+        _host.OnWarning(SelectedOutboundRejectedException.Diagnostic);
+        throw new InvalidOperationException(SelectedOutboundRejectedException.Diagnostic);
     }
 
     private Task DeployAndSetupFirewallPhaseAsync(
@@ -779,7 +794,7 @@ internal sealed class StartupPipeline
 
         var firewall = _host.FirewallFactory();
         _host.SetFirewallManager(firewall);
-        if (profile.BlockOnVpnFail && firewall is not ICommittedFirewallConfig)
+        if (profile.BlockOnVpnFail && firewall is not (ICommittedFirewallConfig or FirewallManager))
         {
             var isFullTunnel = (settings.App.RoutingMode ?? "split")
                 .Equals("full", StringComparison.OrdinalIgnoreCase);
@@ -927,7 +942,11 @@ internal sealed class StartupPipeline
                             "[StartupPipeline] OnConnected callback threw (non-fatal)");
                     }
 
-                    try { _dnsHardening.EnableLockdownIfConfigured(settings, _host.Logger); }
+                    try
+                    {
+                        _host.RunForCurrentStart(pidSnapshot,
+                            () => _dnsHardening.EnableLockdownIfConfigured(settings, _host.Logger));
+                    }
                     catch (Exception ex)
                     {
                         _host.Logger?.Warning(ex,

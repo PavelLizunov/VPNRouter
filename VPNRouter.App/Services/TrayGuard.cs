@@ -28,9 +28,13 @@ public static class TrayGuard
 
     public static string HintMarkerPath => Path.Combine(VPNRouter.Core.AppPaths.DataDir, HintMarkerFileName);
 
-    // Unknown (null) keeps the old behavior: the window is hidden as before.
     public static TrayCloseAction DecideClose(bool? iconRegistered) =>
-        iconRegistered == false ? TrayCloseAction.MinimizeToTaskbar : TrayCloseAction.HideToTray;
+        DecideClose(iconRegistered, OperatingSystem.IsWindows());
+
+    internal static TrayCloseAction DecideClose(bool? iconRegistered, bool isWindows) =>
+        iconRegistered == true || (isWindows && iconRegistered is null)
+            ? TrayCloseAction.HideToTray
+            : TrayCloseAction.MinimizeToTaskbar;
 
     public static bool ShouldShowHint(bool? iconRegistered, bool hintShownBefore) =>
         iconRegistered == true && !hintShownBefore;

@@ -1,7 +1,10 @@
 package main
 
 import (
+	"debug/buildinfo"
+	"debug/pe"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -11,46 +14,130 @@ import (
 var expectedDlls = []string{
 	"VPNRouter.App.dll",
 	"VPNRouter.Core.dll",
+	"VPNRouter.CLI.dll",
 	"VPNRouter.Service.dll",
 }
 
+var appHosts = []string{
+	"VPNRouter.App.exe",
+	"VPNRouter.CLI.exe",
+	"VPNRouter.Service.exe",
+}
+
+// Set from the same version used to acquire the release engine by build.ps1.
+// Local engine overrides still have to be native Windows executables.
+var ExpectedSingBoxVersion string
+
 type IntegrityReport struct {
-	Hashes map[string]string
+	Hashes      map[string]string
 	RawVersions map[string]string
-	Mismatched bool
-	SkipReasons []string
+	Mismatched  bool
+	Failures    []string
 }
 
 func CheckIntegrity(dir string) IntegrityReport {
+	rep := checkPayload(dir, readProductVersion, checkBundledEngine)
+	if err := checkNativeExecutable(filepath.Join(dir, "VPNRouter.GUI.exe")); err != nil {
+		rep.reject("VPNRouter.GUI.exe", err)
+	}
+	return rep
+}
+
+func checkPayload(dir string, readVersion func(string) (string, error), checkEngine func(string) error) IntegrityReport {
 	rep := IntegrityReport{
 		Hashes:      make(map[string]string),
 		RawVersions: make(map[string]string),
 	}
 	for _, name := range expectedDlls {
+		rep.checkVersion(dir, name, readVersion)
+	}
+	for _, name := range appHosts {
 		path := filepath.Join(dir, name)
-		v, err := readProductVersion(path)
-		if err != nil {
-			rep.SkipReasons = append(rep.SkipReasons,
-				fmt.Sprintf("%s: %v", name, err))
+		if err := checkNativeExecutable(path); err != nil {
+			rep.reject(name, err)
 			continue
 		}
-		if v == "" {
-			rep.SkipReasons = append(rep.SkipReasons,
-				fmt.Sprintf("%s: no version info", name))
-			continue
-		}
-		rep.RawVersions[name] = v
-		rep.Hashes[name] = extractHash(v)
+		rep.checkVersion(dir, name, readVersion)
 	}
-	seen := map[string]bool{}
-	for _, h := range rep.Hashes {
-		if h == "" {
-			continue
-		}
-		seen[h] = true
+	if err := checkEngine(filepath.Join(dir, "sing-box.exe")); err != nil {
+		rep.reject("sing-box.exe", err)
 	}
-	rep.Mismatched = len(seen) > 1
+	// All VPNRouter DLLs and app hosts must come from the same source revision.
+	for _, hash := range rep.Hashes {
+		if hash != rep.Hashes["VPNRouter.App.dll"] {
+			rep.reject("VPNRouter payload", fmt.Errorf("mixed product versions: %v", rep.RawVersions))
+			break
+		}
+	}
 	return rep
+}
+
+func (rep *IntegrityReport) checkVersion(dir, name string, readVersion func(string) (string, error)) {
+	v, err := readVersion(filepath.Join(dir, name))
+	if err != nil {
+		rep.reject(name, err)
+		return
+	}
+	hash := extractHash(v)
+	if hash == "" {
+		rep.reject(name, fmt.Errorf("missing product version"))
+		return
+	}
+	rep.RawVersions[name] = v
+	rep.Hashes[name] = hash
+}
+
+func (rep *IntegrityReport) reject(name string, err error) {
+	rep.Mismatched = true
+	rep.Failures = append(rep.Failures, fmt.Sprintf("%s: %v", name, err))
+}
+
+func checkNativeExecutable(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	var signature [2]byte
+	if _, err := f.ReadAt(signature[:], 0); err != nil {
+		return err
+	}
+	if signature != [2]byte{'M', 'Z'} {
+		return fmt.Errorf("expected a Windows executable")
+	}
+	image, err := pe.NewFile(f)
+	if err != nil {
+		return err
+	}
+	defer image.Close()
+	header, ok := image.OptionalHeader.(*pe.OptionalHeader64)
+	if !ok || header.AddressOfEntryPoint == 0 || len(image.Sections) == 0 || image.Machine != pe.IMAGE_FILE_MACHINE_AMD64 ||
+		image.Characteristics&(pe.IMAGE_FILE_EXECUTABLE_IMAGE|pe.IMAGE_FILE_DLL) != pe.IMAGE_FILE_EXECUTABLE_IMAGE {
+		return fmt.Errorf("expected an x64 Windows executable")
+	}
+	return nil
+}
+
+func checkBundledEngine(path string) error {
+	if err := checkNativeExecutable(path); err != nil {
+		return err
+	}
+	if ExpectedSingBoxVersion == "" {
+		return nil
+	}
+	info, err := buildinfo.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return checkEngineVersion(info, ExpectedSingBoxVersion)
+}
+
+func checkEngineVersion(info *buildinfo.BuildInfo, expected string) error {
+	if info.Path != "github.com/sagernet/sing-box/cmd/sing-box" ||
+		info.Main.Path != "github.com/sagernet/sing-box" || info.Main.Version != expected {
+		return fmt.Errorf("expected bundled sing-box %s, got %s %s", expected, info.Path, info.Main.Version)
+	}
+	return nil
 }
 
 func extractHash(productVersion string) string {

@@ -143,7 +143,7 @@ public static class VlessServersResolver
     {
         var feeds = app.Subscriptions?.Where(feed => feed is { Servers: not null }).ToList() ?? [];
         var preference = SubscriptionServerPreference.For(app);
-        if (preference is { CategoryName: null })
+        if (preference?.IsManualPin() == true)
         {
             var feed = feeds.FirstOrDefault(feed => feed.Id == preference.FeedId);
             var pinned = feed?.Servers.Find(row => row?.IsRetiredDnsTunnel() == true &&

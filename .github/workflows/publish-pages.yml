@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Run provenance tag (must match --ref tag). Always reindexes stable, never includes a candidate."
+        description: "Run provenance tag (must match --ref tag). Only stable tags deploy to Pages."
         required: false
         default: ""
 
@@ -20,6 +20,8 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-22.04
+    outputs:
+      apt-version: ${{ steps.deb.outputs.version }}
     defaults:
       run:
         shell: bash
@@ -159,6 +161,7 @@ jobs:
           HTML
 
       - name: Download and validate latest published stable DEB
+        id: deb
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -193,6 +196,7 @@ jobs:
           test "$(dpkg-deb --field "$DEB" Package)" = "vpnrouter"
           test "$(dpkg-deb --field "$DEB" Version)" = "${TAG#v}"
           test "$(dpkg-deb --field "$DEB" Architecture)" = "amd64"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
           echo "APT reindex selected $TAG (run provenance: $GITHUB_REF_NAME); candidates are never included"
 
       - name: Ensure gh-pages root metadata (CNAME, .nojekyll, index.md)
@@ -300,7 +304,7 @@ jobs:
         run: |
           cat <<EOF
           ====================================================================
-          Published to https://pavellizunov.github.io/VPNRouter/apt/
+          APT repository at https://pavellizunov.github.io/VPNRouter/apt/
           ====================================================================
 
           To install VPNRouter on a Debian/Ubuntu/Mint machine:
@@ -327,6 +331,40 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # Keep the release gate green for validated candidates without claiming their shared Pages build SHA.
+      - name: Report candidate validation without deployment
+        if: ${{ contains(github.ref_name, '-r') || github.event.release.prerelease }}
+        run: echo 'Validated the stable APT artifact. Candidate refs do not deploy to Pages.'
+
       - name: Deploy validated Pages artifact
         id: deployment
+        if: ${{ !contains(github.ref_name, '-r') && !github.event.release.prerelease }}
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
+
+      - name: Verify the public APT index
+        if: steps.deployment.outcome == 'success'
+        env:
+          EXPECTED_VERSION: ${{ needs.publish.outputs.apt-version }}
+        run: |
+          set -euo pipefail
+          test -n "$EXPECTED_VERSION"
+          INDEX_URL=https://vpn.ninitux.com/apt/dists/stable/main/binary-amd64/Packages
+          live_version=''
+          for attempt in {1..8}; do
+              if curl --fail --silent --show-error --location --max-time 15 \
+                  -H 'Cache-Control: no-cache' \
+                  "$INDEX_URL?verify=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$attempt" -o live-packages; then
+                  live_version=$(awk '
+                      BEGIN { RS=""; FS="\n" }
+                      /(^|\n)Package: vpnrouter(\n|$)/ {
+                          for (i=1; i<=NF; i++) if ($i ~ /^Version: /) print substr($i, 10)
+                      }' live-packages)
+                  if [ "$live_version" = "$EXPECTED_VERSION" ]; then
+                      echo "Public APT index serves vpnrouter $EXPECTED_VERSION"
+                      exit 0
+                  fi
+              fi
+              if [ "$attempt" -lt 8 ]; then sleep 10; fi
+          done
+          echo "::error::Public APT index did not serve expected vpnrouter $EXPECTED_VERSION after deployment"
+          exit 1

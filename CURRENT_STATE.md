@@ -6,32 +6,31 @@ When release or platform facts change, update this file.
 
 ## Releases
 
-- **Current stable:** v2.51.3 (2026-11-30), published as Latest at 10:15:56 UTC
+- **Current stable:** v2.52.0 (2026-12-09), published as Latest at 19:36:19 UTC
+  from `7e1407e29b6b2a7b49df13cbfb0970a3c2893733` (release ID `475703818`, 18
+  verified assets), promoted from verified candidate `v2.52.0-r4` (release ID
+  `475378016`, same commit). No candidate is in flight. Highlights since
+  `v2.51.3`: parallel Windows Zapret 2 (`winws2.exe` + Lua + `YouTube WS`)
+  alongside untouched Zapret 1, clearer Zapret 1 vs Zapret 2 UX, explicit
+  two-step Zapret conflict detection/resolution banner (`ZapretConflictResolver`),
+  full-pool Desktop Auto-select retries with `AutoPickProbeLedger` reuse and
+  cancellable flicker-free Simple Mode connect, Windows TUN PnP record recovery,
+  `sing-box-vpnctl` `1.14.7-vpnctl.1`, Slipstream retirement, and Android
+  pre-connect UDP isolation + installer signer guard. All 6 canonical workflows,
+  post-publish integrity/APT/Homebrew workflows, native ARM64 in-place upgrade
+  (`v2.51.3` -> `v2.52.0-r4`, `2051003` -> `205200004`, prod cert, settings
+  retained), and WINBRAT `v2.52.0-r4` post-ship, `2.51.3 -> 2.52.0-r4`
+  live-update + 2 cold cycles, and final `v2.52.0` post-ship (2 cold cycles,
+  0 errors) passed.
+  [Release and assets](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.52.0),
+  [Release verification](plans/phase-stable-2.52.0-2026-12-09.md).
+- **Previous stable:** v2.51.3 (2026-11-30), published at 10:15:56 UTC
   from `5ebc42e7959e0ef154976ac8412242c9328b6a6e`, the same commit as the
   v2.51.3-r2 candidate. GitHub lists all 18 release assets. Android Simple Home
   adds the grouped server picker, routing controls, and an Assistant sheet.
   Android Advanced opens to the saved configuration source. Desktop Simple Home
   opens Assistant in a bottom sheet with Settings and Diagnostics tabs.
   [Release and assets](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.51.3).
-- **Current candidate** v2.51.4-r5 (2026-12-07), published as a public prerelease
-  from `3b2938e7c7ec7d75930b24ba443f7af58f4909af` (release ID `472022172`, 18
-  assets). It ships sing-box-vpnctl `1.14.7-vpnctl.1`, keeps Auto-select visible
-  on Windows Simple Home with the manual server list collapsed, and retires
-  Slipstream. [Release and assets](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.51.4-r5).
-  - Post-publication integrity and APT/Pages checks passed. Windows visuals
-    passed 28/28 with the release commit checked out.
-    [Integrity run](https://github.com/PavelLizunov/VPNRouter/actions/runs/47786546132),
-    [APT/Pages run](https://github.com/PavelLizunov/VPNRouter/actions/runs/47786546258),
-    [Windows visual job](https://github.com/PavelLizunov/VPNRouter/actions/runs/47783168947/job/146506819135).
-  - The signed Android APK manifest reports `versionCode=205100405` and CI
-    verified the production signing identity. The x86_64 lab upgrade retained
-    settings. The owner deferred the native ARM64 upgrade check for r5.
-    [Android build job](https://github.com/PavelLizunov/VPNRouter/actions/runs/47784738046/job/146512033933).
-  - **WINBRAT live acceptance failed.** With the list collapsed, Auto-select
-    saved an eligible row. UI Automation highlighted the manual row without
-    committing it. TUN came up. The first Phase B warm-up timed out after
-    20 seconds. The gate completed 0/2 cycles and collected zero attributed
-    probes. The original app was restored and left stopped.
 - **Previous stable:** v2.51.2 (2026-11-29), published from `314ca0c7`, the
   same commit as the accepted v2.51.2-r2 candidate. It fixed Android startup
   after removal of an excluded app and reconnecting while the previous tunnel
