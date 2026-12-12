@@ -18,7 +18,7 @@ public sealed class VpnEngineHotReloadLifecycleTests
             new() { ProcessNames = new List<string>(), ScannedAt = DateTime.Now };
     }
 
-    private sealed class StubFirewallManager : IFirewallManager
+    private sealed class StubFirewallManager : IFirewallManager, ISuperStrictFirewall
     {
         public int CreateBlockRulesCount;
         public int EnableBlockRulesCount;
@@ -26,6 +26,23 @@ public sealed class VpnEngineHotReloadLifecycleTests
         public int DeleteAllRulesCount;
         public int DisposeCount;
         public Action? OnEnable;
+        public Func<bool>? AllowStrictRelease;
+        public bool StrictActive { get; private set; }
+
+        public bool SupportsSuperStrict() => true;
+        public bool IsSuperStrictActive() => StrictActive;
+        public bool VerifySuperStrictActive() => StrictActive;
+        public SuperStrictGuardResult ApplySuperStrict(SuperStrictGuardSpec spec)
+        {
+            StrictActive = true;
+            return new(true, true);
+        }
+        public bool ReleaseSuperStrict()
+        {
+            if (AllowStrictRelease?.Invoke() == false) return false;
+            StrictActive = false;
+            return true;
+        }
 
         public void CreateBlockRules(IEnumerable<string> processNames, bool isFullTunnel = true) => CreateBlockRulesCount++;
         public void EnableBlockRules()
@@ -1112,6 +1129,45 @@ public sealed class VpnEngineHotReloadLifecycleTests
         var commit = body.IndexOf("CommitTunnelInfo(tunnelInfo)", StringComparison.Ordinal);
         var policy = body.IndexOf("ReconcileCommittedProtection(configJson", StringComparison.Ordinal);
         Assert.True(replacement < commit && commit < policy);
+    }
+
+    [Fact]
+    public async Task Apply_FailedStrictReleaseRestoresAcceptedTunnelAndAllowsRetry()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The fixture drives the Windows launch path with a fake process runner.");
+        var (engine, _, _, firewall, _, settings, cleanup) = await StartHappyPathAsync(isolatedProfile: true);
+        using var fixture = cleanup;
+        var ct = TestContext.Current.CancellationToken;
+        var strict = SettingsLoader.Copy(settings);
+        strict.App.RoutingMode = "split";
+        strict.App.RoutingAppsInclude = ["EpicGamesLauncher.exe"];
+        strict.App.RoutingAppsIncludeInitialized = true;
+        strict.App.SuperStrictMode = true;
+        Assert.Equal(TunnelApplyOutcome.Applied, await engine.ApplyWithOutcomeAsync(strict, ct));
+        var accepted = Assert.IsType<AcceptedTunnelInfo>(engine.AcceptedTunnel);
+        Assert.Equal("full", accepted.RoutingMode);
+        Assert.Equal("split", strict.App.RoutingMode);
+        Assert.True(firewall.StrictActive);
+
+        var ordinary = SettingsLoader.Copy(strict);
+        ordinary.App.SuperStrictMode = false;
+        AcceptedTunnelInfo? seenAtRelease = null;
+        firewall.AllowStrictRelease = () =>
+        {
+            seenAtRelease = engine.AcceptedTunnel;
+            return false;
+        };
+        Assert.Equal(TunnelApplyOutcome.RolledBack, await engine.ApplyWithOutcomeAsync(ordinary, ct));
+        Assert.Equal("split", Assert.IsType<AcceptedTunnelInfo>(seenAtRelease).RoutingMode);
+        Assert.Same(accepted, engine.AcceptedTunnel);
+        Assert.True(firewall.StrictActive);
+        Assert.Equal("full", engine.ActiveRoutingMode);
+
+        firewall.AllowStrictRelease = null;
+        Assert.Equal(TunnelApplyOutcome.Applied, await engine.ApplyWithOutcomeAsync(ordinary, ct));
+        Assert.False(firewall.StrictActive);
+        Assert.Equal("split", engine.ActiveRoutingMode);
+        Assert.Equal(SuperStrictStatus.Off, engine.SuperStrictState);
     }
 
     [Fact]

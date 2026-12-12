@@ -898,18 +898,34 @@ public partial class VpnEngine : IDisposable
                      !ReferenceEquals(confirmedServiceHandle, _singBox.OwnedProcessHandle)))
                     throw new InvalidOperationException("The replacement exited before accepting settings.");
 
+                // The replacement can have a different TUN identity. Verify its
+                // guard before publishing it, while rollback is still possible.
                 if (newSuperStrict)
-                    ReconcileCommittedProtection(configJson, newRoutingMode, result.Profile ?? _activeProfile, settings);
+                {
+                    var guard = EnsureSuperStrictGuardArmed(settings, configJson);
+                    if (!guard.Applied || !guard.Verified)
+                        throw new SuperStrictGuardUnavailableException(
+                            guard.Error ?? "Super-strict OS guard could not be verified after apply.");
+                }
+
                 result.PublishAcceptedImport?.Invoke();
-                if (previousWasSuperStrict && !newSuperStrict)
-                    ReconcileCommittedProtection(configJson, newRoutingMode, result.Profile ?? _activeProfile, settings);
-                if (_healthMonitor != null) _healthMonitor.AcceptedImportJson = result.ImportedJson;
+                var previousTunnel = AcceptedTunnel;
                 CommitTunnelInfo(tunnelInfo);
+                try
+                {
+                    // Only the committed replacement may retire the previous policy.
+                    if (!newSuperStrict)
+                        ReconcileCommittedProtection(configJson, newRoutingMode, result.Profile ?? _activeProfile, settings);
+                }
+                catch
+                {
+                    Interlocked.CompareExchange(ref _acceptedTunnel, previousTunnel, tunnelInfo);
+                    throw;
+                }
+                if (_healthMonitor != null) _healthMonitor.AcceptedImportJson = result.ImportedJson;
                 _singBox.MayRestartAcceptedTunnel = acceptedAdmission;
                 ResetFailoverContext(settings);
                 configCommitted = true;
-                if (!newSuperStrict && !previousWasSuperStrict)
-                    ReconcileCommittedProtection(configJson, newRoutingMode, result.Profile ?? _activeProfile, settings);
                 ReleaseApplyProtectionOrRetry("after the accepted replacement");
             }
 
@@ -995,22 +1011,6 @@ public partial class VpnEngine : IDisposable
     private void ReconcileCommittedProtection(string configJson, string routingMode, Profile? profile,
         AppSettings settings)
     {
-        var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
-        if (isSuperStrict)
-        {
-            _superStrictRequested = true;
-            if (_firewall is ISuperStrictFirewall ssFirewall)
-            {
-                var res = ssFirewall.ApplySuperStrict(BuildSuperStrictGuardSpec(settings, configJson, _logger));
-                _superStrictGuardVerified = res.Applied && res.Verified;
-                if (!_superStrictGuardVerified)
-                    throw new SuperStrictGuardUnavailableException(
-                        res.Error ?? "Super-strict OS guard could not be verified after apply.");
-            }
-            NotifySuperStrictState();
-            return;
-        }
-
         if (_superStrictRequested && !ReleaseSuperStrictGuard())
             throw new SuperStrictGuardUnavailableException("The previous VPN protection could not be released.");
 
