@@ -42,13 +42,15 @@ internal static class AndroidUpdater
 
         var cacheDir = Application.Context.CacheDir
             ?? throw new InvalidOperationException("Application cache directory unavailable.");
+        var updateDirectory = Path.Combine(cacheDir.AbsolutePath, "updates");
+        Directory.CreateDirectory(updateDirectory);
         using var resp = await _httpDownload.GetAsync(
             info.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
 
         var totalBytes = resp.Content.Headers.ContentLength ?? info.SizeBytes;
         using var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        var dst = AndroidUpdatePackage.CreateDownloadFile(cacheDir.AbsolutePath);
+        var dst = AndroidUpdatePackage.CreateDownloadFile(updateDirectory);
         var apkPath = dst.Name;
         try
         {
