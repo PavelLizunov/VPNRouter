@@ -120,7 +120,8 @@ def package(work, rid, version):
                          "vpnrouter-super-strict.sudoers", "vpnrouter-super-strict.conf"):
                 tar.add("packaging/arch/" + name, arcname="support/" + name)
     run("dotnet", "test", "VPNRouter.Tests/VPNRouter.Tests.csproj", "-c", "Release", *SHARED,
-        "--filter", "FullyQualifiedName~BusinessUpdatePackagingContractTests.Shared", env=env)
+        "--filter", "FullyQualifiedName~BusinessUpdatePackagingContractTests.Shared|"
+        "FullyQualifiedName~BusinessPolicyLaunchTests", env=env)
     return archive
 
 

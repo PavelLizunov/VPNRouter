@@ -31,7 +31,7 @@ jobs:
         run: python3 .github/scripts/report-test-sdk.py
       - name: Build and validate credential-free package
         shell: bash
-        run: python3 tools/build-corp.py "${{ matrix.rid }}" 2.52.1-r1 "$SOURCE" "$RUNNER_TEMP/corp"
+        run: python3 tools/build-corp.py "${{ matrix.rid }}" 0.0.0-r1 "$SOURCE" "$RUNNER_TEMP/corp"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: corp-smoke-${{ matrix.rid }}-${{ env.SOURCE }}

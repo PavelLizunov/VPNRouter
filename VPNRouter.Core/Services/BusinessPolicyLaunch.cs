@@ -84,7 +84,23 @@ internal sealed class BusinessPolicyLaunch : IDisposable
 
     internal void ObservePrivilegedStartup(string line)
     {
-        if (IsAcknowledgement(line)) _privilegedStarted = true;
+        if (!_privilegedStarted && IsPrivilegedAcknowledgement(line)) _privilegedStarted = true;
+    }
+
+    internal static bool IsPrivilegedAcknowledgement(string line)
+    {
+        // With output="" the pinned core writes INFO[0000] to stderr, even
+        // when timestamp=false. Only the level may have ANSI color codes.
+        const string plain = "INFO[";
+        const string cyan = "\u001b[36mINFO\u001b[0m[";
+        if (line.Length > 256) return false;
+        var start = line.StartsWith(plain, StringComparison.Ordinal) ? plain.Length
+            : line.StartsWith(cyan, StringComparison.Ordinal) ? cyan.Length : -1;
+        if (start < 0) return false;
+        var end = line.IndexOf(']', start);
+        if (end - start is < 4 or > 10 || line.AsSpan(start, end - start).ContainsAnyExceptInRange('0', '9'))
+            return false;
+        return IsAcknowledgement("INFO" + line[(end + 1)..]);
     }
 
     internal async Task WaitForAcknowledgementAsync(Func<bool> isCurrent, CancellationToken ct,

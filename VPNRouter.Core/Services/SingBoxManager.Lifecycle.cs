@@ -798,6 +798,7 @@ public partial class SingBoxManager
             _handle = _runner.Start(request);
 
         var startedHandle = _handle;
+        var privilegedPolicy = macLaunchId != null && _policyLaunch != null;
         startedHandle.OutputLine += (_, line) =>
         {
             if (!string.IsNullOrEmpty(line))
@@ -807,7 +808,12 @@ public partial class SingBoxManager
         {
             if (!string.IsNullOrEmpty(line))
             {
-                _logger.Warning("[sing-box] {Line}", line);
+                // Privileged Business launches redirect the entire core log to
+                // stderr. Keep per-connection messages out of the application log.
+                if (privilegedPolicy)
+                    line = Diagnostics.DiagnosticsRedactor.RedactLogText(line);
+                else
+                    _logger.Warning("[sing-box] {Line}", line);
                 lock (_capturedStderrLock)
                 {
                     _capturedStderr[_capturedStderrCount % StderrBufferSize] = line;

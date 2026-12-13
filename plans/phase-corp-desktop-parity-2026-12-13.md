@@ -78,3 +78,14 @@ and rejection control. Preserve both Business native configuration tests.
 Local syntax checks passed for YAML, the 12 PowerShell scripts and snippets,
 and the three-entry JSON fixture. The cache key matches the build pin.
 Recheck all affected jobs on the next exact source before promotion.
+
+## Native launch verification
+
+All 21 checks reported green for 54ca8bb1, including the repaired Ubuntu
+policy and Windows update checks. Review of the exact upstream tag showed
+that file logging and stderr use different prefixes. Cover the real packaged
+core with a synthetic empty configuration on each native runner, without a
+TUN, listeners or employee data. Match only the pinned elapsed-time format
+on macOS and retain exact file matching elsewhere. Exercise stale, partial,
+malformed and unrelated lines. This test runs unprivileged and does not
+establish live VPN, OS helper authorization or hardware acceptance.

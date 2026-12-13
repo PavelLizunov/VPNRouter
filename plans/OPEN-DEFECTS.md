@@ -26,12 +26,16 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
-- [ ] **P2** - At 11aa620c the Windows update test still expects the retired Cronet profile and old cache key. The nested Clash fixture is malformed and the equal-size deployment fixture assumes only Windows Business checks file contents. Align the package verification and fixtures in PR #816.
+- [x] **P2** - The generic stderr handler would record privileged Business info logs in the application log. Redact diagnostic text before buffering it and avoid forwarding per-connection output to the application log in #816.
+
+- [ ] **P1** - Corp on macOS expects the file form of the startup line on stderr. The pinned core adds elapsed seconds and optional color (log/format.go at v1.14.7-vpnctl.1). Verify the packaged core in PR #816 before accepting its startup marker.
+
+- [x] **P2** - At 11aa620c the Windows update test still expects the retired Cronet profile and old cache key. The nested Clash fixture is malformed and the equal-size deployment fixture assumes only Windows Business checks file contents. Align the package verification and fixtures in PR #816. RESOLVED in source at 54ca8bb1 in #816. Hosted checks passed.
 
 - [x] **P1** - The old Business launch acknowledgement depended on a user-writable log path incompatible with the protected macOS helper. PR #816 binds the startup marker to the launcher before spawn. Live macOS acceptance remains pending.
 
-- [ ] **P1** - Business lacks the newer VLESS option rejection, Wintun identity recovery and failover protection in Standard 48a664fb. See VlessUriParser.cs, WindowsPnpDeviceManager.cs and VpnEngine.Failover.cs at fac70605. Port and exercise in phase-corp-desktop-parity-2026-12-13.
-- [ ] **P2** - Business 2.51.2 is still the development default and Build Business reads that value directly. BusinessUpdateSource.cs requires a higher version. Stamp coordinated release versions and verify in phase-corp-desktop-parity-2026-12-13.
+- [x] **P1** - Business lacks the newer VLESS option rejection, Wintun identity recovery and failover protection in Standard 48a664fb. See VlessUriParser.cs, WindowsPnpDeviceManager.cs and VpnEngine.Failover.cs at fac70605. Port and exercise in phase-corp-desktop-parity-2026-12-13. RESOLVED in source at 54ca8bb1 in #816. Hosted checks passed.
+- [x] **P2** - Business 2.51.2 is still the development default and Build Business reads that value directly. BusinessUpdateSource.cs requires a higher version. Stamp coordinated release versions and verify in phase-corp-desktop-parity-2026-12-13. RESOLVED in source at 54ca8bb1 in #816. Hosted checks passed.
 
 - [x] **P3** - RESOLVED in source in #815 with localized properties and a language-switch test. Corp c63e0d2c stores translated Super-strict status and errors until the next engine event. See Standard screenshot run 49103811725 and phase-super-strict-corp-2026-12-13.md.
 
