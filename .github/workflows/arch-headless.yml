@@ -3,6 +3,11 @@ name: Arch headless package
 on:
   push:
     branches: [main, dsh/omarchy-mvp-2026-10-22]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packaging/arch/**'
+      - '.github/workflows/arch-headless.yml'
   workflow_dispatch:
 
 permissions:
@@ -10,20 +15,23 @@ permissions:
 
 jobs:
   arch-headless-package:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 25
     container:
       image: archlinux:latest
       options: --cap-add NET_ADMIN --device-cgroup-rule "c 10:200 rwm"
     env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       DOTNET_INSTALL_DIR: /opt/vpnrouter-dotnet
     steps:
       - name: Install build and runtime tools
-        run: pacman -Syu --noconfirm --needed base-devel git python dotnet-sdk-10.0 libcap libarchive iproute2 openssh
+        run: pacman -Syu --noconfirm --needed base-devel git python dotnet-sdk-10.0 libcap libarchive iproute2 openssh sudo nftables systemd
       - name: Checkout exact source commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
       - name: Check packaging contracts and pacman upgrade ordering
         run: python -m unittest discover -s packaging/arch/tests -v
       - name: Install repository-pinned .NET SDK in CI
@@ -35,13 +43,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$SOURCE_SHA"
           useradd --create-home builder
           chown -R builder:builder "$GITHUB_WORKSPACE"
           runuser -u builder -- env DOTNET_ROOT="$DOTNET_ROOT" python packaging/arch/build_package.py \
-            --repo "$GITHUB_WORKSPACE" --work-dir /tmp/vpnrouter-arch-build --source-sha "$GITHUB_SHA" \
+            --repo "$GITHUB_WORKSPACE" --work-dir /tmp/vpnrouter-arch-build --source-sha "$SOURCE_SHA" \
             --run-number "$GITHUB_RUN_NUMBER" --run-attempt "$GITHUB_RUN_ATTEMPT"
-          pkgver="0.1.0.r${GITHUB_RUN_NUMBER}.g${GITHUB_SHA:0:7}"
+          pkgver="0.1.0.r${GITHUB_RUN_NUMBER}.g${SOURCE_SHA:0:7}"
           echo "pkgver=$pkgver" >> "$GITHUB_OUTPUT"
           test -f "/tmp/vpnrouter-arch-build/pkgbuild/vpnrouter-headless-${pkgver}-${GITHUB_RUN_ATTEMPT}-x86_64.pkg.tar.zst"
       - name: Install package and verify file capabilities
@@ -49,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           pacman -U --noconfirm /tmp/vpnrouter-arch-build/pkgbuild/*.pkg.tar.zst
-          pkgver="0.1.0.r${GITHUB_RUN_NUMBER}.g${GITHUB_SHA:0:7}"
+          pkgver="0.1.0.r${GITHUB_RUN_NUMBER}.g${SOURCE_SHA:0:7}"
           test "$(pacman -Q vpnrouter-headless)" = "vpnrouter-headless ${pkgver}-${GITHUB_RUN_ATTEMPT}"
           test "$(vercmp "${pkgver}-${GITHUB_RUN_ATTEMPT}" 0.1.0-1)" = 1
           getcap /usr/lib/vpnrouter-headless/runtime/sing-box | tee /tmp/vpnrouter-arch-build/getcap.txt
@@ -64,7 +72,10 @@ jobs:
             echo "Unexpected NaiveProxy or Cronet build tag" >&2
             exit 1
           fi
-          python packaging/arch/installed_smoke.py --source-sha "$GITHUB_SHA" --offline
+          visudo -cf /etc/sudoers.d/vpnrouter-super-strict
+          usermod -aG wheel builder
+          printf 'probe\n' | runuser -u builder -- sudo -n /usr/lib/vpnrouter/super-strict | grep -Fx ready
+          python packaging/arch/installed_smoke.py --source-sha "$SOURCE_SHA" --offline
           # Reinstall must restore the xattr after the package file is replaced.
           pacman -U --noconfirm /tmp/vpnrouter-arch-build/pkgbuild/*.pkg.tar.zst
           getcap /usr/lib/vpnrouter-headless/runtime/sing-box | grep -F 'cap_net_admin,cap_net_raw=ep'

@@ -101,6 +101,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Arch packaging unit tests
         run: python3 -m unittest discover -s packaging/arch/tests -v
+      - name: Check Super-strict routing in isolated network namespaces
+        run: |
+          if ! command -v nft || ! command -v ping; then
+            sudo apt-get update -qq
+            sudo apt-get install -y nftables iputils-ping
+          fi
+          sudo python3 -I packaging/arch/tests/super_strict_netns.py
 
   go-test-windows:
     runs-on: windows-latest

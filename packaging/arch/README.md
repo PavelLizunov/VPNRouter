@@ -4,7 +4,7 @@ Builds `vpnrouter-headless-0.1.0.r<run_number>.g<sha7>-<run_attempt>-x86_64.pkg.
 The package ships `/usr/lib/systemd/user/vpnrouter-headless.service`, running
 Headless as the logged-in user with `--service`. The coordinated plugin starts
 that unit on demand and attaches to its private Unix socket. It is not enabled
-at boot; no GUI or root service is installed. Older plugins can still use
+at boot. A separate system unit restores the firewall only when Super-strict mode was enabled. Older plugins can still use
 `--stdio`. See [session modes](../../VPNRouter.Headless/README.md#usage).
 
 ## Build
@@ -95,10 +95,10 @@ An interrupted transaction may leave a runtime mask; finish/reinstall the packag
 or run `systemctl --user unmask --runtime vpnrouter-headless.service` before
 starting it again.
 
-Dependencies are glibc, gcc-libs, libcap, iproute2 and .NET runtime >=10 and <11.
+Dependencies include glibc, gcc-libs, libcap, iproute2, nftables, Python, sudo, systemd and .NET runtime >=10 and <11.
 The pacman install/upgrade script applies `cap_net_admin,cap_net_raw+ep` to
 `/usr/lib/vpnrouter-headless/runtime/sing-box`. Package inspection accepts only
-that exact install script and the exact shipped user unit. The unit is included
+that exact install script, user unit and the pinned firewall files. The unit is included
 in packaging source hashes; all unrelated systemd package paths remain forbidden. Production trusts this fixed regular file when it
 and every ancestor are root-owned and not group/other writable, and the file
 has effective and permitted CAP_NET_ADMIN. Symlinks are rejected. NET_RAW is
@@ -133,6 +133,28 @@ resolved removes the per-link settings when the TUN disappears. A restart reappl
 them. This does not block applications using their own resolvers, and does not
 enable the DNS-lockdown capability. Without resolved or this local-session grant,
 steering fails without opening an authentication dialog and is logged.
+
+## Super-strict mode
+
+The packaged helper `/usr/lib/vpnrouter/super-strict` runs through a no-argument
+sudoers grant for wheel on Arch and sudo on Debian. Only a local administrator
+can enable this host-wide mode. Applications send typed endpoint data on stdin.
+The helper builds its own rules and accepts no nft commands. A root-owned record
+tracks the activating UID. The same UID or root can disable protection. When
+recovering manually, run `sudo /usr/lib/vpnrouter/super-strict --remove` as an
+administrator and turn off the saved setting before restarting the client.
+
+An early systemd unit restores the disconnected block on boot. Stopping the
+user service leaves it active. The filter covers host IP traffic, forwarded IP
+traffic and bridge forwarding. This can interrupt LAN access, bridged guests and
+existing connections, including remote administration. Only loopback, necessary
+link control, the TUN and marked first-hop transports are allowed. The broker
+resolves VPN server names over TLS to Cloudflare using its own marked socket.
+Ordinary DNS follows the tunnel. No host DNS whitelist is installed.
+
+Run `python3 packaging/arch/tests/super_strict_netns.py` for the isolated
+Linux packet test. It requires user and network namespaces, nft, iproute2,
+ping and /dev/net/tun. It creates no VPN connection.
 
 ## Package evidence
 

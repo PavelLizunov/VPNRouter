@@ -59,7 +59,7 @@ public sealed class VpnEngineAdapter : ILifecycleEngine
     public string ActiveConfigMode => _engine.ActiveConfigMode;
     public string ActiveRoutingMode => _engine.ActiveRoutingMode;
     public string ActiveServerAddress => _engine.ActiveServerAddress;
-    public SuperStrictStatus SuperStrictState => _engine.SuperStrictState;
+    public SuperStrictStatus SuperStrictState => _engine.ReadVerifiedSuperStrictState();
 
     public bool SupportsSuperStrictGuard() => _engine.SupportsSuperStrictGuard();
     public SuperStrictGuardResult EnsureSuperStrictGuardArmed(AppSettings settings) =>

@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
@@ -14,8 +12,8 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
 {
     private const string Nft = "nft";
     private const string TableName = "vpnrouter_ks";
-    internal const string SuperStrictTableName = "vpnrouter_ss";
-    internal const string SuperStrictBridgeTableName = "vpnrouter_ss_br";
+    internal const string StrictHelper = "/usr/lib/vpnrouter/super-strict";
+    internal const string StrictOwner = "/etc/vpnrouter-super-strict.owner";
 
     private readonly object _gate = new();
     private readonly IProcessRunner _runner;
@@ -23,19 +21,16 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
     private readonly string _currentConfigPath;
     private readonly string _markerPath;
     private readonly string _rulesetPath;
-    private readonly string _superStrictMarkerPath;
     private readonly Func<string, IReadOnlyList<string>> _resolveHost;
 
     private bool _armed;
     private bool _loaded;
-    private bool _superStrictLoaded;
     private List<string> _serverIps = new();
     private bool _disposed;
 
     internal IReadOnlyList<string> ServerIps { get { lock (_gate) { return _serverIps.ToArray(); } } }
     internal bool IsArmed { get { lock (_gate) { return _armed; } } }
     internal bool IsLoaded { get { lock (_gate) { return _loaded; } } }
-    internal bool IsSuperStrictLoaded { get { lock (_gate) { return _superStrictLoaded; } } }
 
     public LinuxFirewallManager(
         ILogger? logger = null,
@@ -43,15 +38,13 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
         string? currentConfigPath = null,
         string? markerPath = null,
         Func<string, IReadOnlyList<string>>? hostResolver = null,
-        string? rulesetPath = null,
-        string? superStrictMarkerPath = null)
+        string? rulesetPath = null)
     {
         _logger = logger ?? Log.Logger;
         _runner = runner ?? new ProcessRunner();
         _currentConfigPath = currentConfigPath ?? AppPaths.CurrentConfigPath;
         _markerPath = markerPath ?? System.IO.Path.Combine(AppPaths.DataDir, "nft-killswitch-engaged.marker");
         _rulesetPath = rulesetPath ?? System.IO.Path.Combine(AppPaths.DataDir, "vpnrouter-nft-killswitch.conf");
-        _superStrictMarkerPath = superStrictMarkerPath ?? System.IO.Path.Combine(AppPaths.DataDir, "nft-superstrict-engaged.marker");
         _resolveHost = hostResolver ?? DefaultResolveHost;
     }
 
@@ -355,52 +348,43 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
         return sb.ToString();
     }
 
+    private (bool ok, string stdout, string stderr) GuardRequest(string request) =>
+        RunSudo(["-n", StrictHelper], request + "\n");
+
     public bool SupportsSuperStrict()
     {
-        var (ok, stdout, _) = RunPrivilegedNft(new[] { "-j", "list", "tables" });
-        return ok && !string.IsNullOrWhiteSpace(stdout);
+        if (_runner is ProcessRunner && !File.Exists(StrictHelper)) return false;
+        var probe = GuardRequest("probe");
+        return probe.ok && probe.stdout.Trim() == "ready";
     }
 
-    public bool IsSuperStrictActive()
-    {
-        lock (_gate)
-        {
-            return _superStrictLoaded || System.IO.File.Exists(_superStrictMarkerPath);
-        }
-    }
+    public bool IsSuperStrictActive() => VerifySuperStrictActive();
 
     public SuperStrictGuardResult ApplySuperStrict(SuperStrictGuardSpec spec)
     {
         lock (_gate)
         {
-            if (_disposed)
-                return new SuperStrictGuardResult(false, false, "Firewall manager is disposed.");
+            if (_disposed || !IsValidLinuxInterfaceName(spec.TunInterfaceName))
+                return new(false, false, "The Super-strict firewall or TUN name is invalid.");
 
-            if (!IsValidLinuxInterfaceName(spec.TunInterfaceName))
-                return new SuperStrictGuardResult(false, false, $"Invalid TUN interface name '{spec.TunInterfaceName}'.");
-
-            // One kernel transaction covers bridges created after activation as well.
-            var batch = BuildSuperStrictRuleset(spec) + BuildSuperStrictBridgeRuleset();
-            var applied = RunSudo(["-n", Nft, "-f", "-"], batch);
-            if (!applied.ok)
+            var request = new StringBuilder($"apply {spec.TunInterfaceName} {(spec.AllowIpv6InTun ? 1 : 0)}");
+            foreach (var ep in spec.UnderlayEndpoints)
             {
-                _logger.Warning("[LinuxFirewall] Super-strict nftables transaction failed");
-                return new SuperStrictGuardResult(false, false, "Cannot install host and bridge nftables policies.");
+                if (ep.Port is not (>= 1 and <= 65535) ||
+                    ep.Transport is not (FirewallTransport.Tcp or FirewallTransport.Udp or FirewallTransport.TcpAndUdp))
+                    return new(false, false, "Invalid VPN endpoint.");
+                var ports = $"{ep.Address} {ep.Port} {ep.PortEnd ?? ep.Port}";
+                if (ep.Transport is FirewallTransport.Tcp or FirewallTransport.TcpAndUdp)
+                    request.Append("\ntcp ").Append(ports);
+                if (ep.Transport is FirewallTransport.Udp or FirewallTransport.TcpAndUdp)
+                    request.Append("\nudp ").Append(ports);
             }
 
-            var verified = VerifySuperStrictActiveUnlocked();
-            if (!verified)
-            {
-                _logger.Warning("[LinuxFirewall] Super-strict nftables table loaded but live kernel verification failed");
-                return new SuperStrictGuardResult(true, false, "Cannot verify host and bridge nftables policies.");
-            }
-
-            _superStrictLoaded = true;
-            WriteSuperStrictMarker();
-            _logger.Information(
-                "[LinuxFirewall] Super-strict nft guard VERIFIED and ARMED (tun={Tun}, ipv6={Ipv6}, endpoints={Count})",
-                spec.TunInterfaceName, spec.AllowIpv6InTun, spec.UnderlayEndpoints.Count);
-            return new SuperStrictGuardResult(true, true);
+            var result = GuardRequest(request.ToString());
+            var applied = result.stdout.StartsWith("applied\n", StringComparison.Ordinal);
+            var verified = result.ok && result.stdout.Trim() == "applied\nverified";
+            return verified ? new(true, true) :
+                new(applied, false, "Cannot verify the VPNRouter host and bridge firewall. Check the installed Super-strict helper.");
         }
     }
 
@@ -408,7 +392,8 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
     {
         lock (_gate)
         {
-            return VerifySuperStrictActiveUnlocked();
+            var result = GuardRequest("verify");
+            return result.ok && result.stdout.Trim() == "verified";
         }
     }
 
@@ -416,95 +401,18 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
     {
         lock (_gate)
         {
-            if (!DeleteNamedTable("bridge", SuperStrictBridgeTableName) ||
-                !DeleteNamedTable("inet", SuperStrictTableName))
-            {
-                _logger.Warning("[LinuxFirewall] Failed to remove Super-strict nftables policy");
-                return false;
-            }
-            TryDeleteSuperStrictMarker();
-            _superStrictLoaded = false;
-            _logger.Information("[LinuxFirewall] Super-strict nft guard released");
-            return true;
+            var result = GuardRequest("release");
+            return result.ok && result.stdout.Trim() == "released";
         }
     }
 
-    private bool VerifySuperStrictActiveUnlocked() =>
-        VerifyDropChains("inet", SuperStrictTableName, "input", "output", "forward") &&
-        VerifyDropChains("bridge", SuperStrictBridgeTableName, "forward");
-
-    private bool VerifyDropChains(string family, string table, params string[] hooks)
+    internal static IReadOnlyList<string> ResolveFirstHop(string host)
     {
-        var (ok, stdout, _) = RunPrivilegedNft(["-j", "list", "table", family, table]);
-        if (!ok || string.IsNullOrWhiteSpace(stdout)) return false;
-        try
-        {
-            using var doc = JsonDocument.Parse(stdout);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
-                !doc.RootElement.TryGetProperty("nftables", out var items) ||
-                items.ValueKind != JsonValueKind.Array) return false;
-
-            var pending = new HashSet<string>(hooks, StringComparer.Ordinal);
-            foreach (var item in items.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object ||
-                    !item.TryGetProperty("chain", out var chain) ||
-                    chain.ValueKind != JsonValueKind.Object) continue;
-                if (HasValue(chain, "family", family) && HasValue(chain, "table", table) &&
-                    HasValue(chain, "policy", "drop") && chain.TryGetProperty("hook", out var hook) &&
-                    hook.ValueKind == JsonValueKind.String)
-                    pending.Remove(hook.GetString()!);
-            }
-            return pending.Count == 0;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-
-        static bool HasValue(JsonElement element, string field, string expected) =>
-            element.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.String &&
-            value.ValueEquals(expected);
-    }
-
-    private bool DeleteNamedTable(string family, string tableName)
-    {
-        var del = RunPrivilegedNft(new[] { "delete", "table", family, tableName });
-        if (del.ok) return true;
-        if (del.stderr.Contains("No such file or directory", StringComparison.OrdinalIgnoreCase) ||
-            del.stderr.Contains("does not exist", StringComparison.OrdinalIgnoreCase))
-            return true;
-        return IsNamedTableAbsent(family, tableName);
-    }
-
-    private bool IsNamedTableAbsent(string family, string tableName)
-    {
-        var (ok, stdout, _) = RunPrivilegedNft(new[] { "-j", "list", "tables" });
-        if (!ok || string.IsNullOrWhiteSpace(stdout))
-            return false;
-        try
-        {
-            using var doc = JsonDocument.Parse(stdout);
-            if (!doc.RootElement.TryGetProperty("nftables", out var arr) || arr.ValueKind != JsonValueKind.Array)
-                return false;
-            foreach (var elem in arr.EnumerateArray())
-            {
-                if (elem.ValueKind != JsonValueKind.Object ||
-                    !elem.TryGetProperty("table", out var tbl) ||
-                    tbl.ValueKind != JsonValueKind.Object)
-                    continue;
-                var fam = tbl.TryGetProperty("family", out var f) ? f.GetString() : null;
-                var name = tbl.TryGetProperty("name", out var n) ? n.GetString() : null;
-                if (string.Equals(fam, family, StringComparison.Ordinal) &&
-                    string.Equals(name, tableName, StringComparison.Ordinal))
-                    return false;
-            }
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
+        var ascii = new System.Globalization.IdnMapping().GetAscii(host.TrimEnd('.'));
+        if (Uri.CheckHostName(ascii) != UriHostNameType.Dns) return [];
+        using var firewall = new LinuxFirewallManager();
+        var result = firewall.GuardRequest("resolve " + ascii);
+        return result.ok ? result.stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
     }
 
     internal static bool IsValidLinuxInterfaceName(string? name)
@@ -516,110 +424,6 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
                 return false;
         }
         return true;
-    }
-
-    internal static string BuildSuperStrictRuleset(SuperStrictGuardSpec spec)
-    {
-        if (!IsValidLinuxInterfaceName(spec.TunInterfaceName))
-            throw new ArgumentException($"Invalid Linux interface name '{spec.TunInterfaceName}'.", nameof(spec));
-
-        var tun = spec.TunInterfaceName;
-        var tunFamilyGate = spec.AllowIpv6InTun ? string.Empty : "meta nfproto ipv4 ";
-        var hasIpv6Endpoint = spec.UnderlayEndpoints.Any(e => e.Address.AddressFamily == AddressFamily.InterNetworkV6);
-
-        var sb = new StringBuilder();
-        sb.AppendLine($"add table inet {SuperStrictTableName}");
-        sb.AppendLine($"flush table inet {SuperStrictTableName}");
-
-        // INPUT: drop pre-existing physical flows and unsolicited LAN traffic.
-        sb.AppendLine($"add chain inet {SuperStrictTableName} input {{ type filter hook input priority 0 ; policy drop ; }}");
-        sb.AppendLine($"add rule inet {SuperStrictTableName} input iifname \"lo\" accept");
-        sb.AppendLine($"add rule inet {SuperStrictTableName} input iifname \"{tun}\" {tunFamilyGate}accept");
-        sb.AppendLine($"add rule inet {SuperStrictTableName} input udp sport 67 udp dport 68 accept");
-        if (hasIpv6Endpoint)
-        {
-            sb.AppendLine($"add rule inet {SuperStrictTableName} input ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept");
-            sb.AppendLine($"add rule inet {SuperStrictTableName} input icmpv6 type {{ nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert }} accept");
-        }
-        foreach (var ep in spec.UnderlayEndpoints)
-            AppendNftEndpointRule(sb, "input", ep, isInput: true);
-
-        // OUTPUT: drop all non-VPN host traffic including LAN/RFC1918 and direct DNS.
-        sb.AppendLine($"add chain inet {SuperStrictTableName} output {{ type filter hook output priority 0 ; policy drop ; }}");
-        sb.AppendLine($"add rule inet {SuperStrictTableName} output oifname \"lo\" accept");
-        sb.AppendLine($"add rule inet {SuperStrictTableName} output oifname \"{tun}\" {tunFamilyGate}accept");
-        sb.AppendLine($"add rule inet {SuperStrictTableName} output udp sport 68 udp dport 67 accept");
-        if (hasIpv6Endpoint)
-        {
-            sb.AppendLine($"add rule inet {SuperStrictTableName} output ip6 daddr ff02::1:2 udp sport 546 udp dport 547 accept");
-            sb.AppendLine($"add rule inet {SuperStrictTableName} output icmpv6 type {{ nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }} accept");
-        }
-        foreach (var ep in spec.UnderlayEndpoints)
-            AppendNftEndpointRule(sb, "output", ep, isInput: false);
-
-        // FORWARD: force Docker containers and NAT VMs through TUN only; drop physical egress even across Docker firewall reloads.
-        sb.AppendLine($"add chain inet {SuperStrictTableName} forward {{ type filter hook forward priority 0 ; policy drop ; }}");
-        sb.AppendLine($"add rule inet {SuperStrictTableName} forward oifname \"{tun}\" {tunFamilyGate}accept");
-        sb.AppendLine($"add rule inet {SuperStrictTableName} forward iifname \"{tun}\" {tunFamilyGate}ct state established,related accept");
-
-        return sb.ToString();
-    }
-
-    internal static string BuildSuperStrictBridgeRuleset()
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine($"add table bridge {SuperStrictBridgeTableName}");
-        sb.AppendLine($"flush table bridge {SuperStrictBridgeTableName}");
-        sb.AppendLine($"add chain bridge {SuperStrictBridgeTableName} forward {{ type filter hook forward priority 0 ; policy drop ; }}");
-        return sb.ToString();
-    }
-
-    private static void AppendNftEndpointRule(StringBuilder sb, string chain, FirewallEndpoint ep, bool isInput)
-    {
-        var ipClause = ep.Address.AddressFamily == AddressFamily.InterNetworkV6
-            ? (isInput ? $"ip6 saddr {ep.Address}" : $"ip6 daddr {ep.Address}")
-            : (isInput ? $"ip saddr {ep.Address}" : $"ip daddr {ep.Address}");
-        var stateSuffix = isInput ? " ct state established,related" : $" meta mark {SuperStrictPolicy.LinuxTransportMark}";
-
-        string PortExpr(string proto)
-        {
-            if (!ep.Port.HasValue)
-                return $"meta l4proto {proto}";
-            var dir = isInput ? "sport" : "dport";
-            return ep.PortEnd.HasValue && ep.PortEnd.Value > ep.Port.Value
-                ? $"{proto} {dir} {ep.Port.Value}-{ep.PortEnd.Value}"
-                : $"{proto} {dir} {ep.Port.Value}";
-        }
-
-        if (ep.Transport is FirewallTransport.Tcp or FirewallTransport.TcpAndUdp)
-            sb.AppendLine($"add rule inet {SuperStrictTableName} {chain} {ipClause} {PortExpr("tcp")}{stateSuffix} accept");
-        if (ep.Transport is FirewallTransport.Udp or FirewallTransport.TcpAndUdp)
-            sb.AppendLine($"add rule inet {SuperStrictTableName} {chain} {ipClause} {PortExpr("udp")}{stateSuffix} accept");
-    }
-
-    private void WriteSuperStrictMarker()
-    {
-        try
-        {
-            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(_superStrictMarkerPath)!);
-            System.IO.File.WriteAllText(_superStrictMarkerPath, "engaged");
-        }
-        catch { }
-    }
-
-    private void TryDeleteSuperStrictMarker()
-    {
-        try { if (System.IO.File.Exists(_superStrictMarkerPath)) System.IO.File.Delete(_superStrictMarkerPath); }
-        catch { }
-    }
-
-    private (bool ok, string stdout, string stderr) RunPrivilegedNft(string[] nftArgs)
-    {
-        var args = new string[nftArgs.Length + 2];
-        args[0] = "-n";
-        args[1] = Nft;
-        Array.Copy(nftArgs, 0, args, 2, nftArgs.Length);
-        return RunSudo(args);
     }
 
     internal List<string> ParseServerIps(string configJson) =>

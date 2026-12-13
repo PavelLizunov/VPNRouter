@@ -16,16 +16,18 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
-- [ ] **P1** - PR #812 at `993b0586` reconciles the previous firewall policy before committing the replacement tunnel. AcceptedTunnelInfo also reports the saved split mode during strict operation. The Linux lifecycle test fails at VpnEngineHotReloadLifecycleTests.cs line 1114. [Apply ordering](phase-super-strict-mode-2026-12-13.md#outcome).
+- [ ] **P1** - At 4b0354d6, the Linux guard cannot bootstrap an uncached host after blocking physical DNS. Headless also reports off for previously enabled settings after daemon restart. [Linux implementation](phase-super-strict-mode-2026-12-13.md#linux-installed-guard).
 
-- [ ] **P1** - Android Release compilation on `2fede7e9` fails with CS0104 because the Super-strict VPN settings button has two candidate types. [PR #812 repair](phase-super-strict-mode-2026-12-13.md#outcome).
+- [x] **P1** - PR #812 at `993b0586` reconciles the previous firewall policy before committing the replacement tunnel. AcceptedTunnelInfo also reports the saved split mode during strict operation. The Linux lifecycle test fails at VpnEngineHotReloadLifecycleTests.cs line 1114. [Apply ordering](phase-super-strict-mode-2026-12-13.md#outcome). Fixed in #812 and verified by CI on 4b0354d6.
 
-- [ ] **P1** - PR #812 at `b21fd78f` rewrites custom DNS rejects to hijack-dns and can silently discard legacy geo denies in compatibility normalization. An earlier proxy match must never override a later Epic block. [Policy review](phase-super-strict-mode-2026-12-13.md#outcome).
+- [x] **P1** - Android Release compilation on `2fede7e9` fails with CS0104 because the Super-strict VPN settings button has two candidate types. [PR #812 repair](phase-super-strict-mode-2026-12-13.md#outcome). Fixed in #812 and verified by CI on 4b0354d6.
+
+- [x] **P1** - PR #812 at `b21fd78f` rewrites custom DNS rejects to hijack-dns and can silently discard legacy geo denies in compatibility normalization. An earlier proxy match must never override a later Epic block. [Policy review](phase-super-strict-mode-2026-12-13.md#outcome). Fixed in #812 and verified by CI on 4b0354d6.
 - [ ] **P1** - PR #812 at `b21fd78f` ignores guard rollback errors and desktop toggle failures. The Arch boot unit is not installed and references a missing rules file. [Lifecycle and packaging](phase-super-strict-mode-2026-12-13.md#outcome).
 
 - [ ] **P1** - PR #812 at `b21fd78f` uses incorrect WFP value types, IPv6 forwarding layer and forwarding conditions in WindowsSuperStrictWfpGuard, and can omit failed AppId conditions. Linux and macOS could admit an entire endpoint IP for a missing port. The saved split/exclude mode can still engage the Windows split driver. [Platform review](phase-super-strict-mode-2026-12-13.md#outcome).
 
-- [ ] **P1** - PR #812 at `b21fd78f` fails Headless compilation on undefined DNS locals and a missing event helper, and Android builder callbacks drifted from the lifecycle contract. The new test fixture also references an absent TLS model. [Repair and verification](phase-super-strict-mode-2026-12-13.md#outcome).
+- [x] **P1** - PR #812 at `b21fd78f` fails Headless compilation on undefined DNS locals and a missing event helper, and Android builder callbacks drifted from the lifecycle contract. The new test fixture also references an absent TLS model. [Repair and verification](phase-super-strict-mode-2026-12-13.md#outcome). Fixed in #812 and verified by CI on 4b0354d6.
 - [ ] **P1** - PR #812 at `b21fd78f` can report protection before applying the strict runtime on Android, omit the Linux bridge check, and silently accept a failed guard release in Headless. Startup also resolves profiles before installing the guard. [Lifecycle review](phase-super-strict-mode-2026-12-13.md#outcome).
 
 - [ ] **P2** - Super-strict mode gaps at `b5d101ba`: Full Traffic retains `direct` rules and `IpIsPrivate -> direct`; `TunSettings.StrictRoute` is hardcoded `false`; `LinuxFirewallManager`/`MacFirewallManager` are crash-only without TUN allow or `forward`/`bridge` coverage; Windows `FirewallManager` is per-app only; `HealthMonitor` can fail-open DNS; Android `VpnRouterService` applies per-app filters and lacks API 29+ lockdown verification. [Super-strict mode plan](phase-super-strict-mode-2026-12-13.md).

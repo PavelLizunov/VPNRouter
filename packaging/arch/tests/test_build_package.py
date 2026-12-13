@@ -773,6 +773,11 @@ class TestLicensesAndNotices(unittest.TestCase):
             (ARCH_DIR / Path(build_package.RESOLVED_POLICY).name).read_bytes(),
         )
         self.assertIn("49-vpnrouter-headless-resolved.rules", pkg_shas)
+        for path, (name, mode) in build_package.STRICT_FILES.items():
+            payload = fake_work / "stage" / path
+            self.assertEqual(payload.read_bytes(), (ARCH_DIR / name).read_bytes())
+            self.assertEqual(payload.stat().st_mode & 0o777, mode)
+            self.assertEqual(pkg_shas[name], hashlib.sha256(payload.read_bytes()).hexdigest())
 
         # 4. Assert verify_license_evidence was called after manifest generation
         self.assertEqual(len(verified_payloads), 1)
@@ -995,7 +1000,28 @@ class TestReadelfAndPackageInspection(unittest.TestCase):
             (ti_sample, file_data),
             (ti_manifest, manifest_bytes),
         ]
+        for path, (name, mode) in build_package.STRICT_FILES.items():
+            member = tarfile.TarInfo(path)
+            member.mode = mode
+            entries.append((member, (ARCH_DIR / name).read_bytes()))
         return _create_tar_bytes(entries)
+
+    def test_inspect_package_rejects_tampered_strict_files(self) -> None:
+        for path, (name, mode) in build_package.STRICT_FILES.items():
+            source = (ARCH_DIR / name).read_bytes()
+            for actual_mode, data in ((mode, source + b"#changed"), (0o644 if mode != 0o644 else 0o755, source)):
+                with self.subTest(path=path, mode=actual_mode):
+                    member = tarfile.TarInfo(path)
+                    member.mode = actual_mode
+                    archive = _create_tar_bytes([(member, data)])
+
+                    def fake_run(cmd, **kwargs):
+                        Path(cmd[2]).write_bytes(archive)
+                        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+                    with mock.patch("shutil.which", return_value="/bin/bsdtar"), mock.patch("subprocess.run", side_effect=fake_run):
+                        with self.assertRaisesRegex(ValueError, "Unexpected Super-strict package file"):
+                            build_package.inspect_package(self.tmp / "tampered.pkg.tar.zst", self.tmp)
 
     def test_inspect_package_positive_synthetic_fixture_pass(self) -> None:
         """Verify inspect_package passes on valid synthetic package fixture with manifest and root tar."""

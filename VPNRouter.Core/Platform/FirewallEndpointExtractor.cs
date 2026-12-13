@@ -171,7 +171,10 @@ internal static class FirewallEndpointExtractor
         ILogger? logger = null)
     {
         var log = logger ?? Log.Logger;
-        resolveHost ??= host => UnixFirewallServerIps.ResolveHost(host, log, "SuperStrict");
+        resolveHost ??= host => OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid() &&
+            File.Exists(Linux.LinuxFirewallManager.StrictOwner)
+                ? Linux.LinuxFirewallManager.ResolveFirstHop(host)
+                : UnixFirewallServerIps.ResolveHost(host, log, "SuperStrict");
         cachePath ??= Path.Combine(AppPaths.DataDir, CacheFileName);
 
         var root = JsonNode.Parse(configJson) as JsonObject

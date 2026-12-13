@@ -162,6 +162,13 @@ jobs:
           chmod 755 "$PKG/usr/libexec/vpnrouter-update-helper"
           chmod 644 "$PKG/usr/share/polkit-1/actions/com.vpnrouter.update.policy"
 
+          install -Dm755 packaging/arch/vpnrouter-super-strict "$PKG/usr/lib/vpnrouter/super-strict"
+          install -Dm644 packaging/arch/vpnrouter-super-strict.service "$PKG/usr/lib/systemd/system/vpnrouter-super-strict.service"
+          install -Dm644 packaging/arch/vpnrouter-super-strict.conf "$PKG/usr/lib/systemd/system/sysinit.target.d/vpnrouter-super-strict.conf"
+          install -dm755 "$PKG/etc/sudoers.d"
+          sed 's/^%wheel /%sudo /' packaging/arch/vpnrouter-super-strict.sudoers > "$PKG/etc/sudoers.d/vpnrouter-super-strict"
+          chmod 440 "$PKG/etc/sudoers.d/vpnrouter-super-strict"
+          install -m755 packaging/linux/prerm "$PKG/DEBIAN/prerm"
           sed 's/\r$//' packaging/linux/postinst > "$PKG/DEBIAN/postinst"
           sed 's/\r$//' packaging/linux/postrm   > "$PKG/DEBIAN/postrm"
           chmod 755 "$PKG/DEBIAN/postinst" "$PKG/DEBIAN/postrm"
@@ -177,7 +184,7 @@ jobs:
           Section: net
           Priority: optional
           Architecture: amd64
-          Depends: libx11-6, libice6, libsm6, libfontconfig1, libicu70 | libicu71 | libicu72 | libicu74 | libicu76 | libicu78, policykit-1 | polkitd, nftables
+          Depends: libx11-6, libice6, libsm6, libfontconfig1, libicu70 | libicu71 | libicu72 | libicu74 | libicu76 | libicu78, policykit-1 | polkitd, nftables, python3, sudo, systemd
           Recommends: libayatana-appindicator3-1
           Maintainer: NiniTux <noreply@example.invalid>
           Installed-Size: ${SIZE_KB}
