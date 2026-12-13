@@ -84,6 +84,9 @@ jobs:
           restore-keys: |
             nuget-${{ runner.os }}-
 
+      - name: Check privileged helper contracts
+        run: bash packaging/macos/tests/run-tests.sh
+
       - name: Build macOS DMG + ZIP
         run: |
           chmod +x ./build-mac.sh

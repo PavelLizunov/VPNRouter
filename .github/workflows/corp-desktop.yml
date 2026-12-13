@@ -1,0 +1,40 @@
+name: Corp desktop packages
+on:
+  pull_request:
+    branches: [business]
+  push:
+    branches: [business]
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, rid: win-x64 }
+          - { os: ubuntu-22.04, rid: linux-x64 }
+          - { os: macos-15, rid: osx-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Inspect runner and SDK
+        run: python3 .github/scripts/report-test-sdk.py
+      - name: Build and validate credential-free package
+        shell: bash
+        run: python3 tools/build-corp.py "${{ matrix.rid }}" 0.0.0-r1 "$SOURCE" "$RUNNER_TEMP/corp"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: corp-smoke-${{ matrix.rid }}-${{ env.SOURCE }}
+          path: ${{ runner.temp }}/corp/
+          if-no-files-found: error
+          retention-days: 5

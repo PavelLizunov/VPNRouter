@@ -18,6 +18,26 @@ public sealed class BusinessDefaultsTests
         "\nvless://reserve-udp@192.0.2.2:2443?security=tls&type=tcp#Reserve-UDP";
 
     [Theory]
+    [InlineData("security=unknown")]
+    [InlineData("security=none")]
+    [InlineData("encryption=unsupported")]
+    [InlineData("pqv=unsupported")]
+    [InlineData("mldsa65_verify=unsupported")]
+    public void BusinessVless_UnsupportedOrAmbiguousOptionsAreNeverSilentlyDropped(string option)
+    {
+        var uri = SampleConnection.Replace("#Pilot", "&" + option + "#Pilot");
+        Assert.Throws<UnsupportedServerOptionException>(() => VlessUriParser.Parse(uri));
+        Assert.ThrowsAny<Exception>(() => BusinessClientConfiguration.ValidateResponse(uri));
+    }
+
+    [Fact]
+    public void BusinessVless_ExplicitNoEncryptionRetainsTransportSecurity()
+    {
+        var uri = SampleConnection.Replace("#Pilot", "&encryption=none#Pilot");
+        Assert.Equal("tls", Assert.Single(BusinessDefaults.ParseConnection(uri)).Security);
+    }
+
+    [Theory]
     [InlineData("Shared", "Shared")]
     [InlineData("Shared", "shared")]
     [InlineData("", "")]

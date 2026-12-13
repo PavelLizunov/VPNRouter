@@ -103,7 +103,18 @@ public partial class VpnEngine
                 throw new OperationCanceledException("The originating probe is no longer current.");
             if (_singBox is { } current)
             {
-                bool Retire() => current.TryRetireForReplacement(probeChild, probeCt);
+                Action? armFirewall = null;
+                if (OperatingSystem.IsWindows() && !_superStrictRequested && !_retainReplacementFirewall &&
+                    _activeProfile?.BlockOnVpnFail == true && _firewall is { } firewall)
+                {
+                    armFirewall = () =>
+                    {
+                        firewall.EnableBlockRules();
+                        _retainReplacementFirewall = true;
+                    };
+                }
+
+                bool Retire() => current.TryRetireForReplacement(probeChild, probeCt, armFirewall);
                 bool retired = _healthMonitor?.TryRetireForFailover(Retire) ?? Retire();
                 if (!retired)
                     throw new InvalidOperationException("The current tunnel stop was not confirmed.");

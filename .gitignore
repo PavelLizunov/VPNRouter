@@ -82,6 +82,7 @@ tools/*
 !tools/build-installer.ps1
 !tools/build-business.ps1
 !tools/build-business-update.ps1
+!tools/build-corp.py
 
 # Individual Business build inputs are secret-bearing and stay outside Git.
 *.business-connection.txt

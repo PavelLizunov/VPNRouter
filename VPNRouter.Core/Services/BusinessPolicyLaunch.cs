@@ -45,7 +45,7 @@ internal sealed class BusinessPolicyLaunch : IDisposable
             root["log"] = new JsonObject
             {
                 ["disabled"] = false, ["level"] = "info", ["timestamp"] = false,
-                ["output"] = LogPath
+                ["output"] = OperatingSystem.IsMacOS() ? string.Empty : LogPath
             };
             var bytes = Encoding.UTF8.GetBytes(root.ToJsonString());
             ConfigurationDigest = Convert.ToHexString(SHA256.HashData(bytes));
@@ -78,6 +78,31 @@ internal sealed class BusinessPolicyLaunch : IDisposable
     internal bool IsOwnedLive(IProcessHandle? handle) => Volatile.Read(ref _disposed) == 0 &&
         Handle != null && ReferenceEquals(Handle, handle) && !Handle.HasExited;
 
+    // macOS routes the privileged process log to its launcher's stderr.
+    // Observe it before Start so even an immediate acknowledgement is captured.
+    private volatile bool _privilegedStarted;
+
+    internal void ObservePrivilegedStartup(string line)
+    {
+        if (!_privilegedStarted && IsPrivilegedAcknowledgement(line)) _privilegedStarted = true;
+    }
+
+    internal static bool IsPrivilegedAcknowledgement(string line)
+    {
+        // With output="" the pinned core writes INFO[0000] to stderr, even
+        // when timestamp=false. Only the level may have ANSI color codes.
+        const string plain = "INFO[";
+        const string cyan = "\u001b[36mINFO\u001b[0m[";
+        if (line.Length > 256) return false;
+        var start = line.StartsWith(plain, StringComparison.Ordinal) ? plain.Length
+            : line.StartsWith(cyan, StringComparison.Ordinal) ? cyan.Length : -1;
+        if (start < 0) return false;
+        var end = line.IndexOf(']', start);
+        if (end - start is < 4 or > 10 || line.AsSpan(start, end - start).ContainsAnyExceptInRange('0', '9'))
+            return false;
+        return IsAcknowledgement("INFO" + line[(end + 1)..]);
+    }
+
     internal async Task WaitForAcknowledgementAsync(Func<bool> isCurrent, CancellationToken ct,
         TimeSpan? timeout = null, TimeProvider? clock = null)
     {
@@ -91,7 +116,7 @@ internal sealed class BusinessPolicyLaunch : IDisposable
                 linked.Token.ThrowIfCancellationRequested();
                 if (!isCurrent() || Handle == null || Handle.HasExited)
                     throw new InvalidDataException("Business core launch is no longer current.");
-                if (ReadAcknowledgement())
+                if (OperatingSystem.IsMacOS() ? _privilegedStarted : ReadAcknowledgement())
                 {
                     linked.Token.ThrowIfCancellationRequested();
                     if (!isCurrent() || Handle.HasExited)

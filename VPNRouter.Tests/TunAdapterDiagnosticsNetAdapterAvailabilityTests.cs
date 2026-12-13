@@ -451,6 +451,33 @@ public sealed class TunAdapterDiagnosticsNetAdapterAvailabilityTests
     }
 
     [Fact]
+    public async Task PreStartCleanup_IncompleteRegistryOnlyConnection_DoesNotDisableOrRemoveDevice()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows-only PnP behavior.");
+
+        var fake = new FakeProcessRunner();
+        fake.OnRun(IsNetshEnumeration, Ok("Enabled  Connected  Dedicated  Ethernet\r\n"));
+        fake.OnRun(IsGetNetAdapterResolve,
+            new ProcessResult(1, "", "No matching adapter", TimeSpan.FromMilliseconds(5), false));
+        var lookedUpNames = new List<string>();
+
+        await WithFakeAsync(fake, removalAvailable: true,
+            async () => await TunAdapterDiagnostics.PreStartCleanupAsync(null, "test.incomplete-connection"),
+            nativeLookup: name =>
+            {
+                lookedUpNames.Add(name);
+                return WindowsPnpDeviceManager.FindNetworkAdapterInstanceIds(name,
+                    () => [new("{55555555-5555-5555-5555-555555555555}", "VPNRouter-TUN", null)],
+                    () => [], () => []);
+            });
+
+        Assert.Equal("VPNRouter-TUN", Assert.Single(lookedUpNames));
+        Assert.Single(fake.RunCalls, IsGetNetAdapterResolve);
+        Assert.DoesNotContain(fake.RunCalls, IsNetshDisable);
+        Assert.DoesNotContain(fake.RunCalls, call => call.ExecutablePath == "pnputil.exe");
+    }
+
+    [Fact]
     public async Task ObservedAdapter_NativeLookupReturnsNoId_FailsBeforeDisable()
     {
         if (!OperatingSystem.IsWindows()) return;

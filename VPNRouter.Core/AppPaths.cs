@@ -60,7 +60,7 @@ public static class AppPaths
         var installed = new FileInfo(deployed);
         if (!bundle.Exists || bundle.FullName == installed.FullName) return deployed;
         if (!installed.Exists || installed.Length != bundle.Length) return bundled;
-        if (OperatingSystem.IsWindows() && ProductEdition.IsBusiness && !HaveSameContents(bundle, installed))
+        if (ProductEdition.IsBusiness && !HaveSameContents(bundle, installed))
             return bundled;
         return deployed;
     }
@@ -303,12 +303,12 @@ public static class AppPaths
         if (OperatingSystem.IsMacOS())
             return Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                "Library", "Application Support", "VPNRouter");
+                "Library", "Application Support", ProductEdition.DataDirectoryName);
 
         var xdg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
         return Path.Combine(
             !string.IsNullOrEmpty(xdg) ? xdg : Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config"),
-            "vpnrouter");
+            ProductEdition.IsBusiness ? "vpnrouter-business" : "vpnrouter");
     }
 }

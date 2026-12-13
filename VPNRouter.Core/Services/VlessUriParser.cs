@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.Web;
 using VPNRouter.Core.Models;
 
@@ -38,7 +39,7 @@ public static class VlessUriParser
             Port = port,
             Uuid = uuid,
             Flow = query["flow"] ?? string.Empty,
-            Security = query["security"] ?? "tls",
+            Security = ReadSecurity(query),
             OutboundId = query["outbound"] ?? string.Empty,
             DetourVia = query["detour"] ?? string.Empty
         };
@@ -175,5 +176,24 @@ public static class VlessUriParser
         if (host.StartsWith('[') && host.EndsWith(']') && host.Length > 2)
             return host[1..^1];
         return host;
+    }
+
+    private static string ReadSecurity(NameValueCollection query)
+    {
+        var flags = query.GetValues(null) ?? [];
+        if (query.AllKeys.OfType<string>().Concat(flags).Any(VlessSecurityOptions.IsPostQuantumVerification))
+            throw new UnsupportedServerOptionException(VlessSecurityOptions.PostQuantumVerification);
+
+        var encryption = query.GetValues("encryption");
+        if (flags.Contains("encryption", StringComparer.OrdinalIgnoreCase) ||
+            (encryption != null && (encryption is not [var value] || !VlessSecurityOptions.IsNone(value))))
+            throw new UnsupportedServerOptionException(VlessSecurityOptions.Encryption);
+
+        var security = query.GetValues("security");
+        if (flags.Contains("security", StringComparer.OrdinalIgnoreCase) || security?.Length > 1)
+            throw new UnsupportedServerOptionException(VlessSecurityOptions.Security);
+        if (security == null) return "tls";
+        VlessSecurityOptions.ReadMode(security[0]);
+        return security[0];
     }
 }
