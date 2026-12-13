@@ -18,6 +18,34 @@ namespace VPNRouter.Tests;
 
 public sealed class BusinessWindowTests
 {
+    [AvaloniaFact]
+    public void SavedSuperStrictMode_DisablesOrdinaryModesButKeepsItsOwnSwitchAvailable()
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings();
+        BusinessDefaults.Apply(settings, BusinessDefaultsTests.MultiServerConnection, BusinessBootstrap.ReadRules());
+        settings.App.SuperStrictMode = true;
+        settings.App.BusinessServerSelectionMode = BusinessServerSelectionMode.Manual;
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(store);
+        var window = CreateWindow(vm, 340);
+        window.Show();
+        try
+        {
+            window.FindControl<Button>("BusinessModeMenuButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            var panel = window.FindControl<Border>("BusinessModePanel")!;
+            var modes = panel.GetVisualDescendants().OfType<RadioButton>().ToArray();
+            Assert.Equal(2, modes.Length);
+            Assert.All(modes, mode => Assert.False(mode.IsEffectivelyEnabled));
+            var strict = window.FindControl<CheckBox>("BusinessSuperStrictMode")!;
+            Assert.True(strict.IsChecked);
+            Assert.True(strict.IsEffectivelyVisible);
+            Assert.True(strict.IsEffectivelyEnabled);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaTheory]
     [InlineData(420)]
     [InlineData(340)]

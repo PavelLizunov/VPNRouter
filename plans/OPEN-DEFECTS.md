@@ -26,6 +26,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P2** - RESOLVED in source by combining the three conditions in #815. At 85826324 the two hidden Corp mode buttons remain enabled while connected. See BusinessWindowTests.cs line 110 and phase-super-strict-corp-2026-12-13.md.
+
 - [x] **P1** - At 066e4103 the disconnected policy blocks hostname lookup and Corp automatic selection probes. Apply the guarded bootstrap and choose only cached policy candidates. See phase-super-strict-corp-2026-12-13.md. RESOLVED in source by the candidate follow-up. Hosted verification pending.
 
 - [x] **P2** - The category-games regression only inspects JSON and cannot catch TUN or mark incompatibility in the bundled core. Exercise a synthetic HTTPS origin in [#813](https://github.com/PavelLizunov/VPNRouter/pull/813). RESOLVED in #813 at 45bac9a1, all 17 checks passed.
