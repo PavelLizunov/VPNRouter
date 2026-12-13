@@ -606,14 +606,14 @@
                                        Text="{Binding #BusinessWindowRoot.Texts.ModeLocked}"/>
                             <StackPanel Spacing="8" IsEnabled="{Binding #BusinessWindowRoot.Texts.CanToggleConnection}"
                                         IsVisible="{Binding !IsConnected}">
-                                <RadioButton GroupName="BusinessMode" IsChecked="{Binding IsSplitTunnel}" IsEnabled="{Binding !IsConnected}">
+                                <RadioButton GroupName="BusinessMode" IsChecked="{Binding IsSplitTunnel}" IsEnabled="{Binding !SuperStrictMode}">
                                     <StackPanel Spacing="2">
                                         <TextBlock Text="{Binding #BusinessWindowRoot.Texts.Split}" TextWrapping="Wrap"/>
                                         <TextBlock Text="{Binding #BusinessWindowRoot.Texts.SplitDescription}" TextWrapping="Wrap" FontSize="11"
                                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
                                     </StackPanel>
                                 </RadioButton>
-                                <RadioButton GroupName="BusinessMode" IsChecked="{Binding !IsSplitTunnel, Mode=OneWay}" IsEnabled="{Binding !IsConnected}">
+                                <RadioButton GroupName="BusinessMode" IsChecked="{Binding !IsSplitTunnel, Mode=OneWay}" IsEnabled="{Binding !SuperStrictMode}">
                                     <StackPanel Spacing="2">
                                         <TextBlock Text="{Binding #BusinessWindowRoot.Texts.FullCompact}" TextWrapping="Wrap"/>
                                         <TextBlock Text="{Binding #BusinessWindowRoot.Texts.FullDescription}" TextWrapping="Wrap" FontSize="11"

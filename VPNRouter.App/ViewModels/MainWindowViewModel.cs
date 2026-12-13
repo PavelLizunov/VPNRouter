@@ -609,6 +609,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             _businessPolicy?.Start();
             DetectServiceManagedVpn();
+            RestoreDisconnectedGuard();
 
             if (!ProductEdition.IsBusiness || UpdateVm.CanCheckUpdates) _ = UpdateVm.CheckOnStartupAsync();
 

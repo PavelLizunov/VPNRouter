@@ -162,7 +162,8 @@ internal static class FirewallEndpointExtractor
         ILogger? logger = null)
     {
         var log = logger ?? Log.Logger;
-        resolveHost ??= host => OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid() &&
+        resolveHost ??= host => OperatingSystem.IsAndroid() ? StrictFirstHopDns.Resolve(host)
+            : OperatingSystem.IsLinux() &&
             File.Exists(Linux.LinuxFirewallManager.StrictOwner)
                 ? Linux.LinuxFirewallManager.ResolveFirstHop(host)
                 : UnixFirewallServerIps.ResolveHost(host, log, "SuperStrict");
@@ -197,7 +198,7 @@ internal static class FirewallEndpointExtractor
                     }
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not SuperStrictGuardUnavailableException)
             {
                 log.Warning(ex, "[SuperStrict] Host resolution failed for {Host}; checking cached endpoint IPs", trimmed);
             }

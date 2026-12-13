@@ -21,12 +21,13 @@ public sealed class BusinessAutoConnectTests
         new(false, 0, null, "synthetic", phase);
 
     private static MainWindowViewModel CreateVm(
-        out InMemorySettingsStore store, bool automatic = true)
+        out InMemorySettingsStore store, bool automatic = true, bool strict = false)
     {
         store = new InMemorySettingsStore();
         var settings = new AppSettings();
         BusinessDefaults.Apply(settings, BusinessDefaultsTests.MultiServerConnection,
             BusinessBootstrap.ReadRules());
+        settings.App.SuperStrictMode = strict;
         settings.App.BusinessServerSelectionMode = automatic
             ? BusinessServerSelectionMode.Automatic
             : BusinessServerSelectionMode.Manual;
@@ -36,6 +37,32 @@ public sealed class BusinessAutoConnectTests
         {
             ExternalTunnelOwned = static () => false,
         };
+    }
+
+    [AvaloniaFact]
+    public async Task StrictAutomaticConnect_UsesCachedPolicyChoiceWithoutDirectTraffic()
+    {
+        using var vm = CreateVm(out var store, strict: true);
+        var saves = store.SaveCount;
+        var probes = 0;
+        vm.BusinessServerVerifier = (_, _, _) => { probes++; return Task.FromResult(Failed()); };
+        vm.RefreshBusinessSubscriptionBeforeConnect = _ => { probes++; return Task.CompletedTask; };
+        AppSettings? captured = null;
+        vm.BusinessConnectStart = (settings, _, _) =>
+        {
+            captured = settings;
+            return Task.FromResult((Task.CompletedTask,
+                VPNRouter.App.ViewModels.Internals.TwoPhaseStartOutcome.Connected));
+        };
+        vm.StartBusinessAutoSelectionIfConfigured();
+        await vm.ToggleConnectionCommand.ExecuteAsync(null);
+        Assert.Equal(0, probes);
+        Assert.NotNull(captured);
+        Assert.True(captured.App.SuperStrictMode);
+        Assert.True(captured.Vless.IsTransientBusinessSelection);
+        Assert.False(captured.Vless.AutoSelectBestServer);
+        Assert.Contains(vm.Servers, row => row.Name == captured.Vless.ActiveServer);
+        Assert.Equal(saves, store.SaveCount);
     }
 
     [AvaloniaFact]

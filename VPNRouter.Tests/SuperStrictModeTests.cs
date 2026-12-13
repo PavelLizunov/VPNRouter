@@ -467,6 +467,11 @@ public class SuperStrictModeTests : IDisposable
             cachePath: cachePath);
         Assert.Contains("203.0.113.77", cachedJson);
 
+        Assert.Throws<SuperStrictGuardUnavailableException>(() =>
+            FirewallEndpointExtractor.PinUnderlayHostnames(chainedConfig,
+                resolveHost: _ => throw new SuperStrictGuardUnavailableException("restore failed"),
+                cachePath: cachePath));
+
         // Unresolvable host with no cache fails closed
         Assert.Throws<InvalidOperationException>(() =>
             FirewallEndpointExtractor.PinUnderlayHostnames(
@@ -679,6 +684,70 @@ public class SuperStrictModeTests : IDisposable
         Assert.Equal(SuperStrictStatus.Unverified, SuperStrictPolicy.EvaluateStatus(true, false, true));
         Assert.Equal(SuperStrictStatus.NetworkBlocked, SuperStrictPolicy.EvaluateStatus(true, true, false));
         Assert.Equal(SuperStrictStatus.Protected, SuperStrictPolicy.EvaluateStatus(true, true, true));
+    }
+
+    [Fact]
+    public void Bootstrap_ReservesOneHttpsFlowAndRevokesItOnTimeout()
+    {
+        var guard = new RecordingGuard();
+        var closed = new SuperStrictGuardSpec("tun0", true, []);
+        Assert.Throws<TimeoutException>(() => StrictFirstHopDns.WithBootstrapPermission(
+            guard, closed, 49152, () => throw new TimeoutException()));
+        var temporary = Assert.Single(guard.Plans, p => p.BootstrapSourcePort != null);
+        Assert.Equal(closed with { BootstrapSourcePort = 49152 }, temporary);
+        Assert.Same(closed, guard.Plans.Last());
+        var flow = Assert.Single(WindowsSuperStrictWfpGuard.BuildFilterPlan(temporary, null),
+            f => f.RemoteAddress != null);
+        Assert.Equal(IPAddress.Parse("1.1.1.1"), flow.RemoteAddress);
+        Assert.True(flow.Temporary);
+        Assert.Equal(Environment.ProcessPath, flow.AppExecutablePath);
+        Assert.Equal((ushort)49152, flow.LocalPort);
+        Assert.Equal((ushort)443, flow.RemotePort);
+        Assert.Equal((byte)6, flow.Protocol);
+        Assert.Contains("proto tcp from any port 49152 to 1.1.1.1 port 443",
+            MacFirewallManager.BuildSuperStrictRules(temporary));
+        Assert.DoesNotContain("1.1.1.1", MacFirewallManager.BuildSuperStrictRules(closed));
+        Assert.DoesNotContain(WindowsSuperStrictWfpGuard.BuildFilterPlan(closed, null), f => f.RemoteAddress != null);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Bootstrap_RejectsUnverifiedPermitOrRestore(int failure)
+    {
+        var guard = new RecordingGuard { Failure = failure };
+        var called = false;
+        Assert.Throws<SuperStrictGuardUnavailableException>(() => StrictFirstHopDns.WithBootstrapPermission(
+            guard, new SuperStrictGuardSpec("tun0", true, []), 49152, () => { called = true; return []; }));
+        Assert.Equal(failure == 2, called);
+        Assert.Null(guard.Plans.Last().BootstrapSourcePort);
+    }
+
+    [Fact]
+    public void Bootstrap_AcceptsOnlySuccessfulResponsesAndRequestedAddressFamily()
+    {
+        const string json = """
+            {"Status":0,"Answer":[{"type":5,"data":"alias.test"},{"type":1,"data":"203.0.113.3"},
+                {"type":28,"data":"2001:db8::4"},{"type":1,"data":"2001:db8::5"}]}
+            """;
+        Assert.Equal("203.0.113.3", Assert.Single(StrictFirstHopDns.ReadAnswers(json, 1)));
+        Assert.Equal("2001:db8::4", Assert.Single(StrictFirstHopDns.ReadAnswers(json, 28)));
+        Assert.Empty(StrictFirstHopDns.ReadAnswers(json.Replace("Status\":0", "Status\":3"), 1));
+    }
+
+    private sealed class RecordingGuard : ISuperStrictFirewall
+    {
+        public int Failure { get; init; }
+        public List<SuperStrictGuardSpec> Plans { get; } = [];
+        public bool SupportsSuperStrict() => true;
+        public bool IsSuperStrictActive() => true;
+        public bool VerifySuperStrictActive() => true;
+        public bool ReleaseSuperStrict() => throw new InvalidOperationException();
+        public SuperStrictGuardResult ApplySuperStrict(SuperStrictGuardSpec spec)
+        {
+            Plans.Add(spec);
+            return new(true, Plans.Count != Failure);
+        }
     }
 
     private sealed class FakeWfpBackend : IWfpGuardBackend

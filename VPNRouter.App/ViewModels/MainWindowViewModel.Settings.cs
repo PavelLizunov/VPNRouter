@@ -576,6 +576,7 @@ public partial class MainWindowViewModel
 
     partial void OnSuperStrictModeChanged(bool value)
     {
+        if (value && !_isLoadingUI) CancelBusinessAutoSelection();
         if (!_isLoadingUI) _ = ChangeSuperStrictModeAsync(value);
     }
 
@@ -658,8 +659,33 @@ public partial class MainWindowViewModel
         Avalonia.Threading.Dispatcher.UIThread.Post(() => UpdateSuperStrictStatus(state));
     }
 
+    private void RestoreDisconnectedGuard()
+    {
+        if (!SuperStrictMode || IsConnected || IsServiceManagedVpn || _engine.HasActiveTunnel) return;
+        try
+        {
+            // Reserve the TUN during startup so a second process cannot lose its dial permissions.
+            if (OperatingSystem.IsMacOS() && System.Net.NetworkInformation.NetworkInterface
+                .GetAllNetworkInterfaces().Any(n => n.Name == "utun99")) return;
+            using var reservation = new TunOwnershipLock(_logger);
+            if (!OperatingSystem.IsMacOS() && (!reservation.TryAcquireExclusive() || !reservation.HasOwnership)) return;
+            var result = _engine.EnsureSuperStrictGuardArmed(_settings);
+            UpdateSuperStrictStatus(result.Applied && result.Verified
+                ? _engine.SuperStrictState : SuperStrictStatus.Unverified);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning("[VM] Cannot restore Super-strict protection ({ErrorType})", ex.GetType().Name);
+            UpdateSuperStrictStatus(SuperStrictStatus.Unverified);
+        }
+    }
+
+    private SuperStrictStatus _displayedStrictState;
+
     private void UpdateSuperStrictStatus(SuperStrictStatus state)
     {
+        if (SuperStrictMode && state == SuperStrictStatus.Off) state = SuperStrictStatus.Unverified;
+        _displayedStrictState = state;
         SuperStrictStatusText = state switch
         {
             SuperStrictStatus.Protected => Strings.SuperStrictStatusProtected,
@@ -667,6 +693,7 @@ public partial class MainWindowViewModel
             SuperStrictStatus.Unverified => Strings.SuperStrictStatusUnverified,
             _ => string.Empty,
         };
+        RaiseSimpleAlertProps();
     }
 
     private void LoadSettingsIntoUI()

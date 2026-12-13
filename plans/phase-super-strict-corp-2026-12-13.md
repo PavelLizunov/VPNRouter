@@ -30,3 +30,9 @@ Exercise the generated category-games policy with the repository-pinned sing-box
 The helper, Linux adapter, lifecycle verification, Debian and Arch integration now match Standard. Corp retains its own setup-dotnet pin, sing-box 1.14.4-vpnctl.3, libcronet and boolean lifecycle contract. The PR job tests the installed grant under builder and the missing-helper case. Aligned manifest packages with PKGBUILD.
 
 Passed 22 scoped Python tests, isolated packet checks for pre-existing TCP, DNS over IPv4 and IPv6, marked UDP endpoint scope, NAT, bridging, TUN removal and recreation, boot and release. Shell syntax, sudoers parsing, workflow YAML, the HTTPS harness and embedded server syntax and git diff checks passed. Hosted execution of the generated TLS fixture and package installation is pending. A synthetic origin cannot establish what the public Epic service sees.
+
+## Candidate follow-up
+
+All 17 checks passed for #813 at 45bac9a1. The installed helper and isolated HTTPS checks completed. Port the verified-scope first-hop DNS change and restart handling to Corp. Keep the automatic selection limited to accepted Corp choices without pre-tunnel probing and preserve manual and portal policy. Cover selection with a fake verifier, check XML and git diff, then run the Corp CI gate. No cross-branch merge or Corp release.
+
+Implemented guarded address lookup, disconnected startup restoration, effective status and cached Corp automatic selection. Added failure and rollback tests plus a synthetic Corp connection with no direct verifier or feed calls. XML parsing, shared DNS and WFP parity with Standard and git diff checks passed. Hosted execution is pending.
