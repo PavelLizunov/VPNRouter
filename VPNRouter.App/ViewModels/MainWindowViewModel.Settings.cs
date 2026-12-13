@@ -569,7 +569,7 @@ public partial class MainWindowViewModel
         var wasPending = HasPendingAppChanges;
         var revision = _routingSettingsRevision;
         var serviceManaged = IsServiceManagedVpn;
-        SuperStrictErrorText = string.Empty;
+        SetStrictError(StrictError.None);
         try
         {
             if (!CanToggleConnection || SafeMode.Enabled)
@@ -596,7 +596,7 @@ public partial class MainWindowViewModel
                         {
                             if (guard.Applied && !await Task.Run(_engine.ReleaseSuperStrictGuard))
                             {
-                                SuperStrictErrorText = Strings.SuperStrictStatusUnverified;
+                                SetStrictError(StrictError.Unverified);
                                 return;
                             }
                             throw new InvalidOperationException("Could not verify the firewall policy.");
@@ -632,7 +632,7 @@ public partial class MainWindowViewModel
                 }
             }
             if (revision == _routingSettingsRevision) HasPendingAppChanges = wasPending;
-            SuperStrictErrorText = Strings.ApplyFailed;
+            SetStrictError(StrictError.ApplyFailed);
             UpdateSuperStrictStatus(previous ? SuperStrictStatus.Unverified : _engine.SuperStrictState);
         }
     }
@@ -664,18 +664,31 @@ public partial class MainWindowViewModel
     }
 
     private SuperStrictStatus _displayedStrictState;
+    private enum StrictError { None, Unverified, ApplyFailed }
+    private StrictError _strictError;
+
+    public string SuperStrictErrorText => _strictError switch
+    {
+        StrictError.Unverified => Strings.SuperStrictStatusUnverified,
+        StrictError.ApplyFailed => Strings.ApplyFailed,
+        _ => string.Empty,
+    };
+
+    private void SetStrictError(StrictError error) =>
+        SetProperty(ref _strictError, error, nameof(SuperStrictErrorText));
+
+    public string SuperStrictStatusText => _displayedStrictState switch
+    {
+        SuperStrictStatus.Protected => Strings.SuperStrictStatusProtected,
+        SuperStrictStatus.NetworkBlocked => Strings.SuperStrictStatusBlocked,
+        SuperStrictStatus.Unverified => Strings.SuperStrictStatusUnverified,
+        _ => string.Empty,
+    };
 
     private void UpdateSuperStrictStatus(SuperStrictStatus state)
     {
         if (SuperStrictMode && state == SuperStrictStatus.Off) state = SuperStrictStatus.Unverified;
-        _displayedStrictState = state;
-        SuperStrictStatusText = state switch
-        {
-            SuperStrictStatus.Protected => Strings.SuperStrictStatusProtected,
-            SuperStrictStatus.NetworkBlocked => Strings.SuperStrictStatusBlocked,
-            SuperStrictStatus.Unverified => Strings.SuperStrictStatusUnverified,
-            _ => string.Empty,
-        };
+        SetProperty(ref _displayedStrictState, state, nameof(SuperStrictStatusText));
         RaiseSimpleAlertProps();
     }
 
