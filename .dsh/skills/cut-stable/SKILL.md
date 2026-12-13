@@ -1,6 +1,6 @@
 ---
 name: cut-stable
-description: Promote a fully verified rolling -rN candidate to stable vX.Y.Z. Uses exact-tag CI, 18-asset validation, fixed-WINBRAT update and connection gates, and never touches the development workstation's VPN installation.
+description: Promote a fully verified rolling -rN candidate to stable vX.Y.Z. Uses exact-tag CI, 24-asset validation, fixed-WINBRAT update and connection gates, and never touches the development workstation's VPN installation.
 whenToUse: The latest -rN passed all hard gates and the user explicitly said cut, ok, promote, or otherwise authorized the stable release. Stable cut is never autonomous.
 ---
 
@@ -25,9 +25,10 @@ provisioning SDKs, resizing resources, or cleaning shared caches.
 2. Release build and full regression suite pass with the pinned SDK on an
    authorized preflighted build worker.
 3. Exact candidate commit CI is green for tests, Windows update integration,
-   macOS, Linux, Android, APT and release integrity.
-4. The published candidate has exactly 18 canonical files: 6 Windows,
-   4 macOS, 6 Linux and 2 Android ARM64 assets.
+   macOS, Linux, Android, three Corp packages, APT and release integrity.
+4. The published candidate has exactly 24 canonical files across all seven
+   [release targets](../../../docs/release-strategy.md#canonical-inventory).
+   Confirm the annotated candidate tag binds the accepted Business commit.
 5. `tools/post-ship-verify.ps1 -Version X.Y.Z-rN` returns PASS.
 6. The mandatory previous-stable to candidate live-update gate below returns
    PASS, including two connection cycles.
@@ -99,14 +100,14 @@ check.
 python .github/scripts/prepare_release.py vX.Y.Z --from-candidate vX.Y.Z-rN --notes <notes-file>
 ```
 
-Record the stable tag, SHA and run IDs. Follow
+Record the stable tag, both source SHAs and run IDs. Follow
 [release strategy](../../../docs/release-strategy.md) for signing and recovery.
 Mirror the immutable stable tag only when explicitly requested, with the
 configured mirror and GitHub-equivalent SHA verified.
 
 ## Prepublication gate
 
-Require the successful preparation command, all 18 canonical assets, checksums
+Require the successful preparation command, all 24 canonical assets, checksums
 and both Windows True Split bundles. Run the exact-tag prepublication strict
 command in [ship-rolling-candidate](../ship-rolling-candidate/SKILL.md) with
 this stable SHA and tag. Inspect the exact-tag Sign Windows run when configured.

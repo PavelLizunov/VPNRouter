@@ -18,10 +18,10 @@ if ($Strict) {
     }
     if (-not $IgnoreSkipped) { $IgnoreSkipped = 'characterization-windows' }
     if (-not $RequiredSuccess) {
-        $RequiredSuccess = 'publish=1,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1'
+        $RequiredSuccess = 'publish=1,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1,corp-win-x64=1,corp-linux-x64=1,corp-osx-arm64=1'
     }
     if (-not $RequiredWorkflows) {
-        $RequiredWorkflows = 'Build macOS DMG,Build Android APK,Build Linux AppImage + .deb,Publish APT and Pages,Verify Release Integrity,Auto-Update Integration Test (Windows)'
+        $RequiredWorkflows = 'Build macOS DMG,Build Android APK,Build Linux AppImage + .deb,Build Corp Desktop,Publish APT and Pages,Verify Release Integrity,Auto-Update Integration Test (Windows)'
     }
     $TolerateFailure = $null
 }
@@ -162,6 +162,7 @@ $hardRed = New-Object System.Collections.ArrayList
 $inProgress = New-Object System.Collections.ArrayList
 if ($Strict) {
     $canonical = @{
+        'Build Corp Desktop' = 'build-corp.yml'
         'Build macOS DMG' = 'build-mac.yml'
         'Build Android APK' = 'build-android.yml'
         'Build Linux AppImage + .deb' = 'build-linux.yml'
@@ -171,6 +172,9 @@ if ($Strict) {
         'dotnet test' = 'test.yml'
     }
     $jobOwners = @{
+        'corp-win-x64' = @('build-corp.yml')
+        'corp-linux-x64' = @('build-corp.yml')
+        'corp-osx-arm64' = @('build-corp.yml')
         'build' = @('build-mac.yml', 'build-android.yml', 'build-linux.yml')
         'publish' = @('publish-pages.yml')
         'verify' = @('verify-release-integrity.yml')
@@ -200,7 +204,9 @@ if ($Strict) {
     $selectedJobs = New-Object System.Collections.ArrayList
     foreach ($file in $wanted.Keys) {
         $requiredWorkflow = $wanted[$file]
-        $events = if ($file -in @('publish-pages.yml', 'verify-release-integrity.yml')) {
+        $events = if ($file -eq 'build-corp.yml') {
+            @('workflow_dispatch')
+        } elseif ($file -in @('publish-pages.yml', 'verify-release-integrity.yml')) {
             @('release', 'workflow_dispatch')
         } elseif ($file -eq 'test-windows-update.yml') {
             @('push', 'workflow_dispatch', 'release')

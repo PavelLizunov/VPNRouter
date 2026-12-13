@@ -1,6 +1,6 @@
 ---
 name: post-ship-mcp-verify
-description: MANDATORY after every rolling or stable ship. Verifies the shipped Windows binary ONLY on the fixed remote test VM windows-brat (100.115.182.0 / WINBRAT) through tools/brat-verify.ps1 over WinRM — remote brat only, fail-closed. SHA256-checks both Windows ZIPs, requires the exact 16 release assets, deploys + launches on brat, verifies UI state, proxy/HTTPS/UDP dataplane and sanitized lifecycle logs, and reports PASS/FAIL. Never installs, launches, drives, screenshots, or reads app logs on the local dev box. If VM/WinRM/identity is unavailable — STOP, no fallback.
+description: MANDATORY after every rolling or stable ship. Verifies the shipped Windows binary ONLY on the fixed remote test VM windows-brat (100.115.182.0 / WINBRAT) through tools/brat-verify.ps1 over WinRM — remote brat only, fail-closed. SHA256-checks both Windows ZIPs, requires the exact 24 release assets, deploys + launches on brat, verifies UI state, proxy/HTTPS/UDP dataplane and sanitized lifecycle logs, and reports PASS/FAIL. Never installs, launches, drives, screenshots, or reads app logs on the local dev box. If VM/WinRM/identity is unavailable — STOP, no fallback.
 whenToUse: MANDATORY after every rolling or stable ship. Verifies the shipped Windows binary ONLY on the fixed remote test VM windows-brat (100.115.182.0 / WINBRAT) through tools/brat-verify.ps1 over WinRM.
 ---
 
@@ -73,7 +73,7 @@ live behavior is asserted through sanitized semantic UIA results.
 $releaseCommit = gh api "repos/PavelLizunov/VPNRouter/commits/v$v" --jq '.sha'
 if ((git rev-parse HEAD) -ne $releaseCommit) { throw 'Checkout does not match release tag.' }
 if (git status --porcelain --untracked-files=all) { throw 'Checkout is not clean.' }
-powershell -ExecutionPolicy Bypass -File tools/verify-last-commit-ci.ps1 -Commit $releaseCommit -ReleaseTag "v$v" -Repo PavelLizunov/VPNRouter -IgnoreSkipped characterization-windows -RequiredSuccess "publish=1,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1" -RequiredWorkflows "Build macOS DMG,Build Android APK,Build Linux AppImage + .deb,Publish APT and Pages,Verify Release Integrity,Auto-Update Integration Test (Windows)" -Strict
+powershell -ExecutionPolicy Bypass -File tools/verify-last-commit-ci.ps1 -Commit $releaseCommit -ReleaseTag "v$v" -Repo PavelLizunov/VPNRouter -IgnoreSkipped characterization-windows -RequiredSuccess "publish=1,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1,corp-win-x64=1,corp-linux-x64=1,corp-osx-arm64=1" -RequiredWorkflows "Build macOS DMG,Build Android APK,Build Linux AppImage + .deb,Build Corp Desktop,Publish APT and Pages,Verify Release Integrity,Auto-Update Integration Test (Windows)" -Strict
 ```
 
 Strict mode selects the canonical workflow path, exact tag/SHA, allowed event,

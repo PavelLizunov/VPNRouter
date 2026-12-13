@@ -44,19 +44,43 @@ separate milestones.
 
 ## Verification
 
-1. Build - BLOCKED pending hosted CI. Native Windows x64, Linux x64 and
-   macOS arm64 Corp package checks passed at 184c7d45 in #816.
-2. Tests - BLOCKED pending release contracts, mocked coordination, exact
-   inventory, integrity, post-ship checks and the hosted solution suite.
-3. Documentation - BLOCKED pending release strategy and procedure updates.
-4. Review - BLOCKED pending correctness, exposure and recovery review.
-   Independent delegation is unavailable under the owner routing rule.
+1. Build - BLOCKED pending the hosted Standard build. Native Corp packaging
+   passed in #816 at 184c7d45 for Windows x64, Linux x64 and macOS arm64.
+2. Tests - PASS for 32 focused preparation tests, 15 PowerShell inventory
+   cases and three strict gate cases. Hosted solution suite pending.
+3. Documentation - PASS for release strategy, skills, guides, checklist,
+   zone and signing instructions. Parsed the updated skill frontmatter.
+4. Review - PASS for local correctness, artifact exposure and retry checks.
+   Independent review unavailable under the owner routing rule.
 5. UI - N/A. No client UI change or authorized ship in this phase.
-6. Integration - BLOCKED pending dry runs with no production mutations.
-   Mechanical extraction characterization is inapplicable.
+6. Integration - PASS for offline fixtures and native archive inspection.
+   Live publication and hosted tag dispatch have not been performed.
 
 ## Outcome
 
-Planning only. The dependency passed all 21 reported checks at 184c7d45.
-It is ready for review and has not merged into business. Release preparation
-must refuse an unaccepted Corp revision. No merge or publication performed.
+Partial pending hosted verification. [PR #817](https://github.com/PavelLizunov/VPNRouter/pull/817)
+binds the accepted Business commit in the Standard tag, verifies the native
+pins and stages three verified pairs into the existing release draft. Strict
+CI checks every platform job. Publication and post-ship inventory now cover
+24 assets. Existing tagged scripts retain their historical inventory.
+
+The integrity reader passed on the three real 0.0.0-r1 smoke archives and
+sidecars from #816. The synthetic coordinator refused Standard-only staging,
+missing or replaced Corp bytes, an incorrect tag binding and mismatched
+receipt data. Windows inventory checks caught the missing platform and
+wrong event. Updated timestamp handling preserves the exact GitHub text on
+PowerShell 7. Workflow YAML, embedded Python, shell syntax, PowerShell parsing
+and whitespace checks passed.
+
+The provisioned Windows Business client accepts only a stable manifest and
+same-origin package. Its separate server has not changed. Unix delivery is
+administrator-managed. No private input, live feed update, remote install,
+merge, tag or release was used. Merge #816 before using this coordinator.
+Check the actual tag dispatch during the next authorized candidate.
+
+## Implementation baseline
+
+All seven checks passed on 5efd6c97. The Windows post-ship downloader uses
+VPNRouter-* and the strict CI script has a fixed workflow registry. Update
+both alongside preparation and integrity to avoid an unverified Corp path.
+Historical releases use the verification scripts from their tagged trees.

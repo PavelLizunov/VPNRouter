@@ -63,9 +63,11 @@ public sealed class ReleaseSafetyBehaviorTests
     [InlineData("candidate-wrong-channel", "published release with the exact tag and channel")]
     [InlineData("stable-wrong-channel", "published release with the exact tag and channel")]
     [InlineData("wrong-tag", "published release with the exact tag and channel")]
-    [InlineData("missing", "exact expected 18 assets")]
-    [InlineData("extra", "exact expected 18 assets")]
-    [InlineData("duplicate", "exact expected 18 assets")]
+    [InlineData("missing", "exact expected 24 assets")]
+    [InlineData("standard-only", "exact expected 24 assets")]
+    [InlineData("wrong-case", "exact expected 24 assets")]
+    [InlineData("extra", "exact expected 24 assets")]
+    [InlineData("duplicate", "exact expected 24 assets")]
     [InlineData("missing-id", "Incomplete release asset identity")]
     [InlineData("missing-timestamp", "Incomplete release asset identity")]
     [InlineData("zero-size", "Incomplete release asset identity")]
@@ -80,7 +82,10 @@ public sealed class ReleaseSafetyBehaviorTests
             $names = @("VPNRouter-v$Version-win.zip", "VPNRouter-update-v$Version-win.zip", "VPNRouter-Setup-v$Version.exe",
                 "VPNRouter-v$Version-mac.dmg", "VPNRouter-v$Version-mac.zip",
                 "VPNRouter-v$Version-linux.tar.gz", "VPNRouter-v$Version-linux-amd64.deb",
-                "VPNRouter-v$Version-linux-x86_64.AppImage", "VPNRouter-v$Version-android-arm64.apk")
+                "VPNRouter-v$Version-linux-x86_64.AppImage", "VPNRouter-v$Version-android-arm64.apk",
+                "VPNRouterBusiness-update-v$Version-win-x64.zip",
+                "VPNRouterBusiness-v$Version-linux-x64.tar.gz",
+                "VPNRouterBusiness-v$Version-osx-arm64.zip")
             $id = 0
             $assets = @($names | ForEach-Object {
                 foreach ($name in @($_, "$_.sha256")) {
@@ -95,6 +100,8 @@ public sealed class ReleaseSafetyBehaviorTests
                 'stable-wrong-channel' { $release.isPrerelease = $true }
                 'wrong-tag' { $release.tagName = 'v9.9.8' }
                 'missing' { $release.assets = @($assets | Select-Object -Skip 1) }
+                'standard-only' { $release.assets = @($assets | Select-Object -First 18) }
+                'wrong-case' { $release.assets[-1].name = $release.assets[-1].name.ToLowerInvariant() }
                 'extra' { $release.assets += [pscustomobject]@{ name = 'foreign.zip'; id = 99; size = 1; updatedAt = '2026-09-01T00:00:00Z' } }
                 'duplicate' { $release.assets[1] = $release.assets[0] }
                 'missing-id' { $release.assets[0].id = $null }

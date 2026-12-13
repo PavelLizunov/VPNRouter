@@ -89,6 +89,7 @@ class ReleasePreparationTests(unittest.TestCase):
         ]), patch.object(release, "tag_commit", return_value=None), \
                 patch.object(release, "check_source"), patch.object(release, "find_release", return_value=None), \
                 patch.object(release, "signing_configured", return_value=False), \
+                patch.object(release.corp, "resolve", return_value="b" * 40), \
                 patch.object(release, "create_draft", return_value=draft) as create, \
                 patch.object(release, "launch_or_resume", side_effect=stopped) as dispatch:
             calls = unittest.mock.Mock()
@@ -128,8 +129,10 @@ class ReleasePreparationTests(unittest.TestCase):
                     release.wait_for_runs({release.UPDATE: 42}, TAG, SHA, deadline=release.monotonic() + 1)
 
     def test_stable_source_uses_the_verified_candidate_commit(self):
+        assets = [dict(name=name, state="uploaded", size=1, id=i)
+                  for i, name in enumerate(release.expected_inventory(TAG), 1)]
         with patch.object(release, "api", side_effect=[{"commit": {"sha": "b" * 40}}, {"status": "ahead"}]), \
-                patch.object(release, "find_release", return_value={"draft": False, "prerelease": True}), \
+                patch.object(release, "find_release", return_value={"draft": False, "prerelease": True, "assets": assets}), \
                 patch.object(release, "tag_commit", return_value=SHA), \
                 patch.object(release, "command") as command:
             release.check_source("v2.51.5", SHA, None, TAG)
@@ -246,14 +249,15 @@ class ReleasePreparationTests(unittest.TestCase):
                  for line in artifact.splitlines() if line.strip().startswith("VPNRouter-")}
         self.assertEqual(names, release.with_sidecars(release.windows_binaries(TAG)))
 
-    def test_cli_and_integrity_workflow_use_the_same_eighteen_assets(self):
+    def test_cli_and_integrity_workflow_use_the_same_twenty_four_assets(self):
         source = (release.ROOT / ".github/workflows/verify-release-integrity.yml").read_text()
-        checked = {name.replace("${EXPECTED_VERSION}", TAG[1:]) for name in re.findall(r'"(VPNRouter-[^"]+)"', source)
+        checked = {name.replace("${EXPECTED_VERSION}", TAG[1:]) for name in re.findall(r'"(VPNRouter(?:Business)?-[^"]+)"', source)
                    if "${EXPECTED_VERSION}" in name}
         built = release.with_sidecars(release.windows_binaries(TAG))
         for _, suffixes in release.PLATFORM_BUILDS.values():
             built |= release.with_sidecars(f"VPNRouter-{TAG}{suffix}" for suffix in suffixes)
-        self.assertEqual(len(checked), 18)
+        built |= release.with_sidecars(release.corp.binaries(TAG).values())
+        self.assertEqual(len(checked), 24)
         self.assertEqual(checked, built)
 
     def test_platform_producers_name_artifacts_for_the_run_attempt(self):

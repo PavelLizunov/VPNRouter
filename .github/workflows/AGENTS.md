@@ -9,7 +9,7 @@
 
 ## Release asset contract
 
-- A complete release requires 18 total assets: 6 Windows (zip, update zip, installer), 4 macOS, 6 Linux, and 2 Android files.
+- Require all 24 files in the [canonical inventory](../../docs/release-strategy.md#canonical-inventory). The annotated tag binds Standard and Business. Only shared Corp packages may enter the draft.
 - Every binary release artifact must be accompanied by its `.sha256` sidecar.
 
 ## Safety and guidelines

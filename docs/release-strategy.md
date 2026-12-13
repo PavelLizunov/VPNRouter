@@ -25,7 +25,7 @@ released binaries must embed the complete tag version in `AppVersion.Version`, i
 `.dsh/skills/cut-stable/SKILL.md` and
 `.dsh/skills/post-ship-mcp-verify/SKILL.md`.
 
-## Prepare a Standard draft
+## Prepare a coordinated draft
 
 Run the repository command from an exact, clean accepted checkout with Git,
 Python 3.11 or newer and an authenticated GitHub CLI. The account needs release
@@ -39,11 +39,21 @@ python3 .github/scripts/prepare_release.py vX.Y.Z-rN --notes /path/to/release-no
 python3 .github/scripts/prepare_release.py vX.Y.Z --from-candidate vX.Y.Z-rN --notes /path/to/release-notes.md
 ```
 
-A new candidate uses current GitHub `main`. A stable cut uses the verified,
-published candidate's exact commit in accepted main history. The command
+A new candidate uses current GitHub `main` and `business`. Both branches
+must contain the coordinated tooling. The coordinator verifies all three
+desktop native runtime versions and archive hashes before creating a tag.
+The annotated tag points to Standard and records the full Business SHA in
+the `Business-Commit` trailer. A retry reads the same trailer. A stable cut
+keeps that exact Business commit even when the branch advances. A tag with
+no binding cannot be promoted by this coordinator. Verify historical
+releases with their tagged workflow and scripts (18 files through
+`v2.52.1-r2`). Never add packages to a historical release.
+
+A stable cut uses the verified candidate commit in accepted main history.
+The command
 creates or validates the annotated tag, then creates or validates the
 correct-channel draft. Only after that does it dispatch the macOS, Linux and
-Android builds and both test workflows against the exact tag. The build
+Android builds, Corp matrix and both test workflows against the exact tag. The build
 workflows stamp the full tag version in their temporary checkouts before
 compilation. Ordinary development builds read the checked-in version.
 
@@ -55,7 +65,13 @@ workflow stages the signed ZIPs and their sidecars. Signed preparation stops
 there until an approved installer signing path can prove the installer
 provenance. Partial signing enrollment blocks staging.
 
-After the platform and test runs pass and all 18 assets exist, the command
+The read-only Corp workflow checks out only the accepted Business commit
+for each native build. It stamps the same version and runs package tests.
+Preparation verifies the three pairs from one run attempt before staging
+missing files. A mismatched existing digest blocks retry. Rerun the entire
+Corp matrix if a fresh attempt is needed before staging.
+
+After the platform and test runs pass and all 24 assets exist, the command
 dispatches the read-only integrity check. Its success verifies the checksums,
 Windows embedded version and both True Split bundles. Keep the exact
 tag/SHA/run evidence and apply the strict checks in the release skills before
@@ -97,8 +113,8 @@ Use one preparation command at a time per tag. To resume after interruption,
 rerun it with the same tag, accepted SHA and candidate input. It reuses
 successful runs when the expected staged assets are present. Use
 `--wait-minutes` to allow more time for queued or approval-bound workflows.
-For hosted Windows
-it reuses the exact retained artifact, compares existing bytes using GitHub
+For hosted Windows and Corp it reuses the exact retained artifacts,
+compares existing bytes using GitHub
 asset digests and uploads only matching-run files that are missing.
 
 Missing, extra, malformed or partial assets fail closed. Inspect names, hashes
@@ -108,7 +124,7 @@ If consistency cannot be proven, STOP. Published corrections require a new
 version/tag; never move a tag, replace public binaries or bypass failed gates.
 
 `verify-release-integrity.yml` checks the exact inventory, validates every
-sidecar and recomputes all nine hashes before inspecting archive contents.
+sidecar and recomputes all twelve hashes before inspecting archive contents.
 Windows embedded AppVersion is a hard gate. Other platforms retain limited
 embedded-version inspection because trimming/compression can remove literals;
 AppImage payloads are never executed to inspect their version. SHA sidecars
@@ -129,7 +145,7 @@ A published candidate is ready for a separately authorized cut only after:
    authorized preflighted exact-SHA worker.
 2. Canonical tag-bound macOS/Linux/Android, tests, Windows update, integrity and
    postpublication APT runs succeed.
-3. Exactly 18 canonical assets with matching hashes and both True Split bundles.
+3. Exactly 24 canonical assets with matching hashes and both True Split bundles.
 4. Full fixed-WINBRAT post-ship verification passes, including two connection
    cycles and strict sanitized lifecycle/log checks.
 5. Previous-stable -> candidate real live-update gate passes, including helper
@@ -140,9 +156,9 @@ A published candidate is ready for a separately authorized cut only after:
 Any failure blocks stable. Fix it in a new candidate and repeat the gates;
 rebuild and verify the final no-suffix stable tag after the authorized cut.
 
-## Canonical inventory: 18 assets
+## Canonical inventory
 
-Each binary has a same-name `.sha256` sidecar, for nine binaries and nine
+Each binary has a same-name `.sha256` sidecar, for twelve binaries and twelve
 sidecars. Replace `X.Y.Z` with the full version, including `-rN` when applicable.
 
 | Platform | Binary | Producer |
@@ -156,6 +172,17 @@ sidecars. Replace `X.Y.Z` with the full version, including `-rN` when applicable
 | Linux | `VPNRouter-vX.Y.Z-linux-x86_64.AppImage` | `build-linux.yml` |
 | Linux | `VPNRouter-vX.Y.Z-linux.tar.gz` | `build-linux.yml` |
 | Android | `VPNRouter-vX.Y.Z-android-arm64.apk` | `build-android.yml` |
+| Corp Windows x64 | `VPNRouterBusiness-update-vX.Y.Z-win-x64.zip` | `build-corp.yml` |
+| Corp Linux x64 | `VPNRouterBusiness-vX.Y.Z-linux-x64.tar.gz` | `build-corp.yml` |
+| Corp macOS arm64 | `VPNRouterBusiness-vX.Y.Z-osx-arm64.zip` | `build-corp.yml` |
+
+Publish the single GitHub draft once for all seven targets. Only the three
+shared Corp archives belong in it. Keep private enrollment and employee
+configuration external. The Windows ZIP updates provisioned installations.
+The Windows Business client requires its own same-origin stable manifest
+and ZIP. Publishing on GitHub alone leaves that server unchanged. Never
+point it at a candidate. Unix upgrades are administrator-managed. See the
+[Corp distribution guide](https://github.com/PavelLizunov/VPNRouter/blob/business/docs/corp-desktop.md).
 
 Android production signing uses the long-lived `ANDROID_KEYSTORE_BASE64` and
 `ANDROID_KEYSTORE_PASSWORD` secrets. Preserve that keystore: changing it blocks

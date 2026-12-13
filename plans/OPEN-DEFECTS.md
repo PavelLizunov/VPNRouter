@@ -16,7 +16,13 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
-- [ ] **P2** - Standard preparation at 48a664fb requires 18 Standard files and has no Corp source binding or package gate. A complete Standard release can leave Corp behind. See [coordinated release plan](phase-coordinated-desktop-releases-2026-12-13.md).
+- [x] **P2** - The stable preparation command checks candidate tag and channel but can proceed after a candidate asset disappears. Recheck the full coordinated candidate inventory in #817 before staging stable packages.
+
+- [x] **P2** - PowerShell 7 turns the JSON updatedAt timestamp into a localized date string, losing fractional precision in post-ship identity comparisons. Preserve the original timestamp when DateKind is available. See #817 and the local inventory fixture.
+
+- [x] **P2** - The post-ship download pattern VPNRouter-* excludes VPNRouterBusiness-* and the strict gate lacks a Corp workflow. Include both checks in #817 before using coordinated drafts. RESOLVED in source in #817. Hosted checks pending.
+
+- [x] **P2** - Standard preparation at 48a664fb requires 18 Standard files and has no Corp source binding or package gate. A complete Standard release can leave Corp behind. See [coordinated release plan](phase-coordinated-desktop-releases-2026-12-13.md). RESOLVED in source in #817. Hosted checks pending.
 
 - [x] **P3** - RESOLVED in source with localized properties and a language-switch regression. The restored Super-strict status remains in the previous language on language switch. See Standard run 49103811725 and phase-super-strict-mode-2026-12-13.md.
 
