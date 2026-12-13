@@ -1,4 +1,4 @@
-"""Prepare a Standard GitHub release draft from an accepted source commit."""
+"""Prepare a coordinated Standard and Corp GitHub release draft."""
 
 import argparse
 import hashlib
@@ -13,6 +13,7 @@ from time import monotonic, sleep
 # Importing the version validator must preserve a clean release checkout.
 sys.dont_write_bytecode = True
 from stamp_release_version import validate_version
+import corp_release as corp
 
 REPO = "PavelLizunov/VPNRouter"
 ROOT = Path(__file__).resolve().parents[2]
@@ -102,6 +103,8 @@ def check_source(tag, sha, existing_tag, candidate):
             ) from error
         if candidate_sha != sha:
             raise PreparationError("The published candidate tag must point to this checkout.")
+        if asset_records(release).keys() != expected_inventory(candidate):
+            raise PreparationError("Stable preparation requires the complete coordinated candidate inventory.")
     elif not existing_tag and main != sha:
         raise PreparationError("A new candidate must use the current accepted main commit.")
     if sha != main and api(f"compare/{sha}...{main}")["status"] != "ahead":
@@ -121,7 +124,7 @@ def signing_configured():
     return False
 
 
-def create_draft(tag, sha, notes, existing_tag, release):
+def create_draft(tag, sha, notes, existing_tag, release, business):
     if release:
         if not existing_tag:
             raise PreparationError(f"{tag}: an existing draft has no matching remote tag.")
@@ -133,13 +136,16 @@ def create_draft(tag, sha, notes, existing_tag, release):
         ref = f"refs/tags/{tag}"
         local = command("git", "for-each-ref", "--format=%(objecttype) %(*objectname)", ref)
         if not local:
-            command("git", "tag", "-a", tag, sha, "-m", f"Release {tag}")
-        elif local != f"tag {sha}":
+            command("git", "tag", "-a", tag, sha, "-m", corp.annotation(tag, business))
+        elif (local != f"tag {sha}" or command("git", "for-each-ref",
+                "--format=%(contents:trailers:key=Business-Commit,valueonly)", ref) != business):
             raise PreparationError(f"{tag}: local tag conflicts with the accepted commit.")
         command("git", "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
                 "push", "origin", ref)
     if tag_commit(tag) != sha:
         raise PreparationError(f"{tag}: remote tag does not match the accepted commit.")
+    if corp.pinned_commit(api, tag, sha) != business:
+        raise PreparationError("Remote tag does not bind the selected Business source.")
     arguments = ["release", "create", tag, "--verify-tag", "--draft", "--latest=false",
                  "--title", tag, "--notes-file", str(notes)]
     if "-r" in tag:
@@ -156,6 +162,16 @@ def with_sidecars(binaries):
     return {asset for binary in binaries for asset in (binary, binary + ".sha256")}
 
 
+def platform_groups(tag):
+    return {workflow: with_sidecars(f"VPNRouter-{tag}{suffix}" for suffix in suffixes)
+            for workflow, (_, suffixes) in PLATFORM_BUILDS.items()}
+
+
+def expected_inventory(tag):
+    return with_sidecars(windows_binaries(tag)).union(
+        with_sidecars(corp.binaries(tag).values()), *platform_groups(tag).values())
+
+
 def asset_records(release):
     assets = {asset["name"]: asset for asset in release["assets"]}
     if len(assets) != len(release["assets"]):
@@ -168,6 +184,12 @@ def asset_records(release):
 def inventory_identity(assets):
     return {name: (asset["id"], asset["state"], asset["size"], asset["digest"], asset["updated_at"])
             for name, asset in assets.items()}
+
+
+def stable_fingerprint(tag, standard, business, release_id, assets):
+    # Bind the later publication command to the exact draft that passed integrity.
+    identity = [tag, standard, business, release_id, inventory_identity(assets)]
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
 
 def dispatch(workflow, tag, inputs):
@@ -275,6 +297,31 @@ def stage_windows(run, tag, sha, release_id):
         return digests
 
 
+def stage_corp(run, tag, sha, business, release_id):
+    # All three archives must come from the same successful attempt. Validate
+    # the entire group before uploading even one file into the draft.
+    with TemporaryDirectory(prefix="vpnrouter-corp-") as working:
+        digests = {}
+        paths = {}
+        for rid, binary in corp.binaries(tag).items():
+            artifact = f"corp-{rid}-{tag}-{business}-{run['run_attempt']}"
+            directory = Path(working) / rid
+            gh("run", "download", str(run["id"]), "--name", artifact, "--dir", str(directory),
+               timeout=TRANSFER_TIMEOUT)
+            pair = verify_artifact_files(directory, (binary,), artifact)
+            corp.inspect_package(directory / binary, tag)
+            digests.update(pair)
+            paths.update({name: str(directory / name) for name in pair})
+        if corp.pinned_commit(api, tag, sha) != business:
+            raise PreparationError("Business tag binding changed while building.")
+        assets = asset_records(check_draft(api(f"releases/{release_id}"), tag))
+        require_matching_assets(digests, assets, allow_missing=True)
+        missing = sorted(digests.keys() - assets.keys())
+        if missing:
+            gh("release", "upload", tag, *(paths[name] for name in missing), timeout=TRANSFER_TIMEOUT)
+        return digests
+
+
 def verify_platform_assets(runs, tag, assets):
     for workflow, (prefix, suffixes) in PLATFORM_BUILDS.items():
         run = runs[workflow]
@@ -317,20 +364,19 @@ def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES):
     existing_tag = tag_commit(tag)
     check_source(tag, sha, existing_tag, candidate)
     signed = signing_configured()
-    release = create_draft(tag, sha, notes, existing_tag, find_release(tag))
+    business = corp.resolve(api, tag, sha, existing_tag, candidate)
+    print(f"{tag}: Standard {sha}, Business {business}", flush=True)
+    release = create_draft(tag, sha, notes, existing_tag, find_release(tag), business)
     release_id = release["id"]
     assets = asset_records(release)
-    groups = {workflow: with_sidecars(f"VPNRouter-{tag}{suffix}" for suffix in suffixes)
-              for workflow, (_, suffixes) in PLATFORM_BUILDS.items()}
-    windows = with_sidecars(windows_binaries(tag))
-    inventory = windows.union(*groups.values())
+    inventory = expected_inventory(tag)
     if assets.keys() - inventory:
         raise PreparationError("The draft contains unexpected assets.")
 
     version = tag[1:]
     deadline = monotonic() + wait_minutes * 60
-    runs = {}
-    for workflow, expected in groups.items():
+    runs = {corp.WORKFLOW: launch_or_resume(corp.WORKFLOW, tag, sha, {})}
+    for workflow, expected in platform_groups(tag).items():
         runs[workflow] = launch_or_resume(
             workflow, tag, sha, {"version": version, "upload_to_release": "true"},
             staged=assets.keys() & expected, expected=expected,
@@ -345,7 +391,9 @@ def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES):
         windows_run = wait_for_runs({UPDATE: runs.pop(UPDATE)}, tag, sha, deadline=deadline)[UPDATE]
         windows_digests = stage_windows(windows_run, tag, sha, release_id)
     completed = wait_for_runs(runs, tag, sha, deadline=deadline)
+    corp_digests = stage_corp(completed[corp.WORKFLOW], tag, sha, business, release_id)
     current = asset_records(check_draft(api(f"releases/{release_id}"), tag))
+    require_matching_assets(corp_digests, current)
     if not signed and current.keys() != inventory:
         missing = ", ".join(sorted(inventory - current.keys())) or "none"
         unexpected = ", ".join(sorted(current.keys() - inventory)) or "none"
@@ -360,8 +408,11 @@ def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES):
     integrity = dispatch(INTEGRITY, tag, {"tag": tag, "auto_draft_on_failure": "false"})
     wait_for_runs({INTEGRITY: integrity}, tag, sha, deadline=monotonic() + wait_minutes * 60)
     after = asset_records(check_draft(api(f"releases/{release_id}"), tag))
-    if inventory_identity(current) != inventory_identity(after) or tag_commit(tag) != sha:
+    if (inventory_identity(current) != inventory_identity(after) or tag_commit(tag) != sha
+            or corp.pinned_commit(api, tag, sha) != business):
         raise PreparationError("The tag or draft assets changed during integrity verification.")
+    if candidate:
+        print("Verified stable inventory:", stable_fingerprint(tag, sha, business, release_id, after))
     print(f"Prepared draft {tag} at {sha} with {len(current)} verified assets.")
     print(f"https://github.com/{REPO}/releases/tag/{tag}")
 
@@ -379,7 +430,7 @@ def main():
     notes = args.notes.resolve() if args.notes else None
     try:
         prepare(args.tag, notes, args.from_candidate, args.wait_minutes)
-    except (PreparationError, OSError, subprocess.SubprocessError) as error:
+    except (PreparationError, ValueError, OSError, subprocess.SubprocessError) as error:
         print(f"Preparation stopped: {error}", file=sys.stderr)
         return 1
     return 0

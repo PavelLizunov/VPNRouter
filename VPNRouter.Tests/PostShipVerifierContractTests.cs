@@ -21,6 +21,9 @@ public sealed class PostShipVerifierContractTests
 
     [Theory]
     [InlineData("green", 0)]
+    [InlineData("corp-complete", 0)]
+    [InlineData("corp-missing", 1)]
+    [InlineData("corp-wrong-event", 1)]
     [InlineData("default-cancelled", 1)]
     [InlineData("default-skipped", 2)]
     [InlineData("unresolved", 3)]
@@ -123,10 +126,27 @@ public sealed class PostShipVerifierContractTests
                 job["name"] = "characterization-windows";
                 job["conclusion"] = "skipped";
             }
+            var corp = scenario.StartsWith("corp-", StringComparison.Ordinal);
+            if (corp)
+            {
+                run["path"] = ".github/workflows/build-corp.yml";
+                if (scenario == "corp-wrong-event") run["event"] = "push";
+            }
             Page("checks", 1, "check_runs", 1, new[] { check });
             if (scenario == "no-checks") Page("checks", 1, "check_runs", 0, Array.Empty<Dictionary<string, object?>>());
             Page("runs", 1, "workflow_runs", 1, new[] { run });
-            Page("jobs", 1, "jobs", 1, new[] { job });
+            if (corp)
+            {
+                var platforms = new[] { "corp-win-x64", "corp-linux-x64", "corp-osx-arm64" };
+                var jobs = platforms.Take(scenario == "corp-missing" ? 2 : 3).Select((name, index) =>
+                {
+                    var item = Check(1000 + index);
+                    item["name"] = name;
+                    return item;
+                }).ToArray();
+                Page("jobs", 1, "jobs", jobs.Length, jobs);
+            }
+            else Page("jobs", 1, "jobs", 1, new[] { job });
             if (scenario is "newer-failed" or "newer-pending")
             {
                 var newer = Run(11);
@@ -170,9 +190,10 @@ public sealed class PostShipVerifierContractTests
             if (strict)
             {
                 arguments.AddRange(new[] { "-Strict", "-RequiredWorkflows",
-                    scenario == "unknown-workflow" ? "Untrusted workflow" :
+                    corp ? "Build Corp Desktop" : scenario == "unknown-workflow" ? "Untrusted workflow" :
                         scenario == "missing-platform" ? "dotnet test,Build macOS DMG" : "dotnet test",
-                    "-RequiredSuccess", scenario == "unknown-job" ? "unknown=1" :
+                    "-RequiredSuccess", corp ? "corp-win-x64=1,corp-linux-x64=1,corp-osx-arm64=1" :
+                        scenario == "unknown-job" ? "unknown=1" :
                         scenario == "allowed-skip-required" ? "characterization-windows=1" : "test=1" });
                 if (scenario != "missing-tag")
                     arguments.AddRange(new[] { "-ReleaseTag", scenario == "invalid-tag" ? "v9.9.9-r0" : "v9.9.9-r1" });
@@ -248,6 +269,9 @@ public sealed class PostShipVerifierContractTests
                 $"VPNRouter-v{version}-linux-amd64.deb", $"VPNRouter-v{version}-linux-amd64.deb.sha256",
                 $"VPNRouter-v{version}-linux-x86_64.AppImage", $"VPNRouter-v{version}-linux-x86_64.AppImage.sha256",
                 $"VPNRouter-v{version}-android-arm64.apk", $"VPNRouter-v{version}-android-arm64.apk.sha256",
+                $"VPNRouterBusiness-update-v{version}-win-x64.zip", $"VPNRouterBusiness-update-v{version}-win-x64.zip.sha256",
+                $"VPNRouterBusiness-v{version}-linux-x64.tar.gz", $"VPNRouterBusiness-v{version}-linux-x64.tar.gz.sha256",
+                $"VPNRouterBusiness-v{version}-osx-arm64.zip", $"VPNRouterBusiness-v{version}-osx-arm64.zip.sha256",
             };
             File.WriteAllText(
                 Path.Combine(fakes, "release.json"),
@@ -291,6 +315,10 @@ public sealed class PostShipVerifierContractTests
                 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'source-update.sha256') -Destination (Join-Path $destination '{{updateHashName}}') -Force
                 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'source-install.zip') -Destination (Join-Path $destination "VPNRouter-Setup-v{{version}}.exe") -Force
                 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'source-install.sha256') -Destination (Join-Path $destination "VPNRouter-Setup-v{{version}}.exe.sha256") -Force
+                foreach ($name in @("VPNRouterBusiness-update-v{{version}}-win-x64.zip", "VPNRouterBusiness-v{{version}}-linux-x64.tar.gz", "VPNRouterBusiness-v{{version}}-osx-arm64.zip")) {
+                  Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'source-install.zip') -Destination (Join-Path $destination $name) -Force
+                  Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'source-install.sha256') -Destination (Join-Path $destination "$name.sha256") -Force
+                }
                 foreach ($suffix in @('mac.dmg','mac.zip','linux.tar.gz','linux-amd64.deb','linux-x86_64.AppImage','android-arm64.apk')) {
                   Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'source-install.zip') -Destination (Join-Path $destination "VPNRouter-v{{version}}-$suffix") -Force
                   Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'source-install.sha256') -Destination (Join-Path $destination "VPNRouter-v{{version}}-$suffix.sha256") -Force
@@ -527,7 +555,7 @@ public sealed class PostShipVerifierContractTests
         Assert.Contains("$prefix/driver/mullvad-split-tunnel.inf", source, StringComparison.Ordinal);
         Assert.Contains("Assert-TrueSplitBundle -Path $FreshZipPath -ArchivePrefix 'app'", source, StringComparison.Ordinal);
         Assert.Contains("Assert-TrueSplitBundle -Path $FreshUpdateZipPath -ArchivePrefix '_bootstrap'", source, StringComparison.Ordinal);
-        Assert.Contains("The published release does not contain the exact expected 18 assets", source, StringComparison.Ordinal);
+        Assert.Contains("The published release does not contain the exact expected 24 assets", source, StringComparison.Ordinal);
         Assert.Contains("[System.Security.Cryptography.SHA256]::Create()", source, StringComparison.Ordinal);
         Assert.DoesNotContain("Get-FileHash", source, StringComparison.Ordinal);
         Assert.Contains("$rootHash.Actual -ne $freshActual", source, StringComparison.Ordinal);
@@ -538,7 +566,7 @@ public sealed class PostShipVerifierContractTests
         Assert.Contains("'-Commit', $releaseCommit", source, StringComparison.Ordinal);
         Assert.Contains("'-Repo', $Repo", source, StringComparison.Ordinal);
         Assert.Contains("'-IgnoreSkipped', 'characterization-windows'", source, StringComparison.Ordinal);
-        Assert.Contains("'publish=1,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1'", source, StringComparison.Ordinal);
+        Assert.Contains("'publish=1,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1,corp-win-x64=1,corp-linux-x64=1,corp-osx-arm64=1'", source, StringComparison.Ordinal);
         Assert.Contains("'-RequiredWorkflows'", source, StringComparison.Ordinal);
         Assert.Contains("'Build macOS DMG,Build Android APK,Build Linux AppImage + .deb", source, StringComparison.Ordinal);
         Assert.Contains("'-Strict'", source, StringComparison.Ordinal);

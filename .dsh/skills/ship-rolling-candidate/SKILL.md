@@ -46,9 +46,9 @@ clean checkout. Prepare the exact tag, draft and parallel hosted builds.
 python .github/scripts/prepare_release.py vX.Y.Z-rN --notes <notes-file>
 ```
 
-Record the returned tag, SHA and successful run IDs. See
+Record the returned tag, both source SHAs and successful run IDs. See
 [release strategy](../../../docs/release-strategy.md) for signing, retry and
-partial staging recovery. Require exactly 18 canonical assets, both True Split
+partial staging recovery. Require exactly 24 canonical assets, both True Split
 bundles, and a successful read-only integrity job before publication. Apply
 the strict CI check below.
 
@@ -60,8 +60,8 @@ default strict requirements include postpublication APT:
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools/verify-last-commit-ci.ps1 `
   -Commit $sha -ReleaseTag $tag -Strict `
-  -RequiredSuccess "build=3,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1" `
-  -RequiredWorkflows "Build macOS DMG,Build Android APK,Build Linux AppImage + .deb,Verify Release Integrity,Auto-Update Integration Test (Windows),dotnet test"
+  -RequiredSuccess "build=3,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1,corp-win-x64=1,corp-linux-x64=1,corp-osx-arm64=1" `
+  -RequiredWorkflows "Build macOS DMG,Build Android APK,Build Linux AppImage + .deb,Build Corp Desktop,Verify Release Integrity,Auto-Update Integration Test (Windows),dotnet test"
 ```
 
 Require canonical platform/test/update/integrity runs and jobs, not unrelated
@@ -116,11 +116,11 @@ It checks out the tag commit, downloads the published zip, then runs identity, c
 cycles and the lifecycle check with the unchanged verifier scripts (the output ends in `POSTSHIP-LOCAL: PASS` or
 `FAILED`; the transcript is `post-<version>.log`). It replaces the installed VPNRouter on that VM. The report must
 list what it did not run: the screenshot gate (known failing, `PAGESCREENSHOT-RENDER-INVALIDATION`), the strict commit
-CI gate and the 18-asset inventory/hash checks (run `tools/verify-last-commit-ci.ps1 -Strict` and the integrity
+CI gate and the 24-asset inventory/hash checks (run `tools/verify-last-commit-ci.ps1 -Strict` and the integrity
 workflow as in the publication steps).
 
 Only after this PASS may the report call the candidate verified. Report the
-exact commit, 18 assets, workflow status, WINBRAT cycles, log scan, cleanup and
+both source commits, 24 assets, workflow status, WINBRAT cycles, log scan, cleanup and
 any owner-blocked external step. Candidate PASS is readiness evidence only; it
 does not authorize stable.
 

@@ -1,6 +1,6 @@
 ---
 name: cut-stable
-description: Promote a fully verified rolling -rN candidate to stable vX.Y.Z. Uses exact-tag CI, 18-asset validation, fixed-WINBRAT update and connection gates, and never touches the development workstation's VPN installation.
+description: Promote a fully verified rolling -rN candidate to stable vX.Y.Z. Uses exact-tag CI, 24-asset validation, fixed-WINBRAT update and connection gates, and never touches the development workstation's VPN installation.
 whenToUse: The latest -rN passed all hard gates and the user explicitly said cut, ok, promote, or otherwise authorized the stable release. Stable cut is never autonomous.
 ---
 
@@ -25,9 +25,10 @@ provisioning SDKs, resizing resources, or cleaning shared caches.
 2. Release build and full regression suite pass with the pinned SDK on an
    authorized preflighted build worker.
 3. Exact candidate commit CI is green for tests, Windows update integration,
-   macOS, Linux, Android, APT and release integrity.
-4. The published candidate has exactly 18 canonical files: 6 Windows,
-   4 macOS, 6 Linux and 2 Android ARM64 assets.
+   macOS, Linux, Android, three Corp packages, APT and release integrity.
+4. The published candidate has exactly 24 canonical files across all seven
+   [release targets](../../../docs/release-strategy.md#canonical-inventory).
+   Confirm the annotated candidate tag binds the accepted Business commit.
 5. `tools/post-ship-verify.ps1 -Version X.Y.Z-rN` returns PASS.
 6. The mandatory previous-stable to candidate live-update gate below returns
    PASS, including two connection cycles.
@@ -99,14 +100,15 @@ check.
 python .github/scripts/prepare_release.py vX.Y.Z --from-candidate vX.Y.Z-rN --notes <notes-file>
 ```
 
-Record the stable tag, SHA and run IDs. Follow
+Record the stable tag, both source SHAs, run IDs and the printed
+`Verified stable inventory` hash. Follow
 [release strategy](../../../docs/release-strategy.md) for signing and recovery.
 Mirror the immutable stable tag only when explicitly requested, with the
 configured mirror and GitHub-equivalent SHA verified.
 
 ## Prepublication gate
 
-Require the successful preparation command, all 18 canonical assets, checksums
+Require the successful preparation command, all 24 canonical assets, checksums
 and both Windows True Split bundles. Run the exact-tag prepublication strict
 command in [ship-rolling-candidate](../ship-rolling-candidate/SKILL.md) with
 this stable SHA and tag. Inspect the exact-tag Sign Windows run when configured.
@@ -114,11 +116,19 @@ APT and post-ship checks follow publication.
 
 ## Publish and notify consumers
 
-After all draft gates pass and owner publication authority is confirmed:
+After all draft gates pass, confirm owner authority for both publication
+and the Windows Business feed. Use the verified checkout, the inventory
+hash from preparation and the configured SSH alias for the feed host.
+Follow the [stable delivery procedure](../../../docs/release-strategy.md#stable-windows-corp-delivery).
 
 ```powershell
-gh release edit $tag --draft=false --prerelease=false --latest
+python .github/scripts/publish_stable.py $tag --verified-inventory $inventoryHash --feed-host $feedHost
 ```
+
+The command publishes the seven targets in one release and then updates
+the stable Business channel. If interrupted, verify the state and retry the
+same command. Stop if the published files or feed conflict. Never replace
+an immutable ZIP or republish a withdrawn release without explicit approval.
 
 Confirm public/non-prerelease/Latest state and all canonical tagged download
 URLs. Await postpublication integrity and APT; token-originated publication may
@@ -161,7 +171,7 @@ update path too.
 Only after final stable verification:
 
 1. Publish complete release notes and verify `vX.Y.Z` remains Latest.
-2. Verify Homebrew, APT, Android download page and canonical Windows URLs.
+2. Verify Homebrew, APT, Android download page, Windows URLs and the Windows Corp manifest and ZIP.
 3. Keep releases under the linked retention policy. Any candidate-page retirement
    needs separate exact-target approval; do not delete stable or candidate tags.
 4. Update `CURRENT_STATE.md` to stable `vX.Y.Z` with no in-flight candidate, and

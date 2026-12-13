@@ -22,7 +22,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       EVENT_NAME: ${{ github.event_name }}
@@ -58,6 +58,17 @@ jobs:
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            .github/workflows
+      - name: Verify accepted Business source and native runtime pins
+        id: binding
+        run: python3 -B .github/scripts/resolve_corp_source.py
 
       - name: Install payload inspection tools
         run: |
@@ -103,6 +114,12 @@ jobs:
             "VPNRouter-v${EXPECTED_VERSION}-linux.tar.gz.sha256"
             "VPNRouter-v${EXPECTED_VERSION}-android-arm64.apk"
             "VPNRouter-v${EXPECTED_VERSION}-android-arm64.apk.sha256"
+            "VPNRouterBusiness-update-v${EXPECTED_VERSION}-win-x64.zip"
+            "VPNRouterBusiness-update-v${EXPECTED_VERSION}-win-x64.zip.sha256"
+            "VPNRouterBusiness-v${EXPECTED_VERSION}-linux-x64.tar.gz"
+            "VPNRouterBusiness-v${EXPECTED_VERSION}-linux-x64.tar.gz.sha256"
+            "VPNRouterBusiness-v${EXPECTED_VERSION}-osx-arm64.zip"
+            "VPNRouterBusiness-v${EXPECTED_VERSION}-osx-arm64.zip.sha256"
           )
           printf '%s\n' "${EXPECTED_FILES[@]}" | LC_ALL=C sort > expected-assets.txt
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.tag_name == env.EXPECTED_TAG)' \
@@ -112,7 +129,7 @@ jobs:
           diff -u expected-assets.txt actual-assets.txt || {
             status=$?
             if [ "$status" -ne 1 ]; then exit "$status"; fi
-            echo '::error::Release inventory must be exactly the expected 18 assets; complete the draft and rerun'
+            echo '::error::Release inventory must be exactly the expected 24 assets; complete the draft and rerun'
             echo 'FAILED=1' >> "$GITHUB_OUTPUT"
             exit 1
           }
@@ -130,7 +147,7 @@ jobs:
               exit 1
             fi
           done < download-assets.txt
-          echo 'All 18 expected assets present'
+          echo 'All 24 expected assets present'
 
       - name: Verify integrity
         id: verify
@@ -167,7 +184,7 @@ jobs:
 
           # Recheck local inventory after download; reject races and non-regular files.
           if sorted(p.name for p in root.iterdir()) != sorted(expected):
-              errors.append('Downloaded inventory is not exactly the expected 18 assets')
+              errors.append('Downloaded inventory is not exactly the expected 24 assets')
               finish()
           if any(not (root / name).is_file() or (root / name).is_symlink() for name in expected):
               errors.append('Downloaded assets must be regular files')
@@ -268,7 +285,12 @@ jobs:
                       if failure:
                           errors.append(f'{name}: {failure}')
                       continue
-                  if name.endswith('.zip'):
+                  if name.startswith('VPNRouterBusiness-'):
+                      import sys
+                      sys.path.insert(0, '.github/scripts')
+                      from corp_release import inspect_package
+                      blobs = [inspect_package(path, tag)]
+                  elif name.endswith('.zip'):
                       blobs = inspect_zip(path)
                       if name.endswith('-win.zip'):
                           prefix = '_bootstrap' if name.startswith('VPNRouter-update-') else 'app'
@@ -303,11 +325,13 @@ jobs:
       - name: Confirm final tag-bound inventory
         id: final
         env:
+          EXPECTED_CORP: ${{ steps.binding.outputs.commit }}
           EXPECTED_TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -euo pipefail
           REMOTE_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/$EXPECTED_TAG" --jq '.sha')
           test "$REMOTE_SHA" = "$WORKFLOW_SHA"
+          python3 -B .github/scripts/resolve_corp_source.py
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.tag_name == env.EXPECTED_TAG)' \
             | jq -s 'if length == 1 then .[0] else error("expected exactly one release for the tag") end' > release-after.json
           jq -r '.assets[].name' release-after.json | LC_ALL=C sort > final-assets.txt
@@ -315,7 +339,7 @@ jobs:
           diff -u expected-assets.txt final-assets.txt || {
             status=$?
             if [ "$status" -ne 1 ]; then exit "$status"; fi
-            echo '::error::Release inventory changed and no longer has the expected 18 assets'
+            echo '::error::Release inventory changed and no longer has the expected 24 assets'
             echo 'FAILED=1' >> "$GITHUB_OUTPUT"
             exit 1
           }
@@ -332,6 +356,7 @@ jobs:
           && (github.event_name != 'workflow_dispatch' || inputs.auto_draft_on_failure)
         env:
           TAG: ${{ steps.tag.outputs.tag }}
+          EXPECTED_CORP: ${{ steps.binding.outputs.commit }}
           FINAL_INVENTORY_FAILED: ${{ steps.final.outputs.FAILED }}
         run: |
           set -euo pipefail
@@ -341,6 +366,7 @@ jobs:
           fi
           REMOTE_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq '.sha')
           test "$REMOTE_SHA" = "$WORKFLOW_SHA"
+          python3 -B .github/scripts/resolve_corp_source.py
           snapshot=inventory-before.json
           if [ "$FINAL_INVENTORY_FAILED" = 1 ]; then snapshot=inventory-after.json; fi
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.tag_name == env.TAG)' \
@@ -352,7 +378,7 @@ jobs:
           if [ ! -s /tmp/failure_banner.md ]; then
             printf '%s\n' '<!-- verify-release-integrity: FAILED -->' \
               '**AUTO-FLAGGED BY CI: release inventory check failed.**' '' \
-              'The release did not have the required 18 complete assets. See the verification run for details.' '' '---' '' \
+              'The release did not have the required 24 complete assets. See the verification run for details.' '' '---' '' \
               > /tmp/failure_banner.md
           fi
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=true

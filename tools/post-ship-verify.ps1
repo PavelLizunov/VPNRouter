@@ -83,7 +83,7 @@ function Assert-TrueSplitBundle {
             "$prefix/driver/checksums.sha256",
             "$prefix/LICENSE.split-tunnel"
         )
-        $missing = @($required | Where-Object { $entries -notcontains $_ })
+        $missing = @($required | Where-Object { $entries -cnotcontains $_ })
         if ($missing.Count -gt 0) {
             throw "The published Windows ZIP is missing the required True Split driver bundle under $prefix."
         }
@@ -98,7 +98,7 @@ function Get-VerifiedArtifactHash {
     )
 
     if (-not (Test-Path $ArtifactPath) -or -not (Test-Path $SidecarPath)) {
-        throw 'A published Windows ZIP and its SHA256 sidecar were not both downloaded.'
+        throw 'A published asset and its SHA256 sidecar were not both downloaded.'
     }
     $sidecar = (Get-Content $SidecarPath -Raw).Trim()
     if ($sidecar -notmatch '^(?<hash>[0-9a-fA-F]{64})(?:[ \t]+\*?(?<file>[^\r\n]+))?$') {
@@ -134,21 +134,30 @@ function Assert-ExactReleaseAssets {
         "VPNRouter-v$Version-linux-x86_64.AppImage",
         "VPNRouter-v$Version-linux-x86_64.AppImage.sha256",
         "VPNRouter-v$Version-android-arm64.apk",
-        "VPNRouter-v$Version-android-arm64.apk.sha256"
+        "VPNRouter-v$Version-android-arm64.apk.sha256",
+        "VPNRouterBusiness-update-v$Version-win-x64.zip",
+        "VPNRouterBusiness-update-v$Version-win-x64.zip.sha256",
+        "VPNRouterBusiness-v$Version-linux-x64.tar.gz",
+        "VPNRouterBusiness-v$Version-linux-x64.tar.gz.sha256",
+        "VPNRouterBusiness-v$Version-osx-arm64.zip",
+        "VPNRouterBusiness-v$Version-osx-arm64.zip.sha256"
     )
     $releaseJson = (& gh release view "v$Version" --repo $Repo --json 'assets,isDraft,isPrerelease,tagName' 2>&1 | Out-String)
     $releaseViewExitCode = $LASTEXITCODE
     if ($releaseViewExitCode -ne 0) { throw 'The release asset inventory could not be read.' }
-    $release = $releaseJson | ConvertFrom-Json
+    # Keep the exact release timestamp on hosts that infer DateTime from JSON.
+    $jsonOptions = @{}
+    if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $jsonOptions.DateKind = 'String' }
+    $release = $releaseJson | ConvertFrom-Json @jsonOptions
     if ($release.isDraft -ne $false -or $release.tagName -cne "v$Version" -or
         $release.isPrerelease -ne ($Version -match '-r[1-9][0-9]*$')) {
         throw 'Post-ship requires a published release with the exact tag and channel.'
     }
     $actual = @($release.assets | ForEach-Object { [string]$_.name })
-    $missing = @($expected | Where-Object { $actual -notcontains $_ })
-    $unexpected = @($actual | Where-Object { $expected -notcontains $_ })
+    $missing = @($expected | Where-Object { $actual -cnotcontains $_ })
+    $unexpected = @($actual | Where-Object { $expected -cnotcontains $_ })
     if ($actual.Count -ne $expected.Count -or $missing.Count -gt 0 -or $unexpected.Count -gt 0) {
-        throw 'The published release does not contain the exact expected 18 assets.'
+        throw 'The published release does not contain the exact expected 24 assets.'
     }
     return (($release.assets | Sort-Object name | ForEach-Object {
         if (-not $_.id -or -not $_.updatedAt -or $_.size -le 0) { throw 'Incomplete release asset identity.' }
@@ -226,8 +235,8 @@ try {
             '-ReleaseTag', "v$Version",
             '-Repo', $Repo,
             '-IgnoreSkipped', 'characterization-windows',
-            '-RequiredSuccess', 'publish=1,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1',
-            '-RequiredWorkflows', 'Build macOS DMG,Build Android APK,Build Linux AppImage + .deb,Publish APT and Pages,Verify Release Integrity,Auto-Update Integration Test (Windows)',
+            '-RequiredSuccess', 'publish=1,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1,corp-win-x64=1,corp-linux-x64=1,corp-osx-arm64=1',
+            '-RequiredWorkflows', 'Build macOS DMG,Build Android APK,Build Linux AppImage + .deb,Build Corp Desktop,Publish APT and Pages,Verify Release Integrity,Auto-Update Integration Test (Windows)',
             '-Strict'
         ) -Step 'Commit CI gate'
     }
@@ -244,13 +253,21 @@ try {
     Invoke-CheckedNative -FilePath 'gh' -Arguments @(
         'release', 'download', "v$Version",
         '--repo', 'PavelLizunov/VPNRouter',
-        '--pattern', 'VPNRouter-*',
+        '--pattern', 'VPNRouter-*', '--pattern', 'VPNRouterBusiness-*',
         '--dir', $ReleaseRoot,
         '--clobber'
     ) -Step 'Fresh release artifact download'
 
     foreach ($suffix in @('win.zip', 'mac.dmg', 'mac.zip', 'linux.tar.gz', 'linux-amd64.deb', 'linux-x86_64.AppImage', 'android-arm64.apk')) {
         $artifact = Join-Path $ReleaseRoot "VPNRouter-v$Version-$suffix"
+        Get-VerifiedArtifactHash -ArtifactPath $artifact -SidecarPath "$artifact.sha256" | Out-Null
+    }
+    foreach ($name in @(
+        "VPNRouterBusiness-update-v$Version-win-x64.zip",
+        "VPNRouterBusiness-v$Version-linux-x64.tar.gz",
+        "VPNRouterBusiness-v$Version-osx-arm64.zip"
+    )) {
+        $artifact = Join-Path $ReleaseRoot $name
         Get-VerifiedArtifactHash -ArtifactPath $artifact -SidecarPath "$artifact.sha256" | Out-Null
     }
     $setupArtifact = Join-Path $ReleaseRoot "VPNRouter-Setup-v$Version.exe"

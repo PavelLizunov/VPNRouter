@@ -1,0 +1,60 @@
+name: Build Corp Desktop
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.binding.outputs.commit }}
+      version: ${{ steps.binding.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Resolve the annotated tag and check accepted Business source
+        id: binding
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/scripts/resolve_corp_source.py
+
+  package:
+    needs: source
+    name: corp-${{ matrix.rid }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, rid: win-x64 }
+          - { os: ubuntu-22.04, rid: linux-x64 }
+          - { os: macos-15, rid: osx-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      SOURCE: ${{ needs.source.outputs.commit }}
+      VERSION: ${{ needs.source.outputs.version }}
+      RID: ${{ matrix.rid }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Inspect runner and SDK
+        run: python3 .github/scripts/report-test-sdk.py
+      - name: Build and test the shared application without employee provisioning
+        shell: bash
+        run: python3 tools/build-corp.py "$RID" "$VERSION" "$SOURCE" "$RUNNER_TEMP/corp"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: corp-${{ matrix.rid }}-${{ github.ref_name }}-${{ env.SOURCE }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/corp/
+          if-no-files-found: error
+          retention-days: 14

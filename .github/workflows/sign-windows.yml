@@ -226,4 +226,4 @@ jobs:
       - name: Summary
         shell: pwsh
         run: |
-          "Signed Windows assets are verified and staged on draft v${{ inputs.version }}. The release remains draft until the pre-publish build, test and exact 18-asset integrity gates pass; post-ship runs after authorized publication." | Write-Host
+          "Signed Windows assets are verified and staged on draft v${{ inputs.version }}. The release remains draft until the pre-publish build, test and exact 24-asset integrity gates pass; post-ship runs after authorized publication." | Write-Host
