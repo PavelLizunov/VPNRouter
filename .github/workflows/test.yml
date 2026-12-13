@@ -64,6 +64,16 @@ jobs:
           sudo python3 -I packaging/arch/tests/super_strict_https.py \
             "$VPNROUTER_TEST_VERIFIER_RUNTIME" "$RUNNER_TEMP/strict-generated.json"
 
+      - name: Capture the Russian routing settings with isolated data
+        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~PageScreenshotTests.NetworkPage_SuperStrict_Russian"
+      - name: Upload routing settings screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: routing-settings-${{ github.sha }}
+          path: VPNRouter.Tests/screenshots/network-super-strict-ru-*.png
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
