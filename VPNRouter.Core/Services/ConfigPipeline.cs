@@ -28,9 +28,14 @@ internal static class ConfigPipeline
             throw new InvalidOperationException(why);
         }
 
-        var sbConfig = ConfigGenerator.Generate(profile, resolvedProcessNames, settings, strictDnsOverride, isServerAlive,
-            resolveRuleSet: null, onMissingRuleSet: onMissingRuleSet, checkGeoContents: checkRuleSet);
-        ValidateGeneratedConfig(sbConfig, settings, validationMode, warningSink, logger);
+        var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
+        var effectiveValidationMode = isSuperStrict ? ValidationMode.Strict : validationMode;
+        var effectiveMissingRuleSet = isSuperStrict ? ConfigGenerator.RejectMissingRuleSet : onMissingRuleSet;
+        var effectiveStrictDnsOverride = isSuperStrict ? (bool?)null : strictDnsOverride;
+
+        var sbConfig = ConfigGenerator.Generate(profile, resolvedProcessNames, settings, effectiveStrictDnsOverride, isServerAlive,
+            resolveRuleSet: null, onMissingRuleSet: effectiveMissingRuleSet, checkGeoContents: checkRuleSet);
+        ValidateGeneratedConfig(sbConfig, settings, effectiveValidationMode, warningSink, logger);
         if (proxySources != null)
         {
             foreach (var outbound in sbConfig.Outbounds)
@@ -66,7 +71,7 @@ internal static class ConfigPipeline
 
         logger?.Warning("[ConfigPipeline] Configuration validation reported {ErrorCount} errors in {Mode} mode",
             validation.Errors.Count, validationMode);
-        if (validationMode == ValidationMode.Strict)
+        if (validationMode == ValidationMode.Strict || SuperStrictPolicy.IsEnabled(settings))
             throw new InvalidOperationException("VPN configuration validation failed. Check the selected server, routing and DNS settings.");
 
         // Restart validation is advisory except for the existing IPv6 leak check.

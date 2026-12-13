@@ -51,7 +51,28 @@ jobs:
               env.write(f"VPNROUTER_TEST_VERIFIER_RUNTIME={core}\n")
 
       - name: Test
+        env:
+          VPNROUTER_STRICT_FIXTURE: ${{ runner.temp }}/strict-generated.json
         run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName!~Headless&FullyQualifiedName!~PageScreenshot&FullyQualifiedName!~VisualDiff" --logger "trx;LogFileName=test-results.trx" --logger "console;verbosity=normal"
+
+      - name: Verify HTTPS across a Super-strict tunnel interruption
+        run: |
+          if ! command -v nft; then
+            sudo apt-get update -qq
+            sudo apt-get install -y nftables
+          fi
+          sudo python3 -I packaging/arch/tests/super_strict_https.py \
+            "$VPNROUTER_TEST_VERIFIER_RUNTIME" "$RUNNER_TEMP/strict-generated.json"
+
+      - name: Capture the Russian routing settings with isolated data
+        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~PageScreenshotTests.NetworkPage_SuperStrict_Russian"
+      - name: Upload routing settings screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: routing-settings-${{ github.sha }}
+          path: VPNRouter.Tests/screenshots/network-super-strict-ru-*.png
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload test results
         if: always()
@@ -101,6 +122,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Arch packaging unit tests
         run: python3 -m unittest discover -s packaging/arch/tests -v
+      - name: Check Super-strict routing in isolated network namespaces
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends nftables iputils-ping busybox-static qemu-system-x86 ipxe-qemu seabios
+          sudo python3 -I packaging/arch/tests/super_strict_netns.py
+      - name: Verify Docker and QEMU bridge isolation
+        run: |
+          sudo --preserve-env=GITHUB_ACTIONS python3 -I packaging/arch/tests/super_strict_guests.py
 
   go-test-windows:
     runs-on: windows-latest

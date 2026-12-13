@@ -211,6 +211,29 @@ public sealed class MacPrivilegedClient
         return result.ExitCode == 0 && !result.TimedOut;
     }
 
+    internal bool PfSuperStrictApply(string rules) =>
+        RunOk(new JsonObject
+        {
+            ["version"] = JsonValue.Create(1),
+            ["op"] = "pf_ss_apply",
+            ["rules"] = rules,
+        }, TimeSpan.FromSeconds(15));
+
+    internal bool PfSuperStrictRelease() =>
+        RunOk(new JsonObject
+        {
+            ["version"] = JsonValue.Create(1),
+            ["op"] = "pf_ss_release",
+        }, TimeSpan.FromSeconds(15));
+
+    internal bool TryGetPfSuperStrictStatus(out string output)
+    {
+        var result = Run(new JsonObject { ["version"] = JsonValue.Create(1), ["op"] = "pf_ss_status" },
+            TimeSpan.FromSeconds(10));
+        output = result.Stdout ?? string.Empty;
+        return result.ExitCode == 0 && !result.TimedOut;
+    }
+
     public ProcessResult Run(JsonObject request, TimeSpan? timeout = null)
     {
         var json = request.ToJsonString();

@@ -119,6 +119,9 @@ public partial class AndroidApp
 
     private async Task RunUpdateCheckAsync(bool manual)
     {
+        // VPNRouter's own UID is excluded from Android TUN; avoid unrequested underlay HTTP in Super-strict mode.
+        if (!manual && AndroidStorage.GetSuperStrictMode())
+            return;
         SyncUpdateChannel();
         if (manual)
             ShowMenuFeedback(Localization.UpdateCheckChecking);

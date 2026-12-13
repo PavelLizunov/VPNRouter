@@ -496,6 +496,7 @@ public static class AndroidStorage
     internal static bool HasRestorableTunnel() => WithCommandPreferences(CanRestore);
 
     private static bool CanRestore(ISharedPreferences prefs) =>
+        prefs.GetBoolean(KeySuperStrictMode, false) == prefs.GetBoolean("last_good_super_strict_mode", false) &&
         AndroidSubscriptionRefresh.CanRestore(key => prefs.GetString(key, null),
             GetAutoSelectBestServer(), JsonOptions);
 
@@ -653,6 +654,7 @@ public static class AndroidStorage
     private const string KeyBlockOnVpnFail = "block_on_vpn_fail";
     private const string KeyDnsStrategy = "dns_strategy";
     private const string KeyBlockAds = "block_ads";
+    internal const string KeySuperStrictMode = "super_strict_mode";
     private const string KeyAutoSelectBest = "auto_select_best_server";
     private const string KeyPostNotifPrompt = "post_notif_prompt_shown";
     private const string KeyAlwaysOnPrompt = "alwayson_lockdown_prompt_shown";
@@ -688,6 +690,29 @@ public static class AndroidStorage
 
     public static bool GetBypassRussianTraffic() => GetBool(KeyBypassRussianTraffic, defaultValue: true);
     public static bool SetBypassRussianTraffic(bool value) => SetBool(KeyBypassRussianTraffic, value);
+
+    public static bool GetSuperStrictMode() => GetBool(KeySuperStrictMode, defaultValue: false);
+    public static bool SetSuperStrictMode(bool value)
+    {
+        try
+        {
+            return WithCommandPreferences(prefs =>
+            {
+                using var editor = prefs.Edit();
+                if (editor == null) return false;
+                // Invalidate any in-flight preparation made under the old routing policy.
+                editor.PutString(UiCommandKey, Guid.NewGuid().ToString("N"));
+                editor.PutBoolean(KeySuperStrictMode, value);
+                editor.Apply();
+                return true;
+            });
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Warn("VpnRouter", $"VPN policy update failed ({ex.GetType().Name})");
+            return false;
+        }
+    }
 
     public static bool GetBlockOnVpnFail() => GetBool(KeyBlockOnVpnFail, defaultValue: false);
     public static bool SetBlockOnVpnFail(bool value) => SetBool(KeyBlockOnVpnFail, value);
@@ -1136,7 +1161,7 @@ public static class AndroidStorage
                 {
                     KeyLanguage, KeyTheme, KeyPerAppMode, KeyPerAppPackages,
                     KeyPerAppLastMode, KeyRoutingMode, KeyBypassRussianTraffic,
-                    KeyBlockOnVpnFail, KeyDnsStrategy, KeyBlockAds, KeyUpdateChannel,
+                    KeyBlockOnVpnFail, KeyDnsStrategy, KeyBlockAds, KeySuperStrictMode, KeyUpdateChannel,
                     KeyAutostartVpn, KeyAutostartZapret, KeyAutostartTgProxy,
                     KeyDpiBypassMode, KeyActiveProfile, KeyExternalControl,
                 };

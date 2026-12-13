@@ -76,6 +76,24 @@ public class VPNRouterService : BackgroundService
 
             TryMigrateDependencies();
 
+            // Arm persistent Super-strict WFP guard immediately before network comes up.
+            if (SuperStrictPolicy.IsEnabled(settings))
+            {
+                try
+                {
+                    using var bootGuard = VPNRouter.Core.Platform.PlatformServices.CreateFirewallFactory(Serilog.Log.Logger)();
+                    if (bootGuard is VPNRouter.Core.Interfaces.ISuperStrictFirewall ss)
+                    {
+                        var res = ss.ApplySuperStrict(VpnEngine.BuildSuperStrictGuardSpec(settings, configJson: null, Serilog.Log.Logger));
+                        _logger.LogInformation("[Service] Boot Super-strict guard applied={Applied} verified={Verified}", res.Applied, res.Verified);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "[Service] Failed to arm boot Super-strict guard");
+                }
+            }
+
             await WaitForNetworkAsync(stoppingToken, TimeSpan.FromSeconds(30));
 
             if (settings.App.AutostartVpn)
@@ -178,7 +196,8 @@ public class VPNRouterService : BackgroundService
         var journal = SubscriptionRejectionJournal.ForStore(_store);
         try
         {
-            await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: true, Serilog.Log.Logger, ct,
+            var allowPreTunnelRefresh = !SuperStrictPolicy.IsEnabled(settings);
+            await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: allowPreTunnelRefresh, Serilog.Log.Logger, ct,
                 journal);
         }
         catch (Exception ex) when (ex is UnsupportedServerOptionException or UnsupportedSubscriptionChainException)

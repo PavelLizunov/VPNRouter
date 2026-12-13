@@ -17,6 +17,7 @@ class UserServiceUpgradeTests(unittest.TestCase):
 set -eu
 source {shlex.quote(str(INSTALL))}
 _vpnrouter_upgrade_state={shlex.quote(str(state))}
+_vpnrouter_remove_guard() {{ :; }}
 _vpnrouter_managers() {{ printf '%s\\n' 1000 1001; }}
 _vpnrouter_userctl() {{
     printf '%s\\n' "$*" >> {shlex.quote(str(log))}

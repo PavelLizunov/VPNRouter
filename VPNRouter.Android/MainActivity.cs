@@ -1316,6 +1316,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             .PutExtra(ExtraConfigJson, configJson)
             .PutExtra(AndroidSubscriptionRefresh.RestoreSourceExtra, restoreSource)
             .PutExtra(ExtraColdStartOnly, coldStartOnly)
+            .PutExtra(AndroidStorage.KeySuperStrictMode, AndroidStorage.GetSuperStrictMode())
             .PutExtra(ExtraProbeManagedDnstt, probeManagedDnstt)
             .PutExtra(AndroidStorage.UiCommandKey, command)
             .PutExtra(ExtraNotifText, Localization.NotifTunnelActive)

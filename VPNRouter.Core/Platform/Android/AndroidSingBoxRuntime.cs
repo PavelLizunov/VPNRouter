@@ -115,6 +115,7 @@ public sealed class AndroidSingBoxRuntime
     public bool IsHealthy() => HasRecentTunnelStatus();
 
     public static bool HasLiveTunnel() => QueryService("hasLiveTunnel");
+    internal static bool HasSuperStrictTunnel() => QueryService("hasSuperStrictTunnel");
     public static bool HasRecentTunnelStatus() => QueryService("hasRecentTunnelStatus");
 
     internal static int GetAlwaysOnStatus()
@@ -130,6 +131,22 @@ public sealed class AndroidSingBoxRuntime
             return 0;
         }
     }
+
+    internal static int GetLockdownStatus()
+    {
+        try
+        {
+            var service = ServiceClassReference;
+            var method = JniEnvironment.StaticMethods.GetStaticMethodID(service, "getLockdownStatus", "()I");
+            return JniEnvironment.StaticMethods.CallStaticIntMethod(service, method);
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    internal static bool IsOsLockdownVerified() => GetLockdownStatus() == 3;
 
     private static JniType? _serviceClass;
 

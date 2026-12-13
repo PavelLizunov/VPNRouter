@@ -16,6 +16,27 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - Standard fda708b1 has no end-to-end generated HTTPS or real Docker and QEMU bridge exercise. [CI verification](phase-super-strict-mode-2026-12-13.md#generated-https-and-guest-bridge-verification). RESOLVED in #812 at 4c641c6e with hosted HTTPS, Docker and QEMU evidence.
+- [x] **P3** - Fixed in #812, metadata parity test passed. The Arch dependency manifest omits iproute2 and strict helper requirements declared by PKGBUILD. [Package verification](phase-super-strict-mode-2026-12-13.md#generated-https-and-guest-bridge-verification).
+
+- [x] **P1** - PR #812 at 2e5b26d0 cannot upload the Arch package. The installed smoke check at installed_smoke.py line 76 expects the old three-field capability object. [Arch verification](phase-super-strict-mode-2026-12-13.md#arch-installed-capability-check). Fixed in #812, all 11 checks passed at fda708b1.
+
+- [x] **P1** - At 4b0354d6, the Linux guard cannot bootstrap an uncached host after blocking physical DNS. Headless also reports off for previously enabled settings after daemon restart. [Linux implementation](phase-super-strict-mode-2026-12-13.md#linux-installed-guard). Fixed in #812, all 11 checks passed at fda708b1.
+
+- [x] **P1** - PR #812 at `993b0586` reconciles the previous firewall policy before committing the replacement tunnel. AcceptedTunnelInfo also reports the saved split mode during strict operation. The Linux lifecycle test fails at VpnEngineHotReloadLifecycleTests.cs line 1114. [Apply ordering](phase-super-strict-mode-2026-12-13.md#outcome). Fixed in #812 and verified by CI on 4b0354d6.
+
+- [x] **P1** - Android Release compilation on `2fede7e9` fails with CS0104 because the Super-strict VPN settings button has two candidate types. [PR #812 repair](phase-super-strict-mode-2026-12-13.md#outcome). Fixed in #812 and verified by CI on 4b0354d6.
+
+- [x] **P1** - PR #812 at `b21fd78f` rewrites custom DNS rejects to hijack-dns and can silently discard legacy geo denies in compatibility normalization. An earlier proxy match must never override a later Epic block. [Policy review](phase-super-strict-mode-2026-12-13.md#outcome). Fixed in #812 and verified by CI on 4b0354d6.
+- [x] **P1** - PR #812 at `b21fd78f` ignores guard rollback errors and desktop toggle failures. The Arch boot unit is not installed and references a missing rules file. [Lifecycle and packaging](phase-super-strict-mode-2026-12-13.md#outcome). RESOLVED in #812 at 4c641c6e. See the [implementation and verification](phase-super-strict-mode-2026-12-13.md#outcome). Live OS checks remain separate.
+
+- [x] **P1** - PR #812 at `b21fd78f` uses incorrect WFP value types, IPv6 forwarding layer and forwarding conditions in WindowsSuperStrictWfpGuard, and can omit failed AppId conditions. Linux and macOS could admit an entire endpoint IP for a missing port. The saved split/exclude mode can still engage the Windows split driver. [Platform review](phase-super-strict-mode-2026-12-13.md#outcome). RESOLVED in #812 at 4c641c6e. See the [implementation and verification](phase-super-strict-mode-2026-12-13.md#outcome). Live OS checks remain separate.
+
+- [x] **P1** - PR #812 at `b21fd78f` fails Headless compilation on undefined DNS locals and a missing event helper, and Android builder callbacks drifted from the lifecycle contract. The new test fixture also references an absent TLS model. [Repair and verification](phase-super-strict-mode-2026-12-13.md#outcome). Fixed in #812 and verified by CI on 4b0354d6.
+- [x] **P1** - PR #812 at `b21fd78f` can report protection before applying the strict runtime on Android, omit the Linux bridge check, and silently accept a failed guard release in Headless. Startup also resolves profiles before installing the guard. [Lifecycle review](phase-super-strict-mode-2026-12-13.md#outcome). RESOLVED in #812 at 4c641c6e. See the [implementation and verification](phase-super-strict-mode-2026-12-13.md#outcome). Live OS checks remain separate.
+
+- [ ] **P2** - Super-strict mode gaps at `b5d101ba`: Full Traffic retains `direct` rules and `IpIsPrivate -> direct`; `TunSettings.StrictRoute` is hardcoded `false`; `LinuxFirewallManager`/`MacFirewallManager` are crash-only without TUN allow or `forward`/`bridge` coverage; Windows `FirewallManager` is per-app only; `HealthMonitor` can fail-open DNS; Android `VpnRouterService` applies per-app filters and lacks API 29+ lockdown verification. [Super-strict mode plan](phase-super-strict-mode-2026-12-13.md).
+
 - [x] **P1** - Windows installer ACL changes leave explicit grants in place, and the LocalSystem service trusts settings and a configurable sing-box path without checking their ownership and permissions. RESOLVED in source. Hosted verification pending. [Wave 1](phase-p1-security-boundaries-2026-12-10.md).
 - [x] **P1** - Elevated diagnostic service and antivirus queries resolve a bare PowerShell executable. RESOLVED in source. Hosted verification pending. [Wave 1](phase-p1-security-boundaries-2026-12-10.md).
 - [x] **P1** - Line-based fallback for malformed diagnostic YAML can expose multiline secret continuations. This supersedes the malformed YAML fallback entry in the resolved history. RESOLVED in source. Hosted verification pending. [Wave 1](phase-p1-security-boundaries-2026-12-10.md).

@@ -5,7 +5,7 @@ using VPNRouter.Core.Services;
 
 namespace VPNRouter.Core.Platform.macOS;
 
-public sealed class MacFirewallManager : IFirewallManager, ICommittedFirewallConfig
+public sealed class MacFirewallManager : IFirewallManager, ICommittedFirewallConfig, ISuperStrictFirewall
 {
     private const string DefaultPfConf = "/etc/pf.conf";
 
@@ -22,6 +22,7 @@ public sealed class MacFirewallManager : IFirewallManager, ICommittedFirewallCon
 
     private bool _armed;
     private bool _loaded;
+    private bool _superStrictLoaded;
     private bool _anchorMode;
     private Func<string?>? _currentLaunch;
     private string? _boundLaunch;
@@ -315,6 +316,129 @@ public sealed class MacFirewallManager : IFirewallManager, ICommittedFirewallCon
         {
             var family = ip.Contains(':') ? "inet6" : "inet";
             sb.AppendLine($"pass out quick {family} from any to {ip}");
+        }
+        return sb.ToString();
+    }
+
+    public bool SupportsSuperStrict() => _privileged.Probe().Ready;
+
+    public bool IsSuperStrictActive()
+    {
+        lock (_gate)
+        {
+            return _superStrictLoaded || VerifySuperStrictActiveUnlocked();
+        }
+    }
+
+    public SuperStrictGuardResult ApplySuperStrict(SuperStrictGuardSpec spec)
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+                return new SuperStrictGuardResult(false, false, "macOS firewall manager is disposed.");
+
+            var rules = BuildSuperStrictRules(spec);
+            try
+            {
+                var dir = System.IO.Path.GetDirectoryName(_rulesPath);
+                if (!string.IsNullOrEmpty(dir) && !System.IO.Directory.Exists(dir))
+                    System.IO.Directory.CreateDirectory(dir);
+                AppPaths.WritePrivateText(_rulesPath + ".superstrict", rules);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug(ex, "[MacFirewall] Could not write diagnostic Super-strict PF rules copy");
+            }
+
+            if (!_privileged.PfSuperStrictApply(rules))
+            {
+                _logger.Warning("[MacFirewall] Privileged helper failed to apply Super-strict PF rules");
+                return new SuperStrictGuardResult(false, false,
+                    "macOS privileged helper could not apply Super-strict PF rules. Re-run privileged setup or check permissions.");
+            }
+
+            var verified = VerifySuperStrictActiveUnlocked();
+            if (!verified)
+            {
+                return new SuperStrictGuardResult(true, false,
+                    "Super-strict PF anchor loaded, but kernel status verification failed.");
+            }
+
+            _superStrictLoaded = true;
+            _logger.Information("[MacFirewall] Super-strict PF guard VERIFIED and ARMED (ipv6={Ipv6}, endpoints={Count})",
+                spec.AllowIpv6InTun, spec.UnderlayEndpoints.Count);
+            return new SuperStrictGuardResult(true, true);
+        }
+    }
+
+    public bool VerifySuperStrictActive()
+    {
+        lock (_gate)
+        {
+            return VerifySuperStrictActiveUnlocked();
+        }
+    }
+
+    public bool ReleaseSuperStrict()
+    {
+        lock (_gate)
+        {
+            var released = _privileged.PfSuperStrictRelease();
+            if (released)
+            {
+                _superStrictLoaded = false;
+                _logger.Information("[MacFirewall] Super-strict PF guard released");
+            }
+            return released;
+        }
+    }
+
+    private bool VerifySuperStrictActiveUnlocked()
+    {
+        if (!_privileged.TryGetPfSuperStrictStatus(out var output))
+            return false;
+        return output.Contains("block drop", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string BuildSuperStrictRules(SuperStrictGuardSpec spec)
+    {
+        var hasIpv6Endpoint = spec.UnderlayEndpoints.Any(e => e.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6);
+        var sb = new StringBuilder();
+        sb.AppendLine("block drop all");
+        sb.AppendLine("pass quick on lo0 all");
+        if (spec.AllowIpv6InTun)
+        {
+            sb.AppendLine("pass out quick on utun99 all");
+            sb.AppendLine("pass in quick on utun99 all");
+        }
+        else
+        {
+            sb.AppendLine("pass out quick on utun99 inet all");
+            sb.AppendLine("pass in quick on utun99 inet all");
+        }
+        sb.AppendLine("pass out quick inet proto udp from any port 68 to any port 67");
+        sb.AppendLine("pass in quick inet proto udp from any port 67 to any port 68");
+        if (hasIpv6Endpoint)
+        {
+            sb.AppendLine("pass out quick inet6 proto udp from any port 546 to ff02::1:2 port 547");
+            sb.AppendLine("pass in quick inet6 proto udp from fe80::/10 port 547 to any port 546");
+            sb.AppendLine("pass out quick inet6 proto icmp6 all icmp6-type { routersol, neighbrsol, neighbradv }");
+            sb.AppendLine("pass in quick inet6 proto icmp6 all icmp6-type { routeradv, neighbrsol, neighbradv }");
+        }
+        foreach (var ep in spec.UnderlayEndpoints)
+        {
+            var family = ep.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? "inet6" : "inet";
+            var portSuffix = string.Empty;
+            if (ep.Port.HasValue)
+            {
+                portSuffix = ep.PortEnd.HasValue && ep.PortEnd.Value > ep.Port.Value
+                    ? $" port {ep.Port.Value}:{ep.PortEnd.Value}"
+                    : $" port {ep.Port.Value}";
+            }
+            if (ep.Transport is FirewallTransport.Tcp or FirewallTransport.TcpAndUdp)
+                sb.AppendLine($"pass out quick {family} proto tcp from any to {ep.Address}{portSuffix}");
+            if (ep.Transport is FirewallTransport.Udp or FirewallTransport.TcpAndUdp)
+                sb.AppendLine($"pass out quick {family} proto udp from any to {ep.Address}{portSuffix}");
         }
         return sb.ToString();
     }

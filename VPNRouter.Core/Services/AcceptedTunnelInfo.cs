@@ -37,7 +37,7 @@ internal sealed class AcceptedTunnelInfo
         _tunAddress = settings.Tun.Ipv4Address;
         ConfigMode = (settings.App.ConfigMode ?? "generated").Trim().ToLowerInvariant();
         StartedInSubscriptionMode = ConfigMode == "subscribe";
-        RoutingMode = string.Equals(settings.App.RoutingMode, "full", StringComparison.OrdinalIgnoreCase) ? "full" : "split";
+        RoutingMode = string.Equals(SuperStrictPolicy.EffectiveRoutingMode(settings), "full", StringComparison.OrdinalIgnoreCase) ? "full" : "split";
         if (ConfigMode == "custom")
         {
             var name = settings.App.ActiveCustomConfig;

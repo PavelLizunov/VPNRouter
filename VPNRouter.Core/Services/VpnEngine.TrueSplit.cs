@@ -16,7 +16,7 @@ public partial class VpnEngine
 
         var app = settings.App;
         bool hasExcluded = app.RoutingAppsExclude is { Count: > 0 };
-        if (!SplitTunnelPolicy.ShouldEngage(OperatingSystem.IsWindows(), app.RoutingMode, app.RoutingAppsMode, hasExcluded, "auto"))
+        if (!SplitTunnelPolicy.ShouldEngage(OperatingSystem.IsWindows(), SuperStrictPolicy.EffectiveRoutingMode(settings), app.RoutingAppsMode, hasExcluded, "auto"))
         {
             if (_splitDriver.IsEngaged) await _splitDriver.DisengageAsync(ct).ConfigureAwait(false);
             SetTrueSplitState(TrueSplitState.NotApplicable, "True split applies only to Windows split/exclude mode with excluded apps.");

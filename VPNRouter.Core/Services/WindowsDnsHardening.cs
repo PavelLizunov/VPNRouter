@@ -84,8 +84,11 @@ public static class WindowsDnsHardening
     public static void ReconcileLockdownForHealth(bool tunnelServing, AppSettings? settings, ILogger? logger = null)
     {
         var log = logger ?? Log.Logger;
-        bool settingEnabled = settings?.App?.DnsLeakLockdown == true;
-        var action = DnsLockdownPolicy.Decide(settingEnabled, tunnelServing, _lockdownEffective);
+        var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
+        bool settingEnabled = SuperStrictPolicy.EffectiveDnsLeakLockdown(settings);
+        // In Super-strict mode, DNS lockdown never fails open when the tunnel drops.
+        var effectiveServing = isSuperStrict ? true : tunnelServing;
+        var action = DnsLockdownPolicy.Decide(settingEnabled, effectiveServing, _lockdownEffective);
 
         switch (action)
         {

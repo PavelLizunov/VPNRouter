@@ -585,6 +585,25 @@ int main(void)
                "pass out quick inet from any to 10.0.0.0/8\n"
                "pass out quick inet6 from any to fe80::/10\n") == 0,
            "generated pf grammar is accepted");
+    expect(validate_pf_rules(
+               "block drop all\n"
+               "pass quick on lo0 all\n"
+               "pass out quick on utun99 inet all\n"
+               "pass in quick on utun99 inet all\n"
+               "pass out quick inet proto udp from any port 68 to any port 67\n"
+               "pass in quick inet proto udp from any port 67 to any port 68\n"
+               "pass out quick inet proto tcp from any to 198.51.100.10 port 443\n"
+               "pass out quick inet proto udp from any to 198.51.100.10 port 20000:25000\n"
+               "pass out quick inet6 proto tcp from any to 2001:db8::1 port 443\n") == 0,
+           "super-strict pf grammar is accepted");
+    expect(validate_pf_rules("pass out quick on en0 all\n") != 0,
+           "non-utun99 interface pass is rejected");
+    expect(validate_pf_rules("pass out quick inet proto tcp from any to 198.51.100.10 port 99999\n") != 0,
+           "out-of-range pf endpoint port is rejected");
+    expect(validate_pf_rules("pass out quick inet proto tcp from any to 198.51.100.10 port 500:400\n") != 0,
+           "inverted pf port range is rejected");
+    expect(validate_pf_rules("pass out quick inet proto tcp from any to 2001:db8::1 port 443\n") != 0,
+           "family mismatch in pf endpoint rule is rejected");
     expect(validate_pf_rules("include \"/etc/pf.conf\"\n") != 0,
            "pf include is rejected");
     expect(validate_pf_rules("pass out quick inet from any to 10.0.0.0/33\n") != 0,

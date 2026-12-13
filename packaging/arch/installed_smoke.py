@@ -14,6 +14,7 @@ import time
 
 ROOT = Path('/usr/lib/vpnrouter-headless')
 RUNTIME = ROOT / 'runtime/sing-box'
+STRICT_HELPER = Path('/usr/lib/vpnrouter/super-strict')
 
 
 class Backend:
@@ -68,12 +69,16 @@ class Backend:
             raise
 
 
-def snapshot(expected, reason=None):
+def snapshot(expected, reason=None, *, strict_supported=True):
     backend = Backend()
     try:
         result = backend.call('snapshot')
         print(json.dumps(result), flush=True)
-        assert result['capabilities'] == {'connect': expected, 'killSwitch': False, 'dnsLockdown': False}, result
+        assert result['capabilities'] == {
+            'connect': expected, 'killSwitch': False, 'dnsLockdown': False,
+            'superStrict': strict_supported,
+        }, result
+        assert result['superStrictMode'] is False and result['superStrictState'] == 'off', result
         if reason:
             assert reason in result['unavailableReason'], result
             assert result['unavailableReasonCode'] == ('runtime-capabilities' if reason == 'lacks CAP_NET_ADMIN' else 'runtime-untrusted'), result
@@ -111,6 +116,14 @@ def main():
     assert manifest['source_commit'] == args.source_sha
     current = snapshot(True)
     assert current['unavailableReasonCode'] is None
+    # The firewall grant is independent of the ordinary TUN runtime.
+    saved_helper = STRICT_HELPER.with_name('super-strict.saved')
+    assert not saved_helper.exists()
+    STRICT_HELPER.rename(saved_helper)
+    try:
+        snapshot(True, strict_supported=False)
+    finally:
+        saved_helper.rename(STRICT_HELPER)
     backend = Backend()
     try:
         apps = backend.call('apps.list')

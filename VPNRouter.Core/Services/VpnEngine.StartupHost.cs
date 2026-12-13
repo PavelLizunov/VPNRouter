@@ -74,6 +74,7 @@ public partial class VpnEngine
             _engine._warmupConfirmed = true;
             _engine._callerOwnsStartupRetry = false;
             _engine._failover?.ResetCycle();
+            _engine.NotifySuperStrictState();
             _engine.Connected?.Invoke(pid);
         }
 
@@ -146,7 +147,11 @@ public partial class VpnEngine
             manager.Crashed += (_, _) =>
             {
                 if (ReferenceEquals(_engine._singBox, manager))
+                {
+                    _engine._warmupConfirmed = false;
+                    _engine.NotifySuperStrictState();
                     _engine.SingBoxCrashed?.Invoke();
+                }
             };
         }
 

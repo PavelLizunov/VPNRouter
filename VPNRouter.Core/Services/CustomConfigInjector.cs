@@ -31,13 +31,17 @@ public static partial class CustomConfigInjector
 
         ThrowIfPlaceholderProxy(config);
 
+        var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
+        var effectiveOnMissingRuleSet = isSuperStrict ? ConfigGenerator.RejectMissingRuleSet : onMissingRuleSet;
         var routingAppsMode = (settings.App.RoutingAppsMode ?? "include")
             .ToLowerInvariant();
-        var isExcludeMode = routingAppsMode == "exclude";
-        var isFullTunnel = (settings.App.RoutingMode ?? "split")
+        var isExcludeMode = !isSuperStrict && routingAppsMode == "exclude";
+        var isFullTunnel = isSuperStrict || (settings.App.RoutingMode ?? "split")
             .Equals("full", StringComparison.OrdinalIgnoreCase);
 
-        var processes = ConfigGenerator.ResolveEffectiveAppProcesses(processNames, settings);
+        var processes = isSuperStrict
+            ? new List<string>()
+            : ConfigGenerator.ResolveEffectiveAppProcesses(processNames, settings);
 
         bool isActionBased = DetectActionFormat(config);
 
@@ -46,16 +50,30 @@ public static partial class CustomConfigInjector
         RemoveLegacyGeoDns(config);
 
         checkGeoContents ??= RuleSetFile.ForRuntime(settings.SingBox);
-        var hasGeoBypass = GeoDataDownloader.UseGeoBypass(settings.App.BypassRussianTraffic, onMissingRuleSet, checkGeoContents);
+        resolveRuleSet ??= (url, name) => RuleSetCacheManager.EnsureLocal(url, name, checkGeoContents);
+        var hasGeoBypass = !isSuperStrict && GeoDataDownloader.UseGeoBypass(settings.App.BypassRussianTraffic, onMissingRuleSet, checkGeoContents);
         if (hasGeoBypass)
             _ = EnsureGeoProxyDns(config, proxyTag);
 
         string? adBlockPath = null;
         if (settings.App.BlockAds)
+            adBlockPath = ConfigGenerator.ResolveAdBlock(resolveRuleSet, effectiveOnMissingRuleSet);
+
+        if (isSuperStrict)
         {
-            resolveRuleSet ??= (url, name) => RuleSetCacheManager.EnsureLocal(url, name, checkGeoContents);
-            adBlockPath = ConfigGenerator.ResolveAdBlock(resolveRuleSet, onMissingRuleSet);
+            StripUnsupportedFeatures(
+                config,
+                SuperStrictPolicy.GetEffectiveRouteExcludeAddress(settings),
+                settings.App.ForceIpv4Only,
+                strictDns: true,
+                settings.Tun.Ipv6Enabled,
+                settings.Dns.LocalDns, preserveDenies: true);
+            EnsureClashApi(config, settings.SingBox.ClashApi, settings.SingBox.ClashApiSecret);
+            EnsureUrltest(config);
+            ApplySuperStrictCustomPolicy(config, settings, proxyTag, adBlockPath, resolveRuleSet);
+            return config.ToJsonString(InjectorOutputOptions);
         }
+
         if (!settings.App.BlockAds) EnsureDnsHijackRule(config);
 
         if (!isFullTunnel && processes.Count > 0)

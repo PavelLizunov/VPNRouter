@@ -147,6 +147,29 @@ public class PageScreenshotTests
     }
 
     [AvaloniaFact]
+    public void NetworkPage_SuperStrict_Russian()
+    {
+        var previousLanguage = VPNRouter.App.Localization.Strings.Lang;
+        try
+        {
+            using var vm = GetVm();
+            vm.SetLanguageRussianCommand.Execute(null);
+            vm.SelectedSettingsIndex = 0;
+            Assert.Equal("Суперстрогий режим", vm.SuperStrictModeLabel);
+            foreach (var width in new[] { 529, 720 })
+            {
+                var page = new NetworkPage { DataContext = vm };
+                ScreenshotHelper.CapturePage(page, $"network-super-strict-ru-{width}",
+                    width: width, height: 800, appBackground: true);
+            }
+        }
+        finally
+        {
+            VPNRouter.App.Localization.Strings.Lang = previousLanguage;
+        }
+    }
+
+    [AvaloniaFact]
     public void NetworkPage_Routing_Narrow720()
     {
         using var vm = GetVm();

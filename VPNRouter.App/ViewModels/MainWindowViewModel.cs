@@ -312,6 +312,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         };
 
     [ObservableProperty] private bool _strictMode = false;
+    [ObservableProperty] private bool _superStrictMode = false;
+    [ObservableProperty] private string _superStrictStatusText = string.Empty;
+    [ObservableProperty] private string _superStrictErrorText = string.Empty;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TunMtuWarning))]
     private int _tunMtu = TunSettings.DefaultMtu;
@@ -530,6 +533,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         _engine = PlatformServices.CreateVpnEngine(_logger);
         _engine.LaunchJournal = RejectionJournal;
         _engine.StatusChanged += OnEngineStatus;
+        _engine.SuperStrictStateChanged += OnEngineSuperStrictStateChanged;
         _engine.Connected += OnEngineConnected;
         if (OperatingSystem.IsWindows()) _engine.ExitCheckUnverified += OnExitCheckUnverified;
         RetryExitCheckCommand.PropertyChanged += (_, args) =>
@@ -919,6 +923,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         try
         {
             _engine.StatusChanged -= OnEngineStatus;
+            _engine.SuperStrictStateChanged -= OnEngineSuperStrictStateChanged;
             _engine.Connected -= OnEngineConnected;
             _engine.ExitCheckUnverified -= OnExitCheckUnverified;
             _engine.AutoFailoverTriggered -= OnAutoFailoverMessage;

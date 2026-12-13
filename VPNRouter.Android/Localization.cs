@@ -180,6 +180,15 @@ internal static class Localization
     public static string ShowLogs => global::VPNRouter.Core.Localization.Strings.ShowLogs;
     public static string StrictModeLabel => global::VPNRouter.Core.Localization.Strings.StrictModeLabel;
     public static string StrictModeHint => global::VPNRouter.Core.Localization.Strings.StrictModeHint;
+    public static string SuperStrictModeLabel => global::VPNRouter.Core.Localization.Strings.SuperStrictModeLabel;
+    public static string SuperStrictModeHint => global::VPNRouter.Core.Localization.Strings.SuperStrictModeHint;
+    public static string SuperStrictOverrideNotice => global::VPNRouter.Core.Localization.Strings.SuperStrictOverrideNotice;
+    public static string SuperStrictStatusProtected => global::VPNRouter.Core.Localization.Strings.SuperStrictStatusProtected;
+    public static string SuperStrictStatusBlocked => global::VPNRouter.Core.Localization.Strings.SuperStrictStatusBlocked;
+    public static string SuperStrictStatusUnverified => global::VPNRouter.Core.Localization.Strings.SuperStrictStatusUnverified;
+    public static string SuperStrictAndroidGuide => global::VPNRouter.Core.Localization.Strings.SuperStrictAndroidGuide;
+    public static string SuperStrictAndroidOpenSettings => global::VPNRouter.Core.Localization.Strings.SuperStrictAndroidOpenSettings;
+    public static string SuperStrictAndroidUnsupportedApi => global::VPNRouter.Core.Localization.Strings.SuperStrictAndroidUnsupportedApi;
     public static string ForceIpv4Label => global::VPNRouter.Core.Localization.Strings.ForceIpv4Label;
     public static string FlushDnsLabel => global::VPNRouter.Core.Localization.Strings.FlushDnsLabel;
     public static string StrictDnsLabel => global::VPNRouter.Core.Localization.Strings.StrictDnsLabel;

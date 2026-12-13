@@ -53,16 +53,21 @@ public partial class VpnEngine
         return (source, accepted);
     }
 
-    internal static string ComputeTunFingerprint(Models.TunSettings tun)
+    internal static string ComputeTunFingerprint(Models.TunSettings tun) =>
+        ComputeTunFingerprint(tun, superStrictMode: false);
+
+    internal static string ComputeTunFingerprint(Models.TunSettings tun, bool superStrictMode)
     {
-        var excludes = tun.GetEffectiveRouteExcludeAddress();
+        var excludes = superStrictMode
+            ? new List<string>(SuperStrictPolicy.LoopbackOnlyRouteExcludeAddress)
+            : tun.GetEffectiveRouteExcludeAddress();
         var excludeKey = string.Join(",",
             excludes
                 .Where(s => !string.IsNullOrWhiteSpace(s))
                 .Select(s => s.Trim().ToLowerInvariant())
                 .OrderBy(s => s, StringComparer.Ordinal));
 
-        return string.Join("|",
+        var baseFingerprint = string.Join("|",
             (tun.InterfaceName ?? "").Trim().ToLowerInvariant(),
             (tun.Ipv4Address ?? "").Trim().ToLowerInvariant(),
             tun.Ipv6Enabled ? "1" : "0",
@@ -70,6 +75,8 @@ public partial class VpnEngine
             tun.AutoRoute ? "1" : "0",
             tun.StrictRoute ? "1" : "0",
             excludeKey);
+
+        return superStrictMode ? baseFingerprint + "|ss1" : baseFingerprint;
     }
 
     internal static void MergeUserCustomization(

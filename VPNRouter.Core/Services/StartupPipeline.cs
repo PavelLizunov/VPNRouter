@@ -168,16 +168,18 @@ internal sealed class StartupPipeline
             await PreflightGeoDataAsync(settings, ct);
         }
 
-        var routingMode = string.Equals(settings.App.RoutingMode, "full", StringComparison.OrdinalIgnoreCase)
+        var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
+        var routingMode = SuperStrictPolicy.EffectiveRoutingMode(settings)
+            .Equals("full", StringComparison.OrdinalIgnoreCase)
             ? "full" : "split";
-        var tunFingerprint = VpnEngine.ComputeTunFingerprint(settings.Tun);
+        var tunFingerprint = VpnEngine.ComputeTunFingerprint(settings.Tun, isSuperStrict);
         var (profile, customConfigJson, serverAddress, publishAcceptedImport) =
             await ResolveProfileAndServersAsync(context, ct);
         bool isCustomConfig = customConfigJson != null;
 
         var scanResult = await ScanProcessesPhaseAsync(profile, settings, ct).ConfigureAwait(false);
 
-        Func<VlessServerEntry, bool>? isServerAlive = context.Mode == StartupMode.HotReload
+        Func<VlessServerEntry, bool>? isServerAlive = context.Mode == StartupMode.HotReload || isSuperStrict
             ? null
             : await TryProbeUdpForNaivePairingAsync(settings, ct).ConfigureAwait(false);
 
@@ -264,7 +266,7 @@ internal sealed class StartupPipeline
 
         var tunnelInfo = new AcceptedTunnelInfo(settings, configJson, serverAddress, monitorController, proxySources);
         await DeployAndSetupFirewallPhaseAsync(
-            settings, profile, scanResult, ct);
+            settings, profile, scanResult, configJson, ct);
 
         ct.ThrowIfCancellationRequested();
 
@@ -276,7 +278,18 @@ internal sealed class StartupPipeline
         var firewall = runtimeHost?.Firewall;
         if (firewall is MacFirewallManager macFirewall && runtimeHost?.SingBox is { } runtime)
             macFirewall.TrackRuntimeLaunch(() => runtime.MacPrivilegeLaunchId);
-        if (firewall is FirewallManager windowsFirewall && !_host.ReuseArmedFirewall)
+        if (isSuperStrict)
+        {
+            if (firewall is ISuperStrictFirewall postStartSs)
+            {
+                var refreshed = postStartSs.ApplySuperStrict(
+                    VpnEngine.BuildSuperStrictGuardSpec(settings, configJson, _host.Logger));
+                if (!refreshed.Applied || !refreshed.Verified)
+                    throw new SuperStrictGuardUnavailableException(
+                        refreshed.Error ?? "Super-strict OS guard could not be verified after TUN startup.");
+            }
+        }
+        else if (firewall is FirewallManager windowsFirewall && !_host.ReuseArmedFirewall)
             windowsFirewall.UpdateCommittedProfile(scanResult.ProcessNames, profile.BlockOnVpnFail);
         else if (firewall is ICommittedFirewallConfig committedFirewall)
         {
@@ -355,6 +368,9 @@ internal sealed class StartupPipeline
 
     private async Task PreflightGeoDataAsync(AppSettings settings, CancellationToken ct)
     {
+        if (SuperStrictPolicy.IsEnabled(settings))
+            return;
+
         var checkContents = RuleSetFile.ForRuntime(settings.SingBox);
         if (settings.App.BypassRussianTraffic && !GeoDataDownloader.AreGeoFilesAvailable(checkContents))
         {
@@ -498,7 +514,7 @@ internal sealed class StartupPipeline
         bool isCustomConfig)
     {
         var settings = context.Settings;
-        var isFullTunnel = (settings.App.RoutingMode ?? "split")
+        var isFullTunnel = SuperStrictPolicy.EffectiveRoutingMode(settings)
             .Equals("full", StringComparison.OrdinalIgnoreCase);
         var profileName = settings.ActiveProfile;
 
@@ -506,7 +522,7 @@ internal sealed class StartupPipeline
             && !HasExplicitAppSelection(settings.App))
             throw new InvalidOperationException("No active profile specified in config.");
 
-        if (SafeMode.Enabled)
+        if (SafeMode.Enabled && !SuperStrictPolicy.IsEnabled(settings))
         {
             _host.Logger?.Warning("[StartupPipeline] Safe mode — forcing full-tunnel routing");
             isFullTunnel = true;
@@ -722,11 +738,16 @@ internal sealed class StartupPipeline
         Func<string, CancellationToken, Task<bool>>? checkRuleSet,
         Dictionary<string, VlessServerEntry> proxySources)
     {
-        Action<string>? onMissingRuleSet = validateRequiredRuleSets ? ConfigGenerator.RejectMissingRuleSet : null;
+        var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
+        Action<string>? onMissingRuleSet = (validateRequiredRuleSets || isSuperStrict)
+            ? ConfigGenerator.RejectMissingRuleSet
+            : null;
         if (rawCustomJson != null)
         {
             var configJson = CustomConfigInjector.Inject(
                 rawCustomJson, scanResult.ProcessNames, settings, onMissingRuleSet, checkRuleSet);
+            if (isSuperStrict)
+                configJson = Platform.FirewallEndpointExtractor.PinUnderlayHostnames(configJson, logger: _host.Logger);
             _host.OnStatus("Prepared process routing for the selected custom configuration");
             return configJson;
         }
@@ -742,6 +763,8 @@ internal sealed class StartupPipeline
             onMissingRuleSet: onMissingRuleSet,
             checkRuleSet: checkRuleSet,
             proxySources: proxySources);
+        if (isSuperStrict)
+            json = Platform.FirewallEndpointExtractor.PinUnderlayHostnames(json, logger: _host.Logger);
         return json;
     }
 
@@ -784,21 +807,44 @@ internal sealed class StartupPipeline
         AppSettings settings,
         Profile profile,
         ScanResult scanResult,
+        string configJson,
         CancellationToken ct)
     {
         DeploySingBoxBinary(settings);
 
         ct.ThrowIfCancellationRequested();
 
+        if (SuperStrictPolicy.IsEnabled(settings))
+        {
+            var existingFw = (_host as StartupHostInternal)?.Firewall;
+            var firewall = existingFw ?? _host.FirewallFactory();
+            if (existingFw == null)
+                _host.SetFirewallManager(firewall);
+
+            if (firewall is not ISuperStrictFirewall ssFirewall)
+                throw new SuperStrictGuardUnavailableException(
+                    "OS-level Super-strict guard is not available on this platform or runtime.");
+
+            var spec = VpnEngine.BuildSuperStrictGuardSpec(settings, configJson, _host.Logger);
+            var result = ssFirewall.ApplySuperStrict(spec);
+            if (!result.Applied || !result.Verified)
+                throw new SuperStrictGuardUnavailableException(
+                    result.Error ?? "OS-level Super-strict guard could not be verified before tunnel launch.");
+
+            _host.OnStatus("Super-strict OS guard verified and armed");
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }
+
         if (_host.ReuseArmedFirewall) return Task.CompletedTask;
 
-        var firewall = _host.FirewallFactory();
-        _host.SetFirewallManager(firewall);
-        if (profile.BlockOnVpnFail && firewall is not (ICommittedFirewallConfig or FirewallManager))
+        var normalFirewall = _host.FirewallFactory();
+        _host.SetFirewallManager(normalFirewall);
+        if (profile.BlockOnVpnFail && normalFirewall is not (ICommittedFirewallConfig or FirewallManager))
         {
             var isFullTunnel = (settings.App.RoutingMode ?? "split")
                 .Equals("full", StringComparison.OrdinalIgnoreCase);
-            firewall.CreateBlockRules(scanResult.ProcessNames, isFullTunnel);
+            normalFirewall.CreateBlockRules(scanResult.ProcessNames, isFullTunnel);
             _host.OnStatus("Firewall block rules created (disabled)");
         }
 

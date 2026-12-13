@@ -49,9 +49,13 @@
 #define LEGACY_POLICY_PATH SUDOERS_DIR "/vpnrouter"
 #define POLICY_HEADER "# vpnrouter policy v2"
 #define PF_ANCHOR "com.vpnrouter/killswitch"
+#define PF_SUPERSTRICT_ANCHOR "com.vpnrouter/superstrict"
 #define PF_MAIN_CONF "/etc/pf.conf"
 #define PF_MAIN_STAGED ROOT_RUN "/pf-main.conf"
 #define PF_RULES_STAGED ROOT_RUN "/pf.rules"
+#define PF_SUPERSTRICT_RULES_STAGED ROOT_RUN "/pf-superstrict.rules"
+#define PF_SUPERSTRICT_STATE_PATH ROOT_RUN "/pf-superstrict.state"
+#define PF_SUPERSTRICT_STATE_VERSION 1
 #define PF_TOKEN_PATH ROOT_RUN "/pf.token"
 #define SESSION_PATH_FMT ROOT_RUN "/%u/session.json"
 #define SESSION_LOCK_FMT ROOT_RUN "/%u/session.lock"
@@ -1305,6 +1309,55 @@ static int valid_cidr(const char *value)
     return 0;
 }
 
+static int valid_pf_port(const char *text, long *out_port)
+{
+    if (*text < '0' || *text > '9')
+        return 0;
+    char *end = NULL;
+    errno = 0;
+    long parsed = strtol(text, &end, 10);
+    if (errno != 0 || end == NULL || *end != '\0' || parsed < 1 || parsed > 65535)
+        return 0;
+    *out_port = parsed;
+    return 1;
+}
+
+static int valid_pf_endpoint_spec(const char *spec, int family)
+{
+    char copy[128];
+    size_t length = strlen(spec);
+    if (length == 0 || length >= sizeof(copy))
+        return 0;
+    memcpy(copy, spec, length + 1);
+
+    char *port_kw = strstr(copy, " port ");
+    if (port_kw != NULL) {
+        *port_kw = '\0';
+        const char *port_spec = port_kw + strlen(" port ");
+        const char *colon = strchr(port_spec, ':');
+        if (colon != NULL) {
+            char first[16];
+            size_t first_len = (size_t)(colon - port_spec);
+            if (first_len == 0 || first_len >= sizeof(first))
+                return 0;
+            memcpy(first, port_spec, first_len);
+            first[first_len] = '\0';
+            long start_port = 0;
+            long end_port = 0;
+            if (!valid_pf_port(first, &start_port) || !valid_pf_port(colon + 1, &end_port) ||
+                end_port < start_port)
+                return 0;
+        } else {
+            long single_port = 0;
+            if (!valid_pf_port(port_spec, &single_port))
+                return 0;
+        }
+    }
+
+    unsigned char address[16];
+    return inet_pton(family, copy, address) == 1;
+}
+
 static int validate_pf_rules(const char *rules)
 {
     char copy[MAX_PF_RULES_BYTES];
@@ -1331,12 +1384,31 @@ static int validate_pf_rules(const char *rules)
             start++;
         if (*start == '\0')
             continue;
-        if (strcmp(start, "block drop out all") == 0)
-            continue;
-        if (strcmp(start, "pass out quick on lo0 all") == 0)
+        if (strcmp(start, "block drop out all") == 0 ||
+            strcmp(start, "block drop in all") == 0 ||
+            strcmp(start, "block drop all") == 0 ||
+            strcmp(start, "pass out quick on lo0 all") == 0 ||
+            strcmp(start, "pass in quick on lo0 all") == 0 ||
+            strcmp(start, "pass quick on lo0 all") == 0 ||
+            strcmp(start, "pass out quick on utun99 inet all") == 0 ||
+            strcmp(start, "pass out quick on utun99 inet6 all") == 0 ||
+            strcmp(start, "pass out quick on utun99 all") == 0 ||
+            strcmp(start, "pass in quick on utun99 inet all") == 0 ||
+            strcmp(start, "pass in quick on utun99 inet6 all") == 0 ||
+            strcmp(start, "pass in quick on utun99 all") == 0 ||
+            strcmp(start, "pass out quick inet proto udp from any port 68 to any port 67") == 0 ||
+            strcmp(start, "pass in quick inet proto udp from any port 67 to any port 68") == 0 ||
+            strcmp(start, "pass out quick inet6 proto udp from any port 546 to ff02::1:2 port 547") == 0 ||
+            strcmp(start, "pass in quick inet6 proto udp from fe80::/10 port 547 to any port 546") == 0 ||
+            strcmp(start, "pass out quick inet6 proto icmp6 all icmp6-type { routersol, neighbrsol, neighbradv }") == 0 ||
+            strcmp(start, "pass in quick inet6 proto icmp6 all icmp6-type { routeradv, neighbrsol, neighbradv }") == 0)
             continue;
         const char *inet4 = "pass out quick inet from any to ";
         const char *inet6 = "pass out quick inet6 from any to ";
+        const char *inet4_tcp = "pass out quick inet proto tcp from any to ";
+        const char *inet4_udp = "pass out quick inet proto udp from any to ";
+        const char *inet6_tcp = "pass out quick inet6 proto tcp from any to ";
+        const char *inet6_udp = "pass out quick inet6 proto udp from any to ";
         if (strncmp(start, inet4, strlen(inet4)) == 0) {
             if (valid_cidr(start + strlen(inet4)))
                 continue;
@@ -1344,6 +1416,26 @@ static int validate_pf_rules(const char *rules)
         }
         if (strncmp(start, inet6, strlen(inet6)) == 0) {
             if (valid_cidr(start + strlen(inet6)))
+                continue;
+            return -1;
+        }
+        if (strncmp(start, inet4_tcp, strlen(inet4_tcp)) == 0) {
+            if (valid_pf_endpoint_spec(start + strlen(inet4_tcp), AF_INET))
+                continue;
+            return -1;
+        }
+        if (strncmp(start, inet4_udp, strlen(inet4_udp)) == 0) {
+            if (valid_pf_endpoint_spec(start + strlen(inet4_udp), AF_INET))
+                continue;
+            return -1;
+        }
+        if (strncmp(start, inet6_tcp, strlen(inet6_tcp)) == 0) {
+            if (valid_pf_endpoint_spec(start + strlen(inet6_tcp), AF_INET6))
+                continue;
+            return -1;
+        }
+        if (strncmp(start, inet6_udp, strlen(inet6_udp)) == 0) {
+            if (valid_pf_endpoint_spec(start + strlen(inet6_udp), AF_INET6))
                 continue;
             return -1;
         }
@@ -2552,12 +2644,21 @@ static int command_pf_apply(const struct doc *request, struct host_session *host
             return EXIT_STATE;
         }
         const char *anchor_line = "\nanchor \"" PF_ANCHOR "\"\n";
+        const char *ss_anchor_line = "\nanchor \"" PF_SUPERSTRICT_ANCHOR "\"\n";
         if (strstr(main_conf, "anchor \"" PF_ANCHOR "\"") == NULL) {
             if (main_length + strlen(anchor_line) + 1 >= MAX_CONFIG_BYTES) {
                 free(main_conf);
                 return EXIT_INPUT;
             }
             memcpy(main_conf + main_length, anchor_line, strlen(anchor_line) + 1);
+            main_length += strlen(anchor_line);
+        }
+        if (strstr(main_conf, "anchor \"" PF_SUPERSTRICT_ANCHOR "\"") == NULL) {
+            if (main_length + strlen(ss_anchor_line) + 1 >= MAX_CONFIG_BYTES) {
+                free(main_conf);
+                return EXIT_INPUT;
+            }
+            memcpy(main_conf + main_length, ss_anchor_line, strlen(ss_anchor_line) + 1);
         }
         int result = write_root_file(PF_MAIN_STAGED, main_conf, strlen(main_conf), 0600);
         free(main_conf);
@@ -2689,6 +2790,166 @@ static int command_pf_status(void)
     return 0;
 }
 
+struct pf_superstrict_state {
+    uint32_t version;
+    uint32_t owner;
+    uint64_t pf_reference;
+};
+
+static int read_pf_superstrict_state(struct pf_superstrict_state *state)
+{
+    struct stat st;
+    if (lstat(PF_SUPERSTRICT_STATE_PATH, &st) != 0)
+        return errno == ENOENT ? 0 : -1;
+    char buffer[sizeof(*state) + 1];
+    size_t length = 0;
+    if (read_file_checked(PF_SUPERSTRICT_STATE_PATH, 0, 0077, sizeof(buffer), buffer, &length) != 0 ||
+        length != sizeof(*state))
+        return -1;
+    memcpy(state, buffer, sizeof(*state));
+    if (state->version != PF_SUPERSTRICT_STATE_VERSION)
+        return -1;
+    return 1;
+}
+
+static int ensure_pf_superstrict_carrier(void)
+{
+    char *main_conf = xcalloc(MAX_CONFIG_BYTES, 1);
+    size_t main_length = 0;
+    if (read_file_checked(PF_MAIN_CONF, 0, 0022, MAX_CONFIG_BYTES, main_conf, &main_length) != 0) {
+        free(main_conf);
+        return -1;
+    }
+    const char *anchor_line = "\nanchor \"" PF_ANCHOR "\"\n";
+    const char *ss_anchor_line = "\nanchor \"" PF_SUPERSTRICT_ANCHOR "\"\n";
+    if (strstr(main_conf, "anchor \"" PF_ANCHOR "\"") == NULL) {
+        if (main_length + strlen(anchor_line) + 1 >= MAX_CONFIG_BYTES) {
+            free(main_conf);
+            return -1;
+        }
+        memcpy(main_conf + main_length, anchor_line, strlen(anchor_line) + 1);
+        main_length += strlen(anchor_line);
+    }
+    if (strstr(main_conf, "anchor \"" PF_SUPERSTRICT_ANCHOR "\"") == NULL) {
+        if (main_length + strlen(ss_anchor_line) + 1 >= MAX_CONFIG_BYTES) {
+            free(main_conf);
+            return -1;
+        }
+        memcpy(main_conf + main_length, ss_anchor_line, strlen(ss_anchor_line) + 1);
+    }
+    int result = write_root_file(PF_MAIN_STAGED, main_conf, strlen(main_conf), 0600);
+    free(main_conf);
+    if (result != 0)
+        return -1;
+    char *const argv[] = { "/sbin/pfctl", "-f", PF_MAIN_STAGED, NULL };
+    return run_checked("/sbin/pfctl", argv) == 0 ? 0 : -1;
+}
+
+static int command_pf_ss_apply(const struct doc *request, uid_t uid)
+{
+    char rules[MAX_PF_RULES_BYTES];
+    if (json_string(request, 0, "rules", rules, sizeof(rules)) != 0 ||
+        validate_pf_rules(rules) != 0)
+        return EXIT_INPUT;
+
+    struct pf_superstrict_state state = {0};
+    int loaded = read_pf_superstrict_state(&state);
+    if (loaded < 0)
+        return EXIT_STATE;
+    if (loaded == 1 && state.owner != (uint32_t)uid)
+        return EXIT_STATE;
+
+    state.version = PF_SUPERSTRICT_STATE_VERSION;
+    state.owner = (uint32_t)uid;
+
+    int held = state.pf_reference != 0 ? pf_reference_held(state.pf_reference) : 0;
+    int running = pf_running();
+    if (held < 0 || running < 0)
+        return EXIT_COMMAND;
+    if (held == 0 || running == 0) {
+        if (held > 0)
+            (void)release_pf_reference(state.pf_reference);
+        char out[8192];
+        char err[8192];
+        int code = -1;
+        char *const enable_argv[] = { "/sbin/pfctl", "-E", NULL };
+        if (run_capture("/sbin/pfctl", enable_argv, out, sizeof(out), err, sizeof(err), &code) != 0 ||
+            code != 0)
+            return EXIT_COMMAND;
+        const char *token = strstr(err, "Token :");
+        if (token == NULL)
+            token = strstr(out, "Token :");
+        if (token == NULL)
+            return EXIT_COMMAND;
+        token += strlen("Token :");
+        while (*token == ' ' || *token == '\t')
+            token++;
+        const char *end = NULL;
+        uint64_t ref = 0;
+        if (parse_pf_reference(token, &end, &ref) != 0 ||
+            (*end != '\0' && *end != '\r' && *end != '\n'))
+            return EXIT_COMMAND;
+        state.pf_reference = ref;
+    }
+
+    if (write_root_file(PF_SUPERSTRICT_STATE_PATH, &state, sizeof(state), 0600) != 0)
+        return EXIT_STATE;
+    if (ensure_pf_superstrict_carrier() != 0)
+        return EXIT_COMMAND;
+    if (write_root_file(PF_SUPERSTRICT_RULES_STAGED, rules, strlen(rules), 0600) != 0)
+        return EXIT_STATE;
+
+    char *const apply_argv[] = { "/sbin/pfctl", "-a", PF_SUPERSTRICT_ANCHOR, "-f", PF_SUPERSTRICT_RULES_STAGED, NULL };
+    if (run_checked("/sbin/pfctl", apply_argv) != 0)
+        return EXIT_COMMAND;
+
+    /* Flush non-lo0 states so pre-existing direct physical flows terminate immediately. */
+    char *const flush_argv[] = { "/sbin/pfctl", "-Fs", NULL };
+    (void)run_checked("/sbin/pfctl", flush_argv);
+    return 0;
+}
+
+static int command_pf_ss_release(uid_t uid)
+{
+    struct pf_superstrict_state state = {0};
+    int loaded = read_pf_superstrict_state(&state);
+    if (loaded < 0)
+        return EXIT_STATE;
+    if (loaded == 1 && state.owner != (uint32_t)uid)
+        return EXIT_STATE;
+
+    char *const flush_argv[] = { "/sbin/pfctl", "-a", PF_SUPERSTRICT_ANCHOR, "-F", "rules", NULL };
+    if (run_checked("/sbin/pfctl", flush_argv) != 0)
+        return EXIT_COMMAND;
+
+    if (loaded == 1 && state.pf_reference != 0) {
+        if (release_pf_reference(state.pf_reference) != 0)
+            return EXIT_COMMAND;
+    }
+    if (loaded == 1 && unlink(PF_SUPERSTRICT_STATE_PATH) != 0 && errno != ENOENT)
+        return EXIT_STATE;
+    return 0;
+}
+
+static int command_pf_ss_status(void)
+{
+    if (pf_running() != 1)
+        return EXIT_STATE;
+    char *out = xcalloc(MAX_COMMAND_OUTPUT, 1);
+    char err[8192];
+    int code = -1;
+    char *const argv[] = { "/sbin/pfctl", "-a", PF_SUPERSTRICT_ANCHOR, "-sr", NULL };
+    int result = run_capture("/sbin/pfctl", argv, out, MAX_COMMAND_OUTPUT, err,
+                             sizeof(err), &code);
+    if (result != 0 || code != 0) {
+        free(out);
+        return EXIT_COMMAND;
+    }
+    fputs(out, stdout);
+    free(out);
+    return 0;
+}
+
 int main(void)
 {
     if (geteuid() != 0 || getuid() != 0)
@@ -2736,7 +2997,8 @@ int main(void)
     int pf_session_operation = strcmp(op, "pf_apply") == 0 || strcmp(op, "pf_enable") == 0 ||
                                strcmp(op, "pf_release") == 0 || strcmp(op, "pf_recover") == 0 ||
                                strcmp(op, "pf_session") == 0;
-    if (pf_session_operation || strcmp(op, "start") == 0 || strcmp(op, "stop") == 0 ||
+    int pf_ss_operation = strcmp(op, "pf_ss_apply") == 0 || strcmp(op, "pf_ss_release") == 0;
+    if (pf_session_operation || pf_ss_operation || strcmp(op, "start") == 0 || strcmp(op, "stop") == 0 ||
         strcmp(op, "stop_launch") == 0 ||
         strcmp(op, "dns_apply") == 0 || strcmp(op, "dns_restore") == 0 ||
         strcmp(op, "dns_flush") == 0) {
@@ -2793,6 +3055,12 @@ int main(void)
             return command_pf_enable(&host);
         return command_pf_release(&host);
     }
+    if (strcmp(op, "pf_ss_apply") == 0)
+        return command_pf_ss_apply(&request, uid);
+    if (strcmp(op, "pf_ss_release") == 0)
+        return command_pf_ss_release(uid);
+    if (strcmp(op, "pf_ss_status") == 0)
+        return command_pf_ss_status();
     if (strcmp(op, "pf_status") == 0)
         return command_pf_status();
 
