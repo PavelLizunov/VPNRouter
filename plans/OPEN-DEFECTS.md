@@ -26,6 +26,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P3** - RESOLVED in source in #815 with localized properties and a language-switch test. Corp c63e0d2c stores translated Super-strict status and errors until the next engine event. See Standard screenshot run 49103811725 and phase-super-strict-corp-2026-12-13.md.
+
 - [x] **P2** - RESOLVED in source by combining the three conditions in #815. At 85826324 the two hidden Corp mode buttons remain enabled while connected. See BusinessWindowTests.cs line 110 and phase-super-strict-corp-2026-12-13.md.
 
 - [x] **P1** - At 066e4103 the disconnected policy blocks hostname lookup and Corp automatic selection probes. Apply the guarded bootstrap and choose only cached policy candidates. See phase-super-strict-corp-2026-12-13.md. RESOLVED in source by the candidate follow-up. Hosted verification pending.

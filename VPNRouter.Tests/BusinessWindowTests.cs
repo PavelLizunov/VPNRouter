@@ -25,6 +25,7 @@ public sealed class BusinessWindowTests
         var settings = new AppSettings();
         BusinessDefaults.Apply(settings, BusinessDefaultsTests.MultiServerConnection, BusinessBootstrap.ReadRules());
         settings.App.SuperStrictMode = true;
+        settings.App.Language = "en";
         settings.App.BusinessServerSelectionMode = BusinessServerSelectionMode.Manual;
         store.Save(settings, AppPaths.ConfigYamlPath);
         using var vm = new MainWindowViewModel(store);
@@ -42,6 +43,17 @@ public sealed class BusinessWindowTests
             Assert.True(strict.IsChecked);
             Assert.True(strict.IsEffectivelyVisible);
             Assert.True(strict.IsEffectivelyEnabled);
+
+            var status = Assert.Single(panel.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Text == "OS protection unverified");
+            vm.SetLanguageRussianCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Защита ОС не подтверждена", status.Text);
+            vm.SetLanguageEnglishCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("OS protection unverified", status.Text);
+            Assert.True(strict.IsChecked);
+            Assert.True(store.Load(AppPaths.ConfigYamlPath).App.SuperStrictMode);
         }
         finally { window.Close(); }
     }
