@@ -64,6 +64,10 @@ jobs:
           set -euo pipefail
           sudo apt-get update -y
           sudo apt-get install -y --no-install-recommends 7zip squashfs-tools zstd
+          # Ubuntu 26.04 moved the standalone binary out of the 7zip package.
+          if ! command -v 7zz >/dev/null; then
+            sudo apt-get install -y --no-install-recommends 7zip-standalone
+          fi
           command -v 7zz
           command -v unsquashfs
           BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"

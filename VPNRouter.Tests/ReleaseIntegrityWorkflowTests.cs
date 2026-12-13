@@ -88,6 +88,16 @@ public sealed class ReleaseIntegrityWorkflowTests
     }
 
     [Fact]
+    public void StandaloneArchiveReader_IsProvisionedAndRequiredOnSplitPackageRunners()
+    {
+        var script = Script("Install payload inspection tools");
+        var fallback = script.IndexOf("if ! command -v 7zz", StringComparison.Ordinal);
+        var install = script.IndexOf("install -y --no-install-recommends 7zip-standalone", StringComparison.Ordinal);
+        var required = script.LastIndexOf("command -v 7zz", StringComparison.Ordinal);
+        Assert.True(fallback >= 0 && install > fallback && required > install);
+    }
+
+    [Fact]
     public void Inspection_IsDataOnlyAndDoesNotWriteArchivePaths()
     {
         var script = Script("Verify integrity");

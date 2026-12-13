@@ -33,7 +33,10 @@ public sealed record SuperStrictGuardSpec(
     bool AllowIpv6InTun,
     IReadOnlyList<FirewallEndpoint> UnderlayEndpoints,
     string? SingBoxExecutablePath = null,
-    bool PersistAcrossBoot = true);
+    bool PersistAcrossBoot = true)
+{
+    internal ushort? BootstrapSourcePort { get; init; }
+}
 
 public sealed record SuperStrictGuardResult(
     bool Applied,

@@ -1403,6 +1403,17 @@ static int validate_pf_rules(const char *rules)
             strcmp(start, "pass out quick inet6 proto icmp6 all icmp6-type { routersol, neighbrsol, neighbradv }") == 0 ||
             strcmp(start, "pass in quick inet6 proto icmp6 all icmp6-type { routeradv, neighbrsol, neighbradv }") == 0)
             continue;
+        const char *bootstrap = "pass out quick inet proto tcp from any port ";
+        if (strncmp(start, bootstrap, strlen(bootstrap)) == 0) {
+            const char *port = start + strlen(bootstrap);
+            size_t digits = strspn(port, "0123456789");
+            if (digits == 0 || digits > 5 || strcmp(port + digits, " to 1.1.1.1 port 443") != 0)
+                return -1;
+            unsigned long value = strtoul(port, NULL, 10);
+            if (value < 1024 || value > 65535)
+                return -1;
+            continue;
+        }
         const char *inet4 = "pass out quick inet from any to ";
         const char *inet6 = "pass out quick inet6 from any to ";
         const char *inet4_tcp = "pass out quick inet proto tcp from any to ";

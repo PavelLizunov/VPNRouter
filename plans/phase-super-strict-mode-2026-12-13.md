@@ -107,3 +107,17 @@ The owner requested merge, a prerelease and a demonstration of the independent c
 The owner explicitly approved an exception for the one remaining P1, Android 16 Play Protect verdicts on previous versions, for v2.52.1-r1 only. Keep the issue open and warn in the prerelease notes. No exception applies to another issue or release. The three previous Super-strict P1 entries describe b21fd78f. Rechecked the corrected activation and rollback handlers, WFP layer and application identity checks, Android active tunnel checks, packaged boot guard and bridge verification against 4c641c6e. Live platform coverage remains limited as stated above.
 
 Added two Russian captures using the real NetworkPage and an in-memory store. Reviewed merge scope, parsed workflow YAML, verified the label and binding against the source and ran git diff --check. Hosted screenshot generation and merge verification follow the push.
+
+## Candidate follow-up after external review
+
+The merged tree d956d194 passed all 10 checks. Draft v2.52.1-r1 has all 18 files but the Ubuntu 26.04 inspection tool setup failed in runs 49100469845 and 49100572545. Keep the tag and draft untouched. The owner approved merging the repair and releasing v2.52.1-r2 with the same narrowly scoped Play Protect exception and warning. Use 7zip-standalone on distributions where 7zip does not provide 7zz. Verify both package layouts and fail closed when the tool remains missing.
+
+The owner authorized one Gemini 4 Neon review. Reproduce the reported cold-start hostname, preflight probe, saved guard, and effective routing state issues against source. Fix those paths without relaxing physical egress. Cover the policy, UI and package contracts, preserve subscriptions and user preferences, and repeat hosted CI before the new tag. Verify Omarchy and Corp in their own repositories or branches. Roll back with a corrective PR, never by retagging. A successful hosted build cannot establish behavior on a physical OS.
+
+Implemented hostname bootstrap for cold starts only. Windows and macOS reserve the socket and verify temporary permissions and restoration. Android uses the HTTPS resolver without a desktop firewall exception. A guard failure cannot fall back to an endpoint cache. The desktop now restores disconnected protection before autostart, shows unverified status until confirmation and uses cached subscription choices without pre-tunnel discovery. New tests exercise failure and rollback, cache isolation and the restored Russian UI. The exact workflow shell fragment passed with stub tools for bundled, split and absent 7zz (exit 0, 0, 1). XML parsing, shared DNS and WFP parity with Corp and git diff checks passed. Full tests and screenshots require the hosted revision. No public Epic or physical platform assertion.
+
+## Language changes with persisted protection
+
+The restored Russian screenshot in Standard run 49103811725 showed the previous English protection message. Both desktop editions stored translated text. Keep state and error codes, translate on read, and test a live language switch without touching the firewall. Verify source bindings and hosted desktop tests.
+
+Verified both expected strings against the locale catalog. Status and error properties now use the current translation on each read. The language refresh already notifies all bindings. Hosted checks pending.
