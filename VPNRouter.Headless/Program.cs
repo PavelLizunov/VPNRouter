@@ -152,7 +152,13 @@ public static class Program
             Lifecycle.LinuxStaleRuntimeReclaimer.ReclaimAsync(Log.Logger, ct).GetAwaiter().GetResult();
 
         var session = new RouterSession();
-        try { return new RouterBackendHandler(new RouterBackend(session, dataDir)); }
+        try
+        {
+            var backend = new RouterBackend(session, dataDir);
+            if (OperatingSystem.IsLinux() && string.IsNullOrWhiteSpace(dataDir))
+                backend.RestoreDisconnectedProtection();
+            return new RouterBackendHandler(backend);
+        }
         catch
         {
             session.DisposeAsync().AsTask().GetAwaiter().GetResult();

@@ -96,6 +96,14 @@ public partial class VpnEngine : IDisposable
     public SuperStrictStatus SuperStrictState =>
         SuperStrictPolicy.EvaluateStatus(_superStrictRequested, _superStrictGuardVerified, !_superStrictTransition && _warmupConfirmed && IsRunning);
 
+    internal SuperStrictStatus ReadVerifiedSuperStrictState()
+    {
+        var state = SuperStrictState;
+        if (state is SuperStrictStatus.Off or SuperStrictStatus.Unverified) return state;
+        return _firewall is ISuperStrictFirewall guard && guard.VerifySuperStrictActive()
+            ? SuperStrictState : SuperStrictStatus.Unverified;
+    }
+
     public event Action<SuperStrictStatus>? SuperStrictStateChanged;
 
     internal void NotifySuperStrictState() =>

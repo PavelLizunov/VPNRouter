@@ -20,3 +20,13 @@ The Windows business-surface job reported the same missing type. Added the missi
 The hosted test artifact recorded 4,618 passes, 93 skipped and one failure at SuperStrictModeTests.cs line 325. The older Corp URL test generator creates an automatic group for a single VPN plus direct. Limit generated strict groups to at least two distinct concrete proxy exits. Retain authored groups, preserve ordinary Corp behavior, keep the existing failing assertion and check mixed automatic selection. Verify with the targeted source checks and hosted CI.
 
 The strict injector now limits synthetic URL tests to distinct supported VPN transports and WireGuard endpoints. For a single exit, the selector keeps that server. A second fixture covers duplicate membership, a direct tag named auto and a manual default. Both fixture inputs parse and have the expected distinct exit counts. The strict and ordinary call sites are separate. The scoped diff passed the whitespace check. Hosted execution remains pending.
+
+## Linux packaging and protection across restarts
+
+All 16 Corp checks passed at 9c91fa5d. Port the tested Standard guard through fda708b1 to the Corp service and Linux packages. Keep the older Corp sing-box and Cronet pins and the Corp lifecycle return type. Check the helper, boot unit, package contracts, offline installed probe under the unprivileged user and packet behavior in isolated network namespaces. Require hosted CI for the exact branch revision. No changes to host routing or installed software.
+
+Exercise the generated category-games policy with the repository-pinned sing-box in a fresh CI network namespace. Use a synthetic TLS VLESS peer and an HTTPS origin that reports the caller IP, prove the physical fallback works before and after, interrupt an in-flight response and verify reconnection. Keep host DNS disabled as in Headless. No public DNS or Epic account is involved. Also compare the installed dependency manifest with PKGBUILD.
+
+The helper, Linux adapter, lifecycle verification, Debian and Arch integration now match Standard. Corp retains its own setup-dotnet pin, sing-box 1.14.4-vpnctl.3, libcronet and boolean lifecycle contract. The PR job tests the installed grant under builder and the missing-helper case. Aligned manifest packages with PKGBUILD.
+
+Passed 22 scoped Python tests, isolated packet checks for pre-existing TCP, DNS over IPv4 and IPv6, marked UDP endpoint scope, NAT, bridging, TUN removal and recreation, boot and release. Shell syntax, sudoers parsing, workflow YAML, the HTTPS harness and embedded server syntax and git diff checks passed. Hosted execution of the generated TLS fixture and package installation is pending. A synthetic origin cannot establish what the public Epic service sees.

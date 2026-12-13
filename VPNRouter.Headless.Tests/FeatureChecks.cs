@@ -234,6 +234,15 @@ public static class FeatureChecks
         }
 
         await SetMode(true);
+        var restarted = new FakeRouterSession { SupportsSuperStrict = true };
+        await using (var reopened = new RouterBackend(restarted, dir.FullName))
+        {
+            Assert(restarted.GuardApplyCount == 0, "Construction must not invoke the firewall");
+            reopened.RestoreDisconnectedProtection();
+            var restoredState = JsonSerializer.SerializeToElement(reopened.GetSnapshot());
+            Assert(restarted.GuardApplyCount == 1 && restoredState.GetProperty("superStrictState").GetString() == "network_blocked",
+                "Restart must reapply the saved disconnected guard");
+        }
         try
         {
             await SetMode(false);

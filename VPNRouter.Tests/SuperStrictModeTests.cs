@@ -149,6 +149,11 @@ public class SuperStrictModeTests : IDisposable
         var validation = LeakProtection.ValidateConfig(strictConfig, settings);
         Assert.True(validation.IsValid, string.Join("; ", validation.Errors));
 
+        // The Linux CI namespace test feeds this synthetic policy to the pinned core.
+        if (OperatingSystem.IsLinux() &&
+            Environment.GetEnvironmentVariable("VPNROUTER_STRICT_FIXTURE") is { Length: > 0 } fixture)
+            File.WriteAllText(fixture, ConfigGenerator.Serialize(strictConfig));
+
         // Turn Super-strict OFF -> saved rules and settings are preserved and restored!
         settings.App.SuperStrictMode = false;
         Assert.Contains(settings.App.CustomRules, r => r.Action == "direct" && r.Value == "category-games");
@@ -482,87 +487,39 @@ public class SuperStrictModeTests : IDisposable
                 new FirewallEndpoint(IPAddress.Parse("203.0.113.11"), 20000, FirewallTransport.Udp, PortEnd: 20500),
             });
 
-        var inetRules = LinuxFirewallManager.BuildSuperStrictRuleset(spec);
-        var bridgeRules = LinuxFirewallManager.BuildSuperStrictBridgeRuleset();
-
-        // Must hook input, output, and forward with policy drop
-        Assert.Contains("add table inet vpnrouter_ss", inetRules);
-        Assert.Contains("chain inet vpnrouter_ss input { type filter hook input priority 0 ; policy drop ; }", inetRules);
-        Assert.Contains("chain inet vpnrouter_ss output { type filter hook output priority 0 ; policy drop ; }", inetRules);
-        Assert.Contains("chain inet vpnrouter_ss forward { type filter hook forward priority 0 ; policy drop ; }", inetRules);
-
-        // Must allow TUN (IPv4-gated when AllowIpv6InTun=false) in output & forward
-        Assert.Contains("output oifname \"VPNRouter-TUN\" meta nfproto ipv4 accept", inetRules);
-        Assert.Contains("forward oifname \"VPNRouter-TUN\" meta nfproto ipv4 accept", inetRules);
-        Assert.Contains("forward iifname \"VPNRouter-TUN\" meta nfproto ipv4 ct state established,related accept", inetRules);
-
-        // Must allow ONLY scoped first-hop IP + port + proto
-        Assert.Contains($"output ip daddr 203.0.113.10 tcp dport 443 meta mark {SuperStrictPolicy.LinuxTransportMark} accept", inetRules);
-        Assert.Contains($"output ip daddr 203.0.113.11 udp dport 20000-20500 meta mark {SuperStrictPolicy.LinuxTransportMark} accept", inetRules);
-
-        // Must NOT allow broad LAN/RFC1918 or IPv6 NDP when no IPv6 endpoint exists
-        Assert.DoesNotContain("192.168.0.0/16", inetRules);
-        Assert.DoesNotContain("10.0.0.0/8", inetRules);
-        Assert.DoesNotContain("172.16.0.0/12", inetRules);
-        Assert.DoesNotContain("fc00::/7", inetRules);
-        Assert.DoesNotContain("icmpv6", inetRules);
-
-        // Bridge table drops L2 bridged VM/container bypass frames
-        Assert.Contains("add table bridge vpnrouter_ss_br", bridgeRules);
-        Assert.Contains("chain bridge vpnrouter_ss_br forward { type filter hook forward priority 0 ; policy drop ; }", bridgeRules);
-
-        // Lifecycle test with fake nft runner: persists across DisableBlockRules/DeleteAllRules/Dispose, released only on ReleaseSuperStrict
         if (!OperatingSystem.IsLinux()) return;
-
         var runner = new FakeProcessRunner();
         var loadedTables = new HashSet<string>(StringComparer.Ordinal);
-        runner.OnRun(
-            req => req.ExecutablePath == "/usr/bin/sudo",
-            req =>
+        const string request = "apply VPNRouter-TUN 0\ntcp 203.0.113.10 443 443\nudp 203.0.113.11 20000 20500\n";
+        runner.OnRun(req => req.ExecutablePath == "/usr/bin/sudo" &&
+            req.Arguments.SequenceEqual(new[] { "-n", "/usr/lib/vpnrouter/super-strict" }), req =>
+        {
+            string output;
+            switch (req.StdinInput)
             {
-                var args = string.Join(" ", req.Arguments);
-                if (args.EndsWith("-f -", StringComparison.Ordinal))
-                {
-                    if (req.StdinInput != inetRules + bridgeRules)
-                        return Task.FromResult(new ProcessResult(1, "", "Incomplete batch", TimeSpan.Zero, false));
+                case "probe\n": output = "ready"; break;
+                case request:
                     loadedTables.Add("inet:vpnrouter_ss");
                     loadedTables.Add("bridge:vpnrouter_ss_br");
-                    return Task.FromResult(new ProcessResult(0, "", "", TimeSpan.Zero, false));
-                }
-                if (args.Contains("list table "))
-                {
-                    var family = req.Arguments[^2];
-                    var table = req.Arguments[^1];
-                    if (!loadedTables.Contains($"{family}:{table}"))
-                        return Task.FromResult(new ProcessResult(1, "", "No such file or directory", TimeSpan.Zero, false));
-                    string[] hooks = family == "inet" ? ["input", "output", "forward"] : ["forward"];
-                    var json = JsonSerializer.Serialize(new
-                    {
-                        nftables = hooks.Select(hook => new { chain = new { family, table, hook, policy = "drop" } })
-                    });
-                    return Task.FromResult(new ProcessResult(0, json, "", TimeSpan.Zero, false));
-                }
-                if (args.Contains("delete table inet vpnrouter_ss"))
-                {
-                    loadedTables.Remove("inet:vpnrouter_ss");
-                    return Task.FromResult(new ProcessResult(0, "", "", TimeSpan.Zero, false));
-                }
-                if (args.Contains("delete table bridge vpnrouter_ss_br"))
-                {
-                    loadedTables.Remove("bridge:vpnrouter_ss_br");
-                    return Task.FromResult(new ProcessResult(0, "", "", TimeSpan.Zero, false));
-                }
-                return Task.FromResult(new ProcessResult(0, "{\"nftables\":[]}", "", TimeSpan.Zero, false));
-            });
+                    output = "applied\nverified";
+                    break;
+                case "verify\n" when loadedTables.Count == 2: output = "verified"; break;
+                case "release\n":
+                    loadedTables.Clear();
+                    output = "released";
+                    break;
+                default: return Task.FromResult(new ProcessResult(1, "", "Invalid request", TimeSpan.Zero, false));
+            }
+            return Task.FromResult(new ProcessResult(0, output + "\n", "", TimeSpan.Zero, false));
+        });
 
-        var ssMarker = Path.Combine(_tempDir, "ss.marker");
         var fw = new LinuxFirewallManager(
             runner: runner,
             currentConfigPath: Path.Combine(_tempDir, "c.json"),
             markerPath: Path.Combine(_tempDir, "ks.marker"),
-            rulesetPath: Path.Combine(_tempDir, "ks.conf"),
-            superStrictMarkerPath: ssMarker);
-
+            rulesetPath: Path.Combine(_tempDir, "ks.conf"));
+        Assert.True(fw.SupportsSuperStrict());
+        Assert.False(fw.ApplySuperStrict(spec with { TunInterfaceName = "tun0\nrelease" }).Applied);
         var applied = fw.ApplySuperStrict(spec);
         Assert.True(applied.Applied);
         Assert.True(applied.Verified);

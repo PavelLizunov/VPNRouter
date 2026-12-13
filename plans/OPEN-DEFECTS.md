@@ -26,11 +26,15 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
-- [ ] **P1** - Corp d6ef601f synthesizes an auto selector for one VPN server plus direct. The custom super-strict regression fails at SuperStrictModeTests.cs line 325. See [PR #813](https://github.com/PavelLizunov/VPNRouter/pull/813).
+- [ ] **P2** - The category-games regression only inspects JSON and cannot catch TUN or mark incompatibility in the bundled core. Exercise a synthetic HTTPS origin in [#813](https://github.com/PavelLizunov/VPNRouter/pull/813).
+- [x] **P3** - Fixed and covered by the metadata parity test. Arch manifest dependencies omit iproute2 and helper requirements present in PKGBUILD. Align metadata and add a parity check in [#813](https://github.com/PavelLizunov/VPNRouter/pull/813).
+
+- [x] **P1** - Fixed in [#813](https://github.com/PavelLizunov/VPNRouter/pull/813), all 16 checks passed at 9c91fa5d. Corp d6ef601f synthesizes an auto selector for one VPN server plus direct. The custom super-strict regression fails at SuperStrictModeTests.cs line 325. See [PR #813](https://github.com/PavelLizunov/VPNRouter/pull/813).
 
 - [x] **P1** - Fixed in d6ef601f, confirmed by the hosted test run. Corp 33503ae4 failed to compile Headless. ILifecycleEngine cannot resolve SuperStrictStatus (CS0246, line 23). See [PR #813](https://github.com/PavelLizunov/VPNRouter/pull/813) and phase-super-strict-corp-2026-12-13.md.
 
-- [ ] **P1** - Corp has a separate BusinessWindow and preset direct rules. An ordinary NetworkPage toggle alone cannot protect Corp or override the telephony bypass. See phase-super-strict-corp-2026-12-13.md for implementation and verification.
+- [x] **P1** - Fixed in [#813](https://github.com/PavelLizunov/VPNRouter/pull/813), all 16 checks passed at 9c91fa5d. Corp has a separate BusinessWindow and preset direct rules. An ordinary NetworkPage toggle alone cannot protect Corp or override the telephony bypass. See phase-super-strict-corp-2026-12-13.md for implementation and verification.
+- [ ] **P1** - Corp 9c91fa5d lacks an installed probe of the restricted helper as an unprivileged user. Cover package installation and probe in the Arch CI job for [#813](https://github.com/PavelLizunov/VPNRouter/pull/813).
 - [ ] **P1** - The Arch package does not install a restricted nft helper or persist the guard across boot. See phase-super-strict-corp-2026-12-13.md. Verify the packaged guard before release.
 
 - [x] **P3** - The Neon Business header replaced the product mascot with a shield. Restored the theme-aware penguin through `LogoSource` in [PR #745](https://github.com/PavelLizunov/VPNRouter/pull/745).

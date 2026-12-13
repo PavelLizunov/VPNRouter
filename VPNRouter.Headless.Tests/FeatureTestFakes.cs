@@ -19,8 +19,14 @@ public sealed class FakeRouterSession : IRouterSession
     public bool SupportsDnsLockdown { get; set; } = false;
     public bool SupportsSuperStrict { get; set; }
     public bool FailGuardRelease { get; set; }
-    public SuperStrictGuardResult EnsureSuperStrictGuardArmed(AppSettings settings) =>
-        new(SupportsSuperStrict, SupportsSuperStrict);
+    public int GuardApplyCount { get; private set; }
+    public string SuperStrictState { get; private set; } = "off";
+    public SuperStrictGuardResult EnsureSuperStrictGuardArmed(AppSettings settings)
+    {
+        GuardApplyCount++;
+        SuperStrictState = SupportsSuperStrict ? "network_blocked" : "unverified";
+        return new(SupportsSuperStrict, SupportsSuperStrict);
+    }
     public bool ReleaseSuperStrictGuard() => !FailGuardRelease;
     public bool FailApply { get; set; } = false;
 

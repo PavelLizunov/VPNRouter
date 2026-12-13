@@ -1,15 +1,11 @@
 [Unit]
-Description=VPNRouter Super-strict nftables boot guard
+Description=Restore the VPNRouter network block before networking
 DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service nftables.service
 Before=network-pre.target
 Wants=network-pre.target
-ConditionPathExists=/etc/vpnrouter/super-strict.nft
+ConditionPathExists=/etc/vpnrouter-super-strict.owner
 
 [Service]
 Type=oneshot
-RemainAfterExit=yes
-ExecStart=/usr/bin/nft -f /etc/vpnrouter/super-strict.nft
-ExecStop=/usr/bin/nft delete table inet vpnrouter_ss
-
-[Install]
-WantedBy=sysinit.target
+ExecStart=/usr/lib/vpnrouter/super-strict --boot

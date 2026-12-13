@@ -1,0 +1,238 @@
+#!/usr/bin/python3 -IS
+"""Root-owned firewall broker. Never accept nft syntax, file names or command arguments from the client."""
+import fcntl
+import hashlib
+import http.client
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+
+OWNER = Path("/etc/vpnrouter-super-strict.owner")
+DIGEST = Path("/run/vpnrouter-super-strict.sha256")
+NFT = "/usr/bin/nft" if Path("/usr/bin/nft").is_file() else "/usr/sbin/nft"
+TABLES = {"inet": "vpnrouter_ss", "bridge": "vpnrouter_ss_br"}
+MARK = 0x565052
+DNS_MARK = MARK + 1
+RESOLVERS = ("1.1.1.1", "2606:4700:4700::1111")
+
+
+def nft(*args, batch=None):
+    return subprocess.run([NFT, *args], input=batch, capture_output=True, text=True,
+                          check=True, timeout=4, env={"LC_ALL": "C"}).stdout
+
+
+def atomic_write(path, value):
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as stream:
+        stream.write(value)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(stream.name, path)
+    sync_dir(path.parent)
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def parse_request(data):
+    if len(data) > 65536 or not data.isascii():
+        raise ValueError()
+    lines = data.splitlines()
+    if not lines or len(lines) > 513:
+        raise ValueError()
+    header = lines[0].split()
+    if len(header) != 3 or header[0] != "apply" or header[2] not in ("0", "1"):
+        raise ValueError()
+    tun = header[1]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", tun) or tun in ("lo", ".", ".."):
+        raise ValueError()
+    endpoints = []
+    for line in lines[1:]:
+        proto, address, first, last = line.split()
+        if proto not in ("tcp", "udp") or "%" in address:
+            raise ValueError()
+        ip = ipaddress.ip_address(address)
+        if ip.is_unspecified or ip.is_loopback or ip.is_multicast or getattr(ip, "ipv4_mapped", None):
+            raise ValueError()
+        if not first.isdecimal() or not last.isdecimal() or not 1 <= int(first) <= int(last) <= 65535:
+            raise ValueError()
+        endpoints.append((proto, ip, int(first), int(last)))
+    return tun, header[2] == "1", endpoints
+
+
+def remove_tables():
+    # Add is idempotent. Delete and re-create inside one netlink transaction.
+    return "".join(f"add table {family} {table}\ndelete table {family} {table}\n"
+                   for family, table in TABLES.items())
+
+
+def policy(tun=None, ipv6=False, endpoints=()):
+    rules = [remove_tables()]
+    for family, table in TABLES.items():
+        rules.append(f"add table {family} {table}")
+        for hook in (("input", "output", "forward") if family == "inet" else ("forward",)):
+            rules.append(f"add chain {family} {table} {hook} {{ type filter hook {hook} priority 0; policy drop; }}")
+
+    def allow(chain, expression):
+        rules.append(f"add rule inet vpnrouter_ss {chain} {expression} accept")
+
+    allow("input", 'iifname "lo"')
+    allow("output", 'oifname "lo"')
+    allow("input", "ip protocol udp udp sport 67 udp dport 68")
+    allow("output", "ip protocol udp udp sport 68 udp dport 67")
+    # IPv6 link setup is needed even before the first AAAA lookup.
+    allow("input", "ip6 saddr fe80::/10 udp sport 547 udp dport 546")
+    allow("output", "ip6 daddr ff02::1:2 udp sport 546 udp dport 547")
+    allow("input", "ip6 hoplimit 255 icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert }")
+    allow("output", "ip6 hoplimit 255 icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert }")
+
+    # No physical DNS permission for applications, including resolved.
+    for family, address in zip(("ip", "ip6"), RESOLVERS):
+        allow("output", f"{family} daddr {address} tcp dport 443 meta skuid 0 meta mark {DNS_MARK}")
+        allow("input", f"{family} saddr {address} tcp sport 443 ct state established")
+
+    if endpoints:
+        gate = "" if ipv6 else " meta nfproto ipv4"
+        # ARPHRD_NONE is the TUN link type. A same-named Ethernet device must not match.
+        inbound = f'iifname "{tun}" meta iiftype 65534{gate}'
+        outbound = f'oifname "{tun}" meta oiftype 65534{gate}'
+        allow("input", inbound)
+        allow("output", outbound)
+        allow("forward", outbound)
+        allow("forward", inbound + " ct state established,related")
+    for proto, ip, first, last in endpoints:
+        family = "ip" if ip.version == 4 else "ip6"
+        ports = str(first) if first == last else f"{first}-{last}"
+        allow("input", f"{family} saddr {ip} {proto} sport {ports} ct state established")
+        allow("output", f"{family} daddr {ip} {proto} dport {ports} meta mark {MARK}")
+    return "\n".join(rules) + "\n"
+
+
+def fingerprint():
+    digest = hashlib.sha256()
+    for family, table in TABLES.items():
+        entries = json.loads(nft("-j", "list", "table", family, table))["nftables"]
+        hooks = set()
+        for entry in entries:
+            if "metainfo" in entry:
+                continue
+            digest.update(json.dumps(entry, sort_keys=True).encode())
+            chain = entry.get("chain", {})
+            if (chain.get("family") == family and chain.get("table") == table
+                    and chain.get("policy") == "drop" and chain.get("type") == "filter"):
+                hooks.add(chain.get("hook"))
+        if hooks != ({"input", "output", "forward"} if family == "inet" else {"forward"}):
+            raise ValueError()
+    return digest.hexdigest()
+
+
+def resolve(host):
+    if len(host) > 253 or not all(re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?", label)
+                                 for label in host.split(".")):
+        raise ValueError()
+    # Fixed TLS identity, literal bootstrap IPs and no redirects or ambient proxy.
+    context = ssl.create_default_context()
+    for address in RESOLVERS:
+        try:
+            with socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET) as sock:
+                sock.settimeout(2)
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_MARK, DNS_MARK)
+                sock.connect((address, 443))
+                with context.wrap_socket(sock, server_hostname="cloudflare-dns.com") as tls:
+                    for kind, number in (("A", 1), ("AAAA", 28)):
+                        tls.sendall((f"GET /dns-query?name={host}&type={kind} HTTP/1.1\r\n"
+                                     "Host: cloudflare-dns.com\r\nAccept: application/dns-json\r\n\r\n").encode())
+                        with http.client.HTTPResponse(tls) as response:
+                            response.begin()
+                            if response.status != 200:
+                                break
+                            payload = json.loads(response.read(65536))
+                            ips = [str(ipaddress.ip_address(r["data"])) for r in payload.get("Answer", [])
+                                   if r["type"] == number]
+                            if ips:
+                                return "\n".join(ips)
+        except (OSError, ValueError, http.client.HTTPException):
+            continue
+    raise ValueError()
+
+
+def process(request, uid):
+    owner = OWNER.read_text() if OWNER.exists() else None
+    if request == "boot" and owner is None:
+        return "inactive"
+    if owner is not None and uid not in ("0", owner):
+        raise PermissionError()
+    if request == "probe":
+        nft("-j", "list", "tables")
+        return "ready"
+    if request == "release":
+        nft("-f", "-", batch=remove_tables())
+        OWNER.unlink(missing_ok=True)
+        sync_dir(OWNER.parent)
+        DIGEST.unlink(missing_ok=True)
+        return "released"
+    if request == "verify":
+        if owner is None or DIGEST.read_text() != fingerprint():
+            raise ValueError()
+        return "verified"
+    if request.startswith("resolve "):
+        process("verify", uid)
+        return resolve(request[8:])
+    if request == "boot":
+        if uid != "0":
+            raise PermissionError()
+        batch = policy()
+    else:
+        batch = policy(*parse_request(request))
+    if owner is None:
+        atomic_write(OWNER, uid)
+    try:
+        nft("-f", "-", batch=batch)
+    except subprocess.CalledProcessError:
+        if owner is None:
+            OWNER.unlink()
+            sync_dir(OWNER.parent)
+        raise
+    # Distinguish an applied policy from a failed verification for the UI rollback.
+    print("applied", flush=True)
+    atomic_write(DIGEST, fingerprint())
+    return "verified"
+
+
+def main():
+    if os.geteuid() != 0:
+        raise PermissionError()
+    os.umask(0o077)
+    os.chdir("/")
+    if sys.argv[1:] in (["--boot"], ["--remove"]):
+        request = "boot" if sys.argv[1] == "--boot" else "release"
+        uid = "0"
+    elif len(sys.argv) == 1:
+        request = sys.stdin.buffer.read(65537).decode("ascii").rstrip("\n")
+        if len(request) > 65536 or request == "boot":
+            raise ValueError()
+        uid = str(int(os.environ.get("SUDO_UID", "0")))
+    else:
+        raise ValueError()
+    os.environ.clear()
+    with open("/run/vpnrouter-super-strict.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        print(process(request, uid))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        sys.exit("VPNRouter guard request failed")

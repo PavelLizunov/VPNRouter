@@ -126,6 +126,24 @@ public sealed class RouterBackend : IAsyncDisposable
         }
     }
 
+    internal void RestoreDisconnectedProtection()
+    {
+        // Run only after acquiring the production session leases. Keep settings
+        // accessible for recovery even if enforcement cannot be confirmed.
+        try
+        {
+            var settings = _storage.GetSettings();
+            if (!SuperStrictPolicy.IsEnabled(settings)) return;
+            var guard = _session.EnsureSuperStrictGuardArmed(settings);
+            if (!guard.Applied || !guard.Verified)
+                _logger.Error("[RouterBackend] Saved Super-strict protection is unverified");
+        }
+        catch (Exception ex)
+        {
+            _logger.Error("[RouterBackend] Unable to restore saved protection ({ErrorType})", ex.GetType().Name);
+        }
+    }
+
     public object GetSnapshot()
     {
         using var _ = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
@@ -146,6 +164,7 @@ public sealed class RouterBackend : IAsyncDisposable
             activeServer = settings.Vless?.ActiveServer ?? string.Empty;
         }
 
+        var strictState = _session.SuperStrictState;
         var policy = EffectivePolicy;
         string? unavailableReasonCode = policy != null && !policy.TryAuthorize(SingBoxRuntimeOperation.Probe, out var failure)
             ? PlatformCapabilityVerifier.RuntimeFailureCode(failure)
@@ -173,7 +192,9 @@ public sealed class RouterBackend : IAsyncDisposable
             routingMode = settings.App?.RoutingMode?.ToLowerInvariant() ?? "split",
             routingAppsMode = settings.App?.RoutingAppsMode?.ToLowerInvariant() ?? "include",
             superStrictMode = settings.App?.SuperStrictMode ?? false,
-            superStrictState = _session.SuperStrictState,
+            superStrictState = SuperStrictPolicy.IsEnabled(settings)
+                ? (strictState is "off" ? "unverified" : strictState)
+                : "off",
             configMode,
             busy = _busyState != 0,
             errorCode = _session.ErrorCode,
@@ -341,7 +362,12 @@ public sealed class RouterBackend : IAsyncDisposable
                 {
                     var guard = _session.EnsureSuperStrictGuardArmed(updatedSettings);
                     if (!guard.Applied || !guard.Verified)
+                    {
+                        // Never hide a still-installed filter behind a disabled toggle.
+                        if (guard.Applied && !_session.ReleaseSuperStrictGuard())
+                            return GetSnapshot();
                         throw new RouterException("unsupported", "Super-strict OS enforcement could not be verified");
+                    }
                 }
                 else if (!_session.ReleaseSuperStrictGuard())
                 {
