@@ -30,3 +30,21 @@ Exercise the generated category-games policy with the repository-pinned sing-box
 The helper, Linux adapter, lifecycle verification, Debian and Arch integration now match Standard. Corp retains its own setup-dotnet pin, sing-box 1.14.4-vpnctl.3, libcronet and boolean lifecycle contract. The PR job tests the installed grant under builder and the missing-helper case. Aligned manifest packages with PKGBUILD.
 
 Passed 22 scoped Python tests, isolated packet checks for pre-existing TCP, DNS over IPv4 and IPv6, marked UDP endpoint scope, NAT, bridging, TUN removal and recreation, boot and release. Shell syntax, sudoers parsing, workflow YAML, the HTTPS harness and embedded server syntax and git diff checks passed. Hosted execution of the generated TLS fixture and package installation is pending. A synthetic origin cannot establish what the public Epic service sees.
+
+## Candidate follow-up
+
+All 17 checks passed for #813 at 45bac9a1. The installed helper and isolated HTTPS checks completed. Port the verified-scope first-hop DNS change and restart handling to Corp. Keep the automatic selection limited to accepted Corp choices without pre-tunnel probing and preserve manual and portal policy. Cover selection with a fake verifier, check XML and git diff, then run the Corp CI gate. No cross-branch merge or Corp release.
+
+Implemented guarded address lookup, disconnected startup restoration, effective status and cached Corp automatic selection. Added failure and rollback tests plus a synthetic Corp connection with no direct verifier or feed calls. XML parsing, shared DNS and WFP parity with Standard and git diff checks passed. Hosted execution is pending.
+
+## Corp mode controls after connection
+
+At 85826324 both business-surface and test fail BusinessWindowTests line 110 at widths 340 and 420. The new strict condition replaced the disconnected condition on both radio buttons. Restore both conditions, preserve busy-state gating and leave the independent strict checkbox accessible. Keep the original assertions, add coverage for a saved strict choice without live firewall access, parse AXAML and rerun hosted CI.
+
+The radio group now requires an idle, disconnected client with strict mode off. The strict checkbox remains a sibling. Parsed the view and checked the three bindings, both radio buttons and independent checkbox scope. The prior cached automatic connection regression passed on Linux. The existing connected-state tests and new strict-mode test require hosted execution.
+
+## Language changes with persisted protection
+
+The Windows and Linux mode tests passed on c63e0d2c. The three release-only workflows are intentionally skipped on pull requests. Standard screenshot run 49103811725 exposed stale status text after a language change. Corp shares the same translated backing fields. Port the presentation change from f4fb7b8c and check the visible label in the open Corp mode panel across both languages without touching OS policy.
+
+Confirmed identical status and error properties to Standard, verified both translations against the Corp catalog and checked the scoped diff. The headless regression checks the same bound text control after each switch and asserts that the saved strict setting remains on. Hosted checks pending.

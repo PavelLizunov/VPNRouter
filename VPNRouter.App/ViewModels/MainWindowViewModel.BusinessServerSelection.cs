@@ -132,7 +132,7 @@ public partial class MainWindowViewModel
 
     private async Task<bool> PrepareBusinessSubscriptionAsync(CancellationToken ct)
     {
-        if (RefreshBusinessSubscriptionBeforeConnect is not { } refresh)
+        if (SuperStrictMode || RefreshBusinessSubscriptionBeforeConnect is not { } refresh)
             return !ct.IsCancellationRequested;
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _businessAutoLifetimeCts.Token);
@@ -187,7 +187,7 @@ public partial class MainWindowViewModel
 
     internal void StartBusinessAutoSelectionIfConfigured()
     {
-        if (_disposed || !IsBusinessAutomaticSelection) return;
+        if (_disposed || SuperStrictMode || !IsBusinessAutomaticSelection) return;
         if (IsConnected || IsConnecting || IsApplying || _isReconnecting || _engine.HasActiveTunnel) return;
         _ = RunBusinessAutoSelectionAsync(forceFresh: true, cacheWinner: true,
             updateStatus: true, _businessAutoLifetimeCts.Token);
@@ -328,6 +328,14 @@ public partial class MainWindowViewModel
     private async Task<AppSettings?> ResolveBusinessAutomaticSubmissionAsync(CancellationToken ct)
     {
         if (!IsBusinessAutomaticSelection) return null;
+        if (SuperStrictMode)
+        {
+            if (ct.IsCancellationRequested) return null;
+            // Startup verifies the chosen route. No direct probe is available while disconnected.
+            var candidates = GetBusinessAutoCandidates(SnapshotBusinessVerificationPool());
+            var cached = candidates.FirstOrDefault(row => row.Name == SelectedServer?.Name) ?? candidates.FirstOrDefault();
+            return cached == null ? null : CapturePinnedBusinessSubmission(cached);
+        }
         var outcome = await GetBusinessAutoOutcomeAsync(forceFresh: false, ct);
         if (!IsBusinessAutomaticSelection || IsConnected) return null;
         return outcome?.Winner is { } winner ? CapturePinnedBusinessSubmission(winner) : null;

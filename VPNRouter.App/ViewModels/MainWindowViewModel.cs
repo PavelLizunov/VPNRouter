@@ -308,8 +308,6 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty] private bool _strictMode = false;
     [ObservableProperty] private bool _superStrictMode = false;
-    [ObservableProperty] private string _superStrictStatusText = string.Empty;
-    [ObservableProperty] private string _superStrictErrorText = string.Empty;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TunMtuWarning))]
     private int _tunMtu = TunSettings.DefaultMtu;
@@ -609,6 +607,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         {
             _businessPolicy?.Start();
             DetectServiceManagedVpn();
+            RestoreDisconnectedGuard();
 
             if (!ProductEdition.IsBusiness || UpdateVm.CanCheckUpdates) _ = UpdateVm.CheckOnStartupAsync();
 

@@ -163,6 +163,14 @@ internal sealed class StartupPipeline
         Func<string, CancellationToken, Task<bool>>? checkRuleSet =
             context.Mode == StartupMode.HotReload && current != null ? current.CheckRuleSetAsync : null;
         var proxySources = new Dictionary<string, VlessServerEntry>(StringComparer.Ordinal);
+        Func<string, IReadOnlyList<string>>? resolveFirstHop = null;
+        if (isSuperStrict && context.Mode == StartupMode.ColdStart && retireAfterValidation == null &&
+            (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()) &&
+            (_host as StartupHostInternal)?.Firewall is ISuperStrictFirewall guard)
+        {
+            var disconnected = VpnEngine.BuildSuperStrictGuardSpec(settings, null, _host.Logger);
+            resolveFirstHop = host => Platform.StrictFirstHopDns.Resolve(host, guard, disconnected);
+        }
         var configJson = GenerateConfigPhase(
             profile,
             scanResult,
@@ -171,7 +179,7 @@ internal sealed class StartupPipeline
             context.ValidateRequiredRuleSets,
             isServerAlive,
             checkRuleSet,
-            proxySources);
+            proxySources, resolveFirstHop);
 
         ct.ThrowIfCancellationRequested();
 
@@ -710,7 +718,8 @@ internal sealed class StartupPipeline
         bool validateRequiredRuleSets,
         Func<VlessServerEntry, bool>? isServerAlive,
         Func<string, CancellationToken, Task<bool>>? checkRuleSet,
-        Dictionary<string, VlessServerEntry> proxySources)
+        Dictionary<string, VlessServerEntry> proxySources,
+        Func<string, IReadOnlyList<string>>? resolveFirstHop)
     {
         var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
         Action<string>? onMissingRuleSet = (validateRequiredRuleSets || isSuperStrict)
@@ -721,7 +730,7 @@ internal sealed class StartupPipeline
             var configJson = CustomConfigInjector.Inject(
                 rawCustomJson, scanResult.ProcessNames, settings, onMissingRuleSet, checkRuleSet);
             if (isSuperStrict)
-                configJson = Platform.FirewallEndpointExtractor.PinUnderlayHostnames(configJson, logger: _host.Logger);
+                configJson = Platform.FirewallEndpointExtractor.PinUnderlayHostnames(configJson, resolveFirstHop, logger: _host.Logger);
             _host.OnStatus("Prepared process routing for the selected custom configuration");
             return configJson;
         }
@@ -738,7 +747,7 @@ internal sealed class StartupPipeline
             checkRuleSet: checkRuleSet,
             proxySources: proxySources);
         if (isSuperStrict)
-            json = Platform.FirewallEndpointExtractor.PinUnderlayHostnames(json, logger: _host.Logger);
+            json = Platform.FirewallEndpointExtractor.PinUnderlayHostnames(json, resolveFirstHop, logger: _host.Logger);
         return json;
     }
 

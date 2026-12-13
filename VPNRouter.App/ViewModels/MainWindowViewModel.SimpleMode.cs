@@ -130,14 +130,16 @@ public partial class MainWindowViewModel
         }
     }
 
-    public bool SimpleStatusIsOn   => IsConnected && !IsConnecting && !IsApplying && !HasConnectionAlert;
-    public bool SimpleStatusIsWarn => IsConnecting || IsApplying || HasConnectionAlert;
-    public bool SimpleStatusIsOff  => !IsConnected && !IsConnecting && !IsApplying && !HasConnectionAlert;
+    private bool StrictProtectionPending => SuperStrictMode && _displayedStrictState != SuperStrictStatus.Protected;
+    public bool SimpleStatusIsOn   => IsConnected && !SimpleStatusIsWarn;
+    public bool SimpleStatusIsWarn => IsConnecting || IsApplying || HasConnectionAlert || StrictProtectionPending;
+    public bool SimpleStatusIsOff  => !IsConnected && !SimpleStatusIsWarn;
 
     public string SimpleStatusTitle => IsConnecting
         ? Strings.SmpStatusConnecting
         : IsApplying
             ? Strings.SmpStatusApplying
+        : StrictProtectionPending ? SuperStrictStatusText
         : (IsConnected && !HasConnectionAlert)
             ? Strings.SmpStatusProtected
             : Strings.SmpStatusNotConnected;
@@ -149,6 +151,7 @@ public partial class MainWindowViewModel
             if (IsConnecting) return Strings.SmpStatusConnectingHint;
             if (IsApplying) return Strings.SmpStatusApplyingHint;
             if (HasConnectionAlert) return _lastConnectionAlert!;
+            if (StrictProtectionPending) return SuperStrictModeLabel;
             if (IsConnected)
             {
                 if (DisplayedTunnel == null) return Strings.SmpStatusConnectedNoDetails;
@@ -164,7 +167,7 @@ public partial class MainWindowViewModel
         }
     }
 
-    public string SimpleConfigModeSummary => DisplayedTunnel is { } tunnel
+    public string SimpleConfigModeSummary => SuperStrictMode ? SuperStrictModeLabel : DisplayedTunnel is { } tunnel
         ? Core.Localization.Strings.SmpActiveMode(FormatConfigMode(tunnel.ConfigMode, tunnel.RoutingMode == "split"))
         : IsConnected ? Core.Localization.Strings.SmpModeUnknown : FormatConfigMode(_settings.App.ConfigMode, IsSplitTunnel);
 
@@ -172,7 +175,7 @@ public partial class MainWindowViewModel
     {
         get
         {
-            var mode = FormatConfigMode(_settings.App.ConfigMode, IsSplitTunnel);
+            var mode = SuperStrictMode ? SuperStrictModeLabel : FormatConfigMode(_settings.App.ConfigMode, IsSplitTunnel);
             var (name, _) = EditorServerLabel();
             return Core.Localization.Strings.SmpPendingConfig(string.IsNullOrEmpty(name) ? mode : $"{name} · {mode}");
         }
@@ -320,6 +323,12 @@ public partial class MainWindowViewModel
             }
             else if (kind == SmpInputKind.SubscriptionUrl)
             {
+                if (SuperStrictMode && SimpleConnectPolicy.DecideSubscriptionInput(input, _settings.App.Subscriptions)
+                    is SubscriptionInputAction.Replace or SubscriptionInputAction.KeepAndRefresh)
+                {
+                    SmpErrorText = Strings.SyncEmpty;
+                    return;
+                }
                 var action = ApplySimpleSubscriptionInput(input);
                 if (action == SubscriptionInputAction.Disabled)
                 {
@@ -395,7 +404,7 @@ public partial class MainWindowViewModel
                 preferred ??= candidates[0];
                 StatusText = IsRussian ? "Подбираем рабочий сервер…" : "Finding a working server…";
                 // A direct probe of an exit cannot judge the selected route through its required hop.
-                var chosen = preferred.Dnstt != null || !string.IsNullOrEmpty(preferred.DetourVia) ? preferred :
+                var chosen = submitted.App.SuperStrictMode || preferred.Dnstt != null || !string.IsNullOrEmpty(preferred.DetourVia) ? preferred :
                     await PickSimpleServerAsync(candidates.Where(server => server.Dnstt == null).ToList(), preferred, submitted.App.ConnectionIntent, Preparing);
                 if (!Preparing()) return;
                 if (chosen == null)
