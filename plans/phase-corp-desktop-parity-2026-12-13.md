@@ -58,3 +58,23 @@ old macOS path assumed a user-writable log file for acknowledgement. The
 managed launch consumes only a marker from the owned launcher instead.
 Package CI, full runtime acceptance and the Standard publication gate remain
 pending. No physical device or live deployment is claimed.
+
+## CI repair for 11aa620c
+
+All three native package jobs finished successfully, including the two
+Windows package identity checks. The Windows policy job passed 736 tests.
+Ubuntu reported one policy failure outside the available log tail. The
+equal-length test still selected the old binary on non-Windows Business,
+contrary to the new content check. Align its expected startup and probe paths
+with the actual edition and retain a TRX on future policy failures.
+
+The full suite TRX recorded 4,785 passes, two failures and 96 skipped cases.
+Port Standard fixture correction 3679fd82 for the unbalanced nested array and
+refresh the Windows cache key. The update exercise attempted a NaiveProxy
+outbound that core 1.14.7-vpnctl.1 explicitly rejects. Remove the retired
+Cronet download and use Standard's archive comparison, native feature checks
+and rejection control. Preserve both Business native configuration tests.
+
+Local syntax checks passed for YAML, the 12 PowerShell scripts and snippets,
+and the three-entry JSON fixture. The cache key matches the build pin.
+Recheck all affected jobs on the next exact source before promotion.

@@ -32,8 +32,8 @@ public sealed class BusinessClientHttpTests
     {
         get
         {
-            var windowsBusiness = OperatingSystem.IsWindows() && ProductEdition.IsBusiness;
-            return new() { { Core3, Core2, windowsBusiness, windowsBusiness ? "1.14.4-vpnctl.3" : "1.14.4-vpnctl.2", true } };
+            var preferMatchingBundle = ProductEdition.IsBusiness;
+            return new() { { Core3, Core2, preferMatchingBundle, preferMatchingBundle ? "1.14.4-vpnctl.3" : "1.14.4-vpnctl.2", true } };
         }
     }
 
@@ -45,7 +45,7 @@ public sealed class BusinessClientHttpTests
     [InlineData(null, "sing-box version 1.14.4", false, "1.14.4", false)]
     [InlineData(null, "sing-box version invalid value", false, null, false)]
     [InlineData(null, null, false, null, false)]
-    public async Task WindowsSubscriptionAndPreconnectProbeUseTheNextStartupExecutable(
+    public async Task DesktopSubscriptionAndPreconnectProbeUseTheNextStartupExecutable(
         string? bundle, string? installed, bool selectBundle, string? version, bool dnstt)
     {
         var root = Directory.CreateTempSubdirectory("business-runtime-");

@@ -26,6 +26,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [ ] **P2** - At 11aa620c the Windows update test still expects the retired Cronet profile and old cache key. The nested Clash fixture is malformed and the equal-size deployment fixture assumes only Windows Business checks file contents. Align the package verification and fixtures in PR #816.
+
 - [x] **P1** - The old Business launch acknowledgement depended on a user-writable log path incompatible with the protected macOS helper. PR #816 binds the startup marker to the launcher before spawn. Live macOS acceptance remains pending.
 
 - [ ] **P1** - Business lacks the newer VLESS option rejection, Wintun identity recovery and failover protection in Standard 48a664fb. See VlessUriParser.cs, WindowsPnpDeviceManager.cs and VpnEngine.Failover.cs at fac70605. Port and exercise in phase-corp-desktop-parity-2026-12-13.
