@@ -16,6 +16,10 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P1** - At d956d194 Ubuntu 26.04 no longer provides 7zz in 7zip. Both r1 integrity jobs stopped in tool setup. [Candidate follow-up](phase-super-strict-mode-2026-12-13.md#candidate-follow-up-after-external-review). RESOLVED in source by the candidate follow-up. Hosted verification pending.
+- [x] **P1** - The disconnected Windows and macOS guards block OS DNS before pinning an uncached VPN host. Android also uses the default resolver before its TUN. Verify first-hop-only bootstrap without an application DNS bypass. [Review](phase-super-strict-mode-2026-12-13.md#candidate-follow-up-after-external-review). RESOLVED in source by the candidate follow-up. Hosted verification pending.
+- [x] **P1** - Simple mode tries direct selection probes under an active disconnected guard. Desktop starts with an empty strict status and a saved split mode displayed as active. Verify cached selection, restart and effective status. [Review](phase-super-strict-mode-2026-12-13.md#candidate-follow-up-after-external-review). RESOLVED in source by the candidate follow-up. Hosted verification pending.
+
 - [x] **P2** - Standard fda708b1 has no end-to-end generated HTTPS or real Docker and QEMU bridge exercise. [CI verification](phase-super-strict-mode-2026-12-13.md#generated-https-and-guest-bridge-verification). RESOLVED in #812 at 4c641c6e with hosted HTTPS, Docker and QEMU evidence.
 - [x] **P3** - Fixed in #812, metadata parity test passed. The Arch dependency manifest omits iproute2 and strict helper requirements declared by PKGBUILD. [Package verification](phase-super-strict-mode-2026-12-13.md#generated-https-and-guest-bridge-verification).
 

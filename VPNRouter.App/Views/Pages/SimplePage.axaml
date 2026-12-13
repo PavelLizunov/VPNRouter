@@ -504,6 +504,9 @@
                                             IsEnabled="{Binding CanApplyAppChanges}"/>
                                 </WrapPanel>
                             </StackPanel>
+                            <TextBlock Classes="hint" Text="{Binding SuperStrictStatusText}"
+                                       TextWrapping="Wrap" IsVisible="{Binding SuperStrictMode}"/>
+                            <StackPanel IsVisible="{Binding !SuperStrictMode}" Spacing="10">
                             <Border Classes="seg-track">
                                 <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
                                     <RadioButton Name="SplitInput" Classes="seg" GroupName="SmpTunnel"
@@ -533,6 +536,7 @@
                             <Button Name="SimpleAppRules" Classes="ghost" Click="OpenAppRules"
                                     HorizontalAlignment="Left"
                                     IsVisible="{Binding IsSplitTunnel}" IsEnabled="{Binding !SimpleCtaIsConnecting}"/>
+                            </StackPanel>
                         </StackPanel>
                     </StackPanel>
                 </Border>

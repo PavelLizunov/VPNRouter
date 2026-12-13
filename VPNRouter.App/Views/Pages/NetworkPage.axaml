@@ -152,12 +152,12 @@
                Padding="6"
                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                ScrollViewer.VerticalScrollBarVisibility="Auto">
-        <ListBoxItem Classes="sub-tab" Content="{Binding LblSettingsRouting}"    Padding="10,7" FontSize="11" FontWeight="SemiBold"/>
-        <ListBoxItem Classes="sub-tab" Content="{Binding LblSettingsRules}"      Padding="10,7" FontSize="11" FontWeight="SemiBold"/>
-        <ListBoxItem Classes="sub-tab" Content="{Binding LblSettingsLeak}"       Padding="10,7" FontSize="11" FontWeight="SemiBold"/>
-        <ListBoxItem Classes="sub-tab" Content="{Binding LblSettingsContent}"    Padding="10,7" FontSize="11" FontWeight="SemiBold"/>
-        <ListBoxItem Classes="sub-tab" Content="{Binding LblSettingsUpdates}"    Padding="10,7" FontSize="11" FontWeight="SemiBold"/>
-        <ListBoxItem Classes="sub-tab" Content="{Binding LblAutostartSection}"   Padding="10,7" FontSize="11" FontWeight="SemiBold"/>
+        <ListBoxItem Classes="sub-tab" Content="{Binding LblSettingsRouting}"    Padding="6,7" FontSize="11" FontWeight="SemiBold"/>
+        <ListBoxItem Classes="sub-tab" Content="{Binding LblSettingsRules}"      Padding="6,7" FontSize="11" FontWeight="SemiBold"/>
+        <ListBoxItem Classes="sub-tab" Content="{Binding LblSettingsLeak}"       Padding="6,7" FontSize="11" FontWeight="SemiBold"/>
+        <ListBoxItem Classes="sub-tab" Content="{Binding LblSettingsContent}"    Padding="6,7" FontSize="11" FontWeight="SemiBold"/>
+        <ListBoxItem Classes="sub-tab" Content="{Binding LblSettingsUpdates}"    Padding="6,7" FontSize="11" FontWeight="SemiBold"/>
+        <ListBoxItem Classes="sub-tab" Content="{Binding LblAutostartSection}"   Padding="6,7" FontSize="11" FontWeight="SemiBold"/>
       </ListBox>
     </Border>
 
@@ -208,7 +208,7 @@
             </Grid>
           </Border>
 
-          <Border Classes="radio-card" Classes.active="{Binding IsSplitTunnel}">
+          <Border Classes="radio-card" IsEnabled="{Binding !SuperStrictMode}" Classes.active="{Binding IsSplitTunnel}">
             <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
               <RadioButton Grid.Column="0"
                            IsChecked="{Binding IsSplitTunnel}"
@@ -225,7 +225,7 @@
             </Grid>
           </Border>
 
-          <Border Classes="radio-card" Classes.active="{Binding IsFullTunnel}">
+          <Border Classes="radio-card" IsEnabled="{Binding !SuperStrictMode}" Classes.active="{Binding IsFullTunnel}">
             <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
               <RadioButton Grid.Column="0"
                            IsChecked="{Binding IsFullTunnel}"
@@ -242,7 +242,7 @@
             </Grid>
           </Border>
 
-          <Border Classes="checkbox-card" Classes.active="{Binding BypassRussianTraffic}">
+          <Border Classes="checkbox-card" IsEnabled="{Binding !SuperStrictMode}" Classes.active="{Binding BypassRussianTraffic}">
             <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
               <CheckBox Grid.Column="0"
                         IsChecked="{Binding BypassRussianTraffic}"

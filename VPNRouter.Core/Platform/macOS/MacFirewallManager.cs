@@ -406,6 +406,8 @@ public sealed class MacFirewallManager : IFirewallManager, ICommittedFirewallCon
         var sb = new StringBuilder();
         sb.AppendLine("block drop all");
         sb.AppendLine("pass quick on lo0 all");
+        if (spec.BootstrapSourcePort is ushort sourcePort && sourcePort >= 1024)
+            sb.AppendLine($"pass out quick inet proto tcp from any port {sourcePort} to {StrictFirstHopDns.Resolver} port 443");
         if (spec.AllowIpv6InTun)
         {
             sb.AppendLine("pass out quick on utun99 all");

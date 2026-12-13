@@ -743,6 +743,7 @@ public partial class MainWindowViewModel
         var needsConfirmation = key != null && binding.Active.DnsttRefreshBinding == key;
         if (!needsConfirmation && key != null && _generatedDnsttRefreshKey == key) return null;
         var unavailable = needsConfirmation ? GeneratedDnsttConfirmationRequired : null;
+        if (SuperStrictMode) return unavailable;
         var feed = Subscriptions.FirstOrDefault(row => row.Enabled && row.Id == binding.FeedId &&
             SimpleConnectPolicy.SameUrl(row.Url, binding.FeedUrl));
         if (feed == null) return unavailable;

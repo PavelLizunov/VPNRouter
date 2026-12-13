@@ -23,6 +23,46 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
     private static string Link(string name) => $"vless://{Id}@{name}.invalid:443?security=none#{name}";
 
     [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SuperStrictHomeUsesOnlyMatchingCacheAndNeverClaimsProbeSuccess(bool differentUrl)
+    {
+        var feed = new SubscriptionEntry { Url = Feed, Servers = [ServerUriParser.Parse(Link("cached"))] };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.SuperStrictMode = true;
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = new SubscriptionServerPreference { Automatic = true };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        var http = new FakeHttpClient();
+        SubscriptionFetcher.Http = http;
+        using var vm = CreateVm(store);
+        Assert.Equal(Core.Localization.Strings.SuperStrictStatusUnverified, vm.SmpHomeTitle);
+        Assert.Equal(vm.SuperStrictModeLabel, vm.SimpleConfigModeSummary);
+        vm.SmpInput = differentUrl ? NextFeed : Feed;
+        var starts = CaptureSimpleStarts(vm);
+        var probes = 0;
+        vm.CategoryProbe = (_, _, _) => { probes++; return Task.FromResult(DeepVerifyResult.Failed("offline")); };
+        await vm.SmpToggleConnectCommand.ExecuteAsync(null);
+        Assert.Equal(0, probes);
+        Assert.Empty(http.SentRequests);
+        Assert.Empty(http.SentStreamingRequests);
+        Assert.Null(vm.AutoPickResult);
+        Assert.Equal(Feed, Assert.Single(vm.Subscriptions).Url);
+        if (differentUrl)
+        {
+            Assert.Empty(starts);
+            Assert.NotEmpty(vm.SmpErrorText);
+            return;
+        }
+        var submission = Assert.Single(starts);
+        Assert.True(submission.App.SuperStrictMode);
+        Assert.Equal("cached", Assert.Single(EngineSelection(submission)).Name);
+    }
+
+    [AvaloniaTheory]
     [InlineData(true, false)]
     [InlineData(true, true)]
     [InlineData(false, false)]

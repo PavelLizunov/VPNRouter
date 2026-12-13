@@ -597,6 +597,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         if (startBackgroundServices)
         {
             DetectServiceManagedVpn();
+            RestoreDisconnectedGuard();
 
             _ = UpdateVm.CheckOnStartupAsync();
 

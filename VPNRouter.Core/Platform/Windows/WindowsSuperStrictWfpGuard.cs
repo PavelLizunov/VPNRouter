@@ -33,7 +33,8 @@ internal sealed record WfpPlannedFilter(
     ushort? RemotePort = null,
     ushort? RemotePortEnd = null,
     ushort? IcmpType = null,
-    string? AppExecutablePath = null);
+    string? AppExecutablePath = null,
+    bool Temporary = false);
 
 internal interface IWfpGuardBackend
 {
@@ -158,6 +159,16 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
             new("VPNRouter-SS-AllowDhcp4-Out", WfpLayerKind.AleAuthConnectV4, Permit: true, WeightPermitLinkControl, Protocol: 17, LocalPort: 68, RemotePort: 67),
             new("VPNRouter-SS-AllowDhcp4-In", WfpLayerKind.AleAuthRecvAcceptV4, Permit: true, WeightPermitLinkControl, Protocol: 17, LocalPort: 68, RemotePort: 67),
         };
+
+        if (spec.BootstrapSourcePort is ushort sourcePort && sourcePort >= 1024)
+        {
+            var executable = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(executable))
+                throw new InvalidOperationException("Missing bootstrap application identity.");
+            filters.Add(new("VPNRouter-SS-Bootstrap", WfpLayerKind.AleAuthConnectV4, true,
+                WeightPermitEndpoint, RemoteAddress: IPAddress.Parse(StrictFirstHopDns.Resolver),
+                Protocol: 6, LocalPort: sourcePort, RemotePort: 443, AppExecutablePath: executable, Temporary: true));
+        }
 
         var hasIpv6Endpoint = spec.UnderlayEndpoints.Any(e => e.Address.AddressFamily == AddressFamily.InterNetworkV6);
         if (hasIpv6Endpoint)
@@ -712,7 +723,7 @@ internal sealed class WindowsSuperStrictWfpGuard : ISuperStrictFirewall
                     name = AllocString(planned.Name, allocations),
                     description = AllocString("VPNRouter Super-strict enforcement rule", allocations),
                 },
-                flags = persistent ? FWPM_FILTER_FLAG_PERSISTENT : 0u,
+                flags = persistent && !planned.Temporary ? FWPM_FILTER_FLAG_PERSISTENT : 0u,
                 providerKey = providerKeyPtr,
                 layerKey = MapLayer(planned.Layer),
                 subLayerKey = SubLayerKey,

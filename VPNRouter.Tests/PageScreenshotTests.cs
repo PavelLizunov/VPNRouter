@@ -156,6 +156,17 @@ public class PageScreenshotTests
             vm.SetLanguageRussianCommand.Execute(null);
             vm.SelectedSettingsIndex = 0;
             Assert.Equal("Суперстрогий режим", vm.SuperStrictModeLabel);
+            var store = new InMemorySettingsStore();
+            var saved = new AppSettings();
+            saved.App.SuperStrictMode = true;
+            store.Save(saved, VPNRouter.Core.AppPaths.ConfigYamlPath);
+            using var restored = new MainWindowViewModel(store);
+            restored.SetLanguageRussianCommand.Execute(null);
+            restored.SelectedSettingsIndex = 0;
+            Assert.True(restored.SuperStrictMode);
+            Assert.False(string.IsNullOrWhiteSpace(restored.SuperStrictStatusText));
+            ScreenshotHelper.CapturePage(new NetworkPage { DataContext = restored },
+                "network-super-strict-ru-restored", width: 529, height: 800, appBackground: true);
             foreach (var width in new[] { 529, 720 })
             {
                 var page = new NetworkPage { DataContext = vm };

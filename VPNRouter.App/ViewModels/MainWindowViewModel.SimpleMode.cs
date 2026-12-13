@@ -141,14 +141,17 @@ public partial class MainWindowViewModel
         }
     }
 
+    private bool StrictProtectionPending => SuperStrictMode && _displayedStrictState != SuperStrictStatus.Protected;
+
     public bool SimpleStatusIsOn   => IsConnected && !SimpleStatusIsWarn;
-    public bool SimpleStatusIsWarn => IsConnecting || IsApplying || HasConnectionAlert || SmpStopUnconfirmed;
+    public bool SimpleStatusIsWarn => IsConnecting || IsApplying || HasConnectionAlert || SmpStopUnconfirmed || StrictProtectionPending;
     public bool SimpleStatusIsOff  => !IsConnected && !SimpleStatusIsWarn;
 
     public string SimpleStatusTitle => IsConnecting
         ? Strings.SmpStatusConnecting
         : IsApplying
             ? Strings.SmpStatusApplying
+        : StrictProtectionPending ? SuperStrictStatusText
         : (IsConnected && !HasConnectionAlert)
             ? Strings.SmpStatusProtected
             : Strings.SmpStatusNotConnected;
@@ -162,6 +165,7 @@ public partial class MainWindowViewModel
                 : Strings.SmpStatusConnectingHint;
             if (IsApplying) return Strings.SmpStatusApplyingHint;
             if (HasConnectionAlert) return _lastConnectionAlert!;
+            if (StrictProtectionPending) return SuperStrictModeLabel;
             if (IsConnected)
             {
                 if (DisplayedTunnel == null) return Strings.SmpStatusConnectedNoDetails;
@@ -177,7 +181,7 @@ public partial class MainWindowViewModel
         }
     }
 
-    public string SimpleConfigModeSummary => DisplayedTunnel is { } tunnel
+    public string SimpleConfigModeSummary => SuperStrictMode ? SuperStrictModeLabel : DisplayedTunnel is { } tunnel
         ? Core.Localization.Strings.SmpActiveMode(FormatConfigMode(tunnel.ConfigMode, tunnel.RoutingMode == "split"))
         : IsConnected ? Core.Localization.Strings.SmpModeUnknown : FormatConfigMode(_settings.App.ConfigMode, IsSplitTunnel);
 
@@ -185,7 +189,7 @@ public partial class MainWindowViewModel
     {
         get
         {
-            var mode = FormatConfigMode(_settings.App.ConfigMode, IsSplitTunnel);
+            var mode = SuperStrictMode ? SuperStrictModeLabel : FormatConfigMode(_settings.App.ConfigMode, IsSplitTunnel);
             var (name, _) = EditorServerLabel();
             return Core.Localization.Strings.SmpPendingConfig(string.IsNullOrEmpty(name) ? mode : $"{name} · {mode}");
         }
@@ -820,6 +824,14 @@ public partial class MainWindowViewModel
             }
             else if (kind == SmpInputKind.SubscriptionUrl)
             {
+                if (SuperStrictMode && SimpleConnectPolicy.DecideSubscriptionInput(input, _settings.App.Subscriptions)
+                    is SubscriptionInputAction.Replace or SubscriptionInputAction.KeepAndRefresh)
+                {
+                    FailPreparation(IsRussian
+                        ? "Нет сохранённых серверов для этой подписки. Подключите VPN по ссылке сервера и обновите подписку."
+                        : "No cached servers for this subscription. Connect using a server link and refresh the subscription over VPN.");
+                    return null;
+                }
                 var action = ApplySimpleSubscriptionInput(input);
                 if (action == SubscriptionInputAction.Disabled)
                 {
@@ -884,7 +896,7 @@ public partial class MainWindowViewModel
             var liveRows = Subscriptions.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url)).ToList();
             var rows = submitted.App.Subscriptions.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url))
                 .Select(s => new SubscriptionViewModel(s)).ToList();
-            var bestEffortRefresh = !refresh && !retrying && useSimpleInput && isSubscribe && AutoPickResult == null &&
+            var bestEffortRefresh = !submitted.App.SuperStrictMode && !refresh && !retrying && useSimpleInput && isSubscribe && AutoPickResult == null &&
                 rows.Count > 0 && !liveRows.Any(r => r.IsRefreshing);
             if (refresh || bestEffortRefresh)
             {
@@ -981,6 +993,8 @@ public partial class MainWindowViewModel
                     ? preference.Candidates(submitted.App.Subscriptions).Select(row => row.Server).ToList()
                     : submitted.App.Subscriptions.Where(s => s.Enabled).SelectMany(s => s.Servers)
                         .Where(row => !row.IsRetiredDnsTunnel()).ToList();
+                if (submitted.App.SuperStrictMode)
+                    candidates.RemoveAll(row => !VlessServersResolver.IsUsableRow(row));
                 if (candidates.Count == 0)
                 {
                     FailPreparation(retrying ? Core.Localization.Strings.SmpAutoPickPoolExhausted :
@@ -1009,7 +1023,17 @@ public partial class MainWindowViewModel
                 }
                 StatusText = IsRussian ? "Подбираем рабочий сервер…" : "Finding a working server…";
                 VlessServerEntry? chosen = preferred;
-                if (preference?.CategoryName != null)
+                if (submitted.App.SuperStrictMode)
+                {
+                    // The disconnected firewall forbids direct probes. Let tunnel startup verify the cached choice.
+                    if (!candidates.Contains(preferred))
+                    {
+                        FailPreparation(Core.Localization.Strings.SmpSelectionUnavailable);
+                        return null;
+                    }
+                    submitted.Vless.AutoSelectBestServer = false;
+                }
+                else if (preference?.CategoryName != null)
                     chosen = await PickCategoryServerAsync(candidates, submitted.Dns.LocalDns, cancelToken);
                 // A direct probe of an exit cannot judge the selected route through its required hop.
                 else if (automatic || preference == null && !SubscriptionChainSelection.RequiresMatchingSuccessor(preferred))
@@ -1710,13 +1734,14 @@ public partial class MainWindowViewModel
 
     // Error represents a failed start. Warn covers a connection alert or an unconfirmed stop.
     public bool SmpHeroIsError => !IsConnected && !string.IsNullOrEmpty(SmpErrorText);
-    public bool SmpHeroIsWarn => !IsConnecting && !SmpHeroIsError && (SmpStopUnconfirmed || HasConnectionAlert || ShowExitRecovery);
+    public bool SmpHeroIsWarn => !IsConnecting && !SmpHeroIsError && (SmpStopUnconfirmed || HasConnectionAlert || ShowExitRecovery || StrictProtectionPending);
     public bool SmpHeroIsOn => SimpleStatusIsOn && !SmpHeroIsError && !ShowExitRecovery;
     public bool SmpHeroIsBusy => (IsConnecting || IsApplying || IsSimpleConnectActive) && !SmpHeroIsError;
     public bool SmpHeroIsIdle => !SmpHeroIsOn && !SmpHeroIsBusy && !SmpHeroIsError && !SmpHeroIsWarn;
 
     public string SmpHomeTitle => SmpHeroIsError
         ? Strings.SmpHeroErrorTitle
+        : StrictProtectionPending && !SmpStopUnconfirmed && !HasConnectionAlert ? SimpleStatusTitle
         : SmpHeroIsWarn
             ? (ShowExitRecovery && !HasConnectionAlert ? Strings.SmpStatusConnectedNoDetails : Strings.SmpHeroWarnTitle)
             : SmpNeedsConfig
