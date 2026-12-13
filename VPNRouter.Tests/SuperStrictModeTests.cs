@@ -125,6 +125,11 @@ public class SuperStrictModeTests : IDisposable
         var validation = LeakProtection.ValidateConfig(strictConfig, settings);
         Assert.True(validation.IsValid, string.Join("; ", validation.Errors));
 
+        // The Linux CI namespace test feeds this synthetic policy to the pinned core.
+        if (OperatingSystem.IsLinux() &&
+            Environment.GetEnvironmentVariable("VPNROUTER_STRICT_FIXTURE") is { Length: > 0 } fixture)
+            File.WriteAllText(fixture, ConfigGenerator.Serialize(strictConfig));
+
         // Turn Super-strict OFF -> saved rules and settings are preserved and restored!
         settings.App.SuperStrictMode = false;
         Assert.Contains(settings.App.CustomRules, r => r.Action == "direct" && r.Value == "category-games");

@@ -841,7 +841,8 @@ def main(argv: list[str] | None = None) -> int:
         "archive_urls": {"runtime": RUNTIME_URL},
         "archive_hashes": {"runtime": RUNTIME_SHA256},
         "dependencies": {
-            "arch_packages": ["glibc", "gcc-libs", "libcap", "dotnet-runtime>=10", "dotnet-runtime<11"],
+            "arch_packages": ["glibc", "gcc-libs", "libcap", "iproute2", "nftables", "python",
+                              "sudo", "systemd", "dotnet-runtime>=10", "dotnet-runtime<11"],
             "elf_needed": needed_deps,
         },
         "license_inventory_complete": len(missing_licenses) == 0 and bool(evidence.get("complete", False)),

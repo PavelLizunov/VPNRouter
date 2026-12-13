@@ -750,6 +750,9 @@ class TestLicensesAndNotices(unittest.TestCase):
         # 2. Assert written manifest metadata
         self.assertEqual(len(written_manifests), 1)
         meta = written_manifests[0]
+        packages = next(line for line in (ARCH_DIR / "PKGBUILD").read_text().splitlines()
+                        if line.startswith("depends=("))
+        self.assertEqual(packages, "depends=(" + " ".join(map(repr, meta["dependencies"]["arch_packages"])) + ")")
         self.assertEqual(meta["source_commit"], "a" * 40)
         self.assertEqual(meta["package_version"], "0.1.0.r123.gaaaaaaa")
         self.assertEqual(meta["package_release"], "2")
