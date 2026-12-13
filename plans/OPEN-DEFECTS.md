@@ -26,11 +26,13 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P2** - The replacement launch test assumes different configuration digests for identical input. macOS uses stderr and embeds no per-launch file path. Cover both unchanged and changed configurations in #816. See package job 151096989449. RESOLVED in the source fixture. Await hosted verification.
+
 - [x] **P2** - Two inbox tests recreate a ZIP for what should be a duplicate POST. ZIP timestamps change the report digest across a two-second boundary. See business-receiver job 151096265669 at cfc473b4 and PR #816. RESOLVED in source by replaying the original ZIP. Both targeted tests pass with simulated timestamp changes.
 
 - [x] **P2** - The generic stderr handler would record privileged Business info logs in the application log. Redact diagnostic text before buffering it and avoid forwarding per-connection output to the application log in #816.
 
-- [ ] **P1** - Corp on macOS expects the file form of the startup line on stderr. The pinned core adds elapsed seconds and optional color (log/format.go at v1.14.7-vpnctl.1). Verify the packaged core in PR #816 before accepting its startup marker.
+- [x] **P1** - Corp on macOS expects the file form of the startup line on stderr. The pinned core adds elapsed seconds and optional color (log/format.go at v1.14.7-vpnctl.1). RESOLVED in cfc473b4. Packaged core acknowledgement passed on macOS at f98d5b44 in #816.
 
 - [x] **P2** - At 11aa620c the Windows update test still expects the retired Cronet profile and old cache key. The nested Clash fixture is malformed and the equal-size deployment fixture assumes only Windows Business checks file contents. Align the package verification and fixtures in PR #816. RESOLVED in source at 54ca8bb1 in #816. Hosted checks passed.
 

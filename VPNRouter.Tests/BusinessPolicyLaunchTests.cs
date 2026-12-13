@@ -95,11 +95,14 @@ public sealed class BusinessPolicyLaunchTests : IDisposable
         }
     }
 
-    [Fact]
-    public async Task Launch_OldLogAndSamePid_DoNotAcknowledgeReplacement()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Launch_OldLogAndSamePid_DoNotAcknowledgeReplacement(bool changeConfig)
     {
         using var prior = new BusinessPolicyLaunch("{}", Policy(), _directory);
-        using var next = new BusinessPolicyLaunch("{}", Policy(8), _directory);
+        var replacement = changeConfig ? "{\"route\":{\"final\":\"proxy\"}}" : "{}";
+        using var next = new BusinessPolicyLaunch(replacement, Policy(8), _directory);
         using var priorHandle = new FakeProcessHandle(100);
         using var nextHandle = new FakeProcessHandle(100);
         prior.Bind(priorHandle);
@@ -113,8 +116,17 @@ public sealed class BusinessPolicyLaunchTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
         Assert.False(next.Acknowledged);
         Assert.NotEqual(prior.LaunchId, next.LaunchId);
-        Assert.NotEqual(prior.ConfigurationDigest, next.ConfigurationDigest);
+        Assert.NotEqual(prior.ConfigPath, next.ConfigPath);
+        Assert.NotEqual(prior.LogPath, next.LogPath);
+        // Only file logging embeds a unique path in otherwise identical JSON.
+        if (OperatingSystem.IsMacOS() && !changeConfig)
+            Assert.Equal(prior.ConfigurationDigest, next.ConfigurationDigest);
+        else
+            Assert.NotEqual(prior.ConfigurationDigest, next.ConfigurationDigest);
         Assert.False(next.IsOwnedLive(priorHandle));
+        EmitMarker(next);
+        await next.WaitForAcknowledgementAsync(() => next.IsOwnedLive(nextHandle), TestContext.Current.CancellationToken);
+        Assert.True(next.Acknowledged);
     }
 
     [Theory]

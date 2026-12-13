@@ -102,3 +102,17 @@ synthetic HTTP fixtures and run the full receiver gate in CI.
 Both focused tests passed locally. With a simulated two-second advance per
 ZIP generation, both tests failed on the original source and both passed
 after the change. The whitespace check passed. Hosted verification pending.
+
+## macOS replacement launch test
+
+The macOS package job at f98d5b44 passed the native startup exercise. Its
+only failure was the simulated replacement with an identical configuration.
+The SHA-256 of the empty fixture with stderr output matches the reported
+digest. Prove that the first process cannot acknowledge the next launch
+with either an unchanged or changed configuration, even with PID reuse.
+Verify the distinct launch IDs, handles and private paths in both cases.
+Keep production launch ownership and digest generation unchanged.
+
+The four synthetic digest combinations and whitespace checks passed.
+The replacement must also acknowledge its own fresh marker after the
+canceled wait. Native tests run in hosted CI on the new revision.
