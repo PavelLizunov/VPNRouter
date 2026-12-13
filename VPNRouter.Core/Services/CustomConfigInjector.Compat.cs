@@ -4,7 +4,7 @@ namespace VPNRouter.Core.Services;
 
 public static partial class CustomConfigInjector
 {
-    private static void EnsureUrltest(JsonObject config)
+    private static void EnsureUrltest(JsonObject config, bool superStrict = false)
     {
         var outbounds = config["outbounds"] as JsonArray;
         if (outbounds == null) return;
@@ -29,25 +29,34 @@ public static partial class CustomConfigInjector
                 return;
         }
 
+        // Corp normally mirrors the selector. In strict mode a bypass or a nested
+        // policy is not a second VPN exit and must never become a probe target.
         var existingTags = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var ob in outbounds)
+        var eligible = new HashSet<string>(StringComparer.Ordinal);
+        var endpoints = superStrict ? config["endpoints"] as JsonArray : null;
+        foreach (var outbound in outbounds.OfType<JsonObject>().Concat(endpoints?.OfType<JsonObject>() ?? []))
         {
-            if (ob is JsonObject obObj)
-            {
-                var tag = StjNodeHelpers.AsString(obObj["tag"]);
-                if (!string.IsNullOrEmpty(tag))
-                    existingTags.Add(tag);
-            }
+            var tag = StjNodeHelpers.AsString(outbound["tag"]);
+            if (string.IsNullOrEmpty(tag)) continue;
+            if (!existingTags.Add(tag) && superStrict) return;
+            if (!superStrict) continue;
+            var type = StjNodeHelpers.AsString(outbound["type"]);
+            if (outbound.Parent == endpoints ? type == "wireguard" : IsUrlTestProxyType(type))
+                eligible.Add(tag);
         }
         var urltestTag = "auto";
         for (var n = 2; existingTags.Contains(urltestTag); n++)
             urltestTag = $"auto-{n}";
 
+        var preferAuto = !superStrict || (StjNodeHelpers.AsString(children[0]) is { } first && eligible.Contains(first));
         var childTagsArray = new JsonArray();
-        foreach (var c in children)
+        foreach (var child in children)
         {
-            childTagsArray.Add((JsonNode?)JsonValue.Create(StjNodeHelpers.AsString(c) ?? ""));
+            var tag = StjNodeHelpers.AsString(child) ?? "";
+            if (!superStrict || eligible.Remove(tag))
+                childTagsArray.Add((JsonNode?)JsonValue.Create(tag));
         }
+        if (superStrict && childTagsArray.Count < 2) return;
         var urltest = new JsonObject
         {
             ["type"] = "urltest",
@@ -58,10 +67,15 @@ public static partial class CustomConfigInjector
         };
 
         var selectorIdx = outbounds.IndexOf(selector);
-        outbounds.Insert(selectorIdx, urltest);
+        outbounds.Insert(superStrict ? selectorIdx + 1 : selectorIdx, urltest);
 
-        children.Insert(0, urltestTag);
+        if (!superStrict || !children.Any(child => StjNodeHelpers.AsString(child) == urltestTag))
+            children.Insert(preferAuto ? 0 : children.Count, urltestTag);
     }
+
+    private static bool IsUrlTestProxyType(string? type) => type is
+        "vless" or "vmess" or "trojan" or "shadowsocks" or "snell" or "hysteria" or "hysteria2" or
+        "tuic" or "naive" or "http" or "socks" or "ssh" or "tor" or "anytls" or "mieru" or "trusttunnel";
 
     private static readonly string[] AwgOnlyEndpointFields =
         { "jc", "jmin", "jmax", "s1", "s2", "s3", "s4",

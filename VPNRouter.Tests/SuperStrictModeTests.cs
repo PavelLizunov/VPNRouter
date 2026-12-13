@@ -321,6 +321,7 @@ public class SuperStrictModeTests : IDisposable
         // No direct or block outbounds remain; selector only keeps nl-vless and fixes default
         var outbounds = root["outbounds"]!.AsArray().OfType<JsonObject>().ToList();
         Assert.DoesNotContain(outbounds, o => (string?)o["type"] == "direct");
+        Assert.DoesNotContain(outbounds, o => (string?)o["type"] == "urltest");
         var selector = Assert.Single(outbounds, o => (string?)o["tag"] == "select");
         Assert.Equal(new[] { "nl-vless" }, selector["outbounds"]!.AsArray().Select(n => (string?)n!).ToArray());
         Assert.Equal("nl-vless", (string?)selector["default"]);
@@ -354,6 +355,34 @@ public class SuperStrictModeTests : IDisposable
             Assert.Equal(SuperStrictPolicy.LinuxTransportMark, (int?)route["default_mark"]);
         Assert.Equal(new[] { "127.0.0.0/8", "::1/128" },
             tun["route_exclude_address"]!.AsArray().Select(n => (string?)n!).ToArray());
+    }
+
+    [Fact]
+    public void SuperStrict_AutomaticGroup_ProbesOnlyDistinctVpnExitsAndKeepsManualDefault()
+    {
+        const string raw = """
+        {
+          "inbounds": [{"type":"tun","tag":"tun-in","address":["172.19.0.1/30"]}],
+          "outbounds": [
+            {"type":"selector","tag":"select","outbounds":["nl","auto","nl","de"],"default":"de"},
+            {"type":"socks","tag":"nl","server":"198.51.100.9","server_port":1080},
+            {"type":"direct","tag":"auto"},
+            {"type":"socks","tag":"de","server":"198.51.100.10","server_port":1080}
+          ],
+          "route":{"rules":[],"final":"select"}
+        }
+        """;
+        var settings = CreateBaselineSettings();
+        settings.App.ConfigMode = "custom";
+        settings.App.SuperStrictMode = true;
+        var result = JsonNode.Parse(CustomConfigInjector.Inject(raw, [], settings))!;
+        var outbounds = result["outbounds"]!.AsArray().OfType<JsonObject>().ToList();
+        var group = Assert.Single(outbounds, o => (string?)o["type"] == "urltest");
+        Assert.Equal("auto-2", (string?)group["tag"]);
+        Assert.Equal(new[] { "nl", "de" }, group["outbounds"]!.AsArray().Select(n => (string?)n).ToArray());
+        var selector = Assert.Single(outbounds, o => (string?)o["tag"] == "select");
+        Assert.Equal("de", (string?)selector["default"]);
+        Assert.DoesNotContain(selector["outbounds"]!.AsArray(), n => (string?)n == "auto");
     }
 
     [Fact]

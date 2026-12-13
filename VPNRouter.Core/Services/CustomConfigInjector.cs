@@ -69,7 +69,7 @@ public static partial class CustomConfigInjector
                 settings.Tun.Ipv6Enabled,
                 settings.Dns.LocalDns, preserveDenies: true);
             EnsureClashApi(config, settings.SingBox.ClashApi, settings.SingBox.ClashApiSecret);
-            EnsureUrltest(config);
+            EnsureUrltest(config, superStrict: true);
             ApplySuperStrictCustomPolicy(config, settings, proxyTag, adBlockPath, resolveRuleSet);
             return config.ToJsonString(InjectorOutputOptions);
         }

@@ -14,3 +14,9 @@ Port the isolated policy and platform changes from Standard 4b0354d6 to business
 The Headless publish, contract and test jobs on 33503ae4 failed with CS0246 at ILifecycleEngine.cs line 23. Import the Core services namespace that owns SuperStrictStatus. Compare the lifecycle contract with the passing Standard source, check the scoped diff and submit the exact revision for hosted builds.
 
 The Windows business-surface job reported the same missing type. Added the missing import and verified all Headless uses of the policy and status resolve the same namespace. The interface now differs from Standard only in the branch-specific ApplyAsync return type. The scoped whitespace check passed. Hosted verification follows the push.
+
+## Selector regression on d6ef601f
+
+The hosted test artifact recorded 4,618 passes, 93 skipped and one failure at SuperStrictModeTests.cs line 325. The older Corp URL test generator creates an automatic group for a single VPN plus direct. Limit generated strict groups to at least two distinct concrete proxy exits. Retain authored groups, preserve ordinary Corp behavior, keep the existing failing assertion and check mixed automatic selection. Verify with the targeted source checks and hosted CI.
+
+The strict injector now limits synthetic URL tests to distinct supported VPN transports and WireGuard endpoints. For a single exit, the selector keeps that server. A second fixture covers duplicate membership, a direct tag named auto and a manual default. Both fixture inputs parse and have the expected distinct exit counts. The strict and ordinary call sites are separate. The scoped diff passed the whitespace check. Hosted execution remains pending.
