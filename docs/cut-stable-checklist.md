@@ -24,6 +24,13 @@ candidate before a stable tag is created.
 - `tools/post-ship-verify.ps1` passed on the candidate.
 - No open P0/P1 entry remains in `plans/OPEN-DEFECTS.md`.
 
+## Stable publication
+
+Preserve the verified inventory hash. Use the [coordinated publication
+procedure](release-strategy.md#stable-windows-corp-delivery) after the
+live-update gate and explicit owner approval. Verify the Windows Business
+manifest and its same-origin ZIP alongside the seven public targets.
+
 ## WINBRAT live-update gate
 
 1. Resolve the latest stable release and download its full Windows ZIP plus

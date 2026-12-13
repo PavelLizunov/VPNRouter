@@ -80,12 +80,13 @@ publication.
 ## Publish and verify
 
 1. Use the explicit owner authorization and the applicable release skill.
-   Publish the existing draft with explicit channel and Latest flags.
+   For a candidate only, publish the existing draft as a prerelease.
 
    ```sh
    gh release edit TAG --draft=false --prerelease --latest=false
-   gh release edit TAG --draft=false --prerelease=false --latest
    ```
+
+   For a stable cut, use the [combined publication command](#stable-windows-corp-delivery).
 
 2. Verify the public state and tagged download URLs. Await the postpublication
    integrity and APT runs. For a stable, also await the Homebrew notification
@@ -106,6 +107,39 @@ publication.
    before dispatching to the tap.
 3. Run the full fixed-WINBRAT gate after every publication. Stable also
    requires the previous-stable to candidate live-update gate before the cut.
+
+## Stable Windows Corp delivery
+
+Run only after the stable gates and owner authorization for publication
+and feed deployment. Keep the `Verified stable inventory` hash printed by
+successful stable preparation. It identifies both commits, the release ID
+and all verified assets. Use the same clean checkout. The configured SSH
+alias must have an already trusted host key and write access to the existing
+feed directory on the Linux file server. The host needs Python 3.8 or newer.
+No deployment credentials are passed to GitHub Actions.
+
+```sh
+python3 .github/scripts/publish_stable.py vX.Y.Z --verified-inventory "$INVENTORY_HASH" --feed-host "$FEED_HOST"
+```
+
+The default directory is `/srv/vpnrouter-business-updates/windows-x64`.
+Use `--feed-directory` for a different absolute path serving the same public
+endpoint. Preflight compares the public manifest with the file on the host,
+checks access and verifies the draft ZIP and its sidecar. A conflicting
+ZIP or a newer stable blocks publication.
+
+The command publishes the complete GitHub draft once. Only after confirming
+GitHub Latest does it stage the versioned Business ZIP, verify its public
+HTTPS bytes and atomically replace `latest.json`. It preserves up to 12
+rollback entries and leaves previous archives intact. Prereleases never
+enter this channel.
+
+GitHub and the feed are separate systems. After an interruption GitHub
+may already be public while the feed still offers the previous version.
+Inspect both, then retry with the same tag and inventory hash. The command
+can finish delivery for the matching public Latest without republishing it.
+A changed inventory, concurrent feed edit or failed public hash check needs
+investigation. Do not bypass a withdrawal or overwrite a versioned package.
 
 ## Recovery and integrity
 
@@ -180,8 +214,8 @@ Publish the single GitHub draft once for all seven targets. Only the three
 shared Corp archives belong in it. Keep private enrollment and employee
 configuration external. The Windows ZIP updates provisioned installations.
 The Windows Business client requires its own same-origin stable manifest
-and ZIP. Publishing on GitHub alone leaves that server unchanged. Never
-point it at a candidate. Unix upgrades are administrator-managed. See the
+and ZIP. Use the [stable publication procedure](#stable-windows-corp-delivery)
+for that server. Unix upgrades are administrator-managed. See the
 [Corp distribution guide](https://github.com/PavelLizunov/VPNRouter/blob/business/docs/corp-desktop.md).
 
 Android production signing uses the long-lived `ANDROID_KEYSTORE_BASE64` and

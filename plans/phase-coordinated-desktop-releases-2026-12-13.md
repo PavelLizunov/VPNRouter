@@ -44,10 +44,10 @@ separate milestones.
 
 ## Verification
 
-1. Build - BLOCKED pending the hosted Standard build. Native Corp packaging
+1. Build - PASS for the hosted Standard build at 4036cee6. Native Corp packaging
    passed in #816 at 184c7d45 for Windows x64, Linux x64 and macOS arm64.
-2. Tests - PASS for 32 focused preparation tests, 15 PowerShell inventory
-   cases and three strict gate cases. Hosted solution suite pending.
+2. Tests - PASS for 42 focused release tests, 15 PowerShell inventory
+   cases and three strict gate cases. Hosted follow-up pending.
 3. Documentation - PASS for release strategy, skills, guides, checklist,
    zone and signing instructions. Parsed the updated skill frontmatter.
 4. Review - PASS for local correctness, artifact exposure and retry checks.
@@ -84,3 +84,37 @@ All seven checks passed on 5efd6c97. The Windows post-ship downloader uses
 VPNRouter-* and the strict CI script has a fixed workflow registry. Update
 both alongside preparation and integrity to avoid an unverified Corp path.
 Historical releases use the verification scripts from their tagged trees.
+
+## Stable Windows Business feed
+
+All seven checks passed at 4036cee6. The public Windows Business manifest
+still offers 2.51.2 and ten older stable versions. The client admits only
+same-origin downloads. Coordinate the approved stable publication and its
+feed update in one operator command. Bind it to the verified draft inventory
+and check access before publication. Require public Latest and the same
+verified bytes before atomically switching the feed. Retain rollback entries
+and refuse overwrites, concurrent changes, version downgrades and candidates.
+Test with synthetic releases and a temporary directory on the local machine.
+No production release, SSH deployment or infrastructure change is authorized
+in this development phase.
+
+The stable preparation command prints a fingerprint of the verified release
+ID, both sources and the asset inventory. The stable publication command
+rechecks it before publication and before advancing the feed. It checks
+public HTTPS content, preserves up to 12 rollback offers and refuses to
+replace an existing archive or publish over a newer or withdrawn release.
+The feed host receives only the static file operation and the verified
+public payload via an operator-supplied SSH alias.
+
+All 42 focused release tests passed. Linux fixtures executed the actual
+file operations in temporary directories with simulated GitHub and HTTPS
+responses. An interrupted run kept the old manifest and converged on retry
+with one publication. Concurrent changes, corrupt transfers, missing or
+changed assets, candidate versions and stale drafts failed closed. A
+read-only HTTPS fetch of the current public manifest parsed 10 previous
+offers. An in-memory example retained those and added the current offer.
+No live SSH connection, host write or tag dispatch was attempted.
+The combined command requires the existing trusted SSH alias and write
+access at the next authorized stable cut. The two systems cannot commit
+atomically. A delivery failure after publication requires the same command
+to be retried with the original fingerprint.

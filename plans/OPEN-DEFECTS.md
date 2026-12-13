@@ -16,13 +16,19 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - Integrity withdrawal can return an already published stable to draft without changing its asset IDs. Block publication on the integrity failure marker or an earlier publication timestamp in #817. Test both states.
+
+- [x] **P2** - A prepared older stable could reset GitHub Latest when the Corp feed is further behind. Compare against the current Latest before publishing the draft in #817. Test refusal with a newer stable already live.
+
+- [x] **P2** - Publishing a complete stable GitHub draft alone leaves Windows Corp on its same-origin update server. BusinessUpdateSource.ParseEntry rejects cross-origin links. Coordinate that feed in #817 and verify retry safety without deploying. RESOLVED in source. Synthetic publication and retry tests passed.
+
 - [x] **P2** - The stable preparation command checks candidate tag and channel but can proceed after a candidate asset disappears. Recheck the full coordinated candidate inventory in #817 before staging stable packages.
 
 - [x] **P2** - PowerShell 7 turns the JSON updatedAt timestamp into a localized date string, losing fractional precision in post-ship identity comparisons. Preserve the original timestamp when DateKind is available. See #817 and the local inventory fixture.
 
-- [x] **P2** - The post-ship download pattern VPNRouter-* excludes VPNRouterBusiness-* and the strict gate lacks a Corp workflow. Include both checks in #817 before using coordinated drafts. RESOLVED in source in #817. Hosted checks pending.
+- [x] **P2** - The post-ship download pattern VPNRouter-* excludes VPNRouterBusiness-* and the strict gate lacks a Corp workflow. Include both checks in #817 before using coordinated drafts. RESOLVED in source in #817. All seven checks passed at 4036cee6.
 
-- [x] **P2** - Standard preparation at 48a664fb requires 18 Standard files and has no Corp source binding or package gate. A complete Standard release can leave Corp behind. See [coordinated release plan](phase-coordinated-desktop-releases-2026-12-13.md). RESOLVED in source in #817. Hosted checks pending.
+- [x] **P2** - Standard preparation at 48a664fb requires 18 Standard files and has no Corp source binding or package gate. A complete Standard release can leave Corp behind. See [coordinated release plan](phase-coordinated-desktop-releases-2026-12-13.md). RESOLVED in source in #817. All seven checks passed at 4036cee6.
 
 - [x] **P3** - RESOLVED in source with localized properties and a language-switch regression. The restored Super-strict status remains in the previous language on language switch. See Standard run 49103811725 and phase-super-strict-mode-2026-12-13.md.
 

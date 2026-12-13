@@ -186,6 +186,12 @@ def inventory_identity(assets):
             for name, asset in assets.items()}
 
 
+def stable_fingerprint(tag, standard, business, release_id, assets):
+    # Bind the later publication command to the exact draft that passed integrity.
+    identity = [tag, standard, business, release_id, inventory_identity(assets)]
+    return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+
+
 def dispatch(workflow, tag, inputs):
     response = api(f"actions/workflows/{workflow}/dispatches", payload={"ref": tag, "inputs": inputs})
     run_id = response.get("workflow_run_id") if isinstance(response, dict) else None
@@ -405,6 +411,8 @@ def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES):
     if (inventory_identity(current) != inventory_identity(after) or tag_commit(tag) != sha
             or corp.pinned_commit(api, tag, sha) != business):
         raise PreparationError("The tag or draft assets changed during integrity verification.")
+    if candidate:
+        print("Verified stable inventory:", stable_fingerprint(tag, sha, business, release_id, after))
     print(f"Prepared draft {tag} at {sha} with {len(current)} verified assets.")
     print(f"https://github.com/{REPO}/releases/tag/{tag}")
 

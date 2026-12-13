@@ -100,7 +100,8 @@ check.
 python .github/scripts/prepare_release.py vX.Y.Z --from-candidate vX.Y.Z-rN --notes <notes-file>
 ```
 
-Record the stable tag, both source SHAs and run IDs. Follow
+Record the stable tag, both source SHAs, run IDs and the printed
+`Verified stable inventory` hash. Follow
 [release strategy](../../../docs/release-strategy.md) for signing and recovery.
 Mirror the immutable stable tag only when explicitly requested, with the
 configured mirror and GitHub-equivalent SHA verified.
@@ -115,11 +116,19 @@ APT and post-ship checks follow publication.
 
 ## Publish and notify consumers
 
-After all draft gates pass and owner publication authority is confirmed:
+After all draft gates pass, confirm owner authority for both publication
+and the Windows Business feed. Use the verified checkout, the inventory
+hash from preparation and the configured SSH alias for the feed host.
+Follow the [stable delivery procedure](../../../docs/release-strategy.md#stable-windows-corp-delivery).
 
 ```powershell
-gh release edit $tag --draft=false --prerelease=false --latest
+python .github/scripts/publish_stable.py $tag --verified-inventory $inventoryHash --feed-host $feedHost
 ```
+
+The command publishes the seven targets in one release and then updates
+the stable Business channel. If interrupted, verify the state and retry the
+same command. Stop if the published files or feed conflict. Never replace
+an immutable ZIP or republish a withdrawn release without explicit approval.
 
 Confirm public/non-prerelease/Latest state and all canonical tagged download
 URLs. Await postpublication integrity and APT; token-originated publication may
@@ -162,7 +171,7 @@ update path too.
 Only after final stable verification:
 
 1. Publish complete release notes and verify `vX.Y.Z` remains Latest.
-2. Verify Homebrew, APT, Android download page and canonical Windows URLs.
+2. Verify Homebrew, APT, Android download page, Windows URLs and the Windows Corp manifest and ZIP.
 3. Keep releases under the linked retention policy. Any candidate-page retirement
    needs separate exact-target approval; do not delete stable or candidate tags.
 4. Update `CURRENT_STATE.md` to stable `vX.Y.Z` with no in-flight candidate, and
