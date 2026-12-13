@@ -26,6 +26,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P2** - Two inbox tests recreate a ZIP for what should be a duplicate POST. ZIP timestamps change the report digest across a two-second boundary. See business-receiver job 151096265669 at cfc473b4 and PR #816. RESOLVED in source by replaying the original ZIP. Both targeted tests pass with simulated timestamp changes.
+
 - [x] **P2** - The generic stderr handler would record privileged Business info logs in the application log. Redact diagnostic text before buffering it and avoid forwarding per-connection output to the application log in #816.
 
 - [ ] **P1** - Corp on macOS expects the file form of the startup line on stderr. The pinned core adds elapsed seconds and optional color (log/format.go at v1.14.7-vpnctl.1). Verify the packaged core in PR #816 before accepting its startup marker.

@@ -89,3 +89,16 @@ TUN, listeners or employee data. Match only the pinned elapsed-time format
 on macOS and retain exact file matching elsewhere. Exercise stale, partial,
 malformed and unrelated lines. This test runs unprivileged and does not
 establish live VPN, OS helper authorization or hardware acceptance.
+
+## Receiver retry fixture
+
+The inbox retry test at cfc473b4 unexpectedly returned a new report ID.
+Generating identical ZIP contents with file timestamps two seconds apart
+reproduced distinct archive hashes. Reuse the same bytes for each retry
+and assert duplicate status and receipt identity in both affected scenarios.
+Keep production hashing and retention unchanged. Check the two local
+synthetic HTTP fixtures and run the full receiver gate in CI.
+
+Both focused tests passed locally. With a simulated two-second advance per
+ZIP generation, both tests failed on the original source and both passed
+after the change. The whitespace check passed. Hosted verification pending.
