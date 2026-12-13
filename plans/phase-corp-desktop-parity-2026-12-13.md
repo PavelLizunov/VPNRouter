@@ -39,3 +39,22 @@ No production deployment, tag, merge or release is requested here.
 Planning only. The existing public Windows Business archive matches its
 manifest SHA-256. Its native core is 1.14.4-vpnctl.3. This work needs the
 Standard 1.14.7-vpnctl.1 pin. Runtime acceptance is separate from compilation.
+
+## First implementation submitted to hosted CI
+
+PR #816 ports bounded caches and telemetry (02b72c44), Wintun recovery
+(9be9b00a), pre-retirement Windows protection (b7d343b1) and VLESS URI
+rejection from e02b6e2d. Preserve Business policy ownership across these
+changes. Adopt the managed macOS helper, launch-bound stop, isolated settings
+and launch-specific acknowledgement. Align the desktop native runtime with
+Standard 48a664fb. Add three native package jobs with synthetic release
+stamping, PE edition/resource checks and SHA-256 sidecars. The Windows public
+feed is unchanged. Unix delivery uses administrator-managed archives.
+
+Baseline 7e4600a5 passed nine checks. Static verification covers YAML, XML,
+Python syntax, shell syntax, native pin equality and whitespace. Independent
+review is unavailable under the owner routing rule. Self-review found the
+old macOS path assumed a user-writable log file for acknowledgement. The
+managed launch consumes only a marker from the owned launcher instead.
+Package CI, full runtime acceptance and the Standard publication gate remain
+pending. No physical device or live deployment is claimed.

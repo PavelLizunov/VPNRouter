@@ -76,6 +76,10 @@ public partial class SingBoxManager
         if (_sourceConfigJson == null) throw new InvalidOperationException("Business launch has no configuration.");
         var launch = new BusinessPolicyLaunch(_sourceConfigJson, _businessPolicy, AppPaths.ConfigDir);
         _policyLaunch = launch;
+        // The helper accepts only the fixed current.json and verifies its hash.
+        // Hash the private launch copy and stage those same bytes for the helper.
+        if (OperatingSystem.IsMacOS())
+            WriteConfigFile(AppPaths.CurrentConfigPath, File.ReadAllText(launch.ConfigPath));
         _currentConfigPath = launch.ConfigPath;
         lock (s_policyDiagnosticGate) Volatile.Write(ref s_diagnosticPolicyLaunch, launch);
     }

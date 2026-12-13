@@ -3,6 +3,7 @@ using System.IO;
 using Serilog;
 using VPNRouter.Core.Interfaces;
 using VPNRouter.Core.Models;
+using VPNRouter.Core.Platform.macOS;
 
 namespace VPNRouter.Core.Services;
 
@@ -46,6 +47,8 @@ internal interface IStartupHost
     IProcessScanner Scanner { get; }
 
     Func<IFirewallManager> FirewallFactory { get; }
+
+    bool ReuseArmedFirewall => false;
 
     Func<IProcessMonitor> MonitorFactory { get; }
 
@@ -192,6 +195,10 @@ internal sealed class StartupPipeline
             ct.ThrowIfCancellationRequested();
         }
 
+        if (OperatingSystem.IsMacOS())
+            configJson = VPNRouter.Core.Platform.macOS.MacPrivilegedConfigContract
+                .EnsureControllerSecret(configJson);
+
         var monitorController = context.Mode == StartupMode.HotReload ? default :
             ClashSingBoxApi.ReadLocalController(configJson);
         if (context.Mode != StartupMode.HotReload)
@@ -261,7 +268,10 @@ internal sealed class StartupPipeline
 
         ct.ThrowIfCancellationRequested();
 
-        var firewall = (_host as StartupHostInternal)?.Firewall;
+        var runtimeHost = _host as StartupHostInternal;
+        var firewall = runtimeHost?.Firewall;
+        if (firewall is MacFirewallManager macFirewall && runtimeHost?.SingBox is { } runtime)
+            macFirewall.TrackRuntimeLaunch(() => runtime.MacPrivilegeLaunchId);
         if (isSuperStrict)
         {
             if (firewall is ISuperStrictFirewall postStartSs)
@@ -817,6 +827,7 @@ internal sealed class StartupPipeline
             return Task.CompletedTask;
         }
 
+        if (_host.ReuseArmedFirewall) return Task.CompletedTask;
 
         var normalFirewall = _host.FirewallFactory();
         _host.SetFirewallManager(normalFirewall);

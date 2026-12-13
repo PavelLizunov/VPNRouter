@@ -1,7 +1,7 @@
 param(
     [string]$Version = "1.0",
-    [string]$SingBoxVersion = "1.14.4-vpnctl.3",
-    [string]$SingBoxSha256 = "11f5194ea8bf7b1796c9cfa3a160adf8748b2fd26b22bbaa1b1ff4b42f715825",
+    [string]$SingBoxVersion = "1.14.7-vpnctl.1",
+    [string]$SingBoxSha256 = "fcc976802f0be5cbcd2f3898d6c324f01811ad2bb5a9ba9240aeb2f4e4f8883b",
     [string]$SingBoxPath = "",
     [string]$SlipstreamPath = "",
     [switch]$Upload,

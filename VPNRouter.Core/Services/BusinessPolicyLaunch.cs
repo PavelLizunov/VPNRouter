@@ -45,7 +45,7 @@ internal sealed class BusinessPolicyLaunch : IDisposable
             root["log"] = new JsonObject
             {
                 ["disabled"] = false, ["level"] = "info", ["timestamp"] = false,
-                ["output"] = LogPath
+                ["output"] = OperatingSystem.IsMacOS() ? string.Empty : LogPath
             };
             var bytes = Encoding.UTF8.GetBytes(root.ToJsonString());
             ConfigurationDigest = Convert.ToHexString(SHA256.HashData(bytes));
@@ -78,6 +78,15 @@ internal sealed class BusinessPolicyLaunch : IDisposable
     internal bool IsOwnedLive(IProcessHandle? handle) => Volatile.Read(ref _disposed) == 0 &&
         Handle != null && ReferenceEquals(Handle, handle) && !Handle.HasExited;
 
+    // macOS routes the privileged process log to its launcher's stderr.
+    // Observe it before Start so even an immediate acknowledgement is captured.
+    private volatile bool _privilegedStarted;
+
+    internal void ObservePrivilegedStartup(string line)
+    {
+        if (IsAcknowledgement(line)) _privilegedStarted = true;
+    }
+
     internal async Task WaitForAcknowledgementAsync(Func<bool> isCurrent, CancellationToken ct,
         TimeSpan? timeout = null, TimeProvider? clock = null)
     {
@@ -91,7 +100,7 @@ internal sealed class BusinessPolicyLaunch : IDisposable
                 linked.Token.ThrowIfCancellationRequested();
                 if (!isCurrent() || Handle == null || Handle.HasExited)
                     throw new InvalidDataException("Business core launch is no longer current.");
-                if (ReadAcknowledgement())
+                if (OperatingSystem.IsMacOS() ? _privilegedStarted : ReadAcknowledgement())
                 {
                     linked.Token.ThrowIfCancellationRequested();
                     if (!isCurrent() || Handle.HasExited)

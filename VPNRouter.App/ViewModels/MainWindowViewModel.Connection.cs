@@ -535,7 +535,10 @@ public partial class MainWindowViewModel
         }, ct);
 #endif
         if (OperatingSystem.IsMacOS())
-            await Task.Run(EnsureMacSudoAccess, ct);
+        {
+            var setupError = await Task.Run(EnsureMacPrivilege, ct);
+            if (setupError != null) throw new InvalidOperationException(setupError);
+        }
         ct.ThrowIfCancellationRequested();
     }
 

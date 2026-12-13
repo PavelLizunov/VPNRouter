@@ -623,26 +623,30 @@ public class SuperStrictModeTests : IDisposable
 
         var runner = new FakeProcessRunner();
         bool ssLoaded = false;
-        runner.OnRun(req => req.ExecutablePath == "/usr/bin/sudo", req =>
-        {
-            var args = string.Join(" ", req.Arguments);
-            var output = "";
-            switch (args)
+        runner.OnRun(
+            req => req.StdinInput is not null,
+            req =>
             {
-                case "-n /sbin/pfctl -sr": output = "anchor \"com.apple/*\" all"; break;
-                case "-n /sbin/pfctl -s info": output = "Status: Enabled"; break;
-                case "-n /sbin/pfctl -a com.apple/vpnrouter-super-strict -f -":
-                    ssLoaded = req.StdinInput == rules;
-                    break;
-                case "-n /sbin/pfctl -a com.apple/vpnrouter-super-strict -sr":
-                    if (ssLoaded) output = rules;
-                    break;
-                case "-n /sbin/pfctl -a com.apple/vpnrouter-super-strict -F rules": ssLoaded = false; break;
-                case "-n /sbin/pfctl -F states": break;
-                default: return Task.FromResult(new ProcessResult(1, "", "", TimeSpan.Zero, false));
-            }
-            return Task.FromResult(new ProcessResult(0, output, "", TimeSpan.Zero, false));
-        });
+                using var doc = JsonDocument.Parse(req.StdinInput!);
+                var op = doc.RootElement.GetProperty("op").GetString();
+                if (op == "pf_ss_apply")
+                {
+                    ssLoaded = true;
+                    return Task.FromResult(new ProcessResult(0, "", "", TimeSpan.Zero, false));
+                }
+                if (op == "pf_ss_status")
+                {
+                    return Task.FromResult(ssLoaded
+                        ? new ProcessResult(0, "block drop all\npass quick on lo0 all\n", "", TimeSpan.Zero, false)
+                        : new ProcessResult(0, "", "", TimeSpan.Zero, false));
+                }
+                if (op == "pf_ss_release")
+                {
+                    ssLoaded = false;
+                    return Task.FromResult(new ProcessResult(0, "", "", TimeSpan.Zero, false));
+                }
+                return Task.FromResult(new ProcessResult(0, "", "", TimeSpan.Zero, false));
+            });
 
         var macFw = new MacFirewallManager(
             runner: runner,

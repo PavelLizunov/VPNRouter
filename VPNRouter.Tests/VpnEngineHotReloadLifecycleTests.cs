@@ -24,9 +24,14 @@ public sealed class VpnEngineHotReloadLifecycleTests
         public int DisableBlockRulesCount;
         public int DeleteAllRulesCount;
         public int DisposeCount;
+        public Action? OnEnable;
 
         public void CreateBlockRules(IEnumerable<string> processNames, bool isFullTunnel = true) => CreateBlockRulesCount++;
-        public void EnableBlockRules() => EnableBlockRulesCount++;
+        public void EnableBlockRules()
+        {
+            EnableBlockRulesCount++;
+            OnEnable?.Invoke();
+        }
         public void DisableBlockRules() => DisableBlockRulesCount++;
         public void DeleteAllRules() => DeleteAllRulesCount++;
         public void Dispose() => DisposeCount++;
@@ -607,6 +612,30 @@ public sealed class VpnEngineHotReloadLifecycleTests
 
         var latestHandle = spawnedHandles[^1];
         Assert.False(latestHandle.HasExited);
+        Assert.True(engine.IsRunning);
+    }
+
+    [Fact]
+    public async Task Replacement_ArmsProtectionWhileTheExactOldChildIsStillLive()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows firewall retirement");
+        var (engine, _, handles, firewall, _, _, cleanup) = await StartHappyPathAsync();
+        using var fixture = cleanup;
+        const System.Reflection.BindingFlags fields = System.Reflection.BindingFlags.NonPublic |
+                                                      System.Reflection.BindingFlags.Instance;
+        var manager = Assert.IsType<SingBoxManager>(
+            typeof(VpnEngine).GetField("_singBox", fields)!.GetValue(engine));
+        var initial = Assert.Single(handles);
+        using var cancel = new CancellationTokenSource();
+        var observedLive = false;
+        firewall.OnEnable = () =>
+        {
+            observedLive = !initial.HasExited;
+            cancel.Cancel();
+        };
+        Assert.False(manager.TryRetireForReplacement(initial, cancel.Token, firewall.EnableBlockRules));
+        Assert.True(observedLive);
+        Assert.False(initial.HasExited);
         Assert.True(engine.IsRunning);
     }
 

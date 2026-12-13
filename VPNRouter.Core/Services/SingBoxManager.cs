@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Text;
 using Serilog;
 using VPNRouter.Core.Models;
+using VPNRouter.Core.Platform.macOS;
 
 namespace VPNRouter.Core.Services;
 
@@ -16,6 +17,9 @@ public partial class SingBoxManager : IDisposable
     private readonly IProcessRunner _runner;
     private IProcessHandle? _handle;
     private string _currentConfigPath = string.Empty;
+    private volatile string? _macPrivilegeLaunchId;
+    private bool _macLaunchPending;
+    internal string? MacPrivilegeLaunchId => _macPrivilegeLaunchId;
     private int _disposed;
     private TunOwnershipLock _tunLock;
 
@@ -50,6 +54,7 @@ public partial class SingBoxManager : IDisposable
     public SingBoxState State { get; private set; } = SingBoxState.Stopped;
     public int? Pid => _handle is { HasExited: false } handle ? handle.Pid : null;
     internal bool HasActiveTunnel => Pid.HasValue ||
+        (OperatingSystem.IsMacOS() && _exactStopUnconfirmed) ||
         (_ownsTunLock && (OperatingSystem.IsMacOS() || _linuxUsedPkexec) &&
             ProcessOwnership.FindOwnedSingBox(ProcessOwnership.ConfiguredExePath) != null) ||
         IsRunning();
@@ -101,7 +106,10 @@ public partial class SingBoxManager : IDisposable
     private const long MaxLogSizeBytes = 10 * 1024 * 1024;
 
     private string RuntimeExecutablePath => Path.GetFullPath(
-        EffectivePolicy?.SelectedExecutablePath ?? AppPaths.DeployedSingBoxExePath(_settings));
+        EffectivePolicy?.SelectedExecutablePath ??
+        (OperatingSystem.IsMacOS()
+            ? MacPrivilegePaths.RootSingBoxPath
+            : AppPaths.DeployedSingBoxExePath(_settings)));
 
     internal Task<bool> CheckRuleSetAsync(string path, CancellationToken ct) =>
         CheckCandidateAsync(RuleSetFile.BuildCheckConfig(path), ct);
@@ -152,6 +160,12 @@ public partial class SingBoxManager : IDisposable
             forceRestart = true;
         }
 
+        if (OperatingSystem.IsMacOS())
+        {
+            configJson = MacPrivilegedConfigContract.Prepare(configJson);
+            forceRestart = true;
+        }
+
         _logger.Information("[SingBoxManager] Reloading config{Mode}",
             forceRestart ? " (force restart, no hot-reload attempt)" : "");
         if (forceRestart || _businessPolicy != null) return RestartWithConfig(configJson);
@@ -180,6 +194,13 @@ public partial class SingBoxManager : IDisposable
                 return false;
             }
 
+            if (OperatingSystem.IsMacOS())
+            {
+                _logger.Information(
+                    "[SingBoxManager] Hot-reload is disabled on privileged macOS; a restart is required");
+                return false;
+            }
+
             _logger.Information("[SingBoxManager] Attempting hot-reload (no restart fallback)");
             _currentConfigPath = WriteJsonToDisk(configJson);
             return TryHotReload();
@@ -192,10 +213,12 @@ public partial class SingBoxManager : IDisposable
 
     internal bool TryRetireForReplacement() => DisposeCore(requireConfirmedStop: true);
 
-    internal bool TryRetireForReplacement(IProcessHandle? expectedChild, CancellationToken ct) =>
-        DisposeCore(requireConfirmedStop: true, expectedChild, ct);
+    internal bool TryRetireForReplacement(IProcessHandle? expectedChild, CancellationToken ct,
+        Action? beforeStop = null) =>
+        DisposeCore(requireConfirmedStop: true, expectedChild, ct, beforeStop);
 
-    private bool DisposeCore(bool requireConfirmedStop, IProcessHandle? expectedChild = null, CancellationToken ct = default)
+    private bool DisposeCore(bool requireConfirmedStop, IProcessHandle? expectedChild = null,
+        CancellationToken ct = default, Action? beforeStop = null)
     {
         lock (_lifecycleGate)
         {
@@ -203,6 +226,11 @@ public partial class SingBoxManager : IDisposable
                 (!ReferenceEquals(expectedChild, _handle) || expectedChild.QueryHasExited() != false))) return false;
             if (Volatile.Read(ref _disposed) != 0) return true;
 
+            if (beforeStop != null)
+            {
+                beforeStop();
+                if (ct.IsCancellationRequested) return false;
+            }
             StopInternal(releaseLock: true);
             if (_ownsTunLock || (requireConfirmedStop && (_exactStopUnconfirmed ||
                 (_handle is { } handle && handle.QueryHasExited() != true))))

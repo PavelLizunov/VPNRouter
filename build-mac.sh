@@ -33,8 +33,8 @@ chmod +x "$APP/Contents/MacOS/VPNRouter.App"
 cp "$REPO_DIR/VPNRouter.App/Assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 echo "    sing-box-vpnctl: downloading darwin-universal release..."
-SB_DARWIN_VER="1.14.4-vpnctl.3"
-SB_DARWIN_SHA256="70f3f0a856d619e8a7ce7c8ae3ff037cd65d82b68799a1569d806b536542bc68"
+SB_DARWIN_VER="1.14.7-vpnctl.1"
+SB_DARWIN_SHA256="07dea36abba57ad1f3ffb5f422b33b8b39f0bf3a956fe56cb6e3063c1f77c938"
 SB_DARWIN_ZIP="/tmp/sing-box-${SB_DARWIN_VER}-darwin-universal.zip"
 curl -sSL -o "$SB_DARWIN_ZIP" \
   "https://github.com/PavelLizunov/sing-box-vpnctl/releases/download/v${SB_DARWIN_VER}/sing-box-${SB_DARWIN_VER}-darwin-universal.zip"
@@ -49,6 +49,15 @@ rm -f "$SB_DARWIN_ZIP"
 chmod +x "$APP/Contents/MacOS/sing-box"
 xattr -d com.apple.quarantine "$APP/Contents/MacOS/sing-box" 2>/dev/null || true
 echo "    sing-box-vpnctl bundled ($(stat -f%z "$APP/Contents/MacOS/sing-box" 2>/dev/null || stat -c%s "$APP/Contents/MacOS/sing-box") bytes)"
+
+echo "    vpnrouter-privileged: compiling managed helper..."
+clang -std=c11 -O2 -Wall -Wextra -Werror \
+    -D_FORTIFY_SOURCE=2 -fstack-protector-strong \
+    -I "$REPO_DIR/packaging/macos" \
+    -o "$APP/Contents/MacOS/vpnrouter-privileged" \
+    "$REPO_DIR/packaging/macos/vpnrouter-privileged.c"
+chmod +x "$APP/Contents/MacOS/vpnrouter-privileged"
+cp "$REPO_DIR/packaging/macos/sudoers.template" "$APP/Contents/MacOS/sudoers.template"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -81,8 +90,6 @@ if [ ! -f "$REPO_DIR/VPNRouter.App/Assets/InstallGuide.html" ]; then
     exit 2
 fi
 cp "$REPO_DIR/VPNRouter.App/Assets/InstallGuide.html" "$STAGE/InstallGuide.html"
-
-ln -s /System/Applications/Utilities/Terminal.app "$STAGE/Terminal"
 
 echo "    Contents:"
 ls -la "$STAGE"

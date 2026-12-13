@@ -26,6 +26,8 @@ line: `- [ ] **P0** — <symptom> — <file:line or plan ref> — <target versio
 
 ## Open
 
+- [x] **P1** - The old Business launch acknowledgement depended on a user-writable log path incompatible with the protected macOS helper. PR #816 binds the startup marker to the launcher before spawn. Live macOS acceptance remains pending.
+
 - [ ] **P1** - Business lacks the newer VLESS option rejection, Wintun identity recovery and failover protection in Standard 48a664fb. See VlessUriParser.cs, WindowsPnpDeviceManager.cs and VpnEngine.Failover.cs at fac70605. Port and exercise in phase-corp-desktop-parity-2026-12-13.
 - [ ] **P2** - Business 2.51.2 is still the development default and Build Business reads that value directly. BusinessUpdateSource.cs requires a higher version. Stamp coordinated release versions and verify in phase-corp-desktop-parity-2026-12-13.
 
