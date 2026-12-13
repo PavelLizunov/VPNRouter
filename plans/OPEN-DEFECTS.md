@@ -16,6 +16,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P1** - PR #812 at 2e5b26d0 cannot upload the Arch package. The installed smoke check at installed_smoke.py line 76 expects the old three-field capability object. [Arch verification](phase-super-strict-mode-2026-12-13.md#arch-installed-capability-check).
+
 - [ ] **P1** - At 4b0354d6, the Linux guard cannot bootstrap an uncached host after blocking physical DNS. Headless also reports off for previously enabled settings after daemon restart. [Linux implementation](phase-super-strict-mode-2026-12-13.md#linux-installed-guard).
 
 - [x] **P1** - PR #812 at `993b0586` reconciles the previous firewall policy before committing the replacement tunnel. AcceptedTunnelInfo also reports the saved split mode during strict operation. The Linux lifecycle test fails at VpnEngineHotReloadLifecycleTests.cs line 1114. [Apply ordering](phase-super-strict-mode-2026-12-13.md#outcome). Fixed in #812 and verified by CI on 4b0354d6.
