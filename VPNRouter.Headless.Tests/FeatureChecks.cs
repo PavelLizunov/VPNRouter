@@ -33,6 +33,7 @@ public static class FeatureChecks
             await CheckRevisionConflictDetectionAsync(tempDir);
             await CheckStrictBoundedInputAsync(tempDir);
             await CheckAllowlistedSettingsAsync(tempDir);
+            await CheckSuperStrictReleaseAsync(tempDir);
             await CheckAppRoutingPreservedCasingAsync(tempDir);
             await CheckServerImportSelectRemoveAsync(tempDir);
             await CheckChainedServerVerificationAsync(tempDir);
@@ -217,6 +218,47 @@ public static class FeatureChecks
         Assert(badMethodNameCaught, "Invalid method name syntax must throw invalid_request");
     }
 
+    private static async Task CheckSuperStrictReleaseAsync(string baseDir)
+    {
+        var session = new FakeRouterSession { SupportsSuperStrict = true, FailGuardRelease = true };
+        var dir = Directory.CreateDirectory(Path.Combine(baseDir, "strict-release"));
+        await using var backend = new RouterBackend(session, dir.FullName);
+        async Task SetMode(bool enabled)
+        {
+            var snapshot = await backend.ExecuteAsync("snapshot", ToJsonElement(new { }));
+            var revision = JsonSerializer.SerializeToElement(snapshot).GetProperty("revision").GetString();
+            await backend.ExecuteAsync("settings.set", ToJsonElement(new
+            {
+                revision, values = new { superStrictMode = enabled }
+            }));
+        }
+
+        await SetMode(true);
+        var restarted = new FakeRouterSession { SupportsSuperStrict = true };
+        await using (var reopened = new RouterBackend(restarted, dir.FullName))
+        {
+            Assert(restarted.GuardApplyCount == 0, "Construction must not invoke the firewall");
+            reopened.RestoreDisconnectedProtection();
+            var restoredState = JsonSerializer.SerializeToElement(reopened.GetSnapshot());
+            Assert(restarted.GuardApplyCount == 1 && restoredState.GetProperty("superStrictState").GetString() == "network_blocked",
+                "Restart must reapply the saved disconnected guard");
+        }
+        try
+        {
+            await SetMode(false);
+            throw new InvalidOperationException("Failed release was accepted");
+        }
+        catch (RouterException ex) when (ex.Code == "apply_failed") { }
+        var current = await backend.ExecuteAsync("settings.get", ToJsonElement(new { }));
+        Assert(JsonSerializer.SerializeToElement(current).GetProperty("superStrictMode").GetBoolean(),
+            "Failed guard release must restore the persisted selection");
+        session.FailGuardRelease = false;
+        await SetMode(false);
+        var restored = await backend.ExecuteAsync("settings.get", ToJsonElement(new { }));
+        Assert(!JsonSerializer.SerializeToElement(restored).GetProperty("superStrictMode").GetBoolean(),
+            "Retry must release the guard and persist the disabled state");
+    }
+
     private static async Task CheckAllowlistedSettingsAsync(string baseDir)
     {
         var dir = Path.Combine(baseDir, "settings");
@@ -233,6 +275,23 @@ public static class FeatureChecks
         var settingsElem = JsonSerializer.SerializeToElement(settingsObj);
         Assert(settingsElem.TryGetProperty("mtu", out var mtuVal) && mtuVal.GetInt32() == TunSettings.DefaultMtu, "Default MTU mismatch");
         Assert(settingsElem.TryGetProperty("strictDns", out _), "Missing strictDns in settings.get");
+        Assert(settingsElem.TryGetProperty("superStrictMode", out var ssVal) && !ssVal.GetBoolean(), "Default superStrictMode must be false");
+
+        // 4b. Reject superStrictMode=true when session does not verify OS guard support
+        bool unsupportedSuperStrictRejected = false;
+        try
+        {
+            await backend.ExecuteAsync("settings.set", ToJsonElement(new
+            {
+                revision,
+                values = new { superStrictMode = true }
+            }));
+        }
+        catch (RouterException ex) when (ex.Code == "unsupported")
+        {
+            unsupportedSuperStrictRejected = true;
+        }
+        Assert(unsupportedSuperStrictRejected, "superStrictMode=true must throw unsupported when session lacks verified OS guard");
 
         // 2. Reject unknown setting
         bool unknownRejected = false;

@@ -574,6 +574,101 @@ public partial class MainWindowViewModel
         MarkRoutingSettingsChanged();
     }
 
+    partial void OnSuperStrictModeChanged(bool value)
+    {
+        if (!_isLoadingUI) _ = ChangeSuperStrictModeAsync(value);
+    }
+
+    private async Task ChangeSuperStrictModeAsync(bool enabled)
+    {
+        var previous = _settings.App.SuperStrictMode;
+        var wasPending = HasPendingAppChanges;
+        var revision = _routingSettingsRevision;
+        var serviceManaged = IsServiceManagedVpn;
+        SuperStrictErrorText = string.Empty;
+        try
+        {
+            if (!CanToggleConnection || SafeMode.Enabled)
+                throw new InvalidOperationException("Cannot change network protection at this time.");
+
+            if (IsConnected)
+            {
+                MarkRoutingSettingsChanged();
+                revision = _routingSettingsRevision;
+                if (!await ApplyPendingChangesInternalAsync(forceRestart: true))
+                    throw new InvalidOperationException("The tunnel did not confirm the protection change.");
+            }
+            else
+            {
+                SaveSettings();
+                IsApplying = true;
+                try
+                {
+                    var settings = _settings;
+                    if (enabled)
+                    {
+                        var guard = await Task.Run(() => _engine.EnsureSuperStrictGuardArmed(settings));
+                        if (!guard.Applied || !guard.Verified)
+                        {
+                            if (guard.Applied && !await Task.Run(_engine.ReleaseSuperStrictGuard))
+                            {
+                                SuperStrictErrorText = Strings.SuperStrictStatusUnverified;
+                                return;
+                            }
+                            throw new InvalidOperationException("Could not verify the firewall policy.");
+                        }
+                    }
+                    else if (!await Task.Run(_engine.ReleaseSuperStrictGuard))
+                    {
+                        throw new InvalidOperationException("Could not release the firewall policy.");
+                    }
+                }
+                finally { IsApplying = false; }
+            }
+
+            UpdateSuperStrictStatus(serviceManaged
+                ? (enabled ? SuperStrictStatus.Protected : SuperStrictStatus.Off)
+                : _engine.SuperStrictState);
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning("[VM] Super-strict change failed ({ErrorType})", ex.GetType().Name);
+            if (_disposed || SuperStrictMode != enabled) return;
+            _isLoadingUI = true;
+            try { SuperStrictMode = previous; }
+            finally { _isLoadingUI = false; }
+            if (_settings.App.SuperStrictMode != previous)
+            {
+                _settings.App.SuperStrictMode = previous;
+                try { _settingsStore.Save(_settings, AppPaths.ConfigYamlPath); }
+                catch (Exception error)
+                {
+                    _logger.Error("[VM] Super-strict rollback failed ({ErrorType})", error.GetType().Name);
+                    StatusText = Strings.ApplyFailed;
+                }
+            }
+            if (revision == _routingSettingsRevision) HasPendingAppChanges = wasPending;
+            SuperStrictErrorText = Strings.ApplyFailed;
+            UpdateSuperStrictStatus(previous ? SuperStrictStatus.Unverified : _engine.SuperStrictState);
+        }
+    }
+
+    private void OnEngineSuperStrictStateChanged(SuperStrictStatus state)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => UpdateSuperStrictStatus(state));
+    }
+
+    private void UpdateSuperStrictStatus(SuperStrictStatus state)
+    {
+        SuperStrictStatusText = state switch
+        {
+            SuperStrictStatus.Protected => Strings.SuperStrictStatusProtected,
+            SuperStrictStatus.NetworkBlocked => Strings.SuperStrictStatusBlocked,
+            SuperStrictStatus.Unverified => Strings.SuperStrictStatusUnverified,
+            _ => string.Empty,
+        };
+    }
+
     private void LoadSettingsIntoUI()
     {
         _isLoadingUI = true;
@@ -655,6 +750,8 @@ public partial class MainWindowViewModel
     private void LoadNetworkOptionsIntoUI()
     {
         StrictMode = _settings.App.StrictMode;
+        SuperStrictMode = _settings.App.SuperStrictMode;
+        UpdateSuperStrictStatus(_engine.SuperStrictState);
         TunMtu = _settings.Tun.Mtu;
 
         ForceIpv4Only = _settings.App.ForceIpv4Only;
@@ -1003,6 +1100,7 @@ public partial class MainWindowViewModel
         _settings.App.CustomRulesPriority = CustomRulesAboveToggles ? "custom_first" : "toggles_first";
 
         _settings.App.StrictMode = StrictMode;
+        _settings.App.SuperStrictMode = SuperStrictMode;
         var minimumTunMtu = _settings.Tun.Ipv6Enabled
             ? TunSettings.MinimumIpv6Mtu
             : TunSettings.MinimumMtu;

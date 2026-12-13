@@ -54,9 +54,11 @@ public static partial class ConfigGenerator
                 "ConfigGenerator: the selected chained target is unavailable on this build — refusing a direct fallback.");
         }
 
+        var isSuperStrict = SuperStrictPolicy.IsEnabled(settings);
+
         if (chainedTargets.Count > 0)
         {
-            var chainedOutbounds = BuildChainedOutbounds(servers, chainedTargets);
+            var chainedOutbounds = BuildChainedOutbounds(servers, chainedTargets, isSuperStrict);
             hasUdpProxy = false;
             isDnsTunnel = false;
             dnsTunnelResolverIps = new List<string>();
@@ -73,12 +75,7 @@ public static partial class ConfigGenerator
             isDnsTunnel = false;
             dnsTunnelResolverIps = new List<string>();
             endpoints = null;
-            return
-            [
-                .. BuildDnsttProxyPair(servers[0]),
-                new() { Type = "direct", Tag = "direct" },
-                new() { Type = "direct", Tag = "dns-direct", UdpFragment = true },
-            ];
+            return FinalizeOutbounds([.. BuildDnsttProxyPair(servers[0])], isSuperStrict);
         }
 
         var awgActiveEntry = PickActiveServer(servers, settings.Vless.ActiveServer, fallbackToFirstOnMiss: true);
@@ -89,11 +86,7 @@ public static partial class ConfigGenerator
             hasUdpProxy = false;
             isDnsTunnel = false;
             dnsTunnelResolverIps = new List<string>();
-            return new List<SingBoxOutbound>
-            {
-                new() { Type = "direct", Tag = "direct" },
-                new() { Type = "direct", Tag = "dns-direct", UdpFragment = true },
-            };
+            return FinalizeOutbounds(new List<SingBoxOutbound>(), isSuperStrict);
         }
 
         servers = servers.Where(s => !IsAwg(s)).ToList();
@@ -150,6 +143,18 @@ public static partial class ConfigGenerator
             {
                 AddOutboundGroup(outbounds, servers, "proxy", "vless");
             }
+        }
+
+        return FinalizeOutbounds(outbounds, isSuperStrict);
+    }
+
+    private static List<SingBoxOutbound> FinalizeOutbounds(List<SingBoxOutbound> outbounds, bool isSuperStrict)
+    {
+        if (isSuperStrict)
+        {
+            foreach (var outbound in outbounds)
+                outbound.DomainResolver = null;
+            return outbounds;
         }
 
         outbounds.Add(new SingBoxOutbound { Type = "direct", Tag = "direct" });
@@ -223,7 +228,7 @@ public static partial class ConfigGenerator
     }
 
     internal static List<SingBoxOutbound> BuildChainedOutbounds(
-        List<VlessServerEntry> servers, List<VlessServerEntry> chainedTargets)
+        List<VlessServerEntry> servers, List<VlessServerEntry> chainedTargets, bool isSuperStrict = false)
     {
         if (chainedTargets.Count != 1)
         {
@@ -262,12 +267,10 @@ public static partial class ConfigGenerator
         var targetOutbound = BuildVlessOutbound(target, "proxy");
         targetOutbound.Detour = "chain-entry";
 
-        return new List<SingBoxOutbound>
+        return FinalizeOutbounds(new List<SingBoxOutbound>
         {
             targetOutbound,
             upstreamOutbound,
-            new SingBoxOutbound { Type = "direct", Tag = "direct" },
-            new SingBoxOutbound { Type = "direct", Tag = "dns-direct", UdpFragment = true },
-        };
+        }, isSuperStrict);
     }
 }

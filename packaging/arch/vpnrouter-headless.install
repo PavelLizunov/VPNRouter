@@ -61,7 +61,13 @@ _vpnrouter_resume() {
 }
 
 pre_upgrade() { _vpnrouter_quiesce; }
-pre_remove() { _vpnrouter_quiesce; }
+_vpnrouter_remove_guard() {
+    if [[ -f /etc/vpnrouter-super-strict.owner ]]; then
+        /usr/lib/vpnrouter/super-strict --remove
+    fi
+}
+
+pre_remove() { _vpnrouter_quiesce && _vpnrouter_remove_guard; }
 
 post_install() {
     setcap cap_net_admin,cap_net_raw+ep /usr/lib/vpnrouter-headless/runtime/sing-box

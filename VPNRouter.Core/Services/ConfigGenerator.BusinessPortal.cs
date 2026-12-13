@@ -27,7 +27,7 @@ public static partial class ConfigGenerator
             config.Outbounds.Add(BuildVlessOutbound(selected, portalOutbound));
         // HTTPS keeps DNS on TCP through the same exit. Resolver/endpoint bootstrap
         // still uses local-dns, so resolving the proxy host cannot recurse.
-        var dns = BuildVpnDnsServer(settings, proxyIsUdpNative: false);
+        var dns = BuildVpnDnsServer(settings, proxyIsUdpNative: false, isSuperStrict: false, out _);
         dns.Tag = BusinessPortalDns;
         dns.Detour = portalOutbound;
         config.Dns.Servers.Add(dns);

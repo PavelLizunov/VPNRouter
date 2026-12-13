@@ -3,6 +3,8 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
+using VPNRouter.Core;
+using VPNRouter.Core.Interfaces;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Platform;
 using VPNRouter.Core.Services;
@@ -55,6 +57,12 @@ public sealed class VpnEngineAdapter : ILifecycleEngine
     public string ActiveConfigMode => _engine.ActiveConfigMode;
     public string ActiveRoutingMode => _engine.ActiveRoutingMode;
     public string ActiveServerAddress => _engine.ActiveServerAddress;
+    public SuperStrictStatus SuperStrictState => _engine.ReadVerifiedSuperStrictState();
+
+    public bool SupportsSuperStrictGuard() => _engine.SupportsSuperStrictGuard();
+    public SuperStrictGuardResult EnsureSuperStrictGuardArmed(AppSettings settings) =>
+        _engine.EnsureSuperStrictGuardArmed(settings);
+    public bool ReleaseSuperStrictGuard() => _engine.ReleaseSuperStrictGuard();
 
     public event Action<int>? SingBoxStarted;
     public event Action<int>? Connected;

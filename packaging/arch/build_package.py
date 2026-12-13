@@ -23,6 +23,13 @@ import urllib.request
 
 ARCH_DIR = Path(__file__).resolve().parent
 RESOLVED_POLICY = "usr/share/polkit-1/rules.d/49-vpnrouter-headless-resolved.rules"
+STRICT_FILES = {
+    "usr/lib/vpnrouter/super-strict": ("vpnrouter-super-strict", 0o755),
+    "usr/lib/systemd/system/vpnrouter-super-strict.service": ("vpnrouter-super-strict.service", 0o644),
+    "usr/lib/systemd/system/sysinit.target.d/vpnrouter-super-strict.conf": ("vpnrouter-super-strict.conf", 0o644),
+    "etc/sudoers.d/vpnrouter-super-strict": ("vpnrouter-super-strict.sudoers", 0o440),
+}
+STRICT_DIRS = {str(parent) for path in STRICT_FILES for parent in Path(path).parents}
 if str(ARCH_DIR) not in sys.path:
     sys.path.insert(0, str(ARCH_DIR))
 
@@ -549,8 +556,6 @@ def inspect_package(pkg_file: Path, work_dir: Path) -> None:
                 # Validate original archive modes before safe_extract normalizes them.
                 if member.isdir() and member.mode != 0o755:
                     raise ValueError(f"Invalid package directory mode: {member.name}")
-                if member.isreg() and member.mode not in (0o644, 0o755):
-                    raise ValueError(f"Invalid package file mode: {member.name}")
                 if member.uid != 0 or member.gid != 0:
                     raise ValueError(f"Package member has non-root ownership: {member.name} ({member.uid}:{member.gid})")
                 norm = member.name
@@ -559,6 +564,17 @@ def inspect_package(pkg_file: Path, work_dir: Path) -> None:
                 norm = norm.rstrip("/")
                 if not norm or norm == ".":
                     continue
+                if norm in STRICT_FILES:
+                    name, mode = STRICT_FILES[norm]
+                    expected = (ARCH_DIR / name).read_bytes()
+                    source = tf.extractfile(member) if member.isreg() else None
+                    if member.mode != mode or source is None or source.read(len(expected) + 1) != expected:
+                        raise ValueError(f"Unexpected Super-strict package file: {norm}")
+                    continue
+                if member.isdir() and norm in STRICT_DIRS:
+                    continue
+                if member.isreg() and member.mode not in (0o644, 0o755):
+                    raise ValueError(f"Invalid package file mode: {member.name}")
                 base_name = Path(norm).name
                 if norm == ".INSTALL" and member.isreg():
                     hook = tf.extractfile(member)
@@ -598,6 +614,9 @@ def inspect_package(pkg_file: Path, work_dir: Path) -> None:
             raise FileNotFoundError("Package missing required manifest.json")
         if not (verify_pkg_dir / RESOLVED_POLICY).is_file():
             raise FileNotFoundError("Package missing required resolved policy")
+        for path in STRICT_FILES:
+            if not (verify_pkg_dir / path).is_file():
+                raise FileNotFoundError(f"Missing Super-strict package file: {path}")
         staging_tools.verify_manifest(manifest_root)
         license_evidence.verify_license_evidence(manifest_root)
     finally:
@@ -721,6 +740,11 @@ def main(argv: list[str] | None = None) -> int:
     stage_root = work_dir / "stage"
     payload_dir = stage_root / "usr" / "lib" / "vpnrouter-headless"
     payload_dir.mkdir(parents=True, mode=0o755)
+    for path, (name, mode) in STRICT_FILES.items():
+        target = stage_root / path
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+        shutil.copyfile(ARCH_DIR / name, target)
+        target.chmod(mode)
     policy_dest = stage_root / RESOLVED_POLICY
     policy_dest.parent.mkdir(parents=True, mode=0o755)
     shutil.copyfile(ARCH_DIR / policy_dest.name, policy_dest)
@@ -805,6 +829,7 @@ def main(argv: list[str] | None = None) -> int:
         "ci_run_attempt": args.run_attempt,
         "source_archive_sha256": source_sha256,
         "packaging_files_sha256": {
+            **{name: compute_file_sha256(ARCH_DIR / name) for name, _ in STRICT_FILES.values()},
             "PKGBUILD": compute_file_sha256(template_pkgbuild),
             "vpnrouter-headless.service": compute_file_sha256(ARCH_DIR / "vpnrouter-headless.service"),
             "vpnrouter-headless.install": compute_file_sha256(ARCH_DIR / "vpnrouter-headless.install"),
@@ -825,7 +850,8 @@ def main(argv: list[str] | None = None) -> int:
         "archive_urls": {"runtime": RUNTIME_URL, "cronet": CRONET_URL},
         "archive_hashes": {"runtime": RUNTIME_SHA256, "cronet": CRONET_SHA256},
         "dependencies": {
-            "arch_packages": ["glibc", "gcc-libs", "libcap", "dotnet-runtime>=10", "dotnet-runtime<11"],
+            "arch_packages": ["glibc", "gcc-libs", "libcap", "iproute2", "nftables", "python",
+                              "sudo", "systemd", "dotnet-runtime>=10", "dotnet-runtime<11"],
             "elf_needed": needed_deps,
         },
         "license_inventory_complete": len(missing_licenses) == 0 and bool(evidence.get("complete", False)),

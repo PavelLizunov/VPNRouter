@@ -115,6 +115,7 @@ public partial class AndroidApp
 
     private void UpdateConnectionState(bool connected, AndroidTunnelEvent owner)
     {
+        RefreshAndroidSuperStrictStatus();
         if (_statusCard is null) return;
         bool sessionChanged = _traffic.SetSession(owner.Session);
         if (sessionChanged) _lastStatsSubtitle = null;

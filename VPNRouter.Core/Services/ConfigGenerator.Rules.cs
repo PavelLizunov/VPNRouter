@@ -61,7 +61,7 @@ public static partial class ConfigGenerator
          string.Equals(rule.Action, "proxy", StringComparison.OrdinalIgnoreCase));
 
     internal static void ApplyCustomRules(SingBoxConfig config, List<CustomRule> rules,
-        Func<string, string, string?>? resolveRuleSet = null)
+        Func<string, string, string?>? resolveRuleSet = null, bool superStrictBlockOnly = false)
     {
         resolveRuleSet ??= (url, file) => RuleSetCacheManager.EnsureLocal(url, file);
         var entries = new List<RuleSetEntry>();
@@ -90,6 +90,9 @@ public static partial class ConfigGenerator
         foreach (var rule in rules)
         {
             if (!rule.Enabled) continue;
+            if (superStrictBlockOnly &&
+                !string.Equals(rule.Action?.Trim(), "block", StringComparison.OrdinalIgnoreCase))
+                continue;
             var route = BuildCustomRouteRule(rule);
             if (route == null) throw new InvalidOperationException("Invalid enabled custom routing rule.");
 
@@ -125,8 +128,24 @@ public static partial class ConfigGenerator
 
         if (entries.Count > 0)
             (config.Route.RuleSet ??= []).AddRange(entries);
-        config.Route.Rules.InsertRange(FindCustomRulesInsertionPoint(config), routes);
-        config.Dns.Rules.InsertRange(0, dnsRules);
+        // Explicit port, process and network denies must also govern intercepted DNS.
+        var insertionPoint = superStrictBlockOnly
+            ? config.Route.Rules.TakeWhile(r => r.Action == "sniff").Count()
+            : FindCustomRulesInsertionPoint(config);
+        config.Route.Rules.InsertRange(insertionPoint, routes);
+        config.Dns.Rules.InsertRange(superStrictBlockOnly ? FindDnsRulesInsertionPoint(config) : 0, dnsRules);
+    }
+
+    // Keep leading global query-type rejections ahead of rules that select a resolver.
+    private static int FindDnsRulesInsertionPoint(SingBoxConfig config)
+    {
+        int insertAt = 0;
+        while (insertAt < config.Dns.Rules.Count &&
+               config.Dns.Rules[insertAt] is { Action: "reject", QueryType: not null })
+        {
+            insertAt++;
+        }
+        return insertAt;
     }
 
     private static int FindCustomRulesInsertionPoint(SingBoxConfig config)
@@ -264,7 +283,7 @@ public static partial class ConfigGenerator
     }
 
     private const string GeoIpRuleSetTag = "vpnrouter-geoip-ru";
-    private const string GeoSiteRuleSetTag = "vpnrouter-geosite-ru";
+    internal const string GeoSiteRuleSetTag = "vpnrouter-geosite-ru";
 
     private static void ApplyGeoBypass(SingBoxConfig config)
     {

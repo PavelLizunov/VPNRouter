@@ -4,7 +4,7 @@ namespace VPNRouter.Core.Services;
 
 public static partial class CustomConfigInjector
 {
-    private static void EnsureUrltest(JsonObject config)
+    private static void EnsureUrltest(JsonObject config, bool superStrict = false)
     {
         var outbounds = config["outbounds"] as JsonArray;
         if (outbounds == null) return;
@@ -29,25 +29,34 @@ public static partial class CustomConfigInjector
                 return;
         }
 
+        // Corp normally mirrors the selector. In strict mode a bypass or a nested
+        // policy is not a second VPN exit and must never become a probe target.
         var existingTags = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var ob in outbounds)
+        var eligible = new HashSet<string>(StringComparer.Ordinal);
+        var endpoints = superStrict ? config["endpoints"] as JsonArray : null;
+        foreach (var outbound in outbounds.OfType<JsonObject>().Concat(endpoints?.OfType<JsonObject>() ?? []))
         {
-            if (ob is JsonObject obObj)
-            {
-                var tag = StjNodeHelpers.AsString(obObj["tag"]);
-                if (!string.IsNullOrEmpty(tag))
-                    existingTags.Add(tag);
-            }
+            var tag = StjNodeHelpers.AsString(outbound["tag"]);
+            if (string.IsNullOrEmpty(tag)) continue;
+            if (!existingTags.Add(tag) && superStrict) return;
+            if (!superStrict) continue;
+            var type = StjNodeHelpers.AsString(outbound["type"]);
+            if (outbound.Parent == endpoints ? type == "wireguard" : IsUrlTestProxyType(type))
+                eligible.Add(tag);
         }
         var urltestTag = "auto";
         for (var n = 2; existingTags.Contains(urltestTag); n++)
             urltestTag = $"auto-{n}";
 
+        var preferAuto = !superStrict || (StjNodeHelpers.AsString(children[0]) is { } first && eligible.Contains(first));
         var childTagsArray = new JsonArray();
-        foreach (var c in children)
+        foreach (var child in children)
         {
-            childTagsArray.Add((JsonNode?)JsonValue.Create(StjNodeHelpers.AsString(c) ?? ""));
+            var tag = StjNodeHelpers.AsString(child) ?? "";
+            if (!superStrict || eligible.Remove(tag))
+                childTagsArray.Add((JsonNode?)JsonValue.Create(tag));
         }
+        if (superStrict && childTagsArray.Count < 2) return;
         var urltest = new JsonObject
         {
             ["type"] = "urltest",
@@ -58,10 +67,15 @@ public static partial class CustomConfigInjector
         };
 
         var selectorIdx = outbounds.IndexOf(selector);
-        outbounds.Insert(selectorIdx, urltest);
+        outbounds.Insert(superStrict ? selectorIdx + 1 : selectorIdx, urltest);
 
-        children.Insert(0, urltestTag);
+        if (!superStrict || !children.Any(child => StjNodeHelpers.AsString(child) == urltestTag))
+            children.Insert(preferAuto ? 0 : children.Count, urltestTag);
     }
+
+    private static bool IsUrlTestProxyType(string? type) => type is
+        "vless" or "vmess" or "trojan" or "shadowsocks" or "snell" or "hysteria" or "hysteria2" or
+        "tuic" or "naive" or "http" or "socks" or "ssh" or "tor" or "anytls" or "mieru" or "trusttunnel";
 
     private static readonly string[] AwgOnlyEndpointFields =
         { "jc", "jmin", "jmax", "s1", "s2", "s3", "s4",
@@ -353,7 +367,8 @@ public static partial class CustomConfigInjector
         return isIpv6 ? prefix >= 0 && prefix <= 128 : prefix >= 0 && prefix <= 32;
     }
 
-    private static void StripUnsupportedFeatures(JsonObject config, List<string>? excludeAddresses, bool forceIpv4Only, bool strictDns, bool ipv6Enabled, string? configuredLocalDns = null)
+    private static void StripUnsupportedFeatures(JsonObject config, List<string>? excludeAddresses, bool forceIpv4Only, bool strictDns, bool ipv6Enabled, string? configuredLocalDns = null,
+        bool preserveDenies = false)
     {
         MigrateFakeIp(config);
 
@@ -362,9 +377,9 @@ public static partial class CustomConfigInjector
         ReplaceLocalDnsServers(dnsServers, configuredLocalDns);
         RouteLocalDnsDetoursThroughDirect(config, dnsServers);
         NormalizeDnsStrategyAndFinal(config, dnsServers, forceIpv4Only, strictDns, ipv6Enabled);
-        RemoveLegacyDnsRules(config);
+        RemoveLegacyDnsRules(config, preserveDenies);
         var removedTags = RemoveBlockAndDnsOutbounds(config);
-        RewriteRouteRules(config, removedTags);
+        RewriteRouteRules(config, removedTags, preserveDenies);
         var hadInboundSniff = NormalizeInbounds(config, excludeAddresses);
         AddSniffRuleIfNeeded(config, hadInboundSniff);
         EnsureLogOutput(config);
@@ -625,7 +640,7 @@ public static partial class CustomConfigInjector
         }
     }
 
-    private static void RemoveLegacyDnsRules(JsonObject config)
+    private static void RemoveLegacyDnsRules(JsonObject config, bool preserveDenies)
     {
         var dnsRules = StjNodeHelpers.SelectToken(config, "dns.rules") as JsonArray;
         if (dnsRules != null)
@@ -637,7 +652,11 @@ public static partial class CustomConfigInjector
 
                 if (rule["geosite"] != null || rule["geoip"] != null ||
                     rule["outbound"] != null)
+                {
+                    if (preserveDenies && StjNodeHelpers.AsString(rule["action"]) == "reject")
+                        throw new InvalidOperationException("Cannot preserve a legacy DNS block in Super-strict mode.");
                     dnsRules.RemoveAt(i);
+                }
             }
         }
     }
@@ -662,7 +681,7 @@ public static partial class CustomConfigInjector
         return removedTags;
     }
 
-    private static void RewriteRouteRules(JsonObject config, Dictionary<string, string> removedTags)
+    private static void RewriteRouteRules(JsonObject config, Dictionary<string, string> removedTags, bool preserveDenies)
     {
         var routeRules = StjNodeHelpers.SelectToken(config, "route.rules") as JsonArray;
         if (routeRules != null)
@@ -674,6 +693,9 @@ public static partial class CustomConfigInjector
 
                 if (rule["geosite"] != null || rule["geoip"] != null)
                 {
+                    if (preserveDenies && (StjNodeHelpers.AsString(rule["action"]) == "reject" ||
+                        removedTags.GetValueOrDefault(StjNodeHelpers.AsString(rule["outbound"]) ?? "") == "reject"))
+                        throw new InvalidOperationException("Cannot preserve a legacy geo block in Super-strict mode.");
                     routeRules.RemoveAt(i);
                     continue;
                 }

@@ -89,6 +89,10 @@ public sealed class BusinessWindowTests
             Assert.True(modePanel.IsVisible);
             var modes = modePanel.GetVisualDescendants().OfType<RadioButton>().ToArray();
             Assert.Equal(2, modes.Length);
+            var strict = window.FindControl<CheckBox>("BusinessSuperStrictMode")!;
+            Assert.True(strict.IsEffectivelyVisible);
+            Assert.False(strict.IsChecked);
+            Assert.Equal(Strings.SuperStrictModeLabel, window.Texts.SuperStrictLabel);
             Assert.True(vm.IsSplitTunnel);
             Assert.True(modes[0].IsChecked);
             Assert.Contains(modeButton.GetVisualDescendants().OfType<TextBlock>(),

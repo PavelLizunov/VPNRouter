@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
@@ -10,10 +8,12 @@ using VPNRouter.Core.Services;
 namespace VPNRouter.Core.Platform.Linux;
 
 [SupportedOSPlatform("linux")]
-public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallConfig
+public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallConfig, ISuperStrictFirewall
 {
     private const string Nft = "nft";
     private const string TableName = "vpnrouter_ks";
+    internal const string StrictHelper = "/usr/lib/vpnrouter/super-strict";
+    internal const string StrictOwner = "/etc/vpnrouter-super-strict.owner";
 
     private readonly object _gate = new();
     private readonly IProcessRunner _runner;
@@ -348,6 +348,84 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
         return sb.ToString();
     }
 
+    private (bool ok, string stdout, string stderr) GuardRequest(string request) =>
+        RunSudo(["-n", StrictHelper], request + "\n");
+
+    public bool SupportsSuperStrict()
+    {
+        if (_runner is ProcessRunner && !File.Exists(StrictHelper)) return false;
+        var probe = GuardRequest("probe");
+        return probe.ok && probe.stdout.Trim() == "ready";
+    }
+
+    public bool IsSuperStrictActive() => VerifySuperStrictActive();
+
+    public SuperStrictGuardResult ApplySuperStrict(SuperStrictGuardSpec spec)
+    {
+        lock (_gate)
+        {
+            if (_disposed || !IsValidLinuxInterfaceName(spec.TunInterfaceName))
+                return new(false, false, "The Super-strict firewall or TUN name is invalid.");
+
+            var request = new StringBuilder($"apply {spec.TunInterfaceName} {(spec.AllowIpv6InTun ? 1 : 0)}");
+            foreach (var ep in spec.UnderlayEndpoints)
+            {
+                if (ep.Port is not (>= 1 and <= 65535) ||
+                    ep.Transport is not (FirewallTransport.Tcp or FirewallTransport.Udp or FirewallTransport.TcpAndUdp))
+                    return new(false, false, "Invalid VPN endpoint.");
+                var ports = $"{ep.Address} {ep.Port} {ep.PortEnd ?? ep.Port}";
+                if (ep.Transport is FirewallTransport.Tcp or FirewallTransport.TcpAndUdp)
+                    request.Append("\ntcp ").Append(ports);
+                if (ep.Transport is FirewallTransport.Udp or FirewallTransport.TcpAndUdp)
+                    request.Append("\nudp ").Append(ports);
+            }
+
+            var result = GuardRequest(request.ToString());
+            var applied = result.stdout.StartsWith("applied\n", StringComparison.Ordinal);
+            var verified = result.ok && result.stdout.Trim() == "applied\nverified";
+            return verified ? new(true, true) :
+                new(applied, false, "Cannot verify the VPNRouter host and bridge firewall. Check the installed Super-strict helper.");
+        }
+    }
+
+    public bool VerifySuperStrictActive()
+    {
+        lock (_gate)
+        {
+            var result = GuardRequest("verify");
+            return result.ok && result.stdout.Trim() == "verified";
+        }
+    }
+
+    public bool ReleaseSuperStrict()
+    {
+        lock (_gate)
+        {
+            var result = GuardRequest("release");
+            return result.ok && result.stdout.Trim() == "released";
+        }
+    }
+
+    internal static IReadOnlyList<string> ResolveFirstHop(string host)
+    {
+        var ascii = new System.Globalization.IdnMapping().GetAscii(host.TrimEnd('.'));
+        if (Uri.CheckHostName(ascii) != UriHostNameType.Dns) return [];
+        using var firewall = new LinuxFirewallManager();
+        var result = firewall.GuardRequest("resolve " + ascii);
+        return result.ok ? result.stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
+    }
+
+    internal static bool IsValidLinuxInterfaceName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 15) return false;
+        foreach (var c in name)
+        {
+            if (!char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.'))
+                return false;
+        }
+        return true;
+    }
+
     internal List<string> ParseServerIps(string configJson) =>
         UnixFirewallServerIps.Parse(configJson, _resolveHost, _logger, "LinuxFirewall");
 
@@ -414,11 +492,11 @@ public sealed class LinuxFirewallManager : IFirewallManager, ICommittedFirewallC
         try { new LinuxFirewallManager(logger).CleanupOrphanedRules(logger); } catch { }
     }
 
-    private (bool ok, string stdout, string stderr) RunSudo(string[] args)
+    private (bool ok, string stdout, string stderr) RunSudo(string[] args, string? input = null)
     {
         try
         {
-            var req = new ProcessRequest("/usr/bin/sudo", args, CaptureStdout: true, CaptureStderr: true);
+            var req = new ProcessRequest("/usr/bin/sudo", args, CaptureStdout: true, CaptureStderr: true, StdinInput: input);
             using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10));
             var r = _runner.RunAsync(req, cts.Token).GetAwaiter().GetResult();
             var ok = r.ExitCode == 0 && !r.TimedOut;

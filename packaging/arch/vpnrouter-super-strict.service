@@ -1,0 +1,11 @@
+[Unit]
+Description=Restore the VPNRouter network block before networking
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service nftables.service
+Before=network-pre.target
+Wants=network-pre.target
+ConditionPathExists=/etc/vpnrouter-super-strict.owner
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/vpnrouter/super-strict --boot
