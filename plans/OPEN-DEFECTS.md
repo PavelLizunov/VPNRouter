@@ -16,6 +16,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P1** - Android launch recovery silently deletes all subscriptions and per-app settings. At `5ebc42e7` and `48a664fb`, each MainActivity creation increments the counter but only the first view attachment marks it stable. Five unacknowledged starts can trigger ResetUserSettings on the next open. [Investigation and regression plan](phase-android-preserve-subscriptions-2026-12-15.md).
+
 - [x] **P3** - RESOLVED in source with localized properties and a language-switch regression. The restored Super-strict status remains in the previous language on language switch. See Standard run 49103811725 and phase-super-strict-mode-2026-12-13.md.
 
 - [x] **P1** - At d956d194 Ubuntu 26.04 no longer provides 7zz in 7zip. Both r1 integrity jobs stopped in tool setup. [Candidate follow-up](phase-super-strict-mode-2026-12-13.md#candidate-follow-up-after-external-review). RESOLVED in source by the candidate follow-up. Hosted verification pending.
