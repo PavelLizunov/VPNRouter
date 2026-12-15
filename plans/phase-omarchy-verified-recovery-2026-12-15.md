@@ -93,3 +93,50 @@ schedule another attempt. Test duplicate crash notifications, repeated
 health ticks, the retry limit and a stale callback after restart. Recheck
 both HTTPS destinations under one seven-second deadline on the same
 accepted child. Repeat the isolated scenarios with the new package.
+
+## Final outcome
+
+All ten PR checks passed at d0d88699. Linux passed 5,769 of 5,888 tests
+with 119 skipped. Windows passed 6,042 of 6,093 tests with 51 skipped.
+Headless reported 42 passed and zero failed. The macOS system contract
+and the Arch package and install checks passed. PowerShell was unavailable
+on the control machine. GitHub checks were verified against the exact head.
+
+Arch run 49583023018 produced 0.1.0.r175.gd0d8869-1. The plugin at
+6a5d21d3 passed CI run 49585554591 and bundles that package. The last
+plugin change only updates the package, its metadata and the outcome.
+The following checks used its real executables inside private network,
+PID and mount namespaces with synthetic data and local TLS fixtures.
+
+- Repeated three-second health checks now allowed recovery in 5.4 s,
+  down from 25.3 s in the same fixture. A failed first HTTPS destination
+  succeeded through the second. When both failed, no connected state or
+  traffic telemetry appeared until the proxy worked. Disconnect during
+  recovery prevented a subsequent restart.
+- A generated subscription with split routing and strict DNS recovered
+  through both actual child changes, during failover and rearming. The
+  active row and the strict DNS preference remained intact.
+- Auto-connect skipped an unavailable row and used a second verified
+  candidate when the first failed at live startup. All probes failing
+  preserved the settings bytes. A repeated request was busy and cancelling
+  the first request preserved the previous state both online and offline.
+- Reselecting the current working row retained its process. A successful
+  live change used the chosen endpoint. A failed live probe restored the
+  running route and persisted selection after an actual rollback.
+
+The final service upgrade returned to the same selected endpoint and
+verified its proxy within 10.2 s of stopping. The VPN configuration and
+shell layout matched the immediate pre-upgrade files byte for byte. The
+installed plugin matched its Git tree. All 20 runtime payload hashes and
+permissions matched. The only pacman check warning was the pre-existing
+stricter mode on the shared sudoers directory. Its permissions were
+preserved and the installed helper policy passed visudo. Super-strict
+mode was left off.
+
+The visible Omarchy indicator read connected, and Disconnect and Auto-select
+were both enabled. Plain Qt Quick text was absent from the native accessibility
+tree, so the separate Home title assertion used the QML consumer. The live
+check observed one controller, one child, no TUN errors and successful
+requests through that proxy to Google, Telegram and GitHub. The connection
+was left running. Retain private rollback copies separately from the repo.
+No new release or main-branch merge is part of this fix.
