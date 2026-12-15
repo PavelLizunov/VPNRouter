@@ -16,6 +16,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - On 4aff64c0 four Windows TunAdapterPnpSettleGateTests failed with TargetParameterCountException before reaching the adapter gate. InvokeLaunch still supplies three arguments after LaunchProcess gained a fourth argument for path selection. [Dual-stack routes](phase-dual-stack-vpn-selection-2026-12-16.md). RESOLVED in source, PR #820.
 - [x] **P1** - In the first desktop pair monitor draft, IPv6 recovery waited for a second success even after the original VPN stopped responding. Recheck the original before delaying recovery. [Dual-stack routes](phase-dual-stack-vpn-selection-2026-12-16.md). RESOLVED in source, PR #820.
 - [x] **P1** - During dual-stack implementation, SubscriptionChainSelection.Match compared the alternate address in the outbound fingerprint. Adding, rotating or removing that address could reject the unchanged original route on refresh. Keep the verification fingerprint sensitive to both paths and compare the original exit and hop when rebinding pins. [Dual-stack routes](phase-dual-stack-vpn-selection-2026-12-16.md). RESOLVED in source, PR #820.
 - [x] **P1** - In the first dual-stack monitor draft, an address change could complete a probe started on the previous network and select that route. Invalidate the pending decision on network change and ignore stale Android history. [Dual-stack routes](phase-dual-stack-vpn-selection-2026-12-16.md). RESOLVED in source, PR #820.

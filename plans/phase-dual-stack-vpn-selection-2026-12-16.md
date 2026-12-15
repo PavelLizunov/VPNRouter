@@ -31,3 +31,9 @@ Implemented feed-local matching, stable pins and hop binding. Each paired exit k
 Self-review caught stale network decisions, recovery on a dead original and refresh across address changes. See the ledger and regression cases. Added URI, JSON, selection, isolation, firewall, controller, pinned runtime schema and Android policy checks. Source diff checked locally. PowerShell unavailable on the control plane. Plan checks passed on a8e62b8. Implementation builds and test results will be recorded against the branch head in PR #820. No live provider, deployment, release or post-ship check.
 
 Worker preflight: Darwin arm64 10 CPUs, load 1.29/1.27/1.24, 65907 free and 349171 inactive 16 KiB pages, swap used 1123.56 MiB, 90 GiB disk free, no competing builds observed. Missing .NET SDK, so use GitHub CI.
+
+## Windows launch fixture correction
+
+At 4aff64c0 eight of nine checks succeeded, including Android compile, macOS, headless and Linux Release (5781 passed, 119 skipped in the main run). Windows reported four failures in TunAdapterPnpSettleGateTests. Repair the shared reflection call to pass a null path plan for its single-route fixture. Keep all assertions for adapter readiness and launch ordering. Recheck the Windows job and branch checks.
+
+Verified the four parameters against the current implementation and checked all reflection references. Only the common test helper needed updating. Windows rerun pending.
