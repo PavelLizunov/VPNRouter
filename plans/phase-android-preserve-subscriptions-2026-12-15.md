@@ -360,3 +360,54 @@ the activity or imported profile changes, the old dialog cannot authorize
 a write. Deletion checks the registration ID and original URL against the
 current list. Static checks passed for the wiring and removal of both
 same-position confirmations. Repeat with the 2.53.0-r1 lab APK.
+
+## Candidate verification on 356dac60
+
+All eight PR checks passed. The [clean builds and regression run](https://github.com/PavelLizunov/VPNRouter/actions/runs/49444368102)
+used .NET 10.0.405 and no competing build. Windows reported four CPUs at 1%,
+13635204 KiB free RAM, zero MiB pagefile used and 150480 MiB free disk.
+The paired Android builds used four CPUs, 14 GiB available RAM, no swap
+used, 83259 and 82614 MiB free disk, loads 1.85/0.60/0.21 and 4.07/1.91/0.74.
+The lab host had 32 CPUs, load 1.71/2.05/3.34, 33529 MiB available RAM,
+3351 MiB swap in use, 120 GiB free, adb 37.0.3 and no competing build.
+Verified the artifact digests, both internal APK digests, matching
+temporary signer and the exact revisions. The targeted run passed 439
+tests. The full run passed 6170 with 51 skips, including 383 Android tests,
+118 pages, three visual comparisons and nine headless GUI tests.
+
+On the Android 16 emulator with paired x86_64 Release builds:
+
+- Updated 2.51.3 to 2.53.0-r1 (205300001) at five unfinished launches.
+  Install time stayed unchanged. Diagnostics recorded cache-only recovery.
+  Ten warm reopens and a cold launch retained both sources, the second
+  selection and the Telegram-only rule. Next launch recorded zero strikes.
+- Denied VPN permission, retried and cancelled a slow request. The late
+  reply left the tunnel down. Three presses 100 ms apart then produced one
+  request. The VPN stayed up across three Back and reopen cycles. Telegram
+  exchanged traffic on four TCP connections through the selected relay.
+  The system included only Telegram and its sandbox, excluding Chrome.
+- Confirmed the same routing and traffic with HTTP 503 and cached rows.
+  Two presses on Disconnect 115 ms apart left the VPN off. A first failed
+  addition in Advanced could retry after restart. The later fetch succeeded.
+  During an outage a server probe failed without losing the link. A new
+  attempt connected using the saved server.
+- Verified refresh results for zero, one and two working feeds. Reopened
+  both disabled registrations from Home after a cold launch without
+  enabling them. Enabling the second then the first retained the second
+  selection. The diagnostic archives passed the redaction checks. They
+  distinguish the prerelease build from the saved stable update channel.
+- Two reset taps at both 70 and 115 ms left the confirmation open. Back
+  and Cancel kept the second selection. Checked both languages. Confirming
+  in Russian kept both links and the Telegram filter. After restarting,
+  Connect made one request to the default feed and applied the filter.
+- Rapid presses on Remove opened a separate prompt. Back and Cancel left
+  both registrations intact. Only explicitly confirming Delete removed one
+  feed. After restarting, the other feed and app filter remained.
+
+Self-review covered launch recovery, current selection checks, stale
+dialog ownership, edit and refresh ordering and diagnostic disclosure.
+The phone's original failure remains an inference from a reproduced
+scenario. The incident archive was exported after the links were re-added.
+A lab APK cannot establish a Play Protect verdict for the signed release.
+Keep the existing distribution defect open. The full profile import stays
+out of scope. No change to the desktop product or release inventory.
