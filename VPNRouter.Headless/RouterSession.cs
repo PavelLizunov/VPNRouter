@@ -163,13 +163,31 @@ public sealed class RouterSession : IRouterSession
         }
     }
 
+    // Ownership survives a child restart. Disconnect must still be available
+    // while the replacement is being verified or recovery is under way.
+    public bool HasOwnedTunnel
+    {
+        get
+        {
+            lock (_stateLock)
+                return !_disposed && _ownsConnection && _state is SessionStates.Connected or SessionStates.Error &&
+                    _ownershipProbe?.Invoke().Status != OwnershipStatus.HeldByAnother;
+        }
+    }
+
+    public string? AcceptedServerName => _engine.AcceptedServerName;
+    public bool MatchesSubscription(AppSettings settings) =>
+        State == SessionStates.Connected && _engine.MatchesSubscription(settings);
+    public Task<bool> VerifySubscriptionAsync(AppSettings settings, CancellationToken ct) =>
+        _engine.VerifySubscriptionAsync(settings, ct);
+
     /// <inheritdoc />
     public bool CanConnect
     {
         get
         {
             using var _ = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
-            return !_disposed &&
+            return !_disposed && !_ownsConnection &&
                 (State == SessionStates.Disconnected || State == SessionStates.Error) &&
                 PlatformCapabilityVerifier.VerifyCanConnect(_ownershipProbe, _logger, _capabilityReadinessProbe);
         }
@@ -183,7 +201,7 @@ public sealed class RouterSession : IRouterSession
             using var _ = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
             if (_disposed) return "other";
             // Our own active lease is not an availability failure.
-            if (_ownsConnection && State is SessionStates.Connected or SessionStates.Connecting or SessionStates.Disconnecting)
+            if (_ownsConnection && State is SessionStates.Connected or SessionStates.Connecting or SessionStates.Disconnecting or SessionStates.Error)
                 return null;
             return PlatformCapabilityVerifier.GetUnavailableReasonCode(_ownershipProbe, _logger, _capabilityReadinessProbe);
         }
@@ -234,7 +252,7 @@ public sealed class RouterSession : IRouterSession
 
         try
         {
-            if (State == SessionStates.Connected || _state == SessionStates.Connecting)
+            if (_ownsConnection || State == SessionStates.Connected || _state == SessionStates.Connecting)
             {
                 throw new RouterException("busy", "Session is already connected or connecting.");
             }
@@ -434,7 +452,11 @@ public sealed class RouterSession : IRouterSession
     }
 
     /// <inheritdoc />
-    public async Task ApplyAsync(AppSettings settings, CancellationToken ct)
+    public Task ApplyAsync(AppSettings settings, CancellationToken ct) => ApplyCoreAsync(settings, ct, false);
+
+    public Task ApplySubscriptionAsync(AppSettings settings, CancellationToken ct) => ApplyCoreAsync(settings, ct, true);
+
+    private async Task ApplyCoreAsync(AppSettings settings, CancellationToken ct, bool verifySubscription)
     {
         using var _ = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
         ArgumentNullException.ThrowIfNull(settings);
@@ -464,14 +486,17 @@ public sealed class RouterSession : IRouterSession
         try
         {
             _applyRestartInProgress = true;
-            outcome = await _engine.ApplyAsync(settings, ct).ConfigureAwait(false);
+            outcome = verifySubscription
+                ? await _engine.ApplySubscriptionAsync(settings, ct).ConfigureAwait(false)
+                : await _engine.ApplyAsync(settings, ct).ConfigureAwait(false);
             if (outcome is TunnelApplyOutcome.Applied or TunnelApplyOutcome.RolledBack)
                 await RefreshReadinessGuardAfterApplyAsync().ConfigureAwait(false);
             else if (outcome == TunnelApplyOutcome.TunnelUnavailable && !_disconnectStarted)
                 TransitionState(SessionStates.Error, "connection_lost");
 
             if (outcome != TunnelApplyOutcome.Applied)
-                throw new RouterException("internal_error", "Failed to apply configuration changes to live engine.");
+                throw new RouterException(verifySubscription ? "apply_failed" : "internal_error",
+                    "Failed to apply configuration changes to live engine.");
         }
         catch (OperationCanceledException)
         {

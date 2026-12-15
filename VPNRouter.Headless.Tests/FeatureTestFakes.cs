@@ -29,6 +29,16 @@ public sealed class FakeRouterSession : IRouterSession
     }
     public bool ReleaseSuperStrictGuard() => !FailGuardRelease;
     public bool FailApply { get; set; } = false;
+    public bool UnconfirmedTunnel { get; set; }
+    public bool HasOwnedTunnel => State == "connected" || UnconfirmedTunnel;
+    public string? AcceptedServerName => LastSettings?.App.ActiveSubscriptionServer;
+    public Func<bool>? VerifyProxy { get; set; }
+    public bool MatchesSubscription(AppSettings settings) =>
+        State == "connected" && LastSettings?.App.ActiveSubscriptionId == settings.App.ActiveSubscriptionId &&
+        LastSettings?.App.ActiveSubscriptionRow == settings.App.ActiveSubscriptionRow;
+    public Task<bool> VerifySubscriptionAsync(AppSettings settings, CancellationToken ct) =>
+        Task.FromResult(MatchesSubscription(settings) && (VerifyProxy?.Invoke() ?? true));
+    public Task ApplySubscriptionAsync(AppSettings settings, CancellationToken ct) => ApplyAsync(settings, ct);
 
     public event Action? Changed;
 

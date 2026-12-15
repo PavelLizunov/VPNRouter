@@ -31,6 +31,12 @@ public interface IRouterSession : IAsyncDisposable
     /// </summary>
     bool CanConnect { get; }
 
+    bool HasOwnedTunnel => State == "connected";
+    string? AcceptedServerName => null;
+    bool MatchesSubscription(AppSettings settings) => false;
+    Task<bool> VerifySubscriptionAsync(AppSettings settings, CancellationToken ct) => Task.FromResult(false);
+    Task ApplySubscriptionAsync(AppSettings settings, CancellationToken ct) => throw new RouterException("unsupported");
+
     /// <summary>Stable availability code, independent of transient connected/busy state.</summary>
     string? UnavailableReasonCode => null;
 

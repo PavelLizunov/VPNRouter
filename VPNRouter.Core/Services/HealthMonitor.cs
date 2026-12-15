@@ -25,6 +25,14 @@ public class HealthMonitor : IDisposable
 
     internal Action<AppSettings>? ReapplyUnixDnsOnRestart { get; set; }
 
+    // Only a client which retains child-specific readiness needs this handoff.
+    internal Action<IProcessHandle>? ReplacementVerified { get; set; }
+    private sealed record Replacement(SingBoxManager.RuntimeIdentity Runtime, string? UnverifiedConfig)
+    {
+        internal bool Probing { get; set; }
+    }
+    private Replacement? _replacement;
+
     // The live session controller is authoritative across regenerated recovery
     // configs. On macOS the privileged contract mints a secret for a blank
     // document, so regenerating must reuse the accepted bearer, not a new one.
@@ -138,6 +146,7 @@ public class HealthMonitor : IDisposable
         _failoverRequested = false;
         _isStopping = false;
         _shouldBeRunning = true;
+        _replacement = null;
         _servingConfirmed = false; _wedgeStreak = 0;
         _pendingConfigConfirmation = null;
         _pendingStrictDnsFailOpen = null;
@@ -246,6 +255,7 @@ public class HealthMonitor : IDisposable
         Interlocked.Increment(ref _settingsGeneration);
         _isStopping = true;
         _shouldBeRunning = false;
+        _replacement = null;
         _unhealthyHealthProbeStreak = 0;
         _pendingConfigConfirmation = null;
         _pendingStrictDnsFailOpen = null;
@@ -337,6 +347,8 @@ public class HealthMonitor : IDisposable
                 if (_pendingConfigConfirmation is { } pending && clashServing &&
                     _singBox.VerifyAppliedConfigTags(pending, logFailure: false))
                 {
+                    if (_replacement is { } replacement && replacement.UnverifiedConfig == pending)
+                        _replacement = replacement with { UnverifiedConfig = null };
                     CommitPendingConfigConfirmation();
                 }
 
@@ -404,7 +416,10 @@ public class HealthMonitor : IDisposable
             }
 
             if (isHealthy)
+            {
+                CheckReplacement();
                 ReconcileStrictDnsFailover();
+            }
         }
         catch (Exception ex)
         {
@@ -551,6 +566,7 @@ public class HealthMonitor : IDisposable
         _unhealthyHealthProbeStreak = 0;
         _servingConfirmed = false; _wedgeStreak = 0;
         _vpnWasRunning = false;
+        _replacement = null;
         _pendingConfigConfirmation = null;
         _pendingStrictDnsFailOpen = null;
 
@@ -725,6 +741,7 @@ public class HealthMonitor : IDisposable
                 }
                 _lastFullRestart = DateTime.UtcNow;
                 Interlocked.Exchange(ref _deferredBlockRuleDisable, 1);
+                TrackReplacement(configJson);
                 _logger.Information("[HealthMonitor] Fallback restart done — deferring kill-switch lift until health confirmed");
             }
 
@@ -801,6 +818,7 @@ public class HealthMonitor : IDisposable
         var state = ApplyConfigWithRestartCore(configJson);
         if (state == ConfigApplyState.LaunchRejectedAfterStop)
         {
+            _replacement = null;
             _pendingConfigConfirmation = null;
             _pendingStrictDnsFailOpen = null;
             Interlocked.Exchange(ref _deferredBlockRuleDisable, 0);
@@ -870,7 +888,54 @@ public class HealthMonitor : IDisposable
             _logger.Warning(
                 "[HealthMonitor] Restart started but controller tag confirmation did not finish — keeping the kill switch armed and deferring its lift to the next health reconcile");
         }
+        if (!_singBox.IsSameRuntimeIdentity(previousRuntime))
+            TrackReplacement(state == ConfigApplyState.Confirmed ? null : configJson);
         return state;
+    }
+
+    private void TrackReplacement(string? unverifiedConfig)
+    {
+        if (ReplacementVerified == null) return;
+        _replacement = new(_singBox.CaptureRuntimeIdentity(), unverifiedConfig);
+        CheckReplacement();
+    }
+
+    // Called under _settingsWork. A timed firewall release alone does not prove
+    // the replacement loaded our document or can actually carry proxy traffic.
+    private void CheckReplacement()
+    {
+        if (_replacement is not { Probing: false } replacement || _isStopping || _disposed ||
+            Volatile.Read(ref _deferredBlockRuleDisable) != 0 ||
+            !_singBox.IsRuntimeIdentityLive(replacement.Runtime)) return;
+        if (replacement.UnverifiedConfig is { } config &&
+            !_singBox.VerifyAppliedConfigTags(config, logFailure: false)) return;
+        replacement.Probing = true;
+        _ = VerifyReplacementAsync(replacement, _api);
+    }
+
+    private async Task VerifyReplacementAsync(Replacement replacement, ISingBoxApi api)
+    {
+        int? delay = null;
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(7));
+            delay = await api.GetProxyDelayAsync("proxy", DeepVerifyConstants.ProbeUrl, 5000, deadline.Token)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.Debug("[HealthMonitor] Replacement probe unavailable ({ErrorType})", ex.GetType().Name);
+        }
+        lock (_settingsWork)
+        {
+            if (!ReferenceEquals(replacement, _replacement)) return;
+            replacement.Probing = false;
+            if (delay is not > 0 || _disposed || _isStopping || !_shouldBeRunning ||
+                Volatile.Read(ref _deferredBlockRuleDisable) != 0 ||
+                replacement.Runtime.Handle is not { } child || !_singBox.IsRuntimeIdentityLive(replacement.Runtime)) return;
+            _replacement = null;
+            ReplacementVerified?.Invoke(child);
+        }
     }
 
     private ConfigApplyState ApplyConfigWithRestartCore(string configJson)

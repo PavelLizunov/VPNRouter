@@ -1234,6 +1234,15 @@ public static class LifecycleChecks
         fake.IsRunning = true;
         fake.SingBoxPid = 9102;
         AssertEqual(SessionStates.Error, session.State, "Replacement pid with IsRunning=true before typed signal must stay Error; don't infer IsRunning means ready");
+        AssertTrue(session.HasOwnedTunnel, "Disconnect remains available during recovery");
+        AssertFalse(session.CanConnect, "Do not start a second engine over an owned replacement");
+        try
+        {
+            await session.ConnectAsync(new AppSettings(), CancellationToken.None);
+            throw new InvalidOperationException("Connect must reject a second owned session");
+        }
+        catch (RouterException ex) when (ex.Code == "busy") { }
+        AssertTrue(fake.IsRunning && fake.SingBoxPid == 9102, "Rejected start must preserve the replacement");
         AssertEqual("connection_lost", session.ErrorCode, "ErrorCode must remain connection_lost before typed Connected signal");
 
         // 3. Captured old guard false even same pid reuse

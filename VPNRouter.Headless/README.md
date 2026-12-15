@@ -95,6 +95,26 @@ Progress Event:
 {"v":1,"event":"progress","data":{"id":"req-1","stage":"testing","completed":3,"total":10}}
 ```
 
+### Verified subscription selection
+
+Clients can use `servers.autoSelect` (choose only when offline) or
+`servers.autoConnect` (choose and connect) with just the current `revision`.
+Both use enabled, non-revoked feeds and HTTPS checks, with two probes at a
+time and a 20-second search budget. Home can finish early. It tries at most
+two verified rows when starting offline. A failed live proxy check stops the
+new session before trying another. An existing verified route is retained
+when the exact feed and row win again. A switch checks the replacement while
+the previous runtime configuration is still available for rollback.
+
+Use `capabilities.serverAutoSelect` and `capabilities.serverAutoConnect` to
+discover support. Home requires eligible subscription rows. Both methods
+reject custom and Super-strict modes. `no_verified_server` leaves the prior
+choice unchanged. A single cancellation ID covers checks and startup.
+After a background restart, `capabilities.disconnect` can remain true while
+the owned session reports `connection_lost`. A second start is refused.
+Recovery requires the current child, controller confirmation, a working
+proxy and a fresh session readiness guard.
+
 ### Live connection telemetry
 
 Snapshots and state events add nullable `telemetry`. While connected it contains

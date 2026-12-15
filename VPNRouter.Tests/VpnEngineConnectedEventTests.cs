@@ -177,6 +177,71 @@ public sealed class VpnEngineConnectedEventTests
         SafeDetach(engine);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HealthReplacement_RequiresSameChildTagsAndWorkingProxy(bool deferred)
+    {
+        Assert.SkipWhen(OperatingSystem.IsMacOS(), "The macOS helper owns a separate launch identity.");
+        using var session = new CancellationTokenSource();
+        using var engine = BuildIdleEngine();
+        SetField(engine, "_sessionCts", session);
+        var host = (IStartupHost)BuildHostAdapter(engine);
+        var (manager, original) = CreateFakeManager(32101);
+        GetFakeHttp(manager).Setup("/configs", "{}");
+        host.SetSingBoxManager(manager);
+        host.OnSingBoxStarted(original.Pid);
+        host.OnConnected(original.Pid);
+        var originalReady = engine.CaptureReadinessGuard(original.Pid);
+        Assert.True(originalReady());
+        var api = new FakeSingBoxApi { ProxyDelayMs = null };
+        using var monitor = new HealthMonitor(manager, new StubProcessScanner(), new StubFirewallManager(),
+            new MonitoringSettings { HealthCheckInterval = 3600 }, api: api);
+        var events = new List<int>();
+        engine.ReplacementVerified += events.Add;
+        host.SetHealthMonitor(monitor);
+        monitor.Start(new Profile(), new AppSettings());
+        using var child = new FakeProcessHandle(32102)
+        {
+            SnapshotStub = new ProcessSnapshot(1024, TimeSpan.Zero, DateTime.UtcNow)
+        };
+        monitor.ReloadOutcomeHookForTests = _ =>
+        {
+            SetField(manager, "_handle", child);
+            host.OnSingBoxStarted(child.Pid);
+            return deferred ? ConfigApplyState.StartedUnconfirmed : ConfigApplyState.Confirmed;
+        };
+        void Tick() => typeof(HealthMonitor).GetMethod("OnHealthTick", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(monitor, [null]);
+        try
+        {
+            SetField(engine, "_warmupConfirmed", false);
+            typeof(HealthMonitor).GetMethod("ApplyConfigWithRestart", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(monitor, ["{}"]);
+            Assert.False(originalReady());
+            Assert.Empty(events);
+            Tick();
+            Assert.Empty(events);
+            api.ProxyDelayMs = 54;
+            Tick();
+            Assert.Equal(child.Pid, Assert.Single(events));
+            Assert.True(engine.CaptureReadinessGuard(child.Pid)());
+            Assert.False(host.IsCurrentStart(child.Pid));
+            Tick();
+            Assert.Single(events);
+            session.Cancel();
+            monitor.ReplacementVerified!.Invoke(child);
+            Assert.Single(events);
+            Assert.False(engine.CaptureReadinessGuard(child.Pid)());
+        }
+        finally
+        {
+            SetField(engine, "_healthMonitor", null);
+            SafeDetach(engine);
+            original.Dispose();
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]

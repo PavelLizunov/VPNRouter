@@ -38,6 +38,8 @@ public static class FeatureChecks
             await CheckSuperStrictReleaseAsync(tempDir);
             await CheckAppRoutingPreservedCasingAsync(tempDir);
             await CheckServerImportSelectRemoveAsync(tempDir);
+            await CheckSubscriptionServerAutoSelectAsync(tempDir);
+            await CheckVerifiedHomeConnectAsync(tempDir);
             await CheckServerProbesRespectRouteAsync(tempDir);
             await CheckSubscriptionsWriteOnlyUrlsAsync(tempDir);
             await CheckFreeConfigsVerifiedOnlyApplyAsync(tempDir);
@@ -75,6 +77,235 @@ public static class FeatureChecks
                 // Best effort test cleanup
             }
         }
+    }
+
+    private static async Task CheckSubscriptionServerAutoSelectAsync(string baseDir)
+    {
+        var dir = Path.Combine(baseDir, "server-auto-select");
+        var storage = new ConfigStorage(dir);
+        await using var backend = new RouterBackend(new FakeRouterSession(), dir);
+        var snapshot = ToJsonElement(await backend.ExecuteAsync("snapshot", ToJsonElement(new { })));
+        Assert(snapshot.GetProperty("capabilities").GetProperty("serverAutoSelect").GetBoolean(),
+            "Snapshot must advertise server auto-selection");
+        Assert(!snapshot.GetProperty("capabilities").GetProperty("serverAutoConnect").GetBoolean(),
+            "Home must not offer automatic connect with no candidates");
+        try
+        {
+            await backend.ExecuteAsync("servers.autoSelect", ToJsonElement(new { revision = storage.CurrentRevision }));
+            throw new InvalidOperationException("Empty subscription selection must fail");
+        }
+        catch (RouterException ex) when (ex.Code == "no_verified_server") { }
+
+        const string feedId = "auto-select-fixture";
+        VlessServerEntry slower = new() { Name = "Duplicate", Server = "192.0.2.1", Port = 8443, Flow = "xtls-rprx-vision" };
+        VlessServerEntry faster = new() { Name = "Duplicate", Server = "192.0.2.1", Port = 443 };
+        VlessServerEntry failed = new() { Name = "Failed", Server = "192.0.2.3", Port = 443 };
+        VlessServerEntry detour = new() { Name = "Chained", Server = "192.0.2.4", Port = 443, DetourVia = "fixture" };
+        var settings = storage.GetSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.ActiveSubscriptionId = feedId;
+        settings.App.ActiveSubscriptionServer = slower.Name;
+        settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(slower);
+        settings.App.Subscriptions.Add(new SubscriptionEntry
+        {
+            Id = feedId,
+            Url = "https://example.invalid/feed",
+            Servers = [slower, faster, failed, detour]
+        });
+        storage.SaveSettings(settings, storage.CurrentRevision);
+
+        backend.Servers.SelectionProbe = (row, _, _, _) => Task.FromResult(row.Server switch
+        {
+            "192.0.2.1" => new DeepVerifyResult(true, row.Port == 443 ? 50 : 200, null, null),
+            "192.0.2.3" => new DeepVerifyResult(false, 1, null, "synthetic"),
+            _ => throw new InvalidOperationException("Detour rows must not be probed")
+        });
+        var args = ToJsonElement(new { revision = storage.CurrentRevision });
+        var list = ToJsonElement(backend.Servers.List(ToJsonElement(new { })));
+        var duplicateIds = list.GetProperty("items").EnumerateArray()
+            .Where(item => item.GetProperty("name").GetString() == "Duplicate")
+            .Select(item => item.GetProperty("id").GetString())
+            .ToArray();
+        await backend.ExecuteAsync("servers.autoSelect", args, CancellationToken.None);
+        var updatedList = ToJsonElement(backend.Servers.List(ToJsonElement(new { })));
+        var selected = updatedList.GetProperty("items").EnumerateArray().Single(item => item.GetProperty("selected").GetBoolean());
+        Assert(selected.GetProperty("id").GetString() == duplicateIds[1],
+            "The fastest successful row must be selected even when its name is duplicated");
+        var winnerKey = SubscriptionEntry.RowKey(faster);
+        var savedWinner = new ConfigStorage(dir).GetSettings();
+        Assert(savedWinner.App.ActiveSubscriptionRow == winnerKey, "Exact winning row must survive reload");
+        VlessServersResolver.Resolve(savedWinner);
+        Assert(VlessServersResolver.GetActiveServers(savedWinner).Single().Port == faster.Port,
+            "Tunnel generation must exclude the unselected row sharing the winning host");
+
+        var winnerRevision = storage.CurrentRevision;
+        args = ToJsonElement(new { revision = winnerRevision });
+        backend.Servers.SelectionProbe = (_, _, _, _) => Task.FromResult(DeepVerifyResult.Failed("synthetic"));
+        try
+        {
+            await backend.ExecuteAsync("servers.autoSelect", args, CancellationToken.None);
+            throw new InvalidOperationException("Unverified selection must fail");
+        }
+        catch (RouterException ex) when (ex.Code == "no_verified_server") { }
+        Assert(storage.CurrentRevision == winnerRevision, "A failed probe must not write settings");
+
+        using var cancellation = new CancellationTokenSource();
+        backend.Servers.SelectionProbe = (_, _, _, _) =>
+        {
+            cancellation.Cancel();
+            return Task.FromResult(new DeepVerifyResult(true, 1, null, null));
+        };
+        try
+        {
+            await backend.ExecuteAsync("servers.autoSelect", args, cancellation.Token);
+            throw new InvalidOperationException("Cancelled selection must fail");
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        Assert(storage.CurrentRevision == winnerRevision, "A cancelled probe must not write settings");
+
+        var externalEdit = 0;
+        backend.Servers.SelectionProbe = (_, _, _, _) =>
+        {
+            if (Interlocked.Exchange(ref externalEdit, 1) == 0)
+            {
+                var otherStorage = new ConfigStorage(dir);
+                var otherSettings = otherStorage.GetSettings();
+                otherSettings.App.RoutingAppsMode = "exclude";
+                otherStorage.SaveSettings(otherSettings, winnerRevision);
+            }
+            return Task.FromResult(new DeepVerifyResult(true, 1, null, null));
+        };
+        try
+        {
+            await backend.ExecuteAsync("servers.autoSelect", args, CancellationToken.None);
+            throw new InvalidOperationException("A concurrent edit must reject the stale winner");
+        }
+        catch (RouterException ex) when (ex.Code == "conflict") { }
+        var persisted = storage.GetSettings();
+        Assert(persisted.App.ActiveSubscriptionRow == winnerKey && persisted.App.RoutingAppsMode == "exclude",
+            "A revision conflict must preserve the selected row and the external edit");
+
+        var feed = persisted.App.Subscriptions.Single();
+        var journal = new SubscriptionRejectionJournal(storage.ConfigPath);
+        var revoked = 0;
+        backend.Servers.SelectionProbe = (_, _, _, _) =>
+        {
+            if (Interlocked.Exchange(ref revoked, 1) == 0)
+                journal.RecordEvictions(feed.Url, [feed.LastRefreshedAt], "fixture");
+            return Task.FromResult(new DeepVerifyResult(true, 1, null, null));
+        };
+        var beforeRevocation = storage.CurrentRevision;
+        try
+        {
+            await backend.ExecuteAsync("servers.autoSelect", ToJsonElement(new { revision = beforeRevocation }), CancellationToken.None);
+            throw new InvalidOperationException("A revoked subscription row must never win");
+        }
+        catch (RouterException ex) when (ex.Code == "no_verified_server") { }
+        Assert(storage.CurrentRevision == beforeRevocation, "A rejected cache must not change the configuration revision");
+    }
+
+    private static async Task CheckVerifiedHomeConnectAsync(string baseDir)
+    {
+        var dir = Path.Combine(baseDir, "home-auto-connect");
+        var storage = new ConfigStorage(dir);
+        var session = new FakeRouterSession();
+        await using var backend = new RouterBackend(session, dir);
+        var settings = storage.GetSettings();
+        var a = new VlessServerEntry { Name = "Shared", Server = "192.0.2.10", Port = 443 };
+        var b = new VlessServerEntry { Name = "Shared", Server = "192.0.2.11", Port = 8443 };
+        settings.App.Subscriptions.Add(new SubscriptionEntry
+        {
+            Id = "verified", Url = "https://example.invalid/verified", Servers = [a, b]
+        });
+        storage.SaveSettings(settings, storage.CurrentRevision);
+        JsonElement Args() => ToJsonElement(new { revision = storage.CurrentRevision });
+        JsonElement Caps() => ToJsonElement(backend.GetSnapshot()).GetProperty("capabilities");
+        async Task ExpectFailure(string code)
+        {
+            try { await backend.ExecuteAsync("servers.autoConnect", Args()); }
+            catch (RouterException ex) when (ex.Code == code) { return; }
+            throw new InvalidOperationException($"Expected {code} from Home");
+        }
+
+        Assert(Caps().GetProperty("serverAutoConnect").GetBoolean(), "Enabled eligible rows must offer auto-connect");
+        var preferredPort = 443;
+        backend.Servers.SelectionProbe = (row, _, _, _) => Task.FromResult(
+            new DeepVerifyResult(true, row.Port == preferredPort ? 20 : 90, null, null));
+        int checks = 0;
+        session.VerifyProxy = () => ++checks > 1;
+        var connected = ToJsonElement(await backend.ExecuteAsync("servers.autoConnect", Args()));
+        Assert(connected.GetProperty("state").GetString() == "connected" && session.ConnectCallCount == 2 &&
+            session.DisconnectCallCount == 1, "A failed proxy must be stopped before the one allowed retry");
+        Assert(storage.GetSettings().App.ActiveSubscriptionRow == SubscriptionEntry.RowKey(b),
+            "Commit only the row that passed the live proxy check");
+        Assert(Caps().GetProperty("disconnect").GetBoolean() && !Caps().GetProperty("connect").GetBoolean(),
+            "An owned live connection must offer disconnect");
+
+        preferredPort = 8443;
+        await backend.ExecuteAsync("servers.autoConnect", Args());
+        Assert(session.ApplyCallCount == 0 && checks == 3, "Recheck a live winner without restarting it");
+        preferredPort = 443;
+        session.FailApply = true;
+        await ExpectFailure("internal_error");
+        Assert(storage.GetSettings().App.ActiveSubscriptionRow == SubscriptionEntry.RowKey(b) && session.State == "connected",
+            "Failed replacement must preserve the previous session and selection");
+        session.FailApply = false;
+        await backend.ExecuteAsync("servers.autoConnect", Args());
+        Assert(session.ApplyCallCount == 2 && session.ConnectCallCount == 2 &&
+            storage.GetSettings().App.ActiveSubscriptionRow == SubscriptionEntry.RowKey(a),
+            "Rows with identical names require an exact live switch");
+
+        session.UnconfirmedTunnel = true;
+        session.TriggerChanged("error", "connection_lost");
+        Assert(Caps().GetProperty("disconnect").GetBoolean() && !Caps().GetProperty("connect").GetBoolean(),
+            "Unconfirmed owned child must never offer a second connection");
+        await ExpectFailure("connection_lost");
+        session.UnconfirmedTunnel = false;
+        await session.DisconnectAsync(CancellationToken.None);
+        var before = storage.CurrentRevision;
+        session.VerifyProxy = () => false;
+        await ExpectFailure("connect_failed");
+        Assert(session.ConnectCallCount == 4 && session.State == "disconnected" && storage.CurrentRevision == before,
+            "Exactly two failed starts, no leftover process and no saved preference change");
+
+        using var cancel = new CancellationTokenSource();
+        session.VerifyProxy = () => { cancel.Cancel(); return true; };
+        try
+        {
+            await backend.ExecuteAsync("servers.autoConnect", Args(), cancel.Token);
+            throw new InvalidOperationException("Cancelled Home operation must not succeed");
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+        Assert(session.State == "disconnected" && storage.CurrentRevision == before,
+            "Cancellation during live verification must clean up and leave settings intact");
+
+        session.VerifyProxy = () =>
+        {
+            var edit = storage.GetSettings();
+            edit.App.RoutingAppsMode = "exclude";
+            storage.SaveSettings(edit, before);
+            return true;
+        };
+        await ExpectFailure("conflict");
+        Assert(session.State == "disconnected" && storage.GetSettings().App.RoutingAppsMode == "exclude",
+            "A concurrent settings change must win even during live verification");
+
+        backend.Servers.SelectionProbe = (_, _, _, _) => throw new InvalidOperationException("Probe not allowed");
+        settings = storage.GetSettings();
+        settings.App.SuperStrictMode = true;
+        storage.SaveSettings(settings, storage.CurrentRevision);
+        Assert(!Caps().GetProperty("serverAutoConnect").GetBoolean(), "Super-strict cannot probe directly");
+        await ExpectFailure("unsupported");
+        settings.App.SuperStrictMode = false;
+        settings.App.ConfigMode = "custom";
+        storage.SaveSettings(settings, storage.CurrentRevision);
+        Assert(!Caps().GetProperty("serverAutoConnect").GetBoolean(), "Custom mode must not change routes");
+        await ExpectFailure("unsupported");
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions[0].Enabled = false;
+        storage.SaveSettings(settings, storage.CurrentRevision);
+        Assert(!Caps().GetProperty("serverAutoConnect").GetBoolean(), "Disabled feeds must not offer verified connect");
+        await ExpectFailure("no_verified_server");
     }
 
     private static async Task CheckServerProbesRespectRouteAsync(string baseDir)

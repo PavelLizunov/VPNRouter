@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
 using VPNRouter.Core;
+using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using VPNRouter.Headless.Features;
 using VPNRouter.Headless.Lifecycle;
@@ -36,6 +37,7 @@ public sealed class RouterBackend : IAsyncDisposable
     private SingBoxRuntimePolicy? EffectivePolicy => SingBoxRuntimePolicy.Capture(ref _policy);
 
     private readonly ServerFeature _serverFeature;
+    internal ServerFeature Servers => _serverFeature;
     private readonly SubscriptionFeature _subscriptionFeature;
     private readonly FreeConfigFeature _freeConfigFeature;
     private readonly AppRoutingFeature _appRoutingFeature;
@@ -164,13 +166,17 @@ public sealed class RouterBackend : IAsyncDisposable
             activeServer = settings.Vless?.ActiveServer ?? string.Empty;
         }
 
+        var state = _session.State;
+        var owned = _session.HasOwnedTunnel;
+        if (state == "connected" && _session.AcceptedServerName is { Length: > 0 } accepted)
+            activeServer = accepted;
         var strictState = _session.SuperStrictState;
         var policy = EffectivePolicy;
         string? unavailableReasonCode = policy != null && !policy.TryAuthorize(SingBoxRuntimeOperation.Probe, out var failure)
             ? PlatformCapabilityVerifier.RuntimeFailureCode(failure)
             : _session.UnavailableReasonCode;
-        var canConnect = _session.CanConnect;
-        if (unavailableReasonCode == null && !canConnect && _session.State is "disconnected" or "error" or "unavailable")
+        var canConnect = !owned && _session.CanConnect;
+        if (unavailableReasonCode == null && !owned && !canConnect && state is "disconnected" or "error" or "unavailable")
             unavailableReasonCode = "other";
         var unavailableReason = policy?.UnavailabilityReason ?? (unavailableReasonCode switch
         {
@@ -185,7 +191,7 @@ public sealed class RouterBackend : IAsyncDisposable
 
         return new
         {
-            state = _session.State,
+            state,
             revision = _storage.CurrentRevision,
             backendVersion = AppVersion.Version,
             activeServer,
@@ -204,6 +210,9 @@ public sealed class RouterBackend : IAsyncDisposable
             capabilities = new
             {
                 connect = canConnect,
+                disconnect = owned,
+                serverAutoSelect = ServerFeature.AllowsSelection(settings),
+                serverAutoConnect = _serverFeature.HasCandidates(settings),
                 killSwitch = _session.SupportsKillSwitch,
                 dnsLockdown = _session.SupportsDnsLockdown,
                 superStrict = _session.SupportsSuperStrict
@@ -224,8 +233,8 @@ public sealed class RouterBackend : IAsyncDisposable
                     throw new RouterException("invalid_argument", "Missing revision parameter");
                 }
 
-                _storage.ValidateRevision(revProp.GetString());
-                var settings = _storage.GetSettings();
+                if (_session.HasOwnedTunnel) throw new RouterException("busy");
+                var settings = _storage.GetSettingsAtRevision(revProp.GetString()!);
                 if (VlessServersResolver.HasRetiredSelection(settings))
                     throw new RouterException("retired_transport");
                 if (VlessServersResolver.HasRejectedSubscriptionCache(settings.App) &&
@@ -243,6 +252,10 @@ public sealed class RouterBackend : IAsyncDisposable
 
             case "servers.select":
                 return await ExecuteMutationAsync(() => { _serverFeature.Select(parameters); return Task.CompletedTask; }, ct);
+
+            case "servers.autoSelect":
+            case "servers.autoConnect":
+                return await SelectVerifiedAsync(parameters, method == "servers.autoConnect", ct);
 
             case "servers.remove":
                 return await ExecuteMutationAsync(() => { _serverFeature.Remove(parameters); return Task.CompletedTask; }, ct);
@@ -342,9 +355,102 @@ public sealed class RouterBackend : IAsyncDisposable
         }
     }
 
+    private void CheckSession(string expected)
+    {
+        if (_session.State != expected) throw new RouterException("conflict");
+        if (expected != "connected" && _session.HasOwnedTunnel) throw new RouterException("connection_lost");
+    }
+
+    private async Task<object> SelectVerifiedAsync(JsonElement parameters, bool connect, CancellationToken ct)
+    {
+        EnsureAllowedProperties(parameters, "revision");
+        if (!parameters.TryGetProperty("revision", out var value) || value.ValueKind != JsonValueKind.String)
+            throw new RouterException("invalid_argument");
+        var revision = value.GetString()!;
+        var previous = _storage.GetSettingsAtRevision(revision);
+        var state = _session.State;
+        if (state is not ("connected" or "disconnected" or "error")) throw new RouterException("busy");
+        CheckSession(state);
+        var running = state == "connected";
+        if (connect && !running && !_session.CanConnect) throw new RouterException("unavailable");
+        ct.ThrowIfCancellationRequested();
+        ProgressChanged?.Invoke(new { stage = "auto_check", completed = 0, total = 1 });
+        var winners = await _serverFeature.FindVerifiedAsync(previous, running, connect, ct);
+        CheckSession(state);
+        _storage.ValidateRevision(revision);
+        ct.ThrowIfCancellationRequested();
+        ProgressChanged?.Invoke(new { stage = "auto_apply", completed = 0, total = 1 });
+        if (connect && !running)
+            return await StartVerifiedAsync(winners, revision, ct);
+
+        var selected = winners[0];
+        if (running && _session.MatchesSubscription(selected))
+        {
+            if (!await _session.VerifySubscriptionAsync(selected, ct))
+                throw new RouterException("no_verified_server");
+            CheckSession(state);
+            _serverFeature.SaveSelection(selected, revision, ct);
+        }
+        else
+        {
+            var committed = _serverFeature.SaveSelection(selected, revision, ct);
+            try
+            {
+                CheckSession(state);
+                if (running)
+                    await _session.ApplySubscriptionAsync(_storage.GetSettingsAtRevision(committed), ct);
+            }
+            catch
+            {
+                _storage.SaveSettings(previous, committed);
+                throw;
+            }
+            _storage.ValidateRevision(committed);
+        }
+
+        if (running && !_session.MatchesSubscription(selected)) throw new RouterException("connection_lost");
+        return GetSnapshot();
+    }
+
+    private async Task<object> StartVerifiedAsync(AppSettings[] winners, string revision, CancellationToken ct)
+    {
+        // Cold start does not publish a preference until that exact route has
+        // carried traffic. A failed start cannot overwrite a concurrent edit.
+        for (var i = 0; i < winners.Length; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            _storage.ValidateRevision(revision);
+            var candidate = winners[i];
+            var started = false;
+            try
+            {
+                await _session.ConnectAsync(ConfigStorage.CloneSettings(candidate), ct);
+                started = true;
+                if (!_session.MatchesSubscription(candidate) || !await _session.VerifySubscriptionAsync(candidate, ct))
+                    throw new RouterException("connect_failed");
+                CheckSession("connected");
+                _serverFeature.SaveSelection(candidate, revision, ct);
+            }
+            catch (Exception ex)
+            {
+                if (started && _session.HasOwnedTunnel)
+                    await _session.DisconnectAsync(CancellationToken.None);
+                ct.ThrowIfCancellationRequested();
+                if (i + 1 < winners.Length && !_session.HasOwnedTunnel && _session.CanConnect &&
+                    ex is RouterException { Code: "connect_failed" or "timeout" })
+                    continue;
+                throw;
+            }
+            return GetSnapshot();
+        }
+        throw new RouterException("no_verified_server");
+    }
+
     private async Task<object> ExecuteMutationAsync(Func<Task> mutationAction, CancellationToken ct)
     {
         var previousSettings = _storage.GetSettings();
+        var state = _session.State;
+        CheckSession(state);
 
         // Reject cancellation already observed before invoking the mutation.
         // Later cancellation does not interrupt synchronous persistence; failed
@@ -356,6 +462,7 @@ public sealed class RouterBackend : IAsyncDisposable
 
         try
         {
+            CheckSession(state);
             var updatedSettings = _storage.GetSettings();
             if (string.Equals(_session.State, "connected", StringComparison.OrdinalIgnoreCase))
             {

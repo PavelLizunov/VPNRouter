@@ -42,6 +42,7 @@ public sealed class VpnEngineAdapter : ILifecycleEngine
         _policy = SingBoxRuntimePolicy.Current ?? (OperatingSystem.IsLinux() ? SingBoxRuntimePolicy.DefaultProduction : null);
         _engine.SingBoxStarted += OnSingBoxStarted;
         _engine.Connected += OnConnected;
+        _engine.ReplacementVerified += OnConnected;
         _engine.StatusChanged += OnStatusChanged;
         _engine.Warning += OnWarning;
         _engine.SingBoxCrashed += OnSingBoxCrashed;
@@ -59,6 +60,26 @@ public sealed class VpnEngineAdapter : ILifecycleEngine
     public string ActiveConfigMode => _engine.ActiveConfigMode;
     public string ActiveRoutingMode => _engine.ActiveRoutingMode;
     public string ActiveServerAddress => _engine.ActiveServerAddress;
+    public string? AcceptedServerName => _engine.AcceptedTunnel?.Server.Name;
+    public bool MatchesSubscription(AppSettings settings) => _engine.AcceptedTunnel?.MatchesSubscription(settings) == true;
+
+    public async Task<bool> VerifySubscriptionAsync(AppSettings settings, CancellationToken ct)
+    {
+        var tunnel = _engine.AcceptedTunnel;
+        if (tunnel == null || !tunnel.MatchesSubscription(settings) || _engine.SingBoxPid is not int pid) return false;
+        var current = _engine.CaptureReadinessGuard(pid);
+        if (!current()) return false;
+        using var sanity = new ConfigSanityCheck(Log.Logger);
+        var probe = await tunnel.ProbeProxyAsync(sanity, ct, preferHttps: true).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return !probe.IsDead && current() && ReferenceEquals(tunnel, _engine.AcceptedTunnel);
+    }
+
+    public Task<TunnelApplyOutcome> ApplySubscriptionAsync(AppSettings settings, CancellationToken ct)
+    {
+        using var _ = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
+        return _engine.ApplyWithOutcomeAsync(settings, ct, forceRestart: true, verifySubscription: true);
+    }
     public SuperStrictStatus SuperStrictState => _engine.ReadVerifiedSuperStrictState();
 
     public bool SupportsSuperStrictGuard() => _engine.SupportsSuperStrictGuard();
@@ -105,6 +126,7 @@ public sealed class VpnEngineAdapter : ILifecycleEngine
         using var _ = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
         _engine.SingBoxStarted -= OnSingBoxStarted;
         _engine.Connected -= OnConnected;
+        _engine.ReplacementVerified -= OnConnected;
         _engine.StatusChanged -= OnStatusChanged;
         _engine.Warning -= OnWarning;
         _engine.SingBoxCrashed -= OnSingBoxCrashed;

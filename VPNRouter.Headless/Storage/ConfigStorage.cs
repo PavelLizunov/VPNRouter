@@ -139,7 +139,10 @@ public sealed class ConfigStorage
     /// Re-checks disk revision immediately before atomic replacement for best-effort external conflict detection.
     /// Preserves existing storage on validation, serialization, or CAS conflict failures.
     /// </summary>
-    public void SaveSettings(AppSettings settings, string? expectedRevision = null)
+    public void SaveSettings(AppSettings settings, string? expectedRevision = null) =>
+        SaveSettingsAndGetRevision(settings, expectedRevision, CancellationToken.None);
+
+    internal string SaveSettingsAndGetRevision(AppSettings settings, string? expectedRevision, CancellationToken ct)
     {
         if (settings == null)
             throw new ArgumentNullException(nameof(settings));
@@ -148,6 +151,7 @@ public sealed class ConfigStorage
         {
             using (AcquireCooperativeLock())
             {
+                ct.ThrowIfCancellationRequested();
                 EnsureLoaded();
 
                 if (expectedRevision != null)
@@ -205,6 +209,7 @@ public sealed class ConfigStorage
                     }
 
                     // Atomic replacement on same filesystem
+                    ct.ThrowIfCancellationRequested();
                     File.Move(tmpPath, ConfigPath, overwrite: true);
 
                     if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
@@ -231,10 +236,12 @@ public sealed class ConfigStorage
                     }
 
                     _cachedSettings = CloneSettings(settings);
-                    _cachedRevision = Convert.ToHexStringLower(SHA256.HashData(yamlBytes));
+                    var committedRevision = Convert.ToHexStringLower(SHA256.HashData(yamlBytes));
+                    _cachedRevision = committedRevision;
                     _logger.Information("[ConfigStorage] Persisted settings");
+                    return committedRevision;
                 }
-                catch (RouterException)
+                catch (Exception ex) when (ex is RouterException or OperationCanceledException)
                 {
                     throw;
                 }

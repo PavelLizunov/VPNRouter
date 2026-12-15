@@ -27,6 +27,12 @@ internal sealed class AcceptedTunnelInfo
             : Task.FromResult(new ProbeResult(true, "No accepted proxy controller", 0));
 
     internal bool UsesAutoGroup { get; }
+
+    internal bool MatchesSubscription(AppSettings settings) =>
+        !UsesAutoGroup && ConfigMode == "subscribe" &&
+        settings.App.ActiveSubscriptionId is { Length: > 0 } feed && Server.FeedId == feed &&
+        settings.App.ActiveSubscriptionRow is { Length: > 0 } row && Server.RowKey == row;
+
     internal TunnelServerLabel? FindMember(string? tag) =>
         tag != null && _members.TryGetValue(tag, out var member) ? member : null;
 
