@@ -20,6 +20,11 @@ public interface ILifecycleEngine : IAsyncDisposable, IDisposable
     string ActiveConfigMode { get; }
     string ActiveRoutingMode { get; }
     string ActiveServerAddress { get; }
+    string? AcceptedServerName => null;
+    bool MatchesSubscription(AppSettings settings) => false;
+    Task<bool> VerifySubscriptionAsync(AppSettings settings, CancellationToken ct) => Task.FromResult(false);
+    Task<TunnelApplyOutcome> ApplySubscriptionAsync(AppSettings settings, CancellationToken ct) =>
+        throw new RouterException("unsupported");
 
     SuperStrictStatus SuperStrictState => SuperStrictStatus.Off;
     bool SupportsSuperStrictGuard() => false;

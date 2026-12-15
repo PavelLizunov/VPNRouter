@@ -25,6 +25,14 @@ public class HealthMonitor : IDisposable
 
     internal Action<AppSettings>? ReapplyUnixDnsOnRestart { get; set; }
 
+    // Only a client which retains child-specific readiness needs this handoff.
+    internal Action<IProcessHandle>? ReplacementVerified { get; set; }
+    private sealed record Replacement(SingBoxManager.RuntimeIdentity Runtime, string? UnverifiedConfig)
+    {
+        internal bool Probing { get; set; }
+    }
+    private Replacement? _replacement;
+
     // The live session controller is authoritative across regenerated recovery
     // configs. On macOS the privileged contract mints a secret for a blank
     // document, so regenerating must reuse the accepted bearer, not a new one.
@@ -138,6 +146,7 @@ public class HealthMonitor : IDisposable
         _failoverRequested = false;
         _isStopping = false;
         _shouldBeRunning = true;
+        _replacement = null;
         _servingConfirmed = false; _wedgeStreak = 0;
         _pendingConfigConfirmation = null;
         _pendingStrictDnsFailOpen = null;
@@ -246,6 +255,7 @@ public class HealthMonitor : IDisposable
         Interlocked.Increment(ref _settingsGeneration);
         _isStopping = true;
         _shouldBeRunning = false;
+        _replacement = null;
         _unhealthyHealthProbeStreak = 0;
         _pendingConfigConfirmation = null;
         _pendingStrictDnsFailOpen = null;
@@ -337,6 +347,8 @@ public class HealthMonitor : IDisposable
                 if (_pendingConfigConfirmation is { } pending && clashServing &&
                     _singBox.VerifyAppliedConfigTags(pending, logFailure: false))
                 {
+                    if (_replacement is { } replacement && replacement.UnverifiedConfig == pending)
+                        _replacement = replacement with { UnverifiedConfig = null };
                     CommitPendingConfigConfirmation();
                 }
 
@@ -404,7 +416,10 @@ public class HealthMonitor : IDisposable
             }
 
             if (isHealthy)
+            {
+                CheckReplacement();
                 ReconcileStrictDnsFailover();
+            }
         }
         catch (Exception ex)
         {
@@ -551,6 +566,7 @@ public class HealthMonitor : IDisposable
         _unhealthyHealthProbeStreak = 0;
         _servingConfirmed = false; _wedgeStreak = 0;
         _vpnWasRunning = false;
+        _replacement = null;
         _pendingConfigConfirmation = null;
         _pendingStrictDnsFailOpen = null;
 
@@ -599,6 +615,10 @@ public class HealthMonitor : IDisposable
         bool requestFailover = false;
         lock (_attemptRestartLock)
         {
+            // A crash notification and several health ticks can describe the
+            // same outage. Do not replace its delay or spend another attempt.
+            if (_restartCts != null) return;
+
             if (_restartAttempts >= _settings.MaxRestartAttempts)
             {
                 if (FailoverRequested != null && !_failoverRequested)
@@ -625,16 +645,10 @@ public class HealthMonitor : IDisposable
                 _restartAttempts++;
                 attempt = _restartAttempts;
 
-                var oldCts = _restartCts;
                 _restartCts = new CancellationTokenSource();
                 ct = _restartCts.Token;
-                if (oldCts != null)
-                {
-                    try { oldCts.Cancel(); } catch (ObjectDisposedException) { }
-                    oldCts.Dispose();
-                }
 
-                delayMs = (int)Math.Pow(2, attempt - 1) * 5000;
+                delayMs = (int)Math.Min(int.MaxValue, Math.Pow(2, attempt - 1) * 5000);
             }
         }
 
@@ -647,18 +661,22 @@ public class HealthMonitor : IDisposable
             return;
         }
 
-        RestartAttempted?.Invoke(this, attempt);
-
-        _logger.Warning("[HealthMonitor] Restarting sing-box (attempt {N}/{Max}) in {Delay}ms",
-            attempt, _settings.MaxRestartAttempts, delayMs);
-
         Task.Delay(delayMs, ct).ContinueWith(_ =>
             RunForActiveSettings(() => RunScheduledRestart(ct)), CancellationToken.None);
+
+        RestartAttempted?.Invoke(this, attempt);
+        _logger.Warning("[HealthMonitor] Restarting sing-box (attempt {N}/{Max}) in {Delay}ms",
+            attempt, _settings.MaxRestartAttempts, delayMs);
     }
 
     private void RunScheduledRestart(CancellationToken ct)
     {
-        if (ct.IsCancellationRequested || _isStopping) return;
+        // Under _settingsWork, only this delay may consume its reservation.
+        // Stop or a subsequent session may already have replaced it.
+        if (ct.IsCancellationRequested || _isStopping || ct != (_restartCts?.Token ?? CancellationToken.None)) return;
+        using var elapsed = _restartCts;
+        _restartCts = null;
+        if (_singBox.LastCrashWasLinuxTunPermissionFailure) return;
 
         if (_singBox.IsRunning())
         {
@@ -725,6 +743,7 @@ public class HealthMonitor : IDisposable
                 }
                 _lastFullRestart = DateTime.UtcNow;
                 Interlocked.Exchange(ref _deferredBlockRuleDisable, 1);
+                TrackReplacement(configJson);
                 _logger.Information("[HealthMonitor] Fallback restart done — deferring kill-switch lift until health confirmed");
             }
 
@@ -801,6 +820,7 @@ public class HealthMonitor : IDisposable
         var state = ApplyConfigWithRestartCore(configJson);
         if (state == ConfigApplyState.LaunchRejectedAfterStop)
         {
+            _replacement = null;
             _pendingConfigConfirmation = null;
             _pendingStrictDnsFailOpen = null;
             Interlocked.Exchange(ref _deferredBlockRuleDisable, 0);
@@ -870,7 +890,64 @@ public class HealthMonitor : IDisposable
             _logger.Warning(
                 "[HealthMonitor] Restart started but controller tag confirmation did not finish — keeping the kill switch armed and deferring its lift to the next health reconcile");
         }
+        if (!_singBox.IsSameRuntimeIdentity(previousRuntime))
+            TrackReplacement(state == ConfigApplyState.Confirmed ? null : configJson);
         return state;
+    }
+
+    private void TrackReplacement(string? unverifiedConfig)
+    {
+        if (ReplacementVerified == null) return;
+        _replacement = new(_singBox.CaptureRuntimeIdentity(), unverifiedConfig);
+        CheckReplacement();
+    }
+
+    // Called under _settingsWork. A timed firewall release alone does not prove
+    // the replacement loaded our document or can actually carry proxy traffic.
+    private void CheckReplacement()
+    {
+        if (_replacement is not { Probing: false } replacement || _isStopping || _disposed ||
+            Volatile.Read(ref _deferredBlockRuleDisable) != 0 ||
+            !_singBox.IsRuntimeIdentityLive(replacement.Runtime)) return;
+        if (replacement.UnverifiedConfig is { } config &&
+            !_singBox.VerifyAppliedConfigTags(config, logFailure: false)) return;
+        replacement.Probing = true;
+        _ = VerifyReplacementAsync(replacement, _api);
+    }
+
+    private async Task VerifyReplacementAsync(Replacement replacement, ISingBoxApi api)
+    {
+        int? delay = null;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(7));
+        // A single site can be down while the accepted route still carries
+        // traffic. Keep both HTTPS attempts inside one recovery deadline.
+        foreach (var target in new[] { DeepVerifyConstants.ProbeUrl, DeepVerifyConstants.NoContentProbeUrl })
+        {
+            lock (_settingsWork)
+            {
+                if (!ReferenceEquals(replacement, _replacement)) return;
+                if (_isStopping || _disposed || deadline.IsCancellationRequested) break;
+            }
+            try
+            {
+                delay = await api.GetProxyDelayAsync("proxy", target, 3000, deadline.Token).ConfigureAwait(false);
+                if (delay is > 0) break;
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug("[HealthMonitor] Replacement probe unavailable ({ErrorType})", ex.GetType().Name);
+            }
+        }
+        lock (_settingsWork)
+        {
+            if (!ReferenceEquals(replacement, _replacement)) return;
+            replacement.Probing = false;
+            if (delay is not > 0 || deadline.IsCancellationRequested || _disposed || _isStopping || !_shouldBeRunning ||
+                Volatile.Read(ref _deferredBlockRuleDisable) != 0 ||
+                replacement.Runtime.Handle is not { } child || !_singBox.IsRuntimeIdentityLive(replacement.Runtime)) return;
+            _replacement = null;
+            ReplacementVerified?.Invoke(child);
+        }
     }
 
     private ConfigApplyState ApplyConfigWithRestartCore(string configJson)

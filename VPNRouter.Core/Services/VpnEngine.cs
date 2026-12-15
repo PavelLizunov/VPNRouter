@@ -511,22 +511,24 @@ public partial class VpnEngine : IDisposable
         await ApplyWithOutcomeAsync(settings, ct, forceRestart).ConfigureAwait(false) == TunnelApplyOutcome.Applied;
 
     internal Task<TunnelApplyOutcome> ApplyWithOutcomeAsync(AppSettings settings, CancellationToken ct = default,
-        bool forceRestart = false, Func<bool>? mayReplaceTunnel = null) =>
-        ApplySettingsWithGateAsync(settings, ct, forceRestart, mayReplaceTunnel);
+        bool forceRestart = false, Func<bool>? mayReplaceTunnel = null, bool verifySubscription = false) =>
+        ApplySettingsWithGateAsync(settings, ct, forceRestart, mayReplaceTunnel, verifySubscription);
 
     internal async Task<bool> ApplyGuardedSettingsAsync(AppSettings settings, Func<bool> mayReplaceTunnel, CancellationToken ct,
         bool forceRestart = false) =>
         await ApplySettingsWithGateAsync(settings, ct, forceRestart, mayReplaceTunnel).ConfigureAwait(false) == TunnelApplyOutcome.Applied;
 
     private async Task<TunnelApplyOutcome> ApplySettingsWithGateAsync(AppSettings settings, CancellationToken ct, bool forceRestart,
-        Func<bool>? mayReplaceTunnel)
+        Func<bool>? mayReplaceTunnel, bool verifySubscription = false)
     {
         settings = CopySessionSettings(settings);
         await _lifecycleGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             if (mayReplaceTunnel?.Invoke() == false) return RejectedWithoutReplacement();
-            return await ApplyGatedAsync(settings, ct, forceRestart, mayReplaceTunnel: mayReplaceTunnel).ConfigureAwait(false);
+            return await ApplyGatedAsync(settings, ct, forceRestart, verifySelection: verifySubscription,
+                verifyRoute: verifySubscription ? tunnel => tunnel.MatchesSubscription(settings) : null,
+                mayReplaceTunnel: mayReplaceTunnel, verifyProxy: verifySubscription).ConfigureAwait(false);
         }
         finally
         {
@@ -541,7 +543,7 @@ public partial class VpnEngine : IDisposable
             : TunnelApplyOutcome.TunnelUnavailable;
 
     private async Task<TunnelApplyOutcome> ApplyGatedAsync(AppSettings settings, CancellationToken ct, bool forceRestart, bool verifySelection = false,
-        Func<AcceptedTunnelInfo, bool>? verifyRoute = null, Func<bool>? mayReplaceTunnel = null)
+        Func<AcceptedTunnelInfo, bool>? verifyRoute = null, Func<bool>? mayReplaceTunnel = null, bool verifyProxy = false)
     {
         if (VlessServersResolver.HasRetiredSelection(settings))
         {
@@ -891,6 +893,18 @@ public partial class VpnEngine : IDisposable
                     !ReferenceEquals(replacement, _singBox.OwnedProcessHandle))
                     throw new InvalidOperationException("The service tunnel did not confirm its replacement configuration.");
                 confirmedServiceHandle = replacement;
+            }
+
+            // Keep the previous document available for rollback until the exact
+            // selected route has carried traffic through the replacement.
+            if (verifyProxy)
+            {
+                var identity = _singBox.CaptureRuntimeIdentity();
+                using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(ct, _sessionCts.Token);
+                var sanity = _sanityCheck ??= new ConfigSanityCheck(_logger);
+                var resultProbe = await tunnelInfo.ProbeProxyAsync(sanity, lifetime.Token, preferHttps: true).ConfigureAwait(false);
+                if (resultProbe.IsDead || lifetime.IsCancellationRequested || !_singBox.IsRuntimeIdentityLive(identity))
+                    throw new InvalidOperationException("The replacement failed the proxy readiness check.");
             }
 
             ActiveConfigMode = newConfigMode;

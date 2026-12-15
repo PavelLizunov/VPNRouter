@@ -4,6 +4,7 @@ using System.Reflection;
 using VPNRouter.Core.Interfaces;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
+using VPNRouter.Tests.Fakes;
 
 namespace VPNRouter.Tests;
 
@@ -26,7 +27,8 @@ public class HealthMonitorFailoverTriggerTests
     private static HealthMonitor BuildHm(int maxRestarts)
     {
         var exe = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"hm-fo-{Guid.NewGuid():N}.exe");
-        var sb = new SingBoxManager(new SingBoxSettings { ExecutablePath = exe, ClashApi = "127.0.0.1:9090" });
+        var sb = new SingBoxManager(new SingBoxSettings { ExecutablePath = exe, ClashApi = "127.0.0.1:9090" },
+            http: new FakeHttpClient());
         return new HealthMonitor(sb, new StubScanner(), new StubFirewall(),
             new MonitoringSettings { HealthCheckInterval = 3600, MaxRestartAttempts = maxRestarts, RestartOnFailure = true });
     }
@@ -68,9 +70,13 @@ public class HealthMonitorFailoverTriggerTests
 
         InvokeAttemptRestart(hm);
         Assert.Equal(0, raised);
+        hm.ElapseRestartDelay();
 
         InvokeAttemptRestart(hm);
         Assert.Equal(0, raised);
+        InvokeAttemptRestart(hm);
+        Assert.Equal(0, raised);
+        hm.ElapseRestartDelay();
 
         InvokeAttemptRestart(hm);
         Assert.Equal(1, raised);

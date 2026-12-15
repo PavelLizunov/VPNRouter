@@ -26,6 +26,7 @@ public sealed class FakeSingBoxApi : ISingBoxApi
     public Exception? FaultToThrow { get; set; }
 
     public int? ProxyDelayMs { get; set; } = 42;
+    public Func<string, int?>? ProxyDelayForUrl { get; set; }
 
     public void SimulateCrash() => TunnelHealthy = false;
 
@@ -103,7 +104,7 @@ public sealed class FakeSingBoxApi : ISingBoxApi
         Record("GetProxyDelay", proxyTag);
         if (FaultToThrow is not null) throw FaultToThrow;
 
-        var delay = TunnelHealthy ? ProxyDelayMs : null;
+        var delay = TunnelHealthy ? (ProxyDelayForUrl is { } probe ? probe(testUrl) : ProxyDelayMs) : null;
         return Task.FromResult(delay);
     }
 

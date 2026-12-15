@@ -6,6 +6,8 @@ namespace VPNRouter.Core.Services;
 
 public partial class VpnEngine
 {
+    internal event Action<int>? ReplacementVerified;
+
     private sealed class VpnEngineStartupHost : StartupHostInternal
     {
         private readonly VpnEngine _engine;
@@ -164,6 +166,26 @@ public partial class VpnEngine
             if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
                 monitor.ReapplyUnixDnsOnRestart = _engine.ApplyUnixDnsSettings;
             _engine._healthMonitor = monitor;
+            if (_engine.ReplacementVerified != null)
+                monitor.ReplacementVerified = child => OnReplacementVerified(monitor, child);
+        }
+
+        // A health restart keeps this manager and session, but replaces the
+        // child. Never widen IsCurrentStart: its probes belong to the first PID.
+        private void OnReplacementVerified(HealthMonitor monitor, IProcessHandle child)
+        {
+            if (_engine._disposed || _engine._confirmingCandidate ||
+                _sessionCts == null || _sessionCts.IsCancellationRequested ||
+                !ReferenceEquals(_engine._sessionCts, _sessionCts) ||
+                !ReferenceEquals(_engine._healthMonitor, monitor) ||
+                _singBoxManager == null || !ReferenceEquals(_engine._singBox, _singBoxManager) ||
+                !ReferenceEquals(_singBoxManager.OwnedProcessHandle, child) ||
+                ReferenceEquals(_startedHandle, child) || child.QueryHasExited() != false ||
+                _singBoxManager.State != SingBoxState.Running || _singBoxManager.Pid != child.Pid) return;
+
+            _engine._warmupConfirmed = true;
+            if (_engine.CaptureReadinessGuard(child.Pid)())
+                _engine.ReplacementVerified?.Invoke(child.Pid);
         }
 
         public void EnsureSanityCheckScaffolding(AppSettings settings, out ConfigSanityCheck sanityCheck)

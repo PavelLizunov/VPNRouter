@@ -75,7 +75,8 @@ def snapshot(expected, reason=None, *, strict_supported=True):
         result = backend.call('snapshot')
         print(json.dumps(result), flush=True)
         assert result['capabilities'] == {
-            'connect': expected, 'killSwitch': False, 'dnsLockdown': False,
+            'connect': expected, 'disconnect': False, 'killSwitch': False, 'dnsLockdown': False,
+            'serverAutoSelect': True, 'serverAutoConnect': False,
             'superStrict': strict_supported,
         }, result
         assert result['superStrictMode'] is False and result['superStrictState'] == 'off', result

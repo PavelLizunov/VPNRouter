@@ -27,6 +27,8 @@ public static class ProtocolConstants
         "servers.list",
         "servers.import",
         "servers.select",
+        "servers.autoSelect",
+        "servers.autoConnect",
         "servers.remove",
         "servers.test",
         "servers.verify",
