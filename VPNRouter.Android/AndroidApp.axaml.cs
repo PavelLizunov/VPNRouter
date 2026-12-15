@@ -56,6 +56,7 @@ public partial class AndroidApp : Avalonia.Application
     private Border? _inputCard;
     private TextBox? _serverInput;
     private TextBlock? _serverInputLabel;
+    private Avalonia.Controls.Button? _smpQrButton;
     private TextBlock? _serverInputHint;
     private TextBlock? _serverInputError;
     private TextBlock? _serverListHeader;
@@ -116,7 +117,6 @@ public partial class AndroidApp : Avalonia.Application
     private TextBlock? _menuSectionDiagnostics;
     private TextBlock? _menuSectionTroubleshooting;
     private TextBlock? _menuSectionAbout;
-    private bool _resetConfirmPending = false;
     private TextBlock? _menuFeedback;
     private Grid? _menuFeedbackFloating;
 
@@ -281,13 +281,6 @@ public partial class AndroidApp : Avalonia.Application
             {
                 if (attachHandler != null && sender is Control c)
                     c.AttachedToVisualTree -= attachHandler;
-                try
-                {
-                    if (!string.IsNullOrEmpty(MainActivity.LaunchCounterPath))
-                        VPNRouter.Core.Services.LaunchFailureCounter.MarkStable(MainActivity.LaunchCounterPath);
-                }
-                catch { }
-
                 try { ConsumeAndSurfaceRecoveryNotice(); }
                 catch (Exception ex)
                 {
@@ -634,7 +627,7 @@ public partial class AndroidApp : Avalonia.Application
         _menuExportConfigItem = null;
         _menuImportConfigItem = null;
         _menuResetSettingsItem = MakeMenuItem(Localization.MenuItemResetSettings,
-                                              "DangerSolidBrush", OnMenuResetSettingsClicked, UiIcons.Trash, closeMenu: false);
+                                              "DangerSolidBrush", OnMenuResetSettingsClicked, UiIcons.Trash);
         _menuCheckLeaksItem = MakeMenuItem(Localization.MenuItemCheckLeaks,
                                            "TextPrimaryBrush", OnMenuCheckLeaksClicked, UiIcons.ShieldCheck);
         _menuHealthCheckItem = MakeMenuItem(Localization.MenuItemHealthCheck,
@@ -869,7 +862,7 @@ public partial class AndroidApp : Avalonia.Application
         BindSimpleInput();
         _serverInput.TextChanged += (_, _) => RefreshHomeConnectEnabled();
 
-        var smpQrButton = new Avalonia.Controls.Button
+        var smpQrButton = _smpQrButton = new Avalonia.Controls.Button
         {
             Content = IconContent(UiIcons.ScanQrCode, 22),
             Width = 48,
@@ -911,11 +904,16 @@ public partial class AndroidApp : Avalonia.Application
         };
         _serverInputError.BindToken(TextBlock.ForegroundProperty, "DangerFgBrush");
 
+        _openSavedSubscriptions = HomeGhostButton(string.Empty);
+        _openSavedSubscriptions.IsVisible = false;
+        _openSavedSubscriptions.Click += (_, _) => OpenAdvancedShell(AdvancedTab.Subscribe);
+
         var inputSection = new StackPanel
         {
             Spacing = 8,
             Children =
             {
+                _openSavedSubscriptions,
                 _serverInputLabel,
                 inputRow,
                 _serverInputHint,
@@ -1418,7 +1416,7 @@ public partial class AndroidApp : Avalonia.Application
 #if !VPNROUTER_PLAY
         if (_menuUpdateCheckItem is not null) SetMenuItemText(_menuUpdateCheckItem, Localization.MenuItemUpdateCheck);
 #endif
-        if (_menuResetSettingsItem is not null && !_resetConfirmPending)
+        if (_menuResetSettingsItem is not null)
             SetMenuItemText(_menuResetSettingsItem, Localization.MenuItemResetSettings);
         if (_menuAboutLabel is not null) _menuAboutLabel.Text = Localization.SmpMenuAbout;
         if (_menuAdvancedToggleBtn is not null)
@@ -1440,6 +1438,11 @@ public partial class AndroidApp : Avalonia.Application
         ApplyHealthCheckDisplay();
         ApplyErrorOneLinerDisplay();
         if (_serverInputLabel is not null) _serverInputLabel.Text = Localization.SmpInputLabel;
+        if (_smpQrButton is not null)
+        {
+            ToolTip.SetTip(_smpQrButton, Localization.SmpScanQrButton);
+            AutomationProperties.SetName(_smpQrButton, Localization.SmpScanQrButton);
+        }
         if (_serverInput is not null) _serverInput.Watermark = Localization.SmpInputWatermark;
         if (_serverInputHint is not null) _serverInputHint.Text = Localization.SmpInputHint;
         if (_ccModeSubBtn is not null) _ccModeSubBtn.Content = Localization.CcModeSubscription;
@@ -1453,7 +1456,7 @@ public partial class AndroidApp : Avalonia.Application
         if (_ccClearCustomBtn is not null) _ccClearCustomBtn.Content = Localization.CcClearButton;
         if (_serverListHeader is not null) _serverListHeader.Text = Localization.AvailableServers;
         if (_advCardTitle is not null) _advCardTitle.Text = Localization.SmpAdvCardTitle;
-        if (_ctaConnect is not null) _ctaConnect.Content = Localization.ButtonConnect;
+        RefreshHomeConnectEnabled();
         SetSubscriptionConnectProgress(_subscriptionConnectProgress);
         if (_ctaDisconnect is not null) _ctaDisconnect.Content = Localization.ButtonDisconnect;
         RefreshSubsLocalizedStrings();

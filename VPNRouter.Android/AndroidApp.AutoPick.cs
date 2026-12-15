@@ -103,7 +103,7 @@ public partial class AndroidApp
         controls.Button.BorderThickness = new Thickness(selected ? 1 : 0);
         controls.Radio.Content = BuildHomePickerRadio(selected);
         controls.Title.Text = Strings.SmpAutoPick;
-        var detail = checking ? Strings.SmpAutoPickProgress(_autoPickProgress.Checked, _autoPickProgress.Total)
+        var detail = checking ? Strings.SmpAutoPickProgress(_autoPickProgress.Checked, _autoPickProgress.Total, !_autoPickForConnect)
             : running ? Strings.SmpAutoPickStopping : status switch
         {
             AutoPickStatus.Failed => Strings.SmpAutoPickFailed,
@@ -237,7 +237,7 @@ public partial class AndroidApp
     private void RefreshAutoPickProgress(bool home)
     {
         if (_autoPickForConnect) SetSubscriptionConnectProgress(
-            Strings.SmpAutoPickProgress(_autoPickProgress.Checked, _autoPickProgress.Total));
+            Strings.SmpAutoPickProgress(_autoPickProgress.Checked, _autoPickProgress.Total, showCancelHint: false));
         var controls = home ? _homeAutoPick : _subscribeAutoPick;
         if (controls?.Button.IsVisible == true)
             RefreshAutoPickRow(controls, home, visible: true);

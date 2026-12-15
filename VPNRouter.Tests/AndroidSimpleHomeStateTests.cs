@@ -7,6 +7,39 @@ namespace VPNRouter.Tests;
 public sealed class AndroidSimpleHomeStateTests
 {
     [Theory]
+    [InlineData(100)]
+    [InlineData(115)]
+    [InlineData(299)]
+    public void RapidTapsCannotReverseOneActionButAPauseAllowsTheNext(int interval)
+    {
+        var vpn = new AndroidTapGuard();
+        var otherWindow = new AndroidTapGuard();
+        const int timeout = 300;
+        long now = 0;
+        Assert.True(vpn.TryAccept(now, timeout));
+        for (var tap = 1; tap <= 5; tap++)
+        {
+            now += interval;
+            Assert.False(vpn.TryAccept(now, timeout));
+        }
+        Assert.True(otherWindow.TryAccept(now, timeout));
+        Assert.False(otherWindow.TryAccept(now + 115, timeout));
+        Assert.True(vpn.TryAccept(now + timeout, timeout));
+        Assert.True(otherWindow.TryAccept(now + 115 + timeout, timeout));
+    }
+
+    [Fact]
+    public void TapWindowUsesTheDeviceIntervalAndLongMonotonicTimestamps()
+    {
+        var guard = new AndroidTapGuard();
+        long start = int.MaxValue - 1L;
+        Assert.True(guard.TryAccept(start, 500));
+        Assert.False(guard.TryAccept(start + 350, 500));
+        Assert.True(guard.TryAccept(start + 850, 500));
+        Assert.True(guard.TryAccept(start + 1050, 150));
+    }
+
+    [Theory]
     [InlineData(23, 1, true, false, false, "Unsupported")]
     [InlineData(24, 2, true, false, true, "Configured")]
     [InlineData(28, 0, null, false, true, "Unknown")]
@@ -71,6 +104,16 @@ public sealed class AndroidSimpleHomeStateTests
                 AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnected, true, false));
             Assert.Equal((Strings.SmpHeroAddConfigTitle, Strings.SmpHeroAddConfigHint),
                 AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnected, false, false));
+            Assert.Equal((Strings.AndroidSubscriptionsOff, Strings.AndroidSubscriptionsOffHint),
+                AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnected, false, false, disabledSubscriptions: 2));
+            Assert.Equal((Strings.SimpleStatusTitleOff, Strings.SmpStatusDisconnectedHint),
+                AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnected, true, false, disabledSubscriptions: 1));
+            Assert.Equal((Strings.SmpHeroErrorTitle, string.Empty),
+                AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnected, false, true, disabledSubscriptions: 2));
+            Assert.Contains("(2)", Strings.AndroidOpenSavedSubscriptions(2));
+            var compact = Strings.SmpAutoPickProgress(1, 2, showCancelHint: false);
+            Assert.StartsWith(compact, Strings.SmpAutoPickProgress(1, 2));
+            Assert.DoesNotContain(language == "ru" ? "Нажмите" : "Tap", compact);
             Assert.Equal((Strings.SmpHeroErrorTitle, string.Empty),
                 AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnected, false, true));
             Assert.Equal((Strings.SmpStatusConnecting, Strings.SmpStatusConnectingHint),

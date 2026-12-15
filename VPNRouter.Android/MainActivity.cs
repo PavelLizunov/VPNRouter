@@ -124,7 +124,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     private static bool _intendedConnected;
     public static bool IntendedConnected => _intendedConnected;
 
-    public static string? LaunchCounterPath { get; private set; }
+    internal static readonly AndroidLaunchRecovery LaunchRecovery = new();
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -175,11 +175,17 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             var filesDir = FilesDir?.AbsolutePath;
             if (!string.IsNullOrEmpty(filesDir))
             {
-                LaunchCounterPath = System.IO.Path.Combine(filesDir, "launch-counter.json");
-                var action = VPNRouter.Core.Services.LaunchFailureCounter.RecommendAction(LaunchCounterPath);
-                if (action != "none")
-                    DispatchAndroidLaunchRecovery(action);
-                VPNRouter.Core.Services.LaunchFailureCounter.IncrementOnStartup(path: LaunchCounterPath);
+                switch (LaunchRecovery.Begin(filesDir))
+                {
+                    case AndroidLaunchRecovery.Action.ClearCaches:
+                        global::Android.Util.Log.Warn("VpnRouter.SelfRepair", "Repeated startup failures, clearing transient caches");
+                        TryClearAndroidCaches();
+                        break;
+                    case AndroidLaunchRecovery.Action.SuggestDiagnostics:
+                        global::Android.Util.Log.Warn("VpnRouter.SelfRepair", "Repeated startup failures, suggesting diagnostics");
+                        AndroidStorage.QueueSafeModeBannerForUi();
+                        break;
+                }
             }
         }
         catch (Exception ex)
@@ -187,7 +193,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             try
             {
                 global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                    $"launch-counter early init failed: {ex.GetType().Name}: {ex.Message}");
+                    $"launch-counter early init failed: {ex.GetType().Name}");
             }
             catch { }
         }
@@ -197,6 +203,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         SetupWindowInsetsAndEdgeToEdge();
 
         base.OnCreate(savedInstanceState);
+        BackRequested += OnBackRequested;
         // A result may have advanced the live gate since Android last saved the Bundle.
         if (savedInstanceState != null)
             _consentGate = _retainedConsentGate ?? new ConnectConsentGate(
@@ -417,27 +424,64 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         }
     }
 
-    // Predictive back keeps calling this for apps that do not register their own callback (the activity's
-    // OnBackPressedDispatcher falls back to it), so one override covers the button, the gesture and the adb key.
-#pragma warning disable CA1422, CS0672
-    public override void OnBackPressed()
+    // Avalonia raises this for legacy Back and the AndroidX dispatcher on Android 13+.
+    // Leave an unhandled request at Home to the system.
+    private static void OnBackRequested(object? sender, AndroidBackRequestedEventArgs e)
     {
+        if (e.Handled) return;
         try
         {
-            if (AndroidApp.TryHandleBack())
-                return;
+            e.Handled = AndroidApp.TryHandleBack();
         }
         catch (Exception ex)
         {
-            global::Android.Util.Log.Warn("VpnRouter", $"back handling failed: {ex.GetType().Name}: {ex.Message}");
+            global::Android.Util.Log.Warn("VpnRouter", $"back handling failed: {ex.GetType().Name}");
         }
-
-        base.OnBackPressed();
     }
-#pragma warning restore CA1422, CS0672
+
+    private AlertDialog? _profileConfirmation;
+
+    // Use a separate modal action. The first press may still be followed by
+    // another touch at the same position while the new window is appearing.
+    internal void ConfirmProfileChange(string title, string message, string label, Action confirm)
+    {
+        if (!ReferenceEquals(Instance, this) || IsFinishing || IsDestroyed || _profileConfirmation != null) return;
+        var revision = AndroidStorage.SubscriptionImportRevision;
+        var dialog = new AlertDialog.Builder(this)
+            .SetTitle(title)
+            ?.SetMessage(message)
+            ?.SetNegativeButton(Localization.SmpCtaCancel, (_, _) => { })
+            ?.SetPositiveButton(label, (_, _) =>
+            {
+                if (ReferenceEquals(Instance, this) && !IsFinishing && !IsDestroyed &&
+                    revision == AndroidStorage.SubscriptionImportRevision)
+                    confirm();
+            })
+            ?.Create();
+        if (dialog == null) return;
+        dialog.DismissEvent += (_, _) =>
+        {
+            if (ReferenceEquals(_profileConfirmation, dialog)) _profileConfirmation = null;
+        };
+        try { dialog.Show(); }
+        catch (global::Java.Lang.RuntimeException ex)
+        {
+            global::Android.Util.Log.Warn("VpnRouter", $"Cannot show profile confirmation ({ex.GetType().Name})");
+            return;
+        }
+        _profileConfirmation = dialog;
+        if (dialog.GetButton((int)DialogButtonType.Positive) is { } button)
+        {
+            button.Enabled = false;
+            button.PostDelayed(() => button.Enabled = true, ViewConfiguration.DoubleTapTimeout);
+        }
+    }
 
     protected override void OnDestroy()
     {
+        BackRequested -= OnBackRequested;
+        _profileConfirmation?.Dismiss();
+        _profileConfirmation = null;
         StopAutoPickNetworkObserver();
         _statePreferences?.UnregisterOnSharedPreferenceChangeListener(this);
         _statePreferences = null;
@@ -482,6 +526,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     {
         _isActivityPaused = false;
         base.OnResume();
+        LaunchRecovery.MarkResumed();
         AndroidApp.RefreshHomeAutostartOnResume();
         if (_consentGate.ClaimPending(ReferenceEquals(Instance, this) && !IsFinishing, AndroidStorage.IsCurrentUiCommand) is { } pending)
             RequestConnect(pending);
@@ -1363,44 +1408,6 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         }
     }
 
-    private void DispatchAndroidLaunchRecovery(string action)
-    {
-        try
-        {
-            switch (action)
-            {
-                case "self-repair":
-                    global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                        "3 launch failures in a row — clearing transient caches");
-                    TryClearAndroidCaches();
-                    break;
-
-                case "config-reset":
-                    global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                        "5 launch failures — clearing caches AND resetting user settings");
-                    TryClearAndroidCaches();
-                    try { AndroidStorage.ResetUserSettings(); }
-                    catch (Exception ex)
-                    {
-                        global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                            $"ResetUserSettings failed: {ex.GetType().Name}: {ex.Message}");
-                    }
-                    break;
-
-                case "safe-mode-prompt":
-                    global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                        "7 launch failures — surfacing safe-mode prompt");
-                    AndroidStorage.QueueSafeModeBannerForUi();
-                    break;
-            }
-        }
-        catch (Exception ex)
-        {
-            global::Android.Util.Log.Error("VpnRouter.SelfRepair",
-                $"DispatchAndroidLaunchRecovery({action}) failed: {ex.GetType().Name}: {ex.Message}");
-        }
-    }
-
     private void TryClearAndroidCaches()
     {
         try
@@ -1408,13 +1415,13 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             var cacheDir = VPNRouter.Core.AppPaths.CacheDir;
             if (System.IO.Directory.Exists(cacheDir))
             {
-                foreach (var f in System.IO.Directory.EnumerateFiles(cacheDir, "*.json"))
+                foreach (var name in new[] { "free_configs.json", "pool.json", "remote_versions.json", "server_health.json" })
                 {
-                    try { System.IO.File.Delete(f); }
+                    try { System.IO.File.Delete(System.IO.Path.Combine(cacheDir, name)); }
                     catch (Exception ex)
                     {
                         global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                            $"could not delete {f}: {ex.Message}");
+                            $"could not delete {name}: {ex.GetType().Name}");
                     }
                 }
             }
@@ -1422,7 +1429,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         catch (Exception ex)
         {
             global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                $"cache wipe failed: {ex.GetType().Name}: {ex.Message}");
+                $"cache cleanup failed: {ex.GetType().Name}");
         }
 
         try

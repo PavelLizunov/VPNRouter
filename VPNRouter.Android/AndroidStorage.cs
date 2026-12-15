@@ -50,6 +50,10 @@ public static class AndroidStorage
     internal static string SavedServerInput() =>
         AndroidSubscriptionRefresh.SavedServerInput(GetConfigMode(), GetString, GetSubscriptions);
 
+    internal static string? SubscriptionRetryInput() =>
+        GetString(AndroidSubscriptionRefresh.PendingInputId) is { } id
+            ? AndroidSubscriptionRefresh.RetryInput(id, GetSubscriptions()) : null;
+
     internal static string? SubscriptionToRefresh(string input) =>
         AndroidSubscriptionRefresh.SubscriptionToRefresh(input, GetConfigMode(), GetString, GetSubscriptions);
 
@@ -116,6 +120,32 @@ public static class AndroidStorage
     public static string? GetSubscriptionUrl() => GetString(KeySubscriptionUrl);
     internal static string? SelectedSubscriptionId => GetString(AndroidSubscriptionRefresh.SelectedFeedId);
 
+    internal static AndroidProfileSummary ReadProfileSummary()
+    {
+        try
+        {
+            var snapshot = WithCommandPreferences(prefs => (
+                Servers: prefs.GetString(KeyServersJson, null),
+                Feeds: prefs.GetString(KeySubscriptions, null),
+                Legacy: !string.IsNullOrWhiteSpace(prefs.GetString(KeySubscriptionUrl, null))));
+            return AndroidProfileSummary.Read(snapshot.Servers, snapshot.Feeds, snapshot.Legacy, JsonOptions);
+        }
+        catch { return default; }
+    }
+
+    internal static AndroidPreferenceSummary ReadPreferenceSummary()
+    {
+        try
+        {
+            var snapshot = WithCommandPreferences(prefs => (
+                Channel: prefs.GetString(KeyUpdateChannel, null),
+                Mode: prefs.GetString(KeyPerAppMode, null),
+                Packages: prefs.GetString(KeyPerAppPackages, null)));
+            return AndroidPreferenceSummary.Read(snapshot.Channel, snapshot.Mode, snapshot.Packages, JsonOptions);
+        }
+        catch { return default; }
+    }
+
     internal static void ResetServerSelection() => WithCommandPreferences(prefs =>
     {
         AndroidSubscriptionRefresh.ResetServerSelection(GetServers(), key => prefs.GetString(key, null),
@@ -156,6 +186,16 @@ public static class AndroidStorage
             return [AndroidSubscriptionRefresh.LegacyFeed(legacy, GetServers())];
         }
         return new List<SubscriptionEntry>();
+    }
+
+    internal static bool EditSubscriptions(Func<List<SubscriptionEntry>, bool> edit, string? initialInputId = null)
+    {
+        try
+        {
+            return WithCommandPreferences(prefs => AndroidSubscriptionRefresh.EditRegistrations(edit, initialInputId,
+                key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
+        }
+        catch { return false; }
     }
 
     public static bool SetSubscriptions(IEnumerable<SubscriptionEntry>? subs)
@@ -227,10 +267,11 @@ public static class AndroidStorage
 
     internal static string? SubscriptionImportRevision => GetString(AndroidSubscriptionRefresh.ImportRevision);
 
-    internal static bool SaveSubscriptionRefresh(SubscriptionEntry entry, bool rejected, string? selectingCommand, string? importRevision) =>
+    internal static bool SaveSubscriptionRefresh(SubscriptionEntry entry, bool rejected, string? selectingCommand,
+        string? importRevision, bool selectionWithdrawn) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.Save(entry, rejected, selectingCommand,
             key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions, importRevision,
-            legacyPin: HasLegacySubscriptionPin(prefs)));
+            legacyPin: HasLegacySubscriptionPin(prefs), selectionWithdrawn: selectionWithdrawn));
 
     private static bool HasLegacySubscriptionPin(ISharedPreferences prefs) =>
         prefs.Contains(KeyAutoSelectBest) && !prefs.GetBoolean(KeyAutoSelectBest, false);
@@ -1149,30 +1190,4 @@ public static class AndroidStorage
 
     public static bool SetSafeModeOnNextLaunch(bool value)
         => SetBool(KeySafeModeOnNextLaunch, value);
-
-    public static bool ResetUserSettings()
-    {
-        try
-        {
-            return WithCommandPreferences(prefs =>
-            {
-                var changes = AndroidSubscriptionRefresh.ResetConnectionSettings();
-                var otherKeys = new[]
-                {
-                    KeyLanguage, KeyTheme, KeyPerAppMode, KeyPerAppPackages,
-                    KeyPerAppLastMode, KeyRoutingMode, KeyBypassRussianTraffic,
-                    KeyBlockOnVpnFail, KeyDnsStrategy, KeyBlockAds, KeySuperStrictMode, KeyUpdateChannel,
-                    KeyAutostartVpn, KeyAutostartZapret, KeyAutostartTgProxy,
-                    KeyDpiBypassMode, KeyActiveProfile, KeyExternalControl,
-                };
-                foreach (var key in otherKeys) changes[key] = null;
-                CommitStrings(prefs, changes);
-                return true;
-            });
-        }
-        catch
-        {
-            return false;
-        }
-    }
 }

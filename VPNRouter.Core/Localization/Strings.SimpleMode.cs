@@ -155,9 +155,11 @@ public static partial class Strings
     internal static string SmpAutoPickChecking => Ru ? "Проверяем серверы…" : "Checking servers…";
     internal static string SmpAutoPickFailed => Ru ? "Не удалось подтвердить ни один сервер. Выбор не изменён." : "No server could be verified. Your selection is unchanged.";
     internal static string SmpAutoPickPoolExhausted => Ru ? "Не удалось подключиться ни к одному серверу подписки." : "Could not connect to any server in the subscription.";
-    internal static string SmpAutoPickProgress(int completed, int total) => Ru
-        ? $"Проверено {completed} из {total}. Нажмите для отмены."
-        : $"Checked {completed} of {total}. Tap to cancel.";
+    internal static string SmpAutoPickProgress(int completed, int total, bool showCancelHint = true)
+    {
+        var progress = Ru ? $"Проверено {completed} из {total}" : $"Checked {completed} of {total}";
+        return showCancelHint ? progress + (Ru ? ". Нажмите для отмены." : ". Tap to cancel.") : progress;
+    }
     internal static string SmpAutoPickStopping => Ru ? "Останавливаем проверку…" : "Stopping the check…";
     internal static string SmpAutoPickInterrupted => Ru ? "Проверка прервалась. Попробуйте ещё раз." : "The check was interrupted. Try again.";
     internal static string SmpAutoPickVpnOff => Ru ? "Для проверки отключите VPN." : "Disconnect the VPN to check servers.";

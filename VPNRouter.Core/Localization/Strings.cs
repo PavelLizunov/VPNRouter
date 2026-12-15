@@ -1286,15 +1286,15 @@ public static partial class Strings
         ? "Не удалось запустить установщик."
         : "Failed to launch installer.";
 
-    public static string MenuItemResetSettings => Ru ? "Сбросить настройки" : "Reset settings";
+    public static string MenuItemResetSettings => Ru ? "Сбросить выбор сервера" : "Reset server selection";
 
     public static string MenuItemResetConfirm => Ru
-        ? "Все настройки будут удалены. Продолжить?"
-        : "All settings will be cleared. Continue?";
+        ? "Удалить отдельные серверы и JSON-конфигурацию? Подписки и выбор приложений сохранятся."
+        : "Remove standalone servers and the custom JSON configuration? Subscriptions and app rules will stay.";
 
     public static string MenuItemResetDone => Ru
-        ? "Настройки сброшены. Перезапусти приложение."
-        : "Settings cleared. Restart the app.";
+        ? "Выбор сервера сброшен. Подписки сохранены."
+        : "Server selection reset. Subscriptions kept.";
 
     public static string MenuItemExportConfig => Ru ? "Экспорт конфига" : "Export config";
 

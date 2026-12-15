@@ -45,6 +45,11 @@ Prefer a regular setup wizard? Download `VPNRouter-Setup-v{version}.exe` from [R
 Download VPNRouter-v{version}-android-arm64.apk from Releases
 ```
 Android 6.0+ (API 23), ARM64. Install the APK outside the Play Store. Supports QR scanning, subscription paste and an in-app update prompt. Permissions cover VPN operation, network state, notifications, app enumeration, APK installation, camera and power management; see the [Android manifest](../../VPNRouter.Android/AndroidManifest.xml).
+
+**Updating from 2.51.3.** The old updater can miss the renamed APK.
+Download the ARM64 APK from the [latest stable release](https://github.com/PavelLizunov/VPNRouter/releases/latest)
+and choose **Update**. Keep the app installed and retain its data. If Android blocks the installation,
+stop and keep Play Protect enabled. For later updates, use **Check for updates** in the menu.
 </td>
 </tr>
 </table>

@@ -83,7 +83,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\VPNRouter.Android\AndroidLaunchRecovery.cs" Link="Linked\AndroidLaunchRecovery.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidProfileSummary.cs" Link="Linked\AndroidProfileSummary.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeState.cs" Link="Linked\AndroidSimpleHomeState.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidTapGuard.cs" Link="Linked\AndroidTapGuard.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidDnsPreference.cs" Link="Linked\AndroidDnsPreference.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeSources.cs" Link="Linked\AndroidSimpleHomeSources.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidServerPickerList.cs" Link="Linked\AndroidServerPickerList.cs" />

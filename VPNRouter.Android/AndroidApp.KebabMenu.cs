@@ -220,9 +220,6 @@ public partial class AndroidApp
             panel.MaxHeight = Math.Max(120.0, _pageRoot.Bounds.Height - _currentSafeArea.Top - bottom - 16.0);
         }
         UpdateMenuAdvancedToggle();
-        _resetConfirmPending = false;
-        if (_menuResetSettingsItem is not null)
-            SetMenuItemText(_menuResetSettingsItem, Localization.MenuItemResetSettings);
     }
 
     private void OnKebabMenuClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

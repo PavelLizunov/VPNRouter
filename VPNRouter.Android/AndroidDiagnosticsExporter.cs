@@ -48,7 +48,7 @@ internal static class AndroidDiagnosticsExporter
 
     public sealed record Result(string? ZipPath, IReadOnlyList<string> Entries, IReadOnlyList<string> Warnings);
 
-    public static Result Export(DateTime timestamp, bool connected, string configMode, int serverCount)
+    public static Result Export(DateTime timestamp, bool connected, string configMode)
     {
         var warnings = new List<string>();
         var entries = new List<string>();
@@ -68,7 +68,7 @@ internal static class AndroidDiagnosticsExporter
         try
         {
             AddText(staging, "README.txt", BuildReadme(), entries);
-            AddText(staging, "summary.txt", BuildSummary(timestamp, connected, configMode, serverCount), entries);
+            AddText(staging, "summary.txt", BuildSummary(timestamp, connected, configMode), entries);
 
             var singboxLog = ResolveSingboxLogPath();
             AddLogTail(staging, singboxLog, "singbox-tail.log", entries, warnings);
@@ -92,25 +92,31 @@ internal static class AndroidDiagnosticsExporter
         "Generated locally on your device. Nothing was uploaded. Secrets are",
         "removed: VLESS UUIDs, passwords, Reality short IDs, subscription tokens",
         "and unknown fields are replaced with \"***\". The subscription URL and",
-        "server list themselves are NOT included — only a count + the config mode.",
+        "server list themselves are NOT included. The summary gives counts only.",
         "",
         "PLEASE REVIEW this archive before sharing it. Then attach it wherever you",
         "already get support.",
         "",
         "Contents:",
-        "  summary.txt               - version, Android, device, connected, mode, server count",
+        "  summary.txt               - version, device, connection, profile counts, startup recovery",
         "  singbox-tail.log          - last sing-box log lines (scrubbed)",
         "  crash-*.txt               - recent crash reports (scrubbed)",
     });
 
-    private static string BuildSummary(DateTime timestamp, bool connected, string configMode, int serverCount)
+    private static string BuildSummary(DateTime timestamp, bool connected, string configMode)
     {
         var sb = new StringBuilder();
         var isPrerelease = AppVersion.Version.Contains("-r", StringComparison.OrdinalIgnoreCase);
         sb.AppendLine("VPNRouter (Android) diagnostics summary");
         sb.AppendLine("=======================================");
         sb.AppendLine($"Version:    {AppVersion.Version}");
-        sb.AppendLine($"Channel:    {(isPrerelease ? "experimental (prerelease)" : "stable")}");
+        sb.AppendLine($"Build:      {(isPrerelease ? "experimental (prerelease)" : "stable")}");
+#if VPNROUTER_PLAY
+        const bool play = true;
+#else
+        const bool play = false;
+#endif
+        sb.AppendLine(AndroidStorage.ReadPreferenceSummary().Describe(play));
         try
         {
             var osRel = global::Android.OS.Build.VERSION.Release;
@@ -125,7 +131,9 @@ internal static class AndroidDiagnosticsExporter
         catch (Exception ex) { sb.AppendLine($"(device info unavailable: {ex.GetType().Name})"); }
         sb.AppendLine($"Connected:  {connected}");
         sb.AppendLine($"ConfigMode: {configMode}");
-        sb.AppendLine($"Servers:    {serverCount}");
+        sb.AppendLine(AndroidStorage.ReadProfileSummary().Describe());
+        sb.AppendLine($"Previous unfinished starts: {MainActivity.LaunchRecovery.PreviousUnfinishedStarts}");
+        sb.AppendLine($"Startup recovery: {MainActivity.LaunchRecovery.Recovery}");
         sb.AppendLine($"Generated:  {timestamp:o} (local)");
         return sb.ToString();
     }

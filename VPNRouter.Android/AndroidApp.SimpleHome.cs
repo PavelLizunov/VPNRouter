@@ -20,6 +20,7 @@ namespace VPNRouter.Android;
 public partial class AndroidApp
 {
     private Button? _homeSourceButton;
+    private Button? _openSavedSubscriptions;
     private Border? _homeSourceIcon;
     private IconView? _homeSourceGlyph;
     private IconView? _homeSourceChevron;
@@ -213,6 +214,11 @@ public partial class AndroidApp
         var sources = _homeSources = AndroidStorage.ReadSimpleHomeSources();
         var hasConfig = HasSavedSimpleConfig();
         _homeSourceButton.IsVisible = hasConfig;
+        if (_openSavedSubscriptions != null)
+        {
+            _openSavedSubscriptions.IsVisible = !hasConfig && sources.DisabledSubscriptionCount > 0;
+            _openSavedSubscriptions.Content = Strings.AndroidOpenSavedSubscriptions(sources.DisabledSubscriptionCount);
+        }
         var custom = sources.Mode == "custom";
         var subscription = sources.HasSubscription;
         _homeSourceKind!.Text = sources.AutoPickedServer != null ? Strings.SmpAutoPick : custom ? Strings.SmpKindCustom :
@@ -257,8 +263,11 @@ public partial class AndroidApp
 
     private void RefreshHomeConnectEnabled()
     {
-        if (_ctaConnect != null && _inputCard != null)
-            _ctaConnect.IsEnabled = !_inputCard.IsVisible || !string.IsNullOrWhiteSpace(_serverInput?.Text);
+        if (_ctaConnect == null || _inputCard == null) return;
+        var loading = LoadingSubscription;
+        _ctaConnect.Content = loading ? Localization.SmpQrSubscriptionFetching : Localization.ButtonConnect;
+        _ctaConnect.IsEnabled = !loading && (!_inputCard.IsVisible || !string.IsNullOrWhiteSpace(_serverInput?.Text));
+        if (_advFooterConnectBtn != null) _advFooterConnectBtn.IsEnabled = !loading || MainActivity.IntendedConnected;
     }
 
     private Control BuildHomeSecondaryRows()

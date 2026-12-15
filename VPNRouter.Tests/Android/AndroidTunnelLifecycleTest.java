@@ -15,6 +15,7 @@ public final class AndroidTunnelLifecycleTest {
     public static void main(String[] args) throws Exception {
         serviceChecksSwitchAndRestoreBeforePublishing();
         tileOpeningAndRestoreUseTheCurrentSelection();
+        startupRecoveryMustPreserveSavedProfiles();
         alwaysOnStatusRequiresOwnedNegativeAndRefreshesHome();
         restoreInvalidatedDuringPreflightCannotClaimOrPublish(true);
         restoreInvalidatedDuringPreflightCannotClaimOrPublish(false);
@@ -29,6 +30,32 @@ public final class AndroidTunnelLifecycleTest {
         onlyTheSessionWithAnOpenDescriptorIsReady();
         lateTunWaitsForMainClose();
         statsReconnectOnlyForTheCurrentGeneration();
+    }
+
+    private static void startupRecoveryMustPreserveSavedProfiles() throws IOException {
+        Path android = Path.of(System.getenv().getOrDefault("GITHUB_WORKSPACE", "."), "VPNRouter.Android");
+        String activity = Files.readString(android.resolve("MainActivity.cs"));
+        requireOrdered(activity, "static readonly AndroidLaunchRecovery LaunchRecovery = new();",
+                "protected override void OnCreate(", "switch (LaunchRecovery.Begin(filesDir))",
+                "case AndroidLaunchRecovery.Action.ClearCaches:", "TryClearAndroidCaches();",
+                "case AndroidLaunchRecovery.Action.SuggestDiagnostics:", "AndroidStorage.QueueSafeModeBannerForUi();",
+                "base.OnCreate(savedInstanceState);", "protected override void OnResume()", "base.OnResume();",
+                "LaunchRecovery.MarkResumed();", "AndroidApp.RefreshHomeAutostartOnResume();");
+        requireOrdered(activity, "base.OnCreate(savedInstanceState);", "BackRequested += OnBackRequested;",
+                "AndroidBackRequestedEventArgs e)", "if (e.Handled) return;", "e.Handled = AndroidApp.TryHandleBack();",
+                "protected override void OnDestroy()", "BackRequested -= OnBackRequested;", "base.OnDestroy();");
+        String storage = Files.readString(android.resolve("AndroidStorage.cs"));
+        String app = Files.readString(android.resolve("AndroidApp.axaml.cs"));
+        String recovery = Files.readString(android.resolve("AndroidLaunchRecovery.cs"));
+        require(!activity.contains("ResetUserSettings") && !storage.contains("ResetUserSettings") &&
+                        !activity.contains("ResetServerSelection(") && !recovery.contains("AndroidStorage."),
+                "no startup recovery may reset settings or the user's selection");
+        require(!app.contains("LaunchFailureCounter.") && !activity.contains("LaunchFailureCounter."),
+                "activity creation and one-shot view attachment must not count starts independently");
+        String notifications = Files.readString(android.resolve("AndroidApp.Notifications.cs"));
+        require(!notifications.contains("Clear data") && !notifications.contains("Очистить данные") &&
+                        notifications.contains("Localization.MenuItemExportDiag"),
+                "startup recovery must not instruct users to delete their data");
     }
 
     private static void alwaysOnStatusRequiresOwnedNegativeAndRefreshesHome() throws IOException {
@@ -287,9 +314,14 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(free, "AndroidStorage.SelectSingleServer(", "RefreshConfigModeUiFromStorage();",
                 "RequestConnect(command);");
         String simple = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.VpnLifecycle.cs"));
+        requireOrdered(simple, "private void CancelSubscriptionConnect()", "!AndroidStorage.IsCurrentUiCommand(command)",
+                "if (!AcceptTap(_vpnTaps)) return;", "MainActivity.Instance?.RequestDisconnect();",
+                "private async void OnConnectClicked(", "if (sender != null && !AcceptTap(_vpnTaps)) return;",
+                "if (MainActivity.IntendedConnected)", "activity.RequestDisconnect();");
         String connect = simple.substring(simple.indexOf("private async void OnConnectClicked("),
                 simple.indexOf("private void OnIntentChanged("));
-        requireOrdered(connect, "AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput())",
+        requireOrdered(connect, "if (LoadingSubscription) return;",
+                "AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput())",
                 "AndroidStorage.SubscriptionToRefresh(input)", "await ApplyScannedSubscriptionUrlAsync(subscriptionUrl);",
                 "if (edited)", "command = ReserveConnectCommand();", "!TrySaveServerInput(command)",
                 "activity.RequestConnect(command);");
@@ -312,8 +344,24 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(external, "case ActExtToggle:", "TileClickPlanner.Plan(AndroidStorage.ResolveVpnState().State,",
                 "if (toggle == TileClickAction.Ignore) return;", "start = toggle == TileClickAction.StartVpn;");
         String qr = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.QrScanApply.cs"));
-        requireOrdered(qr, "var command = reserved ?? ReserveConnectCommand();", "if (command == null || !AndroidStorage.IsCurrentUiCommand(command)) return;", "await RefreshStoredSubscriptionAsync(",
+        requireOrdered(qr, "if (reserved == null && _loadingSubscription?.Url == url && LoadingSubscription) return;",
+                "var command = reserved ?? ReserveConnectCommand();", "if (command == null || !AndroidStorage.IsCurrentUiCommand(command)) return;",
+                "_loadingSubscription = (url, command, fromInput);", "await RefreshStoredSubscriptionAsync(",
+                "if (!WantsSubscription(command)) return;", "finally", "if (_loadingSubscription?.Command == command)",
                 "if (!AndroidStorage.IsCurrentUiCommand(command)) return;", "RequestConnect(command);");
+        String subscriptions = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SubscribePage.cs"));
+        requireOrdered(subscriptions, "private void OnDeleteSubClicked(", "var id = sub.Id;", "var url = sub.Url;",
+                "MainActivity.Instance?.ConfirmProfileChange(", "feeds.RemoveAll(s => s.Id == id && s.Url == url)");
+        requireOrdered(activity, "internal void ConfirmProfileChange(", "var revision = AndroidStorage.SubscriptionImportRevision;",
+                "SetNegativeButton(Localization.SmpCtaCancel", "SetPositiveButton(label", "ReferenceEquals(Instance, this)",
+                "revision == AndroidStorage.SubscriptionImportRevision", "confirm();", "dialog.Show();",
+                "button.Enabled = false;", "ViewConfiguration.DoubleTapTimeout", "protected override void OnDestroy()",
+                "_profileConfirmation?.Dismiss();");
+        requireOrdered(subscriptions, "private async void OnSubsAddClicked(", "if (!SaveSubscriptionEdits(",
+                "_subsNewUrl.Text = string.Empty;", "await RefreshOneAsync(entry);",
+                "AndroidStorage.SaveSubscriptionRefresh(", "selectionWithdrawn: selectingCommand != null && !WantsSubscription(");
+        requireOrdered(picker, "private void OnSrvAddClicked()", "if (!SaveSubscriptionEdits(",
+                "_srvVlessUriInput.Text = string.Empty;");
         simpleHomeShowsActiveAndSavedPerAppPolicy(root);
     }
 
@@ -348,10 +396,9 @@ public final class AndroidTunnelLifecycleTest {
                 "dispatch();");
         requireOrdered(storage, "ResetServerSelection() => WithCommandPreferences(prefs =>",
                 "AndroidSubscriptionRefresh.ResetServerSelection(GetServers()", "changes => CommitStrings(prefs, changes)");
-        requireOrdered(storage, "public static bool ResetUserSettings()", "WithCommandPreferences(prefs =>",
-                "var changes = AndroidSubscriptionRefresh.ResetConnectionSettings();", "CommitStrings(prefs, changes)");
         String menu = Files.readString(android.resolve("AndroidApp.PerAppFilter.cs"));
-        requireOrdered(menu, "private void OnMenuResetSettingsClicked(", "AndroidStorage.ResetServerSelection();",
+        requireOrdered(menu, "private void OnMenuResetSettingsClicked(", "MainActivity.Instance?.ConfirmProfileChange(",
+                "Localization.MenuItemResetConfirm", "AndroidStorage.ResetServerSelection();",
                 "ShowMenuFeedback(Localization.MenuItemResetDone);");
         String service = Files.readString(android.resolve("VpnRouterService.java"));
         requireOrdered(service, "String ACTION_TILE_START = \"com.ninitux.vpnrouter.TILE_START\"", "String action = intent != null ? intent.getAction() : null;",
