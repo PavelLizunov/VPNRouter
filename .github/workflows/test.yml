@@ -7,6 +7,10 @@ on:
         description: Exact project commit
         type: string
         required: true
+      visual_only:
+        description: Compare isolated desktop visual fixtures only
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -14,6 +18,7 @@ env:
   OLD_SHA: 5ebc42e7959e0ef154976ac8412242c9328b6a6e
 jobs:
   upgrade-lab:
+    if: ${{ !inputs.visual_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -177,9 +182,14 @@ jobs:
           python .github/scripts/report-test-sdk.py | Tee-Object "$env:RUNNER_TEMP/preflight.txt"
       - name: Clean checkout Release solution
         run: dotnet build VPNRouter.sln -c Release --nologo
+      - name: Isolated visual comparison
+        if: inputs.visual_only
+        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~VisualDiffTests" --logger "trx;LogFileName=visual.trx"
       - name: Android and update regressions
+        if: ${{ !inputs.visual_only }}
         run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~Android|FullyQualifiedName~LaunchFailureCounter|FullyQualifiedName~IUpdateSourceContractTests|FullyQualifiedName~ConnectConsentGate" --logger "trx;LogFileName=android.trx"
       - name: Full suite with headless and visual comparison
+        if: ${{ !inputs.visual_only }}
         run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --logger "trx;LogFileName=full.trx" --blame-hang-timeout 4m --blame-hang-dump-type none
       - name: Retain the test evidence
         if: always()
@@ -189,5 +199,8 @@ jobs:
           path: |
             ${{ runner.temp }}/preflight.txt
             VPNRouter.Tests/TestResults/*.trx
+            VPNRouter.Tests/screenshots/page-dpi-bypass.png
+            VPNRouter.Tests/screenshots/page-tools.png
+            VPNRouter.Tests/screenshots/page-telegram.png
           retention-days: 1
           if-no-files-found: error
