@@ -222,9 +222,17 @@ public sealed class VpnEngineConnectedEventTests
             Assert.Empty(events);
             Tick();
             Assert.Empty(events);
-            api.ProxyDelayMs = 54;
+            var targets = new List<string>();
+            api.ProxyDelayForUrl = target =>
+            {
+                targets.Add(target);
+                return deferred && target == DeepVerifyConstants.ProbeUrl ? null : 54;
+            };
             Tick();
             Assert.Equal(child.Pid, Assert.Single(events));
+            Assert.Equal(deferred
+                ? new[] { DeepVerifyConstants.ProbeUrl, DeepVerifyConstants.NoContentProbeUrl }
+                : new[] { DeepVerifyConstants.ProbeUrl }, targets);
             Assert.True(engine.CaptureReadinessGuard(child.Pid)());
             Assert.False(host.IsCurrentStart(child.Pid));
             Tick();

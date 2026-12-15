@@ -18,6 +18,11 @@ public sealed class VpnEngineLifecycleTests
             new() { ProcessNames = new List<string>(), ScannedAt = DateTime.Now };
     }
 
+    private sealed class FailedRecoveryScanner : IProcessScanner
+    {
+        public ScanResult ScanForProfile(Profile profile) => throw new InvalidOperationException("Test scan failure");
+    }
+
     private sealed class StubFirewallManager : IFirewallManager
     {
         public int CreateBlockRulesCount;
@@ -474,7 +479,7 @@ public sealed class VpnEngineLifecycleTests
     {
         var sbSettings = new SingBoxSettings { ClashApi = "127.0.0.1:65535" };
         using var singBox = new SingBoxManager(sbSettings, http: new FakeHttpClient());
-        var scanner = new StubProcessScanner();
+        var scanner = new FailedRecoveryScanner();
         var firewall = new StubFirewallManager();
         var monitoring = new MonitoringSettings
         {
@@ -493,6 +498,11 @@ public sealed class VpnEngineLifecycleTests
             var onCrash = typeof(HealthMonitor).GetMethod("OnSingBoxCrashed",
                 BindingFlags.NonPublic | BindingFlags.Instance)!;
             onCrash.Invoke(hm, new object?[] { null, EventArgs.Empty });
+            hm.ProbeNow();
+            hm.ProbeNow();
+            onCrash.Invoke(hm, new object?[] { null, EventArgs.Empty });
+            Assert.Equal(new[] { 1 }, attempts);
+            hm.ElapseRestartDelay();
             onCrash.Invoke(hm, new object?[] { null, EventArgs.Empty });
 
             Assert.Equal(2, attempts.Count);
@@ -551,7 +561,7 @@ public sealed class VpnEngineLifecycleTests
     {
         var sbSettings = new SingBoxSettings { ClashApi = "127.0.0.1:65535" };
         using var singBox = new SingBoxManager(sbSettings, http: new FakeHttpClient());
-        var scanner = new StubProcessScanner();
+        var scanner = new FailedRecoveryScanner();
         var firewall = new StubFirewallManager();
         var monitoring = new MonitoringSettings
         {
@@ -571,7 +581,10 @@ public sealed class VpnEngineLifecycleTests
                 BindingFlags.NonPublic | BindingFlags.Instance)!;
 
             for (int i = 0; i < 5; i++)
+            {
                 onCrash.Invoke(hm, new object?[] { null, EventArgs.Empty });
+                if (i < monitoring.MaxRestartAttempts) hm.ElapseRestartDelay();
+            }
 
             Assert.Equal(3, attempts.Count);
             Assert.Equal(new[] { 1, 2, 3 }, attempts);
@@ -645,17 +658,25 @@ public sealed class VpnEngineLifecycleTests
         onCrash.Invoke(hm, new object?[] { null, EventArgs.Empty });
 
         Assert.Single(attempts);
-        Assert.NotNull(GetHealthMonitorField<CancellationTokenSource?>(hm, "_restartCts"));
+        var first = GetHealthMonitorField<CancellationTokenSource>(hm, "_restartCts").Token;
         Assert.True(GetHealthMonitorField<bool>(hm, "_shouldBeRunning"));
 
         hm.Stop();
 
+        Assert.True(first.IsCancellationRequested);
         Assert.False(GetHealthMonitorField<bool>(hm, "_shouldBeRunning"));
         Assert.Null(GetHealthMonitorField<CancellationTokenSource?>(hm, "_restartCts"));
 
         hm.ProbeNow();
         Assert.Single(attempts);
 
+        hm.Start(new Profile { Name = "new session" }, new AppSettings());
+        hm.ProbeNow();
+        var next = GetHealthMonitorField<CancellationTokenSource>(hm, "_restartCts");
+        hm.ElapseRestartDelay(first);
+        Assert.Same(next, GetHealthMonitorField<CancellationTokenSource>(hm, "_restartCts"));
+        Assert.False(next.IsCancellationRequested);
+        Assert.Equal(new[] { 1, 1 }, attempts);
         hm.Dispose();
     }
 
