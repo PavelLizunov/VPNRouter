@@ -16,7 +16,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
-- [ ] **P1** - Android launch recovery silently deletes all subscriptions and per-app settings. At `5ebc42e7` and `48a664fb`, each MainActivity creation increments the counter but only the first view attachment marks it stable. Five unacknowledged starts can trigger ResetUserSettings on the next open. [Investigation and regression plan](phase-android-preserve-subscriptions-2026-12-15.md).
+- [ ] **P1** - Android launch recovery silently deletes all subscriptions and per-app settings. At `5ebc42e7` and `48a664fb`, each MainActivity creation increments the counter but only the first view attachment marks it stable. Reproduced on Android 16 with two feeds, stale Home, failed Connect and empty Subscribe after relaunch. The later prompt recommends clearing app data. [PR #818](phase-android-preserve-subscriptions-2026-12-15.md).
+- [ ] **P2** - Android diagnostics report only standalone servers and cannot distinguish two saved feeds from an empty profile. Reading GetServers during export can also trigger quarantine writes. Report read-only counts, preserve legacy visibility and distinguish invalid storage. [PR #818](phase-android-preserve-subscriptions-2026-12-15.md).
 
 - [x] **P3** - RESOLVED in source with localized properties and a language-switch regression. The restored Super-strict status remains in the previous language on language switch. See Standard run 49103811725 and phase-super-strict-mode-2026-12-13.md.
 

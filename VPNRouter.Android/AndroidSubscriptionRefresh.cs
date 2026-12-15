@@ -62,12 +62,12 @@ internal static class AndroidSubscriptionRefresh
     internal static List<SubscriptionEntry> NormalizeSubscriptions(IEnumerable<SubscriptionEntry?>? entries) =>
         entries?.OfType<SubscriptionEntry>().ToList() ?? [];
 
-    internal static Dictionary<string, string?> ResetConnectionSettings()
+    private static Dictionary<string, string?> SelectionReset()
     {
         var changes = new Dictionary<string, string?>
         {
             [ConfigMode] = null, [CustomJson] = null, [CustomName] = null,
-            [ManualUri] = null, [SubscriptionUrl] = null, [Subscriptions] = null,
+            [ManualUri] = null, [SubscriptionUrl] = null,
             [StandaloneServers] = null, [LegacyManualOwner] = null, [SelectedName] = null,
             [SelectedFeedId] = null, [SelectedFeedRow] = null, [FeedSelection] = null,
             [UiCommand] = null, [SupersededSelection] = null,
@@ -373,8 +373,7 @@ internal static class AndroidSubscriptionRefresh
     internal static void ResetServerSelection(List<VlessServerEntry> standalone, Func<string, string?> read,
         Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options)
     {
-        var updates = ResetConnectionSettings();
-        updates.Remove(Subscriptions);
+        var updates = SelectionReset();
         PreserveLegacyFeed(updates, read, standalone, options);
         commit(updates);
     }

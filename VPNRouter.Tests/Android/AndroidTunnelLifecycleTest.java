@@ -15,6 +15,7 @@ public final class AndroidTunnelLifecycleTest {
     public static void main(String[] args) throws Exception {
         serviceChecksSwitchAndRestoreBeforePublishing();
         tileOpeningAndRestoreUseTheCurrentSelection();
+        startupRecoveryMustPreserveSavedProfiles();
         alwaysOnStatusRequiresOwnedNegativeAndRefreshesHome();
         restoreInvalidatedDuringPreflightCannotClaimOrPublish(true);
         restoreInvalidatedDuringPreflightCannotClaimOrPublish(false);
@@ -29,6 +30,29 @@ public final class AndroidTunnelLifecycleTest {
         onlyTheSessionWithAnOpenDescriptorIsReady();
         lateTunWaitsForMainClose();
         statsReconnectOnlyForTheCurrentGeneration();
+    }
+
+    private static void startupRecoveryMustPreserveSavedProfiles() throws IOException {
+        Path android = Path.of(System.getenv().getOrDefault("GITHUB_WORKSPACE", "."), "VPNRouter.Android");
+        String activity = Files.readString(android.resolve("MainActivity.cs"));
+        requireOrdered(activity, "static readonly AndroidLaunchRecovery LaunchRecovery = new();",
+                "protected override void OnCreate(", "switch (LaunchRecovery.Begin(filesDir))",
+                "case AndroidLaunchRecovery.Action.ClearCaches:", "TryClearAndroidCaches();",
+                "case AndroidLaunchRecovery.Action.SuggestDiagnostics:", "AndroidStorage.QueueSafeModeBannerForUi();",
+                "base.OnCreate(savedInstanceState);", "protected override void OnResume()", "base.OnResume();",
+                "LaunchRecovery.MarkResumed();", "AndroidApp.RefreshHomeAutostartOnResume();");
+        String storage = Files.readString(android.resolve("AndroidStorage.cs"));
+        String app = Files.readString(android.resolve("AndroidApp.axaml.cs"));
+        String recovery = Files.readString(android.resolve("AndroidLaunchRecovery.cs"));
+        require(!activity.contains("ResetUserSettings") && !storage.contains("ResetUserSettings") &&
+                        !activity.contains("ResetServerSelection(") && !recovery.contains("AndroidStorage."),
+                "no startup recovery may reset settings or the user's selection");
+        require(!app.contains("LaunchFailureCounter.") && !activity.contains("LaunchFailureCounter."),
+                "activity creation and one-shot view attachment must not count starts independently");
+        String notifications = Files.readString(android.resolve("AndroidApp.Notifications.cs"));
+        require(!notifications.contains("Clear data") && !notifications.contains("Очистить данные") &&
+                        notifications.contains("Localization.MenuItemExportDiag"),
+                "startup recovery must not instruct users to delete their data");
     }
 
     private static void alwaysOnStatusRequiresOwnedNegativeAndRefreshesHome() throws IOException {
@@ -348,8 +372,6 @@ public final class AndroidTunnelLifecycleTest {
                 "dispatch();");
         requireOrdered(storage, "ResetServerSelection() => WithCommandPreferences(prefs =>",
                 "AndroidSubscriptionRefresh.ResetServerSelection(GetServers()", "changes => CommitStrings(prefs, changes)");
-        requireOrdered(storage, "public static bool ResetUserSettings()", "WithCommandPreferences(prefs =>",
-                "var changes = AndroidSubscriptionRefresh.ResetConnectionSettings();", "CommitStrings(prefs, changes)");
         String menu = Files.readString(android.resolve("AndroidApp.PerAppFilter.cs"));
         requireOrdered(menu, "private void OnMenuResetSettingsClicked(", "AndroidStorage.ResetServerSelection();",
                 "ShowMenuFeedback(Localization.MenuItemResetDone);");

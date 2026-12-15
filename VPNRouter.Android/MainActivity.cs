@@ -124,7 +124,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     private static bool _intendedConnected;
     public static bool IntendedConnected => _intendedConnected;
 
-    public static string? LaunchCounterPath { get; private set; }
+    internal static readonly AndroidLaunchRecovery LaunchRecovery = new();
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -175,11 +175,17 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             var filesDir = FilesDir?.AbsolutePath;
             if (!string.IsNullOrEmpty(filesDir))
             {
-                LaunchCounterPath = System.IO.Path.Combine(filesDir, "launch-counter.json");
-                var action = VPNRouter.Core.Services.LaunchFailureCounter.RecommendAction(LaunchCounterPath);
-                if (action != "none")
-                    DispatchAndroidLaunchRecovery(action);
-                VPNRouter.Core.Services.LaunchFailureCounter.IncrementOnStartup(path: LaunchCounterPath);
+                switch (LaunchRecovery.Begin(filesDir))
+                {
+                    case AndroidLaunchRecovery.Action.ClearCaches:
+                        global::Android.Util.Log.Warn("VpnRouter.SelfRepair", "Repeated startup failures, clearing transient caches");
+                        TryClearAndroidCaches();
+                        break;
+                    case AndroidLaunchRecovery.Action.SuggestDiagnostics:
+                        global::Android.Util.Log.Warn("VpnRouter.SelfRepair", "Repeated startup failures, suggesting diagnostics");
+                        AndroidStorage.QueueSafeModeBannerForUi();
+                        break;
+                }
             }
         }
         catch (Exception ex)
@@ -187,7 +193,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             try
             {
                 global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                    $"launch-counter early init failed: {ex.GetType().Name}: {ex.Message}");
+                    $"launch-counter early init failed: {ex.GetType().Name}");
             }
             catch { }
         }
@@ -482,6 +488,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     {
         _isActivityPaused = false;
         base.OnResume();
+        LaunchRecovery.MarkResumed();
         AndroidApp.RefreshHomeAutostartOnResume();
         if (_consentGate.ClaimPending(ReferenceEquals(Instance, this) && !IsFinishing, AndroidStorage.IsCurrentUiCommand) is { } pending)
             RequestConnect(pending);
@@ -1363,44 +1370,6 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         }
     }
 
-    private void DispatchAndroidLaunchRecovery(string action)
-    {
-        try
-        {
-            switch (action)
-            {
-                case "self-repair":
-                    global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                        "3 launch failures in a row — clearing transient caches");
-                    TryClearAndroidCaches();
-                    break;
-
-                case "config-reset":
-                    global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                        "5 launch failures — clearing caches AND resetting user settings");
-                    TryClearAndroidCaches();
-                    try { AndroidStorage.ResetUserSettings(); }
-                    catch (Exception ex)
-                    {
-                        global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                            $"ResetUserSettings failed: {ex.GetType().Name}: {ex.Message}");
-                    }
-                    break;
-
-                case "safe-mode-prompt":
-                    global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                        "7 launch failures — surfacing safe-mode prompt");
-                    AndroidStorage.QueueSafeModeBannerForUi();
-                    break;
-            }
-        }
-        catch (Exception ex)
-        {
-            global::Android.Util.Log.Error("VpnRouter.SelfRepair",
-                $"DispatchAndroidLaunchRecovery({action}) failed: {ex.GetType().Name}: {ex.Message}");
-        }
-    }
-
     private void TryClearAndroidCaches()
     {
         try
@@ -1408,13 +1377,13 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             var cacheDir = VPNRouter.Core.AppPaths.CacheDir;
             if (System.IO.Directory.Exists(cacheDir))
             {
-                foreach (var f in System.IO.Directory.EnumerateFiles(cacheDir, "*.json"))
+                foreach (var name in new[] { "free_configs.json", "pool.json", "remote_versions.json", "server_health.json" })
                 {
-                    try { System.IO.File.Delete(f); }
+                    try { System.IO.File.Delete(System.IO.Path.Combine(cacheDir, name)); }
                     catch (Exception ex)
                     {
                         global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                            $"could not delete {f}: {ex.Message}");
+                            $"could not delete {name}: {ex.GetType().Name}");
                     }
                 }
             }
@@ -1422,7 +1391,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         catch (Exception ex)
         {
             global::Android.Util.Log.Warn("VpnRouter.SelfRepair",
-                $"cache wipe failed: {ex.GetType().Name}: {ex.Message}");
+                $"cache cleanup failed: {ex.GetType().Name}");
         }
 
         try

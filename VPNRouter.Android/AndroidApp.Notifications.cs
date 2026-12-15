@@ -37,8 +37,8 @@ public partial class AndroidApp
         if (safeMode)
         {
             parts.Add(Localization.Ru
-                ? "Если проблемы продолжаются: Настройки > Приложения > VPNRouter > Хранилище > Очистить данные."
-                : "If problems persist: Settings > Apps > VPNRouter > Storage > Clear data.");
+                ? $"Были проблемы при запуске. Выберите в меню «{Localization.MenuItemExportDiag}»."
+                : $"Startup issues detected. Choose {Localization.MenuItemExportDiag} from the menu.");
         }
 
         if (parts.Count == 0) return;
@@ -191,12 +191,7 @@ public partial class AndroidApp
             var configMode = AndroidStorage.GetConfigMode();
 
             var result = await System.Threading.Tasks.Task.Run(() =>
-            {
-                int serverCount;
-                try { serverCount = AndroidStorage.GetServers()?.Count ?? 0; } catch { serverCount = 0; }
-                return AndroidDiagnosticsExporter.Export(
-                    System.DateTime.Now, connected, configMode, serverCount);
-            });
+                AndroidDiagnosticsExporter.Export(System.DateTime.Now, connected, configMode));
 
             if (result.ZipPath is not null)
             {

@@ -281,13 +281,6 @@ public partial class AndroidApp : Avalonia.Application
             {
                 if (attachHandler != null && sender is Control c)
                     c.AttachedToVisualTree -= attachHandler;
-                try
-                {
-                    if (!string.IsNullOrEmpty(MainActivity.LaunchCounterPath))
-                        VPNRouter.Core.Services.LaunchFailureCounter.MarkStable(MainActivity.LaunchCounterPath);
-                }
-                catch { }
-
                 try { ConsumeAndSurfaceRecoveryNotice(); }
                 catch (Exception ex)
                 {

@@ -111,9 +111,17 @@ public sealed class AndroidTunnelRestoreTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ResetClearsCustomProfileAndRestoreCacheWithOnePreferenceCommit(bool clearRegistrations)
+    public void SelectionResetClearsCustomAndRestoreStateButPreservesSubscriptions(bool legacy)
     {
-        var prefs = new Preferences(Feed("primary", FeedUrl, Row("preferred.example.invalid")));
+        var route = Row("preferred.example.invalid");
+        var prefs = new Preferences(Feed("primary", FeedUrl, route),
+            Feed("secondary", OtherUrl, Row("second.example.invalid")));
+        if (legacy)
+        {
+            prefs.Values.Remove(Subscriptions);
+            prefs.Values[SubscriptionUrl] = FeedUrl;
+        }
+        prefs.Values["per_app_packages"] = "app.example";
         prefs.Values[ConfigMode] = "custom";
         prefs.Values[CustomJson] = "{}";
         prefs.Values[CustomName] = "My profile";
@@ -122,8 +130,7 @@ public sealed class AndroidTunnelRestoreTests
         prefs.SaveCache(CustomRestoreSource("{}"));
         Assert.True(prefs.Restorable);
 
-        if (clearRegistrations) prefs.Commit(ResetConnectionSettings());
-        else ResetServerSelection([], prefs.Read, prefs.Commit, Json);
+        ResetServerSelection(legacy ? [route] : [], prefs.Read, prefs.Commit, Json);
 
         Assert.Equal(1, prefs.CommitCount);
         Assert.Equal("manual", ReadMode(prefs.Read));
@@ -134,7 +141,12 @@ public sealed class AndroidTunnelRestoreTests
         Assert.Null(prefs.Read(LastGoodSource));
         Assert.False(IsCurrentSelection("before-reset", prefs.Read));
         Assert.NotEqual("before-reset", prefs.Read(ImportRevision));
-        Assert.Equal(clearRegistrations, prefs.Read(Subscriptions) is null);
+        Assert.Equal("app.example", prefs.Read("per_app_packages"));
+        var saved = JsonSerializer.Deserialize<List<SubscriptionEntry>>(prefs.Read(Subscriptions)!, Json)!;
+        Assert.Equal(legacy ? 1 : 2, saved.Count);
+        Assert.Equal(FeedUrl, saved[0].Url);
+        Assert.Equal(route.Server, Assert.Single(saved[0].Servers).Server);
+        if (!legacy) Assert.Equal(OtherUrl, saved[1].Url);
     }
 
     [Fact]

@@ -116,6 +116,19 @@ public static class AndroidStorage
     public static string? GetSubscriptionUrl() => GetString(KeySubscriptionUrl);
     internal static string? SelectedSubscriptionId => GetString(AndroidSubscriptionRefresh.SelectedFeedId);
 
+    internal static AndroidProfileSummary ReadProfileSummary()
+    {
+        try
+        {
+            var snapshot = WithCommandPreferences(prefs => (
+                Servers: prefs.GetString(KeyServersJson, null),
+                Feeds: prefs.GetString(KeySubscriptions, null),
+                Legacy: !string.IsNullOrWhiteSpace(prefs.GetString(KeySubscriptionUrl, null))));
+            return AndroidProfileSummary.Read(snapshot.Servers, snapshot.Feeds, snapshot.Legacy, JsonOptions);
+        }
+        catch { return default; }
+    }
+
     internal static void ResetServerSelection() => WithCommandPreferences(prefs =>
     {
         AndroidSubscriptionRefresh.ResetServerSelection(GetServers(), key => prefs.GetString(key, null),
@@ -1149,30 +1162,4 @@ public static class AndroidStorage
 
     public static bool SetSafeModeOnNextLaunch(bool value)
         => SetBool(KeySafeModeOnNextLaunch, value);
-
-    public static bool ResetUserSettings()
-    {
-        try
-        {
-            return WithCommandPreferences(prefs =>
-            {
-                var changes = AndroidSubscriptionRefresh.ResetConnectionSettings();
-                var otherKeys = new[]
-                {
-                    KeyLanguage, KeyTheme, KeyPerAppMode, KeyPerAppPackages,
-                    KeyPerAppLastMode, KeyRoutingMode, KeyBypassRussianTraffic,
-                    KeyBlockOnVpnFail, KeyDnsStrategy, KeyBlockAds, KeySuperStrictMode, KeyUpdateChannel,
-                    KeyAutostartVpn, KeyAutostartZapret, KeyAutostartTgProxy,
-                    KeyDpiBypassMode, KeyActiveProfile, KeyExternalControl,
-                };
-                foreach (var key in otherKeys) changes[key] = null;
-                CommitStrings(prefs, changes);
-                return true;
-            });
-        }
-        catch
-        {
-            return false;
-        }
-    }
 }
