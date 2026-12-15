@@ -396,6 +396,12 @@ internal static class AndroidSubscriptionRefresh
     {
         var updates = SelectionReset();
         PreserveLegacyFeed(updates, read, standalone, options);
+        // Clear the pin, not the source type. A subscription server selected
+        // through manual mode would bypass the next on-connect refresh.
+        var saved = updates.GetValueOrDefault(Subscriptions) ?? read(Subscriptions);
+        if (!string.IsNullOrWhiteSpace(saved) &&
+            ActiveFeed(_ => null, ReadSubscriptions(saved, options)) is { } source && IsSubscriptionUrl(source.Url))
+            updates[ConfigMode] = "subscribe";
         commit(updates);
     }
 
@@ -928,6 +934,11 @@ internal static class AndroidSubscriptionRefresh
         if (FindFeedRow(feeds, read) is { } choice) return choice.Feed;
         var url = read(SubscriptionUrl);
         var id = read(SelectedFeedId);
+        // No binding and no cached exit after a selection reset. An explicitly
+        // enabled, empty registration can still be retried on Connect.
+        if (url == null && id == null && name == null && read(SelectedFeedRow) == null)
+            return feeds.Find(feed => feed is { Enabled: true, CacheRejected: false, Servers.Count: 0 } &&
+                IsSubscriptionUrl(feed.Url));
         if (string.IsNullOrWhiteSpace(url)) return null;
         return feeds.Find(feed => feed is { Enabled: true } && feed.Url == url && (id == null || feed.Id == id));
     }

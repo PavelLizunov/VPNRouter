@@ -20,6 +20,7 @@ namespace VPNRouter.Android;
 public partial class AndroidApp
 {
     private Button? _homeSourceButton;
+    private Button? _openSavedSubscriptions;
     private Border? _homeSourceIcon;
     private IconView? _homeSourceGlyph;
     private IconView? _homeSourceChevron;
@@ -213,6 +214,11 @@ public partial class AndroidApp
         var sources = _homeSources = AndroidStorage.ReadSimpleHomeSources();
         var hasConfig = HasSavedSimpleConfig();
         _homeSourceButton.IsVisible = hasConfig;
+        if (_openSavedSubscriptions != null)
+        {
+            _openSavedSubscriptions.IsVisible = !hasConfig && sources.DisabledSubscriptionCount > 0;
+            _openSavedSubscriptions.Content = Strings.AndroidOpenSavedSubscriptions(sources.DisabledSubscriptionCount);
+        }
         var custom = sources.Mode == "custom";
         var subscription = sources.HasSubscription;
         _homeSourceKind!.Text = sources.AutoPickedServer != null ? Strings.SmpAutoPick : custom ? Strings.SmpKindCustom :

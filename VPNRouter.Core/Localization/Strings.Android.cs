@@ -16,6 +16,13 @@ public static partial class Strings
         : "Enter a subscription link starting with https:// or http://.";
 
     internal static string AndroidHomeDisconnecting => Ru ? "Отключение…" : "Disconnecting…";
+    internal static string AndroidSubscriptionsOff => Ru ? "Нет активных подписок" : "No active subscriptions";
+    internal static string AndroidSubscriptionsOffHint => Ru
+        ? "Включите подписку в списке или подключитесь по ссылке."
+        : "Enable a saved subscription or connect using a link.";
+    internal static string AndroidOpenSavedSubscriptions(int count) => Ru
+        ? $"Открыть сохранённые подписки ({count})"
+        : $"Open saved subscriptions ({count})";
     internal static string AndroidHomeAutostartConfigured => Ru ? "Постоянная VPN включена" : "Always-on VPN is on";
     internal static string AndroidHomeAutostartMissing => Ru ? "Постоянная VPN выключена" : "Always-on VPN is off";
     internal static string AndroidHomeAutostartUnknown => Ru
@@ -357,8 +364,11 @@ public static partial class Strings
         : "On Android, Deep verify equals an extended TCP+TLS probe — spawning a separate sing-box process from the app isn't available.";
 
     public static string AdvSubscribeAggregatedEmpty => Ru
-        ? "В подписках пока нет серверов — добавьте подписку ниже и обновите её."
-        : "No servers in any subscription yet — add one below and refresh it.";
+        ? "Серверов пока нет. Обновите подписки."
+        : "No servers yet. Refresh your subscriptions.";
+    internal static string AndroidEnableSavedSubscription => Ru
+        ? "Подписки отключены. Поставьте галочку рядом с нужной подпиской."
+        : "Subscriptions are off. Select a checkbox below to enable one.";
 
     public static string SettingsSectionRules => Ru ? "Правила" : "Rules";
 

@@ -133,8 +133,12 @@ public sealed class AndroidTunnelRestoreTests
         ResetServerSelection(legacy ? [route] : [], prefs.Read, prefs.Commit, Json);
 
         Assert.Equal(1, prefs.CommitCount);
-        Assert.Equal("manual", ReadMode(prefs.Read));
-        Assert.Null(prefs.Read(ConfigMode));
+        Assert.Equal("subscribe", ReadMode(prefs.Read));
+        Assert.Equal("subscribe", prefs.Read(ConfigMode));
+        Assert.Null(prefs.Read(SelectedFeedId));
+        Assert.Null(prefs.Read(SelectedFeedRow));
+        Assert.Null(prefs.Read(SelectedName));
+        Assert.Null(prefs.Read(SubscriptionUrl));
         Assert.Null(prefs.Read(CustomJson));
         Assert.Null(prefs.Read(CustomName));
         Assert.Null(prefs.Read(LastGoodConfig));
@@ -144,9 +148,57 @@ public sealed class AndroidTunnelRestoreTests
         Assert.Equal("app.example", prefs.Read("per_app_packages"));
         var saved = JsonSerializer.Deserialize<List<SubscriptionEntry>>(prefs.Read(Subscriptions)!, Json)!;
         Assert.Equal(legacy ? 1 : 2, saved.Count);
+        Assert.Same(saved[0], ActiveSubscription(prefs.Read, () => saved));
         Assert.Equal(FeedUrl, saved[0].Url);
         Assert.Equal(route.Server, Assert.Single(saved[0].Servers).Server);
         if (!legacy) Assert.Equal(OtherUrl, saved[1].Url);
+    }
+
+    [Theory]
+    [InlineData("disabled")]
+    [InlineData("rejected")]
+    [InlineData("retired")]
+    [InlineData("standalone")]
+    [InlineData("none")]
+    public void SelectionResetDoesNotCreateAnActiveSubscription(string scenario)
+    {
+        var row = Row("example.invalid");
+        var feed = Feed("saved", FeedUrl);
+        switch (scenario)
+        {
+            case "disabled": feed.Enabled = false; feed.Servers.Add(row); break;
+            case "rejected": feed.CacheRejected = true; break;
+            case "retired": row.Protocol = "dns-tunnel"; feed.Servers.Add(row); break;
+            case "standalone": feed.Url = ""; feed.Name = "Manual"; feed.Servers.Add(row); break;
+        }
+        var prefs = scenario == "none" ? new Preferences() : new Preferences(feed);
+        prefs.Values[ConfigMode] = "custom";
+        var before = prefs.Read(Subscriptions);
+        ResetServerSelection([], prefs.Read, prefs.Commit, Json);
+
+        Assert.Equal("manual", ReadMode(prefs.Read));
+        Assert.Null(prefs.Read(ConfigMode));
+        Assert.Equal(before, prefs.Read(Subscriptions));
+        Assert.Null(ActiveSubscription(prefs.Read, () => [feed]));
+    }
+
+    [Fact]
+    public void SelectionResetRetriesEnabledEmptyFeedWithoutReusingAnOldBinding()
+    {
+        var disabled = Feed("old", FeedUrl);
+        disabled.Enabled = false;
+        var enabled = Feed("enabled", OtherUrl);
+        var prefs = new Preferences(disabled, enabled);
+        prefs.Values[ConfigMode] = "subscribe";
+        prefs.Values[SubscriptionUrl] = disabled.Url;
+        prefs.Values[SelectedFeedId] = disabled.Id;
+        Assert.Null(ActiveSubscription(prefs.Read, () => [disabled, enabled]));
+
+        ResetServerSelection([], prefs.Read, prefs.Commit, Json);
+
+        Assert.Null(prefs.Read(SelectedFeedId));
+        Assert.Null(prefs.Read(SubscriptionUrl));
+        Assert.Same(enabled, ActiveSubscription(prefs.Read, () => [disabled, enabled]));
     }
 
     [Fact]

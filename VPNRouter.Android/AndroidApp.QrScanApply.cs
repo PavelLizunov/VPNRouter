@@ -181,7 +181,7 @@ public partial class AndroidApp
             if (_loadingSubscription?.Command == command)
             {
                 _loadingSubscription = null;
-                RefreshHomeConnectEnabled();
+                UpdateConfigSummary();
             }
         }
 
@@ -197,7 +197,6 @@ public partial class AndroidApp
         RefreshConfigModeUiFromStorage();
         ShowMenuFeedback(Localization.ButtonConnecting);
         CloseAdvancedShell();
-        UpdateConfigSummary();
 
         Dispatcher.UIThread.Post(() =>
         {

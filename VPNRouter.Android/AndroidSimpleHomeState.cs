@@ -42,12 +42,13 @@ internal static class AndroidSimpleHomeState
     }
 
     internal static (string Title, string Subtitle) Hero(VpnConnectionState state, bool hasConfig, bool hasError,
-        string? uptime = null, string? stats = null) => state switch
+        string? uptime = null, string? stats = null, int disabledSubscriptions = 0) => state switch
     {
         VpnConnectionState.Connecting => (Strings.SmpStatusConnecting, Strings.SmpStatusConnectingHint),
         VpnConnectionState.Disconnecting => (Strings.AndroidHomeDisconnecting, string.Empty),
         VpnConnectionState.Connected => (uptime ?? Strings.SimpleStatusTitleOn, stats ?? Strings.SimpleStatusDescOn),
         _ when hasError => (Strings.SmpHeroErrorTitle, string.Empty),
+        _ when !hasConfig && disabledSubscriptions > 0 => (Strings.AndroidSubscriptionsOff, Strings.AndroidSubscriptionsOffHint),
         _ when !hasConfig => (Strings.SmpHeroAddConfigTitle, Strings.SmpHeroAddConfigHint),
         _ => (Strings.SimpleStatusTitleOff, Strings.SmpStatusDisconnectedHint),
     };

@@ -865,8 +865,11 @@ public partial class AndroidApp
     }
 #endif
 
+    private readonly AndroidTapGuard _resetTaps = new();
+
     private void OnMenuResetSettingsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        if (!AcceptTap(_resetTaps)) return;
         if (_resetConfirmPending)
         {
             if (_kebabPopup is not null) _kebabPopup.IsOpen = false;

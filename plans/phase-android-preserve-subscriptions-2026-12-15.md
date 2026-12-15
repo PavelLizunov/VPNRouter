@@ -231,3 +231,85 @@ Use fresh CI and an exact-revision emulator pair to verify this block.
 For the Advanced/503 case above, the local host had 32 CPUs, load
 1.10/1.13/1.74, 34948 MiB available, 3261 MiB swap used, 123 GiB free,
 no competing build, adb 37.0.3 and the isolated Android 16 AVD.
+
+## Device pass on dad9d1c0
+
+The [hosted run](https://github.com/PavelLizunov/VPNRouter/actions/runs/49436484634)
+used 4 CPUs and SDK 10.0.405 with no competing jobs. Android build workers
+had 14 GiB available and no swap. Loads were 1.15/0.48/0.23 and 3.87/2.33/1.00
+with 83259 and 82614 MiB free disk respectively. The Windows worker had
+0% CPU use, 13904772 KiB free RAM, no pagefile usage and 225088 MiB free
+disk. Passed 423 targeted tests. Unfiltered suite had 6154 passed, 51
+skipped and zero failed, including 367 Android tests, 118 page captures,
+nine headless GUI tests and three visual comparisons. All eight PR checks
+passed, including ARM64 APK and Play AAB in run 49436471678.
+
+Installed the standalone Telegram 13.4.6 APK from the official site.
+Verified its signer against the official app links declarations. No account
+or messages. On Android 16, upgraded from the paired 2.51.3 with two test
+feeds, the second selected, only Telegram included and five unacknowledged
+starts. The isolated UI host had 32 CPUs, adb 37.0.3, 123 GiB free disk
+and no build job. Load, available RAM and used swap in MiB were
+1.06/1.42/1.71, 35001, 3227 for Telegram and 1.44/1.46/1.66, 34253, 3227
+for the upgrade. For additional destructive-action and first-entry cases
+the numbers were 1.93/3.63/3.39, 34890, 3223.
+
+- First-install time, both registrations, caches, second server and Telegram
+  survived the update, ten warm reopens and a cold launch. Observed the
+  expected five starts with cache cleanup, then zero with no recovery.
+- Editing a name during a slow request retained the draft. Back closed
+  the editor, delete prompt, Advanced and translated menu independently.
+  With one HTTP 503, then 503 and empty, then healthy responses, refresh
+  reported 1/2, 0/2 and success. Both cached servers stayed available.
+- Denied consent, retried, cancelled a slow check and saw no late start.
+  On success Android routed only Telegram and its sandbox, excluding Chrome.
+  Observed four bidirectional TCP connections to Telegram networks via the
+  selected test relay and three warm returns without disconnection. A cold
+  start with HTTP 503 used the cache and Telegram traffic flowed again.
+  Checked the ZIP locally for test URLs, identifiers and labels. None found.
+- A deliberate selection reset retained both registrations, caches and
+  Telegram after restart, but showed a subscription server as manual.
+  With both registrations switched off, Home looked empty. Two quick
+  presses could also accept deletion or reset, undo Stop or cancel Connect.
+
+## Repeated actions, saved sources and diagnostics
+
+Check a single tap, a burst, a pause followed by explicit cancellation or
+confirmation, Back, language changes and different buttons. Use Android's
+double-tap interval for touch actions only. Leave service commands, consent,
+the notification and tile independent. Exercise the saved-but-disabled
+state, an explicit retry after an unavailable first source, late replies,
+and reset with legacy, disabled, rejected and current sources. Do not
+silently enable a feed or recover an obsolete server choice. Distinguish
+the installed build from the update preference and expose aggregate app
+selection only. Check invalid data and privacy with focused tests, CI and
+a fresh in-place emulator upgrade before handoff.
+
+In dad9d1c0 a first HTTP 503 through Quick Add in Russian kept the field
+and restored the link on cold launch. Three rapid taps triggered one fetch.
+Refusing the Android dialog left the selection available. In Advanced the
+first HTTP 503 survived a restart. Retrying made one successful request and
+connected. Replacing input during a slow initial download kept the edit and
+prevented consent, selection and automatic activation. Explicit removal while
+another request ran survived its late response. A new choice from Advanced
+replaced the old draft and refreshed Home after leaving the page.
+
+Keep confirmation expiry visible, disarm on language change, retain the
+edit draft, update QR labels and avoid duplicate instructions on controls
+that cannot cancel a check. Check these alongside the repeated actions.
+
+## Repeated action changes
+
+The connect, cancel and disconnect controls share one sliding double-tap
+window on the UI thread. Delete and reset have independent windows.
+Delete confirms the same registration, original address and import revision.
+Its prompt expires visibly and switching language disarms both prompts.
+Home links to the saved list even when all subscriptions are off. Reset
+clears pinned state and keeps subscription mode for the default usable
+feed. Empty, explicitly enabled feeds can retry without inheriting a pin.
+Diagnostics distinguish build, channel, saved app filter and counts.
+
+Self-review checked tap call sites, UI-only timing, picker binding after
+reset, read-only diagnostics, both languages and the Android wiring tests.
+Check the changes on the next exact-SHA Windows and Android builds, then
+repeat the gesture and upgrade scenarios with the new artifacts.

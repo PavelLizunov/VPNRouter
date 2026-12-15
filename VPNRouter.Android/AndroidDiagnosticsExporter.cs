@@ -110,7 +110,13 @@ internal static class AndroidDiagnosticsExporter
         sb.AppendLine("VPNRouter (Android) diagnostics summary");
         sb.AppendLine("=======================================");
         sb.AppendLine($"Version:    {AppVersion.Version}");
-        sb.AppendLine($"Channel:    {(isPrerelease ? "experimental (prerelease)" : "stable")}");
+        sb.AppendLine($"Build:      {(isPrerelease ? "experimental (prerelease)" : "stable")}");
+#if VPNROUTER_PLAY
+        const bool play = true;
+#else
+        const bool play = false;
+#endif
+        sb.AppendLine(AndroidStorage.ReadPreferenceSummary().Describe(play));
         try
         {
             var osRel = global::Android.OS.Build.VERSION.Release;

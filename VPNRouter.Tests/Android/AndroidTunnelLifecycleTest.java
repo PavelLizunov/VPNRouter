@@ -314,6 +314,10 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(free, "AndroidStorage.SelectSingleServer(", "RefreshConfigModeUiFromStorage();",
                 "RequestConnect(command);");
         String simple = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.VpnLifecycle.cs"));
+        requireOrdered(simple, "private void CancelSubscriptionConnect()", "!AndroidStorage.IsCurrentUiCommand(command)",
+                "if (!AcceptTap(_vpnTaps)) return;", "MainActivity.Instance?.RequestDisconnect();",
+                "private async void OnConnectClicked(", "if (sender != null && !AcceptTap(_vpnTaps)) return;",
+                "if (MainActivity.IntendedConnected)", "activity.RequestDisconnect();");
         String connect = simple.substring(simple.indexOf("private async void OnConnectClicked("),
                 simple.indexOf("private void OnIntentChanged("));
         requireOrdered(connect, "if (LoadingSubscription) return;",
@@ -346,6 +350,9 @@ public final class AndroidTunnelLifecycleTest {
                 "if (!WantsSubscription(command)) return;", "finally", "if (_loadingSubscription?.Command == command)",
                 "if (!AndroidStorage.IsCurrentUiCommand(command)) return;", "RequestConnect(command);");
         String subscriptions = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SubscribePage.cs"));
+        requireOrdered(subscriptions, "private async void OnDeleteSubClicked(", "if (!AcceptTap(_deleteTaps)) return;",
+                "!pending.Matches(sub)", "await Task.Delay(confirmMs);", "if (_pendingDelete != prompt) return;",
+                "feeds.RemoveAll(s => s.Id == sub.Id && s.Url == sub.Url)");
         requireOrdered(subscriptions, "private async void OnSubsAddClicked(", "if (!SaveSubscriptionEdits(",
                 "_subsNewUrl.Text = string.Empty;", "await RefreshOneAsync(entry);",
                 "AndroidStorage.SaveSubscriptionRefresh(", "selectionWithdrawn: selectingCommand != null && !WantsSubscription(");
@@ -386,7 +393,8 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(storage, "ResetServerSelection() => WithCommandPreferences(prefs =>",
                 "AndroidSubscriptionRefresh.ResetServerSelection(GetServers()", "changes => CommitStrings(prefs, changes)");
         String menu = Files.readString(android.resolve("AndroidApp.PerAppFilter.cs"));
-        requireOrdered(menu, "private void OnMenuResetSettingsClicked(", "AndroidStorage.ResetServerSelection();",
+        requireOrdered(menu, "private void OnMenuResetSettingsClicked(", "if (!AcceptTap(_resetTaps)) return;",
+                "if (_resetConfirmPending)", "AndroidStorage.ResetServerSelection();",
                 "ShowMenuFeedback(Localization.MenuItemResetDone);");
         String service = Files.readString(android.resolve("VpnRouterService.java"));
         requireOrdered(service, "String ACTION_TILE_START = \"com.ninitux.vpnrouter.TILE_START\"", "String action = intent != null ? intent.getAction() : null;",

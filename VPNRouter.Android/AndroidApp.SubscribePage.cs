@@ -25,6 +25,7 @@ public partial class AndroidApp
     private TextBox? _subsNewName;
     private TextBox? _subsNewUrl;
     private Avalonia.Controls.Button? _subsAddBtn;
+    private Avalonia.Controls.Button? _subsQrButton;
     private Avalonia.Controls.Button? _subsRefreshAllBtn;
     private TextBlock? _subsSectionLabel;
     private TextBlock? _subsRefreshAllStatus;
@@ -58,7 +59,8 @@ public partial class AndroidApp
     private List<SubscriptionEntry> _subs = new();
 
     private readonly HashSet<string> _refreshingIds = new(StringComparer.OrdinalIgnoreCase);
-    private string? _pendingDeleteId;
+    private readonly AndroidTapGuard _deleteTaps = new();
+    private SubscriptionEdit? _pendingDelete;
     private sealed class SubscriptionEdit(SubscriptionEntry feed)
     {
         private readonly string _id = feed.Id;
@@ -72,7 +74,7 @@ public partial class AndroidApp
     }
 
     private SubscriptionEdit? _editing;
-    private DateTime _lastDeleteTapAt = DateTime.MinValue;
+    private long _deleteArmedAt;
 
     private Control BuildSubscribeTabContent()
     {
@@ -183,7 +185,7 @@ public partial class AndroidApp
         };
         _subsAddBtn.Click += OnSubsAddClicked;
 
-        var subsQrBtn = new Avalonia.Controls.Button
+        var subsQrBtn = _subsQrButton = new Avalonia.Controls.Button
         {
             Content = IconContent(UiIcons.ScanQrCode, UiScale.Ic(22)),
             Padding = new Thickness(0),
@@ -306,9 +308,9 @@ public partial class AndroidApp
     private bool CloseSubscriptionEditor()
     {
         if (_advShellOverlay is not { IsVisible: true } || _advShellSelectedTab != AdvancedTab.Subscribe) return false;
-        if (_editing is null && _pendingDeleteId is null) return false;
+        if (_editing is null && _pendingDelete is null) return false;
         _editing = null;
-        _pendingDeleteId = null;
+        _pendingDelete = null;
         RebuildSubsList();
         return true;
     }
@@ -489,8 +491,15 @@ public partial class AndroidApp
             feed is { Enabled: true } && feed.Id == choice.Feed.Id && feed.Url == choice.Feed.Url));
         _subsAggServerList.SetRows(rows, selected, _homeSources?.AutoPickSelected == true);
         _subsAggEmptyHint.IsVisible = rows.Length == 0;
-        _subsAggEmptyHint.Text = rows.Length == 0 && AndroidSubscriptionRefresh.HasSingleHopOnlyFeed(_subs)
-            ? CoreStrings.SmpTurnRelayOnlyHops : Localization.AdvSubscribeAggregatedEmpty;
+        if (rows.Length == 0)
+        {
+            var onlyDisabled = _subs.Any(feed => !string.IsNullOrWhiteSpace(feed.Url)) &&
+                !_subs.Any(feed => feed.Enabled && !string.IsNullOrWhiteSpace(feed.Url));
+            _subsAggEmptyHint.Text = onlyDisabled
+                ? CoreStrings.AndroidEnableSavedSubscription
+                : AndroidSubscriptionRefresh.HasSingleHopOnlyFeed(_subs)
+                    ? CoreStrings.SmpTurnRelayOnlyHops : Localization.AdvSubscribeAggregatedEmpty;
+        }
     }
 
     private Control BuildAggregatedServerRow(SubscriptionEntry source, VlessServerEntry srv, VlessServerEntry? selected)
@@ -637,7 +646,7 @@ public partial class AndroidApp
     private void ReseedSubscribeTabState()
     {
         _subs = AndroidStorage.GetSubscriptions();
-        _pendingDeleteId = null;
+        _pendingDelete = null;
         _editing = null;
         if (_subsAggTestingKeys.Count == 0)
             _subsAggResults = AndroidStorage.GetServerTestResults();
@@ -658,6 +667,7 @@ public partial class AndroidApp
     {
         if (_subsListStack is null || _subsEmptyHint is null) return;
         if (_editing is { } draft && (!draft.Current || !_subs.Exists(draft.Matches))) _editing = null;
+        if (_pendingDelete is { } pending && (!pending.Current || !_subs.Exists(pending.Matches))) _pendingDelete = null;
         _subsListStack.Children.Clear();
         UpdateSubscribeEmptyState();
 
@@ -773,7 +783,7 @@ public partial class AndroidApp
         refreshBtn.Click += async (s, e) => await RefreshOneAsync(sub);
 
         var deleteBtn = StyledRowActionButton(UiIcons.Trash, Localization.TipRemoveSubscription);
-        if (_pendingDeleteId == sub.Id)
+        if (_pendingDelete?.Matches(sub) == true)
         {
             deleteBtn.Content = new IconLabel(UiIcons.Trash, "?", UiScale.Ic(18)) { Spacing = 2 };
             deleteBtn.Foreground = GetBrush("DangerFgBrush");
@@ -949,24 +959,28 @@ public partial class AndroidApp
     private void StartEditUrl(SubscriptionEntry sub)
     {
         _editing = _editing?.Matches(sub) == true ? null : new SubscriptionEdit(sub);
-        _pendingDeleteId = null;
+        _pendingDelete = null;
         RebuildSubsList();
     }
 
-    private void OnDeleteSubClicked(SubscriptionEntry sub)
+    private async void OnDeleteSubClicked(SubscriptionEntry sub)
     {
-        var now = DateTime.UtcNow;
-        var armedRecently = _pendingDeleteId == sub.Id
-                            && (now - _lastDeleteTapAt).TotalSeconds < 4;
-        if (!armedRecently)
+        const int confirmMs = 4000;
+        if (!AcceptTap(_deleteTaps)) return;
+        var now = global::Android.OS.SystemClock.ElapsedRealtime();
+        if (_pendingDelete is not { Current: true } pending || !pending.Matches(sub) || now - _deleteArmedAt >= confirmMs)
         {
-            _pendingDeleteId = sub.Id;
-            _lastDeleteTapAt = now;
+            var prompt = _pendingDelete = new SubscriptionEdit(sub);
+            _deleteArmedAt = now;
+            RebuildSubsList();
+            await Task.Delay(confirmMs);
+            if (_pendingDelete != prompt) return;
+            _pendingDelete = null;
             RebuildSubsList();
             return;
         }
 
-        _pendingDeleteId = null;
+        _pendingDelete = null;
         if (!SaveSubscriptionEdits(feeds => feeds.RemoveAll(s => s.Id == sub.Id && s.Url == sub.Url) == 1))
             ReloadServerListFromStorage();
     }
@@ -1153,6 +1167,12 @@ public partial class AndroidApp
 
     private void RefreshSubsLocalizedStrings()
     {
+        _pendingDelete = null;
+        if (_subsQrButton is not null)
+        {
+            ToolTip.SetTip(_subsQrButton, Localization.SmpScanQrButton);
+            AutomationProperties.SetName(_subsQrButton, Localization.SmpScanQrButton);
+        }
         if (_subsSectionLabel is not null) _subsSectionLabel.Text = Localization.SubscriptionsSection;
         if (_subsRefreshAllBtn is not null) _subsRefreshAllBtn.Content = Localization.AdvSubscribeRefreshAll;
         if (_subsAddBtn is not null) _subsAddBtn.Content = IconText(UiIcons.Plus, Localization.AddSubscription, 14);

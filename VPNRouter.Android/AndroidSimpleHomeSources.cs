@@ -13,6 +13,7 @@ internal sealed record AndroidSimpleHomeSources(
     VlessServerEntry? AutoPickedServer,
     IReadOnlyList<AndroidSubscriptionRefresh.FeedRow> Rows,
     bool HasRefreshableSubscriptions,
+    int DisabledSubscriptionCount,
     bool HasOnlyHops,
     bool HasRetiredSelection,
     bool CanUseAssistant,
@@ -41,6 +42,7 @@ internal sealed record AndroidSimpleHomeSources(
         return new(mode, hasSubscription || (mode == "subscribe" && server == null), server, selected,
             autoPickSelected, autoPickedServer, rows,
             feeds.Any(feed => feed is { Enabled: true } && !string.IsNullOrWhiteSpace(feed.Url)),
+            feeds.Count(feed => feed is { Enabled: false } && !string.IsNullOrWhiteSpace(feed.Url)),
             AndroidSubscriptionRefresh.HasSingleHopOnlyFeed(feeds), retired,
             eligible.Length > 0, PickAssistantFeed(eligible, activeFeed?.Id));
     }

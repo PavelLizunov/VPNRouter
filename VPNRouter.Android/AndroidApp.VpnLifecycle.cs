@@ -13,10 +13,14 @@ namespace VPNRouter.Android;
 public partial class AndroidApp
 {
     private bool _lifecycleEventsAttached;
+    private readonly AndroidTapGuard _vpnTaps = new();
     private VpnConnectionState _homeHeroState;
     private readonly DateTimeOffset _subscriptionConnectSessionStart = DateTimeOffset.UtcNow;
     private string? _subscriptionConnectCommand;
     private string? _subscriptionConnectProgress;
+
+    private static bool AcceptTap(AndroidTapGuard taps) =>
+        taps.TryAccept(global::Android.OS.SystemClock.ElapsedRealtime(), global::Android.Views.ViewConfiguration.DoubleTapTimeout);
 
     internal async Task<(string? Error, AndroidVerifiedNetwork? VerifiedNetwork)> PrepareSubscriptionConnectAsync(string command)
     {
@@ -81,6 +85,7 @@ public partial class AndroidApp
     private void CancelSubscriptionConnect()
     {
         if (_subscriptionConnectCommand is not { } command || !AndroidStorage.IsCurrentUiCommand(command)) return;
+        if (!AcceptTap(_vpnTaps)) return;
         CancelAutoPick();
         SetSubscriptionConnectProgress(null);
         MainActivity.Instance?.RequestDisconnect();
@@ -97,6 +102,7 @@ public partial class AndroidApp
     {
         var activity = MainActivity.Instance;
         if (activity is null) return;
+        if (sender != null && !AcceptTap(_vpnTaps)) return;
         if (MainActivity.IntendedConnected)
         {
             activity.RequestDisconnect();
@@ -218,7 +224,7 @@ public partial class AndroidApp
     {
         if (_statusCard == null) return;
         var (title, subtitle) = AndroidSimpleHomeState.Hero(_homeHeroState, _inputCard?.IsVisible != true,
-            _lastError != null, _lastFormattedUptimeTitle, _lastStatsSubtitle);
+            _lastError != null, _lastFormattedUptimeTitle, _lastStatsSubtitle, _homeSources?.DisabledSubscriptionCount ?? 0);
         _statusCard.Title = title;
         _statusCard.Subtitle = subtitle;
         if (_homeVpnBadge != null)

@@ -88,9 +88,28 @@ public sealed class AndroidSimpleHomeSourcesTests
 
         Assert.True(home.HasSubscription);
         Assert.True(home.HasRefreshableSubscriptions);
+        Assert.Equal(1, home.DisabledSubscriptionCount);
         Assert.False(home.CanUseAssistant);
         Assert.Null(home.Server);
         Assert.Empty(home.Rows);
+    }
+
+    [Fact]
+    public void DisabledLinksRemainDiscoverableWithoutExposingTheirRowsOrEnablingThem()
+    {
+        var first = Feed("first", "first", Server("hidden", "hidden.example"));
+        var second = Feed("second", "second");
+        var manual = Feed("manual", "");
+        first.Enabled = second.Enabled = manual.Enabled = false;
+        var home = AndroidSimpleHomeSources.Read([], [first, second, manual], _ => null, JsonSerializerOptions.Default);
+
+        Assert.Equal(2, home.DisabledSubscriptionCount);
+        Assert.False(home.HasRefreshableSubscriptions);
+        Assert.False(home.AutoPickSelected);
+        Assert.Null(home.Server);
+        Assert.Empty(home.Rows);
+        Assert.False(first.Enabled);
+        Assert.False(second.Enabled);
     }
 
     [Fact]

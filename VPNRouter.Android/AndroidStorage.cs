@@ -133,6 +133,19 @@ public static class AndroidStorage
         catch { return default; }
     }
 
+    internal static AndroidPreferenceSummary ReadPreferenceSummary()
+    {
+        try
+        {
+            var snapshot = WithCommandPreferences(prefs => (
+                Channel: prefs.GetString(KeyUpdateChannel, null),
+                Mode: prefs.GetString(KeyPerAppMode, null),
+                Packages: prefs.GetString(KeyPerAppPackages, null)));
+            return AndroidPreferenceSummary.Read(snapshot.Channel, snapshot.Mode, snapshot.Packages, JsonOptions);
+        }
+        catch { return default; }
+    }
+
     internal static void ResetServerSelection() => WithCommandPreferences(prefs =>
     {
         AndroidSubscriptionRefresh.ResetServerSelection(GetServers(), key => prefs.GetString(key, null),
