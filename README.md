@@ -56,6 +56,8 @@ ZIP, DMG, AppImage, `.deb` and `.tar.gz` downloads, requirements and checksums: 
 
 ## What it does
 
+When a subscription provides matching VLESS REALITY or gRPC over TLS routes, VPNRouter shows one server. It tests direct IPv6 through the VPN and keeps the original route, including any entry hop, as a fallback. Pinning a server still allows switching between its two routes.
+
 - **Per-application routing.** Choose the apps that go through the proxy, or everything except them. It uses [sing-box](https://github.com/SagerNet/sing-box) TUN mode, so apps need no proxy settings.
 - **Your own servers.** VLESS+Reality, or custom sing-box JSON (TUIC, Hysteria2, Shadowsocks). Subscriptions merge into one server pool.
 - **Server tests.** A one-click TCP+TLS probe, and deep verification (HTTP round trip and a 5 MB bandwidth test).

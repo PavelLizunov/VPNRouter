@@ -109,6 +109,7 @@ public static partial class ConfigGenerator
 
         var outbounds = BuildOutbounds(settings, out bool hasUdpProxy, out var endpoints,
             out bool proxyIsUdpNativeOutbound, isServerAlive);
+        ExpandDualStackRoutes(outbounds);
         var proxyIsUdpNative = endpoints != null && endpoints.Count > 0;
         var proxyCarriesUdpNatively = proxyIsUdpNative || proxyIsUdpNativeOutbound;
         var allowIpv6 = isSuperStrict

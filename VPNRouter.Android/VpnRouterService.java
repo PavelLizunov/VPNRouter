@@ -165,6 +165,7 @@ public final class VpnRouterService extends VpnService {
     private String pendingPerAppPrefs;
     private volatile String establishedAppPolicy;
     private volatile CommandServer commandServer;
+    private volatile AndroidPathMonitor pathMonitor;
     private AndroidTunnelSession session;
     private static final AndroidTunnelClose closing = new AndroidTunnelClose();
     private static volatile VpnRouterService closeReporter;
@@ -843,6 +844,15 @@ public final class VpnRouterService extends VpnService {
                 if (start.current()) reportFailure("proxy-unreachable", false);
                 return;
             }
+            Map<String, AndroidPathPolicy> pairs = AndroidPathPolicy.read(tunnelConfig);
+            if (!pairs.isEmpty()) {
+                pathMonitor = new AndroidPathMonitor(pairs);
+                if (!pathMonitor.start(start)) {
+                    retireTunnel();
+                    if (start.current()) reportFailure("proxy-unreachable", false);
+                    return;
+                }
+            }
             if (start.commit(permitted, () -> {
                 if (session != attempt) throw new IllegalStateException("tunnel-closing");
                 attempt.requireEstablishedTun();
@@ -1258,6 +1268,8 @@ public final class VpnRouterService extends VpnService {
     private void detachTunnel() {
         if (session == null) return;
         if (liveService == this) liveService = null;
+        if (pathMonitor != null) pathMonitor.close();
+        pathMonitor = null;
         establishedStart = null;
         establishedSuperStrict = false;
         session.retire();
@@ -1942,6 +1954,8 @@ public final class VpnRouterService extends VpnService {
 
                 Log.i(LOG_TAG, "Phase 6.2: updateDefaultInterface(" + name + ", " + index + ")");
                 l.updateDefaultInterface(name, index, false, false);
+                AndroidPathMonitor monitor = service.pathMonitor;
+                if (monitor != null) monitor.networkChanged(network.getNetworkHandle());
                 firstUpdateFired = true;
             } catch (Exception e) {
                 Log.w(LOG_TAG, "Phase 6.2: fireUpdate threw: " + e.getMessage());

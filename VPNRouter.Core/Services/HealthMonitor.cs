@@ -418,6 +418,13 @@ public class HealthMonitor : IDisposable
             if (isHealthy)
             {
                 CheckReplacement();
+                if (_singBox.BothPathsDown && !_failoverRequested && _shouldBeRunning && !_isStopping &&
+                    _pendingConfigConfirmation == null &&
+                    SubscriptionServerPreference.For(_appSettings.App) is { } preference && !preference.IsManualPin())
+                {
+                    _failoverRequested = true;
+                    FailoverRequested?.Invoke(this, "Both VPN routes unavailable");
+                }
                 ReconcileStrictDnsFailover();
             }
         }
@@ -489,6 +496,7 @@ public class HealthMonitor : IDisposable
             return;
 
         bool failOpen = action == StrictDnsAction.FailOpen;
+        if (failOpen && _singBox.HasDualStackRoutes) return;
 
         try
         {

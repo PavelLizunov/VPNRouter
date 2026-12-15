@@ -146,7 +146,9 @@ public static class SubscriptionFetcher
         if (skippedChains)
             logger?.Warning("[Subscription] Skipped entries with an unsupported proxy chain");
         var rows = ParseShareUris(lines, logger, out droppedPlaceholders, out var rejectedUriOption, allowSecureTransports);
+        DualStackRoutes.Fold(rows);
         var result = DeduplicateServers(rows, logger);
+        DualStackRoutes.BindHops(result);
         rejectedOption = VlessSecurityOptions.PreferRejection(rejectedStructuredOption, rejectedUriOption);
 
         if (result.Count >= 500)
@@ -265,7 +267,7 @@ public static class SubscriptionFetcher
 
     private static List<VlessServerEntry> DeduplicateServers(List<VlessServerEntry> result, ILogger? logger)
     {
-        var deduped = result.DistinctBy(DedupeKey).ToList();
+        var deduped = result.DistinctBy(row => (DedupeKey(row), row.DirectIpv6)).ToList();
         if (deduped.Count < result.Count)
             logger?.Information("[Subscription] Deduplicated {Before}→{After} servers",
                 result.Count, deduped.Count);

@@ -7,7 +7,8 @@ namespace VPNRouter.Core.Services;
 internal sealed record SubscriptionChainSelection(string FeedId, string Url, VlessServerEntry Target, string? Route)
 {
     internal static bool RequiresMatchingSuccessor(VlessServerEntry? row) =>
-        row != null && (row.IsNativeTransport || row.Dnstt != null || !string.IsNullOrEmpty(row.DetourVia));
+        row != null && (row.IsNativeTransport || row.Dnstt != null || !string.IsNullOrEmpty(row.DetourVia) ||
+            row.DirectIpv6 != null && !string.IsNullOrEmpty(row.OutboundId));
 
     internal static SubscriptionChainSelection? Capture(AppConfig app,
         IReadOnlyList<SubscriptionEntry>? registeredFeeds = null, string? fallbackName = null)
@@ -42,8 +43,15 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
             pin.FeedId != FeedId || pin.RowKey != SubscriptionEntry.RowKey(Target)) return;
 
         var feed = feeds.FirstOrDefault(s => s.Enabled && s.Id == FeedId && s.Url == Url);
-        if (feed != null && (Target.IsNativeTransport || SubscriptionEntry.RouteKey(successor, feed.Servers) == Route))
+        if (feed != null && (Target.IsNativeTransport || SamePrimaryRoute(successor, feed.Servers)))
             app.SubscriptionPreference = pin with { RowKey = SubscriptionEntry.RowKey(successor) };
+    }
+
+    private bool SamePrimaryRoute(VlessServerEntry candidate, List<VlessServerEntry> siblings)
+    {
+        var original = candidate.CopyRoute();
+        original.DirectIpv6 = Target.DirectIpv6;
+        return SubscriptionEntry.RouteKey(original, siblings) == Route;
     }
 
     internal void KeepUnavailablePin(AppConfig app)
@@ -75,21 +83,27 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
             var sameGrant = matches.Where(row => row.Dnstt!.SshPrivateKey == authority.SshPrivateKey).Take(2).ToArray();
             return sameGrant.Length == 1 ? sameGrant[0] : null;
         }
-        var byId = enabledRows.Where(s => !string.IsNullOrEmpty(s.OutboundId))
+        if (string.IsNullOrEmpty(Target.DetourVia))
+        {
+            var direct = feed.Servers.Where(row => row.Name == Target.Name &&
+                string.IsNullOrEmpty(row.DetourVia) && SamePrimaryRoute(row, feed.Servers)).Take(2).ToArray();
+            return direct.Length == 1 ? direct[0] : null;
+        }
+        var byId = (Target.DirectIpv6 != null ? feed.Servers : enabledRows).Where(s => !string.IsNullOrEmpty(s.OutboundId))
             .ToLookup(s => s.OutboundId, StringComparer.OrdinalIgnoreCase);
-        var targetKey = SubscriptionEntry.OutboundKey(Target);
+        var targetKey = SubscriptionEntry.OutboundKey(Target.OriginalRoute());
         var candidates = feed.Servers.Where(row =>
         {
             if (string.IsNullOrEmpty(row.DetourVia) || row.Port != Target.Port ||
                 row.Server != Target.Server || !IsUsableChainTarget(row) ||
-                SubscriptionEntry.OutboundKey(row) != targetKey) return false;
+                SubscriptionEntry.OutboundKey(row.OriginalRoute()) != targetKey) return false;
             var hops = byId[row.DetourVia].Take(2).ToArray();
             return hops.Length == 1 && feed.Servers.Contains(hops[0]) &&
                 string.IsNullOrEmpty(hops[0].DetourVia) && IsUsableChainUpstream(hops[0]);
         }).ToList();
         if (candidates.Count <= 1) return candidates.FirstOrDefault();
 
-        var sameRoute = candidates.Where(s => SubscriptionEntry.RouteKey(s, feed.Servers) == Route).ToList();
+        var sameRoute = candidates.Where(s => SamePrimaryRoute(s, feed.Servers)).ToList();
         if (sameRoute.Count <= 1) return sameRoute.FirstOrDefault();
         var oldKey = SubscriptionEntry.RowKey(Target);
         var exact = sameRoute.Where(s => SubscriptionEntry.RowKey(s) == oldKey).Take(2).ToArray();

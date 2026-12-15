@@ -179,6 +179,8 @@ public sealed class AutoFailoverEngine
             return new FailoverOutcome(false, null, Strings.SmpPinnedServerUnreachable);
 
         var active = VlessServersResolver.GetActiveServers(_settings).FirstOrDefault();
+        if (active?.DirectIpv6 != null && preference == null && !_settings.Vless.AutoSelectBestServer)
+            return new FailoverOutcome(false, null, Strings.SmpPinnedServerUnreachable);
         if (preference != null && active == null)
             return new FailoverOutcome(false, null, Strings.SmpSelectionUnavailable);
         if (active?.Dnstt != null || active?.IsTurnRelay == true ||
@@ -384,6 +386,8 @@ public sealed class AutoFailoverEngine
 
         if (!string.IsNullOrEmpty(entry.DetourVia))
         {
+            if (entry.DirectIpv6 != null)
+                return entry.PairHop is { } hop && SubscriptionChainSelection.IsUsableChainUpstream(hop);
             var hops = AllRows().Where(hop => string.IsNullOrEmpty(hop.DetourVia) &&
                 string.Equals(hop.OutboundId, entry.DetourVia, StringComparison.OrdinalIgnoreCase))
                 .Take(2).ToList();

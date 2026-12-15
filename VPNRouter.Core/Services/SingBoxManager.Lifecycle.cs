@@ -13,6 +13,17 @@ namespace VPNRouter.Core.Services;
 
 public partial class SingBoxManager
 {
+    private DualStackMonitor.Plan? _pathPlan;
+    private volatile DualStackMonitor? _pathMonitor;
+    internal bool HasDualStackRoutes => _pathMonitor != null;
+    internal bool BothPathsDown => _pathMonitor?.BothDown == true;
+
+    private void StopPathMonitor()
+    {
+        _pathMonitor?.Stop();
+        _pathMonitor = null;
+    }
+
     public void Start(SingBoxConfig config) =>
         StartWithJson(ConfigGenerator.Serialize(config));
 
@@ -78,7 +89,7 @@ public partial class SingBoxManager
                 _currentConfigPath = WriteJsonToDisk(configJson);
             else
                 stagedConfig = StageConfig(configJson);
-            LaunchProcess(exePath, stagedConfig, mayLaunchTunnel);
+            LaunchProcess(exePath, stagedConfig, mayLaunchTunnel, DualStackMonitor.Plan.Read(configJson));
             if (_handle is null)
             {
                 State = SingBoxState.Failed;
@@ -173,6 +184,7 @@ public partial class SingBoxManager
         }
         // Set before any Kill so a late Exited callback is recognised as part of the intentional stop.
         _stopInProgress = true;
+        StopPathMonitor();
         try
         {
             _logger.Information(
@@ -559,7 +571,7 @@ public partial class SingBoxManager
         var staged = StageConfig(json);
         try
         {
-            return RestartCore(staged, mayReplaceTunnel, retainLeaseOnFailure);
+            return RestartCore(staged, mayReplaceTunnel, retainLeaseOnFailure, DualStackMonitor.Plan.Read(json));
         }
         finally
         {
@@ -577,7 +589,7 @@ public partial class SingBoxManager
     }
 
     private bool RestartCore(string? stagedConfig = null, Func<bool>? mayReplaceTunnel = null,
-        bool retainLeaseOnFailure = false)
+        bool retainLeaseOnFailure = false, DualStackMonitor.Plan? newPlan = null)
     {
         // A stale HealthMonitor restart continuation can arrive after Dispose: never relaunch a disposed manager.
         if (Volatile.Read(ref _disposed) != 0)
@@ -620,7 +632,7 @@ public partial class SingBoxManager
             }
 
             var exePath = RuntimeExecutablePath;
-            LaunchProcess(exePath, stagedConfig, mayReplaceTunnel);
+            LaunchProcess(exePath, stagedConfig, mayReplaceTunnel, stagedConfig == null ? _pathPlan : newPlan);
             if (_handle is null)
             {
                 State = SingBoxState.Failed;
@@ -715,7 +727,7 @@ public partial class SingBoxManager
         }
     }
 
-    private void LaunchProcess(string exePath, string? stagedConfig, Func<bool>? mayLaunchTunnel)
+    private void LaunchProcess(string exePath, string? stagedConfig, Func<bool>? mayLaunchTunnel, DualStackMonitor.Plan? plan)
     {
         LastCrashWasTunOrphan = false;
         LastCrashWasLinuxTunPermissionFailure = false;
@@ -866,6 +878,8 @@ public partial class SingBoxManager
 
         State = SingBoxState.Running;
         _logger.Information("[SingBoxManager] sing-box started (PID {Pid})", startedHandle.Pid);
+        _pathPlan = plan;
+        if (plan != null) _pathMonitor = new DualStackMonitor(plan, _logger);
         Started?.Invoke(startedHandle.Pid);
     }
 

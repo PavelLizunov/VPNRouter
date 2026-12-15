@@ -142,6 +142,44 @@ public static partial class ConfigGenerator
         return FinalizeOutbounds(outbounds, isSuperStrict);
     }
 
+    // Keep the original VPN as the safe default while the controller tests IPv6.
+    // Never expand a shared entry hop: only an exit owns a route selector.
+    private static void ExpandDualStackRoutes(List<SingBoxOutbound> outbounds)
+    {
+        int count = outbounds.Count;
+        for (int i = 0; i < count; i++)
+        {
+            var original = outbounds[i];
+            if (original.Tag == "chain-entry" || original.Type != "vless" ||
+                original.SourceServer is not { DirectIpv6: not null } row ||
+                DualStackRoutes.Alternate(row) is not { } alternate) continue;
+
+            var tag = original.Tag;
+            var prefix = $"vpnrouter-path-{i}";
+            original.Tag = prefix + "-base";
+            var direct = BuildVlessOutbound(alternate, prefix + "-ipv6");
+            direct.SourceServer = row;
+            if (original.DomainResolver == null) direct.DomainResolver = null;
+            outbounds[i] = new SingBoxOutbound
+            {
+                Type = "selector", Tag = tag, Outbounds = [original.Tag, direct.Tag],
+                SourceServer = row, InterruptExistConnections = false
+            };
+            outbounds.Add(original);
+            outbounds.Add(direct);
+        }
+    }
+
+    internal static IEnumerable<SingBoxOutbound> VerificationChain(VlessServerEntry target)
+    {
+        if (target.PairHop is not { } upstream || DualStackRoutes.Alternate(target) == null ||
+            !string.IsNullOrEmpty(upstream.DetourVia) ||
+            !string.Equals(upstream.OutboundId, target.DetourVia, StringComparison.OrdinalIgnoreCase) ||
+            !SubscriptionChainSelection.IsUsableChainUpstream(upstream))
+            throw new InvalidOperationException(DeepVerifyConstants.DetourNote);
+        return BuildChainedOutbounds([target, upstream], [target], isSuperStrict: true);
+    }
+
     private static List<SingBoxOutbound> FinalizeOutbounds(List<SingBoxOutbound> outbounds, bool isSuperStrict)
     {
         if (isSuperStrict)

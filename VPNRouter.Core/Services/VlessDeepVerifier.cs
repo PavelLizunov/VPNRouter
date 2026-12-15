@@ -148,7 +148,20 @@ public sealed class VlessDeepVerifier
     {
         var protocol = (entry.Protocol ?? "vless").Trim().ToLowerInvariant();
         ct.ThrowIfCancellationRequested();
-        if (!string.IsNullOrEmpty(entry.DetourVia))
+        if (DualStackRoutes.Alternate(entry) is { } alternate)
+        {
+            using var first = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            first.CancelAfter(TimeSpan.FromMilliseconds(1600));
+            try
+            {
+                var result = await VerifyAsync(alternate, measureBandwidth, localDns, outboundInterface,
+                    forSelection, first.Token).ConfigureAwait(false);
+                if (result.Ok && !first.IsCancellationRequested) return result;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+            ct.ThrowIfCancellationRequested();
+        }
+        if (!string.IsNullOrEmpty(entry.DetourVia) && entry.PairHop == null)
             return DeepVerifyResult.Failed(DeepVerifyConstants.DetourNote, DeepVerifyFailurePhase.UnsupportedByVerifier);
 
         var placeholderField = PlaceholderDefense.Inspect(entry);
@@ -318,6 +331,7 @@ public sealed class VlessDeepVerifier
                     handle.Exited -= OnVerifierExit;
                     if (!handle.HasExited)
                     {
+                        handle.SuppressExitedEvent();
                         handle.Kill(entireProcessTree: true);
                     }
                     handle.Dispose();
@@ -343,7 +357,7 @@ public sealed class VlessDeepVerifier
     {
         if (embedded && udpPort != null)
             throw new InvalidOperationException("Embedded verification requires an authenticated datagram tunnel.");
-        if (s.IsTurnRelay || !string.IsNullOrEmpty(s.DetourVia))
+        if (s.IsTurnRelay || !string.IsNullOrEmpty(s.DetourVia) && s.PairHop == null)
             throw new InvalidOperationException(DeepVerifyConstants.DetourNote);
         var protocol = (s.Protocol ?? "vless").Trim().ToLowerInvariant();
         var dnsTag = protocol == "vmess" ? "local-dns" : "dns-google";
@@ -351,7 +365,12 @@ public sealed class VlessDeepVerifier
         JsonNode? awgEndpoint = null;
 
         var outboundsArray = new JsonArray();
-        if (protocol == "dnstt")
+        if (!string.IsNullOrEmpty(s.DetourVia))
+        {
+            foreach (var item in ConfigGenerator.VerificationChain(s))
+                outboundsArray.Add(JsonSerializer.SerializeToNode(item, AppJsonContext.Default.SingBoxOutbound));
+        }
+        else if (protocol == "dnstt")
         {
             foreach (var item in ConfigGenerator.BuildDnsttProxyPair(s))
                 outboundsArray.Add(JsonSerializer.SerializeToNode(item, AppJsonContext.Default.SingBoxOutbound));

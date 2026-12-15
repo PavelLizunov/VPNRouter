@@ -96,7 +96,7 @@ public class VlessConfig
         if (!string.IsNullOrEmpty(active.DetourVia))
             return WithRequiredHop(active, all);
 
-        if (IsExactActiveServer(active) && !AutoSelectBestServer) return [active];
+        if ((active.DirectIpv6 != null || IsExactActiveServer(active)) && !AutoSelectBestServer) return [active];
 
         if (active.Dnstt != null || active.IsTurnRelay || active.RequiresSingleOutbound() ||
             (!AutoSelectBestServer && (active.IsNativeTransport ||
@@ -115,6 +115,14 @@ public class VlessConfig
     internal static List<VlessServerEntry> WithRequiredHop(VlessServerEntry active, IEnumerable<VlessServerEntry> servers)
     {
         if (string.IsNullOrEmpty(active.DetourVia)) return [active];
+
+        if (active.DirectIpv6 != null)
+        {
+            var hop = active.PairHop;
+            return hop != null && servers.Contains(hop) &&
+                string.Equals(hop.OutboundId, active.DetourVia, StringComparison.OrdinalIgnoreCase) &&
+                string.IsNullOrEmpty(hop.DetourVia) ? [active, hop] : [active];
+        }
 
         var upstreams = servers.Where(server =>
             string.IsNullOrEmpty(server.DetourVia) &&
