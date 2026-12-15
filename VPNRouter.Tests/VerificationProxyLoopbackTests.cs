@@ -17,6 +17,126 @@ public sealed class VerificationProxyLoopbackTests
         WithOwnedProxyAsync((_, _) => Task.CompletedTask, prepareConfig: SingBoxManager.WithPkexecMemoryTarget);
 
     [Fact]
+    public async Task LosingIpv6RestoresHttpsThroughTheOriginalVlessEntry()
+    {
+        Assert.SkipUnless(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("VPNROUTER_TEST_VERIFIER_RUNTIME")),
+            "Requires the verified sing-box fixture");
+        using var v4 = new TcpListener(IPAddress.Loopback, 0);
+        using var v6 = new TcpListener(IPAddress.IPv6Loopback, 0);
+        DualStackMonitor.Plan? plan = null;
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddIpAddress(IPAddress.Loopback);
+        request.CertificateExtensions.Add(names.Build());
+        using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddHours(1));
+
+        await WithOwnedProxyAsync(async (_, ct) =>
+        {
+            Assert.NotNull(plan);
+            var pair = Assert.Single(plan.Pairs);
+            using var http = new HttpClient(new LocalProbeHandler());
+            using var api = new ClashSingBoxApi(http, plan.Endpoint.AbsoluteUri, secret: plan.Secret);
+            Assert.Equal(pair.Original, await api.GetGroupNowAsync(pair.Group, ct));
+
+            async Task CheckRoute(TcpListener destination, bool usingIpv6, string expected)
+            {
+                var probe = ServeLocalHeadAsync(destination, cert, ct);
+                await pair.CheckAsync(api, usingIpv6, ct);
+                Assert.Equal(expected, await api.GetGroupNowAsync(pair.Group, ct));
+                await probe;
+                // A separate request through the parent must reach the same origin.
+                var selected = ServeLocalHeadAsync(destination, cert, ct);
+                Assert.True(await api.GetProxyDelayAsync(pair.Group, DeepVerifyConstants.NoContentProbeUrl, 2000, ct) > 0);
+                await selected;
+            }
+
+            await CheckRoute(v6, false, pair.Ipv6);
+            v6.Stop();
+            await CheckRoute(v4, true, pair.Original);
+            v4.Stop();
+            await pair.CheckAsync(api, false, ct);
+            Assert.Equal(pair.Original, await api.GetGroupNowAsync(pair.Group, ct));
+        }, proxy =>
+        {
+            v4.Start();
+            v6.Start();
+            var uuid = Guid.NewGuid().ToString();
+            var verify = proxy.CreateInbound();
+            var ports = new HashSet<int> { verify["listen_port"]!.GetValue<int>(), ((IPEndPoint)v6.LocalEndpoint).Port };
+            int Port()
+            {
+                int port;
+                do { port = NetPortUtil.FindFreePort(); } while (!ports.Add(port));
+                return port;
+            }
+            var controller = Port();
+            var entry = Port();
+            var original = Port();
+            var alternate = Port();
+            object Inbound(string tag, string listen, int port) => new
+            {
+                type = "vless", tag, listen, listen_port = port, users = new[] { new { uuid } }
+            };
+            object Forward(string inbound, string address, int port) => new
+            {
+                inbound, action = "route", outbound = "fixture", override_address = address, override_port = port
+            };
+            const string primary = "vpnrouter-path-0-base", ipv6 = "vpnrouter-path-0-ipv6";
+            var config = System.Text.Json.JsonSerializer.SerializeToNode(new
+            {
+                log = new { level = "info" },
+                certificate = new { store = "none", certificate = cert.ExportCertificatePem() },
+                experimental = new { clash_api = new { external_controller = $"127.0.0.1:{controller}",
+                    secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)) } },
+                inbounds = new object[] { verify, Inbound("entry", "127.0.0.1", entry),
+                    Inbound("v4", "127.0.0.1", original), Inbound("v6", "::1", alternate) },
+                outbounds = new object[]
+                {
+                    new { type = "selector", tag = "proxy", outbounds = new[] { primary, ipv6 } },
+                    // Only the entry can forward this deliberately unused port to the IPv4 exit.
+                    new { type = "vless", tag = primary, server = "127.0.0.1", server_port = Port(), uuid, detour = "chain-entry" },
+                    new { type = "vless", tag = "chain-entry", server = "127.0.0.1", server_port = entry, uuid },
+                    new { type = "vless", tag = ipv6, server = "::1", server_port = alternate, uuid },
+                    new { type = "direct", tag = "fixture" }
+                },
+                route = new { final = "proxy", rules = new[]
+                {
+                    Forward("entry", "127.0.0.1", original),
+                    Forward("v4", "127.0.0.1", ((IPEndPoint)v4.LocalEndpoint).Port),
+                    Forward("v6", "::1", ((IPEndPoint)v6.LocalEndpoint).Port)
+                } }
+            })!.AsObject();
+            plan = DualStackMonitor.Plan.Read(config.ToJsonString());
+            return config;
+        });
+    }
+
+    // Substitute the origin before the controller sees the request. All traffic stays on loopback.
+    private sealed class LocalProbeHandler() : DelegatingHandler(ClashSingBoxApi.CreateControllerHandler())
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsolutePath.EndsWith("/delay", StringComparison.Ordinal))
+                request.RequestUri = new UriBuilder(uri) { Query = "timeout=1400&url=https%3A%2F%2F127.0.0.1%2Fready" }.Uri;
+            return base.SendAsync(request, ct);
+        }
+    }
+
+    private static async Task ServeLocalHeadAsync(TcpListener origin, X509Certificate2 cert, CancellationToken ct)
+    {
+        using var connection = await origin.AcceptTcpClientAsync(ct);
+        using var stream = new SslStream(connection.GetStream());
+        await stream.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = cert }, ct);
+        using var reader = new StreamReader(stream, leaveOpen: true);
+        Assert.Equal("HEAD /ready HTTP/1.1", await reader.ReadLineAsync(ct));
+        while (await reader.ReadLineAsync(ct) is { Length: > 0 }) { }
+        await Task.Delay(10, ct); // sing-box reports whole milliseconds, zero means unavailable.
+        await stream.WriteAsync("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"u8.ToArray(), ct);
+    }
+
+    [Fact]
     public Task OwnedProxyDeliversHttpsWithIndependentDestinationTrust() => WithOwnedProxyAsync(async (proxy, ct) =>
     {
         var now = DateTimeOffset.UtcNow;

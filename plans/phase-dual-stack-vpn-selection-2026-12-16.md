@@ -37,3 +37,9 @@ Worker preflight: Darwin arm64 10 CPUs, load 1.29/1.27/1.24, 65907 free and 3491
 At 4aff64c0 eight of nine checks succeeded, including Android compile, macOS, headless and Linux Release (5781 passed, 119 skipped in the main run). Windows reported four failures in TunAdapterPnpSettleGateTests. Repair the shared reflection call to pass a null path plan for its single-route fixture. Keep all assertions for adapter readiness and launch ordering. Recheck the Windows job and branch checks.
 
 Verified the four parameters against the current implementation and checked all reflection references. Only the common test helper needed updating. Windows rerun pending.
+
+## Local VLESS transport verification
+
+All nine checks passed on 50a33e4a, including 6053 passed and 52 skipped on Windows. The existing pair tests separately exercise the selector policy and validate generated config. Add a pinned-runtime loopback test in the existing verification fixture. Exercise real controller selection, HTTPS through IPv6 and fallback through a two-hop IPv4 route after losing the IPv6 destination. Keep the controller, VLESS listeners and test destinations local. Use temporary identities and test-only trust. Confirm the proxy itself carries requests on each selected route. Run in the existing Linux CI job.
+
+Added the loopback fixture using the existing pinned child harness. The test rewrites only the probe destination to a local HTTPS origin, reads the selected outbound from the real controller and checks an independent parent request on each path. After both origins stop the original route must remain selected. Local diff check passed. Branch CI pending.
