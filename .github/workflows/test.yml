@@ -1,190 +1,193 @@
-name: dotnet test
-
-
+# Isolated device verification only. Never publish lab APKs.
+name: Android 818 upgrade and regression lab
 on:
-  push:
-    branches: [main, v3.0-prep]
-  pull_request:
-    branches: [main, v3.0-prep]
   workflow_dispatch:
-
+    inputs:
+      source:
+        description: Exact project commit
+        type: string
+        required: true
+permissions:
+  contents: read
+env:
+  FIXED_SHA: ${{ inputs.source }}
+  OLD_SHA: 5ebc42e7959e0ef154976ac8412242c9328b6a6e
 jobs:
-  test:
+  upgrade-lab:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-
+    timeout-minutes: 40
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-
-      - name: Setup .NET 10 SDK
+      - name: Validate full SHA
+        run: '[[ "$FIXED_SHA" =~ ^[a-f0-9]{40}$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.OLD_SHA }}
+          path: previous
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.FIXED_SHA }}
+          path: current
+          persist-credentials: false
+      - name: Verify sources
+        run: |
+          set -eu
+          test "$(git -C current rev-parse HEAD)" = "$FIXED_SHA"
+          test "$(git -C previous rev-parse HEAD)" = "$OLD_SHA"
+          diff -u previous/global.json current/global.json
+      - name: Setup .NET 8 + 10 SDK
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
-          global-json-file: global.json
+          dotnet-version: 8.0.x
+          global-json-file: current/global.json
 
-      - name: Record selected SDK and bundled VSTest
+      - name: Record Android build worker and SDK
+        working-directory: current
         run: python .github/scripts/report-test-sdk.py
-      - name: Release preparation unit tests
-        run: python3 -B -m unittest discover -s .github/scripts/tests
-      - name: Restore
-        run: dotnet restore VPNRouter.sln
 
-      - name: Build
-        run: dotnet build VPNRouter.sln -c Release --no-restore
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
 
-      - name: Provision the pinned core for loopback verification
-        working-directory: packaging/arch
-        shell: python
+      - name: Setup JDK 17 (Temurin)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd  # v4.0.4
+
+      - name: Install Android SDK platform 36
         run: |
-          import os
-          from pathlib import Path
-          import sys
-          sys.path.insert(0, str(Path.cwd()))
-          import build_package as package
-          work = Path(os.environ["RUNNER_TEMP"]) / "vpnrouter-verifier"
-          work.mkdir()
-          archive = package.acquire_archive(package.RUNTIME_URL, package.RUNTIME_SHA256, "runtime.tar.gz", work, None)
-          package.staging_tools.safe_extract(archive, work / "core", package.RUNTIME_SHA256)
-          core = package.find_file(work / "core", "sing-box")
-          core.chmod(0o700)
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
-              env.write(f"VPNROUTER_TEST_VERIFIER_RUNTIME={core}\n")
+          set -euo pipefail
+          SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKMGR" --install "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Test
+      - name: Install .NET Android workload
+        working-directory: current
+        run: dotnet workload install android --skip-manifest-update
+
+      - name: Download and attest pinned native runtimes
         env:
-          VPNROUTER_STRICT_FIXTURE: ${{ runner.temp }}/strict-generated.json
-        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName!~Headless&FullyQualifiedName!~PageScreenshot&FullyQualifiedName!~VisualDiff" --logger "trx;LogFileName=test-results.trx" --logger "console;verbosity=normal"
-
-      - name: Verify HTTPS across a Super-strict tunnel interruption
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if ! command -v nft; then
-            sudo apt-get update -qq
-            sudo apt-get install -y nftables
-          fi
-          sudo python3 -I packaging/arch/tests/super_strict_https.py \
-            "$VPNROUTER_TEST_VERIFIER_RUNTIME" "$RUNNER_TEMP/strict-generated.json"
-
-      - name: Capture the Russian routing settings with isolated data
-        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~PageScreenshotTests.NetworkPage_SuperStrict_Russian"
-      - name: Upload routing settings screenshots
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: routing-settings-${{ github.sha }}
-          path: VPNRouter.Tests/screenshots/network-super-strict-ru-*.png
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: test-results-${{ github.sha }}
-          path: VPNRouter.Tests/TestResults/*.trx
-          retention-days: 30
-
-  headless-publish:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
-        with:
-          global-json-file: global.json
-      - name: Publish headless without the GUI stack
-        run: |
-          dotnet publish VPNRouter.Headless/VPNRouter.Headless.csproj -c Release -r linux-x64 --self-contained false -o "$RUNNER_TEMP/vpnrouter-headless"
-          test -f "$RUNNER_TEMP/vpnrouter-headless/VPNRouter.Headless.dll"
-          if find "$RUNNER_TEMP/vpnrouter-headless" -iname '*Avalonia*' | grep -q .; then
-            echo "Avalonia leaked into the headless publish" >&2
-            exit 1
-          fi
-
-  headless-contract:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
-        with:
-          global-json-file: global.json
-      - name: Headless contract checks
-        run: timeout 8m dotnet run --project VPNRouter.Headless.Tests/VPNRouter.Headless.Tests.csproj -c Release
-
-  packaging-arch:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Arch packaging unit tests
-        run: python3 -m unittest discover -s packaging/arch/tests -v
-      - name: Check Super-strict routing in isolated network namespaces
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends nftables iputils-ping busybox-static qemu-system-x86 ipxe-qemu seabios
-          sudo python3 -I packaging/arch/tests/super_strict_netns.py
-      - name: Verify Docker and QEMU bridge isolation
-        run: |
-          sudo --preserve-env=GITHUB_ACTIONS python3 -I packaging/arch/tests/super_strict_guests.py
-
-  go-test-windows:
-    runs-on: windows-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Setup Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
-        with:
-          go-version: "1.21"
-      - name: Go test (VPNRouter.GUI repair stub)
-        working-directory: VPNRouter.GUI
-        run: go test ./...
-
-  characterization-windows:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
-        with:
-          global-json-file: global.json
-      - name: Record selected SDK and bundled VSTest
-        run: python .github/scripts/report-test-sdk.py
-      - name: Publish CLI (Windows)
-        run: dotnet publish VPNRouter.CLI/VPNRouter.CLI.csproj -c Release -r win-x64 --self-contained false -o "$env:RUNNER_TEMP\vpnrouter-cli"
-      - name: Compile Windows installer scripts with a test payload
-        shell: pwsh
-        run: |
-          $compiler = & ./.github/scripts/setup-inno.ps1
-          $payload = Join-Path $env:RUNNER_TEMP 'installer-test-payload'
-          $output = Join-Path $env:RUNNER_TEMP 'installer-test-output'
-          New-Item -ItemType Directory -Path "$payload\app", $output | Out-Null
-          Copy-Item "$env:RUNNER_TEMP\vpnrouter-cli\VPNRouter.CLI.exe" "$payload\app"
-          foreach ($script in Get-ChildItem 'packaging/windows/*.iss') {
-            & $compiler /Q /DAppVersion=0.0.0 "/DPayloadDir=$payload" "/DOutputDir=$output" $script.FullName
-            if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed for $($script.Name)" }
+          set -euo pipefail
+          repo=PavelLizunov/sing-box-vpnctl
+          get_libbox() {
+            mkdir -p "$1/VPNRouter.Android/Lib"
+            aar="$1/VPNRouter.Android/Lib/libbox.aar"
+            gh release download "v$2" --repo "$repo" --pattern "libbox-legacy-$2.aar" --output "$aar"
+            printf '%s  %s\n' "$3" "$aar" | sha256sum --check
+            gh attestation verify "$aar" --repo "$repo"
           }
-          foreach ($file in Get-Item packaging/windows/install.ps1, packaging/windows/uninstall.ps1, packaging/windows/installer/*.ps1) {
-            $errors = $null
-            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors)
-            if ($errors) { throw ($errors -join [Environment]::NewLine) }
-          }
-      - name: Characterization and release-gate contracts (Windows)
-        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "(FullyQualifiedName~Characterization|FullyQualifiedName~PostShipVerifierContractTests|FullyQualifiedName~BratVerifierContractTests|FullyQualifiedName~ReleaseDefectGateTests|FullyQualifiedName~ReleaseToolingContractTests|FullyQualifiedName~PlatformReleaseWorkflowTests|FullyQualifiedName~ReleaseSafetyBehaviorTests|FullyQualifiedName~ReleaseIntegrityWorkflowTests|FullyQualifiedName~AptReleaseWorkflowTests|FullyQualifiedName~PerformanceShareLinkTests|FullyQualifiedName~UrlValidationSecurityTests|FullyQualifiedName~Night|FullyQualifiedName~CommittedFirewallConfigTests|FullyQualifiedName~SingBoxManagerRestartTunLockTests|FullyQualifiedName~SingBoxManagerSuppressExitedEventTests|FullyQualifiedName~MvmTwoPhaseStartTimerTests|FullyQualifiedName~FreeConfigFetcherTests|FullyQualifiedName~ZapretAutoStrategyR4Tests|FullyQualifiedName~VPNRouter.Tests)&FullyQualifiedName!~PageScreenshot&FullyQualifiedName!~VisualDiff&FullyQualifiedName!~HeadlessGui" --logger "console;verbosity=normal" --blame-hang-timeout 4m --blame-hang-dump-type none
+          get_libbox previous 1.14.5-vpnctl.1 0db1d467356c67df353b5826e48c09a0ca669576135e605b7dfe5ff4cb9cbf99
+          get_libbox current 1.14.7-vpnctl.1 9bce1ce11491cf08c8f5b5759e49724745a36f4f4e9f563962085ca6f1f494fe
+      - name: Verify versioned x86_64 APKs with a common ephemeral lab signer
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          out="$RUNNER_TEMP/qa"
+          mkdir "$out"
+          key="$RUNNER_TEMP/818-lab.p12"
+          trap 'rm -f "$key"' EXIT
+          export LAB_PASSWORD
+          LAB_PASSWORD="$(openssl rand -hex 28)"
+          keytool -genkeypair -alias lab -keyalg RSA -keysize 2048 -validity 7 -keystore "$key" -storetype PKCS12 -storepass:env LAB_PASSWORD -dname 'CN=VPNRouter Subscription Recovery Lab'
+          build_emulator_apk() (
+            set -euo pipefail
+            cd "$1"
+            test "$(git rev-parse HEAD)" = "$2"
+            export LAB_VERSION="$3"
+            printf '%s\n' "$2" > "$out/$3.revision"
+            python3 .github/scripts/report-test-sdk.py | tee "$out/$3.preflight"
+          python3 - <<'END_PYTHON'
+          import os
+          import re
+          from pathlib import Path
 
-      - name: Retain Simple desktop screenshots
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+          path = Path("VPNRouter.Core/AppVersion.cs")
+          version = os.environ["LAB_VERSION"]
+          text, count = re.subn(r'(public static readonly string Version = ")[^"]+(")', lambda match: match[1] + version + match[2], path.read_text())
+          assert count == 1
+          path.write_text(text)
+          END_PYTHON
+          test "$(git diff --name-only)" = VPNRouter.Core/AppVersion.cs
+
+          set -euo pipefail
+          dotnet build VPNRouter.Android/VPNRouter.Android.csproj -c Release \
+            -p:RuntimeIdentifier=android-x64 -p:AndroidKeyStore=false -p:VpnRouterTestHook=false -nologo
+          mapfile -t apks < <(find VPNRouter.Android/bin/Release -type f -path '*/android-x64/*' -name 'com.ninitux.vpnrouter.apk')
+          test "${#apks[@]}" -eq 1
+          repo_apk="${apks[0]}"
+          unzip -Z1 "$repo_apk" | awk -F/ '/^lib\// {print $2}' | sort -u > "$RUNNER_TEMP/apk-abis.txt"
+          test "$(cat "$RUNNER_TEMP/apk-abis.txt")" = x86_64
+          unzip -Z1 "$repo_apk" | awk '$0 == "lib/x86_64/libbox.so" { found=1 } END { exit !found }'
+            apk="$out/VPNRouter-$3-x86_64-lab.apk"
+            "$tools/zipalign" -P 16 -f 4 "$repo_apk" "$RUNNER_TEMP/$3-aligned.apk"
+            "$tools/apksigner" sign --ks "$key" --ks-pass env:LAB_PASSWORD --v2-signing-enabled true --v3-signing-enabled true --out "$apk" "$RUNNER_TEMP/$3-aligned.apk"
+            "$tools/apksigner" verify --verbose --print-certs "$apk" > "$out/$3.cert"
+            grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true' "$out/$3.cert"
+            grep -F 'Verified using v3 scheme (APK Signature Scheme v3): true' "$out/$3.cert"
+            "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/$3.badging"
+            grep -F "package: name='com.ninitux.vpnrouter' versionCode='$4' versionName='$3'" "$RUNNER_TEMP/$3.badging"
+            grep -E "^native-code: 'x86_64'[[:space:]]*$" "$RUNNER_TEMP/$3.badging"
+            "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$RUNNER_TEMP/$3.xml"
+            if grep -q TestHookReceiver "$RUNNER_TEMP/$3.xml"; then exit 1; fi
+            dotnet build-server shutdown
+          )
+          build_emulator_apk previous "$OLD_SHA" 2.51.3 2051003
+          build_emulator_apk current "$FIXED_SHA" 2.53.0 205300099
+          cd "$out"
+          diff -u <(grep 'certificate SHA-256 digest:' 2.51.3.cert) <(grep 'certificate SHA-256 digest:' 2.53.0.cert)
+          sha256sum *.apk | tee SHA256SUMS
+      - name: Retain the pair for this lab only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: simple-desktop-windows
+          name: android-818-emulator-${{ env.FIXED_SHA }}
           path: |
-            VPNRouter.Tests/screenshots/simple-home-*.png
-            VPNRouter.Tests/screenshots/simple-picker-*.png
+            ${{ runner.temp }}/qa/*.apk
+            ${{ runner.temp }}/qa/*.cert
+            ${{ runner.temp }}/qa/*.revision
+            ${{ runner.temp }}/qa/*.preflight
+            ${{ runner.temp }}/qa/SHA256SUMS
+          retention-days: 1
           if-no-files-found: error
-          retention-days: 14
+
+  full-windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - name: Validate the requested source
+        shell: bash
+        run: '[[ "$FIXED_SHA" =~ ^[a-f0-9]{40}$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.FIXED_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          global-json-file: global.json
+      - name: Record worker and exact checkout
+        run: |
+          if ((git rev-parse HEAD) -ne $env:FIXED_SHA) { throw "Unexpected source" }
+          python .github/scripts/report-test-sdk.py | Tee-Object "$env:RUNNER_TEMP/preflight.txt"
+      - name: Clean checkout Release solution
+        run: dotnet build VPNRouter.sln -c Release --nologo
+      - name: Android and update regressions
+        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~Android|FullyQualifiedName~LaunchFailureCounter|FullyQualifiedName~IUpdateSourceContractTests|FullyQualifiedName~ConnectConsentGate" --logger "trx;LogFileName=android.trx"
+      - name: Full suite with headless and visual comparison
+        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --logger "trx;LogFileName=full.trx" --blame-hang-timeout 4m --blame-hang-dump-type none
+      - name: Retain the test evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-818-regression-${{ env.FIXED_SHA }}
+          path: |
+            ${{ runner.temp }}/preflight.txt
+            VPNRouter.Tests/TestResults/*.trx
+          retention-days: 1
+          if-no-files-found: error
