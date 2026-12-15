@@ -589,6 +589,8 @@ public partial class AndroidApp
     {
         if (_serverInput == null) return;
         var saved = AndroidStorage.SavedServerInput();
+        if (saved.Length == 0 && AndroidStorage.SubscriptionRetryInput() is { } retry && !HasSavedSimpleConfig())
+            saved = retry;
         var text = AndroidSubscriptionRefresh.RebindSimpleInput(_serverInput.Text, preserveEdit ? _boundServerInput : null, saved);
         if (_serverInput.Text != text) _serverInput.Text = text;
         _boundServerInput = saved;

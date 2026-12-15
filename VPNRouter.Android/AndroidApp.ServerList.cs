@@ -600,13 +600,13 @@ public partial class AndroidApp
     {
         var sub = _srvCurrentSub;
         if (sub is null || sub.Servers is null || sub.Servers.Count == 0) return;
-        var subs = AndroidStorage.GetSubscriptions();
-        var current = subs.Find(f => f != null && f.Id == sub.Id && f.Url == sub.Url);
-        var selected = AndroidStorage.SelectedSubscriptionRow()?.In(current);
-        if (selected == null) return;
-        current!.Servers.Remove(selected);
-        _subs = subs;
-        SaveSubscriptionEdits();
+        var selection = AndroidStorage.SelectedSubscriptionRow();
+        if (selection == null) return;
+        SaveSubscriptionEdits(feeds =>
+        {
+            var current = feeds.Find(f => f.Id == sub.Id && f.Url == sub.Url);
+            return selection.In(current) is { } row && current!.Servers.Remove(row);
+        });
     }
 
     private void OnSrvAddClicked()
@@ -625,29 +625,24 @@ public partial class AndroidApp
             return;
         }
 
-        var subs = AndroidStorage.GetSubscriptions();
-        var sub = _srvCurrentSub;
-        if (sub is null)
+        var open = _srvCurrentSub;
+        if (!SaveSubscriptionEdits(feeds =>
         {
-            sub = subs.Find(IsManualServerList);
-            if (sub is null)
+            var manual = open == null || IsManualServerList(open);
+            var current = manual ? feeds.Find(IsManualServerList)
+                : feeds.Find(feed => feed.Id == open!.Id && feed.Url == open.Url);
+            if (current == null)
             {
-                sub = new SubscriptionEntry { Name = "Manual", Url = string.Empty, Enabled = true };
-                subs.Add(sub);
+                if (!manual) return false;
+                current = new SubscriptionEntry { Name = "Manual", Url = string.Empty, Enabled = true };
+                feeds.Add(current);
             }
-            _srvCurrentSub = sub;
-        }
-        sub.Servers ??= new List<VlessServerEntry>();
-        sub.Servers.AddRange(parsedRows);
+            current.Servers ??= [];
+            current.Servers.AddRange(parsedRows);
+            return true;
+        })) return;
 
-        var idx = subs.FindIndex(s =>
-            string.Equals(s.Id, sub.Id, StringComparison.OrdinalIgnoreCase));
-        if (idx >= 0)
-            subs[idx] = sub;
-        else
-            subs.Add(sub);
-        AndroidStorage.SetSubscriptions(subs);
-
+        _srvCurrentSub ??= _subs.Find(IsManualServerList);
         _srvVlessUriInput.Text = string.Empty;
         RebuildServerList();
     }
@@ -1291,8 +1286,7 @@ public partial class AndroidApp
     }
 
     private static bool IsManualServerList(SubscriptionEntry? sub) =>
-        sub is not null && string.IsNullOrEmpty(sub.Url) &&
-        string.Equals(sub.Name, "Manual", StringComparison.OrdinalIgnoreCase);
+        AndroidSubscriptionRefresh.IsManualServerList(sub);
 
     private void RefreshServerListLocalizedStrings()
     {

@@ -14,12 +14,13 @@ public sealed class AndroidProfileSummaryTests
         {
             new() { Name = "private-feed", Url = "private-address", Servers = [row, null!, row] },
             null,
-            new() { Enabled = false, Servers = [row] },
+            new() { Name = "Manual", Url = "other-private-address", Enabled = false, Servers = [row] },
+            new() { Name = "Manual", Url = "", Servers = [row, null!, row] },
         };
-        var summary = AndroidProfileSummary.Read(null, JsonSerializer.Serialize(feeds), true, JsonSerializerOptions.Default);
+        var summary = AndroidProfileSummary.Read("[{}]", JsonSerializer.Serialize(feeds), true, JsonSerializerOptions.Default);
 
-        Assert.Equal(new AndroidProfileSummary(0, 2, 3), summary);
-        Assert.Equal("Standalone servers: 0\nSubscriptions: 2\nCached subscription servers: 3", summary.Describe());
+        Assert.Equal(new AndroidProfileSummary(3, 2, 3), summary);
+        Assert.Equal("Standalone servers: 3\nSubscriptions: 2\nCached subscription servers: 3", summary.Describe());
     }
 
     [Theory]

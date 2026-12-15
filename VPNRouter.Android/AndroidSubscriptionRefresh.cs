@@ -18,6 +18,7 @@ internal static class AndroidSubscriptionRefresh
     internal const string StandaloneServers = "servers_json";
     internal const string SelectedName = "selected_server_name";
     internal const string SubscriptionUrl = "subscription_url";
+    internal const string PendingInputId = "pending_subscription_input_id";
     internal const string SelectedFeedId = "selected_subscription_id";
     internal const string SelectedFeedRow = "selected_subscription_row";
     internal const string FeedSelection = "subscription_selection_mode";
@@ -62,12 +63,29 @@ internal static class AndroidSubscriptionRefresh
     internal static List<SubscriptionEntry> NormalizeSubscriptions(IEnumerable<SubscriptionEntry?>? entries) =>
         entries?.OfType<SubscriptionEntry>().ToList() ?? [];
 
+    internal static bool IsManualServerList(SubscriptionEntry? sub) =>
+        sub != null && string.IsNullOrEmpty(sub.Url) &&
+        string.Equals(sub.Name, "Manual", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsSubscriptionUrl(string? url) =>
+        !string.IsNullOrWhiteSpace(url) && !url.Any(char.IsWhiteSpace) &&
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) && uri.Host.Length != 0;
+
+    // Only the explicit first-entry draft may reappear in the editor. It is
+    // never an active source and has no authority to start a tunnel on its own.
+    internal static string? RetryInput(string? id, List<SubscriptionEntry> feeds) =>
+        string.IsNullOrEmpty(id) ? null :
+        feeds.Find(feed => feed is { Enabled: false, CacheRejected: false } &&
+            feed.Id == id && IsSubscriptionUrl(feed.Url))?.Url;
+
     private static Dictionary<string, string?> SelectionReset()
     {
         var changes = new Dictionary<string, string?>
         {
             [ConfigMode] = null, [CustomJson] = null, [CustomName] = null,
             [ManualUri] = null, [SubscriptionUrl] = null,
+            [PendingInputId] = null,
             [StandaloneServers] = null, [LegacyManualOwner] = null, [SelectedName] = null,
             [SelectedFeedId] = null, [SelectedFeedRow] = null, [FeedSelection] = null,
             [UiCommand] = null, [SupersededSelection] = null,
@@ -155,7 +173,7 @@ internal static class AndroidSubscriptionRefresh
     // The caller holds the preference transaction through read, selection check and commit.
     internal static bool Save(SubscriptionEntry refreshed, bool rejected, string? selectingCommand,
         Func<string, string?> read, Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options,
-        string? importRevision, bool legacyPin = false)
+        string? importRevision, bool legacyPin = false, bool selectionWithdrawn = false)
     {
         if (read(ImportRevision) != importRevision)
             throw new InvalidOperationException("Subscription changed during refresh.");
@@ -177,7 +195,7 @@ internal static class AndroidSubscriptionRefresh
 
         var affected = subscriptions.Where(s => AppliesTo(s, refreshed, rejected)).ToList();
         if (affected.Count == 0) throw new InvalidOperationException("Subscription changed during refresh.");
-        bool superseded = selectingCommand != null && !IsCurrentSelection(selectingCommand, read);
+        bool superseded = selectingCommand != null && (selectionWithdrawn || !IsCurrentSelection(selectingCommand, read));
         var retainedUri = ReadRetainedManualUri(read);
         bool retiredManual = IsRetiredUri(retainedUri);
         var retiredPin = ReadMode(read) == "subscribe" && retainedUri == null
@@ -267,6 +285,8 @@ internal static class AndroidSubscriptionRefresh
             updates[SupersededSelection] = resolved;
         if (rejected)
         {
+            if (read(PendingInputId) is { } pending && affected.Any(feed => feed.Id == pending))
+                updates[PendingInputId] = null;
             var prefix = CacheSource(refreshed.Url) + ":";
             var allowed = new Lazy<HashSet<string>>(() => CacheRoutes(refreshed.Servers));
             bool Revokes(string sources) => sources.Split('\n').Any(source => source.StartsWith(prefix, StringComparison.Ordinal) &&
@@ -338,6 +358,7 @@ internal static class AndroidSubscriptionRefresh
         updates[StandaloneServers] = JsonSerializer.Serialize(servers, options);
         updates[SelectedName] = target.Name;
         updates[ManualUri] = targetUri;
+        updates[PendingInputId] = null;
         updates[LegacyManualOwner] = null;
         updates[SubscriptionUrl] = null;
         updates[ConfigMode] = "manual";
@@ -385,6 +406,7 @@ internal static class AndroidSubscriptionRefresh
         var updates = new Dictionary<string, string?>
         {
             [ManualUri] = null,
+            [PendingInputId] = null,
             [LegacyManualOwner] = null,
             [ConfigMode] = "subscribe",
         };
@@ -412,6 +434,7 @@ internal static class AndroidSubscriptionRefresh
     private static void SelectManualRow(Dictionary<string, string?> updates, List<VlessServerEntry> servers,
         VlessServerEntry server, string uri, JsonSerializerOptions options)
     {
+        updates[PendingInputId] = null;
         var index = VPNRouter.Core.Services.FreeConfigs.FreeConfigSelection.SelectOrAdd(servers, server);
         updates[SelectedFeedId] = null;
         updates[SelectedFeedRow] = null;
@@ -444,6 +467,7 @@ internal static class AndroidSubscriptionRefresh
     private static void SelectFeedRow(Dictionary<string, string?> updates, SubscriptionEntry feed, VlessServerEntry? row,
         string selection = DefaultSelection)
     {
+        updates[PendingInputId] = null;
         BindFeed(updates, feed, row);
         updates[FeedSelection] = selection;
         updates[ManualUri] = null;
@@ -476,10 +500,47 @@ internal static class AndroidSubscriptionRefresh
         return commit(changes);
     }
 
-    internal static void SaveRegistrations(List<SubscriptionEntry> previous, List<SubscriptionEntry> next, string mode,
+    // Hold the same preference monitor as refresh and selection. A detached
+    // screen cannot restore a deleted feed or replace another feed's new cache.
+    internal static bool EditRegistrations(Func<List<SubscriptionEntry>, bool> edit, string? initialInputId,
         Func<string, string?> read, Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options)
     {
+        var json = read(Subscriptions);
+        List<SubscriptionEntry> ReadCurrent()
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                return read(SubscriptionUrl) is { Length: > 0 } url
+                    ? [LegacyFeed(url, ReadStandalone(read, options))] : [];
+            // A damaged or unreadable value is not an empty list to overwrite.
+            return NormalizeSubscriptions(JsonSerializer.Deserialize<List<SubscriptionEntry>>(json, options)
+                ?? throw new JsonException());
+        }
+
+        var next = ReadCurrent();
+        // Edits change registrations and row membership, never the row objects.
+        // Capture the previous selection and ownership without reparsing every server.
+        var previous = next.Select(feed => new SubscriptionEntry
+        {
+            Id = feed.Id, Url = feed.Url, Enabled = feed.Enabled, CacheRejected = feed.CacheRejected,
+            Servers = [.. (feed.Servers ?? [])],
+        }).ToList();
+        if (!edit(next)) return false;
+        SaveRegistrations(previous, next, ReadMode(read), read, commit, options, initialInputId);
+        return true;
+    }
+
+    internal static void SaveRegistrations(List<SubscriptionEntry> previous, List<SubscriptionEntry> next, string mode,
+        Func<string, string?> read, Action<IReadOnlyDictionary<string, string?>> commit, JsonSerializerOptions options,
+        string? initialInputId = null)
+    {
         var changes = new Dictionary<string, string?>();
+        if (initialInputId != null && RetryInput(initialInputId, next) != null)
+            changes[PendingInputId] = initialInputId;
+        else if (read(PendingInputId) is { } pending)
+        {
+            var retry = RetryInput(pending, next);
+            if (retry == null || retry != RetryInput(pending, previous)) changes[PendingInputId] = null;
+        }
         foreach (var feed in next)
         {
             if (feed == null || previous.Any(f => f != null && f.Id == feed.Id && f.Url == feed.Url) ||
@@ -488,6 +549,7 @@ internal static class AndroidSubscriptionRefresh
             feed.Servers = [];
             feed.LastServerCount = 0;
             feed.LastRefreshedAt = null;
+            feed.CacheRejected = false;
             feed.UserInfo = null;
         }
         // The legacy single-feed layout stored its rows in the standalone collection.
@@ -502,7 +564,18 @@ internal static class AndroidSubscriptionRefresh
             if (standalone.RemoveAll(row => row != null && owned.Contains(RowIdentity(row))) > 0)
                 changes[StandaloneServers] = JsonSerializer.Serialize(standalone, options);
         }
-        if (mode == "subscribe")
+        // Advanced Add saves before the network request. An empty first response
+        // must still leave Connect with a source to retry, even after a restart.
+        if (mode != "custom" && string.IsNullOrEmpty(read(SubscriptionUrl)) &&
+            string.IsNullOrEmpty(read(ManualUri)) && string.IsNullOrEmpty(read(SelectedName)) &&
+            !previous.Any(feed => feed is { Enabled: true }) &&
+            next.Find(feed => feed is { Enabled: true } && IsSubscriptionUrl(feed.Url)) is { } first &&
+            ReadStandalone(read, options).Count == 0)
+        {
+            SelectFeedRow(changes, first, first.Servers?.FirstOrDefault(IsSupportedExit));
+            changes[SupersededSelection] = read(UiCommand);
+        }
+        else if (mode == "subscribe")
         {
             var retainedManual = ReadRetainedManual(read);
             var previousRow = retainedManual == null ? FindFeedRow(previous, read) : null;
@@ -541,6 +614,7 @@ internal static class AndroidSubscriptionRefresh
         var changes = new Dictionary<string, string?>
         {
             [ImportRevision] = Guid.NewGuid().ToString("N"),
+            [PendingInputId] = null,
             [SupersededSelection] = read(UiCommand),
             [ConfigMode] = mode,
             [Subscriptions] = JsonSerializer.Serialize(feeds, options),
@@ -593,7 +667,7 @@ internal static class AndroidSubscriptionRefresh
         var changes = new Dictionary<string, string?>
         {
             [CustomJson] = raw, [ConfigMode] = "custom", [SupersededSelection] = read(UiCommand),
-            [LegacyManualOwner] = null
+            [LegacyManualOwner] = null, [PendingInputId] = null
         };
         var retired = ReadRetainedManual(read);
         if (retired != null || string.IsNullOrWhiteSpace(read(Subscriptions)) && !string.IsNullOrEmpty(read(SubscriptionUrl)))

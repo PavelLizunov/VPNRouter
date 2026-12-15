@@ -46,7 +46,8 @@ public partial class AndroidApp
         !string.IsNullOrWhiteSpace(AndroidStorage.GetSubscriptionUrl()) ||
         !string.IsNullOrWhiteSpace(AndroidStorage.GetVlessUri()) ||
         !string.IsNullOrWhiteSpace(AndroidStorage.GetCustomConfigJson()) ||
-        AndroidStorage.GetSubscriptions().Count > 0 ||
+        AndroidStorage.GetSubscriptions().Any(feed => feed.Enabled &&
+            (!string.IsNullOrWhiteSpace(feed.Url) || feed.Servers is { Count: > 0 })) ||
         AndroidStorage.GetServers().Count > 0;
 
     private void UpdateInputCardVisibility()
@@ -368,7 +369,7 @@ public partial class AndroidApp
 
         if (lowered.StartsWith("http://") || lowered.StartsWith("https://"))
         {
-            if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri) || string.IsNullOrWhiteSpace(uri.Host))
+            if (!AndroidSubscriptionRefresh.IsSubscriptionUrl(raw))
             {
                 ShowQuickAddError(Localization.SaveStatusUnknown);
                 return;
@@ -385,6 +386,7 @@ public partial class AndroidApp
                 ShowMenuFeedback(Localization.SmpQrSubscriptionFailed);
             }
             UpdateInputCardVisibility();
+            RefreshHomeConnectEnabled();
             return;
         }
 

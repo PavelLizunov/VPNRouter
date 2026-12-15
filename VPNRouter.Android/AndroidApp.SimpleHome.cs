@@ -257,8 +257,11 @@ public partial class AndroidApp
 
     private void RefreshHomeConnectEnabled()
     {
-        if (_ctaConnect != null && _inputCard != null)
-            _ctaConnect.IsEnabled = !_inputCard.IsVisible || !string.IsNullOrWhiteSpace(_serverInput?.Text);
+        if (_ctaConnect == null || _inputCard == null) return;
+        var loading = LoadingSubscription;
+        _ctaConnect.Content = loading ? Localization.SmpQrSubscriptionFetching : Localization.ButtonConnect;
+        _ctaConnect.IsEnabled = !loading && (!_inputCard.IsVisible || !string.IsNullOrWhiteSpace(_serverInput?.Text));
+        if (_advFooterConnectBtn != null) _advFooterConnectBtn.IsEnabled = !loading || MainActivity.IntendedConnected;
     }
 
     private Control BuildHomeSecondaryRows()

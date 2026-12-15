@@ -50,6 +50,10 @@ public static class AndroidStorage
     internal static string SavedServerInput() =>
         AndroidSubscriptionRefresh.SavedServerInput(GetConfigMode(), GetString, GetSubscriptions);
 
+    internal static string? SubscriptionRetryInput() =>
+        GetString(AndroidSubscriptionRefresh.PendingInputId) is { } id
+            ? AndroidSubscriptionRefresh.RetryInput(id, GetSubscriptions()) : null;
+
     internal static string? SubscriptionToRefresh(string input) =>
         AndroidSubscriptionRefresh.SubscriptionToRefresh(input, GetConfigMode(), GetString, GetSubscriptions);
 
@@ -171,6 +175,16 @@ public static class AndroidStorage
         return new List<SubscriptionEntry>();
     }
 
+    internal static bool EditSubscriptions(Func<List<SubscriptionEntry>, bool> edit, string? initialInputId = null)
+    {
+        try
+        {
+            return WithCommandPreferences(prefs => AndroidSubscriptionRefresh.EditRegistrations(edit, initialInputId,
+                key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
+        }
+        catch { return false; }
+    }
+
     public static bool SetSubscriptions(IEnumerable<SubscriptionEntry>? subs)
     {
         try
@@ -240,10 +254,11 @@ public static class AndroidStorage
 
     internal static string? SubscriptionImportRevision => GetString(AndroidSubscriptionRefresh.ImportRevision);
 
-    internal static bool SaveSubscriptionRefresh(SubscriptionEntry entry, bool rejected, string? selectingCommand, string? importRevision) =>
+    internal static bool SaveSubscriptionRefresh(SubscriptionEntry entry, bool rejected, string? selectingCommand,
+        string? importRevision, bool selectionWithdrawn) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.Save(entry, rejected, selectingCommand,
             key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions, importRevision,
-            legacyPin: HasLegacySubscriptionPin(prefs)));
+            legacyPin: HasLegacySubscriptionPin(prefs), selectionWithdrawn: selectionWithdrawn));
 
     private static bool HasLegacySubscriptionPin(ISharedPreferences prefs) =>
         prefs.Contains(KeyAutoSelectBest) && !prefs.GetBoolean(KeyAutoSelectBest, false);

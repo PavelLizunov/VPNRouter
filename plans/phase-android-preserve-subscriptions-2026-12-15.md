@@ -78,10 +78,45 @@ usable rows on a network failure. Count the built-in manual list separately.
 Check the existing recovery options before giving backup advice. Document
 the one-time manual update for the old client without changing asset names.
 
+Use the existing URL editor for manual retrieval while links are still
+present. The disconnected whole-profile import UI would allow an empty file
+to replace saved registrations even if its backup failed. Do not make that
+a recovery path. Add accessible action labels. Verify the manual reset
+copy and scope, active command ownership, first-entry retries and language
+changes. Preserve only an ID pointing at the initial retry in the private
+preferences. A user-disabled subscription must never become a retry by
+inference. Do not include the retry ID or any addresses in diagnostics.
+
+System Back left the app from the menu and Advanced on API 36. Check
+[AvaloniaActivity](https://github.com/AvaloniaUI/Avalonia/blob/12.0.3/src/Android/Avalonia.Android/AvaloniaActivity.cs)
+and its AndroidX callback. Handle its existing BackRequested event for
+both legacy and current Android, respecting already-handled requests.
+Verify closing layers in order and leaving the app from Home only.
+
+On 7b28a66a a first HTTP 503 in Advanced followed by a healthy source
+produced "No server configured" with no retry on Connect. Preserve a
+first explicitly enabled feed as the selected source in an empty profile.
+Keep previous server choices on later additions. Cover changes to the input
+while waiting, including when a new explicit choice hides the old field.
+A withdrawn selection must follow the superseded-response path even when
+the command is still current. A rejection must still revoke outdated rows.
+
+On the Android 16 lab, a slow page refresh completed after leaving
+Advanced and the list showed the new server while Home remained stale.
+Refresh Home after a single or bulk operation finishes. Keep the name
+and address in an open editor while the same registration is redrawn.
+Do not carry those values into a different registration or an import.
+
 ## Distribution evidence
 
 The 2.51.3 UI reported latest despite 2.52.0 being stable. Compare its
 APK predicate with #764. Its old predicate cannot be changed remotely.
+The 2.51.4-r4 lab build at `57d6cd36` uses the same SideloadSource as
+the proposed fix. In the same AVD it automatically offered the current
+stable 2.52.0 (50.2 MB). After download it refused the release signer
+because the lab install used a different key. No installation was started.
+The host had 32 CPUs, load 1.24/1.70/2.47, 34480 MiB RAM available,
+3269 MiB swap used, 123 GiB free, no other build and adb 37.0.3.
 
 Verified released ARM64 artifacts against both the release digest and the
 published checksum file. The four packages use the same package name, signer
@@ -126,6 +161,10 @@ free. Inspected both comparisons. The reference images predate the new
 Zapret 2 tab, the Classic label and revised buttons introduced by
 `0c72a31a` and [`bcf6dace`](phase-windows-zapret2-ux-2026-12-09.md).
 Take only the two changed references from main's isolated run.
+The [isolated rerun](https://github.com/PavelLizunov/VPNRouter/actions/runs/49431568215)
+at `d4f79673` passed 3/3 comparisons unchanged. The worker had 4 CPUs
+at 1%, 13588796 KiB RAM available, zero pagefile usage, 225088 MiB free,
+no competing job and SDK 10.0.405. All eight PR checks passed.
 
 The first UI startup per process is paired with the first successful resume.
 Warm activity recreation no longer changes the counter. The Android mapping
@@ -171,3 +210,24 @@ No competing builds. No test receiver or production key.
   sources. An unavailable first source was reported as empty. After
   restart it hid the input and offered to connect without an endpoint.
   Three taps while fetching a new source made three serial requests.
+
+## Retry and navigation changes
+
+Registration edits now use the current preferences under the existing
+command monitor. A failed commit keeps the input. The first explicit draft
+stores an ID only. A failed initial Advanced fetch keeps a selected feed.
+Repeating Connect on an unchanged URL shares the pending action. A withdrawn
+request cannot select the old feed, including when the editor becomes hidden.
+Rejection handling continues to invalidate revoked routes.
+
+Single and bulk refresh report empty and partial results, redraw Home and
+protect open edits. The manual reset label describes its limited scope.
+Back uses the existing Avalonia event. The Android installation page and
+both guides describe the one-time stable upgrade from 2.51.3.
+
+Static checks include whitespace, registration writers, app and launch
+callback ownership, localization and the landing page asset predicate.
+Use fresh CI and an exact-revision emulator pair to verify this block.
+For the Advanced/503 case above, the local host had 32 CPUs, load
+1.10/1.13/1.74, 34948 MiB available, 3261 MiB swap used, 123 GiB free,
+no competing build, adb 37.0.3 and the isolated Android 16 AVD.

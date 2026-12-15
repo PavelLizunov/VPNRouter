@@ -20,8 +20,19 @@ internal readonly record struct AndroidProfileSummary(int? Standalone, int? Subs
         int? rowCount = rows.ShouldRecover ? null : rows.Value?.Count(r => r != null) ?? 0;
         if (feeds.ShouldRecover) return new(rowCount, null, null);
         if (!feeds.Loaded && hasLegacyUrl) return new(0, 1, rowCount);
-        var saved = AndroidSubscriptionRefresh.NormalizeSubscriptions(feeds.Value);
-        return new(rowCount, saved.Count, saved.Sum(feed => feed.Servers?.Count(r => r != null) ?? 0));
+        int subscriptionsCount = 0, cachedRows = 0;
+        foreach (var feed in feeds.Value ?? [])
+        {
+            if (feed == null) continue;
+            var count = feed.Servers?.Count(row => row != null) ?? 0;
+            if (AndroidSubscriptionRefresh.IsManualServerList(feed)) rowCount += count;
+            else
+            {
+                subscriptionsCount++;
+                cachedRows += count;
+            }
+        }
+        return new(rowCount, subscriptionsCount, cachedRows);
     }
 
     internal string Describe() =>

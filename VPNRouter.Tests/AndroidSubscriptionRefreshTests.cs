@@ -146,6 +146,189 @@ public class AndroidSubscriptionRefreshTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("https://")]
+    [InlineData(FreshUri)]
+    [InlineData(Feed + "\n" + Feed)]
+    [InlineData(Feed + " " + Feed)]
+    public void RegistrationRequiresASingleWebAddress(string? invalid)
+    {
+        Assert.False(AndroidSubscriptionRefresh.IsSubscriptionUrl(invalid));
+        Assert.True(AndroidSubscriptionRefresh.IsSubscriptionUrl(Feed));
+        Assert.True(AndroidSubscriptionRefresh.IsSubscriptionUrl(Feed.Replace("https:", "HTTP:")));
+    }
+
+    [Theory]
+    [InlineData(503)]
+    [InlineData(200)]
+    public async Task FirstFailedDownloadIsRetryableAcrossRestartsButCannotStartByItself(int status)
+    {
+        var entry = new SubscriptionEntry { Url = Feed, Enabled = false };
+        using var prefs = new PreferenceFile(new());
+        Assert.True(prefs.Add(entry, asDraft: true));
+        Assert.Equal(0, await ReimportAsync(entry, prefs, "", status));
+        Assert.Equal(1, prefs.CommitCount);
+
+        using var reopened = new PreferenceFile(prefs.Reload());
+        Assert.Equal(entry.Id, reopened.Read(AndroidSubscriptionRefresh.PendingInputId));
+        Assert.Equal(Feed, reopened.RetryInput);
+        Assert.Empty(reopened.SimpleInput);
+        Assert.Null(reopened.Resolve());
+        Assert.Equal(Feed, reopened.SubscriptionToRefresh(reopened.RetryInput!));
+        Assert.Equal(1, await ReimportAsync(entry, reopened, FreshUri));
+        Assert.True(Assert.Single(reopened.Feeds).Enabled);
+        Assert.Null(reopened.Read(AndroidSubscriptionRefresh.PendingInputId));
+        Assert.Null(reopened.RetryInput);
+        Assert.Equal(Feed, reopened.SimpleInput);
+        Assert.Equal("fresh.invalid", reopened.Resolve()?.Server);
+    }
+
+    [Fact]
+    public async Task AdvancedAddBindsFirstSourceBeforeFetchAndLeavesItSelectedOnLaterAdds()
+    {
+        var entry = new SubscriptionEntry { Url = Feed };
+        using var prefs = new PreferenceFile(new());
+        Assert.True(prefs.Add(entry));
+        Assert.Equal(0, await ReimportAsync(entry, prefs, "", 503, command: null));
+        Assert.Equal(entry.Id, AndroidSubscriptionRefresh.ActiveSubscription(prefs.Read, () => prefs.Feeds)?.Id);
+        Assert.Equal(Feed, prefs.SubscriptionToRefresh(prefs.SimpleInput));
+        Assert.Null(prefs.RetryInput);
+        Assert.Equal(1, await ReimportAsync(entry, prefs, FreshUri, command: null));
+        Assert.True(prefs.Add(new SubscriptionEntry { Url = Feed + "/second", Servers = [VlessUriParser.Parse(ManualUri)] }));
+        Assert.Equal(Feed, prefs.SimpleInput);
+        Assert.Equal("fresh.invalid", prefs.Resolve()?.Server);
+        Assert.Equal(2, prefs.Feeds.Count);
+    }
+
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("enable-disable")]
+    [InlineData("replace-url")]
+    [InlineData("reset")]
+    [InlineData("import")]
+    [InlineData("other-source")]
+    [InlineData("rejected")]
+    public void SupersededDraftDoesNotReappear(string action)
+    {
+        var draft = new SubscriptionEntry { Url = Feed, Enabled = false };
+        using var prefs = new PreferenceFile(new());
+        Assert.True(prefs.Add(draft, asDraft: true));
+        Assert.Equal(Feed, prefs.RetryInput);
+        switch (action)
+        {
+            case "remove":
+                Assert.True(prefs.Change(feeds => feeds.RemoveAll(feed => feed.Id == draft.Id) == 1));
+                Assert.Throws<InvalidOperationException>(() => prefs.SaveRefresh(draft, false));
+                Assert.Empty(prefs.Feeds);
+                break;
+            case "enable-disable":
+                Assert.True(prefs.Change(feeds => { feeds[0].Enabled = true; return true; }));
+                Assert.True(prefs.Change(feeds => { feeds[0].Enabled = false; return true; }));
+                Assert.Null(prefs.Resolve());
+                break;
+            case "replace-url":
+                Assert.True(prefs.Change(feeds => { feeds[0].Url += "/changed"; return true; }));
+                Assert.Throws<InvalidOperationException>(() => prefs.SaveRefresh(draft, false));
+                break;
+            case "reset":
+                AndroidSubscriptionRefresh.ResetServerSelection([], prefs.Read, prefs.Commit, JsonSerializerOptions.Default);
+                Assert.Equal(Feed, Assert.Single(prefs.Feeds).Url);
+                break;
+            case "import":
+                AndroidSubscriptionRefresh.ImportProfile(new ConfigShareDocument
+                {
+                    ConfigMode = "subscribe", Subscriptions = [draft]
+                }, prefs.Read, prefs.Commit, JsonSerializerOptions.Default);
+                break;
+            case "other-source":
+                Assert.True(prefs.Add(new SubscriptionEntry { Url = Feed + "/other" }));
+                Assert.Equal(Feed + "/other", prefs.SimpleInput);
+                Assert.False(AndroidSubscriptionRefresh.IsCurrentSelection("qr-command", prefs.Read));
+                break;
+            case "rejected":
+                draft.CacheRejected = true;
+                prefs.SaveRefresh(draft, rejected: true);
+                break;
+        }
+        Assert.Null(prefs.Read(AndroidSubscriptionRefresh.PendingInputId));
+        Assert.Null(prefs.RetryInput);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WithdrawnDownloadCannotSelectAnOldAddressAndDoesNotSuppressRejection(bool rejected)
+    {
+        var entry = new SubscriptionEntry { Url = Feed, Enabled = false, Servers = [VlessUriParser.Parse(OldTargetUri)] };
+        using var prefs = new PreferenceFile(new());
+        Assert.True(prefs.Add(entry, asDraft: true));
+        var result = new SubscriptionEntry
+        {
+            Id = entry.Id, Url = Feed, CacheRejected = rejected,
+            Servers = rejected ? [] : [VlessUriParser.Parse(FreshUri)]
+        };
+        Assert.False(AndroidSubscriptionRefresh.Save(result, rejected, "qr-command", prefs.Read, prefs.Commit,
+            JsonSerializerOptions.Default, prefs.ImportRevision, selectionWithdrawn: true));
+        Assert.Empty(prefs.SimpleInput);
+        var stored = Assert.Single(prefs.Feeds);
+        Assert.False(stored.Enabled);
+        Assert.Null(prefs.Resolve());
+        Assert.Equal(rejected, stored.CacheRejected);
+        if (rejected) Assert.Empty(stored.Servers);
+        else Assert.Equal("fresh.invalid", Assert.Single(stored.Servers).Server);
+    }
+
+    [Fact]
+    public async Task RegistrationEditReadsLatestLegacyCacheAndDoesNotResurrectDeletedSources()
+    {
+        var old = VlessUriParser.Parse(OldTargetUri);
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.SubscriptionUrl] = Feed,
+            [AndroidSubscriptionRefresh.StandaloneServers] = JsonSerializer.Serialize(new[] { old })
+        });
+        var neighbor = new SubscriptionEntry { Url = Feed + "/neighbor" };
+        Assert.True(prefs.Add(neighbor));
+        var legacy = prefs.Feeds.Single(feed => feed.Url == Feed);
+        Assert.Equal(old.Server, Assert.Single(legacy.Servers).Server);
+        Assert.Equal(1, await ReimportAsync(legacy, prefs, FreshUri, command: null));
+        Assert.True(prefs.Change(feeds => feeds.RemoveAll(feed => feed.Id == neighbor.Id) == 1));
+        var before = prefs.Contents;
+        Assert.False(prefs.Change(feeds => feeds.RemoveAll(feed => feed.Id == neighbor.Id) == 1));
+        Assert.Equal(before, prefs.Contents);
+        Assert.Equal("fresh.invalid", Assert.Single(Assert.Single(prefs.Feeds).Servers).Server);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{")]
+    public void EditNeverTreatsDamagedRegistrationsAsAnEmptyList(string damaged)
+    {
+        using var prefs = new PreferenceFile(new() { [AndroidSubscriptionRefresh.Subscriptions] = damaged });
+        Assert.ThrowsAny<JsonException>(() => prefs.Add(new SubscriptionEntry { Url = Feed }));
+        Assert.Equal(0, prefs.CommitCount);
+        Assert.Equal(damaged, prefs.Read(AndroidSubscriptionRefresh.Subscriptions));
+    }
+
+    [Fact]
+    public void FailedCommitCannotReportASavedDraft()
+    {
+        using var prefs = new PreferenceFile(new());
+        var draft = new SubscriptionEntry { Url = Feed, Enabled = false };
+        Assert.Throws<IOException>(() => AndroidSubscriptionRefresh.EditRegistrations(
+            feeds => { feeds.Add(draft); return true; }, draft.Id, prefs.Read,
+            changes =>
+            {
+                Assert.Equal(draft.Id, changes[AndroidSubscriptionRefresh.PendingInputId]);
+                Assert.Contains(AndroidSubscriptionRefresh.Subscriptions, changes.Keys);
+                throw new IOException();
+            }, JsonSerializerOptions.Default));
+        Assert.Null(prefs.RetryInput);
+        Assert.Empty(prefs.Feeds);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ResetServerSelectionInvalidatesReservedStartAndStaleFeedRefresh(bool legacyCache)
@@ -1890,6 +2073,12 @@ public class AndroidSubscriptionRefreshTests
             Assert.True(AndroidSubscriptionRefresh.SaveFeedSelection(source, row, null, Feeds, Read, Commit, JsonSerializerOptions.Default));
         public void Edit(List<SubscriptionEntry> next) => AndroidSubscriptionRefresh.SaveRegistrations(Feeds, next,
             Mode, Read, Commit, JsonSerializerOptions.Default);
+        public bool Change(Func<List<SubscriptionEntry>, bool> edit, string? draftId = null) =>
+            AndroidSubscriptionRefresh.EditRegistrations(edit, draftId, Read, Commit, JsonSerializerOptions.Default);
+        public bool Add(SubscriptionEntry entry, bool asDraft = false) =>
+            Change(feeds => { feeds.Add(entry); return true; }, asDraft ? entry.Id : null);
+        public string? RetryInput =>
+            AndroidSubscriptionRefresh.RetryInput(Read(AndroidSubscriptionRefresh.PendingInputId), Feeds);
         public string SimpleInput => AndroidSubscriptionRefresh.SavedServerInput(Mode, Read, () => Feeds);
         public string? SubscriptionToRefresh(string input) =>
             AndroidSubscriptionRefresh.SubscriptionToRefresh(input, Mode, Read, () => Feeds);

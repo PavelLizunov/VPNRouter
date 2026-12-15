@@ -41,6 +41,9 @@ public final class AndroidTunnelLifecycleTest {
                 "case AndroidLaunchRecovery.Action.SuggestDiagnostics:", "AndroidStorage.QueueSafeModeBannerForUi();",
                 "base.OnCreate(savedInstanceState);", "protected override void OnResume()", "base.OnResume();",
                 "LaunchRecovery.MarkResumed();", "AndroidApp.RefreshHomeAutostartOnResume();");
+        requireOrdered(activity, "base.OnCreate(savedInstanceState);", "BackRequested += OnBackRequested;",
+                "AndroidBackRequestedEventArgs e)", "if (e.Handled) return;", "e.Handled = AndroidApp.TryHandleBack();",
+                "protected override void OnDestroy()", "BackRequested -= OnBackRequested;", "base.OnDestroy();");
         String storage = Files.readString(android.resolve("AndroidStorage.cs"));
         String app = Files.readString(android.resolve("AndroidApp.axaml.cs"));
         String recovery = Files.readString(android.resolve("AndroidLaunchRecovery.cs"));
@@ -313,7 +316,8 @@ public final class AndroidTunnelLifecycleTest {
         String simple = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.VpnLifecycle.cs"));
         String connect = simple.substring(simple.indexOf("private async void OnConnectClicked("),
                 simple.indexOf("private void OnIntentChanged("));
-        requireOrdered(connect, "AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput())",
+        requireOrdered(connect, "if (LoadingSubscription) return;",
+                "AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput())",
                 "AndroidStorage.SubscriptionToRefresh(input)", "await ApplyScannedSubscriptionUrlAsync(subscriptionUrl);",
                 "if (edited)", "command = ReserveConnectCommand();", "!TrySaveServerInput(command)",
                 "activity.RequestConnect(command);");
@@ -336,8 +340,17 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(external, "case ActExtToggle:", "TileClickPlanner.Plan(AndroidStorage.ResolveVpnState().State,",
                 "if (toggle == TileClickAction.Ignore) return;", "start = toggle == TileClickAction.StartVpn;");
         String qr = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.QrScanApply.cs"));
-        requireOrdered(qr, "var command = reserved ?? ReserveConnectCommand();", "if (command == null || !AndroidStorage.IsCurrentUiCommand(command)) return;", "await RefreshStoredSubscriptionAsync(",
+        requireOrdered(qr, "if (reserved == null && _loadingSubscription?.Url == url && LoadingSubscription) return;",
+                "var command = reserved ?? ReserveConnectCommand();", "if (command == null || !AndroidStorage.IsCurrentUiCommand(command)) return;",
+                "_loadingSubscription = (url, command, fromInput);", "await RefreshStoredSubscriptionAsync(",
+                "if (!WantsSubscription(command)) return;", "finally", "if (_loadingSubscription?.Command == command)",
                 "if (!AndroidStorage.IsCurrentUiCommand(command)) return;", "RequestConnect(command);");
+        String subscriptions = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SubscribePage.cs"));
+        requireOrdered(subscriptions, "private async void OnSubsAddClicked(", "if (!SaveSubscriptionEdits(",
+                "_subsNewUrl.Text = string.Empty;", "await RefreshOneAsync(entry);",
+                "AndroidStorage.SaveSubscriptionRefresh(", "selectionWithdrawn: selectingCommand != null && !WantsSubscription(");
+        requireOrdered(picker, "private void OnSrvAddClicked()", "if (!SaveSubscriptionEdits(",
+                "_srvVlessUriInput.Text = string.Empty;");
         simpleHomeShowsActiveAndSavedPerAppPolicy(root);
     }
 

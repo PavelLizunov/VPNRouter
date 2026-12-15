@@ -203,6 +203,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         SetupWindowInsetsAndEdgeToEdge();
 
         base.OnCreate(savedInstanceState);
+        BackRequested += OnBackRequested;
         // A result may have advanced the live gate since Android last saved the Bundle.
         if (savedInstanceState != null)
             _consentGate = _retainedConsentGate ?? new ConnectConsentGate(
@@ -423,27 +424,24 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         }
     }
 
-    // Predictive back keeps calling this for apps that do not register their own callback (the activity's
-    // OnBackPressedDispatcher falls back to it), so one override covers the button, the gesture and the adb key.
-#pragma warning disable CA1422, CS0672
-    public override void OnBackPressed()
+    // Avalonia raises this for legacy Back and the AndroidX dispatcher on Android 13+.
+    // Leave an unhandled request at Home to the system.
+    private static void OnBackRequested(object? sender, AndroidBackRequestedEventArgs e)
     {
+        if (e.Handled) return;
         try
         {
-            if (AndroidApp.TryHandleBack())
-                return;
+            e.Handled = AndroidApp.TryHandleBack();
         }
         catch (Exception ex)
         {
-            global::Android.Util.Log.Warn("VpnRouter", $"back handling failed: {ex.GetType().Name}: {ex.Message}");
+            global::Android.Util.Log.Warn("VpnRouter", $"back handling failed: {ex.GetType().Name}");
         }
-
-        base.OnBackPressed();
     }
-#pragma warning restore CA1422, CS0672
 
     protected override void OnDestroy()
     {
+        BackRequested -= OnBackRequested;
         StopAutoPickNetworkObserver();
         _statePreferences?.UnregisterOnSharedPreferenceChangeListener(this);
         _statePreferences = null;

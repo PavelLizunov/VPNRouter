@@ -1446,7 +1446,7 @@ public partial class AndroidApp : Avalonia.Application
         if (_ccClearCustomBtn is not null) _ccClearCustomBtn.Content = Localization.CcClearButton;
         if (_serverListHeader is not null) _serverListHeader.Text = Localization.AvailableServers;
         if (_advCardTitle is not null) _advCardTitle.Text = Localization.SmpAdvCardTitle;
-        if (_ctaConnect is not null) _ctaConnect.Content = Localization.ButtonConnect;
+        RefreshHomeConnectEnabled();
         SetSubscriptionConnectProgress(_subscriptionConnectProgress);
         if (_ctaDisconnect is not null) _ctaDisconnect.Content = Localization.ButtonDisconnect;
         RefreshSubsLocalizedStrings();

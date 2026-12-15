@@ -35,6 +35,8 @@ public partial class AndroidApp
                     ? $"Subscription Connect refreshed {count} server(s)" : "Subscription Connect kept the cached list");
                 UpdateConfigSummary();
                 RebuildSubsList();
+                if (count == 0 && feed.Servers is not { Count: > 0 })
+                    return (Strings.AndroidSubscriptionUnavailable, null);
             }
 
             if (!AndroidStorage.IsCurrentUiCommand(command)) return default;
@@ -101,6 +103,7 @@ public partial class AndroidApp
         }
         else
         {
+            if (LoadingSubscription) return;
             BindSimpleInput(preserveEdit: true);
             var input = (_serverInput?.Text ?? string.Empty).Trim();
             var edited = AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput());

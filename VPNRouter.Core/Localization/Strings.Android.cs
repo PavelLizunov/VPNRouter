@@ -2,6 +2,19 @@ namespace VPNRouter.Core.Localization;
 
 public static partial class Strings
 {
+    internal static string AndroidProfileSaveFailed => Ru
+        ? "Не удалось сохранить изменения. Повторите попытку."
+        : "Could not save changes. Try again.";
+    internal static string AndroidSubscriptionUnavailable => Ru
+        ? "Не удалось загрузить серверы. Проверьте ссылку и повторите попытку."
+        : "Could not load servers. Check the link and try again.";
+    internal static string AndroidSubscriptionRefreshIncomplete(int updated, int total) => Ru
+        ? $"Обновлено подписок {updated} из {total}. Повторите попытку."
+        : $"Updated {updated} of {total} subscriptions. Try again.";
+    internal static string AndroidInvalidSubscriptionUrl => Ru
+        ? "Вставьте ссылку на подписку, которая начинается с https:// или http://."
+        : "Enter a subscription link starting with https:// or http://.";
+
     internal static string AndroidHomeDisconnecting => Ru ? "Отключение…" : "Disconnecting…";
     internal static string AndroidHomeAutostartConfigured => Ru ? "Постоянная VPN включена" : "Always-on VPN is on";
     internal static string AndroidHomeAutostartMissing => Ru ? "Постоянная VPN выключена" : "Always-on VPN is off";
