@@ -43,8 +43,8 @@ public sealed class VerificationProxyLoopbackTests
             {
                 var probe = ServeLocalHeadAsync(destination, cert, ct);
                 await pair.CheckAsync(api, usingIpv6, ct);
+                await probe.WaitAsync(TimeSpan.FromSeconds(2), ct);
                 Assert.Equal(expected, await api.GetGroupNowAsync(pair.Group, ct));
-                await probe;
                 // A separate request through the parent must reach the same origin.
                 var selected = ServeLocalHeadAsync(destination, cert, ct);
                 Assert.True(await api.GetProxyDelayAsync(pair.Group, DeepVerifyConstants.NoContentProbeUrl, 2000, ct) > 0);
@@ -86,7 +86,6 @@ public sealed class VerificationProxyLoopbackTests
             var config = System.Text.Json.JsonSerializer.SerializeToNode(new
             {
                 log = new { level = "info" },
-                certificate = new { store = "none", certificate = cert.ExportCertificatePem() },
                 experimental = new { clash_api = new { external_controller = $"127.0.0.1:{controller}",
                     secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)) } },
                 inbounds = new object[] { verify, Inbound("entry", "127.0.0.1", entry),
@@ -109,7 +108,7 @@ public sealed class VerificationProxyLoopbackTests
             })!.AsObject();
             plan = DualStackMonitor.Plan.Read(config.ToJsonString());
             return config;
-        });
+        }, trustedCertificatePem: cert.ExportCertificatePem());
     }
 
     // Substitute the origin before the controller sees the request. All traffic stays on loopback.
@@ -361,7 +360,8 @@ public sealed class VerificationProxyLoopbackTests
     }
 
     private static async Task WithOwnedProxyAsync(Func<VerificationProxy, CancellationToken, Task> test,
-        Func<VerificationProxy, JsonObject>? buildConfig = null, Func<string, string>? prepareConfig = null)
+        Func<VerificationProxy, JsonObject>? buildConfig = null, Func<string, string>? prepareConfig = null,
+        string? trustedCertificatePem = null)
     {
         var runtime = Environment.GetEnvironmentVariable("VPNROUTER_TEST_VERIFIER_RUNTIME");
         Assert.SkipUnless(!string.IsNullOrEmpty(runtime), "Requires the verified sing-box fixture");
@@ -383,7 +383,17 @@ public sealed class VerificationProxyLoopbackTests
             await using (var writer = new StreamWriter(AppPaths.CreatePrivateFile(path, FileMode.CreateNew)))
                 await writer.WriteAsync((prepareConfig?.Invoke(json) ?? json).AsMemory(), cts.Token);
 
-            using var child = new ProcessRunner().Start(new ProcessRequest(runtime!, ["run", "-c", path]), process =>
+            // Clash delay probes use the Go system root pool outside the sing-box config context.
+            Dictionary<string, string>? environment = null;
+            if (trustedCertificatePem != null)
+            {
+                await using var trust = new StreamWriter(AppPaths.CreatePrivateFile(path + ".pem", FileMode.CreateNew));
+                await trust.WriteAsync(trustedCertificatePem.AsMemory(), cts.Token);
+                environment = new() { ["SSL_CERT_FILE"] = path + ".pem" };
+            }
+
+            using var child = new ProcessRunner().Start(new ProcessRequest(runtime!, ["run", "-c", path],
+                EnvironmentOverrides: environment), process =>
             {
                 process.OutputLine += (_, line) => proxy.ObserveChildOutput(line);
                 process.ErrorLine += (_, line) => proxy.ObserveChildOutput(line);
@@ -392,7 +402,11 @@ public sealed class VerificationProxyLoopbackTests
 
             await test(proxy, cts.Token);
         }
-        finally { File.Delete(path); }
+        finally
+        {
+            if (trustedCertificatePem != null) File.Delete(path + ".pem");
+            File.Delete(path);
+        }
     }
 
     private static async Task ServeTraceAsync(TcpListener origin, X509Certificate2 cert, CancellationToken ct)
