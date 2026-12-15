@@ -313,3 +313,50 @@ Self-review checked tap call sites, UI-only timing, picker binding after
 reset, read-only diagnostics, both languages and the Android wiring tests.
 Check the changes on the next exact-SHA Windows and Android builds, then
 repeat the gesture and upgrade scenarios with the new artifacts.
+
+## Device pass on 6fb20b63 and candidate scope
+
+The owner authorized merging after verification and publishing 2.53.0-r1,
+then delegated the remaining decisions. Keep the existing Play Protect P1
+open, defer only that item for this candidate, warn in the notes and do
+not ask anyone to disable device protection. No stable waiver.
+
+All eight checks and the [exact-revision lab](https://github.com/PavelLizunov/VPNRouter/actions/runs/49441769382)
+passed. Windows had four CPUs at 10%, 13831788 KiB available RAM, zero MiB
+pagefile usage and 150480 MiB free. Passed 439 targeted and 6170 unfiltered
+tests, with 51 skips. Passed 383 Android tests, nine headless GUI tests,
+118 pages and three visual comparisons. The Android build hosts had four
+CPUs, 14 GiB available RAM, zero swap use, loads 1.17/0.45/0.16 and
+3.71/1.97/0.78 and 83259 and 82614 MiB free disk. All used SDK 10.0.405
+and had no competing build. The Android lab had 32 CPUs, load
+2.66/3.98/3.86, 34012 MiB available, 3353 MiB swap in use, 122 GiB free,
+adb 37.0.3 and no build.
+
+- Verified paired APK hashes and signatures. Upgraded 2.51.3 at the five
+  strike boundary, retained both subscriptions, the second server and
+  Telegram. Ten more reopens, cold restart, deny/retry, cancel, wait for
+  late response and three warm returns while connected passed.
+- Three presses on Connect during an eight-second wait made one request.
+  With HTTP 503 at cold start the cache still worked. Each time, Telegram
+  exchanged data over four TCP connections via the selected relay. Android
+  excluded Chrome. Double Stop at 115 ms stayed off, including after a wait.
+- Refresh results were 0/2, 1/2 and 2/2. Both cached rows stayed available.
+  The inactive Home action reopened two unchecked subscriptions after cold
+  launch. Export showed 0 of 2 enabled, two cached rows, one selected app,
+  include mode and stable channel without the synthetic addresses, labels
+  or app names. Both registrations could be enabled again.
+- A double tap on the subscription trash icon did not confirm deletion and
+  the prompt expired. Double reset in the menu still performed a reset at
+  two requested intervals. The reset retained both feeds and correctly
+  returned to subscription mode, but relying on timing for consent is
+  insufficient. Replace both confirmation prompts with a separate Android
+  dialog, safe cancellation and checks on the current Activity and selection.
+  Test Back, explicit consent, quick repeats and translated labels. For the
+  authorized candidate use the full prerelease version in the next QA pair.
+
+The native dialog now owns cancellation, dismissal and the positive action.
+The positive action starts disabled for Android's double-tap interval. If
+the activity or imported profile changes, the old dialog cannot authorize
+a write. Deletion checks the registration ID and original URL against the
+current list. Static checks passed for the wiring and removal of both
+same-position confirmations. Repeat with the 2.53.0-r1 lab APK.

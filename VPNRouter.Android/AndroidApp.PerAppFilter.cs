@@ -865,18 +865,11 @@ public partial class AndroidApp
     }
 #endif
 
-    private readonly AndroidTapGuard _resetTaps = new();
-
     private void OnMenuResetSettingsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (!AcceptTap(_resetTaps)) return;
-        if (_resetConfirmPending)
+        MainActivity.Instance?.ConfirmProfileChange(Localization.MenuItemResetSettings,
+            Localization.MenuItemResetConfirm, Core.Localization.Strings.AndroidResetSelection, () =>
         {
-            if (_kebabPopup is not null) _kebabPopup.IsOpen = false;
-            _resetConfirmPending = false;
-            if (_menuResetSettingsItem is not null)
-                SetMenuItemText(_menuResetSettingsItem, Localization.MenuItemResetSettings);
-
             try
             {
                 AndroidStorage.ResetServerSelection();
@@ -885,16 +878,11 @@ public partial class AndroidApp
                 UpdateConfigSummary();
                 ShowMenuFeedback(Localization.MenuItemResetDone);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                ShowMenuFeedback($"Error: {ex.GetType().Name}");
+                ShowMenuFeedback(Core.Localization.Strings.AndroidProfileSaveFailed);
             }
-            return;
-        }
-
-        _resetConfirmPending = true;
-        if (_menuResetSettingsItem is not null)
-            SetMenuItemText(_menuResetSettingsItem, Localization.MenuItemResetConfirm);
+        });
     }
 
     private void OnMenuRepoClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

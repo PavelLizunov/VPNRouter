@@ -13,7 +13,7 @@ public sealed class AndroidSimpleHomeStateTests
     public void RapidTapsCannotReverseOneActionButAPauseAllowsTheNext(int interval)
     {
         var vpn = new AndroidTapGuard();
-        var delete = new AndroidTapGuard();
+        var otherWindow = new AndroidTapGuard();
         const int timeout = 300;
         long now = 0;
         Assert.True(vpn.TryAccept(now, timeout));
@@ -22,10 +22,10 @@ public sealed class AndroidSimpleHomeStateTests
             now += interval;
             Assert.False(vpn.TryAccept(now, timeout));
         }
-        Assert.True(delete.TryAccept(now, timeout));
-        Assert.False(delete.TryAccept(now + 115, timeout));
+        Assert.True(otherWindow.TryAccept(now, timeout));
+        Assert.False(otherWindow.TryAccept(now + 115, timeout));
         Assert.True(vpn.TryAccept(now + timeout, timeout));
-        Assert.True(delete.TryAccept(now + 115 + timeout, timeout));
+        Assert.True(otherWindow.TryAccept(now + 115 + timeout, timeout));
     }
 
     [Fact]

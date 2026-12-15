@@ -117,7 +117,6 @@ public partial class AndroidApp : Avalonia.Application
     private TextBlock? _menuSectionDiagnostics;
     private TextBlock? _menuSectionTroubleshooting;
     private TextBlock? _menuSectionAbout;
-    private bool _resetConfirmPending = false;
     private TextBlock? _menuFeedback;
     private Grid? _menuFeedbackFloating;
 
@@ -628,7 +627,7 @@ public partial class AndroidApp : Avalonia.Application
         _menuExportConfigItem = null;
         _menuImportConfigItem = null;
         _menuResetSettingsItem = MakeMenuItem(Localization.MenuItemResetSettings,
-                                              "DangerSolidBrush", OnMenuResetSettingsClicked, UiIcons.Trash, closeMenu: false);
+                                              "DangerSolidBrush", OnMenuResetSettingsClicked, UiIcons.Trash);
         _menuCheckLeaksItem = MakeMenuItem(Localization.MenuItemCheckLeaks,
                                            "TextPrimaryBrush", OnMenuCheckLeaksClicked, UiIcons.ShieldCheck);
         _menuHealthCheckItem = MakeMenuItem(Localization.MenuItemHealthCheck,
@@ -1417,7 +1416,6 @@ public partial class AndroidApp : Avalonia.Application
 #if !VPNROUTER_PLAY
         if (_menuUpdateCheckItem is not null) SetMenuItemText(_menuUpdateCheckItem, Localization.MenuItemUpdateCheck);
 #endif
-        _resetConfirmPending = false;
         if (_menuResetSettingsItem is not null)
             SetMenuItemText(_menuResetSettingsItem, Localization.MenuItemResetSettings);
         if (_menuAboutLabel is not null) _menuAboutLabel.Text = Localization.SmpMenuAbout;

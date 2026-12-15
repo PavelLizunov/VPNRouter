@@ -439,9 +439,49 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         }
     }
 
+    private AlertDialog? _profileConfirmation;
+
+    // Use a separate modal action. The first press may still be followed by
+    // another touch at the same position while the new window is appearing.
+    internal void ConfirmProfileChange(string title, string message, string label, Action confirm)
+    {
+        if (!ReferenceEquals(Instance, this) || IsFinishing || IsDestroyed || _profileConfirmation != null) return;
+        var revision = AndroidStorage.SubscriptionImportRevision;
+        var dialog = new AlertDialog.Builder(this)
+            .SetTitle(title)
+            ?.SetMessage(message)
+            ?.SetNegativeButton(Localization.SmpCtaCancel, (_, _) => { })
+            ?.SetPositiveButton(label, (_, _) =>
+            {
+                if (ReferenceEquals(Instance, this) && !IsFinishing && !IsDestroyed &&
+                    revision == AndroidStorage.SubscriptionImportRevision)
+                    confirm();
+            })
+            ?.Create();
+        if (dialog == null) return;
+        dialog.DismissEvent += (_, _) =>
+        {
+            if (ReferenceEquals(_profileConfirmation, dialog)) _profileConfirmation = null;
+        };
+        try { dialog.Show(); }
+        catch (global::Java.Lang.RuntimeException ex)
+        {
+            global::Android.Util.Log.Warn("VpnRouter", $"Cannot show profile confirmation ({ex.GetType().Name})");
+            return;
+        }
+        _profileConfirmation = dialog;
+        if (dialog.GetButton((int)DialogButtonType.Positive) is { } button)
+        {
+            button.Enabled = false;
+            button.PostDelayed(() => button.Enabled = true, ViewConfiguration.DoubleTapTimeout);
+        }
+    }
+
     protected override void OnDestroy()
     {
         BackRequested -= OnBackRequested;
+        _profileConfirmation?.Dismiss();
+        _profileConfirmation = null;
         StopAutoPickNetworkObserver();
         _statePreferences?.UnregisterOnSharedPreferenceChangeListener(this);
         _statePreferences = null;

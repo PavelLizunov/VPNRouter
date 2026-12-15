@@ -16,6 +16,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P2** - At 6fb20b63, two presses on Reset server selection with 115 ms and 70 ms requested intervals both performed the reset. The shared VPN guard and the subscription list passed, but the menu still accepted opposite actions at one location. Use a dedicated Android confirmation for both destructive operations. [PR #818](phase-android-preserve-subscriptions-2026-12-15.md).
 - [ ] **P3** - The Android auto-select control says to tap it to cancel during Connect while disabled. The actual cancel button repeats the same instruction. Seen during the first retry on dad9d1c0. [PR #818](phase-android-preserve-subscriptions-2026-12-15.md).
 - [ ] **P3** - The Android Remove subscription button still presents confirmation after its four-second window expires. Verified on dad9d1c0 by waiting and tapping the unchanged question icon. [PR #818](phase-android-preserve-subscriptions-2026-12-15.md).
 - [ ] **P3** - The Android Home and Subscribe scan buttons set their accessibility labels only on creation. Switching languages refreshes their neighbors only. See BuildServerInputSection and BuildSubscribeTabContent. [PR #818](phase-android-preserve-subscriptions-2026-12-15.md).

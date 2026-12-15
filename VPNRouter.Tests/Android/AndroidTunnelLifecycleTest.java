@@ -350,9 +350,13 @@ public final class AndroidTunnelLifecycleTest {
                 "if (!WantsSubscription(command)) return;", "finally", "if (_loadingSubscription?.Command == command)",
                 "if (!AndroidStorage.IsCurrentUiCommand(command)) return;", "RequestConnect(command);");
         String subscriptions = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SubscribePage.cs"));
-        requireOrdered(subscriptions, "private async void OnDeleteSubClicked(", "if (!AcceptTap(_deleteTaps)) return;",
-                "!pending.Matches(sub)", "await Task.Delay(confirmMs);", "if (_pendingDelete != prompt) return;",
-                "feeds.RemoveAll(s => s.Id == sub.Id && s.Url == sub.Url)");
+        requireOrdered(subscriptions, "private void OnDeleteSubClicked(", "var id = sub.Id;", "var url = sub.Url;",
+                "MainActivity.Instance?.ConfirmProfileChange(", "feeds.RemoveAll(s => s.Id == id && s.Url == url)");
+        requireOrdered(activity, "internal void ConfirmProfileChange(", "var revision = AndroidStorage.SubscriptionImportRevision;",
+                "SetNegativeButton(Localization.SmpCtaCancel", "SetPositiveButton(label", "ReferenceEquals(Instance, this)",
+                "revision == AndroidStorage.SubscriptionImportRevision", "confirm();", "dialog.Show();",
+                "button.Enabled = false;", "ViewConfiguration.DoubleTapTimeout", "protected override void OnDestroy()",
+                "_profileConfirmation?.Dismiss();");
         requireOrdered(subscriptions, "private async void OnSubsAddClicked(", "if (!SaveSubscriptionEdits(",
                 "_subsNewUrl.Text = string.Empty;", "await RefreshOneAsync(entry);",
                 "AndroidStorage.SaveSubscriptionRefresh(", "selectionWithdrawn: selectingCommand != null && !WantsSubscription(");
@@ -393,8 +397,8 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(storage, "ResetServerSelection() => WithCommandPreferences(prefs =>",
                 "AndroidSubscriptionRefresh.ResetServerSelection(GetServers()", "changes => CommitStrings(prefs, changes)");
         String menu = Files.readString(android.resolve("AndroidApp.PerAppFilter.cs"));
-        requireOrdered(menu, "private void OnMenuResetSettingsClicked(", "if (!AcceptTap(_resetTaps)) return;",
-                "if (_resetConfirmPending)", "AndroidStorage.ResetServerSelection();",
+        requireOrdered(menu, "private void OnMenuResetSettingsClicked(", "MainActivity.Instance?.ConfirmProfileChange(",
+                "Localization.MenuItemResetConfirm", "AndroidStorage.ResetServerSelection();",
                 "ShowMenuFeedback(Localization.MenuItemResetDone);");
         String service = Files.readString(android.resolve("VpnRouterService.java"));
         requireOrdered(service, "String ACTION_TILE_START = \"com.ninitux.vpnrouter.TILE_START\"", "String action = intent != null ? intent.getAction() : null;",

@@ -13,7 +13,6 @@ using System.Threading.Tasks;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using Orientation = Avalonia.Layout.Orientation;
-using IconLabel = VPNRouter.UI.Controls.IconLabel;
 using CoreStrings = VPNRouter.Core.Localization.Strings;
 
 namespace VPNRouter.Android;
@@ -59,8 +58,6 @@ public partial class AndroidApp
     private List<SubscriptionEntry> _subs = new();
 
     private readonly HashSet<string> _refreshingIds = new(StringComparer.OrdinalIgnoreCase);
-    private readonly AndroidTapGuard _deleteTaps = new();
-    private SubscriptionEdit? _pendingDelete;
     private sealed class SubscriptionEdit(SubscriptionEntry feed)
     {
         private readonly string _id = feed.Id;
@@ -74,7 +71,6 @@ public partial class AndroidApp
     }
 
     private SubscriptionEdit? _editing;
-    private long _deleteArmedAt;
 
     private Control BuildSubscribeTabContent()
     {
@@ -304,13 +300,12 @@ public partial class AndroidApp
         foreach (var part in _subsListOnlyParts) part.IsVisible = !none;
     }
 
-    /// <summary>The system Back key closes an open subscription editor or delete confirmation before it leaves the screen.</summary>
+    /// <summary>The system Back key closes an open subscription editor before it leaves the screen.</summary>
     private bool CloseSubscriptionEditor()
     {
         if (_advShellOverlay is not { IsVisible: true } || _advShellSelectedTab != AdvancedTab.Subscribe) return false;
-        if (_editing is null && _pendingDelete is null) return false;
+        if (_editing is null) return false;
         _editing = null;
-        _pendingDelete = null;
         RebuildSubsList();
         return true;
     }
@@ -646,7 +641,6 @@ public partial class AndroidApp
     private void ReseedSubscribeTabState()
     {
         _subs = AndroidStorage.GetSubscriptions();
-        _pendingDelete = null;
         _editing = null;
         if (_subsAggTestingKeys.Count == 0)
             _subsAggResults = AndroidStorage.GetServerTestResults();
@@ -667,7 +661,6 @@ public partial class AndroidApp
     {
         if (_subsListStack is null || _subsEmptyHint is null) return;
         if (_editing is { } draft && (!draft.Current || !_subs.Exists(draft.Matches))) _editing = null;
-        if (_pendingDelete is { } pending && (!pending.Current || !_subs.Exists(pending.Matches))) _pendingDelete = null;
         _subsListStack.Children.Clear();
         UpdateSubscribeEmptyState();
 
@@ -783,13 +776,6 @@ public partial class AndroidApp
         refreshBtn.Click += async (s, e) => await RefreshOneAsync(sub);
 
         var deleteBtn = StyledRowActionButton(UiIcons.Trash, Localization.TipRemoveSubscription);
-        if (_pendingDelete?.Matches(sub) == true)
-        {
-            deleteBtn.Content = new IconLabel(UiIcons.Trash, "?", UiScale.Ic(18)) { Spacing = 2 };
-            deleteBtn.Foreground = GetBrush("DangerFgBrush");
-            ToolTip.SetTip(deleteBtn, Localization.SubsRemoveConfirm);
-            AutomationProperties.SetName(deleteBtn, Localization.SubsRemoveConfirm);
-        }
         deleteBtn.Click += (s, e) => OnDeleteSubClicked(sub);
 
         var topGrid = new Grid
@@ -959,30 +945,19 @@ public partial class AndroidApp
     private void StartEditUrl(SubscriptionEntry sub)
     {
         _editing = _editing?.Matches(sub) == true ? null : new SubscriptionEdit(sub);
-        _pendingDelete = null;
         RebuildSubsList();
     }
 
-    private async void OnDeleteSubClicked(SubscriptionEntry sub)
+    private void OnDeleteSubClicked(SubscriptionEntry sub)
     {
-        const int confirmMs = 4000;
-        if (!AcceptTap(_deleteTaps)) return;
-        var now = global::Android.OS.SystemClock.ElapsedRealtime();
-        if (_pendingDelete is not { Current: true } pending || !pending.Matches(sub) || now - _deleteArmedAt >= confirmMs)
+        var id = sub.Id;
+        var url = sub.Url;
+        MainActivity.Instance?.ConfirmProfileChange(Localization.TipRemoveSubscription,
+            CoreStrings.AndroidRemoveSubscriptionConfirm, Localization.CustomRulesDelete, () =>
         {
-            var prompt = _pendingDelete = new SubscriptionEdit(sub);
-            _deleteArmedAt = now;
-            RebuildSubsList();
-            await Task.Delay(confirmMs);
-            if (_pendingDelete != prompt) return;
-            _pendingDelete = null;
-            RebuildSubsList();
-            return;
-        }
-
-        _pendingDelete = null;
-        if (!SaveSubscriptionEdits(feeds => feeds.RemoveAll(s => s.Id == sub.Id && s.Url == sub.Url) == 1))
-            ReloadServerListFromStorage();
+            if (!SaveSubscriptionEdits(feeds => feeds.RemoveAll(s => s.Id == id && s.Url == url) == 1))
+                ReloadServerListFromStorage();
+        });
     }
 
     private bool SaveSubscriptionEdits(Func<List<SubscriptionEntry>, bool> edit)
@@ -1167,7 +1142,6 @@ public partial class AndroidApp
 
     private void RefreshSubsLocalizedStrings()
     {
-        _pendingDelete = null;
         if (_subsQrButton is not null)
         {
             ToolTip.SetTip(_subsQrButton, Localization.SmpScanQrButton);
