@@ -16,6 +16,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - RESOLVED in test source, PR #821. At 41cc9575 the Windows suite covers probe ranking and replacement independently but lacks a running Auto session through loss of traffic, replacement HTTPS, rejected replacement rollback and a competing pin. [One-click Auto](phase-windows-one-click-auto-2026-12-16.md), PR #821.
 - [x] **P2** - Windows regression run 49845579657 at 5157cb10 failed Stop_DuringPendingRestart_CancelsAttempt_AndDisarmsShouldBeRunning. A cancelled restart delay still competes with the next ProbeNow for the settings lock. [One-click Auto](phase-windows-one-click-auto-2026-12-16.md), RESOLVED in source, PR #821.
 - [x] **P2** - On 5157cb10 ApplyGuardedSettingsAsync does not require the accepted Auto proxy to pass HTTPS. Switching a running service to Auto also requires a second Apply click even with no other edits. [One-click Auto](phase-windows-one-click-auto-2026-12-16.md), RESOLVED in source, PR #821.
 - [x] **P2** - On 5157cb10 the WINBRAT HTTPS gate rejects the generated two-path proxy selector before sending a request, even when both members are verified VPN outbounds. Validate both members and keep UDP socket attribution mandatory. [One-click Auto](phase-windows-one-click-auto-2026-12-16.md), RESOLVED in source, PR #821.

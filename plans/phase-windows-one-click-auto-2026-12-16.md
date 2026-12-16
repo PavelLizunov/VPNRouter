@@ -67,3 +67,21 @@ Keep other edits under explicit Apply. The WINBRAT route planner now
 recognizes an exact pair of VPN members and still requires UDP attribution.
 Both PowerShell scripts parsed, all 20 route fixtures passed and the open
 P0/P1 check passed. Repeat the CI and full Windows suites on the new SHA.
+
+## Windows recovery coverage
+
+All nine PR checks passed on 41cc9575. The first macOS job received no
+runner. The same commit passed on retry. Linux TRX showed 5789 passed and
+119 skipped, including both reconnect cases. [Full Windows QA](https://github.com/PavelLizunov/VPNRouter/actions/runs/49849644212)
+used four CPUs, 5 percent load, 14029032 KiB free RAM, 0 MiB pagefile use,
+150481 MiB free disk, a dedicated runner and SDK 10.0.405. The solution built.
+The targeted Android suite passed 439. The full suite passed 6190 and skipped
+53, including 26 passing page screenshots and three passing visual comparisons.
+All three previous failures passed. Inspected compact manual, checking,
+exhausted pool and connected states.
+
+Add an isolated Windows test from a guarded Auto apply through the actual
+health callback and a second guarded replacement. Simulate only the physical
+interface, selection probe, local proxy controller and processes. Check
+confirmed replacement, rollback on a failed proxy and pinning during selection.
+Avoid fault injection on provider servers or the WINBRAT network.

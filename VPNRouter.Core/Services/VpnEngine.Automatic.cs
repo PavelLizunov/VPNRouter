@@ -5,6 +5,9 @@ namespace VPNRouter.Core.Services;
 
 public partial class VpnEngine
 {
+    internal Func<string, NicSnapshot?> AutomaticExitUplink { get; set; } =
+        tun => NetworkInterfaceDetector.GetUnambiguousProbeInterface(tun);
+    internal Func<VlessServerEntry, string?, string?, CancellationToken, Task<DeepVerifyResult>>? AutomaticExitProbe { get; set; }
     internal Func<SubscriptionServerPreference, bool>? StillWantsAutomaticExit { get; set; }
     internal event Action<AcceptedTunnelInfo, SubscriptionServerPreference>? AutomaticExitChanged;
     internal event Action<AcceptedTunnelInfo>? AutomaticExitRestored;
@@ -37,10 +40,10 @@ public partial class VpnEngine
             (token, _) => tunnel.ProbeProxyAsync(sanity, token, preferHttps: true));
 
         var tun = ConfigGenerator.GetTunInterfaceName(settings.Tun);
-        var uplink = OperatingSystem.IsWindows() ? NetworkInterfaceDetector.GetUnambiguousProbeInterface(tun) : null;
+        var uplink = OperatingSystem.IsWindows() ? AutomaticExitUplink(tun) : null;
         var name = OperatingSystem.IsWindows() ? uplink?.Name : NetworkInterfaceDetector.GetInternetInterfaceName(tun);
         bool SameNetwork() => OperatingSystem.IsWindows()
-            ? uplink == NetworkInterfaceDetector.GetUnambiguousProbeInterface(tun)
+            ? uplink == AutomaticExitUplink(tun)
             : name == NetworkInterfaceDetector.GetInternetInterfaceName(tun);
         if (name == null || LaunchJournal?.HasRevokedCache(settings) == true) return;
 
@@ -48,11 +51,12 @@ public partial class VpnEngine
         // cancels the round and takes precedence over every pending candidate.
         var snapshot = CopySessionSettings(settings);
         VlessServersResolver.Resolve(snapshot);
-        var verifier = new VlessDeepVerifier(_logger ?? Log.Logger) { MaxConcurrency = 2 };
+        var verify = AutomaticExitProbe ??
+            new VlessDeepVerifier(_logger ?? Log.Logger) { MaxConcurrency = 2 }.VerifyForSelectionAsync;
         string[] rejected;
         lock (_rejectedAutomaticRows) rejected = _rejectedAutomaticRows.ToArray();
         var choice = await AutomaticExitMonitor.FindAlternativeAsync(snapshot,
-            (server, token) => verifier.VerifyForSelectionAsync(server, snapshot.Dns.LocalDns, name, token),
+            (server, token) => verify(server, snapshot.Dns.LocalDns, name, token),
             round, rejected).ConfigureAwait(false);
         if (choice == null || !Current() || !SameNetwork()) return;
 
