@@ -213,15 +213,11 @@ public sealed class ClashSingBoxApi : ISingBoxApi, IDisposable
             if (response.IsSuccessStatusCode)
             {
                 _logger.Information(
-                    "[ClashSingBoxApi] Proxy switch succeeded: {Group} → {Name} (HTTP {Code})",
-                    group, name, (int)response.StatusCode);
+                    "[ClashSingBoxApi] Proxy switch succeeded (HTTP {Code})", (int)response.StatusCode);
                 return true;
             }
 
-            var respBody = await response.Content.ReadAsStringAsync(deadlineCts.Token).ConfigureAwait(false);
-            _logger.Warning(
-                "[ClashSingBoxApi] Proxy switch failed: {Group} → {Name} HTTP {Code}: {Body}",
-                group, name, (int)response.StatusCode, respBody);
+            _logger.Warning("[ClashSingBoxApi] Proxy switch failed (HTTP {Code})", (int)response.StatusCode);
             return false;
         }
         catch (OperationCanceledException)

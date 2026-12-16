@@ -271,10 +271,15 @@ public static class LeakProtection
         SingBoxOutbound outbound,
         SingBoxConfig config,
         List<string> errors,
-        string proxyTag)
+        string proxyTag, int depth = 0)
     {
-        if (outbound.Type == "urltest")
+        if (outbound.Type is "urltest" or "selector")
         {
+            if (depth > 1)
+            {
+                errors.Add("Invalid nested proxy group");
+                return;
+            }
             if (outbound.Outbounds == null || outbound.Outbounds.Count < 2)
                 errors.Add($"urltest outbound '{proxyTag}': must have at least 2 child outbounds");
 
@@ -287,7 +292,10 @@ public static class LeakProtection
                     continue;
                 }
                 var child = config.Outbounds.First(o => o.Tag == childTag);
-                ValidateConcreteOutbound(child, errors);
+                if (child.Type is "direct" or "block" or "dns")
+                    errors.Add("Proxy group contains a non-VPN outbound");
+                else
+                    ValidateProxyOutbound(child, config, errors, childTag, depth + 1);
             }
             return;
         }
@@ -589,7 +597,8 @@ public static class LeakProtection
             if (string.IsNullOrEmpty(entryServer))
                 continue;
 
-            if (!string.Equals(entryServer, server, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(entryServer, server, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(DualStackRoutes.Alternate(entry!)?.Server, server, StringComparison.OrdinalIgnoreCase))
                 continue;
 
             if (entry!.Port != port && port > 0 && entry.Port > 0)

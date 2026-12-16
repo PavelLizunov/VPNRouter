@@ -69,6 +69,9 @@ jobs:
           javac -classpath json.jar -d . "$GITHUB_WORKSPACE/VPNRouter.Android/AndroidTunnelPolicy.java" \
             "$GITHUB_WORKSPACE/VPNRouter.Tests/Android/AndroidTunnelPolicyTest.java"
           java -classpath .:json.jar com.ninitux.vpnrouter.AndroidTunnelPolicyTest
+          javac -classpath json.jar -d . "$GITHUB_WORKSPACE/VPNRouter.Android/AndroidPathPolicy.java" \
+            "$GITHUB_WORKSPACE/VPNRouter.Tests/Android/AndroidPathPolicyTest.java"
+          java -classpath .:json.jar com.ninitux.vpnrouter.AndroidPathPolicyTest
 
       - name: Check native engine ownership and diagnostic privacy
         run: |

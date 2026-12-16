@@ -39,6 +39,7 @@ public static class AppSettingsSane
 
         EnsureSaneApp(settings.App);
         EnsureSaneVless(settings.Vless);
+        Services.DualStackRoutes.Normalize(settings);
         EnsureSaneTun(settings.Tun);
 
         return settings;

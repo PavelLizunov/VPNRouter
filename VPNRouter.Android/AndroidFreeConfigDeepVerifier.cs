@@ -61,9 +61,24 @@ internal sealed class AndroidFreeConfigDeepVerifier(ILogger logger)
         }
     }
 
-    internal static Task<(bool ok, int latencyMs, string? err)> VerifyForSelectionAsync(
-        VlessServerEntry entry, string dpiMode, Func<bool> canVerify, CancellationToken ct) =>
-        RunProbeAsync(entry, DeepVerifyConstants.ProbeUrl, ct, canVerify, dpiMode);
+    internal static async Task<(bool ok, int latencyMs, string? err)> VerifyForSelectionAsync(
+        VlessServerEntry entry, string dpiMode, Func<bool> canVerify, CancellationToken ct)
+    {
+        if (DualStackRoutes.Alternate(entry) is { } alternate)
+        {
+            using var first = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            first.CancelAfter(TimeSpan.FromMilliseconds(1600));
+            try
+            {
+                var result = await RunProbeAsync(alternate, DeepVerifyConstants.ProbeUrl, first.Token, canVerify, dpiMode);
+                if (result.ok && !first.IsCancellationRequested) return result;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+            catch (AndroidVerificationSession.CandidateStartupException) { }
+            ct.ThrowIfCancellationRequested();
+        }
+        return await RunProbeAsync(entry, DeepVerifyConstants.ProbeUrl, ct, canVerify, dpiMode);
+    }
 
     private static Task<(bool ok, int latencyMs, string? err)> RunProbeAsync(
         VlessServerEntry entry, string url, CancellationToken ct, Func<bool>? canVerify = null,

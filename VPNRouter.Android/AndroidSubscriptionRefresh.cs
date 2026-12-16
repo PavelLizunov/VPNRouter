@@ -60,8 +60,18 @@ internal static class AndroidSubscriptionRefresh
         "last_good_dns_tunnel_port", "last_good_dns_tunnel_use_system_resolver",
     ];
 
-    internal static List<SubscriptionEntry> NormalizeSubscriptions(IEnumerable<SubscriptionEntry?>? entries) =>
-        entries?.OfType<SubscriptionEntry>().ToList() ?? [];
+    internal static List<SubscriptionEntry> NormalizeSubscriptions(IEnumerable<SubscriptionEntry?>? entries)
+    {
+        var feeds = entries?.OfType<SubscriptionEntry>().ToList() ?? [];
+        foreach (var feed in feeds)
+        {
+            if (feed.Servers == null || IsManualServerList(feed)) continue;
+            int count = feed.Servers.Count;
+            DualStackRoutes.Fold(feed.Servers);
+            if (count != feed.Servers.Count) feed.LastServerCount = feed.Servers.Count;
+        }
+        return feeds;
+    }
 
     internal static bool IsManualServerList(SubscriptionEntry? sub) =>
         sub != null && string.IsNullOrEmpty(sub.Url) &&
@@ -256,12 +266,13 @@ internal static class AndroidSubscriptionRefresh
             var identity = migrated == null ? read(SelectedFeedRow) : RowIdentity(migrated.Row);
             if (!refreshed.Servers.Any(row => RowIdentity(row) == identity))
             {
-                var previous = identity == null ? null : previousRows.Find(row => row != null && RowIdentity(row) == identity);
-                var route = previous == null ? null : SubscriptionEntry.RouteKey(previous, previousRows);
+                var previous = identity == null ? null : previousRows.Find(row => row != null && (RowIdentity(row) == identity ||
+                    DualStackRoutes.MatchesAlternate(row, identity, null)));
+                var route = previous == null ? null : SubscriptionEntry.RouteKey(previous.OriginalRoute(), previousRows);
                 var equivalent = previous is not null && (previous.Dnstt != null || previous.IsNativeTransport)
                     ? new SubscriptionChainSelection(affected[0].Id, affected[0].Url, previous, route)
                         .Match(affected[0], refreshed.Servers)
-                    : route == null ? null : refreshed.Servers.FirstOrDefault(row => SubscriptionEntry.RouteKey(row, refreshed.Servers) == route);
+                    : route == null ? null : refreshed.Servers.FirstOrDefault(row => SubscriptionEntry.RouteKey(row.OriginalRoute(), refreshed.Servers) == route);
                 if (equivalent != null)
                     BindFeed(updates, affected[0], equivalent);
                 else if (migrated == null && read(FeedSelection) is not (ManualSelection or AutomaticSelection) &&
@@ -849,13 +860,15 @@ internal static class AndroidSubscriptionRefresh
         var name = read(SelectedName);
         var rows = CachedFeedExits(subscriptions);
         bool Named(FeedRow choice) => !string.IsNullOrEmpty(name) &&
-            string.Equals(choice.Row.Name, name, StringComparison.OrdinalIgnoreCase);
+            (string.Equals(choice.Row.Name, name, StringComparison.OrdinalIgnoreCase) ||
+             DualStackRoutes.MatchesAlternate(choice.Row, null, name));
         var selectedIdentity = read(SelectedFeedRow);
         if (id != null || selectedIdentity != null)
         {
             rows = rows.Where(choice => choice.Feed.Id == id && choice.Feed.Url == url);
             if (selectedIdentity is { } identity)
-                return rows.FirstOrDefault(choice => RowIdentity(choice.Row) == identity);
+                return rows.FirstOrDefault(choice => RowIdentity(choice.Row) == identity ||
+                    DualStackRoutes.MatchesAlternate(choice.Row, identity, name));
         }
         else
         {

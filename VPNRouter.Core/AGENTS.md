@@ -74,7 +74,8 @@ dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQua
 
 ### Capability-gated App-config Detours
 - Subscription requests advertise `X-VPNRouter-Capabilities` in this order: `detour-v1`, optional `dnstt-v1`, optional `turnrelay-v1`, `vmess-v1`. The optional entries require HTTPS and the matching `SingBoxFeatures` capability; `outbound` and `detour` URI fields are opaque identifiers and must not be derived from labels or endpoint addresses.
-- A selected chained VLESS/VMess target must resolve exactly one usable upstream: VLESS or a complete `turnrelay://` hop. `GetActiveServers` includes that upstream and `ConfigGenerator` emits exactly `chain-entry` plus `proxy` with `proxy.detour = "chain-entry"`.
+- DualStackRoutes folds adjacent matching VLESS REALITY or TLS gRPC rows within one registration. Only exits get selectors. The original chain keeps its own entry hop, and a paired hop never changes another exit's route. RowKey keeps the original pin while RouteKey includes the exit alternative.
+- A selected chained VLESS/VMess target must resolve exactly one usable upstream: VLESS or a complete `turnrelay://` hop. `GetActiveServers` includes that upstream and `ConfigGenerator` emits `chain-entry` as the original exit outbound's detour. For an unpaired chain the exit itself is `proxy`.
 - TurnRelay rows are hops only. Their `OutboundId` is the exact `id` from the URI JSON (never prefixed), stay out of normal and auto-select pools, and are rejected as standalone exits. Missing, duplicate, nested, unsupported, or platform-filtered upstreams fail closed; never fall back to a direct target connection.
 
 ### Routing & DNS source navigation

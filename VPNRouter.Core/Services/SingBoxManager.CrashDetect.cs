@@ -36,6 +36,7 @@ public partial class SingBoxManager
     private bool RecordExit(IProcessHandle child, int exitCode)
     {
         if (!ReferenceEquals(child, _handle) || Volatile.Read(ref _disposed) != 0) return false;
+        StopPathMonitor();
         // An exit during an intentional Stop or Restart is expected, not a crash.
         if ((_restartInProgress || _stopInProgress) && (exitCode == -1 || exitCode == 137 || exitCode == 143))
         {

@@ -56,7 +56,8 @@ public sealed record SubscriptionServerPreference
     }
 
     internal static bool CanAutoSelect(VlessServerEntry server) =>
-        server.Dnstt == null && !server.IsTurnRelay && string.IsNullOrEmpty(server.DetourVia) &&
+        server.Dnstt == null && !server.IsTurnRelay &&
+        (string.IsNullOrEmpty(server.DetourVia) || server.PairHop != null && DualStackRoutes.Alternate(server) != null) &&
         !string.IsNullOrWhiteSpace(server.Server) && server.Port is > 0 and <= 65535 &&
         !VlessServersResolver.IsPlaceholderEntry(server) && ConfigGenerator.IsServerRuntimeAvailable(server);
 

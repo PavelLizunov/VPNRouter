@@ -183,6 +183,8 @@ public static class SettingsLoader
     internal static AppSettings Copy(AppSettings settings)
     {
         var copy = Deserialize(Serialize(settings));
+        foreach (var feed in copy.App?.Subscriptions ?? [])
+            if (feed?.Servers != null) DualStackRoutes.BindHops(feed.Servers);
         copy.ProjectedSubscriptionCaches = settings.ProjectedSubscriptionCaches;
         return copy;
     }

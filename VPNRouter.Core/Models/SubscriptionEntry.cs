@@ -11,6 +11,8 @@ public class SubscriptionEntry
 {
     internal static string RowKey(VlessServerEntry entry)
     {
+        // The alternate is part of route freshness, but adding or losing it must not orphan a pin.
+        entry = entry.OriginalRoute();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(entry, AppJsonContext.Default.VlessServerEntry);
         try { return Convert.ToHexString(SHA256.HashData(bytes)); }
         finally { CryptographicOperations.ZeroMemory(bytes); }
@@ -25,7 +27,7 @@ public class SubscriptionEntry
         {
             var upstream = siblings.Where(s => string.IsNullOrEmpty(s.DetourVia) &&
                 string.Equals(s.OutboundId, entry.DetourVia, StringComparison.OrdinalIgnoreCase)).Take(2).ToList();
-            route[nameof(entry.DetourVia)] = upstream.Count == 1 ? Outbound(upstream[0]) : JsonValue.Create(entry.DetourVia);
+            route[nameof(entry.DetourVia)] = upstream.Count == 1 ? Outbound(upstream[0].OriginalRoute()) : JsonValue.Create(entry.DetourVia);
         }
         return Hash(route);
     }

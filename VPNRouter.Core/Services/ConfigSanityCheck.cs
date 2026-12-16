@@ -183,7 +183,7 @@ public sealed class ConfigSanityCheck : IDisposable
     }
 
     internal async Task<ProbeResult> ProbeAsync(Uri controller, string? clashApiSecret, CancellationToken ct,
-        bool dnstt = false, bool preferHttps = false, Func<bool>? isCurrent = null)
+        bool dnstt = false, bool preferHttps = false, Func<bool>? isCurrent = null, bool onlyHttps = false)
     {
         const string defaultProbeUrl = "http://www.gstatic.com/generate_204";
         int lastDelay = 0;
@@ -196,7 +196,8 @@ public sealed class ConfigSanityCheck : IDisposable
             if (isCurrent != null && !isCurrent()) throw new OperationCanceledException();
 
             bool initialDnsttProbe = dnstt && attempt == 1;
-            var target = attempt == 1 && (dnstt || preferHttps) ? DeepVerifyConstants.ProbeUrl : defaultProbeUrl;
+            var target = attempt == 1 && (dnstt || preferHttps || onlyHttps) ? DeepVerifyConstants.ProbeUrl :
+                onlyHttps ? DeepVerifyConstants.NoContentProbeUrl : defaultProbeUrl;
             // Leave room for a second destination inside the desktop warmup deadline.
             var probeTimeoutMs = !dnstt ? 5_000 :
                 initialDnsttProbe ? DnsttProbeTimeoutMs : DnsttFallbackTimeoutMs;

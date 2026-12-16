@@ -80,6 +80,25 @@ public class VlessServerEntry
     [YamlMember(Alias = "server")]
     public string Server { get; set; } = string.Empty;
 
+    [YamlMember(Alias = "direct_ipv6", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DirectIpv6 { get; set; }
+
+    // Only the owning feed may bind a verification hop. Never serialize a second credential copy.
+    [YamlIgnore, JsonIgnore]
+    internal VlessServerEntry? PairHop { get; set; }
+
+    internal VlessServerEntry CopyRoute() => (VlessServerEntry)MemberwiseClone();
+
+    internal VlessServerEntry OriginalRoute()
+    {
+        if (DirectIpv6 == null) return this;
+        var copy = CopyRoute();
+        copy.DirectIpv6 = null;
+        copy.PairHop = null;
+        return copy;
+    }
+
     [YamlMember(Alias = "port")]
     public int Port { get; set; } = 443;
 

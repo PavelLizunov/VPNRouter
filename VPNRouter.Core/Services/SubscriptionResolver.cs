@@ -38,6 +38,7 @@ public static class SubscriptionResolver
             logger?.Information("[SubscriptionResolver] Migrated legacy SubscriptionUrl to Subscriptions list");
         }
 
+        DualStackRoutes.Normalize(settings);
         journal?.RetireRevokedCaches(settings);
         if (refreshFromNetwork && settings.App.Subscriptions.Count > 0)
         {
