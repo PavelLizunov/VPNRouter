@@ -89,7 +89,8 @@ public partial class SubscriptionServerPicker : UserControl
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is not (null or "" or nameof(MainWindowViewModel.SmpConfigServer) or
-            nameof(MainWindowViewModel.IsRussian)) || _refreshQueued)
+            nameof(MainWindowViewModel.IsRussian) or nameof(MainWindowViewModel.SmpSubscriptionsRefreshing) or
+            nameof(MainWindowViewModel.SimpleCtaIsConnecting)) || _refreshQueued)
             return;
 
         // Publish collection and selection changes together, after the current notification burst.
@@ -306,15 +307,17 @@ public partial class SubscriptionServerPicker : UserControl
             _autoPickFailedWhileConnected = false;
         }
         if (_homeLayout) IsVisible = button.IsVisible || IsManualListOpen;
-        button.IsEnabled = _autoPickRequest == null;
+        button.IsEnabled = _autoPickRequest == null && !vm.SimpleCtaIsConnecting && !vm.SmpSubscriptionsRefreshing;
         var result = vm.AutoPickResult;
         if (result == null) _autoPickResultTimer.Stop();
         else if (!_autoPickResultTimer.IsEnabled) _autoPickResultTimer.Start();
         button.Classes.Set("current", vm.AutoPickSelected);
         this.FindControl<Pictogram>("AutoPickRadio")!.Id = vm.AutoPickSelected ? "radio-on" : "radio-off";
         this.FindControl<TextBlock>("AutoPickTitle")!.Text = Strings.SmpAutoPick;
-        var detail = _autoPickRequest != null ? Strings.SmpAutoPickChecking : _autoPickFailed ? Strings.SmpAutoPickFailed :
+        var connecting = _homeLayout && vm.AutoPickSelected && vm.IsSimpleConnectActive;
+        var detail = _autoPickRequest != null || connecting ? Strings.SmpAutoPickChecking : _autoPickFailed ? Strings.SmpAutoPickFailed :
             result is { } verified ? Strings.SmpAutoPickWinner(verified.Row.SimpleDisplayName) :
+            _homeLayout && !vm.IsConnected && !vm.AutoPickSelected ? Strings.SmpAutoConnectHint :
             vm.AutoPickSelected ? Strings.SmpAutoPickOnConnect : Strings.SmpAutoPickHint;
         this.FindControl<TextBlock>("AutoPickDetail")!.Text = detail;
         this.FindControl<Border>("AutoPickBadge")!.IsVisible = _autoPickRequest == null && !_autoPickFailed && result != null;
@@ -333,6 +336,19 @@ public partial class SubscriptionServerPicker : UserControl
     {
         if (_viewModel is not { } vm || _autoPickRequest != null ||
             !_autoPickButton.IsEffectivelyVisible || !_autoPickButton.IsEffectivelyEnabled) return;
+        if (_homeLayout && !vm.IsConnected)
+        {
+            _autoPickFailed = false;
+            try
+            {
+                await vm.ConnectAutomaticallyAsync();
+                _autoPickFailed = ReferenceEquals(vm, _viewModel) && !vm.IsConnected &&
+                    vm.SmpErrorText == Strings.SmpAutoPickFailed;
+            }
+            catch (OperationCanceledException) { }
+            finally { RefreshServerPicker(); }
+            return;
+        }
         using var request = new CancellationTokenSource();
         _autoPickRequest = request;
         _autoPickFailed = false;

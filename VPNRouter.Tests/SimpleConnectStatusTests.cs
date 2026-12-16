@@ -2632,10 +2632,18 @@ public sealed class SimpleConnectStatusTests
             Assert.True(saved.Automatic);
             Assert.Equal(SubscriptionEntry.RowKey(alternative), saved.RowKey);
 
-            // A follow-up Connect within the TTL reuses the fresh measurement from Connect verification.
+            // Even within the badge TTL a new connection has to prove the saved route again.
             vm.IsConnected = false;
-            vm.CategoryProbe = (_, _, _) => throw new InvalidOperationException("Reconnect should reuse fresh Connect verification");
+            Assert.Null(vm.AutoPickResult);
+            var reconnectChecks = new ConcurrentQueue<string>();
+            vm.CategoryProbe = (entry, _, _) =>
+            {
+                reconnectChecks.Enqueue(entry.Server);
+                return Task.FromResult(new DeepVerifyResult(true, 41, null, null));
+            };
             await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(ct);
+            Assert.Equal(alternative.Server, Assert.Single(reconnectChecks));
+            Assert.Equal(41, vm.AutoPickResult?.LatencyMs);
             Assert.Equal(3, starts.Count);
             Assert.True(vm.IsConnected);
             Assert.Equal(alternative.Name, starts[2].App.ActiveSubscriptionServer);
@@ -2868,7 +2876,47 @@ public sealed class SimpleConnectStatusTests
     }
 
     [AvaloniaFact]
-    public async Task HomeAutoPickCollapseCancelsPendingVerification()
+    public async Task HomeAutoPersistsOfflineAndAcceptsOnlyCurrentAutomaticReplacement()
+    {
+        var first = Entry("Same", "first.invalid");
+        var second = Entry("Same", "second.invalid");
+        var feed = new SubscriptionEntry { Url = "https://feed.invalid/auto", Servers = [first, second] };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        vm.ConfirmSimpleServer(vm.SubscriptionServers[0]);
+        vm.SimpleTunnelStart = (_, _, _) => throw new InvalidOperationException("No verified candidates");
+        await vm.ConnectAutomaticallyAsync();
+        Assert.False(vm.IsConnected);
+        Assert.Equal(Strings.SmpAutoPickFailed, vm.SmpErrorText);
+        Assert.True(vm.AutoPickSelected);
+        var selected = store.Load(AppPaths.ConfigYamlPath);
+        var previous = Assert.IsType<SubscriptionServerPreference>(selected.App.SubscriptionPreference);
+        Assert.True(previous.IsAutomatic());
+
+        selected = VpnEngine.CopySessionSettings(selected);
+        selected.App.SubscriptionPreference = previous with { RowKey = SubscriptionEntry.RowKey(second) };
+        VlessServersResolver.Resolve(selected);
+        var next = Generate(selected);
+        Engine(vm).CommitTunnelInfo(next);
+        vm.IsConnected = true;
+        vm.PublishAutomaticExit(next, previous);
+        Assert.Equal(second.Server, vm.SelectedSubscriptionServer?.SourceEntry.Server);
+        Assert.Equal(SubscriptionEntry.RowKey(second), store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference?.RowKey);
+
+        vm.ConfirmSimpleServer(vm.SubscriptionServers[0]);
+        vm.PublishAutomaticExit(next, previous);
+        Assert.False(vm.AutoPickSelected);
+        Assert.Equal(first.Server, vm.SelectedSubscriptionServer?.SourceEntry.Server);
+        Assert.True(store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference?.IsManualPin());
+    }
+
+    [AvaloniaFact]
+    public async Task HomeAutoPickConnectsOnceEvenWhenManualListCloses()
     {
         var initial = Entry("Initial", "initial.invalid");
         var alternative = Entry("Alternative", "alternative.invalid");
@@ -2889,6 +2937,12 @@ public sealed class SimpleConnectStatusTests
             await release.Task;
             return new DeepVerifyResult(true, 20, null, null);
         };
+        var launches = new List<string>();
+        vm.SimpleTunnelStart = (snapshot, _, _) =>
+        {
+            launches.Add(Generate(snapshot).Server.Address);
+            return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+        };
         using var view = new OpenPage(vm, 380);
         var window = Assert.IsType<Window>(TopLevel.GetTopLevel(view.Page));
         try
@@ -2904,12 +2958,29 @@ public sealed class SimpleConnectStatusTests
             Click(window, header);
             Assert.False(Shown(FindOnPage<ItemsControl>(view.Page, "SimpleServerGroups")!));
             Assert.True(Shown(autoPick));
-            Assert.True(canceled.Task.IsCompletedSuccessfully);
+            Assert.False(canceled.Task.IsCompleted);
+            Assert.True(vm.AutoPickSelected);
+            Assert.True(store.SaveCount > before);
+            Assert.True(store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference?.IsAutomatic());
+            Assert.True(vm.CanCancelSimpleConnect);
+            Assert.False(autoPick.IsEnabled);
             release.TrySetResult();
             await WaitForAutoPickToFinish(autoPick);
-            Assert.Null(vm.AutoPickResult);
-            Assert.Null(vm.SimpleServerPreference);
-            Assert.Equal(before, store.SaveCount);
+            Assert.True(vm.IsConnected);
+            Assert.Equal(initial.Server, Assert.Single(launches));
+
+            vm.IsConnected = false;
+            vm.CategoryProbe = (row, _, _) => row.Server == initial.Server
+                ? throw new IOException("failed endpoint")
+                : Task.FromResult(new DeepVerifyResult(true, 15, null, null));
+            Dispatcher.UIThread.RunJobs();
+            Click(window, autoPick);
+            await WaitForAutoPickToFinish(autoPick);
+            Assert.True(vm.IsConnected);
+            Assert.Equal(new[] { initial.Server, alternative.Server }, launches);
+            using var reloaded = CreateVm(store);
+            Assert.True(reloaded.AutoPickSelected);
+            Assert.Equal(alternative.Name, reloaded.SelectedSubscriptionServer?.Name);
         }
         finally
         {

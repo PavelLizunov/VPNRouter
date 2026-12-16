@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.Net.Http;
 using System.Text;
 using VPNRouter.Core;
 using VPNRouter.Core.Interfaces;
@@ -1102,6 +1103,95 @@ public sealed class VpnEngineHotReloadLifecycleTests
     private static T ReadEngineField<T>(VpnEngine engine, string name) =>
         Assert.IsType<T>(typeof(VpnEngine).GetField(name, System.Reflection.BindingFlags.Instance |
             System.Reflection.BindingFlags.NonPublic)!.GetValue(engine));
+
+    [Theory]
+    [InlineData("confirmed", 4)]
+    [InlineData("rollback", 5)]
+    [InlineData("pinned", 1)]
+    public async Task AutomaticExit_LiveProcessLosesTraffic_RequiresVerifiedReplacement(string scenario, int requests)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The fake process runner drives the Windows lifecycle.");
+        var (engine, _, handles, _, _, settings, cleanup) = await StartHappyPathAsync(isolatedProfile: true);
+        using var fixture = cleanup;
+        var ct = TestContext.Current.CancellationToken;
+        var runner = Assert.IsType<FakeProcessRunner>(SingBoxManager.Runner);
+        runner.OnRun(r => r.Arguments.SequenceEqual(new[] { "check", "-c", "stdin" }) && r.StdinInput != null,
+            new ProcessResult(0, "", "", TimeSpan.Zero, false));
+
+        var primary = Assert.Single(settings.Vless.Servers);
+        var backup = Assert.Single(SettingsLoader.Copy(settings).Vless.Servers);
+        backup.Name = "backup";
+        backup.Server = "10.0.0.2";
+        var feed = new SubscriptionEntry { Id = "fixture", Url = "https://fixture.invalid/sub", Servers = [primary, backup] };
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.Vless.AutoSelectBestServer = false;
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(primary)
+        };
+        VlessServersResolver.Resolve(settings);
+
+        static HttpResponseMessage Delay(bool ok) => new(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(ok ? """{"delay":24}""" : """{"delay":0}""")
+        };
+        // Initial Apply, both destinations on the old exit, then the installed replacement.
+        using var handler = new ConfigSanityCheckTests.MockHandler([
+            () => Delay(true), () => Delay(false), () => Delay(false),
+            () => Delay(scenario == "confirmed"), () => Delay(false)]);
+        using var http = new HttpClient(handler);
+        var sanityField = typeof(VpnEngine).GetField("_sanityCheck",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        using var previousSanity = (ConfigSanityCheck?)sanityField.GetValue(engine);
+        sanityField.SetValue(engine, new ConfigSanityCheck(httpClient: http));
+        Assert.True(await engine.ApplyGuardedSettingsAsync(settings, () => true, ct, forceRestart: true));
+        Assert.Equal(1, handler.Calls);
+        var selected = Assert.IsType<AcceptedTunnelInfo>(engine.AcceptedTunnel);
+        Assert.Equal(primary.Name, selected.Server.Name);
+        var manager = ReadEngineField<SingBoxManager>(engine, "_singBox");
+        var health = ReadEngineField<HealthMonitor>(engine, "_healthMonitor");
+        var captured = ReadEngineField<AppSettings>(engine, "_failoverSettingsContext");
+        var live = handles[^1];
+        var automatic = true;
+        engine.StillWantsAutomaticExit = _ => automatic;
+        engine.AutomaticExitUplink = _ => new NicSnapshot("Ethernet", null,
+            System.Net.NetworkInformation.NetworkInterfaceType.Ethernet, true, true, null, null);
+        var probed = new List<(string, string?)>();
+        engine.AutomaticExitProbe = (row, _, nic, _) =>
+        {
+            probed.Add((row.Server, nic));
+            if (scenario == "pinned") automatic = false;
+            return Task.FromResult(new DeepVerifyResult(true, 24, null, null));
+        };
+        var published = new List<AcceptedTunnelInfo>();
+        engine.AutomaticExitChanged += (tunnel, _) => published.Add(tunnel);
+        Assert.False(live.HasExited);
+        await health.AutomaticExitChecked!(captured, manager.CaptureRuntimeIdentity(), false, ct);
+
+        Assert.Equal((backup.Server, "Ethernet"), Assert.Single(probed));
+        Assert.Equal(requests, handler.Calls);
+        Assert.All(handler.Requests, request =>
+        {
+            Assert.Equal("/proxies/proxy/delay", request.AbsolutePath);
+            Assert.Contains("url=https://", Uri.UnescapeDataString(request.Query), StringComparison.Ordinal);
+        });
+        Assert.True(health.IsMonitoring(manager));
+        Assert.True(engine.HasActiveTunnel);
+        Assert.Equal(scenario != "pinned", live.HasExited);
+        if (scenario == "confirmed")
+        {
+            Assert.Same(engine.AcceptedTunnel, Assert.Single(published));
+            Assert.Equal(backup.Name, engine.AcceptedTunnel!.Server.Name);
+            Assert.True(engine.AcceptedTunnel.MatchesSubscription(ReadEngineField<AppSettings>(engine, "_failoverSettingsContext")));
+        }
+        else
+        {
+            Assert.Empty(published);
+            Assert.Same(selected, engine.AcceptedTunnel);
+            Assert.Same(captured, ReadEngineField<AppSettings>(engine, "_failoverSettingsContext"));
+        }
+    }
 
     [Fact]
     public void Apply_PausesRecoveryBeforeCapturingReplacementIdentityAndSnapshot()

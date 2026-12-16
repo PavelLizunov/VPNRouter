@@ -533,6 +533,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         _engine.StatusChanged += OnEngineStatus;
         _engine.SuperStrictStateChanged += OnEngineSuperStrictStateChanged;
         _engine.Connected += OnEngineConnected;
+        _engine.StillWantsAutomaticExit = preference => !_disposed && SimpleServerPreference == preference;
+        _engine.AutomaticExitChanged += OnAutomaticExitChanged;
+        _engine.AutomaticExitRestored += OnAutomaticExitRestored;
         if (OperatingSystem.IsWindows()) _engine.ExitCheckUnverified += OnExitCheckUnverified;
         RetryExitCheckCommand.PropertyChanged += (_, args) =>
         {
@@ -925,6 +928,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             _engine.SuperStrictStateChanged -= OnEngineSuperStrictStateChanged;
             _engine.Connected -= OnEngineConnected;
             _engine.ExitCheckUnverified -= OnExitCheckUnverified;
+            _engine.AutomaticExitChanged -= OnAutomaticExitChanged;
+            _engine.AutomaticExitRestored -= OnAutomaticExitRestored;
+            _engine.StillWantsAutomaticExit = _ => false;
             _engine.AutoFailoverTriggered -= OnAutoFailoverMessage;
             _engine.TrueSplitEngagedChanged -= OnTrueSplitEngagedChanged;
             _engine.TrueSplitStateChanged -= OnTrueSplitStateChanged;

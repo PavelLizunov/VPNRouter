@@ -486,6 +486,24 @@ public partial class MainWindowViewModel
         ConfirmSimplePreference(new() { FeedId = feedId, RowKey = SubscriptionEntry.RowKey(row.SourceEntry) }, row);
     }
 
+    // Home owns the connection, not the lifetime of the expandable manual list.
+    internal async Task ConnectAutomaticallyAsync()
+    {
+        if (!CanConfirmSimplePreference() || IsConnected || SimpleConnectRefreshPending) return;
+        var row = SelectedSubscriptionServer;
+        if (row == null || !SubscriptionServerPreference.CanAutoSelect(row.SourceEntry))
+            row = SubscriptionServers.FirstOrDefault(item => SubscriptionServerPreference.CanAutoSelect(item.SourceEntry));
+        if (row?.SubscriptionId is not { } feedId) return;
+
+        // Save the mode even when offline. The saved row is a hint, never proof of connectivity.
+        var automatic = new SubscriptionServerPreference
+        {
+            Automatic = true, FeedId = feedId, RowKey = SubscriptionEntry.RowKey(row.SourceEntry)
+        };
+        if (!ConfirmSimplePreference(automatic, row)) return;
+        await PrepareSubscriptionConnectionAsync(useSimpleInput: false);
+    }
+
     internal async Task<(ServerViewModel Row, int LatencyMs)?> ConfirmVerifiedServerAsync(CancellationToken cancellation)
     {
         if (!CanConfirmSimplePreference() || _categoryProbeCts != null) return null;
@@ -580,10 +598,14 @@ public partial class MainWindowViewModel
             (cancellation.IsCancellationRequested || !IsCurrentAutoPickNetwork(measured.Network, measured.Uplink) ||
              verificationCache is not { } cache || !IsAutoPickCacheAvailable(RejectionJournal, cache))) return false;
         CancelCategoryVerification();
+        // A Home Auto click can apply its own selection, never unrelated queued edits.
+        var applyServiceAuto = verification != null && IsSimpleMode && IsServiceManagedVpn &&
+            !HasPendingAppChanges && CanApplyAppChanges && OperatingSystem.IsWindows() &&
+            ReferenceEquals(_settingsStore, RealSettingsStore.Instance);
         var previousResult = _autoPickResult;
         _autoPickResult = null;
 
-        if (verification == null && IsSimpleMode) SmpFormExpanded = false;
+        if (verification == null && IsSimpleMode && !preference.IsAutomatic()) SmpFormExpanded = false;
         if (!AutoSelectBestServer && SimpleServerPreference == preference && ReferenceEquals(SelectedSubscriptionServer, row))
         {
             if (verification is { } existing && verificationCache is { } existingCache)
@@ -656,7 +678,8 @@ public partial class MainWindowViewModel
         if (IsConnected)
         {
             var label = preference.GetCategory() is { } category ? SimpleCategoryName(category) : row.DisplayName;
-            if (IsServiceManagedVpn) WarnServiceManagedReconnect(label, selectionSaved: verification != null);
+            if (applyServiceAuto) _ = ApplyPendingChangesInternalAsync(forceRestart: true, explicitServiceApply: true);
+            else if (IsServiceManagedVpn) WarnServiceManagedReconnect(label, selectionSaved: verification != null);
             else _ = ReconnectAsync(label, ReconnectIntent.Subscription, selectionSaved: verification != null,
                 verifySelection: verification is { } measuredSelection && verificationCache is { } expectedCache
                     ? snapshot => IsCurrentAutoPickNetwork(measuredSelection.Network, measuredSelection.Uplink) &&
@@ -868,7 +891,7 @@ public partial class MainWindowViewModel
                 return null;
             }
 
-            if (useSimpleInput && IsSplitTunnel) _settings.ActiveProfile = SimpleSplitProfile;
+            if ((useSimpleInput || IsSimpleMode && AutoPickSelected) && IsSplitTunnel) _settings.ActiveProfile = SimpleSplitProfile;
             var scoped = SimpleServerPreference != null;
             // Saving the editor drops the legacy subscription fields. Keep their pre-request provenance.
             rejections = new(_settings.App, Subscriptions.Select(row => row.ToEntry()));
@@ -994,7 +1017,8 @@ public partial class MainWindowViewModel
                     : submitted.App.Subscriptions.Where(s => s.Enabled).SelectMany(s => s.Servers)
                         .Where(row => !row.IsRetiredDnsTunnel()).ToList();
                 if (submitted.App.SuperStrictMode)
-                    candidates.RemoveAll(row => !VlessServersResolver.IsUsableRow(row));
+                    candidates.RemoveAll(row => !VlessServersResolver.IsUsableRow(row) ||
+                        automatic && failedOutbounds.Contains(SubscriptionEntry.AutoSelectOutboundKey(row)));
                 if (candidates.Count == 0)
                 {
                     FailPreparation(retrying ? Core.Localization.Strings.SmpAutoPickPoolExhausted :
@@ -1025,8 +1049,14 @@ public partial class MainWindowViewModel
                 VlessServerEntry? chosen = preferred;
                 if (submitted.App.SuperStrictMode)
                 {
-                    // The disconnected firewall forbids direct probes. Let tunnel startup verify the cached choice.
-                    if (!candidates.Contains(preferred))
+                    // The disconnected firewall forbids direct probes. Check each automatic
+                    // candidate through the guarded tunnel, with the same per-click exclusions.
+                    if (automatic)
+                    {
+                        if (!candidates.Contains(preferred)) chosen = candidates[0];
+                        verifiedForStart = chosen;
+                    }
+                    else if (!candidates.Contains(preferred))
                     {
                         FailPreparation(Core.Localization.Strings.SmpSelectionUnavailable);
                         return null;
@@ -1393,6 +1423,12 @@ public partial class MainWindowViewModel
                     catch (OperationCanceledException) when (attempt?.IsCancellationRequested == true && !token.IsCancellationRequested)
                     {
                         results[index] = DeepVerifyResult.Failed("timeout", DeepVerifyFailurePhase.Timeout);
+                        retain?.Invoke(entry, results[index]!);
+                    }
+                    catch (Exception ex) when (!token.IsCancellationRequested)
+                    {
+                        _logger.Debug("[SmartConnect] Candidate check failed ({ErrorType})", ex.GetType().Name);
+                        results[index] = DeepVerifyResult.Failed("probe failed");
                         retain?.Invoke(entry, results[index]!);
                     }
                 });

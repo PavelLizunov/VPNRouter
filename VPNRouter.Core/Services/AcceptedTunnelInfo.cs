@@ -18,13 +18,13 @@ internal sealed class AcceptedTunnelInfo
     private readonly JsonElement _acceptedRoute;
     private readonly string _tunAddress;
     private readonly bool _usesDnstt;
-    private readonly bool _dualStack;
+    private readonly bool _requireHttps;
     internal ClashSingBoxApi? OpenController(Serilog.ILogger logger) =>
         _controller is { } local ? ClashSingBoxApi.ForController(local.Endpoint, local.Secret, logger) : null;
 
     internal Task<ProbeResult> ProbeProxyAsync(ConfigSanityCheck sanity, CancellationToken ct, bool preferHttps) =>
         _controller is { } local
-            ? sanity.ProbeAsync(local.Endpoint, local.Secret, ct, _usesDnstt, preferHttps, onlyHttps: _dualStack)
+            ? sanity.ProbeAsync(local.Endpoint, local.Secret, ct, _usesDnstt, preferHttps, onlyHttps: _requireHttps)
             : Task.FromResult(new ProbeResult(true, "No accepted proxy controller", 0));
 
     internal bool UsesAutoGroup { get; }
@@ -66,7 +66,8 @@ internal sealed class AcceptedTunnelInfo
         TunnelServerLabel Label(VlessServerEntry row) =>
             new(row.Name, row.Server, row.Port, SubscriptionEntry.RowKey(row), feeds.GetValueOrDefault(row));
 
-        _dualStack = proxySources.Values.Any(row => row.DirectIpv6 != null);
+        _requireHttps = SubscriptionServerPreference.For(settings.App)?.IsAutomatic() == true ||
+            proxySources.Values.Any(row => row.DirectIpv6 != null);
         if (proxySources.Count > 0)
             ConfigMode = proxySources.Values.Any(feeds.ContainsKey) ? "subscribe" : "generated";
         SubscriptionServerCount = ConfigMode == "subscribe" ? settings.Vless.GetEffectiveServers().Count : 0;

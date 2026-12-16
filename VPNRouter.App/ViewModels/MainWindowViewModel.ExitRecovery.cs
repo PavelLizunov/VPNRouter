@@ -36,6 +36,39 @@ public partial class MainWindowViewModel
         }
     }
 
+    private void OnAutomaticExitRestored(AcceptedTunnelInfo tunnel) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed && ReferenceEquals(tunnel, _exitCheck?.Tunnel)) ClearExitRecovery();
+        });
+
+    private void OnAutomaticExitChanged(AcceptedTunnelInfo tunnel, SubscriptionServerPreference previous) =>
+        Dispatcher.UIThread.Post(() => PublishAutomaticExit(tunnel, previous));
+
+    internal void PublishAutomaticExit(AcceptedTunnelInfo tunnel, SubscriptionServerPreference previous)
+    {
+        if (_disposed || !IsConnected || !ReferenceEquals(tunnel, _engine.AcceptedTunnel)) return;
+        RestoreConnectedStatus();
+        if (SimpleServerPreference != previous || !previous.IsAutomatic()) return;
+        var winner = SubscriptionServers.FirstOrDefault(row => row.SubscriptionId == tunnel.Server.FeedId &&
+            SubscriptionEntry.RowKey(row.SourceEntry) == tunnel.Server.RowKey);
+        if (winner == null || AutoPickCache(winner) is not { } cache ||
+            !IsAutoPickCacheAvailable(RejectionJournal, cache)) return;
+        try
+        {
+            ApplySmartConnectSelection(winner.SourceEntry, winner, previous with
+            {
+                FeedId = winner.SubscriptionId, RowKey = tunnel.Server.RowKey
+            });
+            RaiseSimpleHomeProps();
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning("[Auto] Could not save confirmed replacement ({Type})", ex.GetType().Name);
+            SmpErrorText = Strings.ApplyFailed;
+        }
+    }
+
     private void OnExitCheckUnverified(RetainedExitCheck check)
     {
         var checkedAt = DateTimeOffset.Now;

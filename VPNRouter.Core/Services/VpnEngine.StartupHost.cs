@@ -166,6 +166,7 @@ public partial class VpnEngine
             if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
                 monitor.ReapplyUnixDnsOnRestart = _engine.ApplyUnixDnsSettings;
             _engine._healthMonitor = monitor;
+            monitor.AutomaticExitChecked = _engine.OnAutomaticExitCheckedAsync;
             if (_engine.ReplacementVerified != null)
                 monitor.ReplacementVerified = child => OnReplacementVerified(monitor, child);
         }
@@ -251,6 +252,9 @@ public partial class VpnEngine
 
             _engine.TryStartConnectionHealthStream(settings);
 
+            // Automatic sessions have a continuous exact-proxy check. Do not race it
+            // with a one-shot TCP-ranked replacement during a slow initial warmup.
+            if (SubscriptionServerPreference.For(settings.App)?.IsAutomatic() == true) return;
             var child = _startedHandle;
             if (child == null) return;
             var accepted = _engine.AcceptedTunnel;
