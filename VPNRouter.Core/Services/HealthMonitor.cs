@@ -684,7 +684,8 @@ public class HealthMonitor : IDisposable
         }
 
         Task.Delay(delayMs, ct).ContinueWith(_ =>
-            RunForActiveSettings(() => RunScheduledRestart(ct)), CancellationToken.None);
+            RunForActiveSettings(() => RunScheduledRestart(ct)), CancellationToken.None,
+            TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
 
         RestartAttempted?.Invoke(this, attempt);
         _logger.Warning("[HealthMonitor] Restarting sing-box (attempt {N}/{Max}) in {Delay}ms",

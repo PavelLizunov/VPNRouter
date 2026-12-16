@@ -598,6 +598,10 @@ public partial class MainWindowViewModel
             (cancellation.IsCancellationRequested || !IsCurrentAutoPickNetwork(measured.Network, measured.Uplink) ||
              verificationCache is not { } cache || !IsAutoPickCacheAvailable(RejectionJournal, cache))) return false;
         CancelCategoryVerification();
+        // A Home Auto click can apply its own selection, never unrelated queued edits.
+        var applyServiceAuto = verification != null && IsSimpleMode && IsServiceManagedVpn &&
+            !HasPendingAppChanges && CanApplyAppChanges && OperatingSystem.IsWindows() &&
+            ReferenceEquals(_settingsStore, RealSettingsStore.Instance);
         var previousResult = _autoPickResult;
         _autoPickResult = null;
 
@@ -674,7 +678,8 @@ public partial class MainWindowViewModel
         if (IsConnected)
         {
             var label = preference.GetCategory() is { } category ? SimpleCategoryName(category) : row.DisplayName;
-            if (IsServiceManagedVpn) WarnServiceManagedReconnect(label, selectionSaved: verification != null);
+            if (applyServiceAuto) _ = ApplyPendingChangesInternalAsync(forceRestart: true, explicitServiceApply: true);
+            else if (IsServiceManagedVpn) WarnServiceManagedReconnect(label, selectionSaved: verification != null);
             else _ = ReconnectAsync(label, ReconnectIntent.Subscription, selectionSaved: verification != null,
                 verifySelection: verification is { } measuredSelection && verificationCache is { } expectedCache
                     ? snapshot => IsCurrentAutoPickNetwork(measuredSelection.Network, measuredSelection.Uplink) &&

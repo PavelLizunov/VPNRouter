@@ -2632,10 +2632,18 @@ public sealed class SimpleConnectStatusTests
             Assert.True(saved.Automatic);
             Assert.Equal(SubscriptionEntry.RowKey(alternative), saved.RowKey);
 
-            // A follow-up Connect within the TTL reuses the fresh measurement from Connect verification.
+            // Even within the badge TTL a new connection has to prove the saved route again.
             vm.IsConnected = false;
-            vm.CategoryProbe = (_, _, _) => throw new InvalidOperationException("Reconnect should reuse fresh Connect verification");
+            Assert.Null(vm.AutoPickResult);
+            var reconnectChecks = new ConcurrentQueue<string>();
+            vm.CategoryProbe = (entry, _, _) =>
+            {
+                reconnectChecks.Enqueue(entry.Server);
+                return Task.FromResult(new DeepVerifyResult(true, 41, null, null));
+            };
             await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(ct);
+            Assert.Equal(alternative.Server, Assert.Single(reconnectChecks));
+            Assert.Equal(41, vm.AutoPickResult?.LatencyMs);
             Assert.Equal(3, starts.Count);
             Assert.True(vm.IsConnected);
             Assert.Equal(alternative.Name, starts[2].App.ActiveSubscriptionServer);

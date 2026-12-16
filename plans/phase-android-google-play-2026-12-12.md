@@ -65,3 +65,24 @@ Store readiness remains open. Before submission, collect the following evidence.
 - Confirm the organization developer account and D-U-N-S number, privacy and Data safety declarations, and eligibility and declaration for broad package visibility. [Developer account type](https://support.google.com/googleplay/android-developer/answer/13634885) and [`QUERY_ALL_PACKAGES` policy](https://support.google.com/googleplay/android-developer/answer/10158779).
 - Verify the Play signing certificate, version-code progression and intended same-package upgrades with signed artifacts. [Play App Signing](https://support.google.com/googleplay/android-developer/answer/9842756).
 - Install the Play arm64 split set on a device running with 16 KB pages and verify VPN operation and diagnostics sharing. Verify GitHub update discovery and signed in-place install, and confirm the Play build omits the updater controls and checks.
+
+
+### Signed APK retest on v2.53.0-r2
+
+The [replacement prerelease](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.53.0-r2)
+at d000e9b278f3c6e66a86477104d3ff308c9b9567 used the production-signed
+ARM64 APK with SHA256 `82e054f4f9e415f21f94196fe17ca1e75f5e9182d9ab808e29aa2706797ae300`.
+The local test copy and the public asset digest match. Android 16 and 17 Google
+Play images installed it over 2.51.3 through Files with protection enabled.
+Android 17 requested an extra scan and reported "This app looks safe".
+Both subsequent Play Protect scans reported "No harmful apps found" with
+VPNRouter among recently scanned apps.
+
+The x86 translation layer failed on launch, also reproduced on r1. A separate
+Android 14 ARM64 emulator verified a clean install, upgrade retaining the Apps
+setting and two cold launches of the signed r2 APK. No physical phone was tested.
+
+This resolves the observed installation blocker for the replacement version.
+The original reason for Google's decisions on the two older binaries remains
+unknown. Their past verdicts still apply to those observations. This result
+does not cover another APK, every phone, or Play Store submission.

@@ -933,7 +933,8 @@ switch ($Action) {
                     $udpPlan = Resolve-UdpProbePlan $config
                     $expectedUdpTag = [string]$udpPlan.ExpectedTag
                     $probeProcessName = [string]$udpPlan.ProcessName
-                    if (-not (Test-ProxyCapableChain 1 @('proxy') 'proxy' $probeOutbounds)) {
+                    if (-not (Test-ProxyCapableChain 1 @('proxy') 'proxy' $probeOutbounds) -and
+                        -not (Test-PairedHttpsProxy $probeOutbounds)) {
                         throw 'The canonical HTTPS proxy does not resolve directly to a supported proxy protocol.'
                     }
                     $delayUrl = "http://$controller/proxies/proxy/delay?url=$([Uri]::EscapeDataString($httpsUrl))&timeout=$($timeoutSeconds * 1000)"

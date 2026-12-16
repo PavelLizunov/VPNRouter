@@ -81,6 +81,28 @@ function Test-ProxyCapableChain(
     return $hasProxyTerminal
 }
 
+# HTTPS delay names the root, whereas UDP observations carry the actual socket chain.
+# Accept only the generated two-path selector here. Never infer a UDP terminal from a group.
+function Test-PairedHttpsProxy($outbounds) {
+    if ((Get-OutboundTypeByTag $outbounds 'proxy') -cne 'selector') { return $false }
+    $root = @($outbounds | Where-Object {
+        [string]::Equals([string](Get-OptionalProperty $_ 'tag'), 'proxy', [StringComparison]::Ordinal)
+    })[0]
+    $members = @(Get-OptionalProperty $root 'outbounds')
+    if ($members.Count -ne 2 -or [string]$members[0] -cnotmatch '^(vpnrouter-path-[0-9]+)-base$') { return $false }
+    if (-not [string]::Equals([string]$members[1], "$($Matches[1])-ipv6", [StringComparison]::Ordinal)) { return $false }
+    foreach ($member in $members) {
+        if ((Get-OutboundTypeByTag $outbounds $member) -cne 'vless') { return $false }
+        $leaf = @($outbounds | Where-Object {
+            [string]::Equals([string](Get-OptionalProperty $_ 'tag'), $member, [StringComparison]::Ordinal)
+        })[0]
+        $hop = [string](Get-OptionalProperty $leaf 'detour')
+        if ($hop -and ($member -cne $members[0] -or $hop -cne 'chain-entry' -or
+            -not (Test-ProxyCapableChain 1 @($hop) $hop $outbounds))) { return $false }
+    }
+    return $true
+}
+
 function Resolve-UdpProbePlan($config) {
     foreach ($rule in @($config.route.rules)) {
         $tag = Get-CanonicalProxyTag ([string](Get-OptionalProperty $rule 'outbound'))
@@ -158,6 +180,20 @@ if ($SelfTest) {
     if (Test-ProxyCapableChain 1 @('proxy') 'proxy' @(Get-ProbeOutbounds $fixture)) { throw 'UnsupportedEndpointFixtureFailed' }
     $fixture.endpoints[0].tag = 'selected-server'
     if (Test-ProxyCapableChain 1 @('proxy-udp', 'selected-server') 'proxy-udp' @(Get-ProbeOutbounds $fixture)) { throw 'DuplicateTagFixtureFailed' }
+    $pair = @(
+        [pscustomobject]@{ tag = 'proxy'; type = 'selector'; outbounds = @('vpnrouter-path-1-base','vpnrouter-path-1-ipv6') },
+        [pscustomobject]@{ tag = 'vpnrouter-path-1-base'; type = 'vless'; detour = 'chain-entry' },
+        [pscustomobject]@{ tag = 'vpnrouter-path-1-ipv6'; type = 'vless' },
+        [pscustomobject]@{ tag = 'chain-entry'; type = 'vless' })
+    if (-not (Test-PairedHttpsProxy $pair)) { throw 'PairedHttpsFixtureFailed' }
+    if (Test-ProxyCapableChain 1 @('proxy') 'proxy' $pair) { throw 'MissingUdpTerminalFixtureFailed' }
+    if (Test-PairedHttpsProxy ($pair + $pair[2])) { throw 'DuplicatePairFixtureFailed' }
+    $pair[3].type = 'direct'
+    if (Test-PairedHttpsProxy $pair) { throw 'DirectHopFixtureFailed' }
+    $pair[1].detour = ''
+    if (-not (Test-PairedHttpsProxy $pair)) { throw 'SingleHopPairFixtureFailed' }
+    $pair[2].type = 'direct'
+    if (Test-PairedHttpsProxy $pair) { throw 'DirectLeafFixtureFailed' }
     $softHyphen = "pro$([char]0x00ad)xy"
     try {
         Resolve-UdpProbePlan (New-Fixture @([pscustomobject]@{
@@ -168,5 +204,5 @@ if ($SelfTest) {
     catch {
         if ($_.Exception.Message -eq 'LookalikeTagFixtureFailed') { throw }
     }
-    Write-Output '{"Status":"PASS","Fixtures":14}'
+    Write-Output '{"Status":"PASS","Fixtures":20}'
 }

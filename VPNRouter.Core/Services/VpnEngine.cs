@@ -522,6 +522,7 @@ public partial class VpnEngine : IDisposable
         Func<bool>? mayReplaceTunnel, bool verifySubscription = false)
     {
         settings = CopySessionSettings(settings);
+        verifySubscription |= SubscriptionServerPreference.For(settings.App)?.IsAutomatic() == true;
         await _lifecycleGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
