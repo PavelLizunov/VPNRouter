@@ -32,6 +32,8 @@ public class HealthMonitor : IDisposable
         internal bool Probing { get; set; }
     }
     private Replacement? _replacement;
+    internal Func<AppSettings, SingBoxManager.RuntimeIdentity, bool, CancellationToken, Task>? AutomaticExitChecked { get; set; }
+    private AutomaticExitMonitor? _automaticExit;
 
     // The live session controller is authoritative across regenerated recovery
     // configs. On macOS the privileged contract mints a secret for a blank
@@ -153,6 +155,11 @@ public class HealthMonitor : IDisposable
         _lastScan = initialScan;
 
         var intervalSeconds = SuperStrictPolicy.EffectiveStrictHealthInterval(appSettings) ? 5 : _settings.HealthCheckInterval;
+        if (AutomaticExitChecked != null && SubscriptionServerPreference.For(appSettings.App)?.IsAutomatic() == true)
+        {
+            _automaticExit = new AutomaticExitMonitor(_logger);
+            intervalSeconds = Math.Min(intervalSeconds, 12);
+        }
         var intervalMs = intervalSeconds * 1000;
 
         _healthTimer = new System.Threading.Timer(
@@ -255,6 +262,8 @@ public class HealthMonitor : IDisposable
         Interlocked.Increment(ref _settingsGeneration);
         _isStopping = true;
         _shouldBeRunning = false;
+        _automaticExit?.Stop();
+        _automaticExit = null;
         _replacement = null;
         _unhealthyHealthProbeStreak = 0;
         _pendingConfigConfirmation = null;
@@ -418,7 +427,12 @@ public class HealthMonitor : IDisposable
             if (isHealthy)
             {
                 CheckReplacement();
-                if (_singBox.BothPathsDown && !_failoverRequested && _shouldBeRunning && !_isStopping &&
+                if (_automaticExit != null && AutomaticExitChecked != null)
+                {
+                    if (!_failoverRequested && _shouldBeRunning && !_isStopping && _pendingConfigConfirmation == null)
+                        _automaticExit.Schedule(_api, _singBox, _appSettings, AutomaticExitChecked);
+                }
+                else if (_singBox.BothPathsDown && !_failoverRequested && _shouldBeRunning && !_isStopping &&
                     _pendingConfigConfirmation == null &&
                     SubscriptionServerPreference.For(_appSettings.App) is { } preference && !preference.IsManualPin())
                 {

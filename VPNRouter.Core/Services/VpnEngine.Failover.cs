@@ -34,6 +34,7 @@ public partial class VpnEngine
 
     internal void ResetFailoverContext(AppSettings settings)
     {
+        lock (_rejectedAutomaticRows) _rejectedAutomaticRows.Clear();
         _failoverGeneration++;
         _failoverSettingsContext = settings;
         _failover = null;

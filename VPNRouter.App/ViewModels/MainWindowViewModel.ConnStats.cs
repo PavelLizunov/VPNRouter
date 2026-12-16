@@ -26,6 +26,7 @@ public partial class MainWindowViewModel
     {
         if (!value)
         {
+            _autoPickResult = null;
             ClearExitRecovery();
             _displayExternalTunnel = false;
             _deferSubscriptionRefreshApply = false;

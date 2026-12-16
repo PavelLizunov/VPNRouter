@@ -306,6 +306,9 @@ public enum ServiceCollisionAction
         foreach (var nic in nics)
         {
             if (!nic.IsUp || nic.Type == NetworkInterfaceType.Loopback || (nic.V4 == null && nic.V6 == null)) continue;
+            // A non-default Tailscale adapter must not veto an otherwise unique uplink.
+            // Keep rejecting a second gateway, including an active exit node.
+            if (!nic.HasV4Gateway && NetworkInterfaceDetector.IsTailscaleName(nic.Name, nic.Description)) continue;
             if (candidate != null) return null;
             candidate = nic;
         }

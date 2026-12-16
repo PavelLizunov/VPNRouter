@@ -372,6 +372,9 @@ public class SplitTunnelProtocolTests
         var wireless = Nic("Wi-Fi", NetworkInterfaceType.Wireless80211) with { Index = 9 };
         var ipv6Only = wireless with { V4 = null, V6 = IPAddress.Parse("2001:db8::2"), HasV4Gateway = false };
 
+        var overlay = Nic("Tailscale", NetworkInterfaceType.Tunnel, gw: false) with { Index = 8 };
+        Assert.Equal<NicSnapshot?>(wired, P.PickUnambiguousProbeInterface([overlay, wired]));
+        Assert.Null(P.PickUnambiguousProbeInterface([wired, overlay with { HasV4Gateway = true }]));
         Assert.Null(P.PickUnambiguousProbeInterface([wired, wireless]));
         Assert.Null(P.PickUnambiguousProbeInterface([wireless, wired]));
         Assert.Null(P.PickUnambiguousProbeInterface([wired, ipv6Only]));

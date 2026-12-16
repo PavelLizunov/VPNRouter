@@ -879,12 +879,10 @@ public partial class MainWindowViewModel
             if (_engine.HasActiveTunnel)
             {
                 _logger.Information("[VM] ReconnectAsync applying new config via ApplyAsync(forceRestart=true)");
-                var applied = await Task.Run(() => _engine.ApplyGuardedSettingsAsync(
-                    capturedSettings,
-                    MayUseSettings,
-                    CancellationToken.None,
-                    forceRestart: true));
-                if (applied)
+                var applied = await Task.Run(() => _engine.ApplyWithOutcomeAsync(
+                    capturedSettings, forceRestart: true, mayReplaceTunnel: MayUseSettings,
+                    verifySubscription: SubscriptionServerPreference.For(capturedSettings.App)?.IsAutomatic() == true));
+                if (applied == TunnelApplyOutcome.Applied)
                 {
                     RestoreConnectedStatus();
                     return;

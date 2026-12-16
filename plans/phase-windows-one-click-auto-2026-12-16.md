@@ -28,4 +28,13 @@ Trace all Auto entry points. Separate user intent from the previously selected s
 
 ## Outcome
 
-Investigation in progress. No release authorized for this change.
+The owner requested integration and a test release for all platforms. Keep stable unchanged. Neon identified selection without connection, split-mode warmup outside the VPN and missing checks after a silent outage. Confirmed each in source. The affected second PC has not been observed directly.
+
+
+## Implementation and review
+
+Home Auto saves an explicit mode and submits the stored subscription once. Closing the server list leaves the connection under the main Cancel action. Advanced settings retain their selection preview. A failed candidate does not cancel its peers. Disconnect retires the displayed measurement. Automatic startup and replacement require HTTPS through the accepted proxy. Super-strict startup tries distinct rows inside its guard.
+
+The engine schedules at most one automatic check per health policy. Two failed rounds across both HTTPS targets can start a search. Paired exits first wait for the path monitor. A search excludes disabled feeds and the failed outbound, checks alternatives with bounded concurrency and rechecks the original route. A successful replacement requires the exact registration and row, a live session and a proxy response. Stop, Apply and manual changes invalidate work. Disconnected networks retain the current tunnel and back off. The service uses its accepted session, and only the desktop editor updates the saved hint after a successful automatic switch.
+
+Static review completed against the current source. Checked the guard lifetime across PauseForApply, rollback and stale UI callbacks. git diff --check passed. Build, live traffic and UI validation pending on CI and WINBRAT. Stable is outside this task.

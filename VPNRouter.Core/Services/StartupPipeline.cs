@@ -929,9 +929,10 @@ internal sealed class StartupPipeline
         var active = VlessServersResolver.GetActiveServers(settings).FirstOrDefault();
         bool dnstt = active?.Dnstt != null;
         bool dualStack = VlessServersResolver.GetActiveServers(settings).Any(row => row.DirectIpv6 != null);
+        bool requireHttps = dualStack || SubscriptionServerPreference.For(settings.App)?.IsAutomatic() == true;
         Task<ProbeResult> ProbeProxy(CancellationToken probeToken, Func<bool>? isCurrent) =>
-            sanityCheck.ProbeAsync(controller.Endpoint, controller.Secret, probeToken, dnstt, isCurrent: isCurrent, onlyHttps: dualStack);
-        bool singleOutbound = dnstt || dualStack ||
+            sanityCheck.ProbeAsync(controller.Endpoint, controller.Secret, probeToken, dnstt, isCurrent: isCurrent, onlyHttps: requireHttps);
+        bool singleOutbound = dnstt || requireHttps ||
             ((settings.App.ConfigMode ?? "generated").Trim().Equals("generated", StringComparison.OrdinalIgnoreCase) &&
              active?.UseAsSingleOutbound == true);
         var warmup = ScheduleWarmupProbe(pid, settings, singleOutbound ? probeToken => ProbeProxy(probeToken, null) : null, token);

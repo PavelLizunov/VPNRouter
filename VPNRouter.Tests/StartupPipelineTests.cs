@@ -71,8 +71,9 @@ public sealed class StartupPipelineTests : IDisposable
     [InlineData("localhost", true, false)]
     [InlineData("localhost", false, false)]
     [InlineData("127.0.0.1", false, true)]
+    [InlineData("127.0.0.1", false, false, true)]
     public async Task StartupProbes_UseAcceptedControllerForSingleOutboundWarmupAndDelay(
-        string bind, bool ipv6, bool dnstt)
+        string bind, bool ipv6, bool dnstt, bool automatic = false)
     {
         Assert.SkipUnless(!ipv6 || Socket.OSSupportsIPv6, "IPv6 loopback is required.");
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -114,7 +115,14 @@ public sealed class StartupPipelineTests : IDisposable
         settings.SingBox.ClashApi = "127.0.0.1:0";
         settings.SingBox.ClashApiSecret = "unused-edit";
         var active = MakeServer("active", "active.invalid");
-        active.UseAsSingleOutbound = !dnstt;
+        active.UseAsSingleOutbound = !dnstt && !automatic;
+        if (automatic)
+        {
+            settings.App.ConfigMode = "subscribe";
+            settings.App.RoutingMode = "split";
+            settings.App.Subscriptions = [new() { Enabled = true, Servers = [active] }];
+            settings.App.SubscriptionPreference = new() { Automatic = true };
+        }
         if (dnstt)
         {
             settings.App.ConfigMode = "subscribe";
@@ -131,6 +139,12 @@ public sealed class StartupPipelineTests : IDisposable
         {
             var warmup = pipeline.ScheduleStartupProbes(401, settings, false, controller, ct);
             if (dnstt) await ServeDelayAsync(DeepVerifyConstants.ProbeUrl, timeoutMs: 8000);
+            else if (automatic)
+            {
+                await ServeDelayAsync(DeepVerifyConstants.ProbeUrl, fail: true);
+                Assert.Empty(host.ConnectedPids);
+                await ServeDelayAsync(DeepVerifyConstants.NoContentProbeUrl);
+            }
             else await ServeDelayAsync(googleProbe);
             await warmup.WaitAsync(ct);
             Assert.Equal(401, Assert.Single(host.ConnectedPids));
@@ -138,7 +152,7 @@ public sealed class StartupPipelineTests : IDisposable
             Assert.NotNull(host.PostStartProbe);
             var delayed = host.PostStartProbe(ct, () => true);
             if (dnstt) await ServeDelayAsync(DeepVerifyConstants.ProbeUrl, timeoutMs: 8000, fail: true);
-            await ServeDelayAsync(googleProbe, timeoutMs: dnstt ? 6000 : 5000);
+            await ServeDelayAsync(automatic ? DeepVerifyConstants.ProbeUrl : googleProbe, timeoutMs: dnstt ? 6000 : 5000);
             var result = await delayed;
             Assert.False(result.IsDead);
             Assert.Equal(23, result.LastDelayMs);
