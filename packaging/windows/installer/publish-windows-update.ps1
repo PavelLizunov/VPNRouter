@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][string]$DataDir,
     [Parameter(Mandatory)][int]$ParentId,
     [Parameter(Mandatory)][long]$ParentStarted,
+    [switch]$RequireHandoff,
     [switch]$Fixture,
     [switch]$SkipRelaunch
 )
@@ -24,7 +25,9 @@ $state = @{ LiveChanges = $false }
 function Write-UpdateLog([string]$Message) {
     if ([string]::IsNullOrWhiteSpace($Message)) { return }
     $stamp = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
-    [IO.File]::AppendAllText($log, "[$stamp] $Message" + [Environment]::NewLine)
+    # Once mutation starts, a full disk or a busy log must never interrupt recovery.
+    try { [IO.File]::AppendAllText($log, "[$stamp] $Message" + [Environment]::NewLine) }
+    catch { [Console]::Error.WriteLine("Updater log append failed: " + $_.Exception.GetType().Name) }
 }
 
 function Invoke-LoggedShell([string[]]$Arguments) {
@@ -136,25 +139,36 @@ function Restart-PublishedService {
 
 try {
     $lock = $null
-    $parentStillRunning = $false
+    $parentStillRunning = [bool]$RequireHandoff
     $lockPath = Join-Path $InstallDir '.update-backup.lock'
     if ([IO.File]::Exists($lockPath) -and ([IO.File]::GetAttributes($lockPath) -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Update lock is redirected.'
     }
-    $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+    try { $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None') }
+    catch { if ($RequireHandoff) { exit 12 }; throw }
     [IO.File]::WriteAllText($log, ("[{0}] Windows update publisher started (parent={1})" -f [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'), $ParentId) + [Environment]::NewLine)
     $parent = Get-Process -Id $ParentId -ErrorAction SilentlyContinue
     if ($parent) {
         try {
             try { $waitForParent = $parent.StartTime.ToUniversalTime().Ticks -eq $ParentStarted }
             catch [InvalidOperationException] { $waitForParent = $false }
+            if ($RequireHandoff -and $waitForParent) {
+                [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'publisher.ready'), '')
+            }
             if ($waitForParent -and !$parent.WaitForExit(45000)) {
                 $parentStillRunning = $true
                 throw 'Timed out waiting for the updating process to exit.'
             }
-            if ($waitForParent) { Write-UpdateLog "Parent process $ParentId exited." }
+            if ($waitForParent) {
+                if ($RequireHandoff -and ![IO.File]::Exists((Join-Path $PSScriptRoot 'publisher.accepted'))) {
+                    throw 'The parent did not accept the update handoff.'
+                }
+                $parentStillRunning = $false
+                Write-UpdateLog "Parent process $ParentId exited."
+            }
         } finally { $parent.Dispose() }
     }
+    if ($parentStillRunning) { throw 'Could not confirm the updating parent process.' }
     Invoke-WindowsPublication
     Write-UpdateLog 'helper done'
 } catch {
@@ -164,14 +178,15 @@ try {
             try { [IO.File]::WriteAllText((Join-Path $destination '.update-failed'), 'Windows update publication failed.') } catch {}
         }
         $guiPath = Join-Path $destination 'VPNRouter.GUI.exe'
-        $shouldRelaunch = !$SkipRelaunch -and !$parentStillRunning -and [IO.File]::Exists($guiPath)
+        $shouldRelaunch = !$SkipRelaunch -and !$parentStillRunning -and !$state.LiveChanges -and [IO.File]::Exists($guiPath)
         if ($shouldRelaunch) {
             try { Write-UpdateLog 'Relaunching VPNRouter.GUI.exe after update failure.' } catch {}
         }
         $lock.Dispose()
         $lock = $null
         if ($shouldRelaunch) {
-            try { Start-Process -FilePath $guiPath -WorkingDirectory $destination } catch {}
+            try { Start-Process -FilePath $guiPath -WorkingDirectory $destination }
+            catch { [Console]::Error.WriteLine('Could not relaunch VPNRouter after recovery.') }
         }
     }
     exit 1

@@ -16,6 +16,11 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P1** - RESOLVED in source, PR #822. At 7fcd7c12, publish-windows-update.ps1. A log append failure before Restore-PayloadPublication can skip rollback and discard the backup. Failure relaunch also accepts incomplete restoration. Separate logging and recovery, test with an unwritable log.
+- [x] **P1** - RESOLVED in source, PR #822. At 7fcd7c12, UpdateChecker.Windows.cs. A one-second wait cannot prove publisher readiness. A delayed failure can close the GUI before the lock is held and an early failure can report an unrelated old log. Require an acknowledged handoff before publication.
+- [x] **P1** - RESOLVED in source, PR #822. At 7fcd7c12, UpdateChecker.Apply.cs. macOS destroys its backup before open and can report completion on launch failure. Linux treats early relaunch failure as success. Preserve a usable bundle, record failures and test failed launch.
+- [x] **P1** - RESOLVED in source, PR #822. At 7fcd7c12, DiagnosticsExporter.cs. Shared temporary directory matches can include unrelated logs. Use application logs and restrict temporary imports to known private paths and file names.
+
 - [x] **P2** - RESOLVED in test source, PR #821. At 41cc9575 the Windows suite covers probe ranking and replacement independently but lacks a running Auto session through loss of traffic, replacement HTTPS, rejected replacement rollback and a competing pin. [One-click Auto](phase-windows-one-click-auto-2026-12-16.md), PR #821.
 - [x] **P2** - Windows regression run 49845579657 at 5157cb10 failed Stop_DuringPendingRestart_CancelsAttempt_AndDisarmsShouldBeRunning. A cancelled restart delay still competes with the next ProbeNow for the settings lock. [One-click Auto](phase-windows-one-click-auto-2026-12-16.md), RESOLVED in source, PR #821.
 - [x] **P2** - On 5157cb10 ApplyGuardedSettingsAsync does not require the accepted Auto proxy to pass HTTPS. Switching a running service to Auto also requires a second Apply click even with no other edits. [One-click Auto](phase-windows-one-click-auto-2026-12-16.md), RESOLVED in source, PR #821.

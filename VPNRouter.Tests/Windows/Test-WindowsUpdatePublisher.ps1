@@ -97,7 +97,12 @@ try {
         & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $file -Source $Source -InstallDir $InstallDir -ApplicationDir $destination -DataDir $DataDir -ParentId 2147483647 -ParentStarted 0 -Fixture -SkipRelaunch
         if ($LASTEXITCODE -ne 1 -or [IO.File]::Exists($log) -or [IO.File]::Exists((Join-Path $destination '.update-failed')) -or
             [IO.File]::ReadAllText((Join-Path $destination 'payload.dll')) -ne 'previous') { throw 'Contended publisher touched live state.' }
+        & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $file -Source $Source -InstallDir $InstallDir -ApplicationDir $destination -DataDir $DataDir -ParentId 2147483647 -ParentStarted 0 -Fixture -SkipRelaunch -RequireHandoff
+        if ($LASTEXITCODE -ne 12 -or [IO.File]::Exists($log)) { throw 'Contended handoff must leave the active publisher alone.' }
     } finally { $held.Dispose() }
+    & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $file -Source $Source -InstallDir $InstallDir -ApplicationDir $destination -DataDir $DataDir -ParentId 2147483647 -ParentStarted 0 -Fixture -SkipRelaunch -RequireHandoff
+    if ($LASTEXITCODE -ne 1 -or ![IO.File]::ReadAllText($log).Contains('Could not confirm the updating parent process.') -or
+        [IO.File]::ReadAllText((Join-Path $destination 'payload.dll')) -ne 'previous') { throw 'Orphan publisher changed the installation.' }
     $desktopResult = 11
     $desktopOutput = 'WARNING: Quit VPNRouter Desktop from the tray to stop its Zapret helper.'
     $blocked = $false
@@ -131,6 +136,19 @@ try {
         $restartedWith.Clear()
     }
     $corruptCopy = $false
+    # Lose the log while processing an unsuccessful publication. The old
+    # installation must still be restored before restarting the service.
+    $originalLog = $log
+    $log = $InstallDir
+    $copyResult = 4
+    $publicationError = $null
+    try { Invoke-WindowsPublication } catch { $publicationError = $_.Exception.Message }
+    finally { $log = $originalLog; $copyResult = 0 }
+    if ($publicationError -ne 'Unable to publish the release (xcopy exit 4).' -or
+        ($restartedWith -join ',') -ne 'previous' -or $state.LiveChanges -or
+        [IO.File]::Exists((Join-Path $destination 'new.dll'))) { throw 'Logging failure prevented recovery.' }
+    $events.Clear()
+    $restartedWith.Clear()
     $migrateExit = 1
     $migrateStderr = 'Zapret migration is blocked by a conflicting winws process.'
     $migrateError = $null
@@ -195,7 +213,10 @@ foreach (`$name in 'Write-UpdateLog') {
 `$ParentStarted = 0
 `$SkipRelaunch = `$false
 `$state = @{ LiveChanges = `$false }
-function Invoke-WindowsPublication { throw 'Simulated desktop stop failure.' }
+function Invoke-WindowsPublication {
+    `$state.LiveChanges = [IO.File]::Exists((Join-Path `$InstallDir 'fail-recovery'))
+    throw 'Simulated desktop stop failure.'
+}
 function Start-Process {
     param(`$FilePath, `$WorkingDirectory)
     if (`$FilePath -ne (Join-Path `$destination 'VPNRouter.GUI.exe') -or `$WorkingDirectory -ne `$destination) {
@@ -215,6 +236,13 @@ function Start-Process {
             ![IO.File]::ReadAllText($failLog).Contains('ERROR: Simulated desktop stop failure.') -or
             ![IO.File]::ReadAllText($failLog).Contains('Relaunching VPNRouter.GUI.exe after update failure.')) {
             throw 'Failure recovery did not log, unlock, and relaunch VPNRouter.GUI.exe.'
+        }
+        [IO.File]::Delete($marker)
+        [IO.File]::WriteAllText((Join-Path $failDir 'fail-recovery'), 'true')
+        & $shell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $probeScript
+        if ($LASTEXITCODE -ne 1 -or [IO.File]::Exists($marker) -or
+            ![IO.File]::Exists((Join-Path $failApp '.update-failed'))) {
+            throw 'Incomplete restoration must leave a recovery marker without starting mixed files.'
         }
     } finally {
         if ([IO.Directory]::Exists($failDir)) { [IO.Directory]::Delete($failDir, $true) }

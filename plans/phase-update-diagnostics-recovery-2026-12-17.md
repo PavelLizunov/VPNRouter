@@ -54,9 +54,40 @@ Fix update observability and silent-exit failures across desktop platforms so fa
 
 ## Verification
 
+Candidate follow-up for v2.53.0-r4. At 7fcd7c12 all nine checks passed.
+Trace the Windows handoff, failure before and after the lock, log I/O
+failure, incomplete recovery, and macOS copy and launch failures. Protect
+the only usable installation. Keep the Windows parent open until the helper
+is ready. Only an acknowledged handoff can publish. Preserve Zapret ownership
+checks. Never infer a specific driver conflict from the migration exit alone.
+Keep Unix relaunch logs private. Exercise the production helper with fixture
+processes and the macOS script with simulated commands on Linux. Verify
+Release build, focused and full suites, isolated visuals, PR and tag CI,
+then published binaries on WINBRAT. Self-review only per owner instructions.
+No mechanical split. Roll back via a new corrective PR and immutable tag.
+
 - GitHub PR CI checks across Windows, Linux, macOS, and Windows Update workflow (`Test-WindowsUpdatePublisher.ps1`), verifying `headRefOid` matches local `HEAD`.
 
 ## Outcome
 
 - Pass 1 (commits `464b9f71`, `6852f81d`): implemented Windows/macOS updater logging + failure relaunch, receipt failure reason extraction, diagnostics update log export, and Android build guard; verified on PR #822.
-- Pass 2 (deep audit): added durable `vpnrouter-launch-error.log` diagnostics for early startup health checks, rollback handoff, self-repair, `--migrate-zapret`, launch-counter strikes, and unresponsive `SingleInstance` signals; captured `--migrate-zapret` stderr directly in `publish-windows-update.ps1` (into `update.log` and the surfaced error reason); detected missing/stale `update.log` (blocked helper / AV kill) via receipt timestamp comparison; stopped swallowing receipt write errors and extended Windows fast-fail publisher wait to 1000ms with exit code and log reason; captured combined stderr/stdout tail from `VPNRouter.GUI` `RunRepair`; exported `rollback-*.log`, `launch-counter.json`, `self-repair-marker`, `app.bak.id`, and parsed receipt/failure-marker state in `DiagnosticsExporter`. Pending full CI verification on PR #822.
+- Pass 2 (deep audit): added durable `vpnrouter-launch-error.log` diagnostics for early startup health checks, rollback handoff, self-repair, `--migrate-zapret`, launch-counter strikes, and unresponsive `SingleInstance` signals; captured `--migrate-zapret` stderr directly in `publish-windows-update.ps1` (into `update.log` and the surfaced error reason); detected missing/stale `update.log` (blocked helper / AV kill) via receipt timestamp comparison; stopped swallowing receipt write errors and extended Windows fast-fail publisher wait to 1000ms with exit code and log reason; captured combined stderr/stdout tail from `VPNRouter.GUI` `RunRepair`; exported `rollback-*.log`, `launch-counter.json`, `self-repair-marker`, `app.bak.id`, and parsed receipt/failure-marker state in `DiagnosticsExporter`. All nine checks passed at 7fcd7c12.
+
+
+## Candidate verification follow-up
+
+- Windows publisher requires an attempt-specific acknowledgement after lock
+  acquisition and parent identity verification. No acknowledgement, no copy.
+  Log append failures no longer block rollback. A failed recovery keeps the
+  marker without starting a partial installation. Added Windows fixtures.
+- macOS stages beside the bundle and keeps the original until open succeeds.
+  Linux checks its relaunch prerequisites, reports a timeout and writes a
+  private application log. Added four macOS shell scenarios and a Linux
+  relaunch test. Diagnostic export skips unrelated temporary files and links.
+- Review PASS in source for the four ledger findings. Self-review only.
+  PowerShell parser, generated Bash syntax and whitespace checks passed.
+  Updated brief and tests. Release build, full CI and post-ship checks are
+  pending the exact commit. Mechanical characterization gate N/A.
+- The installed client supplies the updater. The first upgrade from an older
+  client still runs the older helper. Use the full installer for affected
+  Windows users and test the fixed updater separately.

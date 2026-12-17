@@ -61,12 +61,17 @@ public static class DiagnosticsExporter
 
             AddCrashReports(staging, entries, warnings);
             var tempDir = TempDirOverride?.Invoke() ?? Path.GetTempPath();
-            AddOptionalLogTail(staging, Path.Combine(tempDir, "vpnrouter-trampoline.log"), "trampoline.log", entries);
-            AddOptionalLogTail(staging, Path.Combine(tempDir, "vpnrouter-bootstrap.log"), "bootstrap.log", entries);
+            if (OperatingSystem.IsWindows() || TempDirOverride != null)
+            {
+                AddOptionalLogTail(staging, Path.Combine(tempDir, "vpnrouter-trampoline.log"), "trampoline.log", entries);
+                AddOptionalLogTail(staging, Path.Combine(tempDir, "vpnrouter-bootstrap.log"), "bootstrap.log", entries);
+            }
             AddOptionalLogTail(staging, Path.Combine(AppPaths.LogsDir, "vpnrouter-launch-error.log"), "launch-error.log", entries);
             AddOptionalLogTail(staging, Path.Combine(AppPaths.DataDir, "launch-counter.json"), "launch-counter.json", entries);
-            AddRecentTempLogs(staging, tempDir, "vpnrouter-update-*.log", entries);
-            AddRecentTempLogs(staging, tempDir, "vpnrouter-relaunch-*.log", entries);
+            AddOptionalLogTail(staging, Path.Combine(AppPaths.LogsDir, "update-relaunch.log"), "update-relaunch.log", entries);
+            // Never sweep a shared /tmp for other users' historical updater logs.
+            if (TempDirOverride != null || OperatingSystem.IsMacOS())
+                AddRecentTempLogs(staging, tempDir, entries);
 
             AddLogTail(staging, AppPaths.SingBoxLogPath, "singbox-tail.log", entries, warnings);
             var singBoxOld = Path.Combine(AppPaths.LogsDir, "singbox.old.log");
@@ -645,14 +650,19 @@ public static class DiagnosticsExporter
         }
     }
 
-    private static void AddRecentTempLogs(string staging, string tempDir, string pattern, List<string> entries)
+    private static void AddRecentTempLogs(string staging, string tempDir, List<string> entries)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(tempDir) || !Directory.Exists(tempDir))
                 return;
+            if (OperatingSystem.IsMacOS() &&
+                (File.GetUnixFileMode(tempDir) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
+                return;
 
-            foreach (var file in Directory.GetFiles(tempDir, pattern)
+            foreach (var file in Directory.EnumerateFiles(tempDir, "vpnrouter-update-*.log")
+                         .Where(path => int.TryParse(Path.GetFileNameWithoutExtension(path)["vpnrouter-update-".Length..],
+                             NumberStyles.None, CultureInfo.InvariantCulture, out var pid) && pid > 0)
                          .OrderByDescending(File.GetLastWriteTimeUtc)
                          .Take(3))
             {
@@ -768,7 +778,7 @@ public static class DiagnosticsExporter
     {
         try
         {
-            if (!File.Exists(path)) return;
+            if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return;
             File.WriteAllText(Path.Combine(staging, outName), DiagnosticsRedactor.RedactLogText(TailLines(path, 2_000)));
             entries.Add(outName);
         }

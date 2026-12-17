@@ -288,6 +288,11 @@ vless:
                 $"bootstrap copy failed {LogSecret}\n");
             File.WriteAllText(Path.Combine(tempDir, "vpnrouter-update-1234.log"),
                 $"FAIL: ditto copy {LogSecret}\n");
+            File.WriteAllText(Path.Combine(tempDir, "vpnrouter-update-unrelated.log"), "unrelated");
+            File.WriteAllText(Path.Combine(AppPaths.LogsDir, "update-relaunch.log"), $"relaunch failed {LogSecret}\n");
+            if (OperatingSystem.IsLinux())
+                File.CreateSymbolicLink(Path.Combine(tempDir, "vpnrouter-update-4321.log"),
+                    Path.Combine(tempDir, "vpnrouter-update-unrelated.log"));
             File.WriteAllText(Path.Combine(AppPaths.LogsDir, "vpnrouter-launch-error.log"),
                 $"elevation denied {LogSecret}\n");
             File.WriteAllText(Path.Combine(AppPaths.DataDir, "launch-counter.json"),
@@ -320,6 +325,9 @@ vless:
             Assert.Contains("\"consecutiveFailures\":2", entries["launch-counter.json"]);
             Assert.True(entries.ContainsKey("vpnrouter-update-1234.log"), "legacy macOS temp update log must be exported.");
             Assert.Contains("FAIL: ditto copy", entries["vpnrouter-update-1234.log"]);
+            Assert.False(entries.ContainsKey("vpnrouter-update-unrelated.log"));
+            Assert.False(entries.ContainsKey("vpnrouter-update-4321.log"));
+            Assert.Contains("relaunch failed", entries["update-relaunch.log"]);
 
             var summary = entries["summary.txt"];
             Assert.Contains("──── Update state ────", summary);
