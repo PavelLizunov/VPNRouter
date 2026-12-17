@@ -86,10 +86,19 @@ function Invoke-WindowsPublication {
         Assert-PayloadCopy $sourceTree $destination
         if (!$Fixture) { Set-RepairEnvironment $destination }
         if (!$Fixture -and [IO.File]::Exists((Join-Path $Source 'zapret-maintenance.ps1'))) {
-            $process = Start-Process -FilePath (Join-Path $destination 'VPNRouter.App.exe') -ArgumentList '--migrate-zapret' -WorkingDirectory $destination -Wait -PassThru
+            $migrateErrPath = Join-Path $publication.Backup 'migrate-zapret.stderr.txt'
+            $process = Start-Process -FilePath (Join-Path $destination 'VPNRouter.App.exe') -ArgumentList '--migrate-zapret' -WorkingDirectory $destination -RedirectStandardError $migrateErrPath -Wait -PassThru
             try {
+                $migrateDetail = ''
+                if ([IO.File]::Exists($migrateErrPath)) {
+                    $migrateDetail = ([IO.File]::ReadAllText($migrateErrPath) -replace '[\r\n]+', ' ').Trim()
+                    if ($migrateDetail) { Write-UpdateLog "migrate-zapret stderr: $migrateDetail" }
+                }
                 Write-UpdateLog "migrate-zapret exit=$($process.ExitCode)"
-                if ($process.ExitCode -notin @(0, 2)) { throw "Could not restore Zapret configuration (exit $($process.ExitCode))." }
+                if ($process.ExitCode -notin @(0, 2)) {
+                    if ($migrateDetail) { throw "Could not restore Zapret configuration (exit $($process.ExitCode)): $migrateDetail" }
+                    throw "Could not restore Zapret configuration (exit $($process.ExitCode))."
+                }
                 if ($process.ExitCode -eq 2) {
                     Write-UpdateLog 'Zapret migration remains pending. Run VPNRouter.App.exe --migrate-zapret as administrator for details.'
                 }

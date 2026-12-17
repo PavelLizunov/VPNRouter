@@ -62,8 +62,10 @@ function Set-RepairEnvironment([string]$applicationDir) {
     if ($applicationDir -ne $destination) { throw 'Unexpected repair destination.' }
     $events.Add('environment')
 }
+$migrateExit = 2
+$migrateStderr = $null
 function Start-Process {
-    param($FilePath, $ArgumentList, $WorkingDirectory, [switch]$Wait, [switch]$PassThru)
+    param($FilePath, $ArgumentList, $WorkingDirectory, $RedirectStandardError, [switch]$Wait, [switch]$PassThru)
     if (!$ArgumentList -and $FilePath -eq (Join-Path $destination 'VPNRouter.GUI.exe') -and $WorkingDirectory -eq $destination) {
         $events.Add('gui')
         return
@@ -72,7 +74,10 @@ function Start-Process {
         throw 'Unexpected publisher child.'
     }
     $events.Add('restore')
-    $process = [pscustomobject]@{ ExitCode = 2 }
+    if ($RedirectStandardError -and $migrateStderr) {
+        [IO.File]::WriteAllText($RedirectStandardError, $migrateStderr)
+    }
+    $process = [pscustomobject]@{ ExitCode = $migrateExit }
     $process | Add-Member ScriptMethod Dispose {}
     $process
 }
@@ -126,6 +131,19 @@ try {
         $restartedWith.Clear()
     }
     $corruptCopy = $false
+    $migrateExit = 1
+    $migrateStderr = 'Zapret migration is blocked by a conflicting winws process.'
+    $migrateError = $null
+    try { Invoke-WindowsPublication } catch { $migrateError = $_.Exception.Message }
+    $migrateExit = 2
+    $migrateStderr = $null
+    if ($migrateError -ne 'Could not restore Zapret configuration (exit 1): Zapret migration is blocked by a conflicting winws process.' -or
+        ![IO.File]::ReadAllText($log).Contains('migrate-zapret stderr: Zapret migration is blocked by a conflicting winws process.') -or
+        [IO.File]::ReadAllText((Join-Path $destination 'payload.dll')) -ne 'previous') {
+        throw "Failed migrate-zapret did not preserve stderr and roll back: $migrateError"
+    }
+    $events.Clear()
+    $restartedWith.Clear()
     Invoke-WindowsPublication
     if (($events -join ',') -ne 'desktop,prepare,stop,copy,environment,restore,restart' -or
         ($restartedWith -join ',') -ne 'release' -or
