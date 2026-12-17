@@ -255,6 +255,132 @@ vless:
         }
     }
 
+    [Fact]
+    public void Export_IncludesInstallUpdateLogBootstrapLaunchErrorAndUpdateState_WithoutSecrets()
+    {
+        var previous = AppPaths.DataDir;
+        var previousInstallOverride = DiagnosticsExporter.WindowsInstallDirOverride;
+        var previousTempOverride = DiagnosticsExporter.TempDirOverride;
+        var dataDir = Path.Combine(Path.GetTempPath(), "vpnrouter-diag-upd-data-" + Guid.NewGuid().ToString("N"));
+        var installDir = Path.Combine(Path.GetTempPath(), "vpnrouter-diag-upd-inst-" + Guid.NewGuid().ToString("N"));
+        var tempDir = Path.Combine(Path.GetTempPath(), "vpnrouter-diag-upd-tmp-" + Guid.NewGuid().ToString("N"));
+        var outDir = Path.Combine(Path.GetTempPath(), "vpnrouter-diag-upd-out-" + Guid.NewGuid().ToString("N"));
+
+        try
+        {
+            AppPaths.OverrideDataDir(dataDir);
+            AppPaths.EnsureDirectories();
+            Directory.CreateDirectory(installDir);
+            Directory.CreateDirectory(Path.Combine(installDir, "app.bak"));
+            Directory.CreateDirectory(tempDir);
+            DiagnosticsExporter.WindowsInstallDirOverride = () => installDir;
+            DiagnosticsExporter.TempDirOverride = () => tempDir;
+
+            File.WriteAllText(Path.Combine(installDir, "update.log"),
+                $"[2026-12-17T00:00:00Z] Windows update publisher started\nERROR: xcopy failed {LogSecret}\n");
+            File.WriteAllText(Path.Combine(installDir, ".update-installed-version"),
+                "2026-12-17T00:00:00Z\n2.53.0\n");
+            File.WriteAllText(Path.Combine(installDir, "app.bak.id"),
+                "0123456789abcdef0123456789abcdef");
+            File.WriteAllText(Path.Combine(installDir, "rollback-0123456789abcdef0123456789abcdef-1.log"),
+                $"Rollback GUI exited without confirming launch {LogSecret}\n");
+            File.WriteAllText(Path.Combine(tempDir, "vpnrouter-bootstrap.log"),
+                $"bootstrap copy failed {LogSecret}\n");
+            File.WriteAllText(Path.Combine(tempDir, "vpnrouter-update-1234.log"),
+                $"FAIL: ditto copy {LogSecret}\n");
+            File.WriteAllText(Path.Combine(tempDir, "vpnrouter-update-unrelated.log"), "unrelated");
+            File.WriteAllText(Path.Combine(AppPaths.LogsDir, "update-relaunch.log"), $"relaunch failed {LogSecret}\n");
+            if (OperatingSystem.IsLinux())
+                File.CreateSymbolicLink(Path.Combine(tempDir, "vpnrouter-update-4321.log"),
+                    Path.Combine(tempDir, "vpnrouter-update-unrelated.log"));
+            File.WriteAllText(Path.Combine(AppPaths.LogsDir, "vpnrouter-launch-error.log"),
+                $"elevation denied {LogSecret}\n");
+            File.WriteAllText(Path.Combine(AppPaths.DataDir, "launch-counter.json"),
+                "{\"consecutiveFailures\":2,\"lastFailureType\":\"rollback\"}\n");
+            File.WriteAllText(Path.Combine(AppPaths.DataDir, "self-repair-marker"),
+                "2026-12-17T00:00:00Z\n");
+
+            var result = DiagnosticsExporter.Export(
+                new DateTime(2026, 12, 17, 1, 0, 0), connected: false, destinationDir: outDir);
+
+            var entries = new Dictionary<string, string>(StringComparer.Ordinal);
+            using (var zip = ZipFile.OpenRead(result.ZipPath))
+            {
+                foreach (var entry in zip.Entries)
+                {
+                    using var sr = new StreamReader(entry.Open());
+                    entries[entry.Name] = sr.ReadToEnd();
+                }
+            }
+
+            Assert.True(entries.ContainsKey("update-install.log"), "Windows install update.log must be exported.");
+            Assert.Contains("xcopy failed", entries["update-install.log"]);
+            Assert.True(entries.ContainsKey("rollback-0123456789abcdef0123456789abcdef-1.log"), "Windows rollback log must be exported.");
+            Assert.Contains("Rollback GUI exited without confirming launch", entries["rollback-0123456789abcdef0123456789abcdef-1.log"]);
+            Assert.True(entries.ContainsKey("bootstrap.log"), "vpnrouter-bootstrap.log must be exported.");
+            Assert.Contains("bootstrap copy failed", entries["bootstrap.log"]);
+            Assert.True(entries.ContainsKey("launch-error.log"), "vpnrouter-launch-error.log must be exported.");
+            Assert.Contains("elevation denied", entries["launch-error.log"]);
+            Assert.True(entries.ContainsKey("launch-counter.json"), "launch-counter.json must be exported.");
+            Assert.Contains("\"consecutiveFailures\":2", entries["launch-counter.json"]);
+            Assert.True(entries.ContainsKey("vpnrouter-update-1234.log"), "legacy macOS temp update log must be exported.");
+            Assert.Contains("FAIL: ditto copy", entries["vpnrouter-update-1234.log"]);
+            Assert.False(entries.ContainsKey("vpnrouter-update-unrelated.log"));
+            Assert.False(entries.ContainsKey("vpnrouter-update-4321.log"));
+            Assert.Contains("relaunch failed", entries["update-relaunch.log"]);
+
+            var summary = entries["summary.txt"];
+            Assert.Contains("──── Update state ────", summary);
+            Assert.Contains("InstallReceipt:", summary);
+            Assert.Contains("prev=2.53.0", summary);
+            Assert.Contains("SelfRepairMarker:  present", summary);
+            Assert.Contains("BackupSnapshot:    present", summary);
+            Assert.Contains("BackupSnapshotId:  present", summary);
+            Assert.Contains("InstallUpdateLog:  present", summary);
+
+            var combined = string.Concat(entries.Values);
+            Assert.DoesNotContain(LogSecret, combined);
+            Assert.DoesNotContain(Uuid, combined);
+        }
+        finally
+        {
+            DiagnosticsExporter.WindowsInstallDirOverride = previousInstallOverride;
+            DiagnosticsExporter.TempDirOverride = previousTempOverride;
+            AppPaths.OverrideDataDir(previous);
+            TryDelete(dataDir);
+            TryDelete(installDir);
+            TryDelete(tempDir);
+            TryDelete(outDir);
+        }
+    }
+
+    [Fact]
+    public void AppendLaunchDiagnostic_WritesRedactedEntryToLaunchErrorLog()
+    {
+        var previous = AppPaths.DataDir;
+        var dataDir = Path.Combine(Path.GetTempPath(), "vpnrouter-launch-diag-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            AppPaths.OverrideDataDir(dataDir);
+            AppPaths.EnsureDirectories();
+
+            VPNRouter.App.Program.AppendLaunchDiagnostic("health", $"Rollback refused for {LogSecret}");
+
+            var logPath = Path.Combine(AppPaths.LogsDir, "vpnrouter-launch-error.log");
+            Assert.True(File.Exists(logPath));
+            var content = File.ReadAllText(logPath);
+            Assert.Contains("[health]", content);
+            Assert.Contains("Rollback refused for", content);
+            Assert.DoesNotContain(LogSecret, content);
+            Assert.DoesNotContain(Uuid, content);
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previous);
+            TryDelete(dataDir);
+        }
+    }
+
     private static void TryDelete(string dir)
     {
         try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); } catch { }

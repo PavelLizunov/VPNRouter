@@ -10,14 +10,14 @@ public partial class UpdateChecker
     private void ApplyUpdate(string extractedDir, bool writeInstallReceipt)
     {
         if (OperatingSystem.IsMacOS())
-            ApplyUpdateMac(extractedDir);
+            ApplyUpdateMac(extractedDir, writeInstallReceipt);
         else if (OperatingSystem.IsLinux())
             ApplyUpdateLinux(extractedDir, writeInstallReceipt);
         else
             ApplyUpdateWindows(extractedDir, writeInstallReceipt);
     }
 
-    private static void ApplyUpdateMac(string extractedDir)
+    private void ApplyUpdateMac(string extractedDir, bool writeInstallReceipt)
     {
         var stagedApp = Directory.GetDirectories(extractedDir, "*.app", SearchOption.TopDirectoryOnly)
             .FirstOrDefault();
@@ -29,60 +29,15 @@ public partial class UpdateChecker
         var targetApp = FindCurrentAppBundle()
             ?? throw new InvalidOperationException("Cannot locate current .app bundle.");
 
-        var pid       = Environment.ProcessId;
-        var logPath   = $"/tmp/vpnrouter-update-{pid}.log";
-        var scriptPath = $"/tmp/vpnrouter-update-{pid}.sh";
+        var pid        = Environment.ProcessId;
+        var logPath    = ResolveMacUpdateLogPath(pid);
+        var scriptPath = Path.Combine(extractedDir, $"vpnrouter-update-{Guid.NewGuid():N}.sh");
 
-        var safeLogPath = EscapeShellArgument(logPath);
-        var safeStagedApp = EscapeShellArgument(stagedApp);
-        var safeTargetApp = EscapeShellArgument(targetApp);
+        if (writeInstallReceipt)
+            TryWriteInstallReceipt(logPath, message => StatusChanged?.Invoke(message));
 
-        var script =
-            "#!/bin/bash\n" +
-            $"exec >'{safeLogPath}' 2>&1\n" +
-            "set +e\n" +
-            "ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }\n" +
-            "log() { echo \"[$(ts)] $*\"; }\n" +
-            "log '── VPNRouter macOS updater ──'\n" +
-            $"log 'Old PID: {pid}'\n" +
-            $"log 'Staged:  {safeStagedApp}'\n" +
-            $"log 'Target:  {safeTargetApp}'\n" +
-            $"for i in $(seq 1 75); do\n" +
-            $"  if ! kill -0 {pid} 2>/dev/null; then break; fi\n" +
-            "  sleep 0.2\n" +
-            "done\n" +
-            $"if kill -0 {pid} 2>/dev/null; then\n" +
-            $"  log 'Old process {pid} did not exit within 15s — forcing SIGTERM'\n" +
-            $"  kill {pid} 2>/dev/null\n" +
-            "  sleep 1\n" +
-            "fi\n" +
-            "sleep 0.5\n" +
-            $"xattr -dr com.apple.quarantine '{safeStagedApp}' 2>/dev/null\n" +
-            "log 'Stripped quarantine from staging'\n" +
-            $"BACKUP='{safeTargetApp}.old-{pid}'\n" +
-            $"if [ -d '{safeTargetApp}' ]; then\n" +
-            $"  mv '{safeTargetApp}' \"$BACKUP\" && log 'Backed up old bundle to '\"$BACKUP\" || {{ log 'FAIL: mv old bundle aside'; exit 10; }}\n" +
-            "fi\n" +
-            $"ditto --rsrc '{safeStagedApp}' '{safeTargetApp}' || {{ log 'FAIL: ditto copy'; if [ -d \"$BACKUP\" ]; then rm -rf '{safeTargetApp}' && mv \"$BACKUP\" '{safeTargetApp}'; fi; exit 11; }}\n" +
-            "log 'Installed new bundle via ditto'\n" +
-            $"xattr -dr com.apple.quarantine '{safeTargetApp}' 2>/dev/null\n" +
-            "log 'Stripped quarantine from target'\n" +
-            $"chmod -R +x '{safeTargetApp}/Contents/MacOS' 2>/dev/null\n" +
-            "log 'chmod +x on MacOS/'\n" +
-            "rm -rf \"$BACKUP\" 2>/dev/null\n" +
-            $"open '{safeTargetApp}' && log 'Launched new bundle' || log 'WARN: open exited non-zero'\n" +
-            "log 'Done.'\n";
-
+        var script = BuildMacUpdateScript(stagedApp, targetApp, pid, logPath, scriptPath);
         File.WriteAllText(scriptPath, script);
-
-        try
-        {
-            var chmodPsi = new ProcessStartInfo("/bin/chmod") { UseShellExecute = false };
-            chmodPsi.ArgumentList.Add("+x");
-            chmodPsi.ArgumentList.Add(scriptPath);
-            Process.Start(chmodPsi)?.WaitForExit(5000);
-        }
-        catch { }
 
         var bashPsi = new ProcessStartInfo
         {
@@ -91,7 +46,105 @@ public partial class UpdateChecker
             CreateNoWindow = true,
         };
         bashPsi.ArgumentList.Add(scriptPath);
-        Process.Start(bashPsi);
+        using var helper = Process.Start(bashPsi) ?? throw new IOException("Could not start the macOS updater.");
+        if (helper.WaitForExit(500))
+            throw new IOException($"The macOS updater exited before handoff (exit {helper.ExitCode}).");
+    }
+
+    internal static string ResolveMacUpdateLogPath(int pid)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.LogsDir);
+            return Path.Combine(AppPaths.LogsDir, "update.log");
+        }
+        catch
+        {
+            return Path.Combine(Path.GetTempPath(), $"vpnrouter-update-{pid}.log");
+        }
+    }
+
+    internal static string BuildMacUpdateScript(
+        string stagedApp,
+        string targetApp,
+        int pid,
+        string logPath,
+        string scriptPath)
+    {
+        var safeLogPath = EscapeShellArgument(logPath);
+        var safeStagedApp = EscapeShellArgument(stagedApp);
+        var safeTargetApp = EscapeShellArgument(targetApp);
+        var safeScriptPath = EscapeShellArgument(scriptPath);
+
+        return $$"""
+            #!/bin/bash
+            exec >>'{{safeLogPath}}' 2>&1
+            log() { echo "[$(date '+%Y-%m-%dT%H:%M:%S%z')] $*" || true; }
+            target='{{safeTargetApp}}'
+            stage='{{safeStagedApp}}'
+            work=''
+            cleanup() {
+              rm -f '{{safeScriptPath}}'
+              # Never remove the only usable copy when recovery itself failed.
+              if [ -n "$work" ] && [ ! -e "$work/previous.app" ]; then rm -rf "$work"; fi
+            }
+            trap cleanup EXIT
+            reopen() {
+              open "$target" || log 'FAIL: could not reopen previous application'
+            }
+            restore() {
+              if [ -e "$target" ] || ! mv "$work/previous.app" "$target"; then
+                log "FAIL: could not restore previous application. Backup retained in $work"
+                exit 13
+              fi
+              log 'Restored previous application'
+              reopen
+            }
+            log 'VPNRouter macOS updater'
+            log 'Old PID: {{pid}}'
+            for i in $(seq 1 75); do
+              if ! kill -0 {{pid}} 2>/dev/null; then break; fi
+              sleep 0.2
+            done
+            if kill -0 {{pid}} 2>/dev/null; then
+              log 'FAIL: old process did not exit. No files replaced.'
+              exit 9
+            fi
+            work=$(mktemp -d "$target.update.XXXXXXXX") || {
+              log 'FAIL: cannot create a staging directory next to the application'
+              reopen
+              exit 10
+            }
+            ditto --rsrc "$stage" "$work/new.app" || {
+              log 'FAIL: ditto copy'
+              reopen
+              exit 11
+            }
+            xattr -dr com.apple.quarantine "$work/new.app" 2>/dev/null
+            chmod -R +x "$work/new.app/Contents/MacOS" 2>/dev/null
+            mv "$target" "$work/previous.app" || {
+              log 'FAIL: mv old bundle aside'
+              reopen
+              exit 10
+            }
+            if ! mv "$work/new.app" "$target"; then
+              log 'FAIL: could not install staged application'
+              restore
+              exit 11
+            fi
+            if ! open "$target"; then
+              log 'FAIL: could not open updated application'
+              mv "$target" "$work/rejected.app" || {
+                log "FAIL: could not move failed application. Backup retained in $work"
+                exit 13
+              }
+              restore
+              exit 12
+            fi
+            rm -rf "$work/previous.app"
+            log 'Done.'
+
+            """;
     }
 
     private void ApplyUpdateLinux(string extractedDir, bool writeInstallReceipt)
@@ -197,26 +250,9 @@ public partial class UpdateChecker
         try
         {
             var parentPid = Environment.ProcessId;
-            var helperPath = Path.Combine("/tmp", $"vpnrouter-relaunch-{parentPid}.sh");
-            var helperLog  = Path.Combine("/tmp", $"vpnrouter-relaunch-{parentPid}.log");
-            var safeHelperLog = EscapeShellArgument(helperLog);
-            var safeNewAppPath = EscapeShellArgument(newAppPath);
-            var safeHelperPath = EscapeShellArgument(helperPath);
-            var helperScript =
-                "#!/bin/sh\n" +
-                "set +e\n" +
-                $"exec >>'{safeHelperLog}' 2>&1\n" +
-                $"echo \"[$(date -u +%H:%M:%S)] vpnrouter-relaunch helper started, parent={parentPid}\"\n" +
-                "for i in $(seq 1 150); do\n" +
-                $"  if ! kill -0 {parentPid} 2>/dev/null; then\n" +
-                $"    break\n" +
-                $"  fi\n" +
-                $"  sleep 0.2\n" +
-                $"done\n" +
-                "echo \"[$(date -u +%H:%M:%S)] parent gone, launching update\"\n" +
-                $"setsid --fork nohup '{safeNewAppPath}' </dev/null >/dev/null 2>&1\n" +
-                $"echo \"[$(date -u +%H:%M:%S)] setsid returned $?\"\n" +
-                $"rm -f '{safeHelperPath}'\n";
+            var helperPath = Path.Combine(extractedDir, $"vpnrouter-relaunch-{Guid.NewGuid():N}.sh");
+            var helperLog  = Path.Combine(AppPaths.LogsDir, "update-relaunch.log");
+            var helperScript = BuildLinuxRelaunchScript(newAppPath, parentPid, helperLog, helperPath);
             File.WriteAllText(helperPath, helperScript);
             try { File.SetUnixFileMode(helperPath,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
@@ -236,9 +272,10 @@ public partial class UpdateChecker
                 throw new InvalidOperationException(
                     $"Failed to launch relaunch helper. See {logPath}.");
             }
-            if (helperProc.WaitForExit(500) && helperProc.ExitCode != 0)
+            if (helperProc.WaitForExit(500))
             {
-                Log($"WARNING: helper exited early with exit {helperProc.ExitCode} — see {helperLog}");
+                Log($"FAIL: helper exited early with exit {helperProc.ExitCode}");
+                throw new InvalidOperationException($"The relaunch helper stopped before handoff. See {helperLog}.");
             }
             Log($"Relaunch helper detached (helper log: {helperLog})");
         }
@@ -248,7 +285,34 @@ public partial class UpdateChecker
             throw new InvalidOperationException(
                 $"Failed to launch relaunch helper: {ex.Message}. See {logPath}.");
         }
-        Log("Update successful, old instance exiting");
+        Log("Files installed, handing off to relaunch helper");
+    }
+
+    internal static string BuildLinuxRelaunchScript(string newAppPath, int parentPid, string helperLog, string helperPath)
+    {
+        var safeHelperLog = EscapeShellArgument(helperLog);
+        var safeNewAppPath = EscapeShellArgument(newAppPath);
+        var safeHelperPath = EscapeShellArgument(helperPath);
+        return
+            "#!/bin/sh\n" +
+            "set +e\n" +
+            $"exec >>'{safeHelperLog}' 2>&1\n" +
+            $"cleanup() {{ rm -f '{safeHelperPath}'; }}\n" +
+            "trap cleanup EXIT\n" +
+            $"[ -x '{safeNewAppPath}' ] && command -v setsid >/dev/null && command -v nohup >/dev/null || {{ echo 'FAIL: missing executable or relaunch utility'; exit 1; }}\n" +
+            $"echo \"[$(date -u +%H:%M:%S)] vpnrouter-relaunch helper started, parent={parentPid}\"\n" +
+            "for i in $(seq 1 150); do\n" +
+            $"  if ! kill -0 {parentPid} 2>/dev/null; then\n" +
+            $"    break\n" +
+            $"  fi\n" +
+            $"  sleep 0.2\n" +
+            $"done\n" +
+            $"if kill -0 {parentPid} 2>/dev/null; then echo 'FAIL: old process still running'; exit 2; fi\n" +
+            "echo \"[$(date -u +%H:%M:%S)] parent gone, launching update\"\n" +
+            $"setsid --fork nohup '{safeNewAppPath}' </dev/null >/dev/null 2>&1\n" +
+            "rc=$?\n" +
+            "echo \"[$(date -u +%H:%M:%S)] setsid returned $rc\"\n" +
+            "exit $rc\n";
     }
 
     internal static void EnsureDpkgAllowsSelfUpdate(int queryExitCode)

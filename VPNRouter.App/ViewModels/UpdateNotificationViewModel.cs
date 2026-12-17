@@ -144,7 +144,10 @@ public partial class UpdateNotificationViewModel : ObservableObject
             Dispatcher.UIThread.Post(() => { if (!_errorLocked) DownloadProgress = progress; });
 
         _updateChecker.StatusChanged += status =>
+        {
+            _logger.Information("[UpdateVm] {Status}", status);
             Dispatcher.UIThread.Post(() => { if (!_errorLocked) Message = status; });
+        };
     }
 
     public async Task CheckOnStartupAsync()
@@ -161,6 +164,11 @@ public partial class UpdateNotificationViewModel : ObservableObject
             var info = await _updateSource.CheckAsync().ConfigureAwait(false);
             if (info != null)
             {
+                _logger.Information(
+                    "[UpdateVm] Update available on startup: {Version} (asset={AssetName}, size={AssetSize})",
+                    info.Version,
+                    info.AssetName,
+                    info.AssetSize);
                 _pendingUpdate = info;
                 Dispatcher.UIThread.Post(ShowUpdateNotification);
             }
@@ -184,6 +192,11 @@ public partial class UpdateNotificationViewModel : ObservableObject
             var info = await _updateSource.CheckAsync().ConfigureAwait(false);
             if (info != null)
             {
+                _logger.Information(
+                    "[UpdateVm] Manual check found update: {Version} (asset={AssetName}, size={AssetSize})",
+                    info.Version,
+                    info.AssetName,
+                    info.AssetSize);
                 _pendingUpdate = info;
                 ShowUpdateNotification();
                 CheckState = UpdateCheckState.Found;
@@ -357,7 +370,17 @@ public partial class UpdateNotificationViewModel : ObservableObject
         var handoffStarted = false;
         try
         {
+            _logger.Information(
+                "[UpdateVm] Starting {Kind} from {CurrentVersion} to {TargetVersion} (asset={AssetName}, size={AssetSize})",
+                approved != null ? "assisted rollback" : "update",
+                AppVersion.Version,
+                target.Version,
+                target.AssetName,
+                target.AssetSize);
             var extractedDir = await _updateSource.DownloadAsync(target, progress: null).ConfigureAwait(false);
+            _logger.Information(
+                "[UpdateVm] Update package downloaded and staged for {TargetVersion}",
+                target.Version);
             if (approved != null && (SignedRecoveryManifestTrust.Manifest is not { } manifest ||
                 manifest.Version != target.Version || !VerifyStagedManifest(extractedDir, manifest)))
                 throw new InvalidOperationException(CoreStrings.RollbackAssistanceManifestUnavailable);
@@ -384,6 +407,9 @@ public partial class UpdateNotificationViewModel : ObservableObject
 
                 applied = await _updateSource.ApplyAsync(target, extractedDir).ConfigureAwait(false);
                 if (!applied) throw new InvalidOperationException(Core.Localization.Strings.UpdateInstallNotStarted);
+                _logger.Information(
+                    "[UpdateVm] Update helper started for {TargetVersion}; exiting current instance",
+                    target.Version);
                 if (approved == null)
                     _rollbackHistory?.ClearRollbackChoice();
                 await Dispatcher.UIThread.InvokeAsync(() =>

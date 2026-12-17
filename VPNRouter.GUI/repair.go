@@ -62,8 +62,25 @@ func RunRepair(appDir string, prerelease bool, deadline time.Duration) (time.Dur
 	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	defer cancel()
 	cmd := windowsSystemCommand(ctx, system, filepath.Join("WindowsPowerShell", "v1.0", "powershell.exe"), repairArgs(appDir, prerelease)...)
-	err = cmd.Run()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		if tail := summarizeRepairOutput(out, 500); tail != "" {
+			err = fmt.Errorf("%w (output: %s)", err, tail)
+		}
+	}
 	return time.Since(start), err
+}
+
+func summarizeRepairOutput(raw []byte, maxLen int) string {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || maxLen <= 0 {
+		return ""
+	}
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) <= maxLen {
+		return s
+	}
+	return "..." + s[len(s)-maxLen:]
 }
 
 func windowsSystemCommand(ctx context.Context, system, executable string, args ...string) *exec.Cmd {

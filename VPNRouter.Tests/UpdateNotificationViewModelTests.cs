@@ -84,7 +84,9 @@ public sealed class UpdateNotificationViewModelTests
     public async Task CheckManuallyCommand_NonNullSource_FlipsStateToFound()
     {
         var fake = new FakeUpdateSource { CheckResult = SampleInfo("2.34.2") };
-        var vm = new UpdateNotificationViewModel(DefaultSettings(), DefaultLogger(), fake);
+        var sink = new InMemoryLogSink();
+        var logger = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        var vm = new UpdateNotificationViewModel(DefaultSettings(), logger, fake);
 
         await vm.CheckManuallyCommand.ExecuteAsync(null);
         await Dispatcher.UIThread.InvokeAsync(() => { });
@@ -93,6 +95,7 @@ public sealed class UpdateNotificationViewModelTests
         Assert.Equal(UpdateNotificationViewModel.UpdateCheckState.Found, vm.CheckState);
         Assert.True(vm.IsVisible);
         Assert.Contains("2.34.2", vm.Message);
+        Assert.Contains(sink.Messages, m => m.Contains("[UpdateVm] Manual check found update", StringComparison.Ordinal) && m.Contains("2.34.2", StringComparison.Ordinal));
     }
 
     [AvaloniaFact]
@@ -210,8 +213,10 @@ public sealed class UpdateNotificationViewModelTests
         var older = SampleInfo("2.49.2");
         var fake = new FakeUpdateSource { StableReleases = new[] { older } };
         int? exitCode = null;
+        var sink = new InMemoryLogSink();
+        var logger = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
         var vm = new UpdateNotificationViewModel(
-            DefaultSettings(), DefaultLogger(), fake, code => exitCode = code);
+            DefaultSettings(), logger, fake, code => exitCode = code);
         await vm.ToggleVersionHistoryCommand.ExecuteAsync(null);
         vm.StableVersions[1].SelectCommand.Execute(null);
 
@@ -221,6 +226,9 @@ public sealed class UpdateNotificationViewModelTests
         Assert.Same(older, fake.LastApplyInfo);
         Assert.Equal(fake.DownloadReturnPath, fake.LastApplyStagedPath);
         Assert.Equal(0, exitCode);
+        Assert.Contains(sink.Messages, m => m.Contains("[UpdateVm] Starting", StringComparison.Ordinal) && m.Contains("2.49.2", StringComparison.Ordinal));
+        Assert.Contains(sink.Messages, m => m.Contains("[UpdateVm] Update package downloaded and staged", StringComparison.Ordinal));
+        Assert.Contains(sink.Messages, m => m.Contains("[UpdateVm] Update helper started", StringComparison.Ordinal));
     }
 
     [AvaloniaFact]
@@ -278,5 +286,11 @@ public sealed class UpdateNotificationViewModelTests
         {
             VPNRouter.App.Localization.Strings.Lang = previousLanguage;
         }
+    }
+
+    private sealed class InMemoryLogSink : Serilog.Core.ILogEventSink
+    {
+        public List<string> Messages { get; } = new();
+        public void Emit(Serilog.Events.LogEvent logEvent) => Messages.Add(logEvent.RenderMessage());
     }
 }

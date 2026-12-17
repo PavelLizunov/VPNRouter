@@ -13,6 +13,9 @@ public static class DiagnosticsExporter
 
     public const int LogWindowDays = 3;
 
+    internal static Func<string?>? WindowsInstallDirOverride { get; set; }
+    internal static Func<string>? TempDirOverride { get; set; }
+
     public sealed record Result(
         string ZipPath,
         IReadOnlyList<string> Entries,
@@ -53,9 +56,22 @@ public static class DiagnosticsExporter
                 AddLogTail(staging, log, Path.GetFileName(log), entries, warnings);
 
             AddLogTail(staging, Path.Combine(AppPaths.LogsDir, "update.log"), "update.log", entries, warnings);
+            AddInstallUpdateLog(staging, entries, warnings);
+            AddInstallRollbackLogs(staging, entries);
 
             AddCrashReports(staging, entries, warnings);
-            AddOptionalLogTail(staging, Path.Combine(Path.GetTempPath(), "vpnrouter-trampoline.log"), "trampoline.log", entries);
+            var tempDir = TempDirOverride?.Invoke() ?? Path.GetTempPath();
+            if (OperatingSystem.IsWindows() || TempDirOverride != null)
+            {
+                AddOptionalLogTail(staging, Path.Combine(tempDir, "vpnrouter-trampoline.log"), "trampoline.log", entries);
+                AddOptionalLogTail(staging, Path.Combine(tempDir, "vpnrouter-bootstrap.log"), "bootstrap.log", entries);
+            }
+            AddOptionalLogTail(staging, Path.Combine(AppPaths.LogsDir, "vpnrouter-launch-error.log"), "launch-error.log", entries);
+            AddOptionalLogTail(staging, Path.Combine(AppPaths.DataDir, "launch-counter.json"), "launch-counter.json", entries);
+            AddOptionalLogTail(staging, Path.Combine(AppPaths.LogsDir, "update-relaunch.log"), "update-relaunch.log", entries);
+            // Never sweep a shared /tmp for other users' historical updater logs.
+            if (TempDirOverride != null || OperatingSystem.IsMacOS())
+                AddRecentTempLogs(staging, tempDir, entries);
 
             AddLogTail(staging, AppPaths.SingBoxLogPath, "singbox-tail.log", entries, warnings);
             var singBoxOld = Path.Combine(AppPaths.LogsDir, "singbox.old.log");
@@ -99,8 +115,14 @@ public static class DiagnosticsExporter
         "  current.redacted.json  - the config sing-box actually loaded (secrets removed)",
         "  state.redacted.json    - runtime state (PID etc.)",
         "  vpnrouter*.log          - app logs, last few days (scrubbed)",
+        "  update.log              - updater log from data logs dir, if present (scrubbed)",
+        "  update-install.log      - Windows updater log from install dir, if present (scrubbed)",
+        "  rollback-*.log          - Windows rollback worker logs from install dir, if present (scrubbed)",
         "  crash-*.txt            - the last crash reports of the app (unhandled exceptions, scrubbed) and crash-index.txt",
         "  trampoline.log         - the launcher stub log, if present (scrubbed)",
+        "  bootstrap.log          - the Windows bootstrap swap log, if present (scrubbed)",
+        "  launch-error.log       - startup/elevation/recovery error log, if present (scrubbed)",
+        "  launch-counter.json    - consecutive launch failure & self-repair counter, if present",
         "  singbox-tail.log        - sing-box log, current (scrubbed)",
         "  singbox-old-tail.log    - sing-box log, previous rotation if present (scrubbed)",
         "  geo-manifest.txt        - geo rule file sizes & dates (not the files)",
@@ -122,6 +144,8 @@ public static class DiagnosticsExporter
         sb.AppendLine($"Generated:  {timestamp:o} (local) / {timestamp.ToUniversalTime():o} (UTC)");
         sb.AppendLine();
         AppendMemorySection(sb, warnings);
+        sb.AppendLine();
+        AppendUpdateStateSection(sb);
         sb.AppendLine();
         sb.AppendLine("──── Health check ────");
         try
@@ -569,11 +593,192 @@ public static class DiagnosticsExporter
         }
     }
 
+    private static string? ResolveInstallUpdateDir()
+    {
+        if (WindowsInstallDirOverride != null)
+            return WindowsInstallDirOverride();
+#if !PLATFORM_ANDROID
+        return OperatingSystem.IsWindows() ? UpdateChecker.WindowsInstallDir : null;
+#else
+        return null;
+#endif
+    }
+
+    private static void AddInstallUpdateLog(string staging, List<string> entries, List<string> warnings)
+    {
+        try
+        {
+            var installDir = ResolveInstallUpdateDir();
+            if (string.IsNullOrWhiteSpace(installDir))
+                return;
+
+            var installUpdateLog = Path.Combine(installDir, "update.log");
+            var dataUpdateLog = Path.Combine(AppPaths.LogsDir, "update.log");
+            if (string.Equals(
+                    Path.GetFullPath(installUpdateLog),
+                    Path.GetFullPath(dataUpdateLog),
+                    StringComparison.OrdinalIgnoreCase))
+                return;
+
+            if (File.Exists(installUpdateLog))
+                AddLogTail(staging, installUpdateLog, "update-install.log", entries, warnings);
+        }
+        catch (Exception ex)
+        {
+            warnings.Add($"update-install.log could not be read ({ex.GetType().Name}) — skipped");
+        }
+    }
+
+    private static void AddInstallRollbackLogs(string staging, List<string> entries)
+    {
+        try
+        {
+            var installDir = ResolveInstallUpdateDir();
+            if (string.IsNullOrWhiteSpace(installDir) || !Directory.Exists(installDir))
+                return;
+
+            foreach (var file in Directory.GetFiles(installDir, "rollback-*.log")
+                         .OrderByDescending(File.GetLastWriteTimeUtc)
+                         .Take(5))
+            {
+                AddOptionalLogTail(staging, file, Path.GetFileName(file), entries);
+            }
+        }
+        catch
+        {
+            // optional rollback logs: ignore unreadable directories
+        }
+    }
+
+    private static void AddRecentTempLogs(string staging, string tempDir, List<string> entries)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(tempDir) || !Directory.Exists(tempDir))
+                return;
+            if (OperatingSystem.IsMacOS() &&
+                (File.GetUnixFileMode(tempDir) & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) != 0)
+                return;
+
+            foreach (var file in Directory.EnumerateFiles(tempDir, "vpnrouter-update-*.log")
+                         .Where(path => int.TryParse(Path.GetFileNameWithoutExtension(path)["vpnrouter-update-".Length..],
+                             NumberStyles.None, CultureInfo.InvariantCulture, out var pid) && pid > 0)
+                         .OrderByDescending(File.GetLastWriteTimeUtc)
+                         .Take(3))
+            {
+                AddOptionalLogTail(staging, file, Path.GetFileName(file), entries);
+            }
+        }
+        catch
+        {
+            // optional temp logs: ignore unreadable temp directories
+        }
+    }
+
+    private static void AppendUpdateStateSection(StringBuilder sb)
+    {
+        sb.AppendLine("──── Update state ────");
+        try
+        {
+            var appDir = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+            var installDir = ResolveInstallUpdateDir();
+            sb.AppendLine($"AppDir:            {appDir}");
+            if (!string.IsNullOrWhiteSpace(installDir))
+                sb.AppendLine($"InstallDir:        {installDir}");
+
+            var dataReceipt = Path.Combine(AppPaths.DataDir, ".update-installed-version");
+            var installReceipt = !string.IsNullOrWhiteSpace(installDir)
+                ? Path.Combine(installDir, ".update-installed-version")
+                : null;
+            AppendReceiptPresence(sb, "DataReceipt", dataReceipt);
+            if (installReceipt != null && !string.Equals(installReceipt, dataReceipt, StringComparison.OrdinalIgnoreCase))
+                AppendReceiptPresence(sb, "InstallReceipt", installReceipt);
+
+#if !PLATFORM_ANDROID
+            var failureMarker = Path.Combine(appDir, UpdateBackup.FailureMarkerName);
+#else
+            var failureMarker = Path.Combine(appDir, ".update-failed");
+#endif
+            AppendFailureMarkerPresence(sb, "FailureMarker", failureMarker);
+            AppendFilePresence(sb, "SelfRepairMarker", Path.Combine(AppPaths.DataDir, "self-repair-marker"));
+
+            if (!string.IsNullOrWhiteSpace(installDir))
+            {
+                var backupDir = Path.Combine(installDir, "app.bak");
+                sb.AppendLine($"BackupSnapshot:    {(Directory.Exists(backupDir) ? "present" : "absent")}");
+                AppendFilePresence(sb, "BackupSnapshotId", Path.Combine(installDir, "app.bak.id"));
+                AppendFilePresence(sb, "InstallUpdateLog", Path.Combine(installDir, "update.log"));
+            }
+            AppendFilePresence(sb, "DataUpdateLog", Path.Combine(AppPaths.LogsDir, "update.log"));
+        }
+        catch (Exception ex)
+        {
+            sb.AppendLine($"(update state unavailable: {ex.GetType().Name})");
+        }
+
+        static void AppendFilePresence(StringBuilder dest, string label, string path)
+        {
+            if (!File.Exists(path))
+            {
+                dest.AppendLine($"{label + ":",-19}absent");
+                return;
+            }
+            var fi = new FileInfo(path);
+            dest.AppendLine($"{label + ":",-19}present ({fi.Length} B, {fi.LastWriteTimeUtc:o})");
+        }
+
+        static void AppendReceiptPresence(StringBuilder dest, string label, string path)
+        {
+            if (!File.Exists(path))
+            {
+                dest.AppendLine($"{label + ":",-19}absent");
+                return;
+            }
+            try
+            {
+                var fi = new FileInfo(path);
+                var lines = ReadAllTextShared(path)
+                    .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var summary = lines.Length >= 2
+                    ? $"started={DiagnosticsRedactor.RedactLogText(lines[0])}, prev={DiagnosticsRedactor.RedactLogText(lines[1])}"
+                    : $"{fi.Length} B";
+                dest.AppendLine($"{label + ":",-19}present ({summary}, mtime={fi.LastWriteTimeUtc:o})");
+            }
+            catch
+            {
+                AppendFilePresence(dest, label, path);
+            }
+        }
+
+        static void AppendFailureMarkerPresence(StringBuilder dest, string label, string path)
+        {
+            if (!File.Exists(path))
+            {
+                dest.AppendLine($"{label + ":",-19}absent");
+                return;
+            }
+            try
+            {
+                var fi = new FileInfo(path);
+                var text = DiagnosticsRedactor.RedactLogText(ReadAllTextShared(path))
+                    .Replace('\r', ' ')
+                    .Replace('\n', ' ')
+                    .Trim();
+                if (text.Length > 160) text = text.Substring(0, 160) + "...";
+                dest.AppendLine($"{label + ":",-19}present ({text}, mtime={fi.LastWriteTimeUtc:o})");
+            }
+            catch
+            {
+                AppendFilePresence(dest, label, path);
+            }
+        }
+    }
+
     private static void AddOptionalLogTail(string staging, string path, string outName, List<string> entries)
     {
         try
         {
-            if (!File.Exists(path)) return;
+            if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return;
             File.WriteAllText(Path.Combine(staging, outName), DiagnosticsRedactor.RedactLogText(TailLines(path, 2_000)));
             entries.Add(outName);
         }
