@@ -588,7 +588,11 @@ public static class DiagnosticsExporter
     {
         if (WindowsInstallDirOverride != null)
             return WindowsInstallDirOverride();
+#if !PLATFORM_ANDROID
         return OperatingSystem.IsWindows() ? UpdateChecker.WindowsInstallDir : null;
+#else
+        return null;
+#endif
     }
 
     private static void AddInstallUpdateLog(string staging, List<string> entries, List<string> warnings)
@@ -655,7 +659,11 @@ public static class DiagnosticsExporter
             if (installReceipt != null && !string.Equals(installReceipt, dataReceipt, StringComparison.OrdinalIgnoreCase))
                 AppendFilePresence(sb, "InstallReceipt", installReceipt);
 
+#if !PLATFORM_ANDROID
             var failureMarker = Path.Combine(appDir, UpdateBackup.FailureMarkerName);
+#else
+            var failureMarker = Path.Combine(appDir, ".update-failed");
+#endif
             AppendFilePresence(sb, "FailureMarker", failureMarker);
 
             if (!string.IsNullOrWhiteSpace(installDir))
