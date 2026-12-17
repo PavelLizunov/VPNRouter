@@ -10,14 +10,14 @@ public partial class UpdateChecker
     private void ApplyUpdate(string extractedDir, bool writeInstallReceipt)
     {
         if (OperatingSystem.IsMacOS())
-            ApplyUpdateMac(extractedDir);
+            ApplyUpdateMac(extractedDir, writeInstallReceipt);
         else if (OperatingSystem.IsLinux())
             ApplyUpdateLinux(extractedDir, writeInstallReceipt);
         else
             ApplyUpdateWindows(extractedDir, writeInstallReceipt);
     }
 
-    private static void ApplyUpdateMac(string extractedDir)
+    private void ApplyUpdateMac(string extractedDir, bool writeInstallReceipt)
     {
         var stagedApp = Directory.GetDirectories(extractedDir, "*.app", SearchOption.TopDirectoryOnly)
             .FirstOrDefault();
@@ -29,50 +29,14 @@ public partial class UpdateChecker
         var targetApp = FindCurrentAppBundle()
             ?? throw new InvalidOperationException("Cannot locate current .app bundle.");
 
-        var pid       = Environment.ProcessId;
-        var logPath   = $"/tmp/vpnrouter-update-{pid}.log";
+        var pid        = Environment.ProcessId;
+        var logPath    = ResolveMacUpdateLogPath(pid);
         var scriptPath = $"/tmp/vpnrouter-update-{pid}.sh";
 
-        var safeLogPath = EscapeShellArgument(logPath);
-        var safeStagedApp = EscapeShellArgument(stagedApp);
-        var safeTargetApp = EscapeShellArgument(targetApp);
+        if (writeInstallReceipt)
+            TryWriteInstallReceipt(logPath, _ => { });
 
-        var script =
-            "#!/bin/bash\n" +
-            $"exec >'{safeLogPath}' 2>&1\n" +
-            "set +e\n" +
-            "ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }\n" +
-            "log() { echo \"[$(ts)] $*\"; }\n" +
-            "log '── VPNRouter macOS updater ──'\n" +
-            $"log 'Old PID: {pid}'\n" +
-            $"log 'Staged:  {safeStagedApp}'\n" +
-            $"log 'Target:  {safeTargetApp}'\n" +
-            $"for i in $(seq 1 75); do\n" +
-            $"  if ! kill -0 {pid} 2>/dev/null; then break; fi\n" +
-            "  sleep 0.2\n" +
-            "done\n" +
-            $"if kill -0 {pid} 2>/dev/null; then\n" +
-            $"  log 'Old process {pid} did not exit within 15s — forcing SIGTERM'\n" +
-            $"  kill {pid} 2>/dev/null\n" +
-            "  sleep 1\n" +
-            "fi\n" +
-            "sleep 0.5\n" +
-            $"xattr -dr com.apple.quarantine '{safeStagedApp}' 2>/dev/null\n" +
-            "log 'Stripped quarantine from staging'\n" +
-            $"BACKUP='{safeTargetApp}.old-{pid}'\n" +
-            $"if [ -d '{safeTargetApp}' ]; then\n" +
-            $"  mv '{safeTargetApp}' \"$BACKUP\" && log 'Backed up old bundle to '\"$BACKUP\" || {{ log 'FAIL: mv old bundle aside'; exit 10; }}\n" +
-            "fi\n" +
-            $"ditto --rsrc '{safeStagedApp}' '{safeTargetApp}' || {{ log 'FAIL: ditto copy'; if [ -d \"$BACKUP\" ]; then rm -rf '{safeTargetApp}' && mv \"$BACKUP\" '{safeTargetApp}'; fi; exit 11; }}\n" +
-            "log 'Installed new bundle via ditto'\n" +
-            $"xattr -dr com.apple.quarantine '{safeTargetApp}' 2>/dev/null\n" +
-            "log 'Stripped quarantine from target'\n" +
-            $"chmod -R +x '{safeTargetApp}/Contents/MacOS' 2>/dev/null\n" +
-            "log 'chmod +x on MacOS/'\n" +
-            "rm -rf \"$BACKUP\" 2>/dev/null\n" +
-            $"open '{safeTargetApp}' && log 'Launched new bundle' || log 'WARN: open exited non-zero'\n" +
-            "log 'Done.'\n";
-
+        var script = BuildMacUpdateScript(stagedApp, targetApp, pid, logPath, scriptPath);
         File.WriteAllText(scriptPath, script);
 
         try
@@ -92,6 +56,70 @@ public partial class UpdateChecker
         };
         bashPsi.ArgumentList.Add(scriptPath);
         Process.Start(bashPsi);
+    }
+
+    internal static string ResolveMacUpdateLogPath(int pid)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.LogsDir);
+            return Path.Combine(AppPaths.LogsDir, "update.log");
+        }
+        catch
+        {
+            return $"/tmp/vpnrouter-update-{pid}.log";
+        }
+    }
+
+    internal static string BuildMacUpdateScript(
+        string stagedApp,
+        string targetApp,
+        int pid,
+        string logPath,
+        string scriptPath)
+    {
+        var safeLogPath = EscapeShellArgument(logPath);
+        var safeStagedApp = EscapeShellArgument(stagedApp);
+        var safeTargetApp = EscapeShellArgument(targetApp);
+        var safeScriptPath = EscapeShellArgument(scriptPath);
+
+        return
+            "#!/bin/bash\n" +
+            $"exec >>'{safeLogPath}' 2>&1\n" +
+            "set +e\n" +
+            "ts() { date '+%Y-%m-%dT%H:%M:%S%z'; }\n" +
+            "log() { echo \"[$(ts)] $*\"; }\n" +
+            $"cleanup() {{ rm -f '{safeScriptPath}'; }}\n" +
+            "trap cleanup EXIT\n" +
+            "log '── VPNRouter macOS updater ──'\n" +
+            $"log 'Old PID: {pid}'\n" +
+            $"log 'Staged:  {safeStagedApp}'\n" +
+            $"log 'Target:  {safeTargetApp}'\n" +
+            $"for i in $(seq 1 75); do\n" +
+            $"  if ! kill -0 {pid} 2>/dev/null; then break; fi\n" +
+            "  sleep 0.2\n" +
+            "done\n" +
+            $"if kill -0 {pid} 2>/dev/null; then\n" +
+            $"  log 'Old process {pid} did not exit within 15s — forcing SIGTERM'\n" +
+            $"  kill {pid} 2>/dev/null\n" +
+            "  sleep 1\n" +
+            "fi\n" +
+            "sleep 0.5\n" +
+            $"xattr -dr com.apple.quarantine '{safeStagedApp}' 2>/dev/null\n" +
+            "log 'Stripped quarantine from staging'\n" +
+            $"BACKUP='{safeTargetApp}.old-{pid}'\n" +
+            $"if [ -d '{safeTargetApp}' ]; then\n" +
+            $"  mv '{safeTargetApp}' \"$BACKUP\" && log 'Backed up old bundle to '\"$BACKUP\" || {{ log 'FAIL: mv old bundle aside'; open '{safeTargetApp}' 2>/dev/null || true; exit 10; }}\n" +
+            "fi\n" +
+            $"ditto --rsrc '{safeStagedApp}' '{safeTargetApp}' || {{ log 'FAIL: ditto copy'; if [ -d \"$BACKUP\" ]; then rm -rf '{safeTargetApp}' && mv \"$BACKUP\" '{safeTargetApp}'; fi; if [ -d '{safeTargetApp}' ]; then open '{safeTargetApp}' 2>/dev/null || true; fi; exit 11; }}\n" +
+            "log 'Installed new bundle via ditto'\n" +
+            $"xattr -dr com.apple.quarantine '{safeTargetApp}' 2>/dev/null\n" +
+            "log 'Stripped quarantine from target'\n" +
+            $"chmod -R +x '{safeTargetApp}/Contents/MacOS' 2>/dev/null\n" +
+            "log 'chmod +x on MacOS/'\n" +
+            "rm -rf \"$BACKUP\" 2>/dev/null\n" +
+            $"open '{safeTargetApp}' && log 'Launched new bundle' || log 'WARN: open exited non-zero'\n" +
+            "log 'Done.'\n";
     }
 
     private void ApplyUpdateLinux(string extractedDir, bool writeInstallReceipt)

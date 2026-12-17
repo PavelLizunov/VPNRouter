@@ -255,6 +255,82 @@ vless:
         }
     }
 
+    [Fact]
+    public void Export_IncludesInstallUpdateLogBootstrapLaunchErrorAndUpdateState_WithoutSecrets()
+    {
+        var previous = AppPaths.DataDir;
+        var previousInstallOverride = DiagnosticsExporter.WindowsInstallDirOverride;
+        var previousTempOverride = DiagnosticsExporter.TempDirOverride;
+        var dataDir = Path.Combine(Path.GetTempPath(), "vpnrouter-diag-upd-data-" + Guid.NewGuid().ToString("N"));
+        var installDir = Path.Combine(Path.GetTempPath(), "vpnrouter-diag-upd-inst-" + Guid.NewGuid().ToString("N"));
+        var tempDir = Path.Combine(Path.GetTempPath(), "vpnrouter-diag-upd-tmp-" + Guid.NewGuid().ToString("N"));
+        var outDir = Path.Combine(Path.GetTempPath(), "vpnrouter-diag-upd-out-" + Guid.NewGuid().ToString("N"));
+
+        try
+        {
+            AppPaths.OverrideDataDir(dataDir);
+            AppPaths.EnsureDirectories();
+            Directory.CreateDirectory(installDir);
+            Directory.CreateDirectory(Path.Combine(installDir, "app.bak"));
+            Directory.CreateDirectory(tempDir);
+            DiagnosticsExporter.WindowsInstallDirOverride = () => installDir;
+            DiagnosticsExporter.TempDirOverride = () => tempDir;
+
+            File.WriteAllText(Path.Combine(installDir, "update.log"),
+                $"[2026-12-17T00:00:00Z] Windows update publisher started\nERROR: xcopy failed {LogSecret}\n");
+            File.WriteAllText(Path.Combine(installDir, ".update-installed-version"),
+                "2026-12-17T00:00:00Z\n2.53.0\n");
+            File.WriteAllText(Path.Combine(tempDir, "vpnrouter-bootstrap.log"),
+                $"bootstrap copy failed {LogSecret}\n");
+            File.WriteAllText(Path.Combine(tempDir, "vpnrouter-update-1234.log"),
+                $"FAIL: ditto copy {LogSecret}\n");
+            File.WriteAllText(Path.Combine(AppPaths.LogsDir, "vpnrouter-launch-error.log"),
+                $"elevation denied {LogSecret}\n");
+
+            var result = DiagnosticsExporter.Export(
+                new DateTime(2026, 12, 17, 1, 0, 0), connected: false, destinationDir: outDir);
+
+            var entries = new Dictionary<string, string>(StringComparer.Ordinal);
+            using (var zip = ZipFile.OpenRead(result.ZipPath))
+            {
+                foreach (var entry in zip.Entries)
+                {
+                    using var sr = new StreamReader(entry.Open());
+                    entries[entry.Name] = sr.ReadToEnd();
+                }
+            }
+
+            Assert.True(entries.ContainsKey("update-install.log"), "Windows install update.log must be exported.");
+            Assert.Contains("xcopy failed", entries["update-install.log"]);
+            Assert.True(entries.ContainsKey("bootstrap.log"), "vpnrouter-bootstrap.log must be exported.");
+            Assert.Contains("bootstrap copy failed", entries["bootstrap.log"]);
+            Assert.True(entries.ContainsKey("launch-error.log"), "vpnrouter-launch-error.log must be exported.");
+            Assert.Contains("elevation denied", entries["launch-error.log"]);
+            Assert.True(entries.ContainsKey("vpnrouter-update-1234.log"), "legacy macOS temp update log must be exported.");
+            Assert.Contains("FAIL: ditto copy", entries["vpnrouter-update-1234.log"]);
+
+            var summary = entries["summary.txt"];
+            Assert.Contains("──── Update state ────", summary);
+            Assert.Contains("InstallReceipt:", summary);
+            Assert.Contains("BackupSnapshot:    present", summary);
+            Assert.Contains("InstallUpdateLog:  present", summary);
+
+            var combined = string.Concat(entries.Values);
+            Assert.DoesNotContain(LogSecret, combined);
+            Assert.DoesNotContain(Uuid, combined);
+        }
+        finally
+        {
+            DiagnosticsExporter.WindowsInstallDirOverride = previousInstallOverride;
+            DiagnosticsExporter.TempDirOverride = previousTempOverride;
+            AppPaths.OverrideDataDir(previous);
+            TryDelete(dataDir);
+            TryDelete(installDir);
+            TryDelete(tempDir);
+            TryDelete(outDir);
+        }
+    }
+
     private static void TryDelete(string dir)
     {
         try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); } catch { }

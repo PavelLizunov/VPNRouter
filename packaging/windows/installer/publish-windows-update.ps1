@@ -21,18 +21,44 @@ $maintenance = Join-Path $PSScriptRoot 'zapret-maintenance.ps1'
 $copy = [IO.Path]::Combine([Environment]::SystemDirectory, 'xcopy.exe')
 $state = @{ LiveChanges = $false }
 
+function Write-UpdateLog([string]$Message) {
+    if ([string]::IsNullOrWhiteSpace($Message)) { return }
+    $stamp = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+    [IO.File]::AppendAllText($log, "[$stamp] $Message" + [Environment]::NewLine)
+}
+
+function Invoke-LoggedShell([string[]]$Arguments) {
+    $prevPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & $systemShell @Arguments 2>&1
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevPreference
+    }
+    if ($output) {
+        $text = (($output | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine).Trim()
+        if ($text) { Write-UpdateLog $text }
+    }
+    $global:LASTEXITCODE = $exitCode
+    return $exitCode
+}
+
 function Invoke-WindowsPublication {
     $restart = $false
     if (!$Fixture) {
-        & $systemShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $stop -InstallDir $InstallDir -ApplicationDir $destination -DataDir $DataDir -DesktopOnly
-        if ($LASTEXITCODE -eq 11) { throw 'Quit VPNRouter Desktop from the tray to stop its Zapret helper, then retry.' }
-        if ($LASTEXITCODE -ne 0) { throw 'Could not stop VPNRouter Desktop safely.' }
-        & $systemShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $maintenance -Edition VPNRouter -Operation Prepare
-        if ($LASTEXITCODE -ne 0) { throw 'Could not prepare legacy Zapret for upgrade.' }
-        & $systemShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $stop -InstallDir $InstallDir -ApplicationDir $destination -DataDir $DataDir
-        if ($LASTEXITCODE -eq 11) { throw 'Quit VPNRouter Desktop from the tray to stop its Zapret helper, then retry.' }
-        if ($LASTEXITCODE -notin @(0, 10)) { throw 'Could not stop the installed VPNRouter.' }
-        $restart = $LASTEXITCODE -eq 10
+        $desktopExit = Invoke-LoggedShell @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $stop, '-InstallDir', $InstallDir, '-ApplicationDir', $destination, '-DataDir', $DataDir, '-DesktopOnly')
+        Write-UpdateLog "stop-vpnrouter -DesktopOnly exit=$desktopExit"
+        if ($desktopExit -eq 11) { throw 'Quit VPNRouter Desktop from the tray to stop its Zapret helper, then retry.' }
+        if ($desktopExit -ne 0) { throw "Could not stop VPNRouter Desktop safely (exit $desktopExit)." }
+        $prepareExit = Invoke-LoggedShell @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $maintenance, '-Edition', 'VPNRouter', '-Operation', 'Prepare')
+        Write-UpdateLog "zapret-maintenance Prepare exit=$prepareExit"
+        if ($prepareExit -ne 0) { throw "Could not prepare legacy Zapret for upgrade (exit $prepareExit)." }
+        $stopExit = Invoke-LoggedShell @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $stop, '-InstallDir', $InstallDir, '-ApplicationDir', $destination, '-DataDir', $DataDir)
+        Write-UpdateLog "stop-vpnrouter exit=$stopExit"
+        if ($stopExit -eq 11) { throw 'Quit VPNRouter Desktop from the tray to stop its Zapret helper, then retry.' }
+        if ($stopExit -notin @(0, 10)) { throw "Could not stop the installed VPNRouter (exit $stopExit)." }
+        $restart = $stopExit -eq 10
     }
     $publication = $null
     try {
@@ -45,18 +71,27 @@ function Invoke-WindowsPublication {
         $publication = New-PayloadPublication $InstallDir
         $state.LiveChanges = $true
         Save-OverwrittenPayload $publication $sourceTree $destination
-        $lines = & $copy (Join-Path $Source '*') $destination /E /H /Y /Q /R /I
-        $result = $LASTEXITCODE
-        [IO.File]::AppendAllText($log, ($lines -join [Environment]::NewLine) + [Environment]::NewLine + "xcopy exit=$result" + [Environment]::NewLine)
+        $prevPreference = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $lines = & $copy (Join-Path $Source '*') $destination /E /H /Y /Q /R /I 2>&1
+            $result = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $prevPreference
+        }
+        $copyText = (($lines | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine).Trim()
+        if ($copyText) { Write-UpdateLog $copyText }
+        Write-UpdateLog "xcopy exit=$result"
         if ($result -ne 0) { throw "Unable to publish the release (xcopy exit $result)." }
         Assert-PayloadCopy $sourceTree $destination
         if (!$Fixture) { Set-RepairEnvironment $destination }
         if (!$Fixture -and [IO.File]::Exists((Join-Path $Source 'zapret-maintenance.ps1'))) {
             $process = Start-Process -FilePath (Join-Path $destination 'VPNRouter.App.exe') -ArgumentList '--migrate-zapret' -WorkingDirectory $destination -Wait -PassThru
             try {
-                if ($process.ExitCode -notin @(0, 2)) { throw 'Could not restore Zapret configuration.' }
+                Write-UpdateLog "migrate-zapret exit=$($process.ExitCode)"
+                if ($process.ExitCode -notin @(0, 2)) { throw "Could not restore Zapret configuration (exit $($process.ExitCode))." }
                 if ($process.ExitCode -eq 2) {
-                    [IO.File]::AppendAllText($log, 'Zapret migration remains pending. Run VPNRouter.App.exe --migrate-zapret as administrator for details.' + [Environment]::NewLine)
+                    Write-UpdateLog 'Zapret migration remains pending. Run VPNRouter.App.exe --migrate-zapret as administrator for details.'
                 }
             } finally { $process.Dispose() }
         }
@@ -65,7 +100,10 @@ function Invoke-WindowsPublication {
     } catch {
         $failure = $_
         try {
-            if ($publication) { Restore-PayloadPublication $publication }
+            if ($publication) {
+                Write-UpdateLog "Publication failed ($($failure.Exception.Message)); restoring previous payload."
+                Restore-PayloadPublication $publication
+            }
             if ($restart) { Restart-PublishedService }
             $state.LiveChanges = $false
         } catch {
@@ -77,36 +115,55 @@ function Invoke-WindowsPublication {
     }
     if (!$SkipRelaunch) {
         Start-Process -FilePath (Join-Path $destination 'VPNRouter.GUI.exe') -WorkingDirectory $destination
+        Write-UpdateLog 'Relaunched VPNRouter.GUI.exe after update.'
     }
 }
 
 function Restart-PublishedService {
-    & $systemShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $stop -InstallDir $InstallDir -ApplicationDir $destination -DataDir $DataDir -RestartService
-    if ($LASTEXITCODE -ne 0) { throw 'Could not restart the installed VPNRouter service.' }
+    $restartExit = Invoke-LoggedShell @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $stop, '-InstallDir', $InstallDir, '-ApplicationDir', $destination, '-DataDir', $DataDir, '-RestartService')
+    Write-UpdateLog "stop-vpnrouter -RestartService exit=$restartExit"
+    if ($restartExit -ne 0) { throw "Could not restart the installed VPNRouter service (exit $restartExit)." }
 }
 
 try {
+    $lock = $null
+    $parentStillRunning = $false
     $lockPath = Join-Path $InstallDir '.update-backup.lock'
     if ([IO.File]::Exists($lockPath) -and ([IO.File]::GetAttributes($lockPath) -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Update lock is redirected.'
     }
     $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
-    [IO.File]::WriteAllText($log, "Windows update publisher started" + [Environment]::NewLine)
+    [IO.File]::WriteAllText($log, ("[{0}] Windows update publisher started (parent={1})" -f [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'), $ParentId) + [Environment]::NewLine)
     $parent = Get-Process -Id $ParentId -ErrorAction SilentlyContinue
     if ($parent) {
         try {
             try { $waitForParent = $parent.StartTime.ToUniversalTime().Ticks -eq $ParentStarted }
             catch [InvalidOperationException] { $waitForParent = $false }
             if ($waitForParent -and !$parent.WaitForExit(45000)) {
+                $parentStillRunning = $true
                 throw 'Timed out waiting for the updating process to exit.'
             }
         } finally { $parent.Dispose() }
     }
     Invoke-WindowsPublication
-    [IO.File]::AppendAllText($log, 'helper done' + [Environment]::NewLine)
+    Write-UpdateLog 'helper done'
 } catch {
-    if ($lock) { [IO.File]::AppendAllText($log, $_.Exception.Message + [Environment]::NewLine) }
-    if ($state.LiveChanges) { [IO.File]::WriteAllText((Join-Path $destination '.update-failed'), 'Windows update publication failed.') }
+    if ($lock) {
+        try { Write-UpdateLog ("ERROR: " + $_.Exception.Message) } catch {}
+        if ($state.LiveChanges) {
+            try { [IO.File]::WriteAllText((Join-Path $destination '.update-failed'), 'Windows update publication failed.') } catch {}
+        }
+        $guiPath = Join-Path $destination 'VPNRouter.GUI.exe'
+        $shouldRelaunch = !$SkipRelaunch -and !$parentStillRunning -and [IO.File]::Exists($guiPath)
+        if ($shouldRelaunch) {
+            try { Write-UpdateLog 'Relaunching VPNRouter.GUI.exe after update failure.' } catch {}
+        }
+        $lock.Dispose()
+        $lock = $null
+        if ($shouldRelaunch) {
+            try { Start-Process -FilePath $guiPath -WorkingDirectory $destination } catch {}
+        }
+    }
     exit 1
 } finally {
     if ($lock) { $lock.Dispose() }

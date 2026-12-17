@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using VPNRouter.Core.Models;
@@ -87,6 +88,83 @@ public sealed class UpdateCheckerTests
         Assert.Equal("plainPath", UpdateChecker.EscapeShellArgument("plainPath"));
         Assert.Equal("path'\\''sWithQuote", UpdateChecker.EscapeShellArgument("path'sWithQuote"));
         Assert.Equal("path'\\''with'\\''multiple'\\''quotes", UpdateChecker.EscapeShellArgument("path'with'multiple'quotes"));
+    }
+
+    [Fact]
+    public void BuildMacUpdateScript_AppendsToDurableLogAndRelaunchesOnFailure()
+    {
+        var script = UpdateChecker.BuildMacUpdateScript(
+            "/tmp/staged/VPNRouter.app",
+            "/Applications/VPNRouter.app",
+            4242,
+            "/Users/test/Library/Application Support/VPNRouter/logs/update.log",
+            "/tmp/vpnrouter-update-4242.sh");
+
+        Assert.Contains("exec >>'/Users/test/Library/Application Support/VPNRouter/logs/update.log' 2>&1", script);
+        Assert.Contains("trap cleanup EXIT", script);
+        Assert.Contains("FAIL: mv old bundle aside'; open '/Applications/VPNRouter.app'", script);
+        Assert.Contains("FAIL: ditto copy'; if [ -d \"$BACKUP\" ]; then rm -rf '/Applications/VPNRouter.app' && mv \"$BACKUP\" '/Applications/VPNRouter.app'; fi; if [ -d '/Applications/VPNRouter.app' ]; then open '/Applications/VPNRouter.app'", script);
+    }
+
+    [Fact]
+    public void CheckInstallReceipt_IncludesRedactedFailureReasonFromLatestRun()
+    {
+        var dir = Directory.CreateTempSubdirectory("vpnrouter-receipt-reason-");
+        try
+        {
+            var receipt = Path.Combine(dir.FullName, ".update-installed-version");
+            var log = Path.Combine(dir.FullName, "update.log");
+            File.WriteAllText(receipt, "2026-12-17T00:00:00Z\n2.53.0\n");
+            File.WriteAllText(log, string.Join(Environment.NewLine, new[]
+            {
+                "[2026-12-16T00:00:00Z] Windows update publisher started (parent=1)",
+                "[2026-12-16T00:00:01Z] ERROR: Old error from yesterday",
+                "[2026-12-17T00:00:00Z] Windows update publisher started (parent=2)",
+                "[2026-12-17T00:00:01Z] ERROR: Quit VPNRouter Desktop (vless://2d54442d-158f-49e2-b225-67ba1a5b77f4@9.9.9.9:443)",
+                "[2026-12-17T00:00:02Z] Relaunching VPNRouter.GUI.exe after update failure.",
+            }));
+
+            var warning = UpdateChecker.CheckInstallReceipt("2.53.0", receipt, log);
+
+            Assert.NotNull(warning);
+            Assert.Contains("Reason: Quit VPNRouter Desktop", warning);
+            Assert.DoesNotContain("Old error from yesterday", warning);
+            Assert.DoesNotContain("2d54442d-158f-49e2-b225-67ba1a5b77f4", warning);
+            Assert.Contains(log, warning);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CheckInstallReceipt_IgnoresStaleErrorWhenLatestRunCompletedCleanly()
+    {
+        var dir = Directory.CreateTempSubdirectory("vpnrouter-receipt-clean-");
+        try
+        {
+            var receipt = Path.Combine(dir.FullName, ".update-installed-version");
+            var log = Path.Combine(dir.FullName, "update.log");
+            File.WriteAllText(receipt, "2026-12-17T00:00:00Z\n2.53.0\n");
+            File.WriteAllText(log, string.Join(Environment.NewLine, new[]
+            {
+                "[2026-12-16T00:00:00Z] Windows update publisher started (parent=1)",
+                "[2026-12-16T00:00:01Z] ERROR: Stale previous error",
+                "[2026-12-17T00:00:00Z] Windows update publisher started (parent=2)",
+                "[2026-12-17T00:00:02Z] helper done",
+            }));
+
+            var warning = UpdateChecker.CheckInstallReceipt("2.53.0", receipt, log);
+
+            Assert.NotNull(warning);
+            Assert.DoesNotContain("Stale previous error", warning);
+            Assert.DoesNotContain("Reason:", warning);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
     }
 
     [Fact]

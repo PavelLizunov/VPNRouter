@@ -357,7 +357,17 @@ public partial class UpdateNotificationViewModel : ObservableObject
         var handoffStarted = false;
         try
         {
+            _logger.Information(
+                "[UpdateVm] Starting {Kind} from {CurrentVersion} to {TargetVersion} (asset={AssetName}, size={AssetSize})",
+                approved != null ? "assisted rollback" : "update",
+                AppVersion.Version,
+                target.Version,
+                target.AssetName,
+                target.AssetSize);
             var extractedDir = await _updateSource.DownloadAsync(target, progress: null).ConfigureAwait(false);
+            _logger.Information(
+                "[UpdateVm] Update package downloaded and staged for {TargetVersion}",
+                target.Version);
             if (approved != null && (SignedRecoveryManifestTrust.Manifest is not { } manifest ||
                 manifest.Version != target.Version || !VerifyStagedManifest(extractedDir, manifest)))
                 throw new InvalidOperationException(CoreStrings.RollbackAssistanceManifestUnavailable);
@@ -384,6 +394,9 @@ public partial class UpdateNotificationViewModel : ObservableObject
 
                 applied = await _updateSource.ApplyAsync(target, extractedDir).ConfigureAwait(false);
                 if (!applied) throw new InvalidOperationException(Core.Localization.Strings.UpdateInstallNotStarted);
+                _logger.Information(
+                    "[UpdateVm] Update helper started for {TargetVersion}; exiting current instance",
+                    target.Version);
                 if (approved == null)
                     _rollbackHistory?.ClearRollbackChoice();
                 await Dispatcher.UIThread.InvokeAsync(() =>
