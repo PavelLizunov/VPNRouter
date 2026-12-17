@@ -144,7 +144,10 @@ public partial class UpdateNotificationViewModel : ObservableObject
             Dispatcher.UIThread.Post(() => { if (!_errorLocked) DownloadProgress = progress; });
 
         _updateChecker.StatusChanged += status =>
+        {
+            _logger.Information("[UpdateVm] {Status}", status);
             Dispatcher.UIThread.Post(() => { if (!_errorLocked) Message = status; });
+        };
     }
 
     public async Task CheckOnStartupAsync()
@@ -161,6 +164,11 @@ public partial class UpdateNotificationViewModel : ObservableObject
             var info = await _updateSource.CheckAsync().ConfigureAwait(false);
             if (info != null)
             {
+                _logger.Information(
+                    "[UpdateVm] Update available on startup: {Version} (asset={AssetName}, size={AssetSize})",
+                    info.Version,
+                    info.AssetName,
+                    info.AssetSize);
                 _pendingUpdate = info;
                 Dispatcher.UIThread.Post(ShowUpdateNotification);
             }
@@ -184,6 +192,11 @@ public partial class UpdateNotificationViewModel : ObservableObject
             var info = await _updateSource.CheckAsync().ConfigureAwait(false);
             if (info != null)
             {
+                _logger.Information(
+                    "[UpdateVm] Manual check found update: {Version} (asset={AssetName}, size={AssetSize})",
+                    info.Version,
+                    info.AssetName,
+                    info.AssetSize);
                 _pendingUpdate = info;
                 ShowUpdateNotification();
                 CheckState = UpdateCheckState.Found;

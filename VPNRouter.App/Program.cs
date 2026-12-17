@@ -61,8 +61,14 @@ sealed class Program
         if (args is ["--migrate-zapret"] or ["--migrate-zapret", _])
         {
             var result = ZapretLegacyServices.RepairAsync(Log.Logger, args.Length == 2 ? args[1] : null).GetAwaiter().GetResult();
-            if (result.Message != null) Console.Error.WriteLine(result.Message);
+            if (result.Message != null)
+            {
+                Console.Error.WriteLine(result.Message);
+                AppendLaunchDiagnostic("migrate-zapret", result.Message);
+            }
             Environment.ExitCode = result.SafeForReboot ? (result.Message == null ? 0 : 2) : 1;
+            if (Environment.ExitCode != 0)
+                AppendLaunchDiagnostic("migrate-zapret", $"exited with code {Environment.ExitCode} (safeForReboot={result.SafeForReboot})");
             return;
         }
 #endif
@@ -86,7 +92,11 @@ sealed class Program
             RelaunchElevated(args);
             return;
         }
-        if (!RunInstallHealthCheck(AppContext.BaseDirectory, () => Services.SelfRepair.Run())) return;
+        if (!RunInstallHealthCheck(AppContext.BaseDirectory, () =>
+            {
+                AppendLaunchDiagnostic("self-repair", "starting verified-release repair from install health check");
+                Services.SelfRepair.Run();
+            })) return;
 #endif
 
         InitializeLogging();
@@ -200,8 +210,23 @@ sealed class Program
         }
         catch (Exception ex)
         {
-            try { Console.Error.WriteLine($"[launch-counter] {ex.Message}"); } catch { }
+            AppendLaunchDiagnostic("launch-counter", $"Launch failure tracking error: {ex.Message}");
         }
+    }
+
+    internal static void AppendLaunchDiagnostic(string category, string message)
+    {
+        var safeMessage = VPNRouter.Core.Services.Diagnostics.DiagnosticsRedactor.RedactLogText(message ?? string.Empty);
+        try { Console.Error.WriteLine($"[{category}] {safeMessage}"); } catch { }
+        try { Log.Warning("[{Category}] {Message}", category, safeMessage); } catch { }
+        try
+        {
+            var logDir = VPNRouter.Core.AppPaths.LogsDir;
+            System.IO.Directory.CreateDirectory(logDir);
+            var logPath = System.IO.Path.Combine(logDir, "vpnrouter-launch-error.log");
+            System.IO.File.AppendAllText(logPath, $"[{DateTime.UtcNow:O}] [{category}] {safeMessage}{Environment.NewLine}");
+        }
+        catch { }
     }
 
 #if PLATFORM_WINDOWS
@@ -272,46 +297,47 @@ sealed class Program
                 var trigger = failureMarkerPresent
                     ? $"Update helper .update-failed marker present ({UpdateBackup.ReadApplicationFailureMarker(appDir)})"
                     : health.Diagnostic;
-                try { Console.Error.WriteLine($"[health] {trigger} — attempting local rollback first"); } catch { }
+                AppendLaunchDiagnostic("health", $"{trigger} -- attempting local rollback first");
 
                 var rollback = Services.WindowsRollbackRelaunch.BeginAfterExit(appDir, out var handedOff);
 
                 if (handedOff || rollback.Restored)
                 {
+                    AppendLaunchDiagnostic("health", $"rollback accepted (handedOff={handedOff}, restored={rollback.Restored}): {rollback.Reason}");
                     return false;
                 }
 
                 if (rollback.RelaunchRejected)
                 {
                     Environment.ExitCode = 1;
-                    try { Log.Error("[health] Rollback refused: {Reason}", rollback.Reason); } catch { }
-                    try { Console.Error.WriteLine($"[health] {rollback.Reason}"); } catch { }
+                    AppendLaunchDiagnostic("health", $"rollback refused: {rollback.Reason}");
                     return false;
                 }
 
                 if (rollback.OperationInProgress)
                 {
-                    Console.Error.WriteLine($"[health] rollback deferred: {rollback.Reason} — not starting concurrent SelfRepair");
+                    AppendLaunchDiagnostic("health", $"rollback deferred: {rollback.Reason} -- not starting concurrent SelfRepair");
                     return false;
                 }
 
-                Console.Error.WriteLine($"[health] rollback declined: {rollback.Reason} — falling back to SelfRepair");
+                AppendLaunchDiagnostic("health", $"rollback declined: {rollback.Reason} -- falling back to SelfRepair");
                 var plan = VPNRouter.App.Services.SelfRepair.Plan();
                 if (plan.ShouldRun)
                 {
                     try
                     {
+                        AppendLaunchDiagnostic("health", $"invoking SelfRepair ({plan.Reason})");
                         startRepair();
                         return false;
                     }
                     catch (Exception ex) when (rollback.SnapshotExhausted)
                     {
-                        Console.Error.WriteLine($"[health] Could not start repair: {ex.Message}");
+                        AppendLaunchDiagnostic("health", $"could not start repair after snapshot exhaustion: {ex.Message}");
                         Environment.ExitCode = 1;
                         return false;
                     }
                 }
-                Console.Error.WriteLine($"[health] self-repair declined: {plan.Reason}");
+                AppendLaunchDiagnostic("health", $"self-repair declined: {plan.Reason}");
                 if (rollback.SnapshotExhausted)
                 {
                     Environment.ExitCode = 1;
@@ -343,7 +369,7 @@ sealed class Program
         }
         catch (Exception ex)
         {
-            try { Console.Error.WriteLine($"[health] check failed: {ex.Message}"); } catch { }
+            AppendLaunchDiagnostic("health", $"check failed: {ex.Message}");
         }
 
 
@@ -439,21 +465,21 @@ sealed class Program
 #if PLATFORM_WINDOWS
                 try
                 {
-                    var plan = VPNRouter.App.Services.SelfRepair.Plan();
+                    var plan = VPNRouter.App.Services.SelfRepair.Plan(Log.Logger);
                     if (plan.ShouldRun)
                     {
-                        try { Console.Error.WriteLine("[launch-counter] 3 strikes — triggering SelfRepair (web reinstall)"); } catch { }
-                        VPNRouter.App.Services.SelfRepair.Run();
+                        AppendLaunchDiagnostic("launch-counter", "3 strikes -- triggering SelfRepair (web reinstall)");
+                        VPNRouter.App.Services.SelfRepair.Run(Log.Logger);
                         Environment.Exit(0);
                     }
-                    try { Console.Error.WriteLine($"[launch-counter] self-repair declined: {plan.Reason}"); } catch { }
+                    AppendLaunchDiagnostic("launch-counter", $"self-repair declined: {plan.Reason}");
                 }
                 catch (Exception ex)
                 {
-                    try { Console.Error.WriteLine($"[launch-counter] self-repair dispatch failed: {ex.Message}"); } catch { }
+                    AppendLaunchDiagnostic("launch-counter", $"self-repair dispatch failed: {ex.Message}");
                 }
 #else
-                try { Console.Error.WriteLine("[launch-counter] self-repair tier reached but only implemented on Windows"); } catch { }
+                AppendLaunchDiagnostic("launch-counter", "self-repair tier reached but only implemented on Windows");
 #endif
                 break;
 
@@ -466,12 +492,12 @@ sealed class Program
                         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
                         var aside = $"{cfg}.crash-recovery-{stamp}";
                         System.IO.File.Move(cfg, aside);
-                        try { Console.Error.WriteLine($"[launch-counter] 5 strikes — config moved aside to {aside}, fresh defaults will be created"); } catch { }
+                        AppendLaunchDiagnostic("launch-counter", $"5 strikes -- config moved aside to {aside}, fresh defaults will be created");
                     }
                 }
                 catch (Exception ex)
                 {
-                    try { Console.Error.WriteLine($"[launch-counter] config-reset failed: {ex.Message}"); } catch { }
+                    AppendLaunchDiagnostic("launch-counter", $"config-reset failed: {ex.Message}");
                 }
                 break;
 
@@ -483,16 +509,11 @@ sealed class Program
                         "Try the manual recovery script:\r\n" +
                         "  iwr -useb https://vpn.ninitux.com/repair.cmd | iex\r\n" +
                         "Or relaunch with --safe to bypass user config.";
-                    try { Console.Error.WriteLine($"[launch-counter] {msg}"); } catch { }
-                    var logDir = VPNRouter.Core.AppPaths.LogsDir;
-                    System.IO.Directory.CreateDirectory(logDir);
-                    var logPath = System.IO.Path.Combine(logDir, "vpnrouter-launch-error.log");
-                    System.IO.File.AppendAllText(logPath,
-                        $"[{DateTime.Now:O}] [safe-mode-prompt] {msg}\r\n");
+                    AppendLaunchDiagnostic("safe-mode-prompt", msg);
                 }
                 catch (Exception ex)
                 {
-                    try { Console.Error.WriteLine($"[launch-counter] safe-mode-prompt failed: {ex.Message}"); } catch { }
+                    AppendLaunchDiagnostic("launch-counter", $"safe-mode-prompt failed: {ex.Message}");
                 }
                 break;
         }

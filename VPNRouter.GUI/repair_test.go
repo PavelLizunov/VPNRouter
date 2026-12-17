@@ -57,3 +57,16 @@ func TestSystemCommandUsesOnlyWindowsPaths(t *testing.T) {
 		t.Fatal("unexpected visible installer")
 	}
 }
+
+func TestSummarizeRepairOutput(t *testing.T) {
+	if got := summarizeRepairOutput([]byte("  \r\n\t "), 50); got != "" {
+		t.Fatalf("expected empty summary for blank output, got %q", got)
+	}
+	if got := summarizeRepairOutput([]byte("line1\r\n  line2\t\tline3\n"), 50); got != "line1 line2 line3" {
+		t.Fatalf("unexpected normalized output: %q", got)
+	}
+	long := strings.Repeat("a", 20) + "FINAL_ERROR"
+	if got := summarizeRepairOutput([]byte(long), 11); got != "...FINAL_ERROR" {
+		t.Fatalf("expected tail truncation, got %q", got)
+	}
+}

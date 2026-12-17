@@ -143,6 +143,7 @@ try {
                 $parentStillRunning = $true
                 throw 'Timed out waiting for the updating process to exit.'
             }
+            if ($waitForParent) { Write-UpdateLog "Parent process $ParentId exited." }
         } finally { $parent.Dispose() }
     }
     Invoke-WindowsPublication

@@ -19,15 +19,26 @@ Fix update observability and silent-exit failures across desktop platforms so fa
    - Export optional `%TEMP%\vpnrouter-bootstrap.log` as `bootstrap.log`, `AppPaths.LogsDir/vpnrouter-launch-error.log` as `launch-error.log`, and recent legacy `/tmp/vpnrouter-update-*.log` (macOS) / `/tmp/vpnrouter-relaunch-*.log` (Linux).
    - Append a redacted `Update state` summary section to `summary.txt` (install dir, receipt state, `.update-failed` marker, `app.bak` presence, update log metadata).
 5. Desktop update lifecycle logging (`VPNRouter.App/ViewModels/UpdateNotificationViewModel.cs`):
-   - Log update start, verified package download, and helper handoff before exiting in `vpnrouter.log`.
+   - Log update start, status milestones, verified package download, and helper handoff before exiting in `vpnrouter.log`.
+6. Deep-audit pass (startup recovery, trampoline repair, blocked-helper detection, rollback artifacts):
+   - Persist early pre-Serilog startup health check, rollback, `--migrate-zapret`, and launch-counter recovery diagnostics into `vpnrouter-launch-error.log` (instead of dropping them on GUI `Console.Error` or `SilentLogger`).
+   - Capture combined output tail when `VPNRouter.GUI` trampoline auto-repair (`RunRepair`) fails so `vpnrouter-trampoline.log` records the exact cause.
+   - Detect silent/blocked update helper execution in `CheckInstallReceipt` by comparing `.update-installed-version` timestamp against `update.log` modification time, and stop swallowing `TryWriteInstallReceipt()` errors on Windows.
+   - Extend `UpdateChecker.Windows.cs` early-crash wait to 1000ms and include exit code + failure reason from `update.log` before app exit.
+   - Export `<WindowsInstallDir>\rollback-*.log`, `launch-counter.json`, `self-repair-marker`, `app.bak.id`, receipt version/timestamp, and redacted `.update-failed` text in `DiagnosticsExporter`.
 
 ## Scope
 
 - `packaging/windows/installer/publish-windows-update.ps1`
 - `VPNRouter.Core/Services/UpdateChecker.Apply.cs`
 - `VPNRouter.Core/Services/UpdateChecker.Receipt.cs`
+- `VPNRouter.Core/Services/UpdateChecker.Windows.cs`
 - `VPNRouter.Core/Services/Diagnostics/DiagnosticsExporter.cs`
+- `VPNRouter.App/Program.cs`
+- `VPNRouter.App/Services/SingleInstance.cs`
 - `VPNRouter.App/ViewModels/UpdateNotificationViewModel.cs`
+- `VPNRouter.GUI/repair.go`
+- `VPNRouter.GUI/repair_test.go`
 - `VPNRouter.Tests/DiagnosticsExporterTests.cs`
 - `VPNRouter.Tests/UpdateCheckerTests.cs`
 - `VPNRouter.Tests/UpdateNotificationViewModelTests.cs`
@@ -47,4 +58,5 @@ Fix update observability and silent-exit failures across desktop platforms so fa
 
 ## Outcome
 
-- Pending implementation and CI verification.
+- Pass 1 (commits `464b9f71`, `6852f81d`): implemented Windows/macOS updater logging + failure relaunch, receipt failure reason extraction, diagnostics update log export, and Android build guard; verified on PR #822.
+- Pass 2 (deep audit): added durable `vpnrouter-launch-error.log` diagnostics for early startup health checks, rollback handoff, self-repair, `--migrate-zapret`, launch-counter strikes, and unresponsive `SingleInstance` signals; detected missing/stale `update.log` (blocked helper / AV kill) via receipt timestamp comparison; stopped swallowing receipt write errors and extended Windows fast-fail publisher wait to 1000ms with exit code and log reason; captured combined stderr/stdout tail from `VPNRouter.GUI` `RunRepair`; exported `rollback-*.log`, `launch-counter.json`, `self-repair-marker`, `app.bak.id`, and parsed receipt/failure-marker state in `DiagnosticsExporter`. Pending full CI verification on PR #822.

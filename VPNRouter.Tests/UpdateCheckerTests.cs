@@ -123,6 +123,7 @@ public sealed class UpdateCheckerTests
                 "[2026-12-17T00:00:01Z] ERROR: Quit VPNRouter Desktop (vless://2d54442d-158f-49e2-b225-67ba1a5b77f4@9.9.9.9:443)",
                 "[2026-12-17T00:00:02Z] Relaunching VPNRouter.GUI.exe after update failure.",
             }));
+            File.SetLastWriteTimeUtc(log, new DateTime(2026, 12, 17, 0, 0, 2, DateTimeKind.Utc));
 
             var warning = UpdateChecker.CheckInstallReceipt("2.53.0", receipt, log);
 
@@ -154,12 +155,43 @@ public sealed class UpdateCheckerTests
                 "[2026-12-17T00:00:00Z] Windows update publisher started (parent=2)",
                 "[2026-12-17T00:00:02Z] helper done",
             }));
+            File.SetLastWriteTimeUtc(log, new DateTime(2026, 12, 17, 0, 0, 2, DateTimeKind.Utc));
 
             var warning = UpdateChecker.CheckInstallReceipt("2.53.0", receipt, log);
 
             Assert.NotNull(warning);
             Assert.DoesNotContain("Stale previous error", warning);
             Assert.DoesNotContain("Reason:", warning);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CheckInstallReceipt_ReportsWhenHelperNeverWroteUpdateLog()
+    {
+        var dir = Directory.CreateTempSubdirectory("vpnrouter-receipt-blocked-");
+        try
+        {
+            var receipt = Path.Combine(dir.FullName, ".update-installed-version");
+            var log = Path.Combine(dir.FullName, "update.log");
+            File.WriteAllText(receipt, "2026-12-17T12:00:00Z\n2.53.0\n");
+
+            // Missing update.log
+            var missingWarning = UpdateChecker.CheckInstallReceipt("2.53.0", receipt, log);
+            Assert.NotNull(missingWarning);
+            Assert.Contains(UpdateChecker.UpdateHelperDidNotWriteLogReason, missingWarning);
+
+            // Stale update.log from an older day must not be reported as this attempt's reason
+            File.WriteAllText(log, "[2026-12-10T00:00:00Z] Windows update publisher started\n[2026-12-10T00:00:01Z] ERROR: Ancient error\n");
+            File.SetLastWriteTimeUtc(log, new DateTime(2026, 12, 10, 0, 0, 1, DateTimeKind.Utc));
+
+            var staleWarning = UpdateChecker.CheckInstallReceipt("2.53.0", receipt, log);
+            Assert.NotNull(staleWarning);
+            Assert.Contains(UpdateChecker.UpdateHelperDidNotWriteLogReason, staleWarning);
+            Assert.DoesNotContain("Ancient error", staleWarning);
         }
         finally
         {

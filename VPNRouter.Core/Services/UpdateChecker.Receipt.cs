@@ -1,3 +1,4 @@
+using System.Globalization;
 using VPNRouter.Core.Localization;
 using VPNRouter.Core.Services.Diagnostics;
 
@@ -7,6 +8,9 @@ public partial class UpdateChecker
 {
     private const long MaxReceiptLogReadBytes = 64 * 1024;
     private const int MaxReceiptReasonLength = 240;
+    private static readonly TimeSpan ReceiptLogClockSkewTolerance = TimeSpan.FromSeconds(5);
+    internal const string UpdateHelperDidNotWriteLogReason =
+        "Update helper did not write update.log after update started (it may have been blocked by antivirus or exited before starting).";
     internal static bool IsVersionDowngrade(string currentVersion, string targetVersion) =>
         TryParseSemVer(currentVersion, out var current) &&
         TryParseSemVer(targetVersion, out var target) &&
@@ -69,6 +73,13 @@ public partial class UpdateChecker
 
             var lines = File.ReadAllLines(receiptPath);
             if (lines.Length < 2) { TryDelete(receiptPath); return null; }
+            DateTimeOffset? receiptTimestampUtc = DateTimeOffset.TryParse(
+                lines[0].Trim(),
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out var parsedReceiptUtc)
+                ? parsedReceiptUtc
+                : null;
             var previousVersion = lines[1].Trim();
 
             if (!TryParseSemVer(previousVersion, out var prev) ||
@@ -91,7 +102,16 @@ public partial class UpdateChecker
 
             var updateLogPath = updateLogPathOverride
                 ?? Path.Combine(receiptPath == protectedReceipt ? WindowsInstallDir : AppPaths.LogsDir, "update.log");
-            var reason = TryReadLastUpdateFailureReason(updateLogPath);
+            string? reason;
+            if (receiptTimestampUtc is { } attemptUtc &&
+                IsUpdateLogMissingOrPredatesAttempt(updateLogPath, attemptUtc))
+            {
+                reason = UpdateHelperDidNotWriteLogReason;
+            }
+            else
+            {
+                reason = TryReadLastUpdateFailureReason(updateLogPath);
+            }
             return string.IsNullOrEmpty(reason)
                 ? $"Last update attempt did not take effect. Still running {currentVersion}. See {updateLogPath} for details."
                 : $"Last update attempt did not take effect. Still running {currentVersion}. Reason: {reason} See {updateLogPath} for details.";
@@ -99,6 +119,21 @@ public partial class UpdateChecker
         catch { return null; }
 
         static void TryDelete(string p) { try { File.Delete(p); } catch { } }
+    }
+
+    internal static bool IsUpdateLogMissingOrPredatesAttempt(string updateLogPath, DateTimeOffset attemptStartedUtc)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(updateLogPath) || !File.Exists(updateLogPath))
+                return true;
+            var logWriteUtc = new DateTimeOffset(File.GetLastWriteTimeUtc(updateLogPath), TimeSpan.Zero);
+            return logWriteUtc < attemptStartedUtc - ReceiptLogClockSkewTolerance;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     internal static string? TryReadLastUpdateFailureReason(string updateLogPath)
@@ -239,8 +274,9 @@ public partial class UpdateChecker
             var receiptPath = Path.Combine(WindowsInstallDir, ".update-installed-version");
             File.WriteAllText(receiptPath, $"{DateTime.UtcNow:o}\n{_currentVersion}\n");
         }
-        catch
+        catch (Exception ex)
         {
+            StatusChanged?.Invoke($"Install receipt write failed: {ex.GetType().Name}: {ex.Message}");
         }
     }
 }

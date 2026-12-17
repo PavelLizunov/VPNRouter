@@ -84,7 +84,9 @@ public sealed class UpdateNotificationViewModelTests
     public async Task CheckManuallyCommand_NonNullSource_FlipsStateToFound()
     {
         var fake = new FakeUpdateSource { CheckResult = SampleInfo("2.34.2") };
-        var vm = new UpdateNotificationViewModel(DefaultSettings(), DefaultLogger(), fake);
+        var sink = new InMemoryLogSink();
+        var logger = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
+        var vm = new UpdateNotificationViewModel(DefaultSettings(), logger, fake);
 
         await vm.CheckManuallyCommand.ExecuteAsync(null);
         await Dispatcher.UIThread.InvokeAsync(() => { });
@@ -93,6 +95,7 @@ public sealed class UpdateNotificationViewModelTests
         Assert.Equal(UpdateNotificationViewModel.UpdateCheckState.Found, vm.CheckState);
         Assert.True(vm.IsVisible);
         Assert.Contains("2.34.2", vm.Message);
+        Assert.Contains(sink.Messages, m => m.Contains("[UpdateVm] Manual check found update", StringComparison.Ordinal) && m.Contains("2.34.2", StringComparison.Ordinal));
     }
 
     [AvaloniaFact]

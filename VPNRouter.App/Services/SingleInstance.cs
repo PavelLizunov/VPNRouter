@@ -113,6 +113,9 @@ public static class SingleInstance
         catch (Exception ex)
         {
             logger?.Warning(ex, "[SingleInstance] failed to signal existing instance");
+            Program.AppendLaunchDiagnostic(
+                "single-instance",
+                $"another VPNRouter instance holds the single-instance mutex but did not respond to show-window signal ({ex.GetType().Name}: {ex.Message})");
         }
     }
 

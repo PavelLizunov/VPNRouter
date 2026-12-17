@@ -160,7 +160,14 @@ public partial class UpdateChecker
         if (stage.LocalFixture || Environment.GetEnvironmentVariable("VPNROUTER_CI") == "1")
             start.ArgumentList.Add("-SkipRelaunch");
         using var helper = Process.Start(start) ?? throw new IOException("Cannot start the Windows update publisher.");
-        if (helper.WaitForExit(300) && helper.ExitCode != 0)
-            throw new IOException("The Windows update publisher failed before application exit.");
+        StatusChanged?.Invoke($"Windows update publisher started (PID {helper.Id}) for '{install.FullName}'.");
+        if (helper.WaitForExit(1000) && helper.ExitCode != 0)
+        {
+            var updateLogPath = Path.Combine(install.FullName, "update.log");
+            var reason = TryReadLastUpdateFailureReason(updateLogPath);
+            throw new IOException(string.IsNullOrEmpty(reason)
+                ? $"The Windows update publisher failed before application exit (exit {helper.ExitCode}). See {updateLogPath} for details."
+                : $"The Windows update publisher failed before application exit (exit {helper.ExitCode}): {reason}");
+        }
     }
 }
