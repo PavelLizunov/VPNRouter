@@ -79,6 +79,13 @@ collect live addresses or change desktop routes.
   no swap used, 87848 MiB free, no build processes, JDK 17.0.21.1 and
   SDK 10.0.405 under the repository's latestPatch setting.
 
+- At 3c1a316a the Android compile gate passed. The Linux report for
+  50544994720 showed 5799 passes including all 383 Android cases and one
+  failure at VerificationProxyLoopbackTests.cs:40 before any IPv6 switch.
+  The proxy binding is not the controller's ready signal. Wait up to five
+  seconds for its first non-null answer, retaining all path assertions.
+  This affects only the desktop test fixture.
+
 ## Outcome
 
 Pending Android runtime, independent service review and hosted release gates.
