@@ -183,9 +183,19 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(start, "catch (Exception | LinkageError e)", "retireTunnel();",
                 "reportFailure(verifiedNetworkRejected.get() ? REASON_VERIFIED_NETWORK_CHANGED :");
         requireOrdered(source, "private ParcelFileDescriptor establishTun(", "requireMainStartPermitted(start);",
-                "if (establishedStart != start) verifyBeforeTun.run();", "establishForStart(start, builder::establish);");
+                "if (establishedStart != start) platform.verifyBeforeTun.run();", "establishForStart(start, builder::establish);");
         requireOrdered(source, "public int openTun(TunOptions options)", "session.openTun(() -> {",
-                "service.establishTun(options, mode, packages, start, restore, verifyBeforeTun)");
+                "service.establishTun(options, this)");
+        requireOrdered(source, "new HashSet<>(applied.values())", "uids.add(getApplicationInfo().uid)",
+                "allowlist || isExclude || !profileExcludes.isEmpty()",
+                "new AndroidTunnelPolicy.Owners(allowlist, uids, Build.VERSION.SDK_INT)",
+                "establishForStart(start, builder::establish)", "if (pfd == null)", "platform.owners = owners;", "return pfd;");
+        requireOrdered(source, "private volatile AndroidTunnelPolicy.Owners owners;", "public ConnectionOwner findConnectionOwner(",
+                "result.setUserId(-1);", "policy == null || !session.acceptsTraffic()", "Build.VERSION_CODES.Q",
+                "cm.getConnectionOwnerUid(ipProtocol,", "parseNumericAddress(sourceAddress), sourcePort",
+                "parseNumericAddress(destinationAddress), destinationPort", "} else {", "Libbox.findConnectionOwner(",
+                "policy.allows(uid) && session.acceptsTraffic() && policy == owners",
+                "result.setUserName(AndroidTunnelPolicy.APPROVED_OWNER);", "catch (Exception | LinkageError ignored)");
         String probe = start.substring(start.indexOf("class DnsttReadyProbe"));
         requireOrdered(probe, "new Thread(() -> probe.run(start)", "long startedAt = SystemClock.elapsedRealtime()",
                 "worker.start();", "start.awaitDnsttReadiness(startedAt, SystemClock::elapsedRealtime,",
@@ -422,7 +432,7 @@ public final class AndroidTunnelLifecycleTest {
                 "editor.putString(KEY_LAST_GOOD_SOURCES, pendingConfigSources);",
                 "editor.putString(KEY_LAST_GOOD_REVISION, java.util.UUID.randomUUID().toString());", "editor.apply();");
         requireOrdered(service, "public int openTun(TunOptions options)", "session.openTun(() ->",
-                "service.establishTun(options, mode, packages, start, restore, verifyBeforeTun);",
+                "service.establishTun(options, this);",
                 "return service.establishForStart(start, pfd::getFd);");
     }
 
@@ -728,8 +738,12 @@ public final class AndroidTunnelLifecycleTest {
         Path fixture = Files.createTempFile("tunnel-session", ".test");
         try (FileInputStream stream = new FileInputStream(fixture.toFile())) {
             requireNotReady(active);
-            active.openTun(() -> stream, FileInputStream::getFD);
+            active.openTun(() -> {
+                require(!active.acceptsTraffic(), "opening TUN accepted a flow");
+                return stream;
+            }, FileInputStream::getFD);
             active.requireEstablishedTun();
+            require(active.acceptsTraffic(), "active TUN rejected a flow");
             requireNotReady(restore);
             try {
                 restore.openTun(() -> { throw new IOException("establish failed"); }, FileInputStream::getFD);
@@ -764,6 +778,7 @@ public final class AndroidTunnelLifecycleTest {
     }
 
     private static void requireNotReady(AndroidTunnelSession session) {
+        require(!session.acceptsTraffic(), "closed or retired TUN accepted a flow");
         try {
             session.requireEstablishedTun();
             throw new AssertionError("session without a live TUN accepted as connected");

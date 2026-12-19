@@ -17,6 +17,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 ## Open
 
 - [ ] **P1** - Android #689 follow-up on 2026-12-19. The reporter still sees the VPN exit from an excluded app. At d0b17dee the builder filters apps but LibboxRuntime.PlatformDefaults.findConnectionOwner is unsupported and the tunnel has no owner admission rule. [Scope and verification](phase-android-per-app-isolation-2026-12-19.md).
+- [x] **P2** - RESOLVED in PR #825. AndroidTunnelPolicyTest omitted the two inclusive Android 13 SDK sandbox boundaries and the adjacent non-application IDs. Both ends and user profiles passed in hosted run 50531648522.
+- [ ] **P2** - Android #689, PR #825 native dependency review. The pinned libbox at 12e8aa8e caches owner results and lookup failures for 200 ms per network and address/port pair (route/process_cache.go and route/router.go). No Android cross-UID reuse was observed. Assess a fresh lookup for new flows in the next native runtime update. The cache is per router and not shared between VPN sessions.
 
 - [x] **P1** - RESOLVED in source, PR #822. At 7fcd7c12, publish-windows-update.ps1. A log append failure before Restore-PayloadPublication can skip rollback and discard the backup. Failure relaunch also accepts incomplete restoration. Separate logging and recovery, test with an unwritable log.
 - [x] **P1** - RESOLVED in source, PR #822. At 7fcd7c12, UpdateChecker.Windows.cs. A one-second wait cannot prove publisher readiness. A delayed failure can close the GUI before the lock is held and an early failure can report an unrelated old log. Require an acknowledged handoff before publication.

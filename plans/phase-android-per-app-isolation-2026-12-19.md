@@ -35,6 +35,50 @@ collect live addresses or change desktop routes.
 6. Characterization: N/A for mechanical splits. Check the pinned core and
    ensure ordinary unfiltered tunnels and private verification are unchanged.
 
+## Acceptance scenarios
+
+| Scenario | Expected result and recovery |
+| --- | --- |
+| Only Chrome selected | Chrome uses the lab relay. A second app can open the same site directly without a relay request. |
+| Exclude Chrome instead | The other app uses the relay. Chrome has ordinary direct connectivity. Apply changes on reconnect. |
+| Unknown owner | Reject without an exception for system UIDs. In a lab-only deny control, selected TCP and DNS must stop while excluded apps still work. Reinstall the unmodified build to recover. |
+| Duplicate, missing or shared apps | Resolve the accepted packages once per TUN. Keep shared UID semantics and preserve Android user boundaries. Retain the existing empty allowlist rejection. |
+| Restore, stop and late callbacks | Retire the previous session. Recompute the owner policy when the next TUN is established. No migration of stored settings. |
+| No app list or a profile-provided list | Leave unfiltered traffic unchanged. Enforce profile selectors even when the picker is off. Preserve rule order and internal DNS. |
+
+## Evidence
+
+- The Android builder already receives the persisted selection. Its active
+  package groups are the source for the new check. AOSP ConnectivityService
+  can return INVALID_UID for connections outside this VPN even when the
+  system knows the actual owner. Do not treat an unknown UID as unlisted.
+- Matched the native ARM64 library in the published r4 APK to the pinned
+  AAR. Verified that the corresponding 1.14.7-vpnctl.1 core (12e8aa8e)
+  accepts both tagged and untagged TUNs with both minimal and existing
+  route and DNS rules. Configuration parsing alone does not test admission.
+- The coverage review identified missing SDK sandbox endpoints. AOSP maps
+  app IDs 10000 through 19999 to 20000 through 29999 within the same user.
+  The separate emulator supplies Chrome and the isolated relay counts.
+  The hosted lab only produces disposable APKs and test evidence.
+- Independent review confirmed inverted user matching, guard order and
+  virtual DNS dispatch in the pinned source. Its per-router 200 ms lookup
+  cache is not configurable. Reuse of a result across Android owners has
+  not been demonstrated. Track this upstream limitation separately. The
+  Android builder still restricts traffic at the system boundary.
+- The API 36 x86_64 image advertises ARM translation. The signed r4 APK
+  installed but exited with SIGILL in the translation path at startup.
+  This is not evidence about native ARM64 startup. Use the matching x86_64
+  builds for functional checks. Before the attempt the host had 32 CPUs,
+  load 1.66/1.94/2.15, 42239 MiB available, 756 MiB swap used, 670 GiB
+  free, no build jobs and adb 37.0.3. The clean AVD had 8.4 GiB free.
+- [Policy run 50531648522](https://github.com/PavelLizunov/VPNRouter/actions/runs/50531648522)
+  on the isolated lab branch at 3e2e2c5b passed the Java tests and 18
+  prepare/check/format/re-prepare round trips with the pinned core. Policy
+  and test SHA-256 prefixes a6269e8811cb and c65781c27d70 matched the task
+  sources. The worker had 4 CPUs, load 0.15/0.09/0.03, 14 GiB available,
+  no swap used, 87848 MiB free, no build processes, JDK 17.0.21.1 and
+  SDK 10.0.405 under the repository's latestPatch setting.
+
 ## Outcome
 
-Pending implementation and verification.
+Pending Android runtime, independent service review and hosted release gates.

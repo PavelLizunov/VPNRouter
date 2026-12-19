@@ -44,6 +44,10 @@ final class AndroidTunnelSession {
         return establishedTun != null && establishedTun.valid();
     }
 
+    synchronized boolean acceptsTraffic() {
+        return !retiring && opening == 0 && hasEstablishedTun();
+    }
+
     synchronized void requireEstablishedTun() {
         requireActive();
         if (!hasEstablishedTun()) throw new IllegalStateException("tun-not-established");
