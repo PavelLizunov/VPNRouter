@@ -16,8 +16,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
-- [ ] **P2** - PR #825, Linux run 50544994720, VerificationProxyLoopbackTests.cs:40. The initial group read returned null. WaitUntilBoundAsync confirms the HTTP proxy at StartStateStart, but the pinned Clash controller starts later at StartStateStarted. Wait for the first available group with a bound and assert the exact initial path.
-- [ ] **P1** - Android #689 follow-up on 2026-12-19. The reporter still sees the VPN exit from an excluded app. At d0b17dee the builder filters apps but LibboxRuntime.PlatformDefaults.findConnectionOwner is unsupported and the tunnel has no owner admission rule. [Scope and verification](phase-android-per-app-isolation-2026-12-19.md).
+- [x] **P2** - RESOLVED in PR #825 at 318039ca. The first group read in VerificationProxyLoopbackTests.cs:40 failed in Linux run 50544994720. The proxy binds before the Clash controller starts. Bound the wait for its first answer and retain the exact path assertions. All 5800 executed tests passed in 50545953216.
+- [x] **P1** - Android #689 follow-up. RESOLVED the missing owner check in PR #825 at 3c1a316a. Android 16 testing showed that an unapproved connection was dropped before relay access and that direct access still worked. The original diagnostic and device remain unverified. [Scope and results](phase-android-per-app-isolation-2026-12-19.md).
 - [x] **P2** - RESOLVED in PR #825. AndroidTunnelPolicyTest omitted the two inclusive Android 13 SDK sandbox boundaries and the adjacent non-application IDs. Both ends and user profiles passed in hosted run 50531648522.
 - [ ] **P2** - Android #689, PR #825 native dependency review. The pinned libbox at 12e8aa8e caches owner results and lookup failures for 200 ms per network and address/port pair (route/process_cache.go and route/router.go). No Android cross-UID reuse was observed. Assess a fresh lookup for new flows in the next native runtime update. The cache is per router and not shared between VPN sessions.
 

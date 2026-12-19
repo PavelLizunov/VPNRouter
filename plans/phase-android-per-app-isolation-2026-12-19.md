@@ -86,6 +86,60 @@ collect live addresses or change desktop routes.
   seconds for its first non-null answer, retaining all path assertions.
   This affects only the desktop test fixture.
 
-## Outcome
+## Runtime results
 
-Pending Android runtime, independent service review and hosted release gates.
+[Run 50545005002](https://github.com/PavelLizunov/VPNRouter/actions/runs/50545005002)
+built x86_64 Release APKs from d0b17dee and 3c1a316a. The third APK
+changed only the owner verdict to always deny. All three had the same
+temporary signing certificate, valid v2 and v3 signatures and verified
+checksums. None included the test receiver. These are disposable test
+builds. The release uses its own signing key and ARM64 build.
+
+The isolated Android 16 emulator used Chrome and a separate Route Check
+app. The latter read the active network and made one HTTPS request to a
+numeric address and one by name to the project site. Each row below
+compares the site's connection count on a host-side test relay before and
+after requests. The clients used the same network and server.
+
+| Step | Android VPN membership among the two apps | Observed site connections at the relay |
+| --- | --- | --- |
+| r4, select only Chrome | Chrome | Chrome 0 to 1. Route Check went direct and left it at 1. |
+| Upgrade in place to r5 | Chrome | Chrome 1 to 2. Direct Route Check left it at 2. First installation time, server and selection were preserved. |
+| Save Exclude Chrome while connected | Chrome until reconnect | The picker showed the old active mode and the change for the next connection. |
+| Reconnect | Route Check | Route Check 2 to 3. Chrome opened the site directly and left it at 3. |
+| Deny every owner in the control APK | Route Check | Both its requests timed out. Zero new relay connections. Direct Chrome still opened the site. |
+| Reinstall unchanged r5, reconnect | Route Check | Both requests succeeded again. Site count 3 to 4. |
+| All traffic | Both | Route Check 4 to 5 and Chrome 5 to 6. |
+| Re-select only Chrome, reconnect | Chrome | Chrome 6 to 7. Direct Route Check left it at 7. Stop removed the VPN interface. |
+
+The successful Route Check responses were HTTP 301 and 200 respectively.
+The IPv4 and IPv6 socket accounting snapshots showed no listening TCP
+sockets for VPNRouter in either filtered mode. This test covers ordinary
+HTTPS, an unknown or rejected owner at the admission boundary, and the
+upgrade path. It does not reproduce the reporter's diagnostic, compare
+public IPs, or exercise a native ARM64 device. The previous version also
+passed the ordinary two-app check. The one-line deny control distinguishes
+enforcement by the new code from the operating system's package filter.
+
+## Worker evidence and outcome
+
+- Emulator host before testing had 32 CPUs, load 4.44/4.95/5.07,
+  40477 MiB available, 778 MiB swap in use, 666 GiB free disk, no
+  competing builds, adb 37.0.3 and 8.4 GiB free on the device.
+- Hosted APK worker had 4 CPUs, SDK 10.0.405, zero swap usage and no
+  competing builds. Load, available RAM in GiB and free disk in MiB
+  were 0.65/0.32/0.13, 13, 83662 for r4, 4.84/2.74/1.12, 14, 81865
+  for r5 and 4.54/3.93/1.85, 14, 81159 for the deny control.
+- The Windows worker in 50545005002 had 4 CPUs at 1 percent, 13926040
+  KiB available, no pagefile use, 225088 MiB free disk and SDK 10.0.405.
+  The clean Release solution built at 3c1a316a. The focused suite passed
+  439/439. In the full suite 6204 passed, 53 were not run and none failed.
+  This included 383 Android cases, 26 page screenshots, 3 visual comparisons
+  and 9 headless GUI tests.
+- All eight PR checks passed at 318039ca. The
+  [Linux suite](https://github.com/PavelLizunov/VPNRouter/actions/runs/50545953216)
+  passed 5800 tests including all 383 Android cases. The Windows
+  characterization and Android compile jobs also passed.
+- The remaining release checks apply to the accepted commit, published
+  packages and the fixed Windows verification machine. The Android app
+  has no changed UI strings or settings migration.
