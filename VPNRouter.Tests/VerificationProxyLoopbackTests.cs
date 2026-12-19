@@ -37,7 +37,16 @@ public sealed class VerificationProxyLoopbackTests
             var pair = Assert.Single(plan.Pairs);
             using var http = new HttpClient(new LocalProbeHandler());
             using var api = new ClashSingBoxApi(http, plan.Endpoint.AbsoluteUri, secret: plan.Secret);
-            Assert.Equal(pair.Original, await api.GetGroupNowAsync(pair.Group, ct));
+            // The HTTP inbound binds before sing-box starts the controller.
+            // Only wait for availability. A wrong initial path must fail immediately.
+            using (var ready = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                ready.CancelAfter(TimeSpan.FromSeconds(5));
+                string? initial;
+                while ((initial = await api.GetGroupNowAsync(pair.Group, ready.Token)) is null)
+                    await Task.Delay(50, ready.Token);
+                Assert.Equal(pair.Original, initial);
+            }
 
             async Task CheckRoute(TcpListener destination, bool usingIpv6, string expected)
             {

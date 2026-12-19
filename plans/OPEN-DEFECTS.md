@@ -16,6 +16,11 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - RESOLVED in PR #825 at 318039ca. The first group read in VerificationProxyLoopbackTests.cs:40 failed in Linux run 50544994720. The proxy binds before the Clash controller starts. Bound the wait for its first answer and retain the exact path assertions. All 5800 executed tests passed in 50545953216.
+- [x] **P1** - Android #689 follow-up. RESOLVED the missing owner check in PR #825 at 3c1a316a. Android 16 testing showed that an unapproved connection was dropped before relay access and that direct access still worked. The original diagnostic and device remain unverified. [Scope and results](phase-android-per-app-isolation-2026-12-19.md).
+- [x] **P2** - RESOLVED in PR #825. AndroidTunnelPolicyTest omitted the two inclusive Android 13 SDK sandbox boundaries and the adjacent non-application IDs. Both ends and user profiles passed in hosted run 50531648522.
+- [ ] **P2** - Android #689, PR #825 native dependency review. The pinned libbox at 12e8aa8e caches owner results and lookup failures for 200 ms per network and address/port pair (route/process_cache.go and route/router.go). No Android cross-UID reuse was observed. Assess a fresh lookup for new flows in the next native runtime update. The cache is per router and not shared between VPN sessions.
+
 - [x] **P1** - RESOLVED in source, PR #822. At 7fcd7c12, publish-windows-update.ps1. A log append failure before Restore-PayloadPublication can skip rollback and discard the backup. Failure relaunch also accepts incomplete restoration. Separate logging and recovery, test with an unwritable log.
 - [x] **P1** - RESOLVED in source, PR #822. At 7fcd7c12, UpdateChecker.Windows.cs. A one-second wait cannot prove publisher readiness. A delayed failure can close the GUI before the lock is held and an early failure can report an unrelated old log. Require an acknowledged handoff before publication.
 - [x] **P1** - RESOLVED in source, PR #822. At 7fcd7c12, UpdateChecker.Apply.cs. macOS destroys its backup before open and can report completion on launch failure. Linux treats early relaunch failure as success. Preserve a usable bundle, record failures and test failed launch.

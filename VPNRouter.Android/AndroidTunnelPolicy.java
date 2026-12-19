@@ -6,6 +6,7 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -18,6 +19,38 @@ import org.json.JSONObject;
 /** Applies Android's app-selection boundary to libbox's canonical configuration. */
 final class AndroidTunnelPolicy {
     private AndroidTunnelPolicy() { }
+
+    // A local verdict from the platform callback, never an app name or a real user ID.
+    static final String APPROVED_OWNER = "vpnrouter-approved";
+
+    static final class Owners {
+        // AOSP UserHandle.PER_USER_RANGE and Process application / SDK sandbox ranges.
+        private static final int PER_USER_RANGE = 100_000;
+        private static final int FIRST_APPLICATION_UID = 10_000;
+        private static final int LAST_APPLICATION_UID = 19_999;
+        private static final int FIRST_SDK_SANDBOX_UID = 20_000;
+        private final boolean allowlist;
+        private final HashSet<Integer> selected = new HashSet<>();
+
+        Owners(boolean allowlist, Collection<Integer> selectedUids, int sdk) {
+            this.allowlist = allowlist;
+            for (int uid : selectedUids) {
+                if (uid < 0) throw new IllegalArgumentException("Invalid application UID");
+                selected.add(uid);
+                // Like Android's Vpn.getAppsUids, include the app's SDK sandbox
+                // on Android 13+ without changing the Android user/profile.
+                int appId = uid % PER_USER_RANGE;
+                if (sdk >= 33 && appId >= FIRST_APPLICATION_UID && appId <= LAST_APPLICATION_UID) {
+                    selected.add(uid + (FIRST_SDK_SANDBOX_UID - FIRST_APPLICATION_UID));
+                }
+            }
+        }
+
+        boolean allows(int uid) {
+            // Android also returns INVALID_UID for an app outside this VPN's scope.
+            return uid >= 0 && selected.contains(uid) == allowlist;
+        }
+    }
 
     private static boolean split(String mode) {
         return "include".equalsIgnoreCase(mode) || "exclude".equalsIgnoreCase(mode);
@@ -119,10 +152,17 @@ final class AndroidTunnelPolicy {
             experimental.remove("v2ray_api");
             JSONObject debug = experimental.optJSONObject("debug");
             if (debug != null) debug.remove("listen");
+
+            // The only inbound is the TUN. An untagged inbound gets its index in libbox.
+            String tag = inbounds.getJSONObject(0).optString("tag");
+            guardFlows(root, "route", null);
+            // libbox can dispatch the virtual DNS peer straight to the DNS router.
+            // Limit this check to TUN requests so internal bootstrap still works.
+            guardFlows(root, "dns", tag.isEmpty() ? "0" : tag);
         }
         JSONObject route = root.optJSONObject("route");
         if (route != null) {
-            checkRules(route.optJSONArray("rules"));
+            if (!filtered) checkRules(route.optJSONArray("rules"));
             JSONArray sets = route.optJSONArray("rule_set");
             for (int i = 0; sets != null && i < sets.length(); i++) {
                 JSONObject set = sets.getJSONObject(i);
@@ -135,9 +175,35 @@ final class AndroidTunnelPolicy {
             }
         }
         JSONObject dns = root.optJSONObject("dns");
-        if (dns != null) checkRules(dns.optJSONArray("rules"));
+        if (!filtered && dns != null) checkRules(dns.optJSONArray("rules"));
         omitDisabledVlessTls(root.optJSONArray("outbounds"));
         return root.toString();
+    }
+
+    private static void guardFlows(JSONObject root, String section, String inbound) throws JSONException {
+        JSONObject target = root.optJSONObject(section);
+        if (target == null) {
+            target = new JSONObject();
+            root.put(section, target);
+        }
+        JSONObject unapproved = new JSONObject().put("user", APPROVED_OWNER).put("invert", true);
+        JSONObject guard = inbound == null ? unapproved : new JSONObject()
+                .put("type", "logical").put("mode", "and")
+                .put("rules", new JSONArray().put(new JSONObject().put("inbound", inbound)).put(unapproved));
+        guard.put("action", "reject").put("method", "drop");
+
+        JSONArray previous = target.optJSONArray("rules");
+        JSONArray rules = new JSONArray().put(guard);
+        if (previous != null) {
+            // Re-preparing our own output must not duplicate the guard. Only the
+            // exact mandatory first rule is exempt from custom predicate validation.
+            if (previous.length() > 0 && guard.toString().equals(previous.getJSONObject(0).toString())) {
+                previous.remove(0);
+            }
+            checkRules(previous);
+            for (int i = 0; i < previous.length(); i++) rules.put(previous.get(i));
+        }
+        target.put("rules", rules);
     }
 
     private static void omitDisabledVlessTls(JSONArray outbounds) throws JSONException {
