@@ -16,6 +16,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P1** - Android #689 follow-up on 2026-12-19. The reporter still sees the VPN exit from an excluded app. At d0b17dee the builder filters apps but LibboxRuntime.PlatformDefaults.findConnectionOwner is unsupported and the tunnel has no owner admission rule. [Scope and verification](phase-android-per-app-isolation-2026-12-19.md).
+
 - [x] **P1** - RESOLVED in source, PR #822. At 7fcd7c12, publish-windows-update.ps1. A log append failure before Restore-PayloadPublication can skip rollback and discard the backup. Failure relaunch also accepts incomplete restoration. Separate logging and recovery, test with an unwritable log.
 - [x] **P1** - RESOLVED in source, PR #822. At 7fcd7c12, UpdateChecker.Windows.cs. A one-second wait cannot prove publisher readiness. A delayed failure can close the GUI before the lock is held and an early failure can report an unrelated old log. Require an acknowledged handoff before publication.
 - [x] **P1** - RESOLVED in source, PR #822. At 7fcd7c12, UpdateChecker.Apply.cs. macOS destroys its backup before open and can report completion on launch failure. Linux treats early relaunch failure as success. Preserve a usable bundle, record failures and test failed launch.
