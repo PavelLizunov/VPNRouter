@@ -324,6 +324,8 @@ public class ConfigGeneratorTests
                 CreateProfile(),
                 ["chrome"],
                 settings,
+                strictDnsOverride: null,
+                isServerAlive: null,
                 resolveRuleSet: (_, _) => adblockPath,
                 checkGeoContents: RuleSetSamples.CheckFixtureContentsAsync);
 
