@@ -6,7 +6,25 @@ When release or platform facts change, update this file.
 
 ## Releases
 
-- **Current stable:** v2.52.0 (2026-12-09), published as Latest at 19:36:19 UTC
+- **Current stable:** v2.53.0 (2026-12-20), published as Latest at 01:26:05 UTC
+  from `acd314bc3432b4d565596066e945fe9f4db54ac4` (release ID `489581111`, 18
+  verified assets), promoted from verified candidate `v2.53.0-r5` (release ID
+  `489529882`, same commit). No candidate is in flight. Highlights since
+  `v2.52.0`: Android per-app tunnel socket-owner isolation (#689, PR #825;
+  reproduced live with `RKNHardering v2.11.0` on `v2.53.0-r4` and verified
+  eliminated on `v2.53.0-r5` across Selected-only and Exclude-selected modes
+  with Russian bypass enabled), Super-strict mode across Desktop, Headless, CLI
+  and Android (PR #812, #814), dual-stack IPv6 preference and verified desktop
+  Auto-connect/recovery (PR #819, #820, #821), updater logging/rollback
+  diagnostics across platforms (PR #822), Android subscription preservation and
+  flat picker (PR #791, #809, #818), and VLESS/service security hardening (PR
+  #806, #810). All 6 canonical workflows, post-publish integrity/APT/Homebrew
+  workflows, live APT (`2.53.0`) and Homebrew cask (`2.53.0`), and WINBRAT
+  `v2.53.0-r5` post-ship, `2.52.0 -> 2.53.0-r5` live-update + 2 cold cycles,
+  and final `v2.53.0` post-ship (2 cold cycles, 0 errors) passed.
+  [Release and assets](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.53.0),
+  [Release verification](plans/phase-stable-2.53.0-2026-12-20.md).
+- **Previous stable:** v2.52.0 (2026-12-09), published as Latest at 19:36:19 UTC
   from `7e1407e29b6b2a7b49df13cbfb0970a3c2893733` (release ID `475703818`, 18
   verified assets), promoted from verified candidate `v2.52.0-r4` (release ID
   `475378016`, same commit). No candidate is in flight. Highlights since
