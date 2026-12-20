@@ -248,6 +248,23 @@ jobs:
                                   info, flags=re.MULTILINE)
               if not package or package[1] != version:
                   return f'APK manifest package or versionName differs; expected com.ninitux.vpnrouter {version}'
+              with zipfile.ZipFile(path) as archive:
+                  dex = b''.join(
+                      archive.read(m) for m in archive.infolist()
+                      if not m.is_dir() and re.fullmatch(r'classes[0-9]*\.dex', m.filename)
+                  )
+              if not dex:
+                  return 'APK is missing compiled classes*.dex'
+              required_markers = (
+                  b'vpnrouter-approved',
+                  b'Lcom/ninitux/vpnrouter/AndroidTunnelPolicy;',
+                  b'Lcom/ninitux/vpnrouter/AndroidTunnelPolicy$Owners;',
+                  b'getConnectionOwnerUid',
+                  b'findConnectionOwner',
+              )
+              missing_markers = [m.decode('ascii') for m in required_markers if m not in dex]
+              if missing_markers:
+                  return f'APK DEX missing split-tunnel owner-guard markers: {", ".join(missing_markers)}'
 
           for name in expected:
               if name.endswith('.sha256'):

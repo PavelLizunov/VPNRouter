@@ -66,7 +66,8 @@ class AndroidDistributionTests(unittest.TestCase):
         path.write_text(content, encoding="utf-8")
         return path
 
-    def write_archive(self, name, *, prefix="lib/", library=None, stored=False, aligned=False, extra=None, has_box=True):
+    def write_archive(self, name, *, prefix="lib/", library=None, stored=False, aligned=False, extra=None, has_box=True,
+                      dex_payload=b"\n".join(verifier.OWNER_GUARD_DEX_MARKERS)):
         path = self.work / name
         entry = ZipInfo(prefix + "arm64-v8a/libbox.so")
         entry.compress_type = ZIP_STORED if stored else ZIP_DEFLATED
@@ -77,6 +78,9 @@ class AndroidDistributionTests(unittest.TestCase):
         with ZipFile(path, "w") as archive:
             if has_box:
                 archive.writestr(entry, elf() if library is None else library)
+            if dex_payload is not None:
+                dex_name = "base/dex/classes.dex" if prefix.startswith("base/") else "classes.dex"
+                archive.writestr(dex_name, dex_payload)
             if extra:
                 name, data = extra
                 archive.writestr(prefix + name, data)
@@ -378,3 +382,20 @@ class AndroidDistributionTests(unittest.TestCase):
         self.write_archive(abi.name, has_box=False)
         with self.assertRaisesRegex(ValueError, "expected native library .*libbox.so"):
             verifier.verify_device_splits(splits, VERSION, VERSION_CODE, "@xml/file_paths_play")
+
+    def test_dex_owner_guard_accepts_full_markers_and_rejects_missing_dex_or_marker(self):
+        apk = self.write_archive("guarded.apk")
+        verifier.verify_dex_owner_guard(apk)
+        aab = self.write_archive("guarded.aab", prefix="base/lib/")
+        verifier.verify_dex_owner_guard(aab, dex_prefix="base/dex/")
+
+        no_dex = self.write_archive("no-dex.apk", dex_payload=None)
+        with self.assertRaisesRegex(ValueError, "expected compiled DEX"):
+            verifier.verify_dex_owner_guard(no_dex)
+
+        for omitted in verifier.OWNER_GUARD_DEX_MARKERS:
+            partial = b"\n".join(m for m in verifier.OWNER_GUARD_DEX_MARKERS if m != omitted)
+            with self.subTest(omitted=omitted.decode("ascii")):
+                bad_apk = self.write_archive("bad.apk", dex_payload=partial)
+                with self.assertRaisesRegex(ValueError, "owner-guard markers"):
+                    verifier.verify_dex_owner_guard(bad_apk)

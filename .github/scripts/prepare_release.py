@@ -22,6 +22,7 @@ PLATFORM_BUILDS = {
     "build-android.yml": ("android-build", ("-android-arm64.apk",)),
 }
 UPDATE = "test-windows-update.yml"
+ANDROID_LEAK = "android-leak-test.yml"
 SIGN = "sign-windows.yml"
 INTEGRITY = "verify-release-integrity.yml"
 DEFAULT_WAIT_MINUTES = 120
@@ -336,6 +337,7 @@ def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES):
             staged=assets.keys() & expected, expected=expected,
         )
     runs["test.yml"] = launch_or_resume("test.yml", tag, sha, {})
+    runs[ANDROID_LEAK] = launch_or_resume(ANDROID_LEAK, tag, sha, {})
     runs[UPDATE] = launch_or_resume(UPDATE, tag, sha, {"release_artifacts": str(not signed).lower()})
     if signed:
         signed_zip_assets = with_sidecars(windows_binaries(tag)[:2])

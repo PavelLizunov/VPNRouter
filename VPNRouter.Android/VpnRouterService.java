@@ -1520,6 +1520,9 @@ public final class VpnRouterService extends VpnService {
     }
 
     private ParcelFileDescriptor establishTun(TunOptions options, VpnRouterPlatformInterface platform) throws Exception {
+        if (VpnService.prepare(this) != null) {
+            throw new IllegalStateException("VPN permission not granted");
+        }
         AndroidTunnelStart start = platform.start;
         String mode = platform.mode;
         String[] packages = platform.packages;

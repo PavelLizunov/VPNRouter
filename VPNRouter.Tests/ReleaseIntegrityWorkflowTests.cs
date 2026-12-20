@@ -178,11 +178,20 @@ public sealed class ReleaseIntegrityWorkflowTests
             assert '3.0.0' not in scope['versions']('13.0.0'.encode('utf-16-le'))
             assert '3.0.0' not in scope['versions']('3.0.0-r1'.encode('utf-16-le'))
             cert = 'a' * 64
-            apk = pathlib.Path('test-fixture.apk')
             identity = "package: name='com.ninitux.vpnrouter' versionCode='300000099' versionName='3.0.0'\n"
             signer = f'Signer #1 certificate SHA-256 digest: {cert}\n'
-            with patch.dict(os.environ, ANDROID_HOME='/fixture/sdk'), \
+            dex_markers = (
+                b'vpnrouter-approved\n'
+                b'Lcom/ninitux/vpnrouter/AndroidTunnelPolicy;\n'
+                b'Lcom/ninitux/vpnrouter/AndroidTunnelPolicy$Owners;\n'
+                b'getConnectionOwnerUid\n'
+                b'findConnectionOwner\n'
+            )
+            with tempfile.TemporaryDirectory() as apk_temp, patch.dict(os.environ, ANDROID_HOME='/fixture/sdk'), \
                     patch('subprocess.run') as signature, patch('subprocess.check_output') as manifest:
+                apk = pathlib.Path(apk_temp) / 'test-fixture.apk'
+                with zipfile.ZipFile(apk, 'w') as z:
+                    z.writestr('classes.dex', dex_markers)
                 signature.return_value = subprocess.CompletedProcess([], 0, signer)
                 manifest.return_value = identity
                 assert scope['inspect_apk'](apk, '3.0.0', cert) is None
@@ -190,6 +199,10 @@ public sealed class ReleaseIntegrityWorkflowTests
                 manifest.return_value = identity.replace('com.ninitux.vpnrouter', 'com.example.other')
                 assert scope['inspect_apk'](apk, '3.0.0', cert) is not None
                 manifest.return_value = identity
+                bad_apk = pathlib.Path(apk_temp) / 'missing-guard.apk'
+                with zipfile.ZipFile(bad_apk, 'w') as z:
+                    z.writestr('classes.dex', b'findConnectionOwner')
+                assert 'owner-guard' in scope['inspect_apk'](bad_apk, '3.0.0', cert)
                 for code, output in [(1, signer), (0, signer.replace(cert, 'b' * 64)),
                                      (0, signer + signer.replace('#1', '#2')), (0, '')]:
                     signature.return_value = subprocess.CompletedProcess([], code, output)
