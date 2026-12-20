@@ -275,7 +275,7 @@ public sealed class AssistantRouteRecipeTests
 
             var dns = Assert.Single(config.Dns.Rules.Where(item =>
                 item.RuleSet?.Contains(ConfigGenerator.GeoSiteRuleSetTag) == true));
-            Assert.Equal("vpn-dns", dns.Server);
+            Assert.Equal("local-dns", dns.Server);
 
             var accepted = new AcceptedTunnelInfo(plan.Candidate, ConfigGenerator.Serialize(config), "", null,
                 new Dictionary<string, VlessServerEntry>());

@@ -306,6 +306,7 @@ public class ConfigGeneratorTests
             File.WriteAllBytes(adblockPath, RuleSetSamples.UpstreamGeositeTldRu());
 
             var settings = CreateSettings();
+            settings.Vless.Servers[0].Security = "none";
             settings.App.RoutingMode = "split";
             settings.App.RoutingAppsMode = "include";
             settings.App.StrictDns = true;
