@@ -77,6 +77,9 @@ tools/*
 # Refactor equivalence harness (worker-run corpus check for behaviour-preserving changes).
 !tools/refactor-equivalence/
 !tools/refactor-equivalence/**
+# Android split-tunnel leak probe builder and emulator harness (CI + release gate).
+!tools/android-leak-test/
+!tools/android-leak-test/**
 # Windows installer builder (Inno Setup script: packaging/windows/vpnrouter.iss).
 !tools/build-installer.ps1
 # v2.32.2: methodology self-checker — runs 10 meta-tests.

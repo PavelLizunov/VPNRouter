@@ -262,6 +262,16 @@ class ReleasePreparationTests(unittest.TestCase):
                 source = (release.ROOT / ".github/workflows" / workflow).read_text()
                 self.assertIn(f"name: {prefix}-v${{{{ steps.version.outputs.version }}}}-${{{{ github.run_attempt }}}}", source)
 
+    def test_release_preparation_runs_android_leak_gate_on_legacy_and_modern_emulators(self):
+        self.assertEqual(release.ANDROID_LEAK, "android-leak-test.yml")
+        prep_source = (release.ROOT / ".github/scripts/prepare_release.py").read_text()
+        self.assertIn("runs[ANDROID_LEAK] = launch_or_resume(ANDROID_LEAK, tag, sha, {})", prep_source)
+        leak_workflow = (release.ROOT / ".github/workflows" / release.ANDROID_LEAK).read_text()
+        self.assertIn("workflow_dispatch:", leak_workflow)
+        self.assertIn("api-level: 28", leak_workflow)
+        self.assertIn("api-level: 34", leak_workflow)
+        self.assertIn("run_leak_test.py", leak_workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

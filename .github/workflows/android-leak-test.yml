@@ -1,0 +1,184 @@
+name: Android split-tunnel leak test
+
+on:
+  pull_request:
+    paths:
+      - "VPNRouter.Android/**"
+      - "VPNRouter.Tests/Android/**"
+      - "VPNRouter.Core/**"
+      - "tools/android-leak-test/**"
+      - ".github/workflows/android-leak-test.yml"
+      - ".github/scripts/verify_android_distribution.py"
+      - "Directory.Build.props"
+      - "global.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-leak-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Setup .NET 8 + 10 SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+          global-json-file: global.json
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
+
+      - name: Setup JDK 17 (Temurin)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd  # v4.0.4
+
+      - name: Install Android SDK platform 36 and NDK
+        run: |
+          set -euo pipefail
+          SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKMGR" --install "platforms;android-36" "build-tools;36.0.0"
+          if ! find "$ANDROID_HOME" -maxdepth 6 -name 'x86_64-linux-android23-clang' 2>/dev/null | grep -q .; then
+            "$SDKMGR" --install "ndk;27.2.12479018"
+          fi
+
+      - name: Install .NET Android workload
+        run: dotnet workload install android --skip-manifest-update
+
+      - name: Provision libbox.aar from the sing-box-vpnctl release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIBBOX_SOURCE_REPO: "PavelLizunov/sing-box-vpnctl"
+          LIBBOX_RELEASE_TAG: "v1.14.7-vpnctl.1"
+          LIBBOX_ASSET: "libbox-legacy-1.14.7-vpnctl.1.aar"
+          LIBBOX_AAR_SHA256: "9bce1ce11491cf08c8f5b5759e49724745a36f4f4e9f563962085ca6f1f494fe"
+        run: |
+          set -euo pipefail
+          mkdir -p VPNRouter.Android/Lib
+          gh release download "$LIBBOX_RELEASE_TAG" \
+            --repo "$LIBBOX_SOURCE_REPO" \
+            --pattern "$LIBBOX_ASSET" \
+            --output VPNRouter.Android/Lib/libbox.aar
+          ACTUAL_SHA="$(sha256sum VPNRouter.Android/Lib/libbox.aar | awk '{print $1}')"
+          if [ "$ACTUAL_SHA" != "$LIBBOX_AAR_SHA256" ]; then
+            echo "::error::libbox.aar SHA256 mismatch (expected $LIBBOX_AAR_SHA256, got $ACTUAL_SHA)"
+            exit 1
+          fi
+          gh attestation verify VPNRouter.Android/Lib/libbox.aar --repo "$LIBBOX_SOURCE_REPO"
+
+      - name: Build production Release APK for emulator x86_64
+        run: |
+          set -euo pipefail
+          dotnet build VPNRouter.Android/VPNRouter.Android.csproj \
+            -c Release \
+            -p:RuntimeIdentifier=android-x64 \
+            -nologo
+          mkdir -p "$RUNNER_TEMP/leak-apks"
+          APK_SRC="$(find VPNRouter.Android/bin/Release -path '*/android-x64/com.ninitux.vpnrouter-Signed.apk' -type f | head -1)"
+          if [ -z "$APK_SRC" ]; then
+            echo "::error::Expected android-x64 signed APK"
+            find VPNRouter.Android/bin/Release -type f -name '*.apk' || true
+            exit 1
+          fi
+          cp "$APK_SRC" "$RUNNER_TEMP/leak-apks/vpnrouter-x86_64.apk"
+
+      - name: Build unprivileged leak-probe APKs
+        run: python3 -B tools/android-leak-test/build_probes.py --out-dir "$RUNNER_TEMP/leak-apks"
+
+      - name: Upload leak-test APKs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: android-leak-test-apks-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/leak-apks/vpnrouter-x86_64.apk
+            ${{ runner.temp }}/leak-apks/leakprobe-allowed.apk
+            ${{ runner.temp }}/leak-apks/leakprobe-excluded.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  emulator-leak-test:
+    needs: build-apks
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "Android 9 (API 28 - legacy owner lookup)"
+            api-level: 28
+            target: google_apis
+          - name: "Android 14 (API 34 - modern owner lookup)"
+            api-level: 34
+            target: google_apis
+    name: "Leak test: ${{ matrix.name }}"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Download leak-test APKs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: android-leak-test-apks-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/leak-apks
+
+      - name: Provision pinned host sing-box relay
+        working-directory: packaging/arch
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, str(Path.cwd()))
+          import build_package as package
+          work = Path(os.environ["RUNNER_TEMP"]) / "leak-relay-core"
+          work.mkdir()
+          archive = package.acquire_archive(package.RUNTIME_URL, package.RUNTIME_SHA256, "runtime.tar.gz", work, None)
+          package.staging_tools.safe_extract(archive, work / "core", package.RUNTIME_SHA256)
+          core = package.find_file(work / "core", "sing-box")
+          core.chmod(0o700)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write(f"LEAK_TEST_SINGBOX={core}\n")
+
+      - name: Enable KVM permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run split-tunnel leak suite on ${{ matrix.name }}
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          ram-size: 2048M
+          disk-size: 4096M
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            python3 -B tools/android-leak-test/run_leak_test.py \
+              --vpn-apk "$RUNNER_TEMP/leak-apks/vpnrouter-x86_64.apk" \
+              --allowed-apk "$RUNNER_TEMP/leak-apks/leakprobe-allowed.apk" \
+              --excluded-apk "$RUNNER_TEMP/leak-apks/leakprobe-excluded.apk" \
+              --sing-box "$LEAK_TEST_SINGBOX"

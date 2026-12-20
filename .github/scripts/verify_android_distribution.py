@@ -28,6 +28,13 @@ PROGRAM_HEADER = struct.Struct("<IIQQQQQQ")
 ZIP_LOCAL_HEADER = struct.Struct("<4s4xH16xHH")
 APP_VERSION = re.compile(r'^[ 	]*public static readonly string Version = "([^"\r\n]+)";[ 	]*$', re.MULTILINE)
 RELEASE_VERSION = re.compile(r"(0|[1-9][0-9]?)\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})(?:-r([1-9][0-9]?))?")
+OWNER_GUARD_DEX_MARKERS = (
+    b"vpnrouter-approved",
+    b"Lcom/ninitux/vpnrouter/AndroidTunnelPolicy;",
+    b"Lcom/ninitux/vpnrouter/AndroidTunnelPolicy$Owners;",
+    b"getConnectionOwnerUid",
+    b"findConnectionOwner",
+)
 
 
 def expected_version(path, tag_version=None):
@@ -241,6 +248,27 @@ def verify_native(archives, prefix, *, extract_native_libs):
     return box_digest
 
 
+def verify_dex_owner_guard(archive_path, *, dex_prefix=""):
+    dex_blobs = []
+    with ZipFile(archive_path) as archive:
+        for entry in archive.infolist():
+            if entry.is_dir():
+                continue
+            if not entry.filename.startswith(dex_prefix):
+                continue
+            rel = entry.filename[len(dex_prefix):]
+            if "/" not in rel and re.fullmatch(r"classes[0-9]*\.dex", rel):
+                dex_blobs.append(archive.read(entry))
+    if not dex_blobs:
+        raise ValueError(f"{archive_path}: expected compiled DEX under {dex_prefix or 'archive root'}")
+    combined = b"".join(dex_blobs)
+    missing = [marker.decode("ascii") for marker in OWNER_GUARD_DEX_MARKERS if marker not in combined]
+    if missing:
+        raise ValueError(
+            f"{archive_path}: compiled DEX is missing Android split-tunnel owner-guard markers: {', '.join(missing)}"
+        )
+
+
 def verify_bundle_config(path, *, direct_load):
     config = json.loads(path.read_text(encoding="utf-8"))
     try:
@@ -274,6 +302,7 @@ def verify_device_splits(splits, version_name, version_code, bundle_reference):
     base, path, manifest = bases[0]
     reference, extract = verify_manifest(path, manifest, version_name, version_code, play=True)
     verify_provider_paths(base, reference, play=True, bundle_reference=bundle_reference)
+    verify_dex_owner_guard(base)
     # Android applies the base application's extraction setting to the full installed split set.
     digest = verify_native([apk for apk, _ in splits], "lib/", extract_native_libs=extract)
     return digest, extract
@@ -301,17 +330,20 @@ def main():
         apk, path = args.default_apk
         reference, extract = verify_manifest(path, ET.parse(path).getroot(), version_name, version_code, play=False)
         verify_provider_paths(apk, reference, play=False)
+        verify_dex_owner_guard(apk)
         default_digest = verify_native([apk], "lib/", extract_native_libs=extract)
         print(f"Verified {apk} manifest and native payload for {PACKAGE} {version_name} ({version_code})")
 
         if not args.github_only:
             aab, path, config = args.play_aab
             bundle_reference, _ = verify_manifest(path, ET.parse(path).getroot(), version_name, version_code, play=True)
+            verify_dex_owner_guard(aab, dex_prefix="base/dex/")
             bundle_digest = verify_native([aab], "base/lib/", extract_native_libs=None)
 
             universal, path = args.play_apk
             reference, extract = verify_manifest(path, ET.parse(path).getroot(), version_name, version_code, play=True)
             verify_provider_paths(universal, reference, play=True, bundle_reference=bundle_reference)
+            verify_dex_owner_guard(universal)
             universal_digest = verify_native([universal], "lib/", extract_native_libs=extract)
             device_digest, device_extract = verify_device_splits(
                 args.play_split_apk, version_name, version_code, bundle_reference

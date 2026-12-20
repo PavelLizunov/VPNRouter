@@ -78,6 +78,32 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Check per-app tunnel policy and lifecycle guards
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tunnel-policy"
+          cd "$RUNNER_TEMP/tunnel-policy"
+          artifact=org/json/json/20250517/json-20250517.jar
+          curl -fsSL --retry 2 --retry-max-time 20 -o json.jar "https://repo.maven.apache.org/maven2/$artifact" ||
+            curl -fsSL --retry 2 --retry-max-time 20 -o json.jar "https://maven-central.storage-download.googleapis.com/maven2/$artifact"
+          echo '3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796  json.jar' | sha256sum --check
+          javac -classpath json.jar -d . "$GITHUB_WORKSPACE/VPNRouter.Android/AndroidTunnelPolicy.java" \
+            "$GITHUB_WORKSPACE/VPNRouter.Tests/Android/AndroidTunnelPolicyTest.java"
+          java -classpath .:json.jar com.ninitux.vpnrouter.AndroidTunnelPolicyTest
+          javac -classpath json.jar -d . "$GITHUB_WORKSPACE/VPNRouter.Android/AndroidPathPolicy.java" \
+            "$GITHUB_WORKSPACE/VPNRouter.Tests/Android/AndroidPathPolicyTest.java"
+          java -classpath .:json.jar com.ninitux.vpnrouter.AndroidPathPolicyTest
+
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p "$RUNNER_TEMP/tunnel-lifecycle"
+          javac -d "$RUNNER_TEMP/tunnel-lifecycle" \
+            VPNRouter.Android/AndroidTunnelClose.java VPNRouter.Android/AndroidTunnelSession.java \
+            VPNRouter.Android/AndroidTunnelStart.java VPNRouter.Android/AndroidStatsSubscription.java \
+            VPNRouter.Tests/Android/AndroidTunnelCloseTest.java \
+            VPNRouter.Tests/Android/AndroidTunnelLifecycleTest.java
+          java -cp "$RUNNER_TEMP/tunnel-lifecycle" com.ninitux.vpnrouter.AndroidTunnelCloseTest
+          java -cp "$RUNNER_TEMP/tunnel-lifecycle" com.ninitux.vpnrouter.AndroidTunnelLifecycleTest
+
       - name: Setup Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd  # v4.0.4
 
