@@ -18,6 +18,10 @@ VPNRouter is a process-based split-tunnel VPN router for Windows, macOS, Linux a
 - Worker roles and preflight: [docs/test-workers.md](docs/test-workers.md). Load `homelab` before remote work.
 - Builds and SDKs: never install an SDK or toolchain, and never run a build, package or full test run, on the development workstation or `harness-test`, not even a quick compile check. Heavy work runs on a trusted worker alias or in GitHub CI at an exact SHA, after the read-only load preflight in test-workers.md (CPU load, free RAM and swap, disk, running jobs, SDK) with the numbers recorded. A missing SDK is a blocker to report. An owner remark such as "you can do the build" does not name a machine; ask which worker.
 
+## Owner communication
+
+Reply to the owner briefly in plain Russian. Do not mention code, internal symbols, function names, or file paths unless the owner explicitly asks for them.
+
 ## Instruction maintenance
 
 Write active agent guidance in concise English with plain Markdown and ASCII punctuation. Preserve technical identifiers and localized skill triggers. Link to owning rules instead of copying them. Do not edit Harness settings, caches or session state as project content.
