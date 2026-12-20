@@ -171,16 +171,8 @@ def build_server_config(user_uuid: str) -> dict:
                     "override_port": RELAY_DNS_PORT,
                 },
                 {
-                    "network": "tcp",
-                    "ip_cidr": [f"{TARGET_IP}/32"],
-                    "port": [80],
-                    "action": "route",
-                    "outbound": "direct",
-                },
-                {
-                    "network": "udp",
-                    "ip_cidr": [f"{TARGET_DNS_IP}/32"],
-                    "port": [53],
+                    "ip_cidr": ["127.0.0.1/32"],
+                    "port": [RELAY_HTTP_PORT, RELAY_DNS_PORT],
                     "action": "route",
                     "outbound": "direct",
                 },
