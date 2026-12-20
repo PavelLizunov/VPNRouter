@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import socket
 import struct
@@ -281,14 +282,14 @@ def dump_vpn_diagnostics():
 
 def check_no_vpnrouter_listeners():
     pkg_dump = adb_shell(f"dumpsys package {VPN_PKG}").stdout
-    vpn_uid = None
-    for line in pkg_dump.splitlines():
-        line = line.strip()
-        if line.startswith("userId="):
-            vpn_uid = int(line.split("=", 1)[1].split()[0])
-            break
-    if vpn_uid is None:
-        raise RuntimeError(f"Could not determine UID for {VPN_PKG} from dumpsys package")
+    match = re.search(r"\b(?:userId|appId|uid)=(\d+)", pkg_dump)
+    if match:
+        vpn_uid = int(match.group(1))
+    else:
+        stat_out = adb_shell(f"stat -c %u /data/data/{VPN_PKG}", check=False).stdout.strip()
+        if not stat_out.isdigit():
+            raise RuntimeError(f"Could not determine UID for {VPN_PKG} from dumpsys package or stat")
+        vpn_uid = int(stat_out)
     # Check /proc/net/tcp and tcp6 for LISTEN (tcp state 0A) owned by VPNRouter UID.
     listeners = []
     for table in ("/proc/net/tcp", "/proc/net/tcp6"):
@@ -415,6 +416,9 @@ def verify_scenario(
                 if "ERR:SO_BINDTODEVICE:1:" in excl_res[key]:
                     print(f"[{name}] Note: {key} returned EPERM on sdk={sdk_int}: {excl_res[key]}", flush=True)
         print(f"PASS: {name}", flush=True)
+    except Exception:
+        dump_vpn_diagnostics()
+        raise
     finally:
         stop_vpn()
 
