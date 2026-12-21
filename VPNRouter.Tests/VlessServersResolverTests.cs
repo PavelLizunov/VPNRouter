@@ -34,6 +34,20 @@ public class VlessServersResolverTests
         };
 
     [Fact]
+    public void StoredFeedDoesNotTurnAnActiveManualServerIntoASubscription()
+    {
+        var manual = MakeServer("manual.invalid");
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "generated";
+        settings.App.Subscriptions = [MakeSub("unused", MakeServer("feed.invalid"))];
+        settings.Vless.Servers = [manual];
+        settings.Vless.ActiveServer = manual.Name;
+
+        Assert.Same(manual, Assert.Single(VlessServersResolver.Resolve(settings)));
+        Assert.False(VlessServersResolver.UsesSubscription(VpnEngine.CopySessionSettings(settings)));
+    }
+
+    [Fact]
     public void SubscribeMode_AggregatesEnabledSubscriptionServers()
     {
         var settings = new AppSettings

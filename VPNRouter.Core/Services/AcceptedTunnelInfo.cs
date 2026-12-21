@@ -66,10 +66,10 @@ internal sealed class AcceptedTunnelInfo
         TunnelServerLabel Label(VlessServerEntry row) =>
             new(row.Name, row.Server, row.Port, SubscriptionEntry.RowKey(row), feeds.GetValueOrDefault(row));
 
-        _requireHttps = StartedInSubscriptionMode ||
-            proxySources.Values.Any(row => row.DirectIpv6 != null);
         if (proxySources.Count > 0)
             ConfigMode = proxySources.Values.Any(feeds.ContainsKey) ? "subscribe" : "generated";
+        _requireHttps = ConfigMode == "subscribe" || VlessServersResolver.UsesSubscription(settings) ||
+            proxySources.Values.Any(row => row.DirectIpv6 != null);
         SubscriptionServerCount = ConfigMode == "subscribe" ? settings.Vless.GetEffectiveServers().Count : 0;
         Server = proxySources.TryGetValue("proxy", out var direct) ? Label(direct) : new("", serverAddress, 0);
 

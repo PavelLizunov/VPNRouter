@@ -24,3 +24,9 @@ The report confirms a bad readiness decision. It does not prove a specific netwo
 The first retained stable tag containing the retention rule is v2.45.0. Neon independently traced the Advanced legacy pool bypass, cold-start false positive and missing check on Apply. The archive alone cannot prove which picker action occurred. A separate narrow review request exceeded its provider message limit.
 
 The fix uses the installed proxy for subscription startup and before replacement commit, with the dedicated DNS tunnel probe retained. Eligible legacy Auto selections enter the verified retry and recovery path. Manual pins stay scoped. Tests cover two failed HTTPS targets despite a working direct connection, cancellation, recovery through the second target, unavailable pools and rollback. Source checks and diff whitespace passed. Hosted build, runtime tests and release checks remain pending.
+
+## PR 830 follow-up
+
+All twelve checks passed at f5c0da27. Linux passed 5808 with 125 skipped, Windows passed 6085 with 53 skipped. WINBRAT preflight had 8 logical CPUs at 0% load, 3331 MiB free RAM, 619 MiB pagefile used, 129 GiB free disk, no competing compiler or test jobs and an existing isolated SDK 10.0.404. Clean Release build and all 52 focused, headless and visual tests passed.
+
+Independent review found an additional service and CLI case. SubscriptionResolver flattens legacy subscriptions into generated settings while preserving their origin in the session snapshot. Check that origin after resolution for startup and live replacement. Regressions use the actual resolver, the session copy and an unrelated manual profile. Repeat verification on the new revision.

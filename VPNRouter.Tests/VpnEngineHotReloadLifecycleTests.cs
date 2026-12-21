@@ -1105,10 +1105,11 @@ public sealed class VpnEngineHotReloadLifecycleTests
             System.Reflection.BindingFlags.NonPublic)!.GetValue(engine));
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task SubscriptionReconnectRequiresProxyTrafficBeforeCommit(bool pinned, bool backupResponds)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    public async Task SubscriptionReconnectRequiresProxyTrafficBeforeCommit(bool pinned, bool backupResponds, bool projected)
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "The fake process runner drives the Windows lifecycle.");
         var (engine, _, handles, _, _, settings, cleanup) = await StartHappyPathAsync(isolatedProfile: true);
@@ -1125,7 +1126,12 @@ public sealed class VpnEngineHotReloadLifecycleTests
         settings.App.ActiveSubscriptionServer = backup.Name;
         if (pinned)
             settings.App.SubscriptionPreference = new() { FeedId = feed.Id, RowKey = settings.App.ActiveSubscriptionRow };
-        VlessServersResolver.Resolve(settings);
+        if (projected)
+        {
+            Assert.Equal(1, await SubscriptionResolver.ResolveAsync(settings, false, ct: TestContext.Current.CancellationToken));
+            Assert.Equal("generated", settings.App.ConfigMode);
+        }
+        else VlessServersResolver.Resolve(settings);
 
         using var handler = new ConfigSanityCheckTests.MockHandler([
             () => new HttpResponseMessage(System.Net.HttpStatusCode.GatewayTimeout),

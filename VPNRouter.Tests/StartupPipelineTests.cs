@@ -136,6 +136,7 @@ public sealed class StartupPipelineTests : IDisposable
     [InlineData("ordinary")]
     [InlineData("manual-pin")]
     [InlineData("legacy-auto")]
+    [InlineData("projected")]
     public async Task SubscriptionWarmup_UsesAcceptedControllerHttpsProbe(string selection)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -143,6 +144,13 @@ public sealed class StartupPipelineTests : IDisposable
         var ct = lifetime.Token;
         using var server = new LoopbackDelayController("127.0.0.1", false, ct);
         var settings = BuildSubscriptionSettings(selection);
+        if (selection == "projected")
+        {
+            Assert.Equal(1, await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: false, ct: ct));
+            settings = VpnEngine.CopySessionSettings(settings);
+            Assert.Equal("generated", settings.App.ConfigMode);
+            VlessServersResolver.Resolve(settings);
+        }
         var host = new TestStartupHost();
         var pipeline = new StartupPipeline(host, _store, new NullWindowsDnsHardening());
         var direct = new FakeHttpClient().Setup("generate_204", "");
@@ -214,6 +222,7 @@ public sealed class StartupPipelineTests : IDisposable
         settings.SingBox.ClashApiSecret = "unused-edit";
         switch (selection)
         {
+            case "projected":
             case "ordinary":
                 settings.App.ActiveSubscriptionServer = active.Name;
                 break;

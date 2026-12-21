@@ -523,17 +523,13 @@ public partial class VpnEngine : IDisposable
     {
         settings = CopySessionSettings(settings);
         verifySubscription |= SubscriptionServerPreference.For(settings.App)?.IsAutomatic() == true;
-        // Older subscriptions and groups need a live proxy check too, but do
-        // not necessarily have a single feed/row identity to match.
-        var verifyProxy = verifySubscription ||
-            string.Equals(settings.App.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase);
         await _lifecycleGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             if (mayReplaceTunnel?.Invoke() == false) return RejectedWithoutReplacement();
             return await ApplyGatedAsync(settings, ct, forceRestart, verifySelection: verifySubscription,
                 verifyRoute: verifySubscription ? tunnel => tunnel.MatchesSubscription(settings) : null,
-                mayReplaceTunnel: mayReplaceTunnel, verifyProxy: verifyProxy).ConfigureAwait(false);
+                mayReplaceTunnel: mayReplaceTunnel, verifyProxy: verifySubscription).ConfigureAwait(false);
         }
         finally
         {
@@ -785,6 +781,9 @@ public partial class VpnEngine : IDisposable
                 ? "[VpnEngine] Forced full restart (structural change)"
                 : "[VpnEngine] Applying config via full restart");
 
+            // Generation can project subscriptions into an otherwise manual
+            // profile. Require traffic even without a single row ID to match.
+            verifyProxy |= VlessServersResolver.UsesSubscription(settings);
             // Resolve the control endpoint before retiring a live tunnel.
             var controller = _healthMonitor != null || ConfirmServiceReplacement != null || verifySelection || verifyProxy
                 ? ClashSingBoxApi.ReadLocalController(configJson) : ((Uri Endpoint, string? Secret)?)null;
