@@ -65,7 +65,8 @@ public sealed class ConnectionReportsViewModelTests
             Assert.Same(vm, dialog.DataContext);
             Assert.True(dialog.IsVisible);
             dialog.KeyPressQwerty(key, RawInputModifiers.None);
-            dialog.KeyReleaseQwerty(key, RawInputModifiers.None);
+            // Escape or Enter on the focused Close button can close the modal on key down.
+            if (dialog.IsVisible) dialog.KeyReleaseQwerty(key, RawInputModifiers.None);
             Dispatcher.UIThread.RunJobs();
             if (key == PhysicalKey.Escape) Assert.False(dialog.IsVisible);
             if (dialog.IsVisible) dialog.Close();

@@ -301,6 +301,11 @@ Acceptance scenario matrix to implement and verify:
   exhaustion, a successful fallback, user cancellation, a network change and
   a local launch timeout. An isolated fake lease exercises teardown without
   acquiring the system lock. The assertions check the last reported route.
+- Linux Release at `7a4ceb96` built and passed 6,158 of 6,160 tests.
+  The TRX for job 157062684896 showed both failures in the keyboard
+  consent test. Escape and Enter closed the modal on key down. Guard the
+  synthetic key release and keep the consent, persistence and HTTP assertions.
+  No application code changed in this fix. Exact-revision CI is pending.
 - The corresponding server PR #439 passed all 15 checks at `45e556a0`.
   The public proxy and deployment remain unverified. No live report was sent.
 - Follow-ups include client integration, independent review of the end-to-end

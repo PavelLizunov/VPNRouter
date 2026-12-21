@@ -16,6 +16,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - RESOLVED in PR #832 source after Linux CI at 7a4ceb96. Both Escape and Enter dispose the consent dialog on key down. Send key up only to a still-visible dialog and always check that consent stayed off.
+
 - [x] **P2** - RESOLVED in PR #832 desktop tests after integration at 6b466ed8. StopUnix could not retire the injected live handle without a TUN lock. The fixture now models an isolated lease and fake child exit on session cancellation without acquiring a machine lock.
 
 - [x] **P2** - RESOLVED in PR #832 source at 6b466ed8 after desktop lifecycle review at a87909d0. A click that exhausts verified candidates discards the last proven HTTPS timeout. Keep only its sanitized target until exhaustion, and discard it on interruption, cancellation or a new launch.
