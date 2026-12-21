@@ -16,6 +16,7 @@ public partial class SingBoxManager
     private DualStackMonitor.Plan? _pathPlan;
     private volatile DualStackMonitor? _pathMonitor;
     internal bool HasDualStackRoutes => _pathMonitor != null;
+    internal bool? VerifiedPrimaryIpv6 => _pathMonitor?.VerifiedPrimaryIpv6;
     internal bool BothPathsDown => _pathMonitor?.BothDown == true;
 
     private void StopPathMonitor()

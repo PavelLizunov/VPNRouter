@@ -1,10 +1,48 @@
 # Privacy
 
-VPNRouter is a VPN/proxy client. It has **no telemetry**: no analytics, no
-crash/error reporting service, no "ping home". This document states exactly what
-data exists and where it goes.
+VPNRouter is a VPN/proxy client. **Connection reports are off by default.**
+You can use the VPN without sharing them. There are no automatic crash uploads.
+
+## Optional connection reports
+
+Open **Connection reports** on the main screen or under **Diagnostics** to
+see the current choice, recipient and an example. Opening the page sends
+nothing. Enabling requires an explicit action on each device. Your choice
+is stored outside subscription and profile settings. On Windows it belongs
+to the signed-in user. Installing an update or importing a profile cannot
+turn reports on.
+
+When enabled, a manual connection using a recognized official subscription
+can produce one HTTPS POST to `https://ninitux.com/api/v1/vpnrouter/quality`.
+The five fields are the schema version, a server code (SHA-256 of the VPN
+server's public IPv4 address), protocol, route (direct, relay or IPv6), and
+result (verified, failed or unverified). Verified means an existing HTTPS
+check succeeded through that VPN route. Background bytes alone do not count.
+The code lets the
+operator recognize the VPN server. No subscription URL, credential, device
+or account identifier, site history, traffic content, logs or free text
+is included. Third-party profiles, automatic reconnects, cancelled attempts
+and ambiguous routes are skipped. The feature adds no connectivity probes.
+
+As with any HTTPS request, the recipient sees the source IP. The controller
+uses it locally to estimate the country, region and network (ASN). This can
+be a VPN exit. It also uses a temporary keyed hash for rate limiting.
+The dashboard shows aggregate counts in memory for the current UTC day.
+Restarting the controller clears them. Network details appear only for groups
+of at least five reports, which may include repeats from one device.
+
+Turning reports off cancels pending requests. There is no offline queue or
+retry. Reports already counted cannot be withdrawn individually. If saving
+your choice fails, the app stops sending for the current session and shows
+a warning. Retry turning it off before restarting.
 
 ## Stored locally
+
+The optional consent marker `connection-reports.v1` lives in
+`%LocalAppData%\VPNRouter` for the signed-in Windows user and the app data
+directory on Linux and macOS. Turning reports off removes it. Without this
+marker the desktop client starts with reports off. Android uses a separate
+app-private preference.
 
 Under `%ProgramData%\VPNRouter\` on Windows (or the platform equivalent —
 `~/.config/vpnrouter` on Linux, `~/Library/Application Support/VPNRouter` on
@@ -53,7 +91,7 @@ for each feature.
 
 ## What VPNRouter does NOT do
 
-- No analytics or usage tracking.
+- No advertising analytics or persistent user tracking.
 - No automatic crash uploads.
 - Your browsing and routed-app list stay local to the VPN client. The app
   list is used to generate the local sing-box config.

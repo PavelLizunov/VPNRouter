@@ -1,4 +1,4 @@
-# Phase - opt-in VPN connection quality reports (brief only)
+# Phase - opt-in VPN connection quality reports
 
 - Owner: T3 thread `b235bb16-4326-4dad-9eb5-d155cbe19d67`
 - Branch: `dsh/opt-in-vpn-quality-2026-12-21`
@@ -7,7 +7,7 @@
 - Risk: HIGH for privacy and trust. The feature sends a network request about a connection. Controls: explicit opt-in off by default, fixed payload and endpoint, no extra probes, no connection-path dependency, fail-closed consent.
 - Blast radius: `VPNRouter.Core` report policy, consent, tracker and fixed HTTP sender; desktop ViewModel, menu and diagnostics UI; Android storage, menu, diagnostics and lifecycle observers; bilingual strings; privacy/public docs; focused, VM, screenshot and Android tests.
 - Rollback: revert the implementation commits and ship a replacement build. The feature is off by default and keeps no user profile data. Deleting the device-local consent file (desktop) or preference key (Android) removes its only state. Subscription, server, tunnel and routing settings are untouched.
-- Phase status: BRIEF ONLY. No product code, build, test run or publication is part of this phase.
+- Phase status: Core in progress. The brief passed 7/7 checks at `092c4416`.
 
 ## Why
 
@@ -23,14 +23,14 @@ and none may be reused without broadening what it collects.
 
 ## What
 
-This phase writes only this brief. The implementation phase will add:
+Implementation scope after the approved brief:
 
 ### Client policy and privacy contract
 
 - Add a dedicated device-local consent store, not a field in `AppSettings`,
   `AppConfig`, `config.yaml`, or `ConfigShareDocument.ExportedSettings`.
-  - Desktop (`VPNRouter.Core`, used by `VPNRouter.App`): small non-secret
-    JSON/text file under `AppPaths.DataDir` (proposed `quality_reports.json`),
+  - Desktop (`VPNRouter.Core`, used by `VPNRouter.App`): a versioned per-user
+    marker under LocalAppData on Windows and AppPaths.DataDir on Unix,
     atomic replace via the `SettingsLoader` temp/fsync/rename pattern and
     `AppPaths` private file helpers where applicable. Missing, unreadable,
     malformed or unsupported content reads as OFF.
@@ -68,15 +68,15 @@ This phase writes only this brief. The implementation phase will add:
     non-empty `DetourVia`/chain hop; otherwise `direct`. Unknown selection or
     unknown member mapping suppresses the report.
   - `result`: `verified|failed|unverified`.
-    - `verified`: connection was confirmed established and the existing traffic
-      counters show an actual positive byte transfer for that attempt/session.
-    - `failed`: the user-started connection attempt ended in a known network or
-      start failure, not a user cancel.
+    - `verified`: existing HTTPS verification through this exact tunnel succeeded.
+      Background traffic and aggregate counters alone do not prove success.
+    - `failed`: the user-started connection attempt ended in a known network
+      failure, not a user cancel.
     - `unverified`: connection was confirmed established but transfer cannot be
-      known or the connected attempt ended before any positive transfer was
-      observed.
+      known or no matching HTTPS verification was observed.
 - Official subscriptions only: eligibility requires the accepted selected exit
-  to come from an enabled configured `SubscriptionEntry` feed (feed id and row
+  to come from a recognized official HTTPS subscription URL on ninitux.com
+  and an enabled configured `SubscriptionEntry` feed (feed id and row
   key ownership must resolve to that selected exit). Exclude manual VLESS,
   custom JSON, Free Configs/public pool/`UseAsSingleOutbound`, generated/manual
   mode, retired/placeholder rows, disabled feeds, service-managed or external
@@ -127,8 +127,8 @@ This phase writes only this brief. The implementation phase will add:
 
 - Plain RU/EN explanation and exact payload preview before enabling:
   - Show current state (`Off` by default / `On`), fixed endpoint, allowed fields
-    and values, a representative payload template with no real server/name/IP
-    or hash, what is never sent, server source-address/region/ASN/in-memory
+    and values, a representative payload template with no user data and a
+    synthetic documentation-only server hash, what is never sent, server source-address/region/ASN/in-memory
     disclosure, no effect on connection, and "turning off cancels pending and
     in-flight reports".
   - Opening the preview performs no network request. Enable requires an explicit
@@ -136,7 +136,8 @@ This phase writes only this brief. The implementation phase will add:
     remain OFF and show an error. Disable works from the same view and from the
     main Diagnostics section, cancels pending/in-flight work and persists OFF.
 - Desktop (`VPNRouter.App`):
-  - Add a control/status row next to the existing Diagnostics items in the
+  - Put a persistent text status on the main connection surface in both modes,
+    opening the explanation without changing consent. Also add an entry to the
     shared header overflow menu in `MainWindow.axaml` (visible in Simple and
     Advanced modes), plus the Diagnostics/support block in
     `NetworkPage.axaml` for Advanced mode.
@@ -150,7 +151,8 @@ This phase writes only this brief. The implementation phase will add:
   - Keep existing binding contracts and update
     `MainWindowViewModelCharacterizationTests` for any added public bindings.
 - Android (`VPNRouter.Android`):
-  - Add a status/control entry next to Export diagnostics in the kebab menu
+  - Keep a tappable status visible on both home surfaces outside the menu.
+    Add a status/control entry next to Export diagnostics in the kebab menu
     Diagnostics section built in `AndroidApp.axaml.cs` (the same popup is
     reachable from Simple home and Advanced shell via `PrepareKebabMenu`).
   - Add a new partial (`AndroidApp.QualityReports.cs`) using the existing
@@ -175,9 +177,10 @@ This phase writes only this brief. The implementation phase will add:
    release or deployment.
 
 Material unknowns and assumptions:
-- The fixed `ninitux.com` endpoint/backend deployment and its exact operational
-  retention/rate behavior are outside this repository. Keep the client fixed,
-  fail-silent and off by default; live endpoint smoke is owner-authorized only.
+- Verified the receiver contract against vpnctl PR #439 at `45e556a0`.
+  It applies a temporary keyed rate limit, keeps daily UTC aggregates in memory
+  and suppresses per-network groups below five reports. Check the public
+  gateway and retention behavior before rollout. No live requests in tests.
 - Selected official servers whose address is a hostname or non-public IPv4 are
   intentionally skipped rather than resolved/probed.
 - Android reports only while the app process can observe the existing service
@@ -185,7 +188,7 @@ Material unknowns and assumptions:
 
 ## Verification
 
-Statuses are for the brief-only phase; implementation gates remain pending and
+The initial brief passed CI; implementation gates remain pending and
 must be executed on an authorized preflighted worker or in exact-SHA CI. Never
 run builds/tests on `harness-test` or the development workstation.
 
@@ -235,24 +238,32 @@ Acceptance scenario matrix to implement and verify:
 | Open explanation/preview | Shows RU/EN plain explanation and representative payload template; no network request and still OFF until explicit confirm. |
 | Confirm enable, then disable | State persists device-locally; disabling immediately removes pending work and cancels in-flight HTTP; no retries. |
 | Import/export Android settings or recover config | Consent unchanged by imported settings; new/upgraded/corrupt device state reads OFF; no profile data lost. |
-| Manual official subscription connect | One known result: `verified` only after observed existing traffic counter increase, `failed` on known network/start failure, `unverified` on connected with unknown/absent transfer. |
+| Manual official subscription connect | One known result: `verified` only with matching HTTPS verification, `failed` on a confirmed network failure, `unverified` on connected with unknown/absent transfer. |
 | Manual cancel, automatic reconnect, failover, tile/autostart | No report and no cancellation event; connection behavior unchanged. |
 | Non-official or unknown source | Manual/custom/Free Configs/placeholder/unknown node/route/protocol sends no report; no extra DNS or probe. |
 | Privacy inspection | Request is fixed HTTPS POST with exactly five schema fields, no cookies/auth/redirects/names/ids/logs; response ignored, failures silent. |
 
 ## Outcome
 
-- Status: PARTIAL - brief-only phase complete; implementation and runtime gates
-  pending.
-- Changed files and delta: added this brief only
-  (`plans/phase-opt-in-vpn-quality-2026-12-21.md`); no product code.
-- Checks: base verified as current `origin/main` `bbb35961` (#831); plan scope
-  and seams checked against current source; no build, tests, UI run or live
-  network performed.
-- Review: implementation review pending; no self-review claimed for the brief.
-- Git: task branch `dsh/opt-in-vpn-quality-2026-12-21` to `origin`; commit and
-  draft PR created from this brief.
-- Follow-ups: implement per sequence with independent review and worker/CI
-  verification; confirm owner backend deployment/live smoke separately. No
-  merge, tag, release, deployment or automatic publication.
-- Cleanup: none; no task-owned runtime artifacts created.
+- Partial. Brief commit `092c4416` passed all seven checks in draft PR #832.
+  The Core change adds device-local desktop consent, a bounded sender, strict
+  official-feed and node selection, passive dual-stack observations, bilingual
+  explanations and tests. The release-facing docs describe the intended full
+  client. Keep the PR in draft until desktop and Android are integrated.
+- Local checks cover the synthetic payload and SHA-256 vectors, documentation
+  links, staged whitespace and secret scan. Builds, .NET tests, Android compilation,
+  screenshots and live checks were not run on the workstation.
+- Independent Core review found a coverage gap in the primary path observation.
+  Added cases for a network change before and after selection, a failed switch,
+  UDP and nested groups and unknown paths. Aligned the on-hold signing draft
+  with the privacy policy. Independent source review of consent generation,
+  cancellation, payload and feed eligibility found no confirmed defect. An
+  observation about non-public IPv6 addresses matches the existing selector's
+  policy. A report requires evidence of the route actually selected and never
+  contains the IPv6 address. The test reviewer identified missing in-flight
+  supersession and forwarding coverage. Added those tests, a shared start signal,
+  precise HTTPS wording and the desktop marker location. Exact-head CI pending.
+- The corresponding server PR #439 passed all 15 checks at `45e556a0`.
+  The public proxy and deployment remain unverified. No live report was sent.
+- Follow-ups include client integration, independent review of the end-to-end
+  paths, exact-commit CI and UI evidence. No merge, release or deployment.

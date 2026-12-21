@@ -91,6 +91,8 @@ The guide pages are in English; Russian versions are in [docs/guide/ru](docs/gui
 
 ## Privacy and trust
 
+**Connection reports are off by default.** Tap the status on the main screen to review an example or change your choice. [What reports include](PRIVACY.md#optional-connection-reports).
+
 This is a VPN client, so verify the code before trusting it. Crash reports stay on your machine and are never uploaded automatically. Settings and generated configurations contain connection credentials: do not publish them or raw logs. SHA256 files prove that a download matches its hash, not who published it. Report security problems privately: see [SECURITY.md](SECURITY.md).
 
 ## License

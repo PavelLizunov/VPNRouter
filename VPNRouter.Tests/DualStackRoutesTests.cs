@@ -252,11 +252,50 @@ public sealed class DualStackRoutesTests
         var api = new FakeSingBoxApi();
         var ct = TestContext.Current.CancellationToken;
         api.ProxyDelayForUrl = _ => api.Calls.Last().Detail == "primary" ? 50 : null;
-        await pair.CheckAsync(api, true, ct);
+        Assert.Equal("primary", await pair.CheckAsync(api, true, ct));
         Assert.Equal("primary", api.SelectedByGroup["proxy"]);
         api.ProxyDelayForUrl = _ => api.Calls.Last().Detail == "alternate" ? 50 : null;
-        await pair.CheckAsync(api, false, ct);
+        Assert.Equal("alternate", await pair.CheckAsync(api, false, ct));
         Assert.Equal("alternate", api.SelectedByGroup["proxy"]);
+    }
+
+    [Fact]
+    public void PrimaryObservationExpiresOnNetworkChangeOrMissingProof()
+    {
+        var path = new DualStackMonitor.PrimaryPath();
+        var pair = new DualStackMonitor.Pair("proxy", "original", "ipv6");
+        var before = path.Network;
+        Assert.Null(path.VerifiedPrimaryIpv6);
+        path.Observe("proxy", pair, "ipv6", before);
+        Assert.True(path.VerifiedPrimaryIpv6);
+        path.NetworkChanged();
+        Assert.Null(path.VerifiedPrimaryIpv6);
+        path.Observe("proxy", pair, "original", before);
+        Assert.Null(path.VerifiedPrimaryIpv6);
+        path.Observe("proxy", pair, "original", path.Network);
+        Assert.False(path.VerifiedPrimaryIpv6);
+        path.Observe("proxy-udp", new("proxy-udp", "udp4", "udp6"), "udp6", path.Network);
+        Assert.False(path.VerifiedPrimaryIpv6);
+        path.Observe("proxy", pair, null, path.Network);
+        Assert.Null(path.VerifiedPrimaryIpv6);
+        path.Observe("proxy", new("nested", "v4", "v6"), "v6", path.Network);
+        Assert.Null(path.VerifiedPrimaryIpv6);
+        path.Observe("proxy", pair, "unrelated", path.Network);
+        Assert.Null(path.VerifiedPrimaryIpv6);
+        path.Observe("proxy", pair, "ipv6", path.Network);
+        path.Clear();
+        Assert.Null(path.VerifiedPrimaryIpv6);
+    }
+
+    [Fact]
+    public async Task ProbeSuccessWithoutAnAcceptedSwitchHasNoReportablePath()
+    {
+        var pair = new DualStackMonitor.Pair("proxy", "primary", "alternate");
+        var api = new FakeSingBoxApi();
+        api.ProxyDelayForUrl = _ => { api.TunnelHealthy = false; return 50; };
+        Assert.Null(await pair.CheckAsync(api, false, TestContext.Current.CancellationToken));
+        Assert.Empty(api.SelectedByGroup);
+        Assert.Single(api.Calls, c => c.Method == "GetProxyDelay");
     }
 
     [Fact]
@@ -265,7 +304,7 @@ public sealed class DualStackRoutesTests
         var pair = new DualStackMonitor.Pair("proxy", "primary", "alternate");
         var api = new FakeSingBoxApi();
         var ct = TestContext.Current.CancellationToken;
-        await pair.CheckAsync(api, false, ct, () => false);
+        Assert.Null(await pair.CheckAsync(api, false, ct, () => false));
         Assert.Empty(api.SelectedByGroup);
         await pair.CheckAsync(api, false, ct);
         Assert.Equal("alternate", api.SelectedByGroup["proxy"]);
@@ -282,9 +321,9 @@ public sealed class DualStackRoutesTests
         await pair.CheckAsync(api, false, ct);
         Assert.Equal("alternate", api.SelectedByGroup["proxy"]);
         api.ProxyDelayMs = null;
-        await pair.CheckAsync(api, true, ct);
+        Assert.Null(await pair.CheckAsync(api, true, ct));
         Assert.False(pair.BothDown);
-        await pair.CheckAsync(api, true, ct);
+        Assert.Null(await pair.CheckAsync(api, true, ct));
         Assert.True(pair.BothDown);
         Assert.Equal(3, api.Calls.Count(c => c.Method == "SelectProxy"));
         using var cancelled = new CancellationTokenSource();

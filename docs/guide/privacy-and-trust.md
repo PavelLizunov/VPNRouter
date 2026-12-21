@@ -6,6 +6,7 @@ Part of the [VPNRouter README](../../README.md).
 
 This is a VPN client — you should verify the code before trusting it.
 
+- **[Connection reports](../../PRIVACY.md#optional-connection-reports)** are off by default. Open the status on the main screen to see what goes to ninitux.com and change the setting for this device.
 - **Local diagnostics.** Crash reports are written to the app data directory, with best-effort redaction of recognized secret formats before writing. The crash reporter does not upload them automatically. Review any diagnostics before sharing them.
 - **Network access.** Updates, subscriptions, public configuration sources and connectivity checks contact their configured services. The selected proxy server handles routed traffic; choose a provider you trust.
 - **Credentials.** Settings and generated sing-box configuration contain connection credentials. Protect the app data directory and do not publish configuration files or raw logs.

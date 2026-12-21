@@ -57,6 +57,13 @@ public sealed class SingBoxManagerProcessRunnerTests : IDisposable
     }
 
     [Fact]
+    public void ManagerWithoutPathMonitorHasNoVerifiedPath()
+    {
+        using var manager = BuildManager(new FakeProcessRunner(), "unused");
+        Assert.Null(manager.VerifiedPrimaryIpv6);
+    }
+
+    [Fact]
     public void LaunchProcess_ArgvShapePin_Windows()
     {
         if (!OperatingSystem.IsWindows()) return;

@@ -16,6 +16,12 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - RESOLVED in PR #832 source. Test review at c27e3e8f. The newer-click regression covers pending attempts only. Add deterministic cancellation of an in-flight send, check the persistence argument and avoid the wall-clock performance threshold.
+- [x] **P2** - RESOLVED in PR #832 source. Test review at 580fd0e0. Clarify the proof used for verified results and where desktop consent is stored.
+
+- [x] **P2** - RESOLVED in PR #832 source. Core review at 580fd0e0 (staged diff) found that DualStackRoutesTests only checked leaf results. Added primary observation tests for network changes, failed switches and unrelated proxy groups.
+- [x] **P2** - RESOLVED in PR #832 source. Core review at 580fd0e0 found a brief-only outcome and obsolete privacy wording in the on-hold signing draft. Updated both for opt-in reports.
+
 - [ ] **P3** - PR #830 final review at acc80841. Interrupted recursive enumeration in Assert-PayloadCopy can hold a source directory handle until finalization on Windows PowerShell 5.1. The publisher exits after rollback. Only the long-lived test fixture reproduced a cleanup failure, now fixed. Consider deterministic enumerator disposal if the publisher is reused in-process. [Evidence](phase-verify-subscription-2026-12-21.md).
 
 - [x] **P2** - RESOLVED in acc80841, PR #830. Observed at 6dd66bb5. Test-WindowsUpdatePublisher.ps1:253 fails after all assertions with ERROR_DIR_NOT_EMPTY on WINBRAT. Three isolated runs left only empty fixture roots. At 6893c0da the same pending child deletion also returned ERROR_ACCESS_DENIED twice and left the child absent. At 982f67c1 the directory was still held after five seconds but disappeared on collection and finalization. Release the interrupted test enumerators before deletion and keep hard cleanup failures.
