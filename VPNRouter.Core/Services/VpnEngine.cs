@@ -523,13 +523,17 @@ public partial class VpnEngine : IDisposable
     {
         settings = CopySessionSettings(settings);
         verifySubscription |= SubscriptionServerPreference.For(settings.App)?.IsAutomatic() == true;
+        // Older subscriptions and groups need a live proxy check too, but do
+        // not necessarily have a single feed/row identity to match.
+        var verifyProxy = verifySubscription ||
+            string.Equals(settings.App.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase);
         await _lifecycleGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             if (mayReplaceTunnel?.Invoke() == false) return RejectedWithoutReplacement();
             return await ApplyGatedAsync(settings, ct, forceRestart, verifySelection: verifySubscription,
                 verifyRoute: verifySubscription ? tunnel => tunnel.MatchesSubscription(settings) : null,
-                mayReplaceTunnel: mayReplaceTunnel, verifyProxy: verifySubscription).ConfigureAwait(false);
+                mayReplaceTunnel: mayReplaceTunnel, verifyProxy: verifyProxy).ConfigureAwait(false);
         }
         finally
         {
@@ -782,7 +786,7 @@ public partial class VpnEngine : IDisposable
                 : "[VpnEngine] Applying config via full restart");
 
             // Resolve the control endpoint before retiring a live tunnel.
-            var controller = _healthMonitor != null || ConfirmServiceReplacement != null || verifySelection
+            var controller = _healthMonitor != null || ConfirmServiceReplacement != null || verifySelection || verifyProxy
                 ? ClashSingBoxApi.ReadLocalController(configJson) : ((Uri Endpoint, string? Secret)?)null;
             var tunnelInfo = new AcceptedTunnelInfo(settings, configJson, ActiveServerAddress, controller, result.ProxySources);
             if (verifyRoute?.Invoke(tunnelInfo) == false)

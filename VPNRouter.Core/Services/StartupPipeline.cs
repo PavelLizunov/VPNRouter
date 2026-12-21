@@ -929,7 +929,10 @@ internal sealed class StartupPipeline
         var active = VlessServersResolver.GetActiveServers(settings).FirstOrDefault();
         bool dnstt = active?.Dnstt != null;
         bool dualStack = VlessServersResolver.GetActiveServers(settings).Any(row => row.DirectIpv6 != null);
-        bool requireHttps = dualStack || SubscriptionServerPreference.For(settings.App)?.IsAutomatic() == true;
+        // In split mode the desktop process can reach the Internet even when the
+        // chosen subscription exit is dead. Only the installed proxy can confirm it.
+        bool requireHttps = dualStack || (!dnstt &&
+            string.Equals(settings.App.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase));
         Task<ProbeResult> ProbeProxy(CancellationToken probeToken, Func<bool>? isCurrent) =>
             sanityCheck.ProbeAsync(controller.Endpoint, controller.Secret, probeToken, dnstt, isCurrent: isCurrent, onlyHttps: requireHttps);
         bool singleOutbound = dnstt || requireHttps ||

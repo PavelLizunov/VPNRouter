@@ -66,7 +66,7 @@ internal sealed class AcceptedTunnelInfo
         TunnelServerLabel Label(VlessServerEntry row) =>
             new(row.Name, row.Server, row.Port, SubscriptionEntry.RowKey(row), feeds.GetValueOrDefault(row));
 
-        _requireHttps = SubscriptionServerPreference.For(settings.App)?.IsAutomatic() == true ||
+        _requireHttps = StartedInSubscriptionMode ||
             proxySources.Values.Any(row => row.DirectIpv6 != null);
         if (proxySources.Count > 0)
             ConfigMode = proxySources.Values.Any(feeds.ContainsKey) ? "subscribe" : "generated";
@@ -80,6 +80,7 @@ internal sealed class AcceptedTunnelInfo
         if (!document.RootElement.TryGetProperty("outbounds", out var outbounds)) return;
         _usesDnstt = outbounds.EnumerateArray().Any(outbound =>
             outbound.TryGetProperty("tag", out var tag) && tag.GetString() == "dnstt-transport");
+        if (_usesDnstt) _requireHttps = false;
         foreach (var outbound in outbounds.EnumerateArray())
         {
             if (!outbound.TryGetProperty("tag", out var tag) || tag.GetString() != "proxy" ||

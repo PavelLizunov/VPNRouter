@@ -16,6 +16,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P1** - RESOLVED in 2.53.2 source. Windows 2.53.1 split subscription. StartupPipeline.ScheduleStartupProbes can accept an ordinary request outside the selected proxy. VpnEngine then keeps the unresponsive exit, and non-Auto Apply can commit without a proxy check. Require proxy traffic and move eligible legacy Auto profiles to verified selection. [Verification plan](phase-verify-subscription-2026-12-21.md).
+
 - [x] **P2** - RESOLVED in PR #825 at 318039ca. The first group read in VerificationProxyLoopbackTests.cs:40 failed in Linux run 50544994720. The proxy binds before the Clash controller starts. Bound the wait for its first answer and retain the exact path assertions. All 5800 executed tests passed in 50545953216.
 - [x] **P1** - Android #689 follow-up. RESOLVED the missing owner check in PR #825 at 3c1a316a. Android 16 testing showed that an unapproved connection was dropped before relay access and that direct access still worked. The original diagnostic and device remain unverified. [Scope and results](phase-android-per-app-isolation-2026-12-19.md).
 - [x] **P2** - RESOLVED in PR #825. AndroidTunnelPolicyTest omitted the two inclusive Android 13 SDK sandbox boundaries and the adjacent non-application IDs. Both ends and user profiles passed in hosted run 50531648522.

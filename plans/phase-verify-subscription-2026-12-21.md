@@ -1,0 +1,26 @@
+# Verify subscription connectivity for 2.53.2
+
+## Why and scope
+
+The Windows 2.53.1 report shows a split subscription accepting startup while the selected proxy times out. The delayed check kept that exit. The diagnostic does not record how the server was chosen. The original retention policy in 82db7456 prevents a single false alarm from disconnecting a working route.
+
+## Approach and invariants
+
+Check subscription startup and live replacement through the actual proxy. Reuse verified selection and bounded retry for automatic choices. Keep explicit pins, chains, cancellation, rollback, custom profiles and strict-mode constraints intact. Review StartupPipeline, AcceptedTunnelInfo, VpnEngine, desktop selection and their regression tests. No changes to subscription data, user rules or public UI bindings. Roll back by reverting the scoped change and cutting a fresh patch.
+
+## Verification and outcome
+
+1. Release build pending on hosted CI.
+2. Loopback proxy failures, automatic retries, live replacement and full suite pending.
+3. Documentation and ledger in progress.
+4. Independent source review requested. Check concurrency, cancellation, failure handling and coverage.
+5. Fixed Windows candidate deployment, update, connection and lifecycle verification pending.
+6. No mechanical extraction. Check existing binding and integration gates.
+
+The report confirms a bad readiness decision. It does not prove a specific network outage cause or a particular picker action.
+
+## Source review
+
+The first retained stable tag containing the retention rule is v2.45.0. Neon independently traced the Advanced legacy pool bypass, cold-start false positive and missing check on Apply. The archive alone cannot prove which picker action occurred. A separate narrow review request exceeded its provider message limit.
+
+The fix uses the installed proxy for subscription startup and before replacement commit, with the dedicated DNS tunnel probe retained. Eligible legacy Auto selections enter the verified retry and recovery path. Manual pins stay scoped. Tests cover two failed HTTPS targets despite a working direct connection, cancellation, recovery through the second target, unavailable pools and rollback. Source checks and diff whitespace passed. Hosted build, runtime tests and release checks remain pending.
