@@ -5,6 +5,16 @@ namespace VPNRouter.Core.Services;
 
 public static class VlessServersResolver
 {
+    // Service and CLI startup flatten unscoped subscriptions into generated
+    // settings. Only a projected cache identifies that origin after copying.
+    internal static bool UsesSubscription(AppSettings settings)
+    {
+        var mode = settings.App.ConfigMode?.Trim();
+        return string.Equals(mode, "subscribe", StringComparison.OrdinalIgnoreCase) ||
+            (string.Equals(mode, "generated", StringComparison.OrdinalIgnoreCase) &&
+             settings.ProjectedSubscriptionCaches is { Count: > 0 });
+    }
+
     public static List<VlessServerEntry> Resolve(AppSettings settings, ILogger? logger = null)
     {
         var configMode = (settings.App.ConfigMode ?? "generated").Trim();

@@ -16,6 +16,12 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - RESOLVED in test source, PR #830, 6dd66bb5. Test-WindowsUpdatePublisher.ps1:253 fails after all assertions with ERROR_DIR_NOT_EMPTY on WINBRAT. Three isolated runs left only empty fixture roots. At 6893c0da the same pending child deletion also returned ERROR_ACCESS_DENIED twice and left the child absent. At 982f67c1 the directory was still held after five seconds but disappeared on collection and finalization. Release the interrupted test enumerators before deletion and keep hard cleanup failures.
+
+- [x] **P1** - RESOLVED in 2.53.2 source. PR #830 review at f5c0da27. SubscriptionResolver converts unscoped service and CLI subscriptions to generated mode. Startup, replacement and later proxy checks can miss their subscription origin. Check the in-memory projection preserved by SettingsLoader.Copy and exercise the real resolver in tests.
+
+- [x] **P1** - RESOLVED in 2.53.2 source. Windows 2.53.1 split subscription. StartupPipeline.ScheduleStartupProbes can accept an ordinary request outside the selected proxy. VpnEngine then keeps the unresponsive exit, and non-Auto Apply can commit without a proxy check. Require proxy traffic and move eligible legacy Auto profiles to verified selection. [Verification plan](phase-verify-subscription-2026-12-21.md).
+
 - [x] **P2** - RESOLVED in PR #825 at 318039ca. The first group read in VerificationProxyLoopbackTests.cs:40 failed in Linux run 50544994720. The proxy binds before the Clash controller starts. Bound the wait for its first answer and retain the exact path assertions. All 5800 executed tests passed in 50545953216.
 - [x] **P1** - Android #689 follow-up. RESOLVED the missing owner check in PR #825 at 3c1a316a. Android 16 testing showed that an unapproved connection was dropped before relay access and that direct access still worked. The original diagnostic and device remain unverified. [Scope and results](phase-android-per-app-isolation-2026-12-19.md).
 - [x] **P2** - RESOLVED in PR #825. AndroidTunnelPolicyTest omitted the two inclusive Android 13 SDK sandbox boundaries and the adjacent non-application IDs. Both ends and user profiles passed in hosted run 50531648522.

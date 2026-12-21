@@ -1081,6 +1081,60 @@ public sealed class SimpleConnectStatusTests
     }
 
     [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AdvancedLegacyAutoRequiresAWorkingSubscriptionExit(bool backupWorks)
+    {
+        var first = Entry("Previous", "previous.invalid");
+        var backup = Entry("Backup", "backup.invalid");
+        var feed = new SubscriptionEntry
+        {
+            Url = "https://feed.invalid/legacy", Servers = [first, backup],
+            LastRefreshedAt = DateTimeOffset.UtcNow,
+        };
+        var settings = new AppSettings();
+        settings.App.UiMode = "advanced";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.ActiveSubscriptionId = feed.Id;
+        settings.App.ActiveSubscriptionServer = first.Name;
+        settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(first);
+        settings.Vless.AutoSelectBestServer = true;
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        var checkedRows = new ConcurrentQueue<string>();
+        var starts = new List<AppSettings>();
+        vm.CategoryProbe = (row, _, _) =>
+        {
+            checkedRows.Enqueue(row.Name);
+            return Task.FromResult(backupWorks && row.Server == backup.Server
+                ? new DeepVerifyResult(true, 23, null, null)
+                : DeepVerifyResult.Failed("offline"));
+        };
+        vm.SimpleTunnelStart = (candidate, _, _) =>
+        {
+            starts.Add(candidate);
+            return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+        };
+
+        await vm.ToggleConnectionCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(new[] { first.Name, backup.Name }, checkedRows.ToArray());
+        Assert.Equal(backupWorks, vm.IsConnected);
+        Assert.Equal(backupWorks, vm.AutoPickSelected);
+        if (!backupWorks)
+        {
+            Assert.Empty(starts);
+            Assert.NotEmpty(vm.SmpErrorText);
+            return;
+        }
+        var submitted = Assert.Single(starts);
+        Assert.True(submitted.App.SubscriptionPreference?.IsAutomatic());
+        Assert.Equal(backup.Server, Assert.Single(VlessServersResolver.GetActiveServers(submitted)).Server);
+    }
+
+    [AvaloniaTheory]
     [InlineData("verified")]
     [InlineData("inconclusive")]
     [InlineData("network-changed")]
@@ -1164,7 +1218,7 @@ public sealed class SimpleConnectStatusTests
             }
 
             Assert.False(vm.IsConnecting);
-            if (scenario == "revoked")
+            if (scenario is "revoked" or "inconclusive" or "network-changed")
             {
                 Assert.Empty(starts);
                 Assert.False(vm.IsConnected);
@@ -1176,7 +1230,7 @@ public sealed class SimpleConnectStatusTests
             var submitted = Assert.Single(starts);
             Assert.True(vm.IsConnected);
             Assert.Equal(scenario == "verified" ? alternative.Name : preferred.Name, submitted.App.ActiveSubscriptionServer);
-            Assert.Equal(scenario is "inconclusive" or "network-changed" ? 1 : 0, fallbacks);
+            Assert.Equal(0, fallbacks);
             var saved = store.Load(AppPaths.ConfigYamlPath);
             if (scenario == "pinned")
             {
@@ -1185,8 +1239,9 @@ public sealed class SimpleConnectStatusTests
             }
             else
             {
-                Assert.Null(saved.App.SubscriptionPreference);
-                Assert.True(saved.Vless.AutoSelectBestServer);
+                Assert.True(saved.App.SubscriptionPreference?.IsAutomatic());
+                Assert.Equal(SubscriptionEntry.RowKey(alternative), saved.App.SubscriptionPreference?.RowKey);
+                Assert.False(saved.Vless.AutoSelectBestServer);
             }
             if (scenario == "verified")
             {

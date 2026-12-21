@@ -781,8 +781,11 @@ public partial class VpnEngine : IDisposable
                 ? "[VpnEngine] Forced full restart (structural change)"
                 : "[VpnEngine] Applying config via full restart");
 
+            // Generation can project subscriptions into an otherwise manual
+            // profile. Require traffic even without a single row ID to match.
+            verifyProxy |= VlessServersResolver.UsesSubscription(settings);
             // Resolve the control endpoint before retiring a live tunnel.
-            var controller = _healthMonitor != null || ConfirmServiceReplacement != null || verifySelection
+            var controller = _healthMonitor != null || ConfirmServiceReplacement != null || verifySelection || verifyProxy
                 ? ClashSingBoxApi.ReadLocalController(configJson) : ((Uri Endpoint, string? Secret)?)null;
             var tunnelInfo = new AcceptedTunnelInfo(settings, configJson, ActiveServerAddress, controller, result.ProxySources);
             if (verifyRoute?.Invoke(tunnelInfo) == false)

@@ -79,37 +79,9 @@ public sealed class StartupPipelineTests : IDisposable
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         lifetime.CancelAfter(TimeSpan.FromSeconds(15));
         var ct = lifetime.Token;
-        using var server = new TcpListener(ipv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback, 0);
-        if (ipv6) server.Server.DualMode = false;
-        server.Start();
-        var config = System.Text.Json.JsonSerializer.Serialize(new
-        {
-            experimental = new { clash_api = new
-            {
-                external_controller = $"{bind}:{((IPEndPoint)server.LocalEndpoint).Port}",
-                secret = "delay-fixture"
-            } }
-        });
-        var controller = ClashSingBoxApi.ReadLocalController(config);
+        using var server = new LoopbackDelayController(bind, ipv6, ct);
+        var controller = server.Controller;
         const string googleProbe = "http://www.gstatic.com/generate_204";
-        async Task ServeDelayAsync(string target, int timeoutMs = 5000, bool fail = false)
-        {
-            using var client = await server.AcceptTcpClientAsync(ct);
-            using var stream = client.GetStream();
-            using var reader = new StreamReader(stream, leaveOpen: true);
-            var request = await reader.ReadLineAsync(ct);
-            Assert.StartsWith("GET /proxies/proxy/delay?", request);
-            Assert.Contains("url=" + Uri.EscapeDataString(target), request);
-            Assert.Contains($"&timeout={timeoutMs} ", request);
-            var headers = new List<string>();
-            while (await reader.ReadLineAsync(ct) is { Length: > 0 } header) headers.Add(header);
-            Assert.Contains($"Host: {controller.Endpoint.Authority}", headers);
-            Assert.Contains("Authorization: Bearer delay-fixture", headers);
-            const string body = """{"delay":23}""";
-            var status = fail ? "504 Gateway Timeout" : "200 OK";
-            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
-                $"HTTP/1.1 {status}\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}"), ct);
-        }
 
         var settings = BuildBaseSettings(configMode: ipv6 ? "generated" : "Generated");
         settings.SingBox.ClashApi = "127.0.0.1:0";
@@ -138,26 +110,187 @@ public sealed class StartupPipelineTests : IDisposable
         try
         {
             var warmup = pipeline.ScheduleStartupProbes(401, settings, false, controller, ct);
-            if (dnstt) await ServeDelayAsync(DeepVerifyConstants.ProbeUrl, timeoutMs: 8000);
+            if (dnstt) await server.ServeDelayAsync(DeepVerifyConstants.ProbeUrl, timeoutMs: 8000);
             else if (automatic)
             {
-                await ServeDelayAsync(DeepVerifyConstants.ProbeUrl, fail: true);
+                await server.ServeDelayAsync(DeepVerifyConstants.ProbeUrl, fail: true);
                 Assert.Empty(host.ConnectedPids);
-                await ServeDelayAsync(DeepVerifyConstants.NoContentProbeUrl);
+                await server.ServeDelayAsync(DeepVerifyConstants.NoContentProbeUrl);
             }
-            else await ServeDelayAsync(googleProbe);
+            else await server.ServeDelayAsync(googleProbe);
             await warmup.WaitAsync(ct);
             Assert.Equal(401, Assert.Single(host.ConnectedPids));
 
             Assert.NotNull(host.PostStartProbe);
             var delayed = host.PostStartProbe(ct, () => true);
-            if (dnstt) await ServeDelayAsync(DeepVerifyConstants.ProbeUrl, timeoutMs: 8000, fail: true);
-            await ServeDelayAsync(automatic ? DeepVerifyConstants.ProbeUrl : googleProbe, timeoutMs: dnstt ? 6000 : 5000);
+            if (dnstt) await server.ServeDelayAsync(DeepVerifyConstants.ProbeUrl, timeoutMs: 8000, fail: true);
+            await server.ServeDelayAsync(automatic ? DeepVerifyConstants.ProbeUrl : googleProbe, timeoutMs: dnstt ? 6000 : 5000);
             var result = await delayed;
             Assert.False(result.IsDead);
             Assert.Equal(23, result.LastDelayMs);
         }
         finally { StartupPipeline.WarmupHttp = previousWarmup; }
+    }
+
+    [Theory]
+    [InlineData("ordinary")]
+    [InlineData("manual-pin")]
+    [InlineData("legacy-auto")]
+    [InlineData("projected")]
+    public async Task SubscriptionWarmup_UsesAcceptedControllerHttpsProbe(string selection)
+    {
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        lifetime.CancelAfter(TimeSpan.FromSeconds(15));
+        var ct = lifetime.Token;
+        using var server = new LoopbackDelayController("127.0.0.1", false, ct);
+        var settings = BuildSubscriptionSettings(selection);
+        if (selection == "projected")
+        {
+            Assert.Equal(1, await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: false, ct: ct));
+            settings = VpnEngine.CopySessionSettings(settings);
+            Assert.Equal("generated", settings.App.ConfigMode);
+            VlessServersResolver.Resolve(settings);
+        }
+        var host = new TestStartupHost();
+        var pipeline = new StartupPipeline(host, _store, new NullWindowsDnsHardening());
+        var direct = new FakeHttpClient().Setup("generate_204", "");
+        var previousWarmup = StartupPipeline.WarmupHttp;
+        StartupPipeline.WarmupHttp = direct;
+        try
+        {
+            var warmup = pipeline.ScheduleStartupProbes(401, settings, false, server.Controller, ct);
+
+            await server.ServeDelayAsync(DeepVerifyConstants.ProbeUrl, fail: true);
+            Assert.Empty(host.ConnectedPids);
+            Assert.DoesNotContain(host.Statuses,
+                status => status.StartsWith("Connected (", StringComparison.Ordinal));
+
+            await server.ServeDelayAsync(DeepVerifyConstants.NoContentProbeUrl);
+            await warmup.WaitAsync(ct);
+
+            Assert.Equal(401, Assert.Single(host.ConnectedPids));
+            Assert.Empty(direct.SentRequests);
+        }
+        finally { StartupPipeline.WarmupHttp = previousWarmup; }
+    }
+
+    [Fact]
+    public async Task SubscriptionWarmup_BothHttpsProbesFail_NeverConnectsAndStopsOnCancellation()
+    {
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        lifetime.CancelAfter(TimeSpan.FromSeconds(15));
+        var ct = lifetime.Token;
+        using var server = new LoopbackDelayController("127.0.0.1", false, ct);
+        var settings = BuildSubscriptionSettings("ordinary");
+        var host = new TestStartupHost();
+        var pipeline = new StartupPipeline(host, _store, new NullWindowsDnsHardening());
+        var direct = new FakeHttpClient().Setup("generate_204", "");
+        var previousWarmup = StartupPipeline.WarmupHttp;
+        StartupPipeline.WarmupHttp = direct;
+        try
+        {
+            var warmup = pipeline.ScheduleStartupProbes(401, settings, false, server.Controller, ct);
+
+            await server.ServeDelayAsync(DeepVerifyConstants.ProbeUrl, fail: true);
+            Assert.Empty(host.ConnectedPids);
+            await server.ServeDelayAsync(DeepVerifyConstants.NoContentProbeUrl, fail: true);
+            Assert.Empty(host.ConnectedPids);
+            await server.ServeDelayAsync(DeepVerifyConstants.ProbeUrl, fail: true);
+            Assert.Empty(host.ConnectedPids);
+            Assert.DoesNotContain(host.Statuses,
+                status => status.StartsWith("Connected (", StringComparison.Ordinal));
+
+            lifetime.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => warmup.WaitAsync(TestContext.Current.CancellationToken));
+            Assert.Empty(host.ConnectedPids);
+            Assert.Empty(direct.SentRequests);
+        }
+        finally { StartupPipeline.WarmupHttp = previousWarmup; }
+    }
+
+    private static AppSettings BuildSubscriptionSettings(string selection)
+    {
+        var settings = BuildBaseSettings("subscribe");
+        settings.App.RoutingMode = "split";
+        var active = MakeServer("active", "active.invalid");
+        var feed = new SubscriptionEntry { Enabled = true, Servers = [active] };
+        settings.App.Subscriptions = [feed];
+        settings.Vless.Servers = [active];
+        settings.Vless.ActiveServer = active.Name;
+        settings.SingBox.ClashApi = "127.0.0.1:0";
+        settings.SingBox.ClashApiSecret = "unused-edit";
+        switch (selection)
+        {
+            case "projected":
+            case "ordinary":
+                settings.App.ActiveSubscriptionServer = active.Name;
+                break;
+            case "manual-pin":
+                settings.App.ActiveSubscriptionServer = active.Name;
+                settings.App.SubscriptionPreference = new()
+                {
+                    FeedId = feed.Id,
+                    RowKey = SubscriptionEntry.RowKey(active),
+                };
+                break;
+            case "legacy-auto":
+                settings.App.ActiveSubscriptionServer = active.Name;
+                settings.Vless.AutoSelectBestServer = true;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(selection));
+        }
+        return settings;
+    }
+
+    private sealed class LoopbackDelayController : IDisposable
+    {
+        private readonly TcpListener _server;
+        private readonly CancellationToken _ct;
+
+        public (Uri Endpoint, string? Secret) Controller { get; }
+
+        public LoopbackDelayController(string bind, bool ipv6, CancellationToken ct)
+        {
+            _ct = ct;
+            _server = new TcpListener(ipv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback, 0);
+            if (ipv6) _server.Server.DualMode = false;
+            _server.Start();
+            var config = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                experimental = new
+                {
+                    clash_api = new
+                    {
+                        external_controller = $"{bind}:{((IPEndPoint)_server.LocalEndpoint).Port}",
+                        secret = "delay-fixture"
+                    }
+                }
+            });
+            Controller = ClashSingBoxApi.ReadLocalController(config);
+        }
+
+        public async Task ServeDelayAsync(string target, int timeoutMs = 5000, bool fail = false)
+        {
+            using var client = await _server.AcceptTcpClientAsync(_ct);
+            using var stream = client.GetStream();
+            using var reader = new StreamReader(stream, leaveOpen: true);
+            var request = await reader.ReadLineAsync(_ct);
+            Assert.StartsWith("GET /proxies/proxy/delay?", request);
+            Assert.Contains("url=" + Uri.EscapeDataString(target), request);
+            Assert.Contains($"&timeout={timeoutMs} ", request);
+            var headers = new List<string>();
+            while (await reader.ReadLineAsync(_ct) is { Length: > 0 } header) headers.Add(header);
+            Assert.Contains($"Host: {Controller.Endpoint.Authority}", headers);
+            Assert.Contains("Authorization: Bearer delay-fixture", headers);
+            const string body = """{"delay":23}""";
+            var status = fail ? "504 Gateway Timeout" : "200 OK";
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
+                $"HTTP/1.1 {status}\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}"), _ct);
+        }
+
+        public void Dispose() => _server.Dispose();
     }
 
     [Fact]

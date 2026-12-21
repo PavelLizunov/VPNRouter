@@ -250,5 +250,9 @@ function Start-Process {
 
     'Windows publisher: 5 publication cases, failure relaunch under unlocked state, cross-process contention, and lock held during copy then released passed.'
 } finally {
+    # The corrupt-copy case interrupts recursive enumeration. Windows PowerShell
+    # can retain its directory handle until the enumerator is finalized.
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
     [IO.Directory]::Delete($InstallDir, $true)
 }

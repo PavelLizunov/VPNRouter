@@ -1105,6 +1105,61 @@ public sealed class VpnEngineHotReloadLifecycleTests
             System.Reflection.BindingFlags.NonPublic)!.GetValue(engine));
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    public async Task SubscriptionReconnectRequiresProxyTrafficBeforeCommit(bool pinned, bool backupResponds, bool projected)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The fake process runner drives the Windows lifecycle.");
+        var (engine, _, handles, _, _, settings, cleanup) = await StartHappyPathAsync(isolatedProfile: true);
+        using var fixture = cleanup;
+        var original = Assert.IsType<AcceptedTunnelInfo>(engine.AcceptedTunnel);
+        var backup = Assert.Single(SettingsLoader.Copy(settings).Vless.Servers);
+        backup.Name = "backup";
+        backup.Server = "10.0.0.2";
+        var feed = new SubscriptionEntry { Url = "https://fixture.invalid/reconnect", Servers = [backup] };
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.ActiveSubscriptionId = feed.Id;
+        settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(backup);
+        settings.App.ActiveSubscriptionServer = backup.Name;
+        if (pinned)
+            settings.App.SubscriptionPreference = new() { FeedId = feed.Id, RowKey = settings.App.ActiveSubscriptionRow };
+        if (projected)
+        {
+            Assert.Equal(1, await SubscriptionResolver.ResolveAsync(settings, false, ct: TestContext.Current.CancellationToken));
+            Assert.Equal("generated", settings.App.ConfigMode);
+        }
+        else VlessServersResolver.Resolve(settings);
+
+        using var handler = new ConfigSanityCheckTests.MockHandler([
+            () => new HttpResponseMessage(System.Net.HttpStatusCode.GatewayTimeout),
+            () => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(backupResponds ? """{"delay":18}""" : """{"delay":0}""")
+            }]);
+        using var http = new HttpClient(handler);
+        var field = typeof(VpnEngine).GetField("_sanityCheck",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        using var previous = (ConfigSanityCheck?)field.GetValue(engine);
+        field.SetValue(engine, new ConfigSanityCheck(httpClient: http));
+        var result = await engine.ApplyWithOutcomeAsync(settings, TestContext.Current.CancellationToken, forceRestart: true);
+
+        Assert.Equal(backupResponds ? TunnelApplyOutcome.Applied : TunnelApplyOutcome.RolledBack, result);
+        Assert.Equal(2, handler.Calls);
+        Assert.All(handler.Requests, request =>
+        {
+            Assert.Equal("/proxies/proxy/delay", request.AbsolutePath);
+            Assert.Contains("url=https://", Uri.UnescapeDataString(request.Query), StringComparison.Ordinal);
+        });
+        Assert.True(engine.HasActiveTunnel);
+        Assert.False(handles[^1].HasExited);
+        if (backupResponds) Assert.Equal(backup.Name, engine.AcceptedTunnel!.Server.Name);
+        else Assert.Same(original, engine.AcceptedTunnel);
+    }
+
+    [Theory]
     [InlineData("confirmed", 4)]
     [InlineData("rollback", 5)]
     [InlineData("pinned", 1)]

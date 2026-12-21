@@ -205,7 +205,8 @@ public partial class MainWindowViewModel
 
     [RelayCommand]
     private Task ToggleConnectionAsync() =>
-        !IsConnected && SimpleServerPreference != null && (IsSubscribeMode || SelectedTabIndex is not (0 or 1))
+        !IsConnected && ((SimpleServerPreference != null && (IsSubscribeMode || SelectedTabIndex is not (0 or 1))) ||
+            (IsSubscribeMode && AutoSelectBestServer && CanPickSimpleSubscriptionServer))
             ? PrepareSubscriptionConnectionAsync(useSimpleInput: false)
             : ToggleConnectionCoreAsync(null, manual: true);
 

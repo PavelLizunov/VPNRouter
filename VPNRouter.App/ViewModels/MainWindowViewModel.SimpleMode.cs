@@ -1045,6 +1045,12 @@ public partial class MainWindowViewModel
                     FailPreparation(Strings.SmpTurnRelayChainRequired);
                     return null;
                 }
+                // A legacy Auto pool has no scoped choice. Admit it to the same
+                // verification and retry path, keeping dedicated routes intact.
+                var legacyAuto = preference == null && submitted.Vless.AutoSelectBestServer &&
+                    !SubscriptionChainSelection.RequiresMatchingSuccessor(preferred) &&
+                    SubscriptionServerPreference.CanAutoSelect(preferred);
+                automatic |= legacyAuto;
                 StatusText = IsRussian ? "Подбираем рабочий сервер…" : "Finding a working server…";
                 VlessServerEntry? chosen = preferred;
                 if (submitted.App.SuperStrictMode)
@@ -1070,9 +1076,9 @@ public partial class MainWindowViewModel
                 {
                     bool CanUseVerification() => Preparing() && revision == _routingSettingsRevision && choiceUnchanged();
                     var cachedMeasurement = _autoPickResult;
-                    var verified = !retrying && automatic && CanUseVerification() && AutoPickResult != null &&
+                    var verified = !retrying && preference != null && automatic && CanUseVerification() && AutoPickResult != null &&
                         cachedMeasurement is not null &&
-                        preference!.Preferred(submitted.App) is { } cachedRow &&
+                        preference.Preferred(submitted.App) is { } cachedRow &&
                         cachedRow.Feed.Id == preference.FeedId &&
                         SubscriptionEntry.RowKey(cachedRow.Server) == preference.RowKey
                             ? cachedRow.Server
@@ -1126,7 +1132,7 @@ public partial class MainWindowViewModel
                             preferred, submitted.App.ConnectionIntent, Preparing, cancelToken);
                 }
                 if (!Preparing() || preference != SimpleServerPreference ||
-                    (preference != null && (revision != _routingSettingsRevision || !choiceUnchanged()))) return null;
+                    ((preference != null || legacyAuto) && (revision != _routingSettingsRevision || !choiceUnchanged()))) return null;
                 if (RejectRevokedCache()) return null;
                 if (chosen == null)
                 {
@@ -1171,6 +1177,7 @@ public partial class MainWindowViewModel
                         row.Name == chosen.Name && SubscriptionEntry.RowKey(row.SourceEntry) == rowKey);
                     if (winner != null)
                     {
+                        if (legacyAuto) AutoSelectBestServer = false;
                         ApplySmartConnectSelection(chosen, winner, automaticPreference);
                         if (automatic && newlyVerified is { } pick &&
                             IsCurrentAutoPickNetwork(pick.Network, null) &&
