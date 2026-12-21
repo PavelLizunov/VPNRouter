@@ -34,3 +34,6 @@ Independent review found an additional service and CLI case. SubscriptionResolve
 ## Windows fixture cleanup
 
 At 6dd66bb5 all 12 hosted checks passed, including Windows 6088 passed / 53 skipped and Linux 5810 passed / 126 skipped plus the isolated screenshot. Neon found no remaining blocker in the product diff. WINBRAT had 8 logical CPUs at 3%, 3368 MiB RAM free, pagefile 687 MiB used, 128 GiB disk free, no conflicting jobs and SDK 10.0.404. The Release build passed. Full run had 6217 passes, 53 skips and one failure at the final recursive cleanup of Test-WindowsUpdatePublisher.ps1. The maintenance subset reproduced the failure. Three isolated fixture runs all printed the final success marker before the cleanup failure and left empty directories. Limit the change to transient directory-not-empty failures in the two fixture cleanups. Retain all publication checks and propagate persistent cleanup failures. Repeat the fixture and full tests.
+
+
+The first retry at 6893c0da still failed twice on WINBRAT. The already disappearing release subdirectory reported access denied, leaving only an empty root. Limit retries to these two observed Windows errors, with a final hard failure. No product or assertion changes.

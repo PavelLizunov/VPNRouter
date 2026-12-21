@@ -17,10 +17,11 @@ function Remove-PublisherFixture([string]$Path) {
         try {
             [IO.Directory]::Delete($Path, $true)
             return
-        } catch [IO.IOException] {
-            # ERROR_DIR_NOT_EMPTY. Never hide a persistent or unrelated error.
-            if (($_.Exception.GetBaseException().HResult -band 0xffff) -ne 145 -or $attempt -ge 5) { throw }
-            Start-Sleep -Milliseconds 100
+        } catch [IO.IOException], [UnauthorizedAccessException] {
+            # A delete-pending child can report access denied or directory not empty.
+            $code = $_.Exception.GetBaseException().HResult -band 0xffff
+            if ($code -notin 5, 145 -or $attempt -ge 8) { throw }
+            Start-Sleep -Milliseconds 250
         }
     }
 }
