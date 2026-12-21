@@ -27,6 +27,14 @@ public static partial class Strings
     internal const string ReportsSampleJson = """
         {"schema":1,"node":"37fcff24bf62035b2b08020afc08b4fecd4fcffce57ab23518e3561ff0fe76b9","protocol":"vless","route":"direct","result":"verified"}
         """;
+    internal static string ReportsRetryOff => Ru
+        ? "Отчёты · Повторите отключение"
+        : "Connection reports · Retry turning off";
+    internal static string AndroidReportsExample => Ru
+        ? "Пример отчёта на Android · VPN подключён, передача данных не проверена"
+        : "Example Android report · VPN connected, data transfer unverified";
+    internal static string AndroidReportsSampleJson => ReportsSampleJson.Replace(
+        "\"verified\"", "\"unverified\"", StringComparison.Ordinal);
     internal static string ReportsResetError => Ru
         ? "Сброс настроек отменён. Не удалось сохранить отключение отчётов. Повторите сброс до перезапуска приложения."
         : "Settings reset cancelled. The app could not save the change to turn reports off. Retry the reset before restarting the app.";

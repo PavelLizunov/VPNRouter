@@ -16,6 +16,19 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A dispatch-time preference lookup can credit the preferred row even if the generated proxy picks another member. Require a single matching generated leaf and avoid retaining an entry on the Activity.
+- [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A local network outage or an ambiguous path error cannot identify a failed node. Drop errors and interrupted attempts, require an exact live service event for establishment.
+- [x] **P3** - RESOLVED in PR #832 source after Android UI review at da080994. Rebuilding Advanced on theme change can hide the failed revocation retry label.
+
+- [x] **P2** - RESOLVED in PR #832 Android UI source after integration on c45b39e0. The shared desktop sample shows a verified HTTPS result. Android currently observes only tunnel establishment and needs an unverified example.
+
+- [x] **P2** - RESOLVED in PR #832 Android UI source after integration on c45b39e0. Back could leave the reports sheet open and dismiss the Advanced screen underneath. Close the top sheet first.
+- [x] **P2** - RESOLVED in PR #832 Android UI source after integration on c45b39e0. A second tap on the changing consent action can reverse revocation. Guard the open and action taps, and keep failed revocation visible after dismissal.
+- [x] **P2** - RESOLVED in PR #832 Android UI source after integration on c45b39e0. The initial Simple row was below the editor, inside the server picker card whose child order is pinned. Keep it beside Connect and preserve the existing picker. Fixed sheet headings and footers could crowd out the disclosure on short screens.
+
+- [x] **P2** - RESOLVED in PR #832 Android source after integration on c45b39e0. The usual SetBool uses Apply without a durability result. A failed SharedPreferences commit can also leave the proposed enable in memory. Require a checked commit, remove the flag on failed enable and keep the current sender off.
+- [x] **P3** - RESOLVED in PR #832 test accounting on c45b39e0. Earlier Linux totals included 126 skipped cases as passes. Record actual TRX counts separately.
+
 - [x] **P2** - RESOLVED in PR #832 source after Linux CI at 7a4ceb96. Both Escape and Enter dispose the consent dialog on key down. Send key up only to a still-visible dialog and always check that consent stayed off.
 
 - [x] **P2** - RESOLVED in PR #832 desktop tests after integration at 6b466ed8. StopUnix could not retire the injected live handle without a TUN lock. The fixture now models an isolated lease and fake child exit on session cancellation without acquiring a machine lock.

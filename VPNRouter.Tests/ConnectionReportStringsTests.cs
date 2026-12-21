@@ -23,6 +23,8 @@ public sealed class ConnectionReportStringsTests
             Assert.Contains("IP", Strings.ReportsNetwork);
             Assert.Contains("UTC", Strings.ReportsNetwork);
             Assert.Contains("HTTPS", Strings.ReportsExample);
+            Assert.Contains(language == "en" ? "unverified" : "не проверена", Strings.AndroidReportsExample);
+            Assert.Contains(language == "en" ? "Retry" : "Повторите", Strings.ReportsRetryOff);
             if (language == "en") Assert.Contains("pending and in-flight", Strings.ReportsStop);
             Assert.NotEqual(Strings.ReportsSaveError(true), Strings.ReportsSaveError(false));
         }
@@ -40,5 +42,8 @@ public sealed class ConnectionReportStringsTests
         Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("192.0.2.1"u8)),
             payload.GetProperty("node").GetString());
         Assert.Equal("verified", payload.GetProperty("result").GetString());
+        using var android = JsonDocument.Parse(Strings.AndroidReportsSampleJson);
+        Assert.Equal("unverified", android.RootElement.GetProperty("result").GetString());
+        Assert.Equal(payload.GetProperty("node").GetString(), android.RootElement.GetProperty("node").GetString());
     }
 }

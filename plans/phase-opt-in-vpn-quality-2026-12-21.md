@@ -7,7 +7,7 @@
 - Risk: HIGH for privacy and trust. The feature sends a network request about a connection. Controls: explicit opt-in off by default, fixed payload and endpoint, no extra probes, no connection-path dependency, fail-closed consent.
 - Blast radius: `VPNRouter.Core` report policy, consent, tracker and fixed HTTP sender; desktop ViewModel, menu and diagnostics UI; Android storage, menu, diagnostics and lifecycle observers; bilingual strings; privacy/public docs; focused, VM, screenshot and Android tests.
 - Rollback: revert the implementation commits and ship a replacement build. The feature is off by default and keeps no user profile data. Deleting the device-local consent file (desktop) or preference key (Android) removes its only state. Subscription, server, tunnel and routing settings are untouched.
-- Phase status: Desktop integration. Core passed 12/12 checks at `c52dd8f0`.
+- Phase status: Android integration. Desktop passed 12/12 checks at `c45b39e0`.
 
 ## Why
 
@@ -301,11 +301,46 @@ Acceptance scenario matrix to implement and verify:
   exhaustion, a successful fallback, user cancellation, a network change and
   a local launch timeout. An isolated fake lease exercises teardown without
   acquiring the system lock. The assertions check the last reported route.
-- Linux Release at `7a4ceb96` built and passed 6,158 of 6,160 tests.
+- Linux Release at `7a4ceb96` built with 6,032 tests passed, 126 skipped and two failed.
   The TRX for job 157062684896 showed both failures in the keyboard
   consent test. Escape and Enter closed the modal on key down. Guard the
   synthetic key release and keep the consent, persistence and HTTP assertions.
-  No application code changed in this fix. Exact-revision CI is pending.
+  No application code changed in this fix.
+- Desktop `c45b39e0` passed 12/12 checks. The Linux TRX recorded 6,034 passed,
+  126 skipped and zero failed. All 199 connection report cases passed, including
+  both keyboard actions and the five manual retry scenarios. Reviewed 16 Windows
+  headless images from run 50885423450 in both languages. The status is visible
+  in both modes. The narrow modal keeps confirmation and dismissal visible,
+  with long text scrollable. The 320 px warning and retry fit. These are
+  synthetic screenshots. A live client and production POST were not exercised.
+- Android uses one process-wide sender across Activity recreation. Its private
+  boolean is absent by default and written with a checked commit. A failed
+  enable removes the in-memory preference, and a failed disable still revokes
+  permission for the current session. Server selection reset leaves the choice
+  alone. Clearing app data removes consent. Tests cover a missing or invalid
+  preference, failed writes and profile imports with a foreign consent field.
+- Android places the status under Connect in Simple mode and above the
+  Advanced connection controls. The shared Diagnostics menu opens the same
+  disclosure. Back dismisses it before the underlying screen. The action uses
+  a dedicated double-tap guard. Failed revocation keeps a retry label on both
+  screens. The Android sample shows an unverified connection. The keyboard
+  temporarily hides the status rows to leave room for the editor.
+- The Android UI review at `da080994` found a missing retry label after a
+  theme change. Rebuilt controls now use the same state as the visible sheet.
+- A manual Android click starts a report only with prior consent. The existing
+  config build matches a single generated proxy to its bound subscription
+  entry. The Activity retains no extra server entry. Paired paths, selectors,
+  multiple proxy routes, errors, selection changes and retries are skipped.
+  The same live service command, state event and tunnel session are required
+  for an unverified result. Android does not infer transfer or failure from
+  an established tunnel, shared counters or a local network outage.
+- Independent Android source review at `d2289f10` found no remaining
+  blocking issue. Importing a new or edited subscription URL can also start
+  a connection after the asynchronous refresh. This shared import/QR path
+  intentionally stays silent. A subsequent explicit Connect on the saved
+  subscription is eligible. Static checks covered XML, 34 source-order
+  groups, profile export isolation, whitespace and the staged secret scan.
+  Android compilation, executable tests and device checks are pending.
 - The corresponding server PR #439 passed all 15 checks at `45e556a0`.
   The public proxy and deployment remain unverified. No live report was sent.
 - Follow-ups include client integration, independent review of the end-to-end

@@ -133,15 +133,18 @@ public partial class AndroidApp
                 if (command == null || !TrySaveServerInput(command)) return;
             }
 
-            activity.RequestConnect(command);
+            activity.RequestConnect(command, manual: sender != null);
         }
     }
 
-    private void OnIntentChanged(AndroidTunnelEvent owner, bool connected) =>
+    private void OnIntentChanged(AndroidTunnelEvent owner, bool connected)
+    {
+        ObserveManualConnectIntent(owner, connected);
         PaintCurrentTunnelState(owner, () =>
         {
             if (!MainActivity.IsPreparing(owner)) UpdateConnectionState(connected, owner);
         });
+    }
 
     private static void PaintCurrentTunnelState(AndroidTunnelEvent owner, Action paint, Func<AndroidTunnelEvent?>? read = null)
     {

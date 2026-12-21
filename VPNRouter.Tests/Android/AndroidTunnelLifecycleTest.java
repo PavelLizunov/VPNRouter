@@ -16,6 +16,7 @@ public final class AndroidTunnelLifecycleTest {
         serviceChecksSwitchAndRestoreBeforePublishing();
         tileOpeningAndRestoreUseTheCurrentSelection();
         startupRecoveryMustPreserveSavedProfiles();
+        reportsRequireAnExplicitLocalChoice();
         alwaysOnStatusRequiresOwnedNegativeAndRefreshesHome();
         restoreInvalidatedDuringPreflightCannotClaimOrPublish(true);
         restoreInvalidatedDuringPreflightCannotClaimOrPublish(false);
@@ -30,6 +31,27 @@ public final class AndroidTunnelLifecycleTest {
         onlyTheSessionWithAnOpenDescriptorIsReady();
         lateTunWaitsForMainClose();
         statsReconnectOnlyForTheCurrentGeneration();
+    }
+
+    private static void reportsRequireAnExplicitLocalChoice() throws IOException {
+        Path android = Path.of(System.getenv().getOrDefault("GITHUB_WORKSPACE", "."), "VPNRouter.Android");
+        String layout = Files.readString(android.resolve("AndroidApp.axaml.cs"));
+        String advanced = Files.readString(android.resolve("AndroidApp.AdvancedShell.cs"));
+        String sheet = Files.readString(android.resolve("AndroidApp.QualityReports.cs"));
+        String back = Files.readString(android.resolve("AndroidApp.Back.cs"));
+        requireOrdered(layout, "_ctaDisconnect, BuildQualityReportsRow(advanced: false)",
+                "BuildQualityReportsOverlay()", "Localization.MenuSectionDiagnostics",
+                "_menuExportDiagItem, qualityReportsItem");
+        requireOrdered(advanced, "BuildQualityReportsRow(advanced: true)", "qualityReports, connectRow");
+        requireOrdered(back, "if (CloseQualityReportsSheet()) return true;", "CloseAdvancedShell();");
+        requireOrdered(sheet, "_reportsActionButton.Click += OnQualityReportsActionClicked;",
+                "private void OnQualityReportsActionClicked(", "_qualityReportsOverlay?.IsVisible != true",
+                "!AcceptTap(_reportTaps)", "SaveQualityReportsConsent(target)");
+        require(sheet.indexOf("SaveQualityReportsConsent(") == sheet.lastIndexOf("SaveQualityReportsConsent("),
+                "only the explicit action can change report consent");
+        String share = Files.readString(android.resolve("AndroidConfigShare.cs"));
+        require(!share.contains("ReportConsent") && !share.contains("QualityReports") &&
+                !share.contains("quality_reports_opt_in"), "profile sharing must leave device consent alone");
     }
 
     private static void startupRecoveryMustPreserveSavedProfiles() throws IOException {
@@ -127,7 +149,7 @@ public final class AndroidTunnelLifecycleTest {
                 "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, customSource))",
                 "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet, out var source,",
                 "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly,",
-                "restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources)",
+                "restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources, reportTarget)",
                 ".PutExtra(ExtraColdStartOnly, coldStartOnly)");
         String imported = builder.substring(builder.indexOf("internal static string BuildConfigJsonFromCustom("));
         requireOrdered(imported, "CreateAndroidSettings(\"custom\")",
@@ -213,7 +235,7 @@ public final class AndroidTunnelLifecycleTest {
         require(libbox.contains("options.setCommandServerListenPort(0);"), "Native status socket must remain private");
 
         requireOrdered(activity, "if (configMode == \"custom\")", "DispatchTunnelStart(command, configJson, coldStartOnly, customSource)",
-                "restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources)",
+                "restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources, reportTarget)",
                 ".PutExtra(ExtraProbeManagedDnstt, probeManagedDnstt)");
         requireOrdered(source, "intent.getBooleanExtra(EXTRA_PROBE_MANAGED_DNSTT, false)",
                 "pendingProbeManagedDnstt = probeManagedDnstt;",
@@ -266,7 +288,8 @@ public final class AndroidTunnelLifecycleTest {
                 ".PutExtra(AndroidStorage.UiCommandKey, command)", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;",
                 "AndroidVerifiedNetwork.TryDispatch(verifiedNetwork, ReadAutoPickNetwork",
                 "AndroidStorage.TryDispatchPreparedConnect(command, configSources, () =>",
-                "StartForegroundService(intent)", "RetryVerifiedConnect(command)");
+                "StartForegroundService(intent)", "else StartService(intent);",
+                "AndroidApp.OnManualConnectDispatched(command, reportTarget);", "RetryVerifiedConnect(command)");
         require(activity.contains("ExtraVerifiedNetwork = \"verified_network\"")
                 && source.contains("EXTRA_VERIFIED_NETWORK = \"verified_network\""), "verified network keys differ");
         requireOrdered(dispatch, "intent.getLongExtra(EXTRA_VERIFIED_NETWORK, 0L)", "pendingConfigJson = cfg;", "}, verifiedNetwork);");
@@ -334,13 +357,19 @@ public final class AndroidTunnelLifecycleTest {
                 "AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput())",
                 "AndroidStorage.SubscriptionToRefresh(input)", "await ApplyScannedSubscriptionUrlAsync(subscriptionUrl);",
                 "if (edited)", "command = ReserveConnectCommand();", "!TrySaveServerInput(command)",
-                "activity.RequestConnect(command);");
+                "activity.RequestConnect(command, manual: sender != null);");
+        requireOrdered(activity, "internal void RequestConnect(string? reserved, bool manual = false)",
+                "if (manual) AndroidApp.OnManualConnectRequested(command);", "VpnService.Prepare(this)");
+        requireOrdered(activity, "private static void PresentTunnelError(", "AndroidApp.OnManualConnectInterrupted(owner.Command);",
+                "SetIntent(true, owner);");
+        requireOrdered(activity, "private void RetryVerifiedConnect(", "AndroidApp.OnManualConnectInterrupted(command);",
+                "StartTunnelService(command);");
         requireOrdered(activity, "await app.PrepareSubscriptionConnectAsync(command);",
                 "verifiedNetwork = network;", "return error;",
                 "await AndroidSubscriptionRefresh.PrepareAndResolveAsync(PrepareSubscriptionAsync,",
                 "() => AndroidStorage.IsCurrentUiCommand(command)", "() => AndroidStorage.GetActiveServer(command)",
                 "if (resolved is null) return;", "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet,",
-                "restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources)");
+                "restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources, reportTarget)");
         String refresh = Files.readString(root.resolve("VPNRouter.Android/AndroidSubscriptionRefresh.cs"));
         requireOrdered(refresh, "Task<VlessServerEntry?> PrepareAndResolveAsync(", "var error = await prepare();",
                 "if (!current()) return null;", "if (error != null)", "rejected(error);", "return null;", "var row = resolve();");

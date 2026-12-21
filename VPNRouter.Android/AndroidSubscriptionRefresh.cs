@@ -1018,8 +1018,33 @@ internal static class AndroidSubscriptionRefresh
         ReadRetainedManualUri(read) == null && ServerUriParser.TryParse(read(ManualUri) ?? string.Empty) is { } manual
             ? RowIdentity(manual) : null;
 
+    // A preferred server is not evidence of the member used by a selector.
+    // Match the generated proxy leaf against the very same prepared feed snapshot.
+    private static ConnectionReportTarget? ReportTarget(SingBoxConfig config, VlessServerEntry selected,
+        List<SubscriptionEntry> subscriptions, FeedSource? origin)
+    {
+        if (origin == null || string.IsNullOrWhiteSpace(origin.Id) || selected.DirectIpv6 != null ||
+            selected.Dnstt != null || config.Outbounds.Any(row => row.Tag == "proxy-udp")) return null;
+        var proxies = config.Outbounds.Where(row => row.Tag == "proxy").ToList();
+        var endpoints = (config.Endpoints ?? []).Where(row => row.Tag == "proxy").ToList();
+        if (proxies.Count + endpoints.Count != 1) return null;
+        if (proxies.Count == 1)
+        {
+            var proxy = proxies[0];
+            if (proxy.Type is "urltest" or "selector" || !ReferenceEquals(proxy.SourceServer, selected)) return null;
+        }
+        else if (!ReferenceEquals(endpoints[0].SourceServer, selected)) return null;
+
+        var feeds = subscriptions.Where(item => item?.Id == origin.Id).ToList();
+        if (feeds.Count != 1 || feeds[0] is not { Enabled: true, CacheRejected: false, Servers: not null } feed ||
+            feed.Url != origin.Url || !feed.Servers.Contains(selected)) return null;
+        var identity = RowIdentity(selected);
+        if (feed.Servers.Count(row => row != null && RowIdentity(row) == identity) != 1) return null;
+        return ConnectionReportTarget.TryCreate(feed.Url, selected, viaIpv6: false);
+    }
+
     internal static Func<SingBoxConfig, string> CaptureSources(VlessServerEntry selected,
-        List<SubscriptionEntry> subscriptions, Func<string, string?> read)
+        List<SubscriptionEntry> subscriptions, Func<string, string?> read, Action<ConnectionReportTarget?>? captureTarget = null)
     {
         SelectedSources.TryGetValue(selected, out var origin);
         bool explicitManual = IsExplicitManual(read);
@@ -1034,8 +1059,21 @@ internal static class AndroidSubscriptionRefresh
                 retainedSource = CacheSource(url) + ":" + route;
         }
 
+        if (captureTarget != null)
+        {
+            try
+            {
+                if (retained != null || ReadMode(read) != "subscribe") captureTarget = null;
+            }
+            catch { captureTarget = null; }
+        }
         return config =>
         {
+            if (captureTarget != null)
+            {
+                try { captureTarget(ReportTarget(config, selected, subscriptions, origin)); }
+                catch { /* Reports must never block VPN configuration. */ }
+            }
             var sources = new HashSet<string>(StringComparer.Ordinal);
             var cached = subscriptions.OfType<SubscriptionEntry>().SelectMany(feed =>
                 (feed.Servers ?? []).OfType<VlessServerEntry>().Select(row => new FeedRow(feed, row))).ToLookup(item => item.Row);

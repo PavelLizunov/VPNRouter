@@ -479,6 +479,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
 
     protected override void OnDestroy()
     {
+        AndroidApp.OnManualConnectCanceled();
         BackRequested -= OnBackRequested;
         _profileConfirmation?.Dismiss();
         _profileConfirmation = null;
@@ -775,6 +776,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     private static void PresentTunnelError(Context? context, AndroidTunnelEvent owner, string message, bool previousActive)
     {
         if (owner.SelectionSuperseded || ReadTunnelEvent() != owner) return;
+        AndroidApp.OnManualConnectInterrupted(owner.Command);
         if (AndroidStorage.HasConfirmedTunnel() || (previousActive && owner.Session != null &&
             VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel()))
         {
@@ -820,7 +822,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
 
     public void RequestConnect() => RequestConnect(null);
 
-    internal void RequestConnect(string? reserved)
+    internal void RequestConnect(string? reserved, bool manual = false)
     {
         if (!ReferenceEquals(Instance, this)) return;
         if (reserved != null && !AndroidStorage.IsCurrentUiCommand(reserved)) return;
@@ -842,6 +844,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         }
         if (!AndroidStorage.IsCurrentUiCommand(command)) return;
         _connectingCommand = command;
+        if (manual) AndroidApp.OnManualConnectRequested(command);
         ConnectPreparing?.Invoke(requested);
         if (!_consentGate.OpenOrQueue(command)) return;
 
@@ -865,6 +868,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
 
     public void RequestDisconnect()
     {
+        AndroidApp.OnManualConnectCanceled();
         global::Android.Util.Log.Info("VpnRouter", "Phase 1.D: Disconnect requested by UI");
         var intent = new Intent()
             .SetClassName(PackageName!, "com.ninitux.vpnrouter.VpnRouterService")
@@ -1293,6 +1297,9 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         global::Android.Util.Log.Info("VpnRouter",
             $"Phase 1.H: using server {label} ({entry.Server}:{entry.Port})");
 
+        ConnectionReportTarget? reportTarget = null;
+        Action<ConnectionReportTarget?>? captureTarget = AndroidApp.ShouldCaptureReportTarget(command)
+            ? target => reportTarget = target : null;
         string configSources = string.Empty;
         string? restoreSource;
         try
@@ -1300,7 +1307,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             (configJson, restoreSource) = await System.Threading.Tasks.Task.Run(() =>
             {
                 var json = AndroidConfigBuilder.BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet, out var source,
-                    sources => configSources = sources);
+                    sources => configSources = sources, captureTarget);
                 return (json, source);
             });
             if (!AndroidStorage.IsCurrentUiCommand(command)) return;
@@ -1332,12 +1339,13 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         }
 
         origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly,
-            restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources));
+            restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources, reportTarget));
     }
 
     private void RetryVerifiedConnect(string command, string? serviceEvent = null)
     {
         if (!ReferenceEquals(Instance, this) || !AndroidStorage.IsCurrentUiCommand(command)) return;
+        AndroidApp.OnManualConnectInterrupted(command);
         if (_networkRetriedCommand == command)
         {
             if (serviceEvent != null && serviceEvent == _networkRetryEvent) return;
@@ -1351,7 +1359,8 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     }
 
     private void DispatchTunnelStart(string command, string configJson, bool coldStartOnly, string? restoreSource,
-        bool probeManagedDnstt = false, AndroidVerifiedNetwork? verifiedNetwork = null, string configSources = "")
+        bool probeManagedDnstt = false, AndroidVerifiedNetwork? verifiedNetwork = null, string configSources = "",
+        ConnectionReportTarget? reportTarget = null)
     {
         if (!AndroidStorage.IsCurrentUiCommand(command)) return;
 
@@ -1377,6 +1386,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
                 {
                     if (Build.VERSION.SdkInt >= BuildVersionCodes.O) StartForegroundService(intent);
                     else StartService(intent);
+                    AndroidApp.OnManualConnectDispatched(command, reportTarget);
                 });
             })) RetryVerifiedConnect(command);
         }

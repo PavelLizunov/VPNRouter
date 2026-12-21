@@ -19,6 +19,19 @@ public static class AndroidStorage
 {
     private const string PrefsName = "vpnrouter_settings";
 
+    // Device consent is deliberately outside the shareable VPN settings and selection keys.
+    internal static AndroidReportConsent ReportConsent { get; } = new(GetBool, CommitReportConsent);
+
+    private static bool CommitReportConsent(string key, bool enabled)
+    {
+        var prefs = Application.Context.GetSharedPreferences(PrefsName, FileCreationMode.Private);
+        using var editor = prefs?.Edit();
+        if (editor == null) return false;
+        if (enabled) editor.PutBoolean(key, true);
+        else editor.Remove(key);
+        return editor.Commit();
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -593,14 +606,14 @@ public static class AndroidStorage
             key => prefs.GetString(key, null), GetSubscriptions, GetDpiBypassMode()));
 
     internal static (string? RestoreSource, Func<SingBoxConfig, string> DescribeSources) PrepareServerPool(
-        VlessConfig config, VlessServerEntry selected) =>
+        VlessConfig config, VlessServerEntry selected, Action<ConnectionReportTarget?>? captureTarget = null) =>
         WithCommandPreferences(prefs =>
         {
             string? Read(string key) => prefs.GetString(key, null);
             var subscriptions = GetSubscriptions();
             var source = AndroidSubscriptionRefresh.PreparePool(config, selected, GetServers(), subscriptions,
                 GetConfigMode(), Read, JsonOptions, GetAutoSelectBestServer());
-            return (source, AndroidSubscriptionRefresh.CaptureSources(config.Servers[0], subscriptions, Read));
+            return (source, AndroidSubscriptionRefresh.CaptureSources(config.Servers[0], subscriptions, Read, captureTarget));
         });
 
     internal static bool TryDispatchPreparedConnect(string command, string sources, Action dispatch) =>
