@@ -16,13 +16,22 @@ When enabled, a manual connection using a recognized official subscription
 can produce one HTTPS POST to `https://ninitux.com/api/v1/vpnrouter/quality`.
 The five fields are the schema version, a server code (SHA-256 of the VPN
 server's public IPv4 address), protocol, route (direct, relay or IPv6), and
-result (verified, failed or unverified). Verified means an existing HTTPS
-check succeeded through that VPN route. Background bytes alone do not count.
-The code lets the
-operator recognize the VPN server. No subscription URL, credential, device
+result (verified, failed or unverified). The code lets the operator recognize
+the VPN server. No subscription URL, credential, device
 or account identifier, site history, traffic content, logs or free text
 is included. Third-party profiles, automatic reconnects, cancelled attempts
 and ambiguous routes are skipped. The feature adds no connectivity probes.
+
+On desktop, **verified** means an existing HTTPS check succeeded through
+that VPN route. **Failed** means the connection attempt ended after confirmed
+HTTPS timeouts on that route. **Unverified** means the tunnel connected
+without proof of data transfer. Background traffic alone proves no outcome.
+
+Android reports only **unverified** connections. The status appears next to
+the connection controls in both Simple and Advanced modes. Android skips
+automatic connections after a subscription import, errors, and routes where
+a group or an IPv4/IPv6 pair could select a different path. It does not run
+extra tests to identify the active path.
 
 As with any HTTPS request, the recipient sees the source IP. The controller
 uses it locally to estimate the country, region and network (ASN). This can
@@ -31,8 +40,8 @@ The dashboard shows aggregate counts in memory for the current UTC day.
 Restarting the controller clears them. Network details appear only for groups
 of at least five reports, which may include repeats from one device.
 
-Turning reports off cancels pending requests. There is no offline queue or
-retry. Reports already counted cannot be withdrawn individually. If saving
+Turning reports off cancels pending and in-flight requests. There is no
+offline queue or retry. Reports already counted cannot be withdrawn individually. If saving
 your choice fails, the app stops sending for the current session and shows
 a warning. Retry turning it off before restarting.
 

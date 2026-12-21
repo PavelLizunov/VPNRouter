@@ -7,7 +7,7 @@
 - Risk: HIGH for privacy and trust. The feature sends a network request about a connection. Controls: explicit opt-in off by default, fixed payload and endpoint, no extra probes, no connection-path dependency, fail-closed consent.
 - Blast radius: `VPNRouter.Core` report policy, consent, tracker and fixed HTTP sender; desktop ViewModel, menu and diagnostics UI; Android storage, menu, diagnostics and lifecycle observers; bilingual strings; privacy/public docs; focused, VM, screenshot and Android tests.
 - Rollback: revert the implementation commits and ship a replacement build. The feature is off by default and keeps no user profile data. Deleting the device-local consent file (desktop) or preference key (Android) removes its only state. Subscription, server, tunnel and routing settings are untouched.
-- Phase status: Android integration. Desktop passed 12/12 checks at `c45b39e0`.
+- Phase status: Desktop and Android integrated. All 12 checks passed at `3e1a3c15`. Final documentation and runner restoration await CI.
 
 ## Why
 
@@ -340,8 +340,17 @@ Acceptance scenario matrix to implement and verify:
   intentionally stays silent. A subsequent explicit Connect on the saved
   subscription is eligible. Static checks covered XML, 34 source-order
   groups, profile export isolation, whitespace and the staged secret scan.
-  Android compilation, executable tests and device checks are pending.
+- At `3e1a3c15` all 12 checks passed. Linux recorded 6,067 passed and 126
+  skipped in the TRX, with 232 passing report cases. Android compiled and the
+  Android 9 and 14 leak tests passed. The Windows job was cancelled during
+  diagnostic export tests and passed on a single rerun of the same revision.
+- The x86_64 APK artifact matched the workflow digest. Interactive QA could
+  not start. The Android 16 lab emulator failed to boot through the Device
+  panel after a refresh and retry (exit 1). The live consent screen and
+  persistence across app restarts remain unverified on Android.
+- The final documentation records the platform differences. Restored the
+  original macos-latest runner. The final revision needs its own CI result.
 - The corresponding server PR #439 passed all 15 checks at `45e556a0`.
   The public proxy and deployment remain unverified. No live report was sent.
-- Follow-ups include client integration, independent review of the end-to-end
-  paths, exact-commit CI and UI evidence. No merge, release or deployment.
+- Outstanding before rollout are Android device QA and gateway verification.
+  No merge, release or deployment.
