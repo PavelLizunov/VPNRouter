@@ -16,6 +16,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - RESOLVED in test source, PR #830, 6dd66bb5. Test-WindowsUpdatePublisher.ps1:253 fails after all assertions with ERROR_DIR_NOT_EMPTY on WINBRAT. Three isolated runs left only empty fixture roots. Retry only transient directory-not-empty cleanup errors and fail on persistent errors.
+
 - [x] **P1** - RESOLVED in 2.53.2 source. PR #830 review at f5c0da27. SubscriptionResolver converts unscoped service and CLI subscriptions to generated mode. Startup, replacement and later proxy checks can miss their subscription origin. Check the in-memory projection preserved by SettingsLoader.Copy and exercise the real resolver in tests.
 
 - [x] **P1** - RESOLVED in 2.53.2 source. Windows 2.53.1 split subscription. StartupPipeline.ScheduleStartupProbes can accept an ordinary request outside the selected proxy. VpnEngine then keeps the unresponsive exit, and non-Auto Apply can commit without a proxy check. Require proxy traffic and move eligible legacy Auto profiles to verified selection. [Verification plan](phase-verify-subscription-2026-12-21.md).

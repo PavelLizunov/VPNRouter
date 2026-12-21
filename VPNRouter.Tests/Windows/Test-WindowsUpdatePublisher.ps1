@@ -11,6 +11,20 @@ foreach ($name in 'Write-UpdateLog','Invoke-LoggedShell','Invoke-WindowsPublicat
     . ([scriptblock]::Create($entry.Extent.Text))
 }
 
+function Remove-PublisherFixture([string]$Path) {
+    # Windows can still be closing child files after the helper exits.
+    for ($attempt = 0; [IO.Directory]::Exists($Path); $attempt++) {
+        try {
+            [IO.Directory]::Delete($Path, $true)
+            return
+        } catch [IO.IOException] {
+            # ERROR_DIR_NOT_EMPTY. Never hide a persistent or unrelated error.
+            if (($_.Exception.GetBaseException().HResult -band 0xffff) -ne 145 -or $attempt -ge 5) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
 $InstallDir = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
 $destination = Join-Path $InstallDir 'app'
 $Source = Join-Path $InstallDir 'release'
@@ -245,10 +259,10 @@ function Start-Process {
             throw 'Incomplete restoration must leave a recovery marker without starting mixed files.'
         }
     } finally {
-        if ([IO.Directory]::Exists($failDir)) { [IO.Directory]::Delete($failDir, $true) }
+        Remove-PublisherFixture $failDir
     }
 
     'Windows publisher: 5 publication cases, failure relaunch under unlocked state, cross-process contention, and lock held during copy then released passed.'
 } finally {
-    [IO.Directory]::Delete($InstallDir, $true)
+    Remove-PublisherFixture $InstallDir
 }
