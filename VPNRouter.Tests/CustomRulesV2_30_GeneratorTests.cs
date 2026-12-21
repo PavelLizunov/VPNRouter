@@ -179,7 +179,7 @@ public class CustomRulesV2_30_GeneratorTests
     }
 
     [Fact]
-    public void Apply_StrictDns_DirectDomainRuleDoesNotOpenDirectResolver()
+    public void Apply_StrictDns_DirectDomainRuleWithoutLocalDnsServer_FallsBackToFinal()
     {
         var config = NewConfigWithEmptyRoutes();
         config.Dns.Final = "vpn-dns";
@@ -190,6 +190,33 @@ public class CustomRulesV2_30_GeneratorTests
         ]);
         Assert.Equal(2, config.Dns.Rules.Count);
         Assert.All(config.Dns.Rules, rule => Assert.Equal("vpn-dns", rule.Server));
+    }
+
+    [Fact]
+    public void Generate_SuperStrictMode_NeverEmitsLocalDnsOrDirectCustomDnsRules()
+    {
+        var settings = new AppSettings();
+        settings.App.SuperStrictMode = true;
+        settings.App.StrictDns = true;
+        settings.App.BypassRussianTraffic = true;
+        settings.App.CustomRules =
+        [
+            new() { Action = "direct", Type = "process_name", Value = "yandex_browser", Enabled = true },
+            new() { Action = "direct", Type = "domain_suffix", Value = "avito.ru", Enabled = true },
+            new() { Action = "block", Type = "process_name", Value = "blocked_app", Enabled = true },
+        ];
+        settings.Vless.Servers =
+        [
+            new() { Name = "fixture", Server = "192.0.2.8", Port = 443, Uuid = "fixture", Security = "none" }
+        ];
+
+        var config = ConfigGenerator.Generate(new Profile { DnsMode = "vpn_only" }, ["chrome"], settings);
+        Assert.Equal("vpn-dns", config.Dns.Final);
+        Assert.DoesNotContain(config.Dns.Servers, s => s.Tag == "local-dns");
+        Assert.DoesNotContain(config.Dns.Rules, r => r.Server == "local-dns");
+        Assert.DoesNotContain(config.Dns.Rules, r => r.DomainSuffix?.Contains("avito.ru") == true);
+        Assert.DoesNotContain(config.Dns.Rules, r => r.ProcessName?.Contains("yandex_browser") == true);
+        Assert.Contains(config.Dns.Rules, r => r.ProcessName?.Contains("blocked_app") == true && r.Action == "reject");
     }
 
     [Theory]

@@ -204,8 +204,8 @@ public class ConfigGeneratorTests
 
             var geoDnsRule = config.Dns.Rules.Single(r =>
                 r.RuleSet?.Contains("vpnrouter-geosite-ru") == true);
-            Assert.Equal("vpn-dns", geoDnsRule.Server);
-            Assert.Equal("proxy", config.Dns.Servers.Single(s => s.Tag == "vpn-dns").Detour);
+            Assert.Equal("local-dns", geoDnsRule.Server);
+            Assert.Equal("dns-direct", config.Dns.Servers.Single(s => s.Tag == "local-dns").Detour);
             Assert.DoesNotContain(config.Dns.Servers, s => s.Tag == "vpnrouter-dns-ru");
         });
     }
@@ -217,7 +217,7 @@ public class ConfigGeneratorTests
     [InlineData("full", "include", false)]
     [InlineData("split", "include", false)]
     [InlineData("split", "exclude", false)]
-    public void GeoBypass_RoutesDomainsAndIpsBeforeAppRules_AndKeepsTunnelDns(
+    public void GeoBypass_RoutesDomainsAndIpsBeforeAppRules_AndUsesDirectEncryptedDns(
         string routingMode, string appsMode, bool enabled)
     {
         var previousDataDir = AppPaths.DataDir;
@@ -278,9 +278,85 @@ public class ConfigGeneratorTests
 
             var geoRule = config.Dns.Rules.Single(r =>
                 r.RuleSet?.Contains("vpnrouter-geosite-ru") == true);
-            Assert.Equal("vpn-dns", geoRule.Server);
-            Assert.Equal("proxy", config.Dns.Servers.Single(s => s.Tag == "vpn-dns").Detour);
+            Assert.Equal("local-dns", geoRule.Server);
+            Assert.Equal("dns-direct", config.Dns.Servers.Single(s => s.Tag == "local-dns").Detour);
             Assert.DoesNotContain(config.Dns.Servers, s => s.Tag == "vpnrouter-dns-ru");
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previousDataDir);
+            if (Directory.Exists(tempDataDir))
+                Directory.Delete(tempDataDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void StrictDnsWithAdBlockAndGeoBypass_RoutesDirectCustomAndRuDnsViaLocalDns()
+    {
+        var previousDataDir = AppPaths.DataDir;
+        var tempDataDir = Path.Combine(Path.GetTempPath(), $"vpnrouter-direct-ru-dns-{Guid.NewGuid():N}");
+        try
+        {
+            AppPaths.OverrideDataDir(tempDataDir);
+            Directory.CreateDirectory(AppPaths.GeoDir);
+            File.WriteAllBytes(AppPaths.GeoIpRuPath, RuleSetSamples.GeoIpRule());
+            File.WriteAllBytes(AppPaths.GeoSiteRuPath, RuleSetSamples.UpstreamGeositeTldRu());
+
+            var adblockPath = Path.Combine(tempDataDir, "adblock_reject.srs");
+            File.WriteAllBytes(adblockPath, RuleSetSamples.UpstreamGeositeTldRu());
+
+            var settings = CreateSettings();
+            settings.Vless.Servers[0].Security = "none";
+            settings.App.RoutingMode = "split";
+            settings.App.RoutingAppsMode = "include";
+            settings.App.StrictDns = true;
+            settings.App.BlockAds = true;
+            settings.App.BypassRussianTraffic = true;
+            settings.App.CustomRulesPriority = "custom_first";
+            settings.App.CustomRules =
+            [
+                new() { Action = "direct", Type = "process_name", Value = "yandex_browser", Enabled = true },
+                new() { Action = "direct", Type = "domain_suffix", Value = "avito.ru, avito.st", Enabled = true },
+                new() { Action = "proxy", Type = "process_name", Value = "ChatGPT", Enabled = true },
+                new() { Action = "proxy", Type = "domain_suffix", Value = "openai.com", Enabled = true },
+            ];
+
+            var config = ConfigGenerator.Generate(
+                CreateProfile(),
+                ["chrome"],
+                settings,
+                strictDnsOverride: null,
+                isServerAlive: null,
+                resolveRuleSet: (_, _) => adblockPath,
+                checkGeoContents: RuleSetSamples.CheckFixtureContentsAsync);
+
+            Assert.Equal("vpn-dns", config.Dns.Final);
+            Assert.Equal("dns-direct", config.Dns.Servers.Single(s => s.Tag == "local-dns").Detour);
+            Assert.Equal("proxy", config.Dns.Servers.Single(s => s.Tag == "vpn-dns").Detour);
+
+            var directProcDns = Assert.Single(config.Dns.Rules, r => r.ProcessName?.Contains("yandex_browser") == true);
+            Assert.Equal("local-dns", directProcDns.Server);
+
+            var directDomainDns = Assert.Single(config.Dns.Rules, r => r.DomainSuffix?.Contains("avito.ru") == true);
+            Assert.Equal("local-dns", directDomainDns.Server);
+
+            var geoDns = Assert.Single(config.Dns.Rules, r => r.RuleSet?.Contains("vpnrouter-geosite-ru") == true);
+            Assert.Equal("local-dns", geoDns.Server);
+
+            var adblockDns = Assert.Single(config.Dns.Rules, r => r.RuleSet?.Contains("vpnrouter-adblock") == true);
+            Assert.Equal("reject", adblockDns.Action);
+            Assert.True(config.Dns.Rules.IndexOf(directDomainDns) < config.Dns.Rules.IndexOf(adblockDns));
+            Assert.True(config.Dns.Rules.IndexOf(geoDns) < config.Dns.Rules.IndexOf(adblockDns));
+
+            var proxyProcDns = Assert.Single(config.Dns.Rules, r => r.ProcessName?.Contains("ChatGPT") == true);
+            Assert.Equal("vpn-dns", proxyProcDns.Server);
+            var proxyDomainDns = Assert.Single(config.Dns.Rules, r => r.DomainSuffix?.Contains("openai.com") == true);
+            Assert.Equal("vpn-dns", proxyDomainDns.Server);
+            var vpnAppDns = Assert.Single(config.Dns.Rules, r => r.ProcessName?.Contains("chrome") == true);
+            Assert.Equal("vpn-dns", vpnAppDns.Server);
+
+            var leakValidation = LeakProtection.ValidateConfig(config, settings);
+            Assert.Empty(leakValidation.Errors);
         }
         finally
         {
