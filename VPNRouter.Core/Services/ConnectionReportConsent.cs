@@ -18,6 +18,12 @@ internal sealed class ConnectionReportConsent(string? directory)
             ? Path.Combine(local, "VPNRouter") : null);
     }
 
+    internal static bool ClearForCurrentUser()
+    {
+        try { return ForCurrentUser().Write(false); }
+        catch { return false; }
+    }
+
     internal bool Read()
     {
         try

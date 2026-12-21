@@ -316,7 +316,7 @@ internal sealed class StartupPipeline
         }
         StartMonitorsPhase(settings, profile, scanResult, monitorController, customConfigJson, CommitStart);
 
-        _ = ScheduleStartupProbes(pid, settings, isCustomConfig, monitorController, ct);
+        _ = ScheduleStartupProbes(pid, settings, isCustomConfig, monitorController, ct, tunnelInfo);
 
         _host.OnStatus("VPN Router is running");
 
@@ -920,7 +920,7 @@ internal sealed class StartupPipeline
     }
 
     internal Task ScheduleStartupProbes(int pid, AppSettings settings, bool isCustomConfig,
-        (Uri Endpoint, string? Secret) controller, CancellationToken ct)
+        (Uri Endpoint, string? Secret) controller, CancellationToken ct, AcceptedTunnelInfo? tunnel = null)
     {
         var token = _host.BeginStartupProbes(ct);
         if (isCustomConfig) return ScheduleWarmupProbe(pid, settings, null, token);
@@ -937,13 +937,16 @@ internal sealed class StartupPipeline
         bool singleOutbound = dnstt || requireHttps ||
             ((settings.App.ConfigMode ?? "generated").Trim().Equals("generated", StringComparison.OrdinalIgnoreCase) &&
              active?.UseAsSingleOutbound == true);
-        var warmup = ScheduleWarmupProbe(pid, settings, singleOutbound ? probeToken => ProbeProxy(probeToken, null) : null, token);
+        var acceptedWarmup = tunnel is { StartedInSubscriptionMode: true } && requireHttps && !dnstt ? tunnel : null;
+        var warmup = ScheduleWarmupProbe(pid, settings, singleOutbound ? probeToken => ProbeProxy(probeToken, null) : null, token,
+            acceptedWarmup);
         _host.SchedulePostStartProbe(settings, sanityCheck, ProbeProxy, token);
         return warmup;
     }
 
     private Task ScheduleWarmupProbe(int pidSnapshot, AppSettings settings,
-        Func<CancellationToken, Task<ProbeResult>>? exactProxy, CancellationToken ct)
+        Func<CancellationToken, Task<ProbeResult>>? exactProxy, CancellationToken ct,
+        AcceptedTunnelInfo? exactHttpsTunnel = null)
     {
         if (_host.CallerConfirmsProxy) return Task.CompletedTask;
         _host.OnStatus("Warming up network...");
@@ -963,7 +966,12 @@ internal sealed class StartupPipeline
                     {
                         if (!_host.IsCurrentStart(pidSnapshot)) return;
                         var probe = await exactProxy(ct);
-                        if (probe.IsDead) continue;
+                        if (probe.IsDead)
+                        {
+                            if (probe.BothTargetsTimedOut && !ct.IsCancellationRequested && _host.IsCurrentStart(pidSnapshot))
+                                exactHttpsTunnel?.RecordExactProxyHttpsWarmup(false);
+                            continue;
+                        }
                     }
                     else if (seamHttp != null)
                     {
@@ -992,6 +1000,7 @@ internal sealed class StartupPipeline
                             pidSnapshot);
                         return;
                     }
+                    exactHttpsTunnel?.RecordExactProxyHttpsWarmup(true);
                     _host.OnStatus($"Connected (PID {pidSnapshot})");
 
                     try { _host.OnConnected(pidSnapshot); }

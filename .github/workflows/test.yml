@@ -186,5 +186,6 @@ jobs:
           path: |
             VPNRouter.Tests/screenshots/simple-home-*.png
             VPNRouter.Tests/screenshots/simple-picker-*.png
+            VPNRouter.Tests/screenshots/connection-reports-*.png
           if-no-files-found: error
           retention-days: 14

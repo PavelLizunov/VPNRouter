@@ -7,7 +7,7 @@
 - Risk: HIGH for privacy and trust. The feature sends a network request about a connection. Controls: explicit opt-in off by default, fixed payload and endpoint, no extra probes, no connection-path dependency, fail-closed consent.
 - Blast radius: `VPNRouter.Core` report policy, consent, tracker and fixed HTTP sender; desktop ViewModel, menu and diagnostics UI; Android storage, menu, diagnostics and lifecycle observers; bilingual strings; privacy/public docs; focused, VM, screenshot and Android tests.
 - Rollback: revert the implementation commits and ship a replacement build. The feature is off by default and keeps no user profile data. Deleting the device-local consent file (desktop) or preference key (Android) removes its only state. Subscription, server, tunnel and routing settings are untouched.
-- Phase status: Core in progress. The brief passed 7/7 checks at `092c4416`.
+- Phase status: Desktop integration. Core passed 12/12 checks at `c52dd8f0`.
 
 ## Why
 
@@ -262,7 +262,45 @@ Acceptance scenario matrix to implement and verify:
   policy. A report requires evidence of the route actually selected and never
   contains the IPv6 address. The test reviewer identified missing in-flight
   supersession and forwarding coverage. Added those tests, a shared start signal,
-  precise HTTPS wording and the desktop marker location. Exact-head CI pending.
+  precise HTTPS wording and the desktop marker location.
+- Core CI passed 12/12 at `c52dd8f0`. GitHub cancelled three macOS allocations
+  on `e68162b5` before execution. The temporary macOS 15 ARM64 selector should
+  return to macos-latest during final acceptance.
+- Desktop adds an always-visible status in both modes, a Diagnostics entry and
+  an explanation with a synthetic example. Only the explicit dialog action
+  writes consent. Closing, opening and changing UI modes have no such effect.
+  A failed OFF write stops the current session and keeps the retry action on
+  reopening. A full reset revokes before reserving restart. An external reset
+  also removes the marker, checked again on the background send path.
+- Consent review at `e14bd23e` confirmed the stale menu test already addressed.
+  Added a persistent reset failure message for both modes, narrow-window tests,
+  explicit in-flight cancellation wording and a marker deletion fallback for
+  startup without a sender.
+- UI review at `32332f4a` independently confirmed the reset findings. Added
+  fault injection with a temporary marker and no sender, tests using the actual
+  main-window modal, a 380 px Diagnostics page, and a 320 x 360 error state.
+- Desktop static checks parsed all three changed views and the workflow, found
+  the dialog theme resources and mapped 17 new bindings to characterization
+  cases. The Windows CI artifact includes the connection report screenshots.
+  The desktop candidate still needs exact-revision tests and visual inspection.
+- A manual desktop Connect attempt carries a single consent generation through
+  retries. Only the matching accepted process and subscription row can report.
+  The existing proxy HTTPS check provides success evidence. A terminal warmup
+  timeout requires two gateway timeouts before counting it as a failed route.
+  Service, assistant, automated starts, ambiguous selectors and cancellations are
+  skipped. The separate automatic picker action is excluded. No new probe runs.
+  Loopback cases cover successful fallback, two timeouts and controller errors.
+- Lifecycle review at `a87909d0` found a skipped timeout when a manual click
+  exhausted the verified pool. Keep only the sanitized target until the picker
+  reports exhaustion. Clear it before another launch. A successful alternative
+  can report the winning route only. Added first-process tests and loopback
+  coverage for a local controller error followed by a gateway timeout.
+- Independent lifecycle re-review at `6b466ed8` found no remaining defect
+  in the change. This was a source check only. Execution is pending on CI.
+- Added offline Simple-mode retry cases with separate fake processes for
+  exhaustion, a successful fallback, user cancellation, a network change and
+  a local launch timeout. An isolated fake lease exercises teardown without
+  acquiring the system lock. The assertions check the last reported route.
 - The corresponding server PR #439 passed all 15 checks at `45e556a0`.
   The public proxy and deployment remain unverified. No live report was sent.
 - Follow-ups include client integration, independent review of the end-to-end

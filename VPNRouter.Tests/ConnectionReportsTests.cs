@@ -40,6 +40,21 @@ public sealed class ConnectionReportsTests
     }
 
     [Fact]
+    public async Task ExternalResetBeforeCompletionVetoesSendingInTheOpenClient()
+    {
+        using var handler = ImmediateHandler();
+        var allowed = true;
+        using var reports = new ConnectionReports(() => true, _ => true, handler,
+            stillAllowed: () => allowed);
+        var attempt = reports.Begin();
+        Assert.NotNull(attempt);
+        allowed = false;
+        reports.Complete(attempt, Target(), ConnectionReportResult.Verified);
+        await reports.WaitForSendAsync();
+        Assert.Equal(0, handler.Calls);
+    }
+
+    [Fact]
     public void UnreadableConsent_FailsClosed()
     {
         using var handler = ImmediateHandler();

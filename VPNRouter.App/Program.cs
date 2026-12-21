@@ -164,6 +164,8 @@ sealed class Program
     {
         try
         {
+            if (!ConnectionReportConsent.ClearForCurrentUser())
+                throw new IOException(Core.Localization.Strings.ReportsResetError);
             var backup = VPNRouter.Core.Services.SettingsLoader.ResetToDefaults();
             var msg = backup == null
                 ? "VPNRouter config reset: no prior config existed, defaults written."

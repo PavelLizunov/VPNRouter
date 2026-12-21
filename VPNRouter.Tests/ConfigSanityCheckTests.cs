@@ -237,8 +237,10 @@ public class ConfigSanityCheckTests
         }
     }
 
-    [Fact]
-    public async Task Probe_BothAttemptsHttp504_ReturnsDead()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Probe_BothAttemptsHttp504_ReturnsDead(bool onlyHttps)
     {
         const string responseBody = "fixture-probe-response";
         var sink = new CapturingSink();
@@ -258,11 +260,12 @@ public class ConfigSanityCheckTests
         var check = new ConfigSanityCheck(logger, http);
 
         using var cts = new CancellationTokenSource();
-        var probeTask = check.ProbeAsync(9090, cts.Token);
+        var probeTask = check.ProbeAsync(new Uri("http://127.0.0.1:9090"), null, cts.Token, onlyHttps: onlyHttps);
 
         var result = await probeTask;
 
         Assert.True(result.IsDead);
+        Assert.Equal(onlyHttps, result.BothTargetsTimedOut);
         Assert.Contains(responseBody, result.Reason!);
         Assert.Equal(2, handler.Calls);
         Assert.Equal(2, sink.Events.Count);
@@ -272,6 +275,21 @@ public class ConfigSanityCheckTests
             Assert.Equal("504", e.Properties["Status"].ToString());
         });
         sink.AssertExcludes(responseBody);
+    }
+
+    [Fact]
+    public async Task LocalControllerErrorAndOneTimeoutDoNotProveADeadRoute()
+    {
+        using var handler = new MockHandler([
+            () => new HttpResponseMessage(HttpStatusCode.Unauthorized),
+            () => new HttpResponseMessage(HttpStatusCode.GatewayTimeout)
+        ]);
+        using var http = new HttpClient(handler);
+        using var check = new ConfigSanityCheck(httpClient: http);
+        var result = await check.ProbeAsync(new Uri("http://127.0.0.1:9090"), null,
+            TestContext.Current.CancellationToken, onlyHttps: true);
+        Assert.True(result.IsDead);
+        Assert.False(result.BothTargetsTimedOut);
     }
 
     [Fact]

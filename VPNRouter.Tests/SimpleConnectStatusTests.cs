@@ -800,9 +800,11 @@ public sealed class SimpleConnectStatusTests
 
             Assert.Equal(new[]
             {
-                "file-text", "upload", "shield-check", "compass", "layout-grid", "activity",
+                "file-text", "upload", "activity", "shield-check", "compass", "layout-grid", "activity",
                 "life-buoy", "delete", "refresh", "list", "info",
             }, icons.Select(icon => icon.Id));
+            Assert.Equal(vm.ReportsStatus, actions[2].Content);
+            Assert.Same(vm.ShowConnectionReportsCommand, actions[2].Command);
             var firstLeft = icons[0].TranslatePoint(default, panel)!.Value.X;
             for (var i = 0; i < icons.Length; i++)
             {

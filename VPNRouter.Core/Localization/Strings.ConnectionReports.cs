@@ -10,23 +10,26 @@ public static partial class Strings
         ? enabled ? "Выключить отчёты" : "Включить на этом устройстве"
         : enabled ? "Turn off reports" : "Enable on this device";
     internal static string ReportsIntro => Ru
-        ? "Помогите понять, где VPN не работает. Отчёты выключены по умолчанию. Выбор не влияет на подключение."
-        : "Help identify where VPN connections fail. Reports are off by default. Your choice does not affect your connection.";
+        ? "Отчёты помогают понять, в каких сетях VPN не работает. По умолчанию они выключены. Просмотр примера ничего не отправляет. Выбор не влияет на подключение."
+        : "Reports help identify networks where VPN connections fail. They are off by default. Viewing the example sends nothing. Your choice does not affect your connection.";
     internal static string ReportsScope => Ru
-        ? "После ручного подключения по официальной подписке VPNRouter может отправить на ninitux.com код VPN-сервера, протокол, маршрут и результат. Ссылка на подписку, ключи, сайты, трафик и журналы остаются за пределами отчёта."
-        : "When you connect manually using an official subscription, VPNRouter may send a VPN server code, protocol, route and outcome to ninitux.com. Reports exclude subscription links, keys, sites, traffic and logs.";
+        ? "При ручном подключении по официальной подписке VPNRouter может отправить на ninitux.com версию формата, код VPN-сервера, протокол, маршрут и результат. В отчёте нет ссылки на подписку, ключей, идентификаторов пользователя и устройства, сайтов, трафика и журналов."
+        : "When you connect manually using an official subscription, VPNRouter may send the format version, VPN server code, protocol, route and outcome to ninitux.com. Reports exclude subscription links, keys, user and device IDs, sites, traffic and logs.";
     internal static string ReportsNetwork => Ru
-        ? "Сервер видит IP запроса и по нему оценивает регион и сеть. Иногда видна сеть VPN. Счётчики хранятся в памяти до конца суток по UTC или перезапуска сервера."
-        : "The server sees the request IP and estimates the region and network. It may see the VPN network. Counters stay in memory until midnight UTC or a server restart.";
+        ? "Сервер видит IP запроса, по нему определяет примерный регион и сеть (ASN). Иногда видна сеть VPN. Для ограничения частоты запросов временно используется хеш IP. Счётчики хранятся в памяти до конца суток по UTC или перезапуска сервера."
+        : "The server sees the request IP and estimates the region and network (ASN). It may see the VPN network. A temporary IP hash limits request rates. Counters stay in memory until midnight UTC or a server restart.";
     internal static string ReportsStop => Ru
         ? "Отключение отменит незавершённую отправку. Уже учтённые отчёты нельзя отозвать."
-        : "Turning this off cancels pending requests. Reports already counted cannot be withdrawn.";
+        : "Turning this off cancels pending and in-flight reports. Reports already counted cannot be withdrawn.";
     internal static string ReportsExample => Ru
         ? "Пример отчёта · прямое подключение, HTTPS-проверка через VPN прошла"
         : "Example report · direct connection, HTTPS check through the VPN passed";
     internal const string ReportsSampleJson = """
         {"schema":1,"node":"37fcff24bf62035b2b08020afc08b4fecd4fcffce57ab23518e3561ff0fe76b9","protocol":"vless","route":"direct","result":"verified"}
         """;
+    internal static string ReportsResetError => Ru
+        ? "Сброс настроек отменён. Не удалось сохранить отключение отчётов. Повторите сброс до перезапуска приложения."
+        : "Settings reset cancelled. The app could not save the change to turn reports off. Retry the reset before restarting the app.";
     internal static string ReportsSaveError(bool enabling) => Ru
         ? enabling ? "Не удалось сохранить выбор. Отчёты выключены."
             : "Отправка остановлена. Не удалось сохранить выбор. Повторите отключение до перезапуска приложения."

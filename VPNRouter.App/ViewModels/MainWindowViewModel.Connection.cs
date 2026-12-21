@@ -204,11 +204,27 @@ public partial class MainWindowViewModel
     }
 
     [RelayCommand]
-    private Task ToggleConnectionAsync() =>
-        !IsConnected && ((SimpleServerPreference != null && (IsSubscribeMode || SelectedTabIndex is not (0 or 1))) ||
-            (IsSubscribeMode && AutoSelectBestServer && CanPickSimpleSubscriptionServer))
-            ? PrepareSubscriptionConnectionAsync(useSimpleInput: false)
-            : ToggleConnectionCoreAsync(null, manual: true);
+    private async Task ToggleConnectionAsync()
+    {
+        if (!IsConnected && ((SimpleServerPreference != null && (IsSubscribeMode || SelectedTabIndex is not (0 or 1))) ||
+            (IsSubscribeMode && AutoSelectBestServer && CanPickSimpleSubscriptionServer)))
+        {
+            await PrepareSubscriptionConnectionAsync(useSimpleInput: false);
+            return;
+        }
+        var toggle = ConnectionSyncPolicy.DecideToggle(
+            IsConnected,
+            inTransition: IsConnecting || IsApplying || _isReconnecting,
+            inProcessEngineRunning: _engine.HasActiveTunnel);
+        if (toggle != ToggleAction.Start)
+        {
+            await ToggleConnectionCoreAsync(null, manual: true);
+            return;
+        }
+        var reportAttempt = BeginConnectionReportAttempt();
+        try { await ToggleConnectionCoreAsync(null, manual: true, reportAttempt: reportAttempt); }
+        finally { DropConnectionReportAttempt(reportAttempt); }
+    }
 
     private void ShowUnconfirmedStop()
     {
@@ -224,7 +240,8 @@ public partial class MainWindowViewModel
         bool manual = false,
         bool deferPhaseBFailure = false,
         Internals.VerifiedLaunchAdmission? verifiedLaunch = null,
-        bool callerOwnsRetrySelection = false)
+        bool callerOwnsRetrySelection = false,
+        ManualReportAttempt? reportAttempt = null)
     {
         if (cancellationToken.IsCancellationRequested) return Internals.TwoPhaseStartOutcome.Cancelled;
 
@@ -384,10 +401,23 @@ public partial class MainWindowViewModel
                 cts.CancelAfter(TimeSpan.FromSeconds(
                     Internals.TwoPhaseStartCoordinator.DefaultPhaseABudget.TotalSeconds +
                     Internals.TwoPhaseStartCoordinator.DefaultPhaseBBudget.TotalSeconds));
+                if (reportAttempt != null)
+                {
+                    reportAttempt.FailedTarget = null;
+                    reportAttempt.Network = Interlocked.Read(ref _autoPickNetworkGeneration);
+                }
+                var launch = new ReportLaunch();
                 var (startTask, outcome) = startOverride is { } overrideStart
                     ? await overrideStart(capturedSettings, cts.Token, skipConflictCheck)
                     : await RunTwoPhaseStartAsync(capturedSettings, cts.Token, skipConflictCheck,
-                        verifiedLaunch, callerOwnsRetrySelection);
+                        verifiedLaunch, callerOwnsRetrySelection,
+                        launch.Started, launch.Connected);
+                // The injected start seam bypasses the engine's event subscriptions.
+                if (startOverride != null && reportAttempt != null && _engine.SingBoxPid is { } overridePid)
+                {
+                    launch.Started(overridePid);
+                    if (outcome == Internals.TwoPhaseStartOutcome.Connected) launch.Connected(overridePid);
+                }
 
                 if (outcome == Internals.TwoPhaseStartOutcome.Connected)
                 {
@@ -411,6 +441,9 @@ public partial class MainWindowViewModel
                     RestoreConnectedStatus();
                     ConflictingVpnWarningText = string.Empty;
                     CompleteManualRollbackSuccess(rollbackAttemptId);
+                    if (launch.ConnectedPid is { } connectedPid)
+                        CompleteConnectedConnectionReport(reportAttempt, _engine.AcceptedTunnel,
+                            capturedSettings, connectedPid);
                 }
                 else if (outcome == Internals.TwoPhaseStartOutcome.StartTaskCompleted)
                 {
@@ -433,10 +466,15 @@ public partial class MainWindowViewModel
                 {
                     _logger.Error("[VM] Phase B (TUN warm-up) timed out after {N}s — sing-box started but Connected event never fired. Possible cause: wintun driver issue, network interface gone, or warmup probe blocked. Stopping engine.",
                         (int)Internals.TwoPhaseStartCoordinator.DefaultPhaseBBudget.TotalSeconds);
+                    CaptureFailedConnectionReport(reportAttempt, _engine.AcceptedTunnel,
+                        capturedSettings, launch.StartedPid);
                     var stopped = await AbortStartAsync(Strings.StartTimeoutPhaseB, setError: !deferPhaseBFailure);
                     if (!deferPhaseBFailure || !stopped)
+                    {
+                        FinishFailedConnectionReport(reportAttempt, cancellationToken);
                         CompleteManualRollbackFailure(rollbackAttemptId,
                             new ConnectionAttemptAssessment(ConnectionFailureCategory.Technical, "phase-b-timeout"));
+                    }
                     return stopped ? outcome : null;
                 }
                 else
@@ -560,14 +598,15 @@ public partial class MainWindowViewModel
 
     private async Task<(Task StartTask, Internals.TwoPhaseStartOutcome Outcome)> RunTwoPhaseStartAsync(
         AppSettings capturedSettings, CancellationToken ct, bool skipConflictCheck,
-        Internals.VerifiedLaunchAdmission? verifiedLaunch = null, bool callerOwnsRetrySelection = false)
+        Internals.VerifiedLaunchAdmission? verifiedLaunch = null, bool callerOwnsRetrySelection = false,
+        Action<int>? onStarted = null, Action<int>? onConnected = null)
         => await RunGuardedTwoPhaseStartAsync(capturedSettings, ct, skipConflictCheck,
             () => CanSubmitDesktopSettings(capturedSettings) && (verifiedLaunch?.IsCurrent() ?? true),
-            callerOwnsRetrySelection);
+            callerOwnsRetrySelection, onStarted, onConnected);
 
     private async Task<(Task StartTask, Internals.TwoPhaseStartOutcome Outcome)> RunGuardedTwoPhaseStartAsync(
         AppSettings capturedSettings, CancellationToken ct, bool skipConflictCheck, Func<bool> mayLaunchTunnel,
-        bool callerOwnsRetrySelection = false)
+        bool callerOwnsRetrySelection = false, Action<int>? onStarted = null, Action<int>? onConnected = null)
     {
         var startTask = Task.Run(
             () => _engine.StartAsync(capturedSettings, ct, skipConflictCheck, restoreAcceptedImport: false,
@@ -578,13 +617,13 @@ public partial class MainWindowViewModel
             startTask: startTask,
             subscribeStarted: handler =>
             {
-                void Wrapper(int pid) => handler(pid);
+                void Wrapper(int pid) { onStarted?.Invoke(pid); handler(pid); }
                 _engine.SingBoxStarted += Wrapper;
                 return () => _engine.SingBoxStarted -= Wrapper;
             },
             subscribeConnected: handler =>
             {
-                void Wrapper(int pid) => handler(pid);
+                void Wrapper(int pid) { onConnected?.Invoke(pid); handler(pid); }
                 _engine.Connected += Wrapper;
                 return () => _engine.Connected -= Wrapper;
             },

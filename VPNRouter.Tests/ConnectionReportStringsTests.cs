@@ -23,6 +23,7 @@ public sealed class ConnectionReportStringsTests
             Assert.Contains("IP", Strings.ReportsNetwork);
             Assert.Contains("UTC", Strings.ReportsNetwork);
             Assert.Contains("HTTPS", Strings.ReportsExample);
+            if (language == "en") Assert.Contains("pending and in-flight", Strings.ReportsStop);
             Assert.NotEqual(Strings.ReportsSaveError(true), Strings.ReportsSaveError(false));
         }
         finally { Strings.Lang = previous; }

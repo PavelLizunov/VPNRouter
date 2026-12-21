@@ -1,0 +1,191 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VPNRouter.App.ViewModels"
+        xmlns:icons="using:VPNRouter.App.Controls"
+        x:Class="VPNRouter.App.Views.ConnectionReportsWindow"
+        x:CompileBindings="True"
+        x:DataType="vm:MainWindowViewModel"
+        Title="{Binding ReportsTitle}"
+        Width="440" Height="640"
+        MinWidth="320" MinHeight="360"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource SurfaceBaseBrush}">
+
+  <Window.Styles>
+    <Style Selector="Border.reports-state">
+      <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}"/>
+      <Setter Property="Padding" Value="10,3"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+    </Style>
+    <Style Selector="Border.reports-state TextBlock">
+      <Setter Property="FontSize" Value="10"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Border.reports-state.active">
+      <Setter Property="Background" Value="{DynamicResource SuccessBgBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource SuccessBorderBrush}"/>
+    </Style>
+    <Style Selector="Border.reports-state.active TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SuccessFgBrush}"/>
+    </Style>
+    <Style Selector="Border.reports-card">
+      <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusSm}"/>
+      <Setter Property="Padding" Value="12,10"/>
+    </Style>
+  </Window.Styles>
+
+  <Border Padding="20,18">
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+
+      <StackPanel Grid.Row="0" Spacing="8">
+        <TextBlock Text="{Binding ReportsTitle}"
+                   FontSize="18" FontWeight="Bold"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+        <Border Name="ReportsStateBadge"
+                Classes="reports-state"
+                Classes.active="{Binding ReportsEnabled}">
+          <TextBlock Name="ReportsStatusText"
+                     Text="{Binding ReportsStatus}"
+                     TextWrapping="Wrap"
+                     AutomationProperties.LiveSetting="Polite"/>
+        </Border>
+      </StackPanel>
+
+      <ScrollViewer Grid.Row="1"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto"
+                    AllowAutoHide="False">
+        <StackPanel Spacing="10" Margin="0,0,4,0">
+          <TextBlock Text="{Binding ReportsIntro}"
+                     FontSize="12"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+          <Border Classes="reports-card">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{Binding ReportsScope}"
+                         FontSize="11"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextPrimaryBrush}"/>
+              <TextBlock Text="{Binding ReportsNetwork}"
+                         FontSize="11"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextSecondaryBrush}"/>
+              <TextBlock Text="{Binding ReportsStop}"
+                         FontSize="11"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </StackPanel>
+          </Border>
+
+          <Border Classes="reports-card">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{Binding ReportsExample}"
+                         FontSize="11" FontWeight="SemiBold"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextPrimaryBrush}"/>
+              <Border Background="{DynamicResource SurfaceBaseBrush}"
+                      BorderBrush="{DynamicResource BorderSubtleBrush}"
+                      BorderThickness="1"
+                      CornerRadius="{StaticResource RadiusXs}"
+                      Padding="8,6">
+                <TextBox Name="ReportsSampleTextBox"
+                         Text="{Binding ReportsSampleJson, Mode=OneWay}"
+                         IsReadOnly="True"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         FontFamily="Consolas, 'SF Mono', 'Cascadia Code', 'Ubuntu Mono', monospace"
+                         FontSize="10"
+                         MinHeight="0"
+                         Padding="0"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Foreground="{DynamicResource TextPrimaryBrush}"
+                         AutomationProperties.Name="{Binding ReportsExample}"/>
+              </Border>
+            </StackPanel>
+          </Border>
+
+          <Border Classes="reports-card">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+              <icons:Pictogram Grid.Column="0"
+                               Id="globe"
+                               Width="14" Height="14"
+                               VerticalAlignment="Top"
+                               Foreground="{DynamicResource TextMutedBrush}"/>
+              <TextBlock Grid.Column="1"
+                         Name="ReportsEndpointText"
+                         Text="{Binding ReportsEndpoint}"
+                         FontSize="10"
+                         FontFamily="Consolas, 'SF Mono', 'Cascadia Code', 'Ubuntu Mono', monospace"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </Grid>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <StackPanel Grid.Row="2" Spacing="8">
+        <Border IsVisible="{Binding HasReportsSaveError}"
+                Background="{DynamicResource DangerBgBrush}"
+                BorderBrush="{DynamicResource DangerBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource RadiusSm}"
+                Padding="10,8">
+          <TextBlock Name="ReportsSaveErrorText"
+                     Text="{Binding ReportsSaveError}"
+                     FontSize="11"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource DangerFgBrush}"
+                     AutomationProperties.LiveSetting="Assertive"/>
+        </Border>
+
+        <Button Name="ChangeReportsButton"
+                Command="{Binding ChangeReportsConsentCommand}"
+                IsEnabled="{Binding ReportsAvailable}"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                Padding="14,8" MinHeight="0"
+                Background="{DynamicResource AccentSolidBrush}"
+                Foreground="{DynamicResource AccentOnSolidBrush}"
+                BorderThickness="0"
+                CornerRadius="{StaticResource RadiusSm}"
+                Cursor="Hand"
+                AutomationProperties.AutomationId="ChangeReportsButton"
+                AutomationProperties.Name="{Binding ReportsAction}">
+          <TextBlock Text="{Binding ReportsAction}"
+                     FontSize="12" FontWeight="SemiBold"
+                     TextWrapping="Wrap" TextAlignment="Center"/>
+        </Button>
+
+        <Button Name="CloseReportsButton"
+                Click="OnCloseClick"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                Padding="12,6" MinHeight="0"
+                Background="Transparent"
+                Foreground="{DynamicResource TextSecondaryBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource RadiusSm}"
+                Cursor="Hand"
+                AutomationProperties.AutomationId="CloseReportsButton"
+                AutomationProperties.Name="{Binding ReportsClose}">
+          <TextBlock Text="{Binding ReportsClose}"
+                     FontSize="11" FontWeight="SemiBold"
+                     TextWrapping="Wrap" TextAlignment="Center"/>
+        </Button>
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>

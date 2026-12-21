@@ -12,6 +12,15 @@ internal sealed class AcceptedTunnelInfo
     internal string RoutingMode { get; }
     internal TunnelServerLabel Server { get; }
     internal int SubscriptionServerCount { get; }
+    private int _exactProxyHttpsWarmup;
+    internal bool? ExactProxyHttpsWarmupSucceeded => Volatile.Read(ref _exactProxyHttpsWarmup) switch
+    {
+        1 => true,
+        2 => false,
+        _ => null,
+    };
+    internal void RecordExactProxyHttpsWarmup(bool succeeded) =>
+        Volatile.Write(ref _exactProxyHttpsWarmup, succeeded ? 1 : 2);
     private readonly Dictionary<string, TunnelServerLabel> _members = new(StringComparer.Ordinal);
     private readonly (Uri Endpoint, string? Secret)? _controller;
     private readonly AppRoutePolicy? _appRoutePolicy;

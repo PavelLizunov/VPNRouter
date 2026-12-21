@@ -282,6 +282,8 @@ public partial class MainWindowViewModel
             }
             if (safeMode) info.ArgumentList.Add("--safe");
 
+            if (!safeMode && !SaveReportsConsent(false, resetting: true)) return;
+
             finish = ReserveRestart();
             if (!safeMode)
             {

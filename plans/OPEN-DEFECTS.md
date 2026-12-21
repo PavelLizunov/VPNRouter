@@ -16,6 +16,32 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - RESOLVED in PR #832 desktop tests after integration at 6b466ed8. StopUnix could not retire the injected live handle without a TUN lock. The fixture now models an isolated lease and fake child exit on session cancellation without acquiring a machine lock.
+
+- [x] **P2** - RESOLVED in PR #832 source at 6b466ed8 after desktop lifecycle review at a87909d0. A click that exhausts verified candidates discards the last proven HTTPS timeout. Keep only its sanitized target until exhaustion, and discard it on interruption, cancellation or a new launch.
+- [x] **P3** - RESOLVED in PR #832 source at 6b466ed8 after desktop lifecycle review at a87909d0. Pin the original process across recovery events, restrict timeout proof to HTTPS and exercise mixed local controller errors through startup.
+
+- [x] **P3** - RESOLVED in PR #832 UI review at 32332f4a. Exercise actual modal opening from the narrow main window, cancellation, minimum size with a failed save, the Advanced Diagnostics row and reset fallback without a sender.
+
+- [x] **P2** - RESOLVED in PR #832 consent and UI reviews at e14bd23e and 32332f4a. Reset abort was visible only in Advanced status. Show the failure beside the shared reports control, including Simple mode.
+- [x] **P3** - RESOLVED in PR #832 consent review at e14bd23e. The English disclosure does not explicitly cover in-flight reports.
+- [x] **P2** - RESOLVED in PR #832 consent and UI reviews at e14bd23e and 32332f4a. The real settings reset can retain an enabled marker if the sender cannot be constructed. Fall back to deleting the current user's marker without constructing a sender.
+
+- [x] **P2** - RESOLVED in PR #832 desktop test review at a87909d0. A plain VLESS fixture with DirectIpv6 does not create a selector under DualStackRoutes.AlternateName. Generate the paired test from matching synthetic gRPC rows and check the two leaves.
+
+- [x] **P1** - RESOLVED in PR #832 desktop integration on c52dd8f0. A recovery child can raise SingBoxStarted before phase B ends. Keep the first PID and reject a different connected child to avoid crediting another session.
+- [x] **P2** - RESOLVED in PR #832 desktop tests on c52dd8f0. The fake tunnel was already running before the Connect click, so the VM could only adopt it. The phase B expectation also reversed the warmup success flag. Start the fixture inside the fake launch and assert the correct outcome.
+
+- [x] **P2** - RESOLVED in PR #832 desktop test review on c52dd8f0. The layout tests omitted the Avalonia.Headless.XUnit import. Share isolated context with consent tests to restore globals and avoid file logger side effects.
+
+- [x] **P1** - RESOLVED in PR #832 desktop integration on c52dd8f0. ConfigSanityCheck returns IsDead for invalid responses, controller errors and unavailable targets alike. Only accept two explicit gateway timeouts as network failure evidence for the exact HTTPS warmup.
+
+- [x] **P2** - RESOLVED in PR #832 desktop review at e14bd23e. SimpleConnectStatusTests pins the previous overflow icon sequence. The new reports row requires an additional entry and a status binding assertion.
+- [x] **P1** - RESOLVED in PR #832 desktop review at e14bd23e. AppAutomationDriver can also invoke ToggleConnectionCommand. Suppress reports in automation sessions to avoid counting automated clicks.
+
+- [x] **P1** - RESOLVED in PR #832 desktop integration on c52dd8f0. Program handles --reset before the single-instance check. An open client could still send after another process removes its consent marker. Check the marker in the sender before HTTP.
+- [x] **P2** - RESOLVED in PR #832 desktop integration on c52dd8f0. ReserveRestart stops the owned tunnel before a failed consent deletion can veto reset. Check revocation first.
+
 - [x] **P2** - RESOLVED in PR #832 source. Test review at c27e3e8f. The newer-click regression covers pending attempts only. Add deterministic cancellation of an in-flight send, check the persistence argument and avoid the wall-clock performance threshold.
 - [x] **P2** - RESOLVED in PR #832 source. Test review at 580fd0e0. Clarify the proof used for verified results and where desktop consent is stored.
 

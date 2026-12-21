@@ -158,7 +158,10 @@ public sealed class StartupPipelineTests : IDisposable
         StartupPipeline.WarmupHttp = direct;
         try
         {
-            var warmup = pipeline.ScheduleStartupProbes(401, settings, false, server.Controller, ct);
+            var tunnel = new AcceptedTunnelInfo(settings, "{}", "", server.Controller,
+                new Dictionary<string, VlessServerEntry>());
+            var warmup = pipeline.ScheduleStartupProbes(401, settings, false, server.Controller, ct, tunnel);
+            Assert.Null(tunnel.ExactProxyHttpsWarmupSucceeded);
 
             await server.ServeDelayAsync(DeepVerifyConstants.ProbeUrl, fail: true);
             Assert.Empty(host.ConnectedPids);
@@ -169,13 +172,17 @@ public sealed class StartupPipelineTests : IDisposable
             await warmup.WaitAsync(ct);
 
             Assert.Equal(401, Assert.Single(host.ConnectedPids));
+            if (selection == "projected") Assert.Null(tunnel.ExactProxyHttpsWarmupSucceeded);
+            else Assert.True(tunnel.ExactProxyHttpsWarmupSucceeded);
             Assert.Empty(direct.SentRequests);
         }
         finally { StartupPipeline.WarmupHttp = previousWarmup; }
     }
 
-    [Fact]
-    public async Task SubscriptionWarmup_BothHttpsProbesFail_NeverConnectsAndStopsOnCancellation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SubscriptionWarmup_BothHttpsProbesFail_NeverConnectsAndStopsOnCancellation(bool controllerError)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         lifetime.CancelAfter(TimeSpan.FromSeconds(15));
@@ -189,9 +196,12 @@ public sealed class StartupPipelineTests : IDisposable
         StartupPipeline.WarmupHttp = direct;
         try
         {
-            var warmup = pipeline.ScheduleStartupProbes(401, settings, false, server.Controller, ct);
+            var tunnel = new AcceptedTunnelInfo(settings, "{}", "", server.Controller,
+                new Dictionary<string, VlessServerEntry>());
+            var warmup = pipeline.ScheduleStartupProbes(401, settings, false, server.Controller, ct, tunnel);
+            Assert.Null(tunnel.ExactProxyHttpsWarmupSucceeded);
 
-            await server.ServeDelayAsync(DeepVerifyConstants.ProbeUrl, fail: true);
+            await server.ServeDelayAsync(DeepVerifyConstants.ProbeUrl, fail: true, unauthorized: controllerError);
             Assert.Empty(host.ConnectedPids);
             await server.ServeDelayAsync(DeepVerifyConstants.NoContentProbeUrl, fail: true);
             Assert.Empty(host.ConnectedPids);
@@ -200,6 +210,8 @@ public sealed class StartupPipelineTests : IDisposable
             Assert.DoesNotContain(host.Statuses,
                 status => status.StartsWith("Connected (", StringComparison.Ordinal));
 
+            if (controllerError) Assert.Null(tunnel.ExactProxyHttpsWarmupSucceeded);
+            else Assert.False(tunnel.ExactProxyHttpsWarmupSucceeded);
             lifetime.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(
                 () => warmup.WaitAsync(TestContext.Current.CancellationToken));
@@ -271,7 +283,7 @@ public sealed class StartupPipelineTests : IDisposable
             Controller = ClashSingBoxApi.ReadLocalController(config);
         }
 
-        public async Task ServeDelayAsync(string target, int timeoutMs = 5000, bool fail = false)
+        public async Task ServeDelayAsync(string target, int timeoutMs = 5000, bool fail = false, bool unauthorized = false)
         {
             using var client = await _server.AcceptTcpClientAsync(_ct);
             using var stream = client.GetStream();
@@ -285,7 +297,7 @@ public sealed class StartupPipelineTests : IDisposable
             Assert.Contains($"Host: {Controller.Endpoint.Authority}", headers);
             Assert.Contains("Authorization: Bearer delay-fixture", headers);
             const string body = """{"delay":23}""";
-            var status = fail ? "504 Gateway Timeout" : "200 OK";
+            var status = unauthorized ? "401 Unauthorized" : fail ? "504 Gateway Timeout" : "200 OK";
             await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(
                 $"HTTP/1.1 {status}\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}"), _ct);
         }
