@@ -11,21 +11,6 @@ foreach ($name in 'Write-UpdateLog','Invoke-LoggedShell','Invoke-WindowsPublicat
     . ([scriptblock]::Create($entry.Extent.Text))
 }
 
-function Remove-PublisherFixture([string]$Path) {
-    # Windows can still be closing child files after the helper exits.
-    for ($attempt = 0; [IO.Directory]::Exists($Path); $attempt++) {
-        try {
-            [IO.Directory]::Delete($Path, $true)
-            return
-        } catch [IO.IOException], [UnauthorizedAccessException] {
-            # A delete-pending child can report access denied or directory not empty.
-            $code = $_.Exception.GetBaseException().HResult -band 0xffff
-            if ($code -notin 5, 145 -or $attempt -ge 8) { throw }
-            Start-Sleep -Milliseconds 250
-        }
-    }
-}
-
 $InstallDir = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
 $destination = Join-Path $InstallDir 'app'
 $Source = Join-Path $InstallDir 'release'
@@ -260,10 +245,14 @@ function Start-Process {
             throw 'Incomplete restoration must leave a recovery marker without starting mixed files.'
         }
     } finally {
-        Remove-PublisherFixture $failDir
+        if ([IO.Directory]::Exists($failDir)) { [IO.Directory]::Delete($failDir, $true) }
     }
 
     'Windows publisher: 5 publication cases, failure relaunch under unlocked state, cross-process contention, and lock held during copy then released passed.'
 } finally {
-    Remove-PublisherFixture $InstallDir
+    # The corrupt-copy case interrupts recursive enumeration. Windows PowerShell
+    # can retain its directory handle until the enumerator is finalized.
+    [GC]::Collect()
+    [GC]::WaitForPendingFinalizers()
+    [IO.Directory]::Delete($InstallDir, $true)
 }

@@ -37,3 +37,5 @@ At 6dd66bb5 all 12 hosted checks passed, including Windows 6088 passed / 53 skip
 
 
 The first retry at 6893c0da still failed twice on WINBRAT. The already disappearing release subdirectory reported access denied, leaving only an empty root. Limit retries to these two observed Windows errors, with a final hard failure. No product or assertion changes.
+
+At 982f67c1 two seconds of retries and an additional three seconds of observation still left the release subdirectory inaccessible in the same process. Collection and waiting for pending finalizers immediately released it. The fixture intentionally interrupts recursive enumeration on a corrupt copy. Replace retries with finalization in the isolated test process before deleting the installation tree. Leave the failure-relaunch fixture, production code and strict delete unchanged.
