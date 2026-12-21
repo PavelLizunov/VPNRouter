@@ -6,10 +6,21 @@ When release or platform facts change, update this file.
 
 ## Releases
 
-- **Current stable:** v2.52.0 (2026-12-09), published as Latest at 19:36:19 UTC
+- **Current stable:** [v2.53.2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.53.2)
+  became Latest on 2026-12-21 at 15:07:51 UTC. The verified v2.53.2-r1
+  candidate and stable share commit `acc8084165184d013bbde536d0fb2b051b031ce3`.
+  No candidate is in flight. Desktop subscription connections now check the
+  selected VPN route before accepting startup or a replacement. Eligible
+  older Auto profiles retry verified servers. Explicit pins stay fixed.
+  All 18 assets, APT, Homebrew, Windows update from 2.53.1 to the candidate,
+  and six Windows connection cycles passed.
+  [Release verification](plans/phase-verify-subscription-2026-12-21.md).
+- **Previous stable:** [v2.53.1](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.53.1)
+  shipped from `a1034c8a` on 2026-12-21.
+- **Earlier stable:** v2.52.0 (2026-12-09), published as Latest at 19:36:19 UTC
   from `7e1407e29b6b2a7b49df13cbfb0970a3c2893733` (release ID `475703818`, 18
   verified assets), promoted from verified candidate `v2.52.0-r4` (release ID
-  `475378016`, same commit). No candidate is in flight. Highlights since
+  `475378016`, same commit). Highlights since
   `v2.51.3`: parallel Windows Zapret 2 (`winws2.exe` + Lua + `YouTube WS`)
   alongside untouched Zapret 1, clearer Zapret 1 vs Zapret 2 UX, explicit
   two-step Zapret conflict detection/resolution banner (`ZapretConflictResolver`),

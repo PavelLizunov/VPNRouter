@@ -16,7 +16,9 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
-- [x] **P2** - RESOLVED in test source, PR #830, 6dd66bb5. Test-WindowsUpdatePublisher.ps1:253 fails after all assertions with ERROR_DIR_NOT_EMPTY on WINBRAT. Three isolated runs left only empty fixture roots. At 6893c0da the same pending child deletion also returned ERROR_ACCESS_DENIED twice and left the child absent. At 982f67c1 the directory was still held after five seconds but disappeared on collection and finalization. Release the interrupted test enumerators before deletion and keep hard cleanup failures.
+- [ ] **P3** - PR #830 final review at acc80841. Interrupted recursive enumeration in Assert-PayloadCopy can hold a source directory handle until finalization on Windows PowerShell 5.1. The publisher exits after rollback. Only the long-lived test fixture reproduced a cleanup failure, now fixed. Consider deterministic enumerator disposal if the publisher is reused in-process. [Evidence](phase-verify-subscription-2026-12-21.md).
+
+- [x] **P2** - RESOLVED in acc80841, PR #830. Observed at 6dd66bb5. Test-WindowsUpdatePublisher.ps1:253 fails after all assertions with ERROR_DIR_NOT_EMPTY on WINBRAT. Three isolated runs left only empty fixture roots. At 6893c0da the same pending child deletion also returned ERROR_ACCESS_DENIED twice and left the child absent. At 982f67c1 the directory was still held after five seconds but disappeared on collection and finalization. Release the interrupted test enumerators before deletion and keep hard cleanup failures.
 
 - [x] **P1** - RESOLVED in 2.53.2 source. PR #830 review at f5c0da27. SubscriptionResolver converts unscoped service and CLI subscriptions to generated mode. Startup, replacement and later proxy checks can miss their subscription origin. Check the in-memory projection preserved by SettingsLoader.Copy and exercise the real resolver in tests.
 
