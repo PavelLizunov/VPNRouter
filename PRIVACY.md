@@ -5,12 +5,15 @@ You can use the VPN without sharing them. There are no automatic crash uploads.
 
 ## Optional connection reports
 
-Open **Connection reports** on the main screen or under **Diagnostics** to
-see the current choice, recipient and an example. Opening the page sends
-nothing. Enabling requires an explicit action on each device. Your choice
-is stored outside subscription and profile settings. On Windows it belongs
-to the signed-in user. Installing an update or importing a profile cannot
-turn reports on.
+Open **Connection reports** under the menu or **Diagnostics** (on desktop,
+also under **Settings -> Support**) to see the current choice, recipient
+and an expandable example. When enabled, a highlighted indicator stays visible
+on the main screen in both Simple and Advanced modes so you can always see
+that reports are active and turn them off in one click. Opening the page or
+expanding the example sends nothing. Enabling requires an explicit action on
+each device. Your choice is stored outside subscription and profile settings.
+On Windows it belongs to the signed-in user. Installing an update or importing
+a profile cannot turn reports on.
 
 When enabled, a manual connection using a recognized official subscription
 can produce one HTTPS POST to `https://ninitux.com/api/v1/vpnrouter/quality`.
@@ -27,11 +30,12 @@ that VPN route. **Failed** means the connection attempt ended after confirmed
 HTTPS timeouts on that route. **Unverified** means the tunnel connected
 without proof of data transfer. Background traffic alone proves no outcome.
 
-Android reports only **unverified** connections. The status appears next to
-the connection controls in both Simple and Advanced modes. Android skips
-automatic connections after a subscription import, errors, and routes where
-a group or an IPv4/IPv6 pair could select a different path. It does not run
-extra tests to identify the active path.
+Android reports only **unverified** connections. Open **Connection reports**
+from the menu under **Diagnostics**; when enabled, a highlighted indicator
+stays visible next to the connection controls in both Simple and Advanced
+modes. Android skips automatic connections after a subscription import,
+errors, and routes where a group or an IPv4/IPv6 pair could select a different
+path. It does not run extra tests to identify the active path.
 
 As with any HTTPS request, the recipient sees the source IP. The controller
 uses it locally to estimate the country, region and network (ASN). This can

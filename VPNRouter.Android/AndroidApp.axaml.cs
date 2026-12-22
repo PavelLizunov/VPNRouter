@@ -349,7 +349,7 @@ public partial class AndroidApp : Avalonia.Application
         if (_menuFeedbackFloating is not null)
             _menuFeedbackFloating.Margin = new Thickness(16, 0, 16, Math.Max(16.0, insets.Bottom + 16.0));
 
-        if (_homeQualityReportsButton != null) _homeQualityReportsButton.IsVisible = !_imeVisible;
+        UpdateQualityReportsBannerVisibility();
         ApplyAdvancedShellSafeArea(insets);
         ApplyOverlaySafeArea(insets);
     }

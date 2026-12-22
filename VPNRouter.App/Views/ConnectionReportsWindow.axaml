@@ -41,6 +41,46 @@
       <Setter Property="CornerRadius" Value="{StaticResource RadiusSm}"/>
       <Setter Property="Padding" Value="12,10"/>
     </Style>
+    <Style Selector="Button.reports-example-toggle">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="0,2"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.reports-example-toggle:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}"/>
+    </Style>
+    <Style Selector="Button.reports-action">
+      <Setter Property="Background" Value="{DynamicResource AccentSolidBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentOnSolidBrush}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="14,8"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusSm}"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.reports-action:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentSolidHoverBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentOnSolidBrush}"/>
+    </Style>
+    <Style Selector="Button.reports-action.revoke">
+      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style Selector="Button.reports-action.revoke:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>
+    </Style>
   </Window.Styles>
 
   <Border Padding="20,18">
@@ -54,10 +94,16 @@
         <Border Name="ReportsStateBadge"
                 Classes="reports-state"
                 Classes.active="{Binding ReportsEnabled}">
-          <TextBlock Name="ReportsStatusText"
-                     Text="{Binding ReportsStatus}"
-                     TextWrapping="Wrap"
-                     AutomationProperties.LiveSetting="Polite"/>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Border Width="6" Height="6" CornerRadius="999"
+                    VerticalAlignment="Center"
+                    IsVisible="{Binding ReportsEnabled}"
+                    Background="{DynamicResource SuccessSolidBrush}"/>
+            <TextBlock Name="ReportsStatusText"
+                       Text="{Binding ReportsStatus}"
+                       TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite"/>
+          </StackPanel>
         </Border>
       </StackPanel>
 
@@ -89,34 +135,6 @@
           </Border>
 
           <Border Classes="reports-card">
-            <StackPanel Spacing="6">
-              <TextBlock Text="{Binding ReportsExample}"
-                         FontSize="11" FontWeight="SemiBold"
-                         TextWrapping="Wrap"
-                         Foreground="{DynamicResource TextPrimaryBrush}"/>
-              <Border Background="{DynamicResource SurfaceBaseBrush}"
-                      BorderBrush="{DynamicResource BorderSubtleBrush}"
-                      BorderThickness="1"
-                      CornerRadius="{StaticResource RadiusXs}"
-                      Padding="8,6">
-                <TextBox Name="ReportsSampleTextBox"
-                         Text="{Binding ReportsSampleJson, Mode=OneWay}"
-                         IsReadOnly="True"
-                         AcceptsReturn="True"
-                         TextWrapping="Wrap"
-                         FontFamily="Consolas, 'SF Mono', 'Cascadia Code', 'Ubuntu Mono', monospace"
-                         FontSize="10"
-                         MinHeight="0"
-                         Padding="0"
-                         Background="Transparent"
-                         BorderThickness="0"
-                         Foreground="{DynamicResource TextPrimaryBrush}"
-                         AutomationProperties.Name="{Binding ReportsExample}"/>
-              </Border>
-            </StackPanel>
-          </Border>
-
-          <Border Classes="reports-card">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
               <icons:Pictogram Grid.Column="0"
                                Id="globe"
@@ -131,6 +149,61 @@
                          TextWrapping="Wrap"
                          Foreground="{DynamicResource TextSecondaryBrush}"/>
             </Grid>
+          </Border>
+
+          <Border Classes="reports-card">
+            <StackPanel Spacing="0">
+              <Button Name="ToggleExampleButton"
+                      Classes="reports-example-toggle"
+                      Click="OnToggleExampleClick"
+                      AutomationProperties.AutomationId="ConnectionReports.ToggleExample">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                  <icons:Pictogram Name="ExampleChevron" Grid.Column="0"
+                                   Id="chevron-right"
+                                   Width="13" Height="13"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource AccentFgBrush}"/>
+                  <TextBlock Name="ShowExampleLabel" Grid.Column="1"
+                             Text="{Binding ReportsShowExample}"
+                             FontSize="11" FontWeight="SemiBold"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource AccentFgBrush}"/>
+                  <TextBlock Name="HideExampleLabel" Grid.Column="1"
+                             IsVisible="False"
+                             Text="{Binding ReportsHideExample}"
+                             FontSize="11" FontWeight="SemiBold"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource AccentFgBrush}"/>
+                </Grid>
+              </Button>
+              <StackPanel Name="ReportsExamplePanel"
+                          IsVisible="False"
+                          Spacing="6" Margin="0,8,0,0">
+                <TextBlock Text="{Binding ReportsExample}"
+                           FontSize="11" FontWeight="SemiBold"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <Border Background="{DynamicResource SurfaceBaseBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource RadiusXs}"
+                        Padding="8,6">
+                  <TextBox Name="ReportsSampleTextBox"
+                           Text="{Binding ReportsSampleJson, Mode=OneWay}"
+                           IsReadOnly="True"
+                           AcceptsReturn="True"
+                           TextWrapping="Wrap"
+                           FontFamily="Consolas, 'SF Mono', 'Cascadia Code', 'Ubuntu Mono', monospace"
+                           FontSize="10"
+                           MinHeight="0"
+                           Padding="0"
+                           Background="Transparent"
+                           BorderThickness="0"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           AutomationProperties.Name="{Binding ReportsExample}"/>
+                </Border>
+              </StackPanel>
+            </StackPanel>
           </Border>
         </StackPanel>
       </ScrollViewer>
@@ -151,16 +224,10 @@
         </Border>
 
         <Button Name="ChangeReportsButton"
+                Classes="reports-action"
+                Classes.revoke="{Binding ReportsIsRevokeAction}"
                 Command="{Binding ChangeReportsConsentCommand}"
                 IsEnabled="{Binding ReportsAvailable}"
-                HorizontalAlignment="Stretch"
-                HorizontalContentAlignment="Center"
-                Padding="14,8" MinHeight="0"
-                Background="{DynamicResource AccentSolidBrush}"
-                Foreground="{DynamicResource AccentOnSolidBrush}"
-                BorderThickness="0"
-                CornerRadius="{StaticResource RadiusSm}"
-                Cursor="Hand"
                 AutomationProperties.AutomationId="ChangeReportsButton"
                 AutomationProperties.Name="{Binding ReportsAction}">
           <TextBlock Text="{Binding ReportsAction}"

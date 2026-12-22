@@ -354,3 +354,12 @@ Acceptance scenario matrix to implement and verify:
   The public proxy and deployment remain unverified. No live report was sent.
 - Outstanding before rollout are Android device QA and gateway verification.
   No merge, release or deployment.
+- 2026-12-23 UI polish (synced with `main` including #834):
+  - Hide the main-screen reports strip when reports are off and there is no save
+    error (entry points remain in the overflow menu and Support/Diagnostics).
+  - Always show a highlighted green active indicator with a live dot on the main
+    screen (both Simple and Advanced modes on Desktop and Android) whenever
+    reports are enabled, or a red warning banner if saving revocation fails.
+  - Keep the recipient URL visible above the fold in the consent modal/sheet,
+    collapse the raw JSON sample behind an explicit toggle (still 0 network
+    requests), and use a calm outlined button for turning reports off.

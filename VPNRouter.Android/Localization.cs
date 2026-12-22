@@ -702,6 +702,9 @@ internal static class Localization
     public static string MenuItemExportDiag => global::VPNRouter.Core.Localization.Strings.MenuItemExportDiag;
     public static string ReportsTitle => global::VPNRouter.Core.Localization.Strings.ReportsTitle;
     public static string ReportsStatus(bool enabled) => global::VPNRouter.Core.Localization.Strings.ReportsStatus(enabled);
+    public static string ReportsActiveBanner => global::VPNRouter.Core.Localization.Strings.ReportsActiveBanner;
+    public static string ReportsShowExample => global::VPNRouter.Core.Localization.Strings.ReportsShowExample;
+    public static string ReportsHideExample => global::VPNRouter.Core.Localization.Strings.ReportsHideExample;
     public static string ReportsAction(bool enabled) => global::VPNRouter.Core.Localization.Strings.ReportsAction(enabled);
     public static string ReportsIntro => global::VPNRouter.Core.Localization.Strings.ReportsIntro;
     public static string ReportsScope => global::VPNRouter.Core.Localization.Strings.ReportsScope;

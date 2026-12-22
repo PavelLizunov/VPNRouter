@@ -4,6 +4,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using VPNRouter.App.ViewModels;
 using VPNRouter.App.Views;
 using VPNRouter.Core.Services;
@@ -58,8 +59,16 @@ public sealed class ConnectionReportsViewModelTests
         try
         {
             Dispatcher.UIThread.RunJobs();
-            var button = window.FindControl<Button>("ConnectionReportsButton")!;
-            button.Command!.Execute(null);
+            Assert.False(vm.ShowReportsBanner);
+            var menu = window.FindControl<Button>("OverflowMenuButton")!;
+            var flyout = Assert.IsType<Flyout>(menu.Flyout);
+            flyout.ShowAt(menu);
+            Dispatcher.UIThread.RunJobs();
+            var panel = Assert.IsType<Border>(flyout.Content);
+            var menuItem = panel.GetVisualDescendants().OfType<Button>()
+                .Single(b => b.Name == "ConnectionReportsMenuItem");
+            menuItem.Command!.Execute(null);
+            flyout.Hide();
             Dispatcher.UIThread.RunJobs();
             var dialog = Assert.IsType<ConnectionReportsWindow>(window.ReportsDialog);
             Assert.Same(vm, dialog.DataContext);
@@ -92,13 +101,23 @@ public sealed class ConnectionReportsViewModelTests
         vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
         vm.ConnectionReportsRequested += () => { };
         vm.ShowConnectionReportsCommand.Execute(null);
+        Assert.False(vm.ShowReportsBanner);
+        Assert.False(vm.ReportsIsRevokeAction);
         vm.ChangeReportsConsentCommand.Execute(null);
         Assert.True(vm.ReportsEnabled);
+        Assert.True(vm.ShowReportsBanner);
+        Assert.True(vm.ReportsIsRevokeAction);
+        Assert.Contains("ninitux.com", vm.ReportsBannerText);
         Assert.Contains(nameof(vm.ReportsStatus), changes);
+        Assert.Contains(nameof(vm.ReportsBannerText), changes);
+        Assert.Contains(nameof(vm.ShowReportsBanner), changes);
+        Assert.Contains(nameof(vm.ReportsIsRevokeAction), changes);
         Assert.Contains(nameof(vm.ReportsAction), changes);
         Assert.NotNull(context.Reports.Begin());
         vm.ChangeReportsConsentCommand.Execute(null);
         Assert.False(vm.ReportsEnabled);
+        Assert.False(vm.ShowReportsBanner);
+        Assert.False(vm.ReportsIsRevokeAction);
         Assert.Null(context.Reports.Begin());
         Assert.Equal(new[] { true, false }, context.Writes);
         Assert.Equal(saves, context.Store.SaveCount);
@@ -125,6 +144,8 @@ public sealed class ConnectionReportsViewModelTests
         context.CanWrite = false;
         vm.ChangeReportsConsentCommand.Execute(null);
         Assert.False(vm.ReportsEnabled);
+        Assert.True(vm.ShowReportsBanner);
+        Assert.True(vm.ReportsIsRevokeAction);
         Assert.Null(context.Reports.Begin());
         vm.CloseConnectionReports();
         vm.ShowConnectionReportsCommand.Execute(null);

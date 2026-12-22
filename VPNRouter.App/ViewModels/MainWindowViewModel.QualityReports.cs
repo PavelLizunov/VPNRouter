@@ -18,7 +18,10 @@ public partial class MainWindowViewModel
 
     public string ReportsTitle => Strings.ReportsTitle;
     public string ReportsStatus => Strings.ReportsStatus(ReportsEnabled);
-    public string ReportsAction => Strings.ReportsAction(ReportsEnabled || _failedConsentChoice == false);
+    public string ReportsBannerText => ReportsEnabled ? Strings.ReportsActiveBanner : ReportsStatus;
+    public string ReportsShowExample => Strings.ReportsShowExample;
+    public string ReportsHideExample => Strings.ReportsHideExample;
+    public string ReportsAction => Strings.ReportsAction(ReportsIsRevokeAction);
     public string ReportsIntro => Strings.ReportsIntro;
     public string ReportsScope => Strings.ReportsScope;
     public string ReportsNetwork => Strings.ReportsNetwork;
@@ -31,6 +34,8 @@ public partial class MainWindowViewModel
         _failedConsentChoice is bool choice ? Strings.ReportsSaveError(choice) : string.Empty;
     public bool ReportsEnabled => _connectionReports?.Enabled == true;
     public bool HasReportsSaveError => _failedConsentChoice.HasValue;
+    public bool ShowReportsBanner => ReportsEnabled || HasReportsSaveError;
+    public bool ReportsIsRevokeAction => ReportsEnabled || _failedConsentChoice == false;
     public bool ReportsAvailable => !_disposed && _connectionReports != null;
 
     private static ConnectionReports? CreateConnectionReports()
@@ -77,9 +82,12 @@ public partial class MainWindowViewModel
         _failedConsentChoice = saved ? null : enabled;
         OnPropertyChanged(nameof(ReportsEnabled));
         OnPropertyChanged(nameof(ReportsStatus));
+        OnPropertyChanged(nameof(ReportsBannerText));
         OnPropertyChanged(nameof(ReportsAction));
+        OnPropertyChanged(nameof(ReportsIsRevokeAction));
         OnPropertyChanged(nameof(ReportsSaveError));
         OnPropertyChanged(nameof(HasReportsSaveError));
+        OnPropertyChanged(nameof(ShowReportsBanner));
         return saved;
     }
 }

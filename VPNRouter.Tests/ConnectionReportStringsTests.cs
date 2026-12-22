@@ -17,6 +17,10 @@ public sealed class ConnectionReportStringsTests
             Strings.Lang = language;
             Assert.EndsWith(off, Strings.ReportsStatus(false));
             Assert.EndsWith(on, Strings.ReportsStatus(true));
+            Assert.Contains("ninitux.com", Strings.ReportsActiveBanner);
+            Assert.Contains("JSON", Strings.ReportsShowExample);
+            Assert.Contains("JSON", Strings.ReportsHideExample);
+            Assert.NotEqual(Strings.ReportsShowExample, Strings.ReportsHideExample);
             Assert.Contains(enable, Strings.ReportsAction(false));
             Assert.Contains(disable, Strings.ReportsAction(true));
             Assert.Contains("ninitux.com", Strings.ReportsScope);

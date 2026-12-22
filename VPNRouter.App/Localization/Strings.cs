@@ -18,6 +18,9 @@ public static class Strings
     public static string ReportsSampleJson => global::VPNRouter.Core.Localization.Strings.ReportsSampleJson;
     public static string ReportsAction(bool enabled) => global::VPNRouter.Core.Localization.Strings.ReportsAction(enabled);
     public static string ReportsStatus(bool enabled) => global::VPNRouter.Core.Localization.Strings.ReportsStatus(enabled);
+    public static string ReportsActiveBanner => global::VPNRouter.Core.Localization.Strings.ReportsActiveBanner;
+    public static string ReportsShowExample => global::VPNRouter.Core.Localization.Strings.ReportsShowExample;
+    public static string ReportsHideExample => global::VPNRouter.Core.Localization.Strings.ReportsHideExample;
     public static string ReportsResetError => global::VPNRouter.Core.Localization.Strings.ReportsResetError;
     public static string ReportsSaveError(bool enabled) => global::VPNRouter.Core.Localization.Strings.ReportsSaveError(enabled);
 

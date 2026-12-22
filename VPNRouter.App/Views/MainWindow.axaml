@@ -152,6 +152,21 @@
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
 
+        <Style Selector="Border.reports-banner">
+            <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="Padding" Value="12,5"/>
+        </Style>
+        <Style Selector="Border.reports-banner.active">
+            <Setter Property="Background" Value="{DynamicResource SuccessBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource SuccessBorderBrush}"/>
+        </Style>
+        <Style Selector="Border.reports-banner.error">
+            <Setter Property="Background" Value="{DynamicResource DangerBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}"/>
+        </Style>
+
         <Style Selector="Button.reports-strip">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -164,6 +179,12 @@
         </Style>
         <Style Selector="Button.reports-strip:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}"/>
+        </Style>
+        <Style Selector="Button.reports-strip.active:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="Button.reports-strip.active:pointerover">
+            <Setter Property="Opacity" Value="0.85"/>
         </Style>
         <Style Selector="Button.reports-strip:focus-visible">
             <Setter Property="BorderBrush" Value="{DynamicResource AccentSolidBrush}"/>
@@ -178,10 +199,10 @@
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
         </Style>
         <Style Selector="Button.reports-strip.active icons|Pictogram">
-            <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource SuccessFgBrush}"/>
         </Style>
         <Style Selector="Button.reports-strip.active TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource SuccessFgBrush}"/>
         </Style>
 
         <Style Selector="Button.primary-cta">
@@ -774,22 +795,29 @@
             </Grid>
         </Border>
 
-        <Border Grid.Row="2" Padding="12,4" BorderThickness="0,0,0,1"
-                BorderBrush="{DynamicResource BorderSubtleBrush}"
-                Background="{DynamicResource SurfaceSunkenBrush}">
+        <Border Name="ConnectionReportsBanner" Grid.Row="2"
+                IsVisible="{Binding ShowReportsBanner}"
+                Classes="reports-banner"
+                Classes.active="{Binding ReportsEnabled}"
+                Classes.error="{Binding HasReportsSaveError}">
             <Button Name="ConnectionReportsButton"
                     Classes="reports-strip"
                     Classes.active="{Binding ReportsEnabled}"
                     Command="{Binding ShowConnectionReportsCommand}"
                     AutomationProperties.AutomationId="ConnectionReportsButton"
-                    AutomationProperties.Name="{Binding ReportsStatus}"
+                    AutomationProperties.Name="{Binding ReportsBannerText}"
                     ToolTip.Tip="{Binding ReportsTitle}">
-                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
-                    <icons:Pictogram Grid.Column="0" Id="activity" Width="14" Height="14" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="1" Text="{Binding ReportsStatus}" TextWrapping="Wrap"
+                <Grid ColumnDefinitions="Auto,Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
+                    <Border Name="ReportsActiveDot" Grid.Column="0"
+                            Width="7" Height="7" CornerRadius="999"
+                            VerticalAlignment="Center"
+                            IsVisible="{Binding ReportsEnabled}"
+                            Background="{DynamicResource SuccessSolidBrush}"/>
+                    <icons:Pictogram Grid.Column="1" Id="activity" Width="14" Height="14" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding ReportsBannerText}" TextWrapping="Wrap"
                                VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
-                    <icons:Pictogram Grid.Column="2" Id="chevron-right" Width="12" Height="12" VerticalAlignment="Center"/>
-                    <TextBlock Name="ReportsWarning" Grid.Row="1" Grid.ColumnSpan="3" Margin="0,4,0,0"
+                    <icons:Pictogram Grid.Column="3" Id="chevron-right" Width="12" Height="12" VerticalAlignment="Center"/>
+                    <TextBlock Name="ReportsWarning" Grid.Row="1" Grid.ColumnSpan="4" Margin="0,4,0,0"
                                IsVisible="{Binding HasReportsSaveError}" Text="{Binding ReportsSaveError}"
                                TextWrapping="Wrap" Foreground="{DynamicResource DangerFgBrush}"
                                AutomationProperties.LiveSetting="Assertive"/>

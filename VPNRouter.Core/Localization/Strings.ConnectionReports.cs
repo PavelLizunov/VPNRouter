@@ -6,6 +6,15 @@ public static partial class Strings
     internal static string ReportsStatus(bool enabled) => Ru
         ? enabled ? "Отчёты о подключении · Вкл." : "Отчёты о подключении · Выкл."
         : enabled ? "Connection reports · On" : "Connection reports · Off";
+    internal static string ReportsActiveBanner => Ru
+        ? "Отчёты о подключении включены · ninitux.com"
+        : "Connection reports on · ninitux.com";
+    internal static string ReportsShowExample => Ru
+        ? "Показать пример данных (JSON)"
+        : "Show example data (JSON)";
+    internal static string ReportsHideExample => Ru
+        ? "Скрыть пример данных (JSON)"
+        : "Hide example data (JSON)";
     internal static string ReportsAction(bool enabled) => Ru
         ? enabled ? "Выключить отчёты" : "Включить на этом устройстве"
         : enabled ? "Turn off reports" : "Enable on this device";

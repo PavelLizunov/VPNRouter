@@ -2,8 +2,9 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
-using Avalonia.Media.Imaging;
 using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using VPNRouter.App.Views;
@@ -13,7 +14,7 @@ using VPNRouter.Tests.Fakes;
 
 namespace VPNRouter.Tests;
 
-// Deterministic headless cover for the reports strip in Simple/Advanced and the narrow consent dialog in RU/EN off/on.
+// Deterministic headless cover for the active-only reports banner in Simple/Advanced and the narrow consent dialog in RU/EN off/on.
 [Collection(SafeModeStateCollection.Name)]
 public sealed class ConnectionReportsLayoutTests
 {
@@ -31,7 +32,7 @@ public sealed class ConnectionReportsLayoutTests
     [InlineData(false, "ru", true)]
     [InlineData(false, "en", false)]
     [InlineData(false, "en", true)]
-    public void MainWindow_ReportsStrip_IsVisibleInSimpleAndAdvanced(bool simple, string language, bool enabled)
+    public void MainWindow_ReportsBanner_HighlightsOnlyWhenEnabled(bool simple, string language, bool enabled)
     {
         using var context = new ConnectionReportsContext(enabled, language);
         var vm = context.Vm;
@@ -52,22 +53,53 @@ public sealed class ConnectionReportsLayoutTests
             var status = ExpectedStatus(language, enabled);
             Assert.Equal(simple, vm.IsSimpleMode);
             Assert.Equal(enabled, vm.ReportsEnabled);
+            Assert.Equal(enabled, vm.ShowReportsBanner);
             Assert.Equal(status, vm.ReportsStatus);
 
+            var banner = window.FindControl<Border>("ConnectionReportsBanner");
             var button = window.FindControl<Button>("ConnectionReportsButton");
+            Assert.NotNull(banner);
             Assert.NotNull(button);
-            Assert.True(button!.IsEffectivelyVisible);
-            Assert.True(button.IsEffectivelyEnabled);
-            Assert.True(button.Classes.Contains("reports-strip"));
-            Assert.Equal(enabled, button.Classes.Contains("active"));
-            Assert.Equal(status, AutomationProperties.GetName(button));
-            Assert.NotNull(button.Command);
-            Assert.True(button.Command!.CanExecute(null));
-
-            AssertVisibleWithin(button, window, "ConnectionReportsButton");
-            AssertButtonLabel(button, status, "ConnectionReportsButton");
 
             SaveFrame(window, $"connection-reports-{(simple ? "simple" : "advanced")}-{language}-{(enabled ? "on" : "off")}");
+
+            if (enabled)
+            {
+                var activeBanner = ExpectedActiveBanner(language);
+                Assert.True(banner!.IsEffectivelyVisible);
+                Assert.True(banner.Classes.Contains("active"));
+                Assert.True(button!.IsEffectivelyVisible);
+                Assert.True(button.IsEffectivelyEnabled);
+                Assert.True(button.Classes.Contains("reports-strip"));
+                Assert.True(button.Classes.Contains("active"));
+                Assert.Equal(activeBanner, vm.ReportsBannerText);
+                Assert.Equal(activeBanner, AutomationProperties.GetName(button));
+                Assert.NotNull(button.Command);
+                Assert.True(button.Command!.CanExecute(null));
+
+                var dot = window.FindControl<Border>("ReportsActiveDot");
+                Assert.NotNull(dot);
+                AssertVisibleWithin(dot!, window, "ReportsActiveDot");
+                AssertVisibleWithin(button, window, "ConnectionReportsButton");
+                AssertButtonLabel(button, activeBanner, "ConnectionReportsButton");
+            }
+            else
+            {
+                Assert.False(banner!.IsEffectivelyVisible);
+                Assert.False(button!.IsEffectivelyVisible);
+
+                var menu = window.FindControl<Button>("OverflowMenuButton")!;
+                var flyout = Assert.IsType<Flyout>(menu.Flyout);
+                flyout.ShowAt(menu);
+                Dispatcher.UIThread.RunJobs();
+                var panel = Assert.IsType<Border>(flyout.Content);
+                var menuItem = panel.GetVisualDescendants().OfType<Button>()
+                    .Single(b => b.Name == "ConnectionReportsMenuItem");
+                Assert.Equal(status, menuItem.Content);
+                Assert.Same(vm.ShowConnectionReportsCommand, menuItem.Command);
+                flyout.Hide();
+            }
+
             Assert.Equal(0, context.Handler.Requests);
         }
         finally
@@ -102,6 +134,7 @@ public sealed class ConnectionReportsLayoutTests
             var action = ExpectedAction(language, enabled);
             Assert.Equal(ExpectedTitle(language), window.Title);
             Assert.Equal(enabled, vm.ReportsEnabled);
+            Assert.Equal(enabled, vm.ReportsIsRevokeAction);
             Assert.Equal(status, vm.ReportsStatus);
             Assert.Equal(action, vm.ReportsAction);
 
@@ -121,6 +154,7 @@ public sealed class ConnectionReportsLayoutTests
             Assert.NotNull(change);
             Assert.True(change!.IsEffectivelyVisible);
             Assert.True(change.IsEffectivelyEnabled);
+            Assert.Equal(enabled, change.Classes.Contains("revoke"));
             Assert.Equal(action, AutomationProperties.GetName(change));
             Assert.NotNull(change.Command);
             Assert.True(change.Command!.CanExecute(null));
@@ -137,6 +171,16 @@ public sealed class ConnectionReportsLayoutTests
             Assert.NotNull(endpoint);
             Assert.Equal(ConnectionReports.Endpoint, endpoint!.Text);
             Assert.Equal(vm.ReportsEndpoint, endpoint.Text);
+            AssertVisibleWithin(endpoint, window, "ReportsEndpointText");
+
+            var toggle = window.FindControl<Button>("ToggleExampleButton")!;
+            var examplePanel = window.FindControl<StackPanel>("ReportsExamplePanel")!;
+            var showLabel = window.FindControl<TextBlock>("ShowExampleLabel")!;
+            var hideLabel = window.FindControl<TextBlock>("HideExampleLabel")!;
+            AssertVisibleWithin(toggle, window, "ToggleExampleButton");
+            Assert.False(examplePanel.IsEffectivelyVisible);
+            Assert.True(showLabel.IsEffectivelyVisible);
+            Assert.False(hideLabel.IsEffectivelyVisible);
 
             var sample = window.FindControl<TextBox>("ReportsSampleTextBox");
             Assert.NotNull(sample);
@@ -148,6 +192,14 @@ public sealed class ConnectionReportsLayoutTests
             Assert.False(error!.IsEffectivelyVisible);
 
             SaveFrame(window, $"connection-reports-dialog-narrow-{language}-{(enabled ? "on" : "off")}");
+
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(examplePanel.IsEffectivelyVisible);
+            Assert.False(showLabel.IsEffectivelyVisible);
+            Assert.True(hideLabel.IsEffectivelyVisible);
+            Assert.True(sample.IsEffectivelyVisible);
             Assert.Equal(0, context.Handler.Requests);
         }
         finally
@@ -172,7 +224,9 @@ public sealed class ConnectionReportsLayoutTests
         try
         {
             Dispatcher.UIThread.RunJobs();
+            var banner = window.FindControl<Border>("ConnectionReportsBanner")!;
             var warning = window.FindControl<TextBlock>("ReportsWarning")!;
+            Assert.True(banner.IsEffectivelyVisible);
             Assert.False(warning.IsEffectivelyVisible);
             vm.ResetConfigCommand.Execute(null);
             vm.ResetConfigCommand.Execute(null);
@@ -180,6 +234,9 @@ public sealed class ConnectionReportsLayoutTests
             window.UpdateLayout();
             Assert.False(launched);
             Assert.False(vm.ReportsEnabled);
+            Assert.True(vm.ShowReportsBanner);
+            Assert.True(banner.IsEffectivelyVisible);
+            Assert.True(banner.Classes.Contains("error"));
             Assert.Equal(VPNRouter.Core.Localization.Strings.ReportsResetError, warning.Text);
             AssertVisibleWithin(warning, window, "ReportsWarning");
             AssertTextFits(warning, "ReportsWarning");
@@ -237,6 +294,9 @@ public sealed class ConnectionReportsLayoutTests
             Dispatcher.UIThread.RunJobs();
             dialog.UpdateLayout();
             Assert.False(vm.ReportsEnabled);
+            Assert.True(vm.ShowReportsBanner);
+            Assert.True(vm.ReportsIsRevokeAction);
+            Assert.True(action.Classes.Contains("revoke"));
             Assert.Equal(new[] { false }, context.Writes);
             var error = dialog.FindControl<TextBlock>("ReportsSaveErrorText")!;
             AssertVisibleWithin(error, dialog, "ReportsSaveErrorText");
@@ -248,7 +308,10 @@ public sealed class ConnectionReportsLayoutTests
             dialog.Close();
             Dispatcher.UIThread.RunJobs();
             owner.UpdateLayout();
+            var banner = owner.FindControl<Border>("ConnectionReportsBanner")!;
             var warning = owner.FindControl<TextBlock>("ReportsWarning")!;
+            Assert.True(banner.IsEffectivelyVisible);
+            Assert.True(banner.Classes.Contains("error"));
             AssertVisibleWithin(warning, owner, "ReportsWarning");
             Assert.Equal(vm.ReportsSaveError, warning.Text);
         }
@@ -266,6 +329,11 @@ public sealed class ConnectionReportsLayoutTests
         language == "ru"
             ? (enabled ? "Отчёты о подключении · Вкл." : "Отчёты о подключении · Выкл.")
             : (enabled ? "Connection reports · On" : "Connection reports · Off");
+
+    private static string ExpectedActiveBanner(string language) =>
+        language == "ru"
+            ? "Отчёты о подключении включены · ninitux.com"
+            : "Connection reports on · ninitux.com";
 
     private static string ExpectedAction(string language, bool enabled) =>
         language == "ru"
