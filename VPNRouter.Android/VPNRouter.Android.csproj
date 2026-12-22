@@ -189,7 +189,7 @@
        migrated to STJ; Core no longer references Newtonsoft. -->
   <ItemGroup>
     <PackageReference Include="Serilog" Version="3.1.1" />
-    <PackageReference Include="YamlDotNet" Version="18.1.1" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <!-- Phase 6 Wave 31a (commit b446f3d) added Vecc.YamlDotNet.Analyzers.StaticGenerator
          to Core.csproj for the StaticDeserializerBuilder swap in
          VPNRouter.Core/Services/SettingsLoader.cs. Android source-links
@@ -203,8 +203,8 @@
          compile with CS1503 "cannot convert from 'YamlStaticContext' to
          'StaticContext'". Mirroring the analyzer-style PackageReference
          from Core.csproj fixes it. Both YamlDotNet and this generator pin
-         must match VPNRouter.Core.csproj (currently 18.1.1). -->
-    <PackageReference Include="Vecc.YamlDotNet.Analyzers.StaticGenerator" Version="18.1.1">
+         must match VPNRouter.Core.csproj (currently 18.1.2). -->
+    <PackageReference Include="Vecc.YamlDotNet.Analyzers.StaticGenerator" Version="18.1.2">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
