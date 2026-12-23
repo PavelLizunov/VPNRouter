@@ -20,6 +20,11 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 - [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A local network outage or an ambiguous path error cannot identify a failed node. Drop errors and interrupted attempts, require an exact live service event for establishment.
 - [x] **P3** - RESOLVED in PR #832 source after Android UI review at da080994. Rebuilding Advanced on theme change can hide the failed revocation retry label.
 
+- [x] **P2** - RESOLVED in PR #836 after TLS review. SubscriptionFetcher silently skips verified Hysteria2 rows on HTTP. Report the reason once per response without identifying the feed or servers.
+- [x] **P1** - RESOLVED in PR #836 source. BuildAutoSelectPool matches protocol alone. Selecting a pinned Hysteria2 server can put unpinned rows into its automatic group. Require a public key pin for every member of that group.
+- [x] **P1** - RESOLVED in PR #836 source. The public key changes RowKey on refresh. SubscriptionChainSelection skips pinned Hysteria2, so a manual choice no longer matches after key rotation. Require a unique pinned successor in the same feed.
+- [x] **P1** - Pinned Hysteria2 app-config entries cannot be imported with a verified public key. ServerUriParser rejects leaf pins and BuildHysteria2Outbound has no public key binding. See phase-hy2-pin-2026-12-23. RESOLVED in PR #836 source. HTTPS subscriptions carry the SPKI digest into the verifier and the active outbound.
+
 - [x] **P2** - RESOLVED in PR #832 Android UI source after integration on c45b39e0. The shared desktop sample shows a verified HTTPS result. Android currently observes only tunnel establishment and needs an unverified example.
 
 - [x] **P2** - RESOLVED in PR #832 Android UI source after integration on c45b39e0. Back could leave the reports sheet open and dismiss the Advanced screen underneath. Close the top sheet first.

@@ -64,6 +64,7 @@ public class VlessServerEntry
     [YamlIgnore]
     [JsonIgnore]
     internal bool IsNativeTransport =>
+        HysteriaSpkiSha256 is not null ||
         string.Equals(Protocol, "trusttunnel", System.StringComparison.OrdinalIgnoreCase) ||
         string.Equals(Protocol, "mieru", System.StringComparison.OrdinalIgnoreCase);
 
@@ -165,6 +166,10 @@ public class VlessServerEntry
     [YamlMember(Alias = "hysteria_port_ranges", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? HysteriaPortRanges { get; set; }
+
+    [YamlMember(Alias = "hysteria_spki_sha256", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HysteriaSpkiSha256 { get; set; }
 
     [YamlMember(Alias = "awg")]
     public AwgConfig? Awg { get; set; }

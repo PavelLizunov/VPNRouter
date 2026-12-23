@@ -135,6 +135,7 @@ public class VlessConfig
         var proto = active.Protocol ?? "vless";
         var pool = all.Where(s =>
             string.IsNullOrEmpty(s.DetourVia) && !s.IsTurnRelay &&
+            (active.HysteriaSpkiSha256 is null || s.HysteriaSpkiSha256 is not null) &&
             string.Equals(s.Protocol ?? "vless", proto, StringComparison.OrdinalIgnoreCase)).ToList();
 
         if (!string.IsNullOrEmpty(active.Flow))
