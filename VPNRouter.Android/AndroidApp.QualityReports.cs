@@ -211,7 +211,7 @@ public partial class AndroidApp
         AutomationProperties.SetLiveSetting(_reportsStatusText, AutomationLiveSetting.Polite);
         var badgeRow = new StackPanel
         {
-            Orientation = Orientation.Horizontal,
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
             Spacing = 6,
             Children = { _reportsBadgeDot, _reportsStatusText },
         };
