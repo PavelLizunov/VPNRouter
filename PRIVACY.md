@@ -1,6 +1,6 @@
 # Privacy
 
-VPNRouter is a VPN/proxy client. **Connection reports are off by default.**
+VPNRouter is a VPN/proxy client. **Connection reports and "Help the project" background probes are both off by default.**
 You can use the VPN without sharing them. There are no automatic crash uploads.
 
 ## Optional connection reports
@@ -49,13 +49,56 @@ offline queue or retry. Reports already counted cannot be withdrawn individually
 your choice fails, the app stops sending for the current session and shows
 a warning. Retry turning it off before restarting.
 
+## Optional "Help the project" background probes (Windows desktop)
+
+Open **Help the project** under the menu (**Diagnostics**) or **Settings -> Support**
+to review the explanation, recipient and expandable JSON example before deciding.
+This consent is completely separate from **Connection reports** (#832): it starts
+off by default even if connection reports are enabled, and updates or profile
+imports cannot turn it on. It never enables OS autostart and runs only while the
+desktop app is open on Windows (on macOS and Linux, enabling is unavailable).
+When enabled, a highlighted indicator with a one-click **Turn off** button stays
+visible in both Simple and Advanced modes.
+
+When enabled on Windows, about once every 15 minutes the app sequentially runs
+an isolated temporary HTTPS verification through up to 3 direct VLESS REALITY
+IPv4 servers from your enabled official `ninitux.com` subscription. Typical
+traffic is a few dozen KB per cycle (under 1 MB over several hours). Third-party
+profiles, manual/custom/free configs, mandatory relays, and arbitrary targets or
+commands are never used. Your active VPN, TUN adapter, DNS, firewall, and saved
+server choice are never changed.
+
+A round runs only when a single unambiguous physical IPv4 internet interface
+(`IP_UNICAST_IF` / `default_interface`) and a healthy direct control HTTPS check
+(`https://www.gstatic.com/generate_204`) are confirmed. Rounds are skipped when
+Full Tunnel, Super-strict mode, another VPN, Zapret/DPI bypass, or a connection
+transition is active, or when the network changes or any internal/local error
+occurs; skipped checks are never reported as failures.
+
+For each checked server, the app sends one direct HTTPS POST over that same
+physical internet interface (without proxies, cookies, tokens, redirects, or
+retries) to `https://ninitux.com/api/v1/vpnrouter/probes` with the same 5 JSON
+fields: `schema` (`1`), `node` (lowercase hex SHA-256 of the server's canonical
+public IPv4 UTF-8 string), `protocol` (`vless`), `route` (`direct`), and `result`
+(`verified`, `failed` only after a confirmed network failure with healthy
+pre- and post-failure control HTTPS, or `unverified` when uncertain). HTTP 204
+confirms receipt. No device or user IDs, subscription URLs, keys, configs, logs,
+or browsing traffic are included. The server sees the source IP only to estimate
+country/network (ASN) locally and limit request rates, keeps in-memory aggregates
+for the current UTC day, and shows per-network details only at 5 or more reports.
+
+Turning **Help the project** off immediately cancels any running probe and
+upload. There is no offline queue and no retry. Already counted daily aggregates
+cannot be withdrawn individually.
+
 ## Stored locally
 
-The optional consent marker `connection-reports.v1` lives in
-`%LocalAppData%\VPNRouter` for the signed-in Windows user and the app data
-directory on Linux and macOS. Turning reports off removes it. Without this
-marker the desktop client starts with reports off. Android uses a separate
-app-private preference.
+The optional consent markers `connection-reports.v1` and `background-probes.v1`
+live separately in `%LocalAppData%\VPNRouter` for the signed-in Windows user and
+the app data directory on Linux and macOS. Turning either feature off removes
+its marker; full settings reset clears both. Without its marker the desktop
+client starts with that feature off. Android uses a separate app-private
+preference for connection reports only.
 
 Under `%ProgramData%\VPNRouter\` on Windows (or the platform equivalent —
 `~/.config/vpnrouter` on Linux, `~/Library/Application Support/VPNRouter` on

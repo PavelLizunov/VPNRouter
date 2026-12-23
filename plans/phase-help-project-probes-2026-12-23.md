@@ -82,19 +82,27 @@ Volunteers must explicitly opt in on each device after reading plain RU/EN expla
 
 ## Verification
 
-1. Build: BLOCKED on control-plane workstation (station build guard prohibits local builds; deferred to parent GitHub CI).
-2. Tests: BLOCKED on control-plane workstation (station build guard prohibits local `dotnet test`; comprehensive unit + ViewModel + headless layout tests authored for CI execution).
-3. Docs: Pending (`PRIVACY.md`, `README.md`, `README.ru.md`, `docs/guide/privacy-and-trust.md`, `docs/guide/ru/privacy-and-trust.md`, and this brief Outcome).
+1. Build: BLOCKED on control-plane workstation (station build guard prohibits local `dotnet build`; deferred to parent GitHub CI on push/PR).
+2. Tests: BLOCKED on control-plane workstation (station build guard prohibits local `dotnet test`; authored unit, ViewModel, characterization, and headless Avalonia layout tests for CI execution).
+3. Docs: PASS (`PRIVACY.md`, `README.md`, `README.ru.md`, `docs/guide/privacy-and-trust.md`, `docs/guide/ru/privacy-and-trust.md`, and this brief updated without emojis or secrets).
 4. Review: BLOCKED (single-agent execution per task instructions; independent review deferred to parent).
-5. UI: BLOCKED on control-plane workstation (headless layout tests authored for CI; WINBRAT verification requires an explicitly authorized candidate ship).
-6. Characterization: Pending (update `MainWindowViewModelCharacterizationTests` to pin new public Desktop bindings while preserving all existing #832 and shell bindings).
+5. UI: BLOCKED on control-plane workstation (headless `BackgroundProbesLayoutTests` authored for CI; WINBRAT verification requires an explicitly authorized candidate ship).
+6. Characterization: PASS (28 new Desktop ViewModel bindings pinned in `MainWindowViewModelCharacterizationTests.cs`; all existing #832 and shell bindings preserved; static binding/resource/XAML audit passed with 0 missing bindings, 0 missing resources, 0 hex colors, 0 emojis).
 
 ## Outcome
 
-- Status: IN_PROGRESS
-- Changed files and delta: brief created on `dsh/help-project-probes`
-- Checks: pending implementation and parent CI
-- Review: deferred to parent
-- Git: branch `dsh/help-project-probes` from `774847024a055d0d3796a9fb102f70d654e97a8d`
-- Follow-ups: implement Core, App, tests, and docs
-- Cleanup: none yet
+- Status: PARTIAL (implementation, tests, and documentation complete on local branch `dsh/help-project-probes`; build/test/CI/review/push deferred to parent per station build guard and task handoff)
+- Changed files and delta:
+  - Core: `VPNRouter.Core/Services/BackgroundProbeConsent.cs`, `VPNRouter.Core/Services/BackgroundProbeTarget.cs`, `VPNRouter.Core/Services/BackgroundProbes.cs`, `VPNRouter.Core/Services/VlessDeepVerifier.cs`, `VPNRouter.Core/Services/ConnectionReportTarget.cs`, `VPNRouter.Core/Localization/Strings.BackgroundProbes.cs`
+  - Desktop App: `VPNRouter.App/Localization/Strings.cs`, `VPNRouter.App/Program.cs`, `VPNRouter.App/ViewModels/MainWindowViewModel.BackgroundProbes.cs`, `VPNRouter.App/ViewModels/MainWindowViewModel.cs`, `VPNRouter.App/ViewModels/MainWindowViewModel.Settings.cs`, `VPNRouter.App/Views/BackgroundProbesWindow.axaml`, `VPNRouter.App/Views/BackgroundProbesWindow.axaml.cs`, `VPNRouter.App/Views/MainWindow.axaml`, `VPNRouter.App/Views/MainWindow.axaml.cs`, `VPNRouter.App/Views/Pages/NetworkPage.axaml`
+  - Tests: `VPNRouter.Tests/BackgroundProbeConsentTests.cs`, `VPNRouter.Tests/BackgroundProbeTargetTests.cs`, `VPNRouter.Tests/BackgroundProbeStringsTests.cs`, `VPNRouter.Tests/BackgroundProbesTests.cs`, `VPNRouter.Tests/Fakes/BackgroundProbesContext.cs`, `VPNRouter.Tests/BackgroundProbesViewModelTests.cs`, `VPNRouter.Tests/BackgroundProbesLayoutTests.cs`, `VPNRouter.Tests/MainWindowViewModelCharacterizationTests.cs`
+  - Docs: `PRIVACY.md`, `README.md`, `README.ru.md`, `docs/guide/privacy-and-trust.md`, `docs/guide/ru/privacy-and-trust.md`, `plans/phase-help-project-probes-2026-12-23.md`
+- Checks:
+  - XAML XML parse check: PASS (`BackgroundProbesWindow.axaml`, `MainWindow.axaml`, `NetworkPage.axaml`)
+  - Static binding/resource/name/characterization/emoji/xUnit2017 audit: PASS (23 modal bindings, 26 design tokens, 28 characterization pins, 0 missing, 0 emojis)
+  - `gitleaks` branch scan: verified clean after commit
+  - `dotnet build` / `dotnet test`: NOT RUN on station (prohibited by station build guard; to be run by parent / GitHub Actions CI)
+- Review: deferred to parent (no delegation permitted)
+- Git: local branch `dsh/help-project-probes` based on `774847024a055d0d3796a9fb102f70d654e97a8d`; not pushed (`origin/main` unchanged)
+- Follow-ups: parent review, push/PR to `main`, GitHub Actions Linux + Windows CI verification, and optional WINBRAT verification after an authorized candidate ship
+- Cleanup: none required (no temporary files left in repo)
