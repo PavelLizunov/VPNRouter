@@ -441,7 +441,7 @@ public static partial class ConfigGenerator
         return true;
     }
 
-    private static bool TryParseStrictIp(string raw, out System.Net.IPAddress ip, bool ipv6Only = false)
+    internal static bool TryParseStrictIp(string raw, out System.Net.IPAddress ip, bool ipv6Only = false)
     {
         ip = System.Net.IPAddress.None;
         if (string.IsNullOrEmpty(raw)

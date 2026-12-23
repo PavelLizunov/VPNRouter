@@ -76,6 +76,8 @@ public sealed class RouterSession : IRouterSession
         _engine.StatusChanged += OnEngineStatusChanged;
         _engine.Connected += OnEngineConnected;
         _engine.Warning += OnEngineWarning;
+        _engine.AutomaticExitChanged += OnEngineAutomaticExitChanged;
+        _engine.AutomaticExitRejected += OnEngineAutomaticExitRejected;
     }
 
     /// <inheritdoc />
@@ -234,6 +236,24 @@ public sealed class RouterSession : IRouterSession
         Changed?.Invoke();
         return released;
     }
+
+    public Func<IDisposable?>? TryBeginAutomaticExitApply
+    {
+        get => _engine.TryBeginAutomaticExitApply;
+        set => _engine.TryBeginAutomaticExitApply = value;
+    }
+
+    public Func<SubscriptionServerPreference, bool>? StillWantsAutomaticExit
+    {
+        get => _engine.StillWantsAutomaticExit;
+        // Core calls this during an in-flight apply, so use the internal lifecycle
+        // state instead of State (which may synchronously probe the Clash API).
+        set => _engine.StillWantsAutomaticExit = value is null ? null :
+            preference => !_disposed && !_disconnectStarted && _ownsConnection &&
+                _state == SessionStates.Connected && value(preference);
+    }
+
+    public event Action<AutomaticExitSelection>? AutomaticExitChanged;
 
     /// <inheritdoc />
     public event Action? Changed;
@@ -537,26 +557,7 @@ public sealed class RouterSession : IRouterSession
             await Task.Delay(200).ConfigureAwait(false);
 
         var pid = _engine.SingBoxPid;
-        Func<bool>? guard = null;
-        if (pid is int livePid && livePid > 0 && _engine.IsRunning)
-        {
-            try
-            {
-                var rawGuard = _engine.CaptureReadinessGuard(livePid);
-                if (rawGuard != null)
-                {
-                    guard = () =>
-                    {
-                        try { return rawGuard(); }
-                        catch { return false; }
-                    };
-                }
-            }
-            catch
-            {
-                guard = null;
-            }
-        }
+        var guard = pid is > 0 && _engine.IsRunning ? CaptureGuard(pid.Value) : null;
 
         var guardPassed = false;
         try { guardPassed = guard?.Invoke() == true; }
@@ -684,6 +685,9 @@ public sealed class RouterSession : IRouterSession
             _engine.StatusChanged -= OnEngineStatusChanged;
             _engine.Connected -= OnEngineConnected;
             _engine.Warning -= OnEngineWarning;
+            _engine.AutomaticExitChanged -= OnEngineAutomaticExitChanged;
+            _engine.AutomaticExitRejected -= OnEngineAutomaticExitRejected;
+            AutomaticExitChanged = null;
 
             // Wait for active operation to settle before tearing down engine
             var gateAcquired = false;
@@ -939,6 +943,64 @@ public sealed class RouterSession : IRouterSession
     private void OnEngineWarning(string warning)
     {
         _logger?.Warning("[RouterSession] Engine warning: {Warning}", BoundedTeardown.SanitizeExceptionMessage(new Exception(warning)));
+    }
+
+    private void OnEngineAutomaticExitChanged(AutomaticExitSelection selection) =>
+        ConfirmAutomaticRuntime(selection, available: true);
+
+    private void OnEngineAutomaticExitRejected(TunnelApplyOutcome outcome) =>
+        ConfirmAutomaticRuntime(null, outcome is TunnelApplyOutcome.RolledBack or TunnelApplyOutcome.RejectedPreviousRuntimeLive);
+
+    private Func<bool>? CaptureGuard(int pid)
+    {
+        try
+        {
+            var guard = _engine.CaptureReadinessGuard(pid);
+            if (guard == null) return null;
+            return () =>
+            {
+                try { return guard(); }
+                catch { return false; }
+            };
+        }
+        catch { return null; }
+    }
+
+    private void ConfirmAutomaticRuntime(AutomaticExitSelection? selection, bool available)
+    {
+        bool OwnsSession() => !_disposed && !_disconnectStarted && _ownsConnection && _state == SessionStates.Connected;
+        lock (_stateLock)
+        {
+            if (!OwnsSession()) return;
+        }
+
+        var pid = _engine.SingBoxPid;
+        var guard = available && pid is > 0 ? CaptureGuard(pid.Value) : null;
+        var confirmed = guard?.Invoke() == true && _engine.IsRunning &&
+            (_ownershipProbe?.Invoke() ?? LinuxOwnershipGuard.CheckOwnership(_logger)).Status == OwnershipStatus.Free &&
+            (selection == null || _engine.StillWantsAutomaticExit?.Invoke(selection.Previous) != false);
+        Action? changed = null;
+        lock (_stateLock)
+        {
+            if (!OwnsSession()) return;
+            if (confirmed && _engine.SingBoxPid == pid && guard?.Invoke() == true)
+            {
+                _retainedReadinessGuard = guard;
+                _connectedPid = pid;
+                if (selection == null) changed = Changed;
+            }
+            else
+            {
+                _retainedReadinessGuard = null;
+                _connectedPid = null;
+                _state = SessionStates.Error;
+                _errorCode = "connection_lost";
+                changed = Changed;
+                selection = null;
+            }
+        }
+        if (selection != null) AutomaticExitChanged?.Invoke(selection);
+        changed?.Invoke();
     }
 
     private void TransitionState(string newState, string? errorCode)

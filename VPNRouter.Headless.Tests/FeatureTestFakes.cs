@@ -40,6 +40,10 @@ public sealed class FakeRouterSession : IRouterSession
         Task.FromResult(MatchesSubscription(settings) && (VerifyProxy?.Invoke() ?? true));
     public Task ApplySubscriptionAsync(AppSettings settings, CancellationToken ct) => ApplyAsync(settings, ct);
 
+    public Func<SubscriptionServerPreference, bool>? StillWantsAutomaticExit { get; set; }
+
+    public event Action<AutomaticExitSelection>? AutomaticExitChanged;
+
     public event Action? Changed;
 
     public int ConnectCallCount { get; private set; }
@@ -84,6 +88,12 @@ public sealed class FakeRouterSession : IRouterSession
         State = state;
         ErrorCode = errorCode;
         Changed?.Invoke();
+    }
+
+    public void TriggerAutomaticExitChanged(AutomaticExitSelection selection, AppSettings? accepted = null)
+    {
+        if (accepted != null) LastSettings = accepted;
+        AutomaticExitChanged?.Invoke(selection);
     }
 
     public ValueTask DisposeAsync()

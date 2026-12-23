@@ -45,10 +45,10 @@ except ImportError as err:
 
 RUNTIME_URL: str = (
     "https://github.com/PavelLizunov/sing-box-vpnctl/releases/download/"
-    "v1.14.7-vpnctl.1/sing-box-1.14.7-vpnctl.1-linux-amd64.tar.gz"
+    "v1.14.10-vpnctl.2/sing-box-1.14.10-vpnctl.2-linux-amd64.tar.gz"
 )
-RUNTIME_SHA256: str = "d806b49984a2e889a067cfc586bc3fdbcfbbc1a4811209c6872ce769c20f5a67"
-RUNTIME_VERSION: str = "1.14.7-vpnctl.1"
+RUNTIME_SHA256: str = "c4af41501f155d889cc4cd229bdad2d452a8fce504254448c495f0e553534e12"
+RUNTIME_VERSION: str = "1.14.10-vpnctl.2"
 
 ALLOWED_DOWNLOADS: dict[str, tuple[str, str]] = {
     RUNTIME_URL: (RUNTIME_SHA256, "runtime.tar.gz"),

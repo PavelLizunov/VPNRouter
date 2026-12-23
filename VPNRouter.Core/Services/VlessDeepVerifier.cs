@@ -21,6 +21,14 @@ public enum DeepVerifyFailurePhase
     UnsupportedByVerifier,
 }
 
+internal enum BackgroundProbeOutcome
+{
+    Skipped = 0,
+    Verified,
+    Failed,
+    Unverified,
+}
+
 public sealed record DeepVerifyResult(
     bool Ok,
     int HttpLatencyMs,
@@ -47,6 +55,7 @@ public sealed class VlessDeepVerifier
     private static readonly TimeSpan SingBoxWarmup = TimeSpan.FromMilliseconds(1500);
     private static readonly TimeSpan OverallTimeout = DeepVerifyConstants.OverallTimeout;
     private static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan BackgroundChildExitWait = TimeSpan.FromMilliseconds(250);
 
     private static readonly TimeSpan WarmupPerConcurrencySlack = TimeSpan.FromMilliseconds(300);
 
@@ -142,6 +151,204 @@ public sealed class VlessDeepVerifier
     internal Task<DeepVerifyResult> VerifyForSelectionAsync(VlessServerEntry entry, string? localDns,
         string? outboundInterface, CancellationToken ct) =>
         VerifyAsync(entry, measureBandwidth: false, localDns, outboundInterface, forSelection: true, ct);
+
+    internal async Task<BackgroundProbeOutcome> VerifyForBackgroundProbeAsync(
+        VlessServerEntry entry,
+        string? localDns,
+        string outboundInterface,
+        TimeSpan overallTimeout,
+        TimeSpan httpTimeout,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (entry is null || string.IsNullOrWhiteSpace(outboundInterface) ||
+            overallTimeout <= TimeSpan.Zero || httpTimeout <= TimeSpan.Zero)
+            return BackgroundProbeOutcome.Skipped;
+
+        // Defense in depth: background probes only verify direct VLESS REALITY IPv4 profiles
+        // with no relay/detour, no paired IPv6 alternate, and no placeholder credentials.
+        if (entry.DirectIpv6 != null || !string.IsNullOrEmpty(entry.DetourVia) || entry.PairHop != null ||
+            entry.IsTurnRelay || entry.IsRetiredDnsTunnel() || entry.RequiresSingleOutbound() ||
+            PlaceholderDefense.Inspect(entry) != null ||
+            !string.Equals((entry.Protocol ?? string.Empty).Trim(), "vless", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals((entry.Security ?? string.Empty).Trim(), "reality", StringComparison.OrdinalIgnoreCase))
+            return BackgroundProbeOutcome.Skipped;
+
+        var policy = EffectivePolicy;
+        using var policyScope = SingBoxRuntimePolicy.EnterScope(policy);
+        if (policy != null)
+        {
+            try { policy.Authorize(SingBoxRuntimeOperation.Verify); }
+            catch (SingBoxRuntimePolicyException) { return BackgroundProbeOutcome.Skipped; }
+        }
+        else if (!IsAvailable)
+        {
+            return BackgroundProbeOutcome.Skipped;
+        }
+
+        using var probeScope = DeepVerifyProbe.BeginProbeScope();
+        string? tmpConfigPath = null;
+        IProcessHandle? handle = null;
+
+        using var overallCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        overallCts.CancelAfter(overallTimeout);
+
+        try
+        {
+            var proxy = new VerificationProxy(NetPortUtil.FindFreePort());
+            var configJson = BuildSingleOutboundConfig(
+                entry, proxy, localDns: localDns, udpPort: null,
+                outboundInterface: outboundInterface, detectInterface: false);
+            tmpConfigPath = Path.Combine(Path.GetTempPath(), $"sb-hp-{Guid.NewGuid():N}.json");
+            await using (var writer = new StreamWriter(AppPaths.CreatePrivateFile(tmpConfigPath, FileMode.CreateNew)))
+                await writer.WriteAsync(configJson.AsMemory(), overallCts.Token).ConfigureAwait(false);
+            overallCts.Token.ThrowIfCancellationRequested();
+
+            var request = new ProcessRequest(
+                ExecutablePath: policy?.SelectedExecutablePath ?? _singBoxPath,
+                Arguments: new[] { "run", "-c", tmpConfigPath },
+                CaptureStdout: true,
+                CaptureStderr: true,
+                EnvironmentOverrides: SingBoxManager.BuildGoMemLimitOverride(SingBoxManager.DeepVerifyGoMemLimit));
+            try
+            {
+                handle = _runner.Start(request, child =>
+                {
+                    child.OutputLine += (_, line) => proxy.ObserveChildOutput(line);
+                    child.ErrorLine += (_, line) => proxy.ObserveChildOutput(line);
+                    child.Exited += OnVerifierExit;
+                });
+            }
+            catch (Exception)
+            {
+                return BackgroundProbeOutcome.Skipped;
+            }
+
+            var bindBudget = TimeSpan.FromMilliseconds(Math.Min(2500, Math.Max(500, overallTimeout.TotalMilliseconds / 3)));
+            if (handle.HasExited || !await proxy.WaitUntilBoundAsync(bindBudget, overallCts.Token).ConfigureAwait(false))
+                return BackgroundProbeOutcome.Skipped;
+            TryDeleteTempFile(tmpConfigPath);
+
+            var noContentTask = DeepVerifyProbe.ProbeViaProxyAsync(
+                proxy, httpTimeout, overallCts.Token,
+                $"{DeepVerifyConstants.NoContentProbeUrl}?probe={Guid.NewGuid():N}",
+                expectNoContent: true);
+            var traceTask = DeepVerifyProbe.ProbeViaProxyAsync(
+                proxy, httpTimeout, overallCts.Token,
+                $"{DeepVerifyConstants.ProbeUrl}?probe={Guid.NewGuid():N}",
+                expectNoContent: false);
+            await Task.WhenAll(noContentTask, traceTask).ConfigureAwait(false);
+
+            ct.ThrowIfCancellationRequested();
+            if (handle.HasExited)
+                return BackgroundProbeOutcome.Skipped;
+
+            return ClassifyBackgroundHttpsChecks(
+                await noContentTask.ConfigureAwait(false),
+                await traceTask.ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            // The total budget includes local setup and cannot prove a network timeout.
+            return BackgroundProbeOutcome.Skipped;
+        }
+        catch (Exception)
+        {
+            return BackgroundProbeOutcome.Skipped;
+        }
+        finally
+        {
+            TryDeleteTempFile(tmpConfigPath);
+
+            if (handle != null)
+            {
+                try { handle.Exited -= OnVerifierExit; } catch { }
+                await WaitForOwnedChildExitAsync(handle).ConfigureAwait(false);
+                try { handle.DisposeAfterExit(); } catch { }
+                TryDeleteTempFile(tmpConfigPath);
+            }
+        }
+
+        void OnVerifierExit(object? sender, int exitCode)
+        {
+            try { overallCts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    private static async Task WaitForOwnedChildExitAsync(IProcessHandle handle)
+    {
+        if (TryQueryHasExited(handle) == true)
+            return;
+
+        try { handle.SuppressExitedEvent(); } catch { }
+
+        while (true)
+        {
+            if (TryQueryHasExited(handle) == true)
+                return;
+
+            try { handle.Kill(entireProcessTree: true); } catch { }
+
+            if (TryQueryHasExited(handle) == true)
+                return;
+
+            var timedOut = false;
+            try
+            {
+                using var exitCts = new CancellationTokenSource(BackgroundChildExitWait);
+                try
+                {
+                    await handle.WaitForExitAsync(exitCts.Token).ConfigureAwait(false);
+                    return;
+                }
+                catch (OperationCanceledException) when (exitCts.IsCancellationRequested)
+                {
+                    timedOut = true;
+                }
+            }
+            catch
+            {
+            }
+
+            if (!timedOut)
+                await Task.Delay(BackgroundChildExitWait).ConfigureAwait(false);
+        }
+    }
+
+    private static bool? TryQueryHasExited(IProcessHandle handle)
+    {
+        try { return handle.QueryHasExited(); }
+        catch { return null; }
+    }
+
+    private static void TryDeleteTempFile(string? path)
+    {
+        if (path == null) return;
+        try { File.Delete(path); } catch { }
+    }
+
+    internal static BackgroundProbeOutcome ClassifyBackgroundHttpsChecks(
+        (bool ok, int latencyMs, string? err) noContent,
+        (bool ok, int latencyMs, string? err) trace)
+    {
+        if (string.Equals(trace.err, "proxy reflects host public ip", StringComparison.Ordinal))
+            return BackgroundProbeOutcome.Skipped;
+
+        if (noContent.ok && trace.ok)
+            return BackgroundProbeOutcome.Verified;
+
+        if (noContent.ok || trace.ok)
+            return BackgroundProbeOutcome.Unverified;
+
+        // A 5xx response or an unspecified local HTTP error cannot establish a route outage.
+        return noContent.err == "http timeout" && trace.err == "http timeout"
+            ? BackgroundProbeOutcome.Failed
+            : BackgroundProbeOutcome.Unverified;
+    }
 
     private async Task<DeepVerifyResult> VerifyAsync(VlessServerEntry entry, bool measureBandwidth,
         string? localDns, string? outboundInterface, bool forSelection, CancellationToken ct)

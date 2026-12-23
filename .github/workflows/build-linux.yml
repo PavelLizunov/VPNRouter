@@ -72,8 +72,8 @@ jobs:
       - name: Bundle sing-box-vpnctl-linux-amd64
         run: |
           set -euo pipefail
-          SINGBOX_VPNCTL_VER="1.14.7-vpnctl.1"
-          SINGBOX_VPNCTL_SHA256="d806b49984a2e889a067cfc586bc3fdbcfbbc1a4811209c6872ce769c20f5a67"
+          SINGBOX_VPNCTL_VER="1.14.10-vpnctl.2"
+          SINGBOX_VPNCTL_SHA256="c4af41501f155d889cc4cd229bdad2d452a8fce504254448c495f0e553534e12"
           curl -sSL -o /tmp/singbox-vpnctl.tar.gz \
             "https://github.com/PavelLizunov/sing-box-vpnctl/releases/download/v${SINGBOX_VPNCTL_VER}/sing-box-${SINGBOX_VPNCTL_VER}-linux-amd64.tar.gz"
           echo "${SINGBOX_VPNCTL_SHA256}  /tmp/singbox-vpnctl.tar.gz" | sha256sum -c -

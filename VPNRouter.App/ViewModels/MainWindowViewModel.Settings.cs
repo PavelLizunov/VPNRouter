@@ -125,6 +125,7 @@ public partial class MainWindowViewModel
             {
                 _isLoadingUI = false;
             }
+            RefreshBackgroundProbeConfigSnapshot();
             throw;
         }
     }
@@ -282,7 +283,12 @@ public partial class MainWindowViewModel
             }
             if (safeMode) info.ArgumentList.Add("--safe");
 
-            if (!safeMode && !SaveReportsConsent(false, resetting: true)) return;
+            if (!safeMode)
+            {
+                var reportsCleared = SaveReportsConsent(false, resetting: true);
+                var probesCleared = SaveBackgroundProbesConsent(false, resetting: true);
+                if (!reportsCleared || !probesCleared) return;
+            }
 
             finish = ReserveRestart();
             if (!safeMode)
@@ -632,6 +638,7 @@ public partial class MainWindowViewModel
                     _logger.Error("[VM] Super-strict rollback failed ({ErrorType})", error.GetType().Name);
                     StatusText = Strings.ApplyFailed;
                 }
+                RefreshBackgroundProbeConfigSnapshot();
             }
             if (revision == _routingSettingsRevision) HasPendingAppChanges = wasPending;
             SetStrictError(StrictError.ApplyFailed);
@@ -713,6 +720,7 @@ public partial class MainWindowViewModel
 
             LoadApps();
 
+            RefreshBackgroundProbeConfigSnapshot();
             RefreshLocalization();
         }
         finally
@@ -1011,6 +1019,7 @@ public partial class MainWindowViewModel
 
             SaveSettings();
             _settings = _settingsStore.Load(AppPaths.ConfigYamlPath);
+            RefreshBackgroundProbeConfigSnapshot();
             var capturedSettings = CaptureConnectionSettings();
             if (RejectRetiredDesktopSelection(capturedSettings)) return false;
             var ok = await Task.Run(() => _engine.ApplyGuardedSettingsAsync(capturedSettings,
@@ -1065,8 +1074,10 @@ public partial class MainWindowViewModel
     {
         if (_isLoadingUI) return false;
         BackupConfigFile();
-        ReadSettingsFromControls();
-        return _settingsStore.TrySave(_settings, AppPaths.ConfigYamlPath, publish);
+        ReadSettingsFromControls(refreshProbeSnapshot: false);
+        var saved = _settingsStore.TrySave(_settings, AppPaths.ConfigYamlPath, publish);
+        if (saved) RefreshBackgroundProbeConfigSnapshot();
+        return saved;
     }
 
     private string? SaveSettingsFromControls(bool preserveConfigMode = false, int? serviceManagerPid = null)
@@ -1081,7 +1092,7 @@ public partial class MainWindowViewModel
         return null;
     }
 
-    private void ReadSettingsFromControls(bool preserveConfigMode = false)
+    private void ReadSettingsFromControls(bool preserveConfigMode = false, bool refreshProbeSnapshot = true)
     {
         if (!preserveConfigMode) ApplyConfigModeToSettings();
         if (!CanPickSimpleSubscriptionServer) _settings.App.SubscriptionPreference = null;
@@ -1091,6 +1102,7 @@ public partial class MainWindowViewModel
         ApplyServersToSettings();
         ApplyCustomConfigsToSettings();
         ApplyAppSelectionToSettings();
+        if (refreshProbeSnapshot) RefreshBackgroundProbeConfigSnapshot();
     }
 
     private void BackupConfigFile()

@@ -78,6 +78,9 @@ public sealed class RouterBackend : IAsyncDisposable
         _diagnosticsFeature = new DiagnosticsFeature(() => string.Equals(_session.State, "connected", StringComparison.OrdinalIgnoreCase), _logger);
 
         _session.Changed += OnSessionChanged;
+        _session.StillWantsAutomaticExit = StillWantsAutomaticExit;
+        _session.TryBeginAutomaticExitApply = TryBeginAutomaticExitApply;
+        _session.AutomaticExitChanged += OnAutomaticExitChanged;
     }
 
     /// <summary>
@@ -375,7 +378,7 @@ public sealed class RouterBackend : IAsyncDisposable
         if (connect && !running && !_session.CanConnect) throw new RouterException("unavailable");
         ct.ThrowIfCancellationRequested();
         ProgressChanged?.Invoke(new { stage = "auto_check", completed = 0, total = 1 });
-        var winners = await _serverFeature.FindVerifiedAsync(previous, running, connect, ct);
+        var winners = await _serverFeature.FindVerifiedAsync(previous, running, connect, connect, ct);
         CheckSession(state);
         _storage.ValidateRevision(revision);
         ct.ThrowIfCancellationRequested();
@@ -384,33 +387,41 @@ public sealed class RouterBackend : IAsyncDisposable
             return await StartVerifiedAsync(winners, revision, ct);
 
         var selected = winners[0];
+        var apply = running;
         if (running && _session.MatchesSubscription(selected))
         {
             if (!await _session.VerifySubscriptionAsync(selected, ct))
                 throw new RouterException("no_verified_server");
             CheckSession(state);
-            _serverFeature.SaveSelection(selected, revision, ct);
+            apply = NeedsEngineUpdate(previous, selected);
         }
-        else
+        var committed = _serverFeature.SaveSelection(selected, revision, ct);
+        try
         {
-            var committed = _serverFeature.SaveSelection(selected, revision, ct);
-            try
-            {
-                CheckSession(state);
-                if (running)
-                    await _session.ApplySubscriptionAsync(_storage.GetSettingsAtRevision(committed), ct);
-            }
-            catch
-            {
-                _storage.SaveSettings(previous, committed);
-                throw;
-            }
-            _storage.ValidateRevision(committed);
+            CheckSession(state);
+            if (apply)
+                await _session.ApplySubscriptionAsync(_storage.GetSettingsAtRevision(committed), ct);
         }
+        catch
+        {
+            _storage.SaveSettings(previous, committed);
+            throw;
+        }
+        _storage.ValidateRevision(committed);
 
         if (running && !_session.MatchesSubscription(selected)) throw new RouterException("connection_lost");
         return GetSnapshot();
     }
+
+    // A same-row Home connect still applies when it changes engine intent,
+    // for example moving a manual pin into persistent automatic mode.
+    private static bool NeedsEngineUpdate(AppSettings previous, AppSettings selected) =>
+        previous.Vless?.AutoSelectBestServer != selected.Vless?.AutoSelectBestServer ||
+        SubscriptionServerPreference.For(previous.App) != SubscriptionServerPreference.For(selected.App) ||
+        !string.Equals(previous.App.ConfigMode, selected.App.ConfigMode, StringComparison.OrdinalIgnoreCase) ||
+        !string.Equals(previous.App.ActiveSubscriptionId, selected.App.ActiveSubscriptionId, StringComparison.Ordinal) ||
+        !string.Equals(previous.App.ActiveSubscriptionRow, selected.App.ActiveSubscriptionRow, StringComparison.Ordinal) ||
+        !string.Equals(previous.App.ActiveSubscriptionServer, selected.App.ActiveSubscriptionServer, StringComparison.Ordinal);
 
     private async Task<object> StartVerifiedAsync(AppSettings[] winners, string revision, CancellationToken ct)
     {
@@ -548,6 +559,57 @@ public sealed class RouterBackend : IAsyncDisposable
         EmitStateChanged();
     }
 
+    // Share ordinary-request admission only for the final commit. Disconnect,
+    // cancel and snapshot continue to bypass it as they do during manual apply.
+    private IDisposable? TryBeginAutomaticExitApply()
+    {
+        if (_isDisposed || Interlocked.CompareExchange(ref _busyState, 1, 0) != 0) return null;
+        EmitStateChanged();
+        return new AutomaticApply(this);
+    }
+
+    private sealed class AutomaticApply(RouterBackend owner) : IDisposable
+    {
+        private RouterBackend? _owner = owner;
+
+        public void Dispose()
+        {
+            var backend = Interlocked.Exchange(ref _owner, null);
+            if (backend == null) return;
+            Interlocked.Exchange(ref backend._busyState, 0);
+            if (!backend._isDisposed) backend.EmitStateChanged();
+        }
+    }
+
+    private bool StillWantsAutomaticExit(SubscriptionServerPreference preference)
+    {
+        try
+        {
+            if (_isDisposed || !preference.IsAutomatic()) return false;
+            var settings = _storage.GetSettings();
+            return ServerFeature.AllowsSelection(settings) && SubscriptionServerPreference.For(settings.App) == preference;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void OnAutomaticExitChanged(AutomaticExitSelection selection)
+    {
+        try
+        {
+            if (_serverFeature.SaveAutomaticExit(selection))
+                _logger.Information("[RouterBackend] Confirmed automatic replacement persisted");
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning("[RouterBackend] Automatic replacement persistence failed ({ErrorType})", ex.GetType().Name);
+        }
+        // The live apply publishes a settled snapshot when it releases admission.
+        if (Volatile.Read(ref _busyState) == 0) EmitStateChanged();
+    }
+
     private void EmitStateChanged()
     {
         try
@@ -598,6 +660,9 @@ public sealed class RouterBackend : IAsyncDisposable
         using var _ = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
         _isDisposed = true;
         _session.Changed -= OnSessionChanged;
+        _session.AutomaticExitChanged -= OnAutomaticExitChanged;
+        _session.StillWantsAutomaticExit = null;
+        _session.TryBeginAutomaticExitApply = null;
 
         foreach (var kv in _inFlightRequests)
         {

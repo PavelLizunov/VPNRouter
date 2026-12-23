@@ -1814,6 +1814,17 @@
                         AutomationProperties.Name="{Binding ReportsStatus}">
                   <TextBlock Text="{Binding ReportsStatus}" TextWrapping="Wrap"/>
                 </Button>
+                <Button Name="NetworkBackgroundProbesButton"
+                        Command="{Binding ShowBackgroundProbesCommand}"
+                        FontSize="11" Padding="12,6" MinHeight="0"
+                        CornerRadius="{StaticResource RadiusSm}"
+                        Background="{DynamicResource SurfaceRaisedBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                        ToolTip.Tip="{Binding ProbesTitle}"
+                        AutomationProperties.AutomationId="BackgroundProbes.NetworkButton"
+                        AutomationProperties.Name="{Binding ProbesStatus}">
+                  <TextBlock Text="{Binding ProbesStatus}" TextWrapping="Wrap"/>
+                </Button>
                 <TextBlock Foreground="{DynamicResource TextMutedBrush}" Text="{Binding L_DiagExporting}"
                            IsVisible="{Binding IsExportingDiagnostics}"
                            VerticalAlignment="Center" FontSize="11"/>

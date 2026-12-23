@@ -490,7 +490,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     internal MainWindowViewModel(ISettingsStore? settingsStore, ILogger? logger,
         VPNRouter.Core.Services.UpdateSources.IUpdateSource? updateSource = null, Action<int>? exitApplication = null,
-        ConnectionRollbackHistory? rollbackHistory = null, ConnectionReports? connectionReports = null)
+        ConnectionRollbackHistory? rollbackHistory = null, ConnectionReports? connectionReports = null,
+        BackgroundProbes? backgroundProbes = null)
     {
         _settingsStore = settingsStore ?? RealSettingsStore.Instance;
         _rollbackHistory = rollbackHistory ?? new ConnectionRollbackHistory();
@@ -525,10 +526,18 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             Program.PendingUpdateWarning = null;
         }
 
+        var startBackgroundServices =
+            !AppContext.TryGetSwitch(
+                "VPNRouter.Tests.DisableBackgroundServices",
+                out var backgroundServicesDisabled) ||
+            !backgroundServicesDisabled;
+
         AppPaths.EnsureDirectories();
         var realStore = ReferenceEquals(_settingsStore, RealSettingsStore.Instance);
         ClearReportsMarker = realStore ? ConnectionReportConsent.ClearForCurrentUser : static () => true;
         _connectionReports = connectionReports ?? (realStore ? CreateConnectionReports() : null);
+        ClearBackgroundProbesMarker = realStore ? BackgroundProbeConsent.ClearForCurrentUser : static () => true;
+        _backgroundProbes = backgroundProbes ?? (realStore ? CreateBackgroundProbes(startBackgroundServices) : null);
         DeployBundledProfiles();
 
         _engine = PlatformServices.CreateVpnEngine(_logger);
@@ -592,12 +601,6 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         WireOsThemeFollow();
 
-        var startBackgroundServices =
-            !AppContext.TryGetSwitch(
-                "VPNRouter.Tests.DisableBackgroundServices",
-                out var backgroundServicesDisabled) ||
-            !backgroundServicesDisabled;
-
         if (startBackgroundServices)
         {
             DetectServiceManagedVpn();
@@ -610,6 +613,12 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             _ = BootstrapAutostartAsync();
 
             ScheduleMtuMeasurement(TimeSpan.FromSeconds(2));
+
+            if (_backgroundProbes?.Enabled == true)
+            {
+                WatchAutoPickNetwork();
+                _backgroundProbes.StartIfEnabled();
+            }
         }
 
         ConsumeSettingsRecoveryNotice();
@@ -770,26 +779,47 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     internal bool TryPrepareQuit()
     {
         if (_disposed) return true;
-        if (!TryReleaseZapretForShutdown()) return false;
 
-        try { _engine.StopOwnedSession(); }
-        catch (InvalidOperationException)
+        Action<bool>? finishProbes = null;
+        var prepared = false;
+        try
         {
-            ShowUnconfirmedStop();
-            return false;
-        }
+            try
+            {
+                finishProbes = _backgroundProbes?.SuspendForQuit();
+            }
+            catch (InvalidOperationException ex)
+            {
+                _logger.Warning(ex, "[VM] Quit deferred while background probes stop");
+                StatusText = ex.Message;
+                return false;
+            }
 
-        StopSubRefreshTimer();
+            if (!TryReleaseZapretForShutdown()) return false;
+            try { _engine.StopOwnedSession(); }
+            catch (InvalidOperationException)
+            {
+                ShowUnconfirmedStop();
+                return false;
+            }
+
+            StopSubRefreshTimer();
 
 #if PLATFORM_WINDOWS
-        try { _tgProxy?.Stop(); }
-        catch (Exception ex) { _logger.Debug(ex, "[VM] Quit: _tgProxy.Stop failed"); }
+            try { _tgProxy?.Stop(); }
+            catch (Exception ex) { _logger.Debug(ex, "[VM] Quit: _tgProxy.Stop failed"); }
 #endif
 
-        SaveSettings();
+            SaveSettings();
 
-        Dispose();
-        return true;
+            Dispose();
+            prepared = true;
+            return true;
+        }
+        finally
+        {
+            finishProbes?.Invoke(prepared);
+        }
     }
 
     internal bool IsRestartReserved => _restartReserved;
@@ -800,17 +830,19 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     internal void OpenFolderForChild(string path) => OpenFolderInExplorer(path);
     internal void OpenUrlForChild(string url) => OpenUrl(url);
 
-    private bool _restartReserved;
+    private volatile bool _restartReserved;
 
     private Action<bool> ReserveRestart()
     {
         if (_disposed || !IsZapretMagicButtonEnabled || !Zapret2Vm.IsZapretMagicButtonEnabled)
             throw new InvalidOperationException(Core.Localization.Strings.ZapretRestartPending);
         _restartReserved = true;
+        Action<bool>? finishProbes = null;
         Action? restore = null;
         Action? restoreV2 = null;
         try
         {
+            finishProbes = _backgroundProbes?.SuspendForRestart();
 #if PLATFORM_WINDOWS
             restore = _zapret?.SuspendOwnedStrategy();
             restoreV2 = Zapret2Vm.SuspendOwnedStrategy();
@@ -829,6 +861,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             finally
             {
                 _restartReserved = false;
+                finishProbes?.Invoke(false);
                 OnPropertyChanged(nameof(IsZapretMagicButtonEnabled));
                 Zapret2Vm.NotifyRestartReservedChanged();
             }
@@ -856,6 +889,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             finally
             {
                 _restartReserved = false;
+                finishProbes?.Invoke(committed);
                 OnPropertyChanged(nameof(IsZapretMagicButtonEnabled));
                 Zapret2Vm.NotifyRestartReservedChanged();
             }
@@ -903,6 +937,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         _engine.DisposeOwnedSession();
         _disposed = true;
         _connectionReports?.Dispose();
+        _backgroundProbes?.Dispose();
         StopWatchingAutoPickNetwork();
 
         try { CancelCategoryVerification(); }

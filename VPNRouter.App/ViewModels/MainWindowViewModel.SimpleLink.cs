@@ -234,6 +234,7 @@ public partial class MainWindowViewModel
         }
         finally { _isLoadingUI = loading; }
 
+        RefreshBackgroundProbeConfigSnapshot();
         MarkRoutingSettingsChanged();
         RefreshActiveIndicator();
         RaiseSimpleHomeProps();

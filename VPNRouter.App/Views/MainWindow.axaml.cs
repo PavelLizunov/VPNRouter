@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private int _quickAddRevision;
     private bool _quickAddSaving;
     internal ConnectionReportsWindow? ReportsDialog { get; private set; }
+    internal BackgroundProbesWindow? ProbesDialog { get; private set; }
 
     public MainWindow()
     {
@@ -73,6 +74,7 @@ public partial class MainWindow : Window
             {
                 vm.PropertyChanged -= OnViewModelPropertyChanged;
                 vm.ConnectionReportsRequested -= OnConnectionReportsRequested;
+                vm.BackgroundProbesRequested -= OnBackgroundProbesRequested;
                 try { vm.Dispose(); }
                 catch { }
             }
@@ -299,11 +301,13 @@ public partial class MainWindow : Window
                 {
                     old.PropertyChanged -= OnViewModelPropertyChanged;
                     old.ConnectionReportsRequested -= OnConnectionReportsRequested;
+                    old.BackgroundProbesRequested -= OnBackgroundProbesRequested;
                 }
                 if (change.NewValue is MainWindowViewModel current)
                 {
                     current.PropertyChanged += OnViewModelPropertyChanged;
                     current.ConnectionReportsRequested += OnConnectionReportsRequested;
+                    current.BackgroundProbesRequested += OnBackgroundProbesRequested;
                 }
             }
             ApplyCompactTabs();
@@ -321,6 +325,29 @@ public partial class MainWindow : Window
     }
 
     private void OnConnectionReportsRequested() => _ = ShowConnectionReportsAsync();
+
+    private void OnBackgroundProbesRequested() => _ = ShowBackgroundProbesAsync();
+
+    private async Task ShowBackgroundProbesAsync()
+    {
+        if (ProbesDialog != null || DataContext is not MainWindowViewModel vm) return;
+        try
+        {
+            if (OverflowMenuButton?.Flyout is { } overflow) overflow.Hide();
+            if (QuickAddButton?.Flyout is { } quickAdd) quickAdd.Hide();
+            ProbesDialog = new BackgroundProbesWindow { DataContext = vm };
+            await ProbesDialog.ShowDialog(this);
+        }
+        catch (Exception ex)
+        {
+            vm.CloseBackgroundProbes();
+            Serilog.Log.Warning(ex, "[MainWindow] Background probes dialog failed");
+        }
+        finally
+        {
+            ProbesDialog = null;
+        }
+    }
 
     private async Task ShowConnectionReportsAsync()
     {

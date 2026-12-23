@@ -194,14 +194,23 @@ public final class AndroidTunnelLifecycleTest {
                 "AndroidTunnelSession attempt = new AndroidTunnelSession();", "session = attempt;",
                 "acquireConnectWakeLock();", "if (!start.current(permitted)) return;",
                 "if (!verifiedNetworkIsCurrent(verifiedNetwork))", "reportFailure(REASON_VERIFIED_NETWORK_CHANGED, false);",
-                "startLibboxService(tunnelConfig, restore, () -> {",
+                "pathMonitor = new AndroidPathMonitor(pairs);", "startLibboxService(tunnelConfig, restore, () -> {",
                 "if (!attempt.hasEstablishedTun() && !verifiedNetworkIsCurrent(verifiedNetwork))",
                 "verifiedNetworkRejected.set(true);", "throw new IllegalStateException(REASON_VERIFIED_NETWORK_CHANGED);",
                 "attempt.requireEstablishedTun();", "if (pendingProbeManagedDnstt && !DnsttReadyProbe.ready(start)) {",
                 "retireTunnel();", "reportFailure(\"proxy-unreachable\", false);", "start.commit(permitted, () -> {",
                 "if (session != attempt)", "attempt.requireEstablishedTun();",
+                "if (pathMonitor != null && !pathMonitor.verified())", "verifiedNetworkRejected.set(true);",
                 "persistLastGoodConfig();", "liveService = this;",
                 "writeVpnState(STATE_CONNECTED,", "setTunnelLive(true);", "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_UP))");
+        requireOrdered(source, "public void onLost(Network network)", "if (this != defaultCallback) return;",
+                "service.session != session", "!last.equals(network)", "monitor.networkChanged(0);",
+                "l.updateDefaultInterface(\"\", -1, false, false)");
+        requireOrdered(source, "private void fireUpdate(ConnectivityManager cm, Network network)",
+                "monitor.networkChanged(0);", "if (!autoReconnect)", "monitor.networkChanged(0);",
+                "l.updateDefaultInterface(name, index, false, false);",
+                "if (l != defaultListener || service.session != session || index < 0) return;",
+                "monitor.networkChanged(network.getNetworkHandle());");
         requireOrdered(start, "catch (Exception | LinkageError e)", "retireTunnel();",
                 "reportFailure(verifiedNetworkRejected.get() ? REASON_VERIFIED_NETWORK_CHANGED :");
         requireOrdered(source, "private ParcelFileDescriptor establishTun(", "requireMainStartPermitted(start);",

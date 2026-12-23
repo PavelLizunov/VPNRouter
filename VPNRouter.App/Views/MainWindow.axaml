@@ -205,6 +205,21 @@
             <Setter Property="Foreground" Value="{DynamicResource SuccessFgBrush}"/>
         </Style>
 
+        <Style Selector="Button.probes-quick-off">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="CornerRadius" Value="{StaticResource RadiusXs}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="Button.probes-quick-off:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
+        </Style>
+
         <Style Selector="Button.primary-cta">
             <Setter Property="Background" Value="{DynamicResource AccentBgSubtleBrush}"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -712,6 +727,14 @@
                                             ToolTip.Tip="{Binding ReportsTitle}"
                                             AutomationProperties.AutomationId="ConnectionReports.MenuItem"
                                             AutomationProperties.Name="{Binding ReportsStatus}"/>
+                                    <Button Name="BackgroundProbesMenuItem"
+                                            Classes="menu-item icon-label"
+                                            Tag="globe"
+                                            Command="{Binding ShowBackgroundProbesCommand}"
+                                            Content="{Binding ProbesStatus}"
+                                            ToolTip.Tip="{Binding ProbesTitle}"
+                                            AutomationProperties.AutomationId="BackgroundProbes.MenuItem"
+                                            AutomationProperties.Name="{Binding ProbesStatus}"/>
                                     <Button Classes="menu-item icon-label"
                                             Tag="shield-check"
                                             Command="{Binding OpenLeakTestCommand}"
@@ -795,35 +818,78 @@
             </Grid>
         </Border>
 
-        <Border Name="ConnectionReportsBanner" Grid.Row="2"
-                IsVisible="{Binding ShowReportsBanner}"
-                Classes="reports-banner"
-                Classes.active="{Binding ReportsEnabled}"
-                Classes.error="{Binding HasReportsSaveError}">
-            <Button Name="ConnectionReportsButton"
-                    Classes="reports-strip"
+        <StackPanel Grid.Row="2" Orientation="Vertical">
+            <Border Name="ConnectionReportsBanner"
+                    IsVisible="{Binding ShowReportsBanner}"
+                    Classes="reports-banner"
                     Classes.active="{Binding ReportsEnabled}"
-                    Command="{Binding ShowConnectionReportsCommand}"
-                    AutomationProperties.AutomationId="ConnectionReportsButton"
-                    AutomationProperties.Name="{Binding ReportsBannerText}"
-                    ToolTip.Tip="{Binding ReportsTitle}">
-                <Grid ColumnDefinitions="Auto,Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
-                    <Border Name="ReportsActiveDot" Grid.Column="0"
-                            Width="7" Height="7" CornerRadius="999"
-                            VerticalAlignment="Center"
-                            IsVisible="{Binding ReportsEnabled}"
-                            Background="{DynamicResource SuccessSolidBrush}"/>
-                    <icons:Pictogram Grid.Column="1" Id="activity" Width="14" Height="14" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="2" Text="{Binding ReportsBannerText}" TextWrapping="Wrap"
-                               VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
-                    <icons:Pictogram Grid.Column="3" Id="chevron-right" Width="12" Height="12" VerticalAlignment="Center"/>
-                    <TextBlock Name="ReportsWarning" Grid.Row="1" Grid.ColumnSpan="4" Margin="0,4,0,0"
-                               IsVisible="{Binding HasReportsSaveError}" Text="{Binding ReportsSaveError}"
-                               TextWrapping="Wrap" Foreground="{DynamicResource DangerFgBrush}"
+                    Classes.error="{Binding HasReportsSaveError}">
+                <Button Name="ConnectionReportsButton"
+                        Classes="reports-strip"
+                        Classes.active="{Binding ReportsEnabled}"
+                        Command="{Binding ShowConnectionReportsCommand}"
+                        AutomationProperties.AutomationId="ConnectionReportsButton"
+                        AutomationProperties.Name="{Binding ReportsBannerText}"
+                        ToolTip.Tip="{Binding ReportsTitle}">
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
+                        <Border Name="ReportsActiveDot" Grid.Column="0"
+                                Width="7" Height="7" CornerRadius="999"
+                                VerticalAlignment="Center"
+                                IsVisible="{Binding ReportsEnabled}"
+                                Background="{DynamicResource SuccessSolidBrush}"/>
+                        <icons:Pictogram Grid.Column="1" Id="activity" Width="14" Height="14" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="2" Text="{Binding ReportsBannerText}" TextWrapping="Wrap"
+                                   VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                        <icons:Pictogram Grid.Column="3" Id="chevron-right" Width="12" Height="12" VerticalAlignment="Center"/>
+                        <TextBlock Name="ReportsWarning" Grid.Row="1" Grid.ColumnSpan="4" Margin="0,4,0,0"
+                                   IsVisible="{Binding HasReportsSaveError}" Text="{Binding ReportsSaveError}"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource DangerFgBrush}"
+                                   AutomationProperties.LiveSetting="Assertive"/>
+                    </Grid>
+                </Button>
+            </Border>
+
+            <Border Name="BackgroundProbesBanner"
+                    IsVisible="{Binding ShowProbesBanner}"
+                    Classes="reports-banner"
+                    Classes.active="{Binding ProbesEnabled}"
+                    Classes.error="{Binding HasProbesSaveError}">
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
+                    <Button Name="BackgroundProbesButton"
+                            Grid.Row="0" Grid.Column="0"
+                            Classes="reports-strip"
+                            Classes.active="{Binding ProbesEnabled}"
+                            Command="{Binding ShowBackgroundProbesCommand}"
+                            AutomationProperties.AutomationId="BackgroundProbesButton"
+                            AutomationProperties.Name="{Binding ProbesBannerText}"
+                            ToolTip.Tip="{Binding ProbesTitle}">
+                        <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="6">
+                            <Border Name="ProbesActiveDot" Grid.Column="0"
+                                    Width="7" Height="7" CornerRadius="999"
+                                    VerticalAlignment="Center"
+                                    IsVisible="{Binding ProbesEnabled}"
+                                    Background="{DynamicResource SuccessSolidBrush}"/>
+                            <icons:Pictogram Grid.Column="1" Id="globe" Width="14" Height="14" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Text="{Binding ProbesBannerText}" TextWrapping="Wrap"
+                                       VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                        </Grid>
+                    </Button>
+                    <Button Name="QuickDisableBackgroundProbesButton"
+                            Grid.Row="0" Grid.Column="1"
+                            Classes="probes-quick-off"
+                            Command="{Binding DisableBackgroundProbesCommand}"
+                            IsVisible="{Binding ProbesIsRevokeAction}"
+                            AutomationProperties.AutomationId="BackgroundProbes.QuickDisable"
+                            AutomationProperties.Name="{Binding ProbesQuickOff}">
+                        <TextBlock Text="{Binding ProbesQuickOff}" FontSize="10" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                    </Button>
+                    <TextBlock Name="ProbesWarning" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,4,0,0"
+                               IsVisible="{Binding HasProbesSaveError}" Text="{Binding ProbesSaveError}"
+                               FontSize="10" TextWrapping="Wrap" Foreground="{DynamicResource DangerFgBrush}"
                                AutomationProperties.LiveSetting="Assertive"/>
                 </Grid>
-            </Button>
-        </Border>
+            </Border>
+        </StackPanel>
 
         <Border Grid.Row="3"
                 IsVisible="{Binding UpdateVm.IsVisible}"

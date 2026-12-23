@@ -1163,6 +1163,7 @@ public sealed class VpnEngineHotReloadLifecycleTests
     [InlineData("confirmed", 4)]
     [InlineData("rollback", 5)]
     [InlineData("pinned", 1)]
+    [InlineData("busy", 3)]
     public async Task AutomaticExit_LiveProcessLosesTraffic_RequiresVerifiedReplacement(string scenario, int requests)
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "The fake process runner drives the Windows lifecycle.");
@@ -1220,7 +1221,11 @@ public sealed class VpnEngineHotReloadLifecycleTests
             return Task.FromResult(new DeepVerifyResult(true, 24, null, null));
         };
         var published = new List<AcceptedTunnelInfo>();
+        var rejected = new List<TunnelApplyOutcome>();
         engine.AutomaticExitChanged += (tunnel, _) => published.Add(tunnel);
+        engine.AutomaticExitRejected += rejected.Add;
+        using var operation = new System.IO.MemoryStream();
+        engine.TryBeginAutomaticExitApply = () => scenario == "busy" ? null : operation;
         Assert.False(live.HasExited);
         await health.AutomaticExitChecked!(captured, manager.CaptureRuntimeIdentity(), false, ct);
 
@@ -1233,7 +1238,12 @@ public sealed class VpnEngineHotReloadLifecycleTests
         });
         Assert.True(health.IsMonitoring(manager));
         Assert.True(engine.HasActiveTunnel);
-        Assert.Equal(scenario != "pinned", live.HasExited);
+        Assert.Equal(scenario is "confirmed" or "rollback", live.HasExited);
+        Assert.Equal(scenario is "pinned" or "busy", operation.CanRead);
+        if (scenario == "rollback")
+            Assert.Equal(TunnelApplyOutcome.RolledBack, Assert.Single(rejected));
+        else
+            Assert.Empty(rejected);
         if (scenario == "confirmed")
         {
             Assert.Same(engine.AcceptedTunnel, Assert.Single(published));
