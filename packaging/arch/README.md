@@ -7,6 +7,15 @@ that unit on demand and attaches to its private Unix socket. It is not enabled
 at boot. A separate system unit restores the firewall only when Super-strict mode was enabled. Older plugins can still use
 `--stdio`. See [session modes](../../VPNRouter.Headless/README.md#usage).
 
+## Subscription recovery
+
+Choose **Auto-select** on Home to connect to a verified subscription server
+and keep checking that route. When it stops carrying traffic, Headless checks
+the alternatives before switching. A failed replacement retains the previous
+selection. Choosing an individual server pins it again. The separate one-time
+selection command also leaves a manual pin. An existing manual choice survives
+the package upgrade.
+
 ## Build
 
 Use an Arch CI container or build worker with base-devel, Python, git, libarchive,

@@ -66,6 +66,17 @@ public interface IRouterSession : IAsyncDisposable
     bool ReleaseSuperStrictGuard() => false;
 
     /// <summary>
+    /// Confirms the persisted automatic preference still matches the engine's captured intent.
+    /// </summary>
+    Func<SubscriptionServerPreference, bool>? StillWantsAutomaticExit { get => null; set { } }
+    Func<IDisposable?>? TryBeginAutomaticExitApply { get => null; set { } }
+
+    /// <summary>
+    /// Raised only after the engine accepted and confirmed an automatic replacement.
+    /// </summary>
+    event Action<AutomaticExitSelection>? AutomaticExitChanged { add { } remove { } }
+
+    /// <summary>
     /// Raised whenever State, ErrorCode, or capabilities transition.
     /// </summary>
     event Action? Changed;
@@ -85,3 +96,5 @@ public interface IRouterSession : IAsyncDisposable
     /// </summary>
     Task DisconnectAsync(CancellationToken ct);
 }
+
+public sealed record AutomaticExitSelection(string FeedId, string RowKey, SubscriptionServerPreference Previous);

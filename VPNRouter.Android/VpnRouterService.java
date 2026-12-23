@@ -169,7 +169,7 @@ public final class VpnRouterService extends VpnService {
     private volatile String establishedAppPolicy;
     private volatile CommandServer commandServer;
     private volatile AndroidPathMonitor pathMonitor;
-    private AndroidTunnelSession session;
+    private volatile AndroidTunnelSession session;
     private static final AndroidTunnelClose closing = new AndroidTunnelClose();
     private static volatile VpnRouterService closeReporter;
     private static volatile VpnRouterService liveService;
@@ -835,6 +835,8 @@ public final class VpnRouterService extends VpnService {
                 reportFailure(REASON_VERIFIED_NETWORK_CHANGED, false);
                 return;
             }
+            Map<String, AndroidPathPolicy> pairs = AndroidPathPolicy.read(tunnelConfig);
+            if (!pairs.isEmpty()) pathMonitor = new AndroidPathMonitor(pairs);
             startLibboxService(tunnelConfig, restore, () -> {
                 if (!attempt.hasEstablishedTun() && !verifiedNetworkIsCurrent(verifiedNetwork)) {
                     verifiedNetworkRejected.set(true);
@@ -847,18 +849,18 @@ public final class VpnRouterService extends VpnService {
                 if (start.current()) reportFailure("proxy-unreachable", false);
                 return;
             }
-            Map<String, AndroidPathPolicy> pairs = AndroidPathPolicy.read(tunnelConfig);
-            if (!pairs.isEmpty()) {
-                pathMonitor = new AndroidPathMonitor(pairs);
-                if (!pathMonitor.start(start)) {
-                    retireTunnel();
-                    if (start.current()) reportFailure("proxy-unreachable", false);
-                    return;
-                }
+            if (pathMonitor != null && !pathMonitor.start(start)) {
+                retireTunnel();
+                if (start.current()) reportFailure("proxy-unreachable", false);
+                return;
             }
             if (start.commit(permitted, () -> {
                 if (session != attempt) throw new IllegalStateException("tunnel-closing");
                 attempt.requireEstablishedTun();
+                if (pathMonitor != null && !pathMonitor.verified()) {
+                    verifiedNetworkRejected.set(true);
+                    throw new IllegalStateException(REASON_VERIFIED_NETWORK_CHANGED);
+                }
                 persistLastGoodConfig();
                 establishedSuperStrict = pendingSuperStrict;
                 establishedStart = start;
@@ -1708,9 +1710,10 @@ public final class VpnRouterService extends VpnService {
         private final Runnable verifyBeforeTun;
         private volatile AndroidTunnelPolicy.Owners owners;
 
-        private InterfaceUpdateListener defaultListener;
-        private ConnectivityManager.NetworkCallback defaultCallback;
-        private boolean firstUpdateFired = false;
+        private volatile InterfaceUpdateListener defaultListener;
+        private volatile Network lastInterfaceNetwork;
+        private volatile ConnectivityManager.NetworkCallback defaultCallback;
+        private volatile boolean firstUpdateFired = false;
 
         VpnRouterPlatformInterface(VpnRouterService service, AndroidTunnelSession session, AndroidTunnelStart start,
                                    String mode, String[] packages, boolean restore, Runnable verifyBeforeTun) {
@@ -1902,72 +1905,81 @@ public final class VpnRouterService extends VpnService {
                 return;
             }
 
-            defaultCallback = new ConnectivityManager.NetworkCallback() {
-                @Override
-                public void onAvailable(Network network) {
-                    Log.i(LOG_TAG, "Phase 6.2: default network onAvailable " + network);
-                    fireUpdate(cm, network);
+            Handler handler = service.ensureNetCallbackHandler();
+            ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
+                private void update(Network network) {
+                    handler.post(() -> {
+                        if (this == defaultCallback) fireUpdate(cm, network);
+                    });
                 }
+
                 @Override
-                public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
-                    fireUpdate(cm, network);
-                }
+                public void onAvailable(Network network) { update(network); }
+
+                @Override
+                public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) { update(network); }
+
+                @Override
+                public void onLinkPropertiesChanged(Network network, LinkProperties properties) { update(network); }
+
                 @Override
                 public void onLost(Network network) {
-                    Log.i(LOG_TAG, "Phase 6.2: default network onLost " + network);
-                    InterfaceUpdateListener l = defaultListener;
-                    if (l == null) return;
-                    try { l.updateDefaultInterface("", -1, false, false); }
-                    catch (Exception e) {
-                        Log.w(LOG_TAG, "Phase 6.2: updateDefaultInterface(lost) threw: " + e.getMessage());
-                    }
+                    handler.post(() -> {
+                        if (this != defaultCallback) return;
+                        InterfaceUpdateListener l = defaultListener;
+                        Network last = lastInterfaceNetwork;
+                        if (l == null || service.session != session || (last != null && !last.equals(network))) return;
+                        lastInterfaceNetwork = null;
+                        AndroidPathMonitor monitor = service.pathMonitor;
+                        if (monitor != null && service.session == session) monitor.networkChanged(0);
+                        try { l.updateDefaultInterface("", -1, false, false); }
+                        catch (Exception e) {
+                            Log.w(LOG_TAG, "Default interface loss notification failed");
+                        }
+                    });
                 }
             };
+            defaultCallback = callback;
 
             try {
+                // Use the physical network even when this application is inside its own VPN.
+                NetworkRequest request = new NetworkRequest.Builder()
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+                        .build();
                 if (Build.VERSION.SDK_INT >= 31) {
-                    NetworkRequest request = new NetworkRequest.Builder()
-                            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
-                            .build();
-                    cm.registerBestMatchingNetworkCallback(request, defaultCallback, service.ensureNetCallbackHandler());
-                    Log.i(LOG_TAG, "Phase 6.2: registerBestMatchingNetworkCallback (API 31+)");
-                } else if (Build.VERSION.SDK_INT >= 28) {
-                    NetworkRequest request = new NetworkRequest.Builder()
-                            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                            .build();
-                    cm.requestNetwork(request, defaultCallback, service.ensureNetCallbackHandler());
-                    Log.i(LOG_TAG, "Phase 6.2: requestNetwork (API 28-30)");
+                    cm.registerBestMatchingNetworkCallback(request, callback, handler);
                 } else if (Build.VERSION.SDK_INT >= 26) {
-                    cm.registerDefaultNetworkCallback(defaultCallback, service.ensureNetCallbackHandler());
-                    Log.i(LOG_TAG, "Phase 6.2: registerDefaultNetworkCallback (API 26-27)");
-                } else if (Build.VERSION.SDK_INT >= 24) {
-                    cm.registerDefaultNetworkCallback(defaultCallback);
-                    Log.i(LOG_TAG, "Phase 6.2: registerDefaultNetworkCallback (API 24-25)");
+                    cm.requestNetwork(request, callback, handler);
                 } else {
-                    NetworkRequest request = new NetworkRequest.Builder()
-                            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                            .build();
-                    cm.requestNetwork(request, defaultCallback);
-                    Log.i(LOG_TAG, "Phase 6.2: requestNetwork (API 23 fallback)");
+                    cm.requestNetwork(request, callback);
                 }
             } catch (Exception e) {
                 Log.e(LOG_TAG, "Phase 6.2: registering NetworkCallback failed: " + e.getMessage(), e);
             }
 
-            try {
-                Network active = cm.getActiveNetwork();
-                if (active != null) {
-                    fireUpdate(cm, active);
+            handler.post(() -> {
+                if (callback != defaultCallback || firstUpdateFired || service.session != session) return;
+                try {
+                    Network active = cm.getActiveNetwork();
+                    NetworkCapabilities caps = active == null ? null : cm.getNetworkCapabilities(active);
+                    if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+                        fireUpdate(cm, active);
+                } catch (Exception e) {
+                    Log.w(LOG_TAG, "Initial network lookup failed");
                 }
-            } catch (Exception e) {
-                Log.w(LOG_TAG, "Phase 6.2: initial getActiveNetwork failed: " + e.getMessage());
-            }
+            });
         }
 
         private void fireUpdate(ConnectivityManager cm, Network network) {
             InterfaceUpdateListener l = defaultListener;
-            if (l == null) return;
+            AndroidPathMonitor monitor = service.pathMonitor;
+            if (l == null || service.session != session) return;
+            if (!network.equals(lastInterfaceNetwork)) {
+                lastInterfaceNetwork = network;
+                if (monitor != null) monitor.networkChanged(0);
+            }
 
             if (firstUpdateFired) {
                 try {
@@ -1983,6 +1995,9 @@ public final class VpnRouterService extends VpnService {
                 }
             }
 
+            // The same Network can acquire new link properties. A failed
+            // interface update must leave the path unverified, too.
+            if (monitor != null) monitor.networkChanged(0);
             try {
                 LinkProperties lp = cm.getLinkProperties(network);
                 if (lp == null) return;
@@ -1999,11 +2014,11 @@ public final class VpnRouterService extends VpnService {
                     try { Thread.sleep(50); } catch (InterruptedException ignored) {}
                 }
 
-                Log.i(LOG_TAG, "Phase 6.2: updateDefaultInterface(" + name + ", " + index + ")");
+                if (l != defaultListener || service.session != session) return;
                 l.updateDefaultInterface(name, index, false, false);
-                AndroidPathMonitor monitor = service.pathMonitor;
-                if (monitor != null) monitor.networkChanged(network.getNetworkHandle());
+                if (l != defaultListener || service.session != session || index < 0) return;
                 firstUpdateFired = true;
+                if (monitor != null) monitor.networkChanged(network.getNetworkHandle());
             } catch (Exception e) {
                 Log.w(LOG_TAG, "Phase 6.2: fireUpdate threw: " + e.getMessage());
             }
@@ -2022,6 +2037,7 @@ public final class VpnRouterService extends VpnService {
                 defaultCallback = null;
             }
             defaultListener = null;
+            lastInterfaceNetwork = null;
             firstUpdateFired = false;
         }
 

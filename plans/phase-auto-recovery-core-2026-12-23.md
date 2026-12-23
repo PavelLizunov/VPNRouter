@@ -28,4 +28,16 @@ Use the existing Core recovery and verified apply paths. Exercise start, failed 
 
 ## Outcome
 
-Planning only. No runtime or settings changes in this commit.
+The first implementation commit keeps the previous release pin so the
+selection changes can be tested independently. Home opts into the existing
+Core monitor. The commit reserves the final apply against ordinary requests,
+checks subscription ownership and revocation when publishing, and carries
+a restored process identity back to Headless after a rollback. A missing
+or unverified child reports connection loss. Android waits for a physical
+interface, invalidates a previous verification during handoff and checks
+the network revision again after selecting a route.
+
+Review covered lifecycle races, rollback and competing writes, privacy,
+network loss and Android interface registration. The new tests exercise
+the backend with a real session and controlled engine, plus the Core and
+Android state machines. CI and device results follow separately.

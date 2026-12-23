@@ -40,6 +40,7 @@ public static class FeatureChecks
             await CheckServerImportSelectRemoveAsync(tempDir);
             await CheckSubscriptionServerAutoSelectAsync(tempDir);
             await CheckVerifiedHomeConnectAsync(tempDir);
+            await CheckAutomaticHomeModeAsync(tempDir);
             await CheckServerProbesRespectRouteAsync(tempDir);
             await CheckSubscriptionsWriteOnlyUrlsAsync(tempDir);
             await CheckFreeConfigsVerifiedOnlyApplyAsync(tempDir);
@@ -134,6 +135,9 @@ public static class FeatureChecks
         var winnerKey = SubscriptionEntry.RowKey(faster);
         var savedWinner = new ConfigStorage(dir).GetSettings();
         Assert(savedWinner.App.ActiveSubscriptionRow == winnerKey, "Exact winning row must survive reload");
+        Assert(savedWinner.App.SubscriptionPreference is { Automatic: false, FeedId: feedId } &&
+            savedWinner.App.SubscriptionPreference.RowKey == winnerKey,
+            "One-time autoSelect must keep an explicit manual pin without automatic recovery");
         VlessServersResolver.Resolve(savedWinner);
         Assert(VlessServersResolver.GetActiveServers(savedWinner).Single().Port == faster.Port,
             "Tunnel generation must exclude the unselected row sharing the winning host");
@@ -306,6 +310,126 @@ public static class FeatureChecks
         storage.SaveSettings(settings, storage.CurrentRevision);
         Assert(!Caps().GetProperty("serverAutoConnect").GetBoolean(), "Disabled feeds must not offer verified connect");
         await ExpectFailure("no_verified_server");
+    }
+
+    private static async Task CheckAutomaticHomeModeAsync(string baseDir)
+    {
+        var dir = Path.Combine(baseDir, "home-automatic-mode");
+        var storage = new ConfigStorage(dir);
+        var session = new FakeRouterSession();
+        await using var backend = new RouterBackend(session, dir);
+        var alpha = new VlessServerEntry { Name = "Alpha", Server = "192.0.2.20", Port = 443 };
+        var beta = new VlessServerEntry { Name = "Beta", Server = "192.0.2.21", Port = 443 };
+        var settings = storage.GetSettings();
+        settings.App.Subscriptions.Add(new SubscriptionEntry
+        {
+            Id = "auto-mode", Url = "https://example.invalid/auto-mode", Servers = [alpha, beta]
+        });
+        storage.SaveSettings(settings, storage.CurrentRevision);
+        JsonElement Args() => ToJsonElement(new { revision = storage.CurrentRevision });
+        var fastest = alpha.Server;
+        backend.Servers.SelectionProbe = (row, _, _, _) => Task.FromResult(
+            new DeepVerifyResult(true, row.Server == fastest ? 20 : 80, null, null));
+
+        await backend.ExecuteAsync("servers.autoConnect", Args());
+        var alphaKey = SubscriptionEntry.RowKey(alpha);
+        var betaKey = SubscriptionEntry.RowKey(beta);
+        var saved = storage.GetSettings();
+        Assert(saved.App.SubscriptionPreference is { Automatic: true, FeedId: "auto-mode" } &&
+            saved.App.SubscriptionPreference.RowKey == alphaKey && saved.App.ActiveSubscriptionRow == alphaKey,
+            "Home auto-connect must persist automatic intent for the verified start row");
+        Assert(session.LastSettings?.App.SubscriptionPreference is { Automatic: true } &&
+            session.LastSettings.App.SubscriptionPreference.RowKey == alphaKey,
+            "The starting tunnel must receive the automatic preference");
+        Assert(session.ConnectCallCount == 1 && session.ApplyCallCount == 0,
+            "A clean verified Home start must not apply a second restart");
+
+        await backend.ExecuteAsync("disconnect", ToJsonElement(new { }));
+        await backend.ExecuteAsync("servers.select", ToJsonElement(new
+        {
+            revision = storage.CurrentRevision,
+            id = ToJsonElement(backend.Servers.List(ToJsonElement(new { }))).GetProperty("items").EnumerateArray()
+                .Single(item => item.GetProperty("name").GetString() == "Alpha").GetProperty("id").GetString()!
+        }));
+        Assert(SubscriptionServerPreference.For(storage.GetSettings().App) == null,
+            "Manual server selection must keep a manual pin");
+        var connected = ToJsonElement(await backend.ExecuteAsync("connect", Args()));
+        Assert(connected.GetProperty("state").GetString() == "connected", "Manual pin must connect normally");
+
+        await backend.ExecuteAsync("servers.autoConnect", Args());
+        Assert(session.ApplyCallCount == 1 && session.ConnectCallCount == 2,
+            "Home must apply automatic intent to a running manual same-row tunnel");
+        saved = storage.GetSettings();
+        Assert(saved.App.SubscriptionPreference is { Automatic: true } &&
+            saved.App.SubscriptionPreference.RowKey == alphaKey && session.LastSettings?.App.SubscriptionPreference?.Automatic == true,
+            "Running manual same-row connect must persist and apply automatic intent");
+
+        await backend.ExecuteAsync("servers.autoConnect", Args());
+        Assert(session.ApplyCallCount == 1,
+            "A repeated same automatic winner must not restart the live tunnel");
+
+        var manualEdit = storage.GetSettings();
+        manualEdit.App.RoutingAppsMode = "exclude";
+        storage.SaveSettings(manualEdit, storage.CurrentRevision);
+        var previousPreference = new SubscriptionServerPreference
+        {
+            Automatic = true, FeedId = "auto-mode", RowKey = alphaKey
+        };
+        var acceptedBeta = ConfigStorage.CloneSettings(storage.GetSettings());
+        acceptedBeta.App.ActiveSubscriptionRow = betaKey;
+        acceptedBeta.App.ActiveSubscriptionServer = acceptedBeta.Vless.ActiveServer = beta.Name;
+        acceptedBeta.App.SubscriptionPreference = new SubscriptionServerPreference
+        {
+            Automatic = true, FeedId = "auto-mode", RowKey = betaKey
+        };
+        var snapshots = new List<object>();
+        backend.StateChanged += snapshots.Add;
+        session.TriggerAutomaticExitChanged(new AutomaticExitSelection("auto-mode", betaKey, previousPreference), acceptedBeta);
+        saved = storage.GetSettings();
+        Assert(saved.App.SubscriptionPreference is { Automatic: true } &&
+            saved.App.SubscriptionPreference.FeedId == "auto-mode" && saved.App.SubscriptionPreference.RowKey == betaKey &&
+            saved.App.ActiveSubscriptionRow == betaKey && saved.App.ActiveSubscriptionServer == beta.Name &&
+            saved.App.RoutingAppsMode == "exclude",
+            "Confirmed automatic replacement must persist only the new row and preserve concurrent edits");
+        var snapshot = ToJsonElement(snapshots.Single());
+        Assert(snapshot.GetProperty("state").GetString() == "connected" &&
+            snapshot.GetProperty("activeServer").GetString() == beta.Name &&
+            snapshot.GetProperty("revision").GetString() == storage.CurrentRevision,
+            "Confirmed automatic replacement must publish an updated connected snapshot");
+        Assert(session.StillWantsAutomaticExit?.Invoke(saved.App.SubscriptionPreference!) == true &&
+            session.StillWantsAutomaticExit?.Invoke(previousPreference) == false,
+            "Automatic intent must track the persisted preference");
+        Assert(session.ApplyCallCount == 1,
+            "Persisting a confirmed automatic replacement must not restart the engine");
+
+        fastest = alpha.Server;
+        await backend.ExecuteAsync("servers.autoSelect", Args());
+        saved = storage.GetSettings();
+        Assert(saved.App.SubscriptionPreference is { Automatic: false } &&
+            saved.App.SubscriptionPreference.RowKey == alphaKey && session.ApplyCallCount == 2,
+            "One-time autoSelect on a live automatic tunnel must become a manual pin and apply it");
+        Assert(session.StillWantsAutomaticExit?.Invoke(previousPreference) == false,
+            "Manual autoSelect must stop automatic recovery intent");
+
+        var beforeManual = storage.CurrentRevision;
+        session.TriggerAutomaticExitChanged(new AutomaticExitSelection("auto-mode", betaKey, previousPreference), acceptedBeta);
+        Assert(storage.CurrentRevision == beforeManual && storage.GetSettings().App.SubscriptionPreference is { Automatic: false } &&
+            storage.GetSettings().App.ActiveSubscriptionRow == alphaKey,
+            "An automatic event must not overwrite a manual one-time selection");
+
+        fastest = alpha.Server;
+        await backend.ExecuteAsync("servers.autoConnect", Args());
+        Assert(session.ApplyCallCount == 3 &&
+            storage.GetSettings().App.SubscriptionPreference is { Automatic: true },
+            "Home auto-connect must restore automatic intent after a manual one-time selection");
+
+        var feed = storage.GetSettings().App.Subscriptions.Single();
+        new SubscriptionRejectionJournal(storage.ConfigPath).RecordEvictions(feed.Url, [feed.LastRefreshedAt], "fixture");
+        var beforeRevocation = storage.CurrentRevision;
+        session.TriggerAutomaticExitChanged(new AutomaticExitSelection("auto-mode", betaKey, previousPreference), acceptedBeta);
+        Assert(storage.CurrentRevision == beforeRevocation &&
+            storage.GetSettings().App.ActiveSubscriptionRow == alphaKey,
+            "A revoked feed replacement must not be persisted");
     }
 
     private static async Task CheckServerProbesRespectRouteAsync(string baseDir)
