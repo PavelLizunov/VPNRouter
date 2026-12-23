@@ -9,6 +9,21 @@ public static class Strings
     }
     private static bool Ru => Lang.Equals("ru", StringComparison.OrdinalIgnoreCase);
 
+    public static string ReportsTitle => global::VPNRouter.Core.Localization.Strings.ReportsTitle;
+    public static string ReportsIntro => global::VPNRouter.Core.Localization.Strings.ReportsIntro;
+    public static string ReportsScope => global::VPNRouter.Core.Localization.Strings.ReportsScope;
+    public static string ReportsNetwork => global::VPNRouter.Core.Localization.Strings.ReportsNetwork;
+    public static string ReportsStop => global::VPNRouter.Core.Localization.Strings.ReportsStop;
+    public static string ReportsExample => global::VPNRouter.Core.Localization.Strings.ReportsExample;
+    public static string ReportsSampleJson => global::VPNRouter.Core.Localization.Strings.ReportsSampleJson;
+    public static string ReportsAction(bool enabled) => global::VPNRouter.Core.Localization.Strings.ReportsAction(enabled);
+    public static string ReportsStatus(bool enabled) => global::VPNRouter.Core.Localization.Strings.ReportsStatus(enabled);
+    public static string ReportsActiveBanner => global::VPNRouter.Core.Localization.Strings.ReportsActiveBanner;
+    public static string ReportsShowExample => global::VPNRouter.Core.Localization.Strings.ReportsShowExample;
+    public static string ReportsHideExample => global::VPNRouter.Core.Localization.Strings.ReportsHideExample;
+    public static string ReportsResetError => global::VPNRouter.Core.Localization.Strings.ReportsResetError;
+    public static string ReportsSaveError(bool enabled) => global::VPNRouter.Core.Localization.Strings.ReportsSaveError(enabled);
+
     public static string OsDisplayName => global::VPNRouter.Core.Localization.Strings.OsDisplayName;
 
     public static string TabServers => global::VPNRouter.Core.Localization.Strings.TabServers;

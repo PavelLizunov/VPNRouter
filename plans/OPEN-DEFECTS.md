@@ -16,6 +16,53 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A dispatch-time preference lookup can credit the preferred row even if the generated proxy picks another member. Require a single matching generated leaf and avoid retaining an entry on the Activity.
+- [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A local network outage or an ambiguous path error cannot identify a failed node. Drop errors and interrupted attempts, require an exact live service event for establishment.
+- [x] **P3** - RESOLVED in PR #832 source after Android UI review at da080994. Rebuilding Advanced on theme change can hide the failed revocation retry label.
+
+- [x] **P2** - RESOLVED in PR #832 Android UI source after integration on c45b39e0. The shared desktop sample shows a verified HTTPS result. Android currently observes only tunnel establishment and needs an unverified example.
+
+- [x] **P2** - RESOLVED in PR #832 Android UI source after integration on c45b39e0. Back could leave the reports sheet open and dismiss the Advanced screen underneath. Close the top sheet first.
+- [x] **P2** - RESOLVED in PR #832 Android UI source after integration on c45b39e0. A second tap on the changing consent action can reverse revocation. Guard the open and action taps, and keep failed revocation visible after dismissal.
+- [x] **P2** - RESOLVED in PR #832 Android UI source after integration on c45b39e0. The initial Simple row was below the editor, inside the server picker card whose child order is pinned. Keep it beside Connect and preserve the existing picker. Fixed sheet headings and footers could crowd out the disclosure on short screens.
+
+- [x] **P2** - RESOLVED in PR #832 Android source after integration on c45b39e0. The usual SetBool uses Apply without a durability result. A failed SharedPreferences commit can also leave the proposed enable in memory. Require a checked commit, remove the flag on failed enable and keep the current sender off.
+- [x] **P3** - RESOLVED in PR #832 test accounting on c45b39e0. Earlier Linux totals included 126 skipped cases as passes. Record actual TRX counts separately.
+
+- [x] **P2** - RESOLVED in PR #832 source after Linux CI at 7a4ceb96. Both Escape and Enter dispose the consent dialog on key down. Send key up only to a still-visible dialog and always check that consent stayed off.
+
+- [x] **P2** - RESOLVED in PR #832 desktop tests after integration at 6b466ed8. StopUnix could not retire the injected live handle without a TUN lock. The fixture now models an isolated lease and fake child exit on session cancellation without acquiring a machine lock.
+
+- [x] **P2** - RESOLVED in PR #832 source at 6b466ed8 after desktop lifecycle review at a87909d0. A click that exhausts verified candidates discards the last proven HTTPS timeout. Keep only its sanitized target until exhaustion, and discard it on interruption, cancellation or a new launch.
+- [x] **P3** - RESOLVED in PR #832 source at 6b466ed8 after desktop lifecycle review at a87909d0. Pin the original process across recovery events, restrict timeout proof to HTTPS and exercise mixed local controller errors through startup.
+
+- [x] **P3** - RESOLVED in PR #832 UI review at 32332f4a. Exercise actual modal opening from the narrow main window, cancellation, minimum size with a failed save, the Advanced Diagnostics row and reset fallback without a sender.
+
+- [x] **P2** - RESOLVED in PR #832 consent and UI reviews at e14bd23e and 32332f4a. Reset abort was visible only in Advanced status. Show the failure beside the shared reports control, including Simple mode.
+- [x] **P3** - RESOLVED in PR #832 consent review at e14bd23e. The English disclosure does not explicitly cover in-flight reports.
+- [x] **P2** - RESOLVED in PR #832 consent and UI reviews at e14bd23e and 32332f4a. The real settings reset can retain an enabled marker if the sender cannot be constructed. Fall back to deleting the current user's marker without constructing a sender.
+
+- [x] **P2** - RESOLVED in PR #832 desktop test review at a87909d0. A plain VLESS fixture with DirectIpv6 does not create a selector under DualStackRoutes.AlternateName. Generate the paired test from matching synthetic gRPC rows and check the two leaves.
+
+- [x] **P1** - RESOLVED in PR #832 desktop integration on c52dd8f0. A recovery child can raise SingBoxStarted before phase B ends. Keep the first PID and reject a different connected child to avoid crediting another session.
+- [x] **P2** - RESOLVED in PR #832 desktop tests on c52dd8f0. The fake tunnel was already running before the Connect click, so the VM could only adopt it. The phase B expectation also reversed the warmup success flag. Start the fixture inside the fake launch and assert the correct outcome.
+
+- [x] **P2** - RESOLVED in PR #832 desktop test review on c52dd8f0. The layout tests omitted the Avalonia.Headless.XUnit import. Share isolated context with consent tests to restore globals and avoid file logger side effects.
+
+- [x] **P1** - RESOLVED in PR #832 desktop integration on c52dd8f0. ConfigSanityCheck returns IsDead for invalid responses, controller errors and unavailable targets alike. Only accept two explicit gateway timeouts as network failure evidence for the exact HTTPS warmup.
+
+- [x] **P2** - RESOLVED in PR #832 desktop review at e14bd23e. SimpleConnectStatusTests pins the previous overflow icon sequence. The new reports row requires an additional entry and a status binding assertion.
+- [x] **P1** - RESOLVED in PR #832 desktop review at e14bd23e. AppAutomationDriver can also invoke ToggleConnectionCommand. Suppress reports in automation sessions to avoid counting automated clicks.
+
+- [x] **P1** - RESOLVED in PR #832 desktop integration on c52dd8f0. Program handles --reset before the single-instance check. An open client could still send after another process removes its consent marker. Check the marker in the sender before HTTP.
+- [x] **P2** - RESOLVED in PR #832 desktop integration on c52dd8f0. ReserveRestart stops the owned tunnel before a failed consent deletion can veto reset. Check revocation first.
+
+- [x] **P2** - RESOLVED in PR #832 source. Test review at c27e3e8f. The newer-click regression covers pending attempts only. Add deterministic cancellation of an in-flight send, check the persistence argument and avoid the wall-clock performance threshold.
+- [x] **P2** - RESOLVED in PR #832 source. Test review at 580fd0e0. Clarify the proof used for verified results and where desktop consent is stored.
+
+- [x] **P2** - RESOLVED in PR #832 source. Core review at 580fd0e0 (staged diff) found that DualStackRoutesTests only checked leaf results. Added primary observation tests for network changes, failed switches and unrelated proxy groups.
+- [x] **P2** - RESOLVED in PR #832 source. Core review at 580fd0e0 found a brief-only outcome and obsolete privacy wording in the on-hold signing draft. Updated both for opt-in reports.
+
 - [ ] **P3** - PR #830 final review at acc80841. Interrupted recursive enumeration in Assert-PayloadCopy can hold a source directory handle until finalization on Windows PowerShell 5.1. The publisher exits after rollback. Only the long-lived test fixture reproduced a cleanup failure, now fixed. Consider deterministic enumerator disposal if the publisher is reused in-process. [Evidence](phase-verify-subscription-2026-12-21.md).
 
 - [x] **P2** - RESOLVED in acc80841, PR #830. Observed at 6dd66bb5. Test-WindowsUpdatePublisher.ps1:253 fails after all assertions with ERROR_DIR_NOT_EMPTY on WINBRAT. Three isolated runs left only empty fixture roots. At 6893c0da the same pending child deletion also returned ERROR_ACCESS_DENIED twice and left the child absent. At 982f67c1 the directory was still held after five seconds but disappeared on collection and finalization. Release the interrupted test enumerators before deletion and keep hard cleanup failures.

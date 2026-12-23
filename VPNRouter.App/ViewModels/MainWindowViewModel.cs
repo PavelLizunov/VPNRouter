@@ -490,7 +490,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     internal MainWindowViewModel(ISettingsStore? settingsStore, ILogger? logger,
         VPNRouter.Core.Services.UpdateSources.IUpdateSource? updateSource = null, Action<int>? exitApplication = null,
-        ConnectionRollbackHistory? rollbackHistory = null)
+        ConnectionRollbackHistory? rollbackHistory = null, ConnectionReports? connectionReports = null)
     {
         _settingsStore = settingsStore ?? RealSettingsStore.Instance;
         _rollbackHistory = rollbackHistory ?? new ConnectionRollbackHistory();
@@ -526,6 +526,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
 
         AppPaths.EnsureDirectories();
+        var realStore = ReferenceEquals(_settingsStore, RealSettingsStore.Instance);
+        ClearReportsMarker = realStore ? ConnectionReportConsent.ClearForCurrentUser : static () => true;
+        _connectionReports = connectionReports ?? (realStore ? CreateConnectionReports() : null);
         DeployBundledProfiles();
 
         _engine = PlatformServices.CreateVpnEngine(_logger);
@@ -899,6 +902,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         RetryExitCheckCommand.Cancel();
         _engine.DisposeOwnedSession();
         _disposed = true;
+        _connectionReports?.Dispose();
         StopWatchingAutoPickNetwork();
 
         try { CancelCategoryVerification(); }

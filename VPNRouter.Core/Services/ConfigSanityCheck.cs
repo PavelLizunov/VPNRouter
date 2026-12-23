@@ -187,6 +187,7 @@ public sealed class ConfigSanityCheck : IDisposable
     {
         const string defaultProbeUrl = "http://www.gstatic.com/generate_204";
         int lastDelay = 0;
+        int gatewayTimeouts = 0;
         string? lastError = null;
 
         for (int attempt = 1; attempt <= 2; attempt++)
@@ -243,6 +244,7 @@ public sealed class ConfigSanityCheck : IDisposable
                 }
                 else
                 {
+                    if (resp.StatusCode == System.Net.HttpStatusCode.GatewayTimeout) gatewayTimeouts++;
                     failure = ProbeFailure.HttpStatus;
                     lastError = $"Clash API HTTP {(int)resp.StatusCode} (attempt {attempt}): {body}";
                 }
@@ -271,10 +273,14 @@ public sealed class ConfigSanityCheck : IDisposable
 
         return new ProbeResult(true,
             lastError ?? "two consecutive probe failures",
-            lastDelay);
+            lastDelay) { BothTargetsTimedOut = onlyHttps && gatewayTimeouts == 2 };
     }
 }
 
 public sealed record PreStartCheckResult(bool IsDead, string? Reason, string? OffendingField);
 
-public sealed record ProbeResult(bool IsDead, string? Reason, int LastDelayMs);
+public sealed record ProbeResult(bool IsDead, string? Reason, int LastDelayMs)
+{
+    // A local controller error alone gives no evidence about the VPN route.
+    internal bool BothTargetsTimedOut { get; init; }
+}

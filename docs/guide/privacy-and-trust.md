@@ -6,6 +6,9 @@ Part of the [VPNRouter README](../../README.md).
 
 This is a VPN client — you should verify the code before trusting it.
 
+- **[Connection reports](../../PRIVACY.md#optional-connection-reports)** are off by default. Open them from the menu or Diagnostics (or Settings -> Support on desktop) to see what goes to ninitux.com and change the setting for this device. When enabled, a highlighted indicator stays visible on the main screen in both modes.
+- **Connection results.** On desktop, a successful HTTPS check through the selected route confirms data transfer. A connection attempt ending in HTTPS timeouts can be reported as failed. A connected tunnel without proof of transfer is unverified.
+- **On Android** open Connection reports from the menu under Diagnostics; when enabled, a highlighted indicator stays visible beside the connection controls in both modes. Android can report only an unverified connection. It skips errors, automatic connections after subscription import and ambiguous server or IPv4/IPv6 choices.
 - **Local diagnostics.** Crash reports are written to the app data directory, with best-effort redaction of recognized secret formats before writing. The crash reporter does not upload them automatically. Review any diagnostics before sharing them.
 - **Network access.** Updates, subscriptions, public configuration sources and connectivity checks contact their configured services. The selected proxy server handles routed traffic; choose a provider you trust.
 - **Credentials.** Settings and generated sing-box configuration contain connection credentials. Protect the app data directory and do not publish configuration files or raw logs.

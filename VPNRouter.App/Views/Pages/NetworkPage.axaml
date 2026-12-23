@@ -1794,7 +1794,7 @@
               <TextBlock Text="{Binding L_DiagSupportHeader}" FontWeight="SemiBold" FontSize="12"/>
               <TextBlock Text="{Binding L_DiagExportHint}" Classes="card-sub"
                          TextWrapping="Wrap" Opacity="0.8"/>
-              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6" VerticalAlignment="Center">
                 <Button Content="{Binding L_DiagExportButton}"
                         Command="{Binding ExportDiagnosticsCommand}"
                         IsEnabled="{Binding !IsExportingDiagnostics}"
@@ -1803,10 +1803,21 @@
                         Background="{DynamicResource SurfaceRaisedBrush}"
                         BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
                         AutomationProperties.Name="{Binding L_DiagExportButton}"/>
+                <Button Name="NetworkConnectionReportsButton"
+                        Command="{Binding ShowConnectionReportsCommand}"
+                        FontSize="11" Padding="12,6" MinHeight="0"
+                        CornerRadius="{StaticResource RadiusSm}"
+                        Background="{DynamicResource SurfaceRaisedBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                        ToolTip.Tip="{Binding ReportsTitle}"
+                        AutomationProperties.AutomationId="ConnectionReports.NetworkButton"
+                        AutomationProperties.Name="{Binding ReportsStatus}">
+                  <TextBlock Text="{Binding ReportsStatus}" TextWrapping="Wrap"/>
+                </Button>
                 <TextBlock Foreground="{DynamicResource TextMutedBrush}" Text="{Binding L_DiagExporting}"
                            IsVisible="{Binding IsExportingDiagnostics}"
                            VerticalAlignment="Center" FontSize="11"/>
-              </StackPanel>
+              </WrapPanel>
             </StackPanel>
           </Border>
         </StackPanel>

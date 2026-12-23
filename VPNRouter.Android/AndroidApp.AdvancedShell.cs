@@ -333,10 +333,11 @@ public partial class AndroidApp
             Child = null,
         };
 
+        var qualityReports = BuildQualityReportsRow(advanced: true);
         var footerStack = new StackPanel
         {
             Orientation = Avalonia.Layout.Orientation.Vertical,
-            Children = { _advFooterActionsHost, connectRow },
+            Children = { _advFooterActionsHost, qualityReports, connectRow },
         };
 
         return new Border

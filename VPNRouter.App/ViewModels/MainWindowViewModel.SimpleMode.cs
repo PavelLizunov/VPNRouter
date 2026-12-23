@@ -501,7 +501,7 @@ public partial class MainWindowViewModel
             Automatic = true, FeedId = feedId, RowKey = SubscriptionEntry.RowKey(row.SourceEntry)
         };
         if (!ConfirmSimplePreference(automatic, row)) return;
-        await PrepareSubscriptionConnectionAsync(useSimpleInput: false);
+        await PrepareSubscriptionConnectionAsync(useSimpleInput: false, manualConnect: false);
     }
 
     internal async Task<(ServerViewModel Row, int LatencyMs)?> ConfirmVerifiedServerAsync(CancellationToken cancellation)
@@ -745,7 +745,7 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private Task SmpToggleConnectAsync() => PrepareSubscriptionConnectionAsync(useSimpleInput: true);
 
-    private async Task PrepareSubscriptionConnectionAsync(bool useSimpleInput)
+    private async Task PrepareSubscriptionConnectionAsync(bool useSimpleInput, bool manualConnect = true)
     {
         if (SimpleCtaIsConnecting || _isReconnecting) return;
 
@@ -762,6 +762,7 @@ public partial class MainWindowViewModel
             return;
         }
 
+        var reportAttempt = manualConnect ? BeginConnectionReportAttempt() : null;
         // One Connect click owns one exclusion set, one completed-probe ledger, one cancel scope and one retry loop.
         using var connectCts = new CancellationTokenSource();
         _simpleConnectCts = connectCts;
@@ -773,7 +774,7 @@ public partial class MainWindowViewModel
         try
         {
             while (!connectCts.IsCancellationRequested &&
-                await PrepareSubscriptionConnectionAttemptAsync(useSimpleInput, failedOutbounds, probes, connectCts.Token) is { } retry)
+                await PrepareSubscriptionConnectionAttemptAsync(useSimpleInput, failedOutbounds, probes, connectCts.Token, reportAttempt) is { } retry)
             {
                 pendingFailure = retry.FailureId;
                 pendingFailureCode = retry.FailureCode;
@@ -805,13 +806,15 @@ public partial class MainWindowViewModel
         }
         finally
         {
+            DropConnectionReportAttempt(reportAttempt);
             if (ReferenceEquals(_simpleConnectCts, connectCts)) _simpleConnectCts = null;
             IsSimpleConnectActive = false;
         }
     }
 
     private async Task<(Func<bool> CanContinue, string? FailureId, string FailureCode)?> PrepareSubscriptionConnectionAttemptAsync(
-        bool useSimpleInput, HashSet<string> failedOutbounds, AutoPickProbeLedger probes, CancellationToken cancelToken)
+        bool useSimpleInput, HashSet<string> failedOutbounds, AutoPickProbeLedger probes, CancellationToken cancelToken,
+        ManualReportAttempt? reportAttempt = null)
     {
         var retrying = failedOutbounds.Count > 0;
         if (IsConnecting || IsApplying || _isReconnecting || cancelToken.IsCancellationRequested) return null;
@@ -1021,6 +1024,8 @@ public partial class MainWindowViewModel
                         automatic && failedOutbounds.Contains(SubscriptionEntry.AutoSelectOutboundKey(row)));
                 if (candidates.Count == 0)
                 {
+                    if (retrying && Preparing() && revision == _routingSettingsRevision && choiceUnchanged())
+                        FinishFailedConnectionReport(reportAttempt, cancelToken);
                     FailPreparation(retrying ? Core.Localization.Strings.SmpAutoPickPoolExhausted :
                         VlessServersResolver.HasRejectedSubscriptionCache(submitted.App) ?
                             Core.Localization.Strings.UnsupportedServerOption("previously rejected subscription cache") :
@@ -1121,9 +1126,13 @@ public partial class MainWindowViewModel
                     else if (automatic || retrying)
                     {
                         if (CanUseVerification())
+                        {
+                            if (retrying && !verificationInterrupted)
+                                FinishFailedConnectionReport(reportAttempt, cancelToken);
                             FailPreparation(verificationInterrupted ? Core.Localization.Strings.SmpAutoPickInterrupted :
                                 retrying ? Core.Localization.Strings.SmpAutoPickPoolExhausted :
                                 Core.Localization.Strings.SmpAutoPickFailed);
+                        }
                         return null;
                     }
                     else
@@ -1205,7 +1214,7 @@ public partial class MainWindowViewModel
             try
             {
                 outcome = await ToggleConnectionCoreAsync(submitted, cancellationToken: cancelToken, manual: true, deferPhaseBFailure: canRetryPhaseB,
-                    verifiedLaunch: verifiedLaunch, callerOwnsRetrySelection: canRetryPhaseB);
+                    verifiedLaunch: verifiedLaunch, callerOwnsRetrySelection: canRetryPhaseB, reportAttempt: reportAttempt);
             }
             finally { PendingVerifiedLaunch = null; }
             if (!IsConnected && usedMeasurement != null && _autoPickResult == usedMeasurement)

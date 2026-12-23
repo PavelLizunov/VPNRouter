@@ -1329,6 +1329,85 @@ public class AndroidSubscriptionRefreshTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConnectionReportRequiresAnExactGeneratedProxyLeaf(bool usePool)
+    {
+        var row = ServerUriParser.Parse(OldTargetUri);
+        row.Server = "8.8.8.8";
+        var sibling = ServerUriParser.Parse(DuplicateTargetUri);
+        sibling.Server = "1.1.1.1";
+        var primary = new SubscriptionEntry
+        {
+            Id = "primary", Url = "https://ninitux.com/sub/test-only", Servers = [row, sibling]
+        };
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { primary })
+        });
+        prefs.Select(primary, row);
+        prefs.Commit(new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "connect" });
+        var observed = new List<ConnectionReportTarget?>();
+        var (config, sources) = prefs.PrepareConnect("connect", usePool, observed.Add);
+        var proxy = config.Outbounds.Single(outbound => outbound.Tag == "proxy");
+        var target = Assert.Single(observed);
+        if (usePool)
+        {
+            Assert.Equal("urltest", proxy.Type);
+            Assert.Null(target);
+        }
+        else
+        {
+            Assert.Equal(row.Server, proxy.Server);
+            Assert.Equal(ConnectionReportTarget.TryCreate(primary.Url, row, false), Assert.IsType<ConnectionReportTarget>(target));
+        }
+        Assert.Equal(sources, prefs.PrepareConnect("connect", usePool, _ => throw new IOException()).Sources);
+        Assert.True(prefs.SavePrepared("connect", sources));
+    }
+
+    [Theory]
+    [InlineData("paired")]
+    [InlineData("selector")]
+    [InlineData("wrong-leaf")]
+    [InlineData("duplicate-feed")]
+    [InlineData("duplicate-row")]
+    [InlineData("disabled")]
+    [InlineData("rejected")]
+    [InlineData("third-party")]
+    [InlineData("unbound")]
+    public void ConnectionReportSkipsAmbiguousOrIneligibleOrigins(string reason)
+    {
+        var row = ServerUriParser.Parse(OldTargetUri);
+        row.Server = "8.8.8.8";
+        var feed = new SubscriptionEntry
+        {
+            Id = "primary", Url = reason == "third-party" ? Feed : "https://ninitux.com/sub/test-only", Servers = [row]
+        };
+        var feeds = new List<SubscriptionEntry> { feed };
+        string? Read(string key) => key switch
+        {
+            AndroidSubscriptionRefresh.SubscriptionUrl => feed.Url,
+            AndroidSubscriptionRefresh.SelectedFeedId => feed.Id,
+            AndroidSubscriptionRefresh.SelectedFeedRow => AndroidSubscriptionRefresh.RowIdentity(row),
+            _ => null
+        };
+        if (reason != "unbound")
+            Assert.Same(row, AndroidSubscriptionRefresh.ResolveActiveServer([], feeds, "subscribe", Read, null, JsonSerializerOptions.Default));
+        var proxy = ConfigGenerator.BuildVlessOutbound(row, "proxy");
+        if (reason == "paired") row.DirectIpv6 = "2001:db8::1";
+        if (reason == "selector") proxy.Type = "selector";
+        if (reason == "wrong-leaf") proxy.SourceServer = ServerUriParser.Parse(FreshUri);
+        if (reason == "duplicate-feed") feeds.Add(feed);
+        if (reason == "duplicate-row") feed.Servers.Add(row);
+        if (reason == "disabled") feed.Enabled = false;
+        if (reason == "rejected") feed.CacheRejected = true;
+        var observed = new List<ConnectionReportTarget?>();
+        var describe = AndroidSubscriptionRefresh.CaptureSources(row, feeds, Read, observed.Add);
+        describe(new SingBoxConfig { Outbounds = [proxy] });
+        Assert.Null(Assert.Single(observed));
+    }
+
+    [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -2089,14 +2168,15 @@ public class AndroidSubscriptionRefreshTests
             return config;
         }
 
-        public (SingBoxConfig Config, string Sources) PrepareConnect(string command, bool usePool)
+        public (SingBoxConfig Config, string Sources) PrepareConnect(string command, bool usePool,
+            Action<ConnectionReportTarget?>? captureTarget = null)
         {
             var selected = Assert.IsType<VlessServerEntry>(Resolve(command));
             var feeds = Feeds;
             var config = new VlessConfig();
             AndroidSubscriptionRefresh.PreparePool(config, selected, Standalone, feeds, Mode, Read,
                 JsonSerializerOptions.Default, autoSelect: usePool);
-            var describe = AndroidSubscriptionRefresh.CaptureSources(config.Servers[0], feeds, Read);
+            var describe = AndroidSubscriptionRefresh.CaptureSources(config.Servers[0], feeds, Read, captureTarget);
             var generated = Generate(config);
             return (generated, describe(generated));
         }

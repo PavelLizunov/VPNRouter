@@ -88,6 +88,7 @@
     <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeState.cs" Link="Linked\AndroidSimpleHomeState.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidTapGuard.cs" Link="Linked\AndroidTapGuard.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidDnsPreference.cs" Link="Linked\AndroidDnsPreference.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidReportConsent.cs" Link="Linked\AndroidReportConsent.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeSources.cs" Link="Linked\AndroidSimpleHomeSources.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidServerPickerList.cs" Link="Linked\AndroidServerPickerList.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSubscriptionRefresh.cs" Link="Linked\AndroidSubscriptionRefresh.cs" />

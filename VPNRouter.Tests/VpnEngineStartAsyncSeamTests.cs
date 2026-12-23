@@ -158,6 +158,13 @@ public sealed class VpnEngineStartAsyncSeamTests
         };
 
     [Fact]
+    public void EngineWithoutActiveTunnelHasNoVerifiedPath()
+    {
+        using var engine = BuildEngine();
+        Assert.Null(engine.VerifiedPrimaryIpv6);
+    }
+
+    [Fact]
     public async Task StartAsync_EmptyServers_SubscribeMode_ThrowsActionableMessage()
     {
         var settings = BuildSafePreStartSettings(configMode: "subscribe");

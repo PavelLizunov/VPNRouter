@@ -82,6 +82,7 @@ public partial class VpnEngine : IDisposable
 
     public string ActiveServerAddress { get; private set; } = string.Empty;
 
+    internal bool? VerifiedPrimaryIpv6 => _singBox?.VerifiedPrimaryIpv6;
     internal AcceptedTunnelInfo? AcceptedTunnel => Volatile.Read(ref _acceptedTunnel);
     private AcceptedTunnelInfo? _acceptedTunnel;
 

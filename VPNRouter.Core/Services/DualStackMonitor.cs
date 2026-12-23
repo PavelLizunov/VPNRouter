@@ -16,7 +16,9 @@ internal sealed class DualStackMonitor
         private int _failures;
         internal bool BothDown => _failures >= 2;
 
-        internal async Task CheckAsync(ISingBoxApi api, bool usingIpv6, CancellationToken ct, Func<bool>? current = null)
+        // Return only a leaf selected and verified by this round's existing HTTPS checks.
+        // A failed switch says nothing about which leaf can carry new traffic.
+        internal async Task<string?> CheckAsync(ISingBoxApi api, bool usingIpv6, CancellationToken ct, Func<bool>? current = null)
         {
             async Task<bool> Works(string tag)
             {
@@ -33,34 +35,37 @@ internal sealed class DualStackMonitor
 
             var v6 = await Works(Ipv6).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
-            if (current?.Invoke() == false) return;
+            if (current?.Invoke() == false) return null;
             if (v6)
             {
                 _failures = 0;
-                if (usingIpv6) return;
+                if (usingIpv6) return Ipv6;
                 if (_recovering && ++_successes < 2)
                 {
                     var stillWorks = await Works(Original).ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
-                    if (stillWorks || current?.Invoke() == false) return;
+                    if (current?.Invoke() == false) return null;
+                    if (stillWorks) return Original;
                 }
-                if (await api.SelectProxyAsync(Group, Ipv6, ct).ConfigureAwait(false))
-                    _recovering = false;
-                return;
+                if (!await api.SelectProxyAsync(Group, Ipv6, ct).ConfigureAwait(false)) return null;
+                _recovering = false;
+                return Ipv6;
             }
 
             _successes = 0;
             var fallback = await Works(Original).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
-            if (current?.Invoke() == false) return;
+            if (current?.Invoke() == false) return null;
             if (!fallback)
             {
                 _failures++;
-                return;
+                return null;
             }
             _failures = 0;
-            if (usingIpv6 && await api.SelectProxyAsync(Group, Original, ct).ConfigureAwait(false))
-                _recovering = true;
+            if (!usingIpv6) return Original;
+            if (!await api.SelectProxyAsync(Group, Original, ct).ConfigureAwait(false)) return null;
+            _recovering = true;
+            return Original;
         }
     }
 
@@ -101,16 +106,41 @@ internal sealed class DualStackMonitor
     private volatile bool _bothDown;
     internal bool BothDown => _bothDown;
 
+    // Only the primary selector has an unambiguous exit. A UDP selector or
+    // a nested urltest member must never be credited to the primary route.
+    internal sealed class PrimaryPath
+    {
+        private sealed record Observation(int Network, bool Ipv6);
+        private volatile Observation? _latest;
+        private int _network;
+        internal int Network => Volatile.Read(ref _network);
+        internal bool? VerifiedPrimaryIpv6 => _latest is { } value &&
+            value.Network == Network ? value.Ipv6 : null;
+
+        internal void NetworkChanged() => Interlocked.Increment(ref _network);
+        internal void Clear() => _latest = null;
+
+        internal void Observe(string root, Pair pair, string? leaf, int network)
+        {
+            if (root != "proxy") return;
+            _latest = pair.Group == root && network == Network &&
+                (leaf == pair.Original || leaf == pair.Ipv6)
+                ? new Observation(network, leaf == pair.Ipv6) : null;
+        }
+    }
+
+    private readonly PrimaryPath _primary = new();
+    internal bool? VerifiedPrimaryIpv6 => _primary.VerifiedPrimaryIpv6;
+
     internal DualStackMonitor(Plan plan, ILogger logger)
     {
         var ct = _stop.Token;
         _ = Task.Run(async () =>
         {
             using var wake = new SemaphoreSlim(0, 1);
-            int network = 0;
             void Changed(object? sender, EventArgs args)
             {
-                Interlocked.Increment(ref network);
+                _primary.NetworkChanged();
                 _bothDown = false;
                 try { wake.Release(); }
                 catch (Exception ex) when (ex is SemaphoreFullException or ObjectDisposedException) { }
@@ -134,16 +164,19 @@ internal sealed class DualStackMonitor
                     foreach (string root in new[] { "proxy", "proxy-udp" })
                     {
                         if (root == "proxy-udp" && !pairs.Any(p => p.Group == root || p.Group.StartsWith("vless-udp-", StringComparison.Ordinal))) continue;
+                        if (root == "proxy") _primary.Clear();
+                        var observedNetwork = _primary.Network;
                         var selected = await api.GetGroupNowAsync(root, ct).ConfigureAwait(false);
                         var pair = pairs.FirstOrDefault(p => p.Group == root || p.Group == selected);
                         if (pair == null || selected == null) continue;
                         if (pair.Group != root)
                             selected = await api.GetGroupNowAsync(pair.Group, ct).ConfigureAwait(false);
                         if (selected != pair.Original && selected != pair.Ipv6) continue;
-                        var generation = Volatile.Read(ref network);
-                        bool Current() => generation == Volatile.Read(ref network);
-                        await pair.CheckAsync(api, selected == pair.Ipv6, ct, Current).ConfigureAwait(false);
-                        if (!Current()) continue;
+                        var generation = _primary.Network;
+                        bool Current() => generation == _primary.Network;
+                        var verified = await pair.CheckAsync(api, selected == pair.Ipv6, ct, Current).ConfigureAwait(false);
+                        if (!Current() || ct.IsCancellationRequested) continue;
+                        _primary.Observe(root, pair, verified, observedNetwork);
                         if (root == "proxy") _bothDown = pair.Group == root && pair.BothDown;
                     }
                     await wake.WaitAsync(round < 3 ? 400 : 10000, ct).ConfigureAwait(false);
@@ -153,6 +186,7 @@ internal sealed class DualStackMonitor
             catch (Exception ex) { logger.Warning("VPN path monitoring stopped ({Type})", ex.GetType().Name); }
             finally
             {
+                _primary.Clear();
                 if (subscribed) NetworkChange.NetworkAddressChanged -= Changed;
                 _stop.Dispose();
             }

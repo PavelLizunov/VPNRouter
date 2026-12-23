@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private ListBox? _mainTabs;
     private int _quickAddRevision;
     private bool _quickAddSaving;
+    internal ConnectionReportsWindow? ReportsDialog { get; private set; }
 
     public MainWindow()
     {
@@ -71,6 +72,7 @@ public partial class MainWindow : Window
             if (DataContext is MainWindowViewModel vm)
             {
                 vm.PropertyChanged -= OnViewModelPropertyChanged;
+                vm.ConnectionReportsRequested -= OnConnectionReportsRequested;
                 try { vm.Dispose(); }
                 catch { }
             }
@@ -293,8 +295,16 @@ public partial class MainWindow : Window
         {
             if (change.Property == DataContextProperty)
             {
-                if (change.OldValue is MainWindowViewModel old) old.PropertyChanged -= OnViewModelPropertyChanged;
-                if (change.NewValue is MainWindowViewModel current) current.PropertyChanged += OnViewModelPropertyChanged;
+                if (change.OldValue is MainWindowViewModel old)
+                {
+                    old.PropertyChanged -= OnViewModelPropertyChanged;
+                    old.ConnectionReportsRequested -= OnConnectionReportsRequested;
+                }
+                if (change.NewValue is MainWindowViewModel current)
+                {
+                    current.PropertyChanged += OnViewModelPropertyChanged;
+                    current.ConnectionReportsRequested += OnConnectionReportsRequested;
+                }
             }
             ApplyCompactTabs();
             RefreshMenuLabels();
@@ -307,6 +317,29 @@ public partial class MainWindow : Window
         {
             ApplyCompactTabs();
             RefreshMenuLabels();
+        }
+    }
+
+    private void OnConnectionReportsRequested() => _ = ShowConnectionReportsAsync();
+
+    private async Task ShowConnectionReportsAsync()
+    {
+        if (ReportsDialog != null || DataContext is not MainWindowViewModel vm) return;
+        try
+        {
+            if (OverflowMenuButton?.Flyout is { } overflow) overflow.Hide();
+            if (QuickAddButton?.Flyout is { } quickAdd) quickAdd.Hide();
+            ReportsDialog = new ConnectionReportsWindow { DataContext = vm };
+            await ReportsDialog.ShowDialog(this);
+        }
+        catch (Exception ex)
+        {
+            vm.CloseConnectionReports();
+            Serilog.Log.Warning(ex, "[MainWindow] Connection reports dialog failed");
+        }
+        finally
+        {
+            ReportsDialog = null;
         }
     }
 

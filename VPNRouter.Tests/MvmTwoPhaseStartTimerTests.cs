@@ -3,12 +3,38 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using VPNRouter.App.ViewModels;
 using VPNRouter.App.ViewModels.Internals;
 
 namespace VPNRouter.Tests;
 
 public sealed class MvmTwoPhaseStartTimerTests
 {
+    [Fact]
+    public void ReportLaunch_RecoveryChildCannotReplaceTheOriginalStart()
+    {
+        var launch = new MainWindowViewModel.ReportLaunch();
+        launch.Started(101);
+        launch.Started(202);
+        launch.Connected(202);
+        launch.Connected(101);
+
+        Assert.Equal(101, launch.StartedPid);
+        Assert.Null(launch.ConnectedPid);
+    }
+
+    [Fact]
+    public void ReportLaunch_FirstConnectedEventWinsEvenWhenStartedWasMissed()
+    {
+        var launch = new MainWindowViewModel.ReportLaunch();
+        Assert.Null(launch.ConnectedPid);
+        launch.Connected(101);
+        launch.Connected(202);
+        Assert.Equal(101, launch.ConnectedPid);
+        launch.Started(101);
+        Assert.Equal(101, launch.ConnectedPid);
+    }
+
     private sealed class FakeEngineEvents
     {
         public int StartedSubscriptions { get; private set; }

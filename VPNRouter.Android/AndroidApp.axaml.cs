@@ -349,6 +349,7 @@ public partial class AndroidApp : Avalonia.Application
         if (_menuFeedbackFloating is not null)
             _menuFeedbackFloating.Margin = new Thickness(16, 0, 16, Math.Max(16.0, insets.Bottom + 16.0));
 
+        UpdateQualityReportsBannerVisibility();
         ApplyAdvancedShellSafeArea(insets);
         ApplyOverlaySafeArea(insets);
     }
@@ -363,6 +364,7 @@ public partial class AndroidApp : Avalonia.Application
         if (_profilesOverlay is not null) _profilesOverlay.Padding = pad;
         ApplyQuickAddSafeArea(insets);
         ApplyHomeAssistantSafeArea(insets);
+        ApplyQualityReportsSafeArea(insets);
     }
 
     private void ApplyTheme()
@@ -464,7 +466,7 @@ public partial class AndroidApp : Avalonia.Application
         {
             Spacing = 5,
             Margin = new Thickness(0, 0, 0, 6),
-            Children = { statusCard, _ctaConnect, _ctaConnecting, _ctaDisconnect },
+            Children = { statusCard, _ctaConnect, _ctaConnecting, _ctaDisconnect, BuildQualityReportsRow(advanced: false) },
         };
         Grid.SetRow(mainScroller, 1);
         _mainContentGrid = new Grid
@@ -494,7 +496,9 @@ public partial class AndroidApp : Avalonia.Application
 
         _quickAddOverlay = BuildQuickAddOverlay();
         var assistantOverlay = BuildHomeAssistantOverlay();
+        _qualityReportsOverlay = BuildQualityReportsOverlay();
         RefreshHomeStrings();
+        RefreshQualityReportsStrings();
 
 #if !VPNROUTER_PLAY
         _updateBannerFloating = new Grid
@@ -528,7 +532,7 @@ public partial class AndroidApp : Avalonia.Application
 #if !VPNROUTER_PLAY
                          _updateBannerFloating,
 #endif
-                         _menuFeedbackFloating, assistantOverlay }
+                         _menuFeedbackFloating, assistantOverlay, _qualityReportsOverlay }
         };
         _pageRoot.BindToken(Grid.BackgroundProperty, "SurfaceAppBrush");
         return _pageRoot;
@@ -618,6 +622,11 @@ public partial class AndroidApp : Avalonia.Application
                                          "TextPrimaryBrush", OnMenuOpenLogClicked, UiIcons.FileText);
         _menuExportDiagItem = MakeMenuItem(Localization.MenuItemExportDiag,
                                            "TextPrimaryBrush", OnMenuExportDiagClicked, UiIcons.Upload);
+        var qualityReportsItem = MakeMenuItem(QualityReportsStatus(QualityReportsEnabled()),
+                                              "TextPrimaryBrush", OnMenuQualityReportsClicked, UiIcons.Activity);
+        _menuQualityReportsItem = qualityReportsItem;
+        AutomationProperties.SetAutomationId(qualityReportsItem, "ConnectionReports.MenuItem");
+        AutomationProperties.SetName(qualityReportsItem, QualityReportsStatus(QualityReportsEnabled()));
         _menuCopyLogPathItem = null;
         _menuViewCrashLogItem = null;
 #if !VPNROUTER_PLAY
@@ -685,7 +694,7 @@ public partial class AndroidApp : Avalonia.Application
         AppendMenuSectionWithControls(menuStack, Localization.MenuSectionView,
                                       new Control[] { themeRow, langRow });
         AppendMenuSection(menuStack, Localization.MenuSectionDiagnostics,
-                          new[] { _menuOpenLogItem, _menuExportDiagItem, _menuCheckLeaksItem,
+                          new[] { _menuOpenLogItem, _menuExportDiagItem, qualityReportsItem, _menuCheckLeaksItem,
 #if !VPNROUTER_PLAY
                                   _menuUpdateCheckItem,
 #endif
@@ -1468,6 +1477,7 @@ public partial class AndroidApp : Avalonia.Application
         RefreshServerListLocalizedStrings();
         RefreshQuickAddLocalization();
         RefreshHomeStrings();
+        RefreshQualityReportsStrings();
         if (_kebabMenuButton != null)
             AutomationProperties.SetName(_kebabMenuButton, VPNRouter.Core.Localization.Strings.AndroidHomeMenu);
         UpdateConfigSummary();

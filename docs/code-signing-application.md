@@ -52,7 +52,8 @@ applications go through a VPN/proxy (sing-box core, VLESS+Reality and other prot
 process list; selected applications use the proxy and the rest use the direct route (or the reverse). It wraps the open
 source sing-box core, adds subscription handling, diagnostics, an optional per-process firewall kill switch and DNS leak
 protection on Windows, and optional add-ons (a DPI-bypass wrapper around the open source Zapret project, a Telegram
-proxy). It is a client for servers the user supplies; the project operates no VPN service and collects no telemetry.
+proxy). Users configure the servers they use. Optional connection reports for official subscriptions are off
+by default.
 
 **License:** GPL-3.0-or-later (OSI approved), single license for all project components, no commercial dual-licensing.
 Third-party components and their licenses are listed in `NOTICE.md`.
@@ -104,14 +105,11 @@ State plainly that a large share of the code is prepared with AI coding assistan
 public repository contains the agent instructions (`AGENTS.md`), so a reviewer will see it anyway. Every change still goes
 through a pull request with required CI. **owner:** MFA on GitHub and SignPath, contact name and e-mail.
 
-**Privacy:** `PRIVACY.md` is the privacy policy. No telemetry, analytics or crash upload. Network connections: the servers
-the user configures; GitHub Releases API and assets for update checks, the rolling Free Configs pool and on-demand
-downloads of Zapret and the Telegram proxy; `ip-api.com` only as a fallback when the pool is unavailable (it sees the
-user's IP address and the candidate servers' addresses). The literal sentence "This program will not transfer any
-information to other networked systems unless specifically requested by the user or the person installing or operating it"
-is not used because the update check and the Free Configs fetch are automatic; the link to `PRIVACY.md` is the permitted
-alternative. The program collects no user data and sends none to systems the user did not choose, so the terms' rule on
-disclosure at install time does not apply; the installer shows no data collection because there is none.
+**Privacy.** The [privacy policy](../PRIVACY.md) describes the network requests for updates, subscriptions,
+Free Configs, the setup assistant and optional connection reports. Users must explicitly opt in on each device
+before the client can send a connection report. The receiving service sees the request IP address. Crash logs
+are never uploaded automatically. Recheck the applicable disclosure requirements against the release and the
+current terms before submitting this draft.
 
 ## What the software changes on the system
 

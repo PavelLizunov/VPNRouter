@@ -152,6 +152,59 @@
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
 
+        <Style Selector="Border.reports-banner">
+            <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="Padding" Value="12,5"/>
+        </Style>
+        <Style Selector="Border.reports-banner.active">
+            <Setter Property="Background" Value="{DynamicResource SuccessBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource SuccessBorderBrush}"/>
+        </Style>
+        <Style Selector="Border.reports-banner.error">
+            <Setter Property="Background" Value="{DynamicResource DangerBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}"/>
+        </Style>
+
+        <Style Selector="Button.reports-strip">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="4,2"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="CornerRadius" Value="{StaticResource RadiusXs}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        </Style>
+        <Style Selector="Button.reports-strip:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}"/>
+        </Style>
+        <Style Selector="Button.reports-strip.active:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="Button.reports-strip.active:pointerover">
+            <Setter Property="Opacity" Value="0.85"/>
+        </Style>
+        <Style Selector="Button.reports-strip:focus-visible">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentSolidBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+        <Style Selector="Button.reports-strip icons|Pictogram">
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+        </Style>
+        <Style Selector="Button.reports-strip TextBlock">
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        </Style>
+        <Style Selector="Button.reports-strip.active icons|Pictogram">
+            <Setter Property="Foreground" Value="{DynamicResource SuccessFgBrush}"/>
+        </Style>
+        <Style Selector="Button.reports-strip.active TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource SuccessFgBrush}"/>
+        </Style>
+
         <Style Selector="Button.primary-cta">
             <Setter Property="Background" Value="{DynamicResource AccentBgSubtleBrush}"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -196,7 +249,7 @@
         <vm:MainWindowViewModel/>
     </Design.DataContext>
 
-    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
+    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
         <StackPanel Grid.Row="0" Orientation="Vertical">
             <Border IsVisible="{Binding HasSettingsRecoveryNotice}"
                     Background="{DynamicResource WarningBgBrush}"
@@ -651,6 +704,14 @@
                                             IsEnabled="{Binding !IsExportingDiagnostics}"
                                             Content="{Binding L_DiagExportButton}"
                                             ToolTip.Tip="{Binding L_DiagExportHint}"/>
+                                    <Button Name="ConnectionReportsMenuItem"
+                                            Classes="menu-item icon-label"
+                                            Tag="activity"
+                                            Command="{Binding ShowConnectionReportsCommand}"
+                                            Content="{Binding ReportsStatus}"
+                                            ToolTip.Tip="{Binding ReportsTitle}"
+                                            AutomationProperties.AutomationId="ConnectionReports.MenuItem"
+                                            AutomationProperties.Name="{Binding ReportsStatus}"/>
                                     <Button Classes="menu-item icon-label"
                                             Tag="shield-check"
                                             Command="{Binding OpenLeakTestCommand}"
@@ -734,7 +795,37 @@
             </Grid>
         </Border>
 
-        <Border Grid.Row="2"
+        <Border Name="ConnectionReportsBanner" Grid.Row="2"
+                IsVisible="{Binding ShowReportsBanner}"
+                Classes="reports-banner"
+                Classes.active="{Binding ReportsEnabled}"
+                Classes.error="{Binding HasReportsSaveError}">
+            <Button Name="ConnectionReportsButton"
+                    Classes="reports-strip"
+                    Classes.active="{Binding ReportsEnabled}"
+                    Command="{Binding ShowConnectionReportsCommand}"
+                    AutomationProperties.AutomationId="ConnectionReportsButton"
+                    AutomationProperties.Name="{Binding ReportsBannerText}"
+                    ToolTip.Tip="{Binding ReportsTitle}">
+                <Grid ColumnDefinitions="Auto,Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6">
+                    <Border Name="ReportsActiveDot" Grid.Column="0"
+                            Width="7" Height="7" CornerRadius="999"
+                            VerticalAlignment="Center"
+                            IsVisible="{Binding ReportsEnabled}"
+                            Background="{DynamicResource SuccessSolidBrush}"/>
+                    <icons:Pictogram Grid.Column="1" Id="activity" Width="14" Height="14" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding ReportsBannerText}" TextWrapping="Wrap"
+                               VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                    <icons:Pictogram Grid.Column="3" Id="chevron-right" Width="12" Height="12" VerticalAlignment="Center"/>
+                    <TextBlock Name="ReportsWarning" Grid.Row="1" Grid.ColumnSpan="4" Margin="0,4,0,0"
+                               IsVisible="{Binding HasReportsSaveError}" Text="{Binding ReportsSaveError}"
+                               TextWrapping="Wrap" Foreground="{DynamicResource DangerFgBrush}"
+                               AutomationProperties.LiveSetting="Assertive"/>
+                </Grid>
+            </Button>
+        </Border>
+
+        <Border Grid.Row="3"
                 IsVisible="{Binding UpdateVm.IsVisible}"
                 Background="{DynamicResource WarningBgBrush}"
                 BorderBrush="{DynamicResource WarningBorderBrush}"
@@ -768,7 +859,7 @@
             </DockPanel>
         </Border>
 
-        <Grid Grid.Row="3" RowDefinitions="Auto,*"
+        <Grid Grid.Row="4" RowDefinitions="Auto,*"
               IsVisible="{Binding !IsSimpleMode}">
             <Border Grid.Row="0"
                     Background="{DynamicResource SurfaceBaseBrush}"
@@ -881,9 +972,9 @@
             </Grid>
         </Grid>
 
-        <ctrl:DeferredPage Grid.Row="3" IsActive="{Binding IsSimpleMode}" PageType="{x:Type pages:SimplePage}"/>
+        <ctrl:DeferredPage Grid.Row="4" IsActive="{Binding IsSimpleMode}" PageType="{x:Type pages:SimplePage}"/>
 
-        <Border Grid.Row="4" Padding="12,7" BorderThickness="0,1,0,0"
+        <Border Grid.Row="5" Padding="12,7" BorderThickness="0,1,0,0"
                 IsVisible="{Binding !IsSimpleMode}"
                 BorderBrush="{DynamicResource BorderDefaultBrush}"
                 Background="{DynamicResource SurfaceRaisedBrush}">
@@ -928,7 +1019,7 @@
             </Grid>
         </Border>
 
-        <Border Grid.Row="0" Grid.RowSpan="5"
+        <Border Grid.Row="0" Grid.RowSpan="6"
                 IsVisible="{Binding RulesToastText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                 Padding="10,6"
                 Margin="0,0,16,72"
