@@ -16,6 +16,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P1** - Pinned Hysteria2 app-config entries cannot be imported with a verified public key. ServerUriParser rejects leaf pins and BuildHysteria2Outbound has no public key binding. See phase-hy2-pin-2026-12-23.
+
 - [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A dispatch-time preference lookup can credit the preferred row even if the generated proxy picks another member. Require a single matching generated leaf and avoid retaining an entry on the Activity.
 - [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A local network outage or an ambiguous path error cannot identify a failed node. Drop errors and interrupted attempts, require an exact live service event for establishment.
 - [x] **P3** - RESOLVED in PR #832 source after Android UI review at da080994. Rebuilding Advanced on theme change can hide the failed revocation retry label.
