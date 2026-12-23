@@ -16,6 +16,9 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P2** - 2026-12-23. Headless Home auto-connect records the verified row without automatic intent in ServerFeature.FindVerifiedAsync. HealthMonitor then skips automatic exit checks. Preserve manual pins and verify replacement across a live connection.
+- [ ] **P2** - 2026-12-23. With libbox 1.14.10 the two Android platform implementations lack underAppStore. Keep the shared implementation compatible with the 1.14.7 and 1.14.10 bindings.
+
 - [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A dispatch-time preference lookup can credit the preferred row even if the generated proxy picks another member. Require a single matching generated leaf and avoid retaining an entry on the Activity.
 - [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A local network outage or an ambiguous path error cannot identify a failed node. Drop errors and interrupted attempts, require an exact live service event for establishment.
 - [x] **P3** - RESOLVED in PR #832 source after Android UI review at da080994. Rebuilding Advanced on theme change can hide the failed revocation retry label.
