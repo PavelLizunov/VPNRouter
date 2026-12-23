@@ -67,11 +67,11 @@ public sealed class ConnectionReportsLayoutTests
             {
                 var activeBanner = ExpectedActiveBanner(language);
                 Assert.True(banner!.IsEffectivelyVisible);
-                Assert.True(banner.Classes.Contains("active"));
+                Assert.Contains("active", banner.Classes);
                 Assert.True(button!.IsEffectivelyVisible);
                 Assert.True(button.IsEffectivelyEnabled);
-                Assert.True(button.Classes.Contains("reports-strip"));
-                Assert.True(button.Classes.Contains("active"));
+                Assert.Contains("reports-strip", button.Classes);
+                Assert.Contains("active", button.Classes);
                 Assert.Equal(activeBanner, vm.ReportsBannerText);
                 Assert.Equal(activeBanner, AutomationProperties.GetName(button));
                 Assert.NotNull(button.Command);
@@ -236,7 +236,7 @@ public sealed class ConnectionReportsLayoutTests
             Assert.False(vm.ReportsEnabled);
             Assert.True(vm.ShowReportsBanner);
             Assert.True(banner.IsEffectivelyVisible);
-            Assert.True(banner.Classes.Contains("error"));
+            Assert.Contains("error", banner.Classes);
             Assert.Equal(VPNRouter.Core.Localization.Strings.ReportsResetError, warning.Text);
             AssertVisibleWithin(warning, window, "ReportsWarning");
             AssertTextFits(warning, "ReportsWarning");
@@ -296,7 +296,7 @@ public sealed class ConnectionReportsLayoutTests
             Assert.False(vm.ReportsEnabled);
             Assert.True(vm.ShowReportsBanner);
             Assert.True(vm.ReportsIsRevokeAction);
-            Assert.True(action.Classes.Contains("revoke"));
+            Assert.Contains("revoke", action.Classes);
             Assert.Equal(new[] { false }, context.Writes);
             var error = dialog.FindControl<TextBlock>("ReportsSaveErrorText")!;
             AssertVisibleWithin(error, dialog, "ReportsSaveErrorText");
@@ -311,7 +311,7 @@ public sealed class ConnectionReportsLayoutTests
             var banner = owner.FindControl<Border>("ConnectionReportsBanner")!;
             var warning = owner.FindControl<TextBlock>("ReportsWarning")!;
             Assert.True(banner.IsEffectivelyVisible);
-            Assert.True(banner.Classes.Contains("error"));
+            Assert.Contains("error", banner.Classes);
             AssertVisibleWithin(warning, owner, "ReportsWarning");
             Assert.Equal(vm.ReportsSaveError, warning.Text);
         }
