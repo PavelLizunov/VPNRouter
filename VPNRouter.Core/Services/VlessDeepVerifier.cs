@@ -21,6 +21,14 @@ public enum DeepVerifyFailurePhase
     UnsupportedByVerifier,
 }
 
+internal enum BackgroundProbeOutcome
+{
+    Skipped = 0,
+    Verified,
+    Failed,
+    Unverified,
+}
+
 public sealed record DeepVerifyResult(
     bool Ok,
     int HttpLatencyMs,
@@ -142,6 +150,172 @@ public sealed class VlessDeepVerifier
     internal Task<DeepVerifyResult> VerifyForSelectionAsync(VlessServerEntry entry, string? localDns,
         string? outboundInterface, CancellationToken ct) =>
         VerifyAsync(entry, measureBandwidth: false, localDns, outboundInterface, forSelection: true, ct);
+
+    internal async Task<BackgroundProbeOutcome> VerifyForBackgroundProbeAsync(
+        VlessServerEntry entry,
+        string? localDns,
+        string outboundInterface,
+        TimeSpan overallTimeout,
+        TimeSpan httpTimeout,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (entry is null || string.IsNullOrWhiteSpace(outboundInterface) ||
+            overallTimeout <= TimeSpan.Zero || httpTimeout <= TimeSpan.Zero)
+            return BackgroundProbeOutcome.Skipped;
+
+        // Defense in depth: background probes only verify direct VLESS REALITY IPv4 profiles
+        // with no relay/detour, no paired IPv6 alternate, and no placeholder credentials.
+        if (entry.DirectIpv6 != null || !string.IsNullOrEmpty(entry.DetourVia) || entry.PairHop != null ||
+            entry.IsTurnRelay || entry.IsRetiredDnsTunnel() || entry.RequiresSingleOutbound() ||
+            PlaceholderDefense.Inspect(entry) != null ||
+            !string.Equals((entry.Protocol ?? string.Empty).Trim(), "vless", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals((entry.Security ?? string.Empty).Trim(), "reality", StringComparison.OrdinalIgnoreCase))
+            return BackgroundProbeOutcome.Skipped;
+
+        var policy = EffectivePolicy;
+        using var policyScope = SingBoxRuntimePolicy.EnterScope(policy);
+        if (policy != null)
+        {
+            try { policy.Authorize(SingBoxRuntimeOperation.Verify); }
+            catch (SingBoxRuntimePolicyException) { return BackgroundProbeOutcome.Skipped; }
+        }
+        else if (!IsAvailable)
+        {
+            return BackgroundProbeOutcome.Skipped;
+        }
+
+        using var probeScope = DeepVerifyProbe.BeginProbeScope();
+        string? tmpConfigPath = null;
+        IProcessHandle? handle = null;
+        bool proxyBound = false;
+
+        using var overallCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        overallCts.CancelAfter(overallTimeout);
+
+        try
+        {
+            var proxy = new VerificationProxy(NetPortUtil.FindFreePort());
+            var configJson = BuildSingleOutboundConfig(
+                entry, proxy, localDns: localDns, udpPort: null,
+                outboundInterface: outboundInterface, detectInterface: false);
+            tmpConfigPath = Path.Combine(Path.GetTempPath(), $"sb-hp-{Guid.NewGuid():N}.json");
+            await using (var writer = new StreamWriter(AppPaths.CreatePrivateFile(tmpConfigPath, FileMode.CreateNew)))
+                await writer.WriteAsync(configJson.AsMemory(), overallCts.Token).ConfigureAwait(false);
+
+            var request = new ProcessRequest(
+                ExecutablePath: policy?.SelectedExecutablePath ?? _singBoxPath,
+                Arguments: new[] { "run", "-c", tmpConfigPath },
+                CaptureStdout: true,
+                CaptureStderr: true,
+                EnvironmentOverrides: SingBoxManager.BuildGoMemLimitOverride(SingBoxManager.DeepVerifyGoMemLimit));
+            try
+            {
+                handle = _runner.Start(request, child =>
+                {
+                    child.OutputLine += (_, line) => proxy.ObserveChildOutput(line);
+                    child.ErrorLine += (_, line) => proxy.ObserveChildOutput(line);
+                    child.Exited += OnVerifierExit;
+                });
+            }
+            catch (Exception)
+            {
+                return BackgroundProbeOutcome.Skipped;
+            }
+
+            var bindBudget = TimeSpan.FromMilliseconds(Math.Min(2500, Math.Max(500, overallTimeout.TotalMilliseconds / 3)));
+            if (handle.HasExited || !await proxy.WaitUntilBoundAsync(bindBudget, overallCts.Token).ConfigureAwait(false))
+                return BackgroundProbeOutcome.Skipped;
+
+            proxyBound = true;
+            var noContentTask = DeepVerifyProbe.ProbeViaProxyAsync(
+                proxy, httpTimeout, overallCts.Token,
+                $"{DeepVerifyConstants.NoContentProbeUrl}?probe={Guid.NewGuid():N}",
+                expectNoContent: true);
+            var traceTask = DeepVerifyProbe.ProbeViaProxyAsync(
+                proxy, httpTimeout, overallCts.Token,
+                $"{DeepVerifyConstants.ProbeUrl}?probe={Guid.NewGuid():N}",
+                expectNoContent: false);
+            await Task.WhenAll(noContentTask, traceTask).ConfigureAwait(false);
+
+            ct.ThrowIfCancellationRequested();
+            if (handle.HasExited)
+                return BackgroundProbeOutcome.Skipped;
+
+            return ClassifyBackgroundHttpsChecks(
+                await noContentTask.ConfigureAwait(false),
+                await traceTask.ConfigureAwait(false));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            // Only count an overall timeout as a network failure when local sing-box
+            // bound cleanly and stayed alive; local bind/process failures always skip.
+            return proxyBound && handle is { HasExited: false }
+                ? BackgroundProbeOutcome.Failed
+                : BackgroundProbeOutcome.Skipped;
+        }
+        catch (Exception)
+        {
+            return BackgroundProbeOutcome.Skipped;
+        }
+        finally
+        {
+            try
+            {
+                if (handle != null)
+                {
+                    handle.Exited -= OnVerifierExit;
+                    if (!handle.HasExited)
+                    {
+                        handle.SuppressExitedEvent();
+                        handle.Kill(entireProcessTree: true);
+                    }
+                    handle.Dispose();
+                }
+            }
+            catch { }
+
+            if (tmpConfigPath != null)
+            {
+                try { File.Delete(tmpConfigPath); } catch { }
+            }
+        }
+
+        void OnVerifierExit(object? sender, int exitCode)
+        {
+            try { overallCts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    internal static BackgroundProbeOutcome ClassifyBackgroundHttpsChecks(
+        (bool ok, int latencyMs, string? err) noContent,
+        (bool ok, int latencyMs, string? err) trace)
+    {
+        if (string.Equals(trace.err, "proxy reflects host public ip", StringComparison.Ordinal))
+            return BackgroundProbeOutcome.Skipped;
+
+        if (noContent.ok && trace.ok)
+            return BackgroundProbeOutcome.Verified;
+
+        if (noContent.ok || trace.ok)
+            return BackgroundProbeOutcome.Unverified;
+
+        return IsConfirmedBackgroundNetworkFailure(noContent.err) &&
+               IsConfirmedBackgroundNetworkFailure(trace.err)
+            ? BackgroundProbeOutcome.Failed
+            : BackgroundProbeOutcome.Unverified;
+    }
+
+    internal static bool IsConfirmedBackgroundNetworkFailure(string? err) =>
+        string.Equals(err, "http timeout", StringComparison.Ordinal) ||
+        string.Equals(err, "HTTP verification failed", StringComparison.Ordinal) ||
+        string.Equals(err, "http 502", StringComparison.Ordinal) ||
+        string.Equals(err, "http 503", StringComparison.Ordinal) ||
+        string.Equals(err, "http 504", StringComparison.Ordinal);
 
     private async Task<DeepVerifyResult> VerifyAsync(VlessServerEntry entry, bool measureBandwidth,
         string? localDns, string? outboundInterface, bool forSelection, CancellationToken ct)

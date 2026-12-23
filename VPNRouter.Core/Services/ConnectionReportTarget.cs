@@ -85,14 +85,14 @@ internal sealed record ConnectionReportTarget
             ? "vless" : "other";
     }
 
-    private static string NodeFor(IPAddress address)
+    internal static string NodeFor(IPAddress address)
     {
         var canonical = address.ToString();
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(canonical));
         return Convert.ToHexStringLower(hash);
     }
 
-    private static bool IsPublicIPv4(byte[] bytes)
+    internal static bool IsPublicIPv4(byte[] bytes)
     {
         if (bytes.Length != 4) return false;
         var a = bytes[0];
