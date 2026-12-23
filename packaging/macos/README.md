@@ -154,9 +154,9 @@ boundary.
 ## Core provenance and controller verification
 
 The macOS bundle pin is `PavelLizunov/sing-box-vpnctl` tag
-`v1.14.7-vpnctl.1`. The GitHub release asset
-`sing-box-1.14.7-vpnctl.1-darwin-universal.zip` has
-`sha256:07dea36abba57ad1f3ffb5f422b33b8b39f0bf3a956fe56cb6e3063c1f77c938`,
+`v1.14.10-vpnctl.2`. The GitHub release asset
+`sing-box-1.14.10-vpnctl.2-darwin-universal.zip` has
+`sha256:3135aa8bd57b1460aa05fcb3ca0871ae9781291bba374d7e16df3c51f09c2040`,
 which matches `SB_DARWIN_SHA256` in `build-mac.sh`. The source at that tag was
 read for this contract:
 

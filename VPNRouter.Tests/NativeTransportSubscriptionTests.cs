@@ -43,6 +43,7 @@ public sealed class NativeTransportSubscriptionTests : IDisposable
 
     [Theory]
     [InlineData("1.14.7-vpnctl.1", true)]
+    [InlineData("1.14.10-vpnctl.2", true)]
     [InlineData("1.14.5-vpnctl.1", true)]
     [InlineData("1.14.4-vpnctl.9", false)]
     [InlineData("1.14.5", false)]

@@ -1,7 +1,7 @@
 param(
     [string]$Version = "1.0",
-    [string]$SingBoxVersion = "1.14.7-vpnctl.1",
-    [string]$SingBoxSha256 = "fcc976802f0be5cbcd2f3898d6c324f01811ad2bb5a9ba9240aeb2f4e4f8883b",
+    [string]$SingBoxVersion = "1.14.10-vpnctl.2",
+    [string]$SingBoxSha256 = "1ba4f86b2525225e6f7d18208929f1bdbbcb00a2d97db62940ba9814b8b1092f",
     [string]$SingBoxPath = "",
     [switch]$Upload,
     [string]$GitHubRepo = "PavelLizunov/VPNRouter",

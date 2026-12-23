@@ -16,19 +16,19 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
-- [ ] **P1** - 2026-12-23. In PR #835 a paired Android path could verify before the first physical interface was installed or during another update of the same handle. Start offline and invalidate before applying an interface.
-- [ ] **P2** - 2026-12-23. Automatic confirmation in #835 skipped the production ownership probe and treated an unavailable result as success. Check the actual owner before retaining the new runtime.
+- [x] **P1** - 2026-12-23. In PR #835 a paired Android path could verify before the first physical interface was installed or during another update of the same handle. Start offline and invalidate before applying an interface. RESOLVED in PR #835.
+- [x] **P2** - 2026-12-23. Automatic confirmation in #835 skipped the production ownership probe and treated an unavailable result as success. Check the actual owner before retaining the new runtime. RESOLVED in PR #835.
 
-- [ ] **P1** - 2026-12-23. During #835 review a failed automatic apply could roll back to the original configuration with a new PID while Headless retained the retired PID. A simultaneous ordinary edit could also reapply the old route after a successful switch. Revalidate restored ownership and serialize publication with ordinary requests.
+- [x] **P1** - 2026-12-23. During #835 review a failed automatic apply could roll back to the original configuration with a new PID while Headless retained the retired PID. A simultaneous ordinary edit could also reapply the old route after a successful switch. Revalidate restored ownership and serialize publication with ordinary requests. RESOLVED in PR #835.
 
-- [ ] **P2** - 2026-12-23. Headless review of PR #835 found a race between saving a verified replacement and subscription revocation, and a failed replacement guard could later show connected without a confirmed selection. Serialize publication and make failure observable and durable.
+- [x] **P2** - 2026-12-23. Headless review of PR #835 found a race between saving a verified replacement and subscription revocation, and a failed replacement guard could later show connected without a confirmed selection. Serialize publication and make failure observable and durable. RESOLVED in PR #835.
 
-- [ ] **P2** - 2026-12-23. Android review of PR #835 found a probe could wake before libbox switched interfaces, the first update could race loss, and opting out of reconnect could leave an old confirmation valid. Queue interface events together and suspend verification until the new interface is installed.
+- [x] **P2** - 2026-12-23. Android review of PR #835 found a probe could wake before libbox switched interfaces, the first update could race loss, and opting out of reconnect could leave an old confirmation valid. Queue interface events together and suspend verification until the new interface is installed. RESOLVED in PR #835.
 
-- [ ] **P1** - 2026-12-23. AndroidPathMonitor accepted a completed selection after networkChanged without rechecking the revision. VpnRouterService.onLost did not invalidate that verification. A paired route could look ready using the old network. Track loss and reject late confirmations in PR #835.
+- [x] **P1** - 2026-12-23. AndroidPathMonitor accepted a completed selection after networkChanged without rechecking the revision. VpnRouterService.onLost did not invalidate that verification. A paired route could look ready using the old network. Track loss and reject late confirmations in PR #835. RESOLVED in PR #835.
 
-- [ ] **P2** - 2026-12-23. Headless Home auto-connect records the verified row without automatic intent in ServerFeature.FindVerifiedAsync. HealthMonitor then skips automatic exit checks. Preserve manual pins and verify replacement across a live connection.
-- [ ] **P2** - 2026-12-23. With libbox 1.14.10 the two Android platform implementations lack underAppStore. Keep the shared implementation compatible with the 1.14.7 and 1.14.10 bindings.
+- [x] **P2** - 2026-12-23. Headless Home auto-connect records the verified row without automatic intent in ServerFeature.FindVerifiedAsync. HealthMonitor then skips automatic exit checks. Preserve manual pins and verify replacement across a live connection. RESOLVED in PR #835.
+- [x] **P2** - 2026-12-23. With libbox 1.14.10 the two Android platform implementations lack underAppStore. Keep the shared implementation compatible with the 1.14.7 and 1.14.10 bindings. RESOLVED in PR #835.
 
 - [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A dispatch-time preference lookup can credit the preferred row even if the generated proxy picks another member. Require a single matching generated leaf and avoid retaining an entry on the Activity.
 - [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A local network outage or an ambiguous path error cannot identify a failed node. Drop errors and interrupted attempts, require an exact live service event for establishment.
