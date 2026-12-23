@@ -72,6 +72,43 @@ public class AppConfigDetourTests
     }
 
     [Fact]
+    public async Task Refresh_PinnedHysteria2_OnlyRebindsToAVerifiedRowInTheSameFeed()
+    {
+        const string endpoint = "hysteria2://a%40b%3A%23@[2001:db8::1]:8444/";
+        const string label = "#Latvia%20HY2%20~tester-1";
+        var original = ServerUriParser.Parse(endpoint + "?spkiSHA256=" + new string('a', 64) + label);
+        var feed = new SubscriptionEntry { Url = "https://provider.example/sub", Servers = [original] };
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = new() { FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(original) };
+        var unpinned = endpoint + label;
+        var rotated = endpoint + "?spkiSHA256=" + new string('b', 64) + "&sni=edge.example.org" + label;
+        var previous = SubscriptionFetcher.Http;
+        try
+        {
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, unpinned + "\n" + rotated);
+            await SubscriptionResolver.ResolveAsync(settings, refreshFromNetwork: true, ct: TestContext.Current.CancellationToken);
+
+            var selected = Assert.Single(VlessServersResolver.GetActiveServers(settings));
+            Assert.Equal(new string('b', 64), selected.HysteriaSpkiSha256);
+            Assert.Equal("edge.example.org", selected.Tls.ServerName);
+            Assert.Equal("a@b:#", selected.Password);
+            Assert.Equal(SubscriptionEntry.RowKey(selected), settings.App.SubscriptionPreference!.RowKey);
+
+            var selection = Assert.IsType<SubscriptionChainSelection>(SubscriptionChainSelection.Capture(settings.App));
+            feed.Servers = [ServerUriParser.Parse(unpinned)];
+            Assert.Null(selection.Match(feed, feed.Servers));
+            var otherFeed = new SubscriptionEntry { Url = feed.Url, Servers = [selected] };
+            Assert.Null(selection.Match(otherFeed, otherFeed.Servers));
+            feed.Servers = [selected];
+            feed.Url = "https://other.example/sub";
+            Assert.Null(selection.Match(feed, feed.Servers));
+        }
+        finally { SubscriptionFetcher.Http = previous; }
+    }
+
+    [Fact]
     public async Task FetchAsync_SubscriptionFetch_SendsDetourCapabilityHeader()
     {
         const string subUrl = "https://provider.example/api/v1/app/config/test-device";
@@ -103,7 +140,7 @@ public class AppConfigDetourTests
                 string.Equals(h.Key, "X-VPNRouter-Capabilities", StringComparison.OrdinalIgnoreCase));
 
             Assert.NotNull(capHeader.Key);
-            Assert.Equal("detour-v1, vmess-v1", capHeader.Value);
+            Assert.Equal("detour-v1, vmess-v1, hy2-spki-v1", capHeader.Value);
         }
         finally
         {

@@ -18,6 +18,8 @@ public sealed class NativeTransportSubscriptionTests : IDisposable
     private static readonly string Pin = new('a', 64);
     private static string TrustLink => $"trusttunnel://pilot:fixture%3Asecret@[2001:db8::2]:8444?sni=edge.example.test&quic=1&udp=0&pk_sha256={Pin}#Trust";
     private const string MieruLink = "mieru://pilot:fixture%40secret@edge.example.test:8445?transport=udp&multiplexing=middle&handshake=no_wait#Mieru";
+    private const string HysteriaPin = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
+    private const string Hysteria2Link = "hysteria2://fixture@192.0.2.1:23456/?spkiSHA256=" + HysteriaPin + "&obfs=salamander&obfs-password=pepper#Flint%20HY2%20~tester-1";
     private readonly IHttpClient _http = SubscriptionFetcher.Http;
     private readonly bool? _trust = SingBoxFeatures.OverrideTrustTunnel;
     private readonly bool? _mieru = SingBoxFeatures.OverrideMieru;
@@ -50,10 +52,10 @@ public sealed class NativeTransportSubscriptionTests : IDisposable
         Assert.Equal(supported, SingBoxFeatures.HasNativeTransportVersion(version));
 
     [Theory]
-    [InlineData(false, false, "detour-v1, vmess-v1", 0)]
-    [InlineData(true, false, "detour-v1, vmess-v1, trusttunnel-v1", 1)]
-    [InlineData(false, true, "detour-v1, vmess-v1, mieru-v1", 1)]
-    [InlineData(true, true, "detour-v1, vmess-v1, trusttunnel-v1, mieru-v1", 2)]
+    [InlineData(false, false, "detour-v1, vmess-v1, hy2-spki-v1", 0)]
+    [InlineData(true, false, "detour-v1, vmess-v1, trusttunnel-v1, hy2-spki-v1", 1)]
+    [InlineData(false, true, "detour-v1, vmess-v1, mieru-v1, hy2-spki-v1", 1)]
+    [InlineData(true, true, "detour-v1, vmess-v1, trusttunnel-v1, mieru-v1, hy2-spki-v1", 2)]
     public async Task FetchAdvertisesOnlySupportedTransports(bool trust, bool mieru, string header, int count)
     {
         SingBoxFeatures.OverrideTrustTunnel = trust;
@@ -69,7 +71,7 @@ public sealed class NativeTransportSubscriptionTests : IDisposable
     }
 
     [Theory]
-    [InlineData("https", "detour-v1, vmess-v1, trusttunnel-v1, mieru-v1")]
+    [InlineData("https", "detour-v1, vmess-v1, trusttunnel-v1, mieru-v1, hy2-spki-v1")]
     [InlineData("http", "detour-v1, vmess-v1")]
     public async Task CleartextResponseDoesNotImportNativeProfiles(string scheme, string expectedHeader)
     {
@@ -112,6 +114,116 @@ public sealed class NativeTransportSubscriptionTests : IDisposable
         Assert.Equal("udp", mieru.GetProperty("port_bindings")[0].GetProperty("transport").GetString());
         Assert.Equal("middle", mieru.GetProperty("multiplexing").GetString());
         Assert.Equal("no_wait", mieru.GetProperty("handshake_mode").GetString());
+    }
+
+    [Fact]
+    public async Task Hysteria2SpkiPinRoundTripsThroughSubscriptionAndConfigGeneration()
+    {
+        var feed = new SubscriptionEntry { Url = Url };
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Url, FeedBody(Hysteria2Link));
+        Assert.Equal(1, await SubscriptionFetcher.RefreshEntryAsync(feed, ct: TestContext.Current.CancellationToken));
+        var settings = new AppSettings();
+        settings.App.Subscriptions = [feed];
+
+        var copied = SettingsLoader.Copy(settings);
+        var row = Assert.Single(Assert.Single(copied.App.Subscriptions).Servers);
+
+        Assert.Equal("Flint HY2 ~tester-1", row.Name);
+        Assert.Equal("fixture", row.Password);
+        Assert.Equal(23456, row.Port);
+        Assert.Equal("salamander", row.ObfsType);
+        Assert.Equal("pepper", row.ObfsPassword);
+        Assert.Equal(HysteriaPin, row.HysteriaSpkiSha256);
+
+        AssertHysteria2Outbound(Generate(row));
+        using var built = JsonDocument.Parse(VlessDeepVerifier.BuildHysteria2Outbound(row).ToJsonString());
+        AssertHysteria2Outbound(built.RootElement);
+    }
+
+    [Fact]
+    public async Task Hysteria2DistinctPinsStayDistinctAndRefreshRotatesPin()
+    {
+        var rotatedPin = new string('e', 64);
+        var rotatedLink = Hysteria2Link.Replace(HysteriaPin, rotatedPin);
+        var rows = SubscriptionFetcher.ParseBody(FeedBody(Hysteria2Link, rotatedLink));
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(HysteriaPin, rows[0].HysteriaSpkiSha256);
+        Assert.Equal(rotatedPin, rows[1].HysteriaSpkiSha256);
+
+        var feed = new SubscriptionEntry { Url = Url };
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Url, FeedBody(Hysteria2Link));
+        Assert.Equal(1, await SubscriptionFetcher.RefreshEntryAsync(feed, ct: TestContext.Current.CancellationToken));
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Url,
+            FeedBody(Hysteria2Link.Replace(HysteriaPin, rotatedPin.ToUpperInvariant())));
+        Assert.Equal(1, await SubscriptionFetcher.RefreshEntryAsync(feed, ct: TestContext.Current.CancellationToken));
+
+        var row = Assert.Single(feed.Servers);
+        Assert.Equal(rotatedPin, row.HysteriaSpkiSha256);
+        Assert.Equal(Convert.ToBase64String(Convert.FromHexString(rotatedPin)),
+            Assert.Single(Generate(row).GetProperty("tls").GetProperty("certificate_public_key_sha256").EnumerateArray()).GetString());
+    }
+
+    [Theory]
+    [InlineData("spkiSHA256=")]
+    [InlineData("spkiSHA256=1234")]
+    [InlineData("spkiSHA256=" + HysteriaPin + "&pinSHA256=" + HysteriaPin)]
+    [InlineData("spkiSHA256=" + HysteriaPin + "&allowInsecure=1")]
+    [InlineData("spkiSHA256=" + HysteriaPin + "&allow_insecure=true")]
+    [InlineData("spkiSHA256=" + HysteriaPin + "&spkiSHA256=" + HysteriaPin)]
+    [InlineData("spkiSHA256")]
+    [InlineData("pinSHA256=" + HysteriaPin)]
+    [InlineData("spkiSHA256=" + HysteriaPin + "&insecure=1")]
+    public async Task Hysteria2InvalidPinsAreRejectedAndEvictStaleCache(string query)
+    {
+        var rejected = "hysteria2://fixture@192.0.2.1:23456/?" + query + "#Flint";
+        var stale = ServerUriParser.Parse(Hysteria2Link.Replace("spkiSHA256=" + HysteriaPin + "&", string.Empty));
+        var feed = new SubscriptionEntry { Url = Url, Servers = [stale], LastServerCount = 1 };
+        var ct = TestContext.Current.CancellationToken;
+
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Url, "", statusCode: 503);
+        Assert.Equal(0, await SubscriptionFetcher.RefreshEntryAsync(feed, ct: ct));
+        Assert.Single(feed.Servers);
+
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Url, FeedBody(rejected));
+        await Assert.ThrowsAsync<UnsupportedServerOptionException>(() => SubscriptionFetcher.RefreshEntryAsync(feed, ct: ct));
+        Assert.Empty(feed.Servers);
+        Assert.Equal(0, feed.LastServerCount);
+    }
+
+    [Theory]
+    [InlineData("http", "http://feed.example.test/sub")]
+    [InlineData("https", "http://feed.example.test/sub")]
+    public async Task PinnedHysteria2IsNotImportedOverCleartext(string scheme, string finalUri)
+    {
+        var url = $"{scheme}://feed.example.test/sub";
+        var unpinned = Hysteria2Link.Replace("spkiSHA256=" + HysteriaPin + "&", string.Empty);
+        var response = new HttpResponse(200, new Dictionary<string, string>(),
+            Encoding.UTF8.GetBytes(FeedBody(Hysteria2Link, Hysteria2Link, unpinned)), TimeSpan.Zero)
+        {
+            FinalUri = new Uri(finalUri),
+        };
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(url, response);
+
+        var sink = new CapturingSink();
+        using var logger = sink.CreateLogger();
+        var row = Assert.Single(await SubscriptionFetcher.FetchAsync(url, logger, TestContext.Current.CancellationToken));
+        Assert.Single(sink.Events, e => e.RenderMessage().Contains("requires HTTPS", StringComparison.Ordinal));
+        sink.AssertExcludes("feed.example.test", "192.0.2.1", "fixture", "pepper", HysteriaPin);
+        Assert.Null(row.HysteriaSpkiSha256);
+        Assert.Equal("192.0.2.1", row.Server);
+    }
+
+    [Theory]
+    [InlineData("1234", false)]
+    [InlineData("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", false)]
+    [InlineData(HysteriaPin, true)]
+    public void CachedHysteria2PinIsRejectedWhenMalformedOrInsecure(string pin, bool insecure)
+    {
+        var row = ServerUriParser.Parse(Hysteria2Link);
+        row.HysteriaSpkiSha256 = pin;
+        row.Tls.Insecure = insecure;
+        Assert.Throws<UnsupportedServerOptionException>(() => Generate(row));
+        Assert.Throws<UnsupportedServerOptionException>(() => VlessDeepVerifier.BuildHysteria2Outbound(row));
     }
 
     [Fact]
@@ -175,6 +287,28 @@ public sealed class NativeTransportSubscriptionTests : IDisposable
             .Single(o => o.GetProperty("type").GetString() == row.Protocol).Clone();
     }
 
+    private static void AssertHysteria2Outbound(JsonElement outbound)
+    {
+        var pin = Convert.ToBase64String(Convert.FromHexString(HysteriaPin));
+        Assert.Equal("hysteria2", outbound.GetProperty("type").GetString());
+        Assert.Equal("192.0.2.1", outbound.GetProperty("server").GetString());
+        Assert.Equal(23456, outbound.GetProperty("server_port").GetInt32());
+        Assert.Equal("fixture", outbound.GetProperty("password").GetString());
+        Assert.Equal("salamander", outbound.GetProperty("obfs").GetProperty("type").GetString());
+        Assert.Equal("pepper", outbound.GetProperty("obfs").GetProperty("password").GetString());
+        var tls = outbound.GetProperty("tls");
+        Assert.False(tls.GetProperty("insecure").GetBoolean());
+        Assert.Equal(pin, Assert.Single(tls.GetProperty("certificate_public_key_sha256").EnumerateArray()).GetString());
+        Assert.Equal("h3", Assert.Single(tls.GetProperty("alpn").EnumerateArray()).GetString());
+        Assert.Equal("192.0.2.1", tls.GetProperty("server_name").GetString());
+    }
+
+    private static string FeedBody(params string[] uris) =>
+        JsonSerializer.Serialize(new
+        {
+            config = Convert.ToBase64String(Encoding.UTF8.GetBytes(string.Join('\n', uris))),
+        });
+
     [Fact]
     public void SelectingNativeProfileDoesNotGroupOtherProtocolsAtTheSameAddress()
     {
@@ -208,6 +342,7 @@ public sealed class NativeTransportSubscriptionTests : IDisposable
     [InlineData("trusttunnel", true)]
     [InlineData("mieru", false)]
     [InlineData("mieru", true)]
+    [InlineData("hysteria2", true)]
     public async Task Native_TransportSubscription_TransfersTraffic(string protocol, bool useUdpTransport)
     {
         var runtime = Environment.GetEnvironmentVariable("VPNCTL_TEST_CORE")
@@ -221,7 +356,7 @@ public sealed class NativeTransportSubscriptionTests : IDisposable
         using var origin = new TcpListener(IPAddress.Loopback, 0);
         origin.Start();
         var originPort = ((IPEndPoint)origin.LocalEndpoint).Port;
-        var serverPort = protocol == "mieru" && useUdpTransport
+        var serverPort = protocol == "hysteria2" || (protocol == "mieru" && useUdpTransport)
             ? NetPortUtil.FindFreeUdpPort() : NetPortUtil.FindFreePort();
         var transport = useUdpTransport ? "udp" : "tcp";
         var inbound = new JsonObject
@@ -230,16 +365,19 @@ public sealed class NativeTransportSubscriptionTests : IDisposable
             ["tag"] = "fixture",
             ["listen"] = "127.0.0.1",
             ["listen_port"] = serverPort,
-            ["users"] = new JsonArray(new JsonObject { ["username"] = "fixture-user", ["password"] = "fixture-password" }),
+            ["users"] = new JsonArray(protocol == "hysteria2"
+                ? new JsonObject { ["name"] = "fixture-user", ["password"] = "fixture-password" }
+                : new JsonObject { ["username"] = "fixture-user", ["password"] = "fixture-password" }),
         };
-        var url = $"{protocol}://fixture-user:fixture-password@127.0.0.1:{serverPort}";
-        if (protocol == "trusttunnel")
+        var url = protocol == "hysteria2"
+            ? $"hysteria2://fixture-password@127.0.0.1:{serverPort}/"
+            : $"{protocol}://fixture-user:fixture-password@127.0.0.1:{serverPort}";
+        if (protocol is "trusttunnel" or "hysteria2")
         {
             using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
             var certRequest = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256);
             var now = DateTimeOffset.UtcNow;
             using var cert = certRequest.CreateSelfSigned(now.AddMinutes(-5), now.AddMinutes(30));
-            inbound["quic"] = useUdpTransport;
             inbound["tls"] = new JsonObject
             {
                 ["enabled"] = true,
@@ -247,7 +385,16 @@ public sealed class NativeTransportSubscriptionTests : IDisposable
                 ["key"] = key.ExportPkcs8PrivateKeyPem(),
             };
             var spki = Convert.ToHexString(SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
-            url += $"?sni=localhost&quic={(useUdpTransport ? 1 : 0)}&udp=1&pk_sha256={spki}";
+            if (protocol == "trusttunnel")
+            {
+                inbound["quic"] = useUdpTransport;
+                url += $"?sni=localhost&quic={(useUdpTransport ? 1 : 0)}&udp=1&pk_sha256={spki}";
+            }
+            else
+            {
+                inbound["obfs"] = new JsonObject { ["type"] = "salamander", ["password"] = "pepper" };
+                url += $"?spkiSHA256={spki}&obfs=salamander&obfs-password=pepper#Flint";
+            }
         }
         else
         {

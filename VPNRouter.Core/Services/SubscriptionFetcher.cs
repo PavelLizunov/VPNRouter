@@ -42,6 +42,7 @@ public static class SubscriptionFetcher
         capabilities.Add("vmess-v1");
         if (SingBoxFeatures.TrustTunnelAvailable) capabilities.Add("trusttunnel-v1");
         if (SingBoxFeatures.MieruAvailable) capabilities.Add("mieru-v1");
+        capabilities.Add("hy2-spki-v1");
         return new Dictionary<string, string>
         {
             ["X-VPNRouter-Capabilities"] = string.Join(", ", capabilities),
@@ -226,6 +227,7 @@ public static class SubscriptionFetcher
         rejectedOption = null;
         var result = new List<VlessServerEntry>();
 
+        var skippedPinnedHysteria = false;
         foreach (var line in lines)
         {
             if (!allowSecureTransports && (line.StartsWith(DnsttUriParser.Prefix, StringComparison.OrdinalIgnoreCase)
@@ -238,6 +240,11 @@ public static class SubscriptionFetcher
             try
             {
                 var entry = ServerUriParser.Parse(line);
+                if (!allowSecureTransports && entry.HysteriaSpkiSha256 is not null)
+                {
+                    skippedPinnedHysteria = true;
+                    continue;
+                }
 
                 if (PlaceholderDefense.IsPlaceholder(entry))
                 {
@@ -262,6 +269,8 @@ public static class SubscriptionFetcher
             }
         }
 
+        if (skippedPinnedHysteria)
+            logger?.Warning("[Subscription] Skipped pinned Hysteria2 entries because the subscription requires HTTPS");
         return result;
     }
 
@@ -302,7 +311,7 @@ public static class SubscriptionFetcher
         string? EarlyDataHeaderName,
         (string Congestion, string UdpRelay)? TuicOptions,
         (string Method, string Plugin, string PluginOpts, byte? UotVersion)? ShadowsocksOptions,
-        (string Type, string Password, int UpMbps, int DownMbps, string? PortRanges, string Pair)? Hysteria2Options,
+        (string Type, string Password, int UpMbps, int DownMbps, string? PortRanges, string Pair, string? Spki)? Hysteria2Options,
         string? DnsttDomain,
         string? DnsttNoiseKey,
         string? DnsttSshHostKey,
@@ -371,7 +380,7 @@ public static class SubscriptionFetcher
             ShadowsocksOptions: isShadowsocks ? (entry.Method, entry.Plugin, entry.PluginOpts, entry.ShadowsocksUotVersion) : null,
             Hysteria2Options: isHysteria2
                 ? (entry.ObfsType, entry.ObfsPassword, entry.HysteriaUpMbps, entry.HysteriaDownMbps,
-                    entry.HysteriaPortRanges, entry.PairGroup.ToUpperInvariant())
+                    entry.HysteriaPortRanges, entry.PairGroup.ToUpperInvariant(), entry.HysteriaSpkiSha256)
                 : null,
             DnsttDomain: entry.Dnstt?.Domain,
             DnsttNoiseKey: entry.Dnstt?.NoiseKey,

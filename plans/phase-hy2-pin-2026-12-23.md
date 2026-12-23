@@ -16,15 +16,29 @@ and ConfigGenerator into sing-box. Preserve the forwarded port and obfuscation.
 Reject bad pins and insecure combinations. Unpinned third-party profiles keep
 their existing behavior. No release, automatic server changes or UI work.
 High risk if an import or refresh drops a pin. Roll back by disabling emission in
-VPNctl first and reverting the client change. Verify the released core separately.
+VPNctl first, refreshing the cache and then reverting the client change. Verify the released core separately.
 
 ## Verification and outcome
 
-1. Build BLOCKED pending Release CI.
-2. Tests BLOCKED pending URI, persistence, outbound and subscription regressions.
-3. Docs BLOCKED pending the implementation outcome.
-4. Review BLOCKED pending independent correctness, tests and security review.
-5. UI N/A for a shared parser change without release or UI edits.
-6. Characterization N/A for a behavior change. Check the cross-project fixture.
+The original brief passed all seven checks on `e71fafa`. The client now
+requests verified Hysteria2 rows from [VPNctl #448](https://github.com/PavelLizunov/vpnctl/pull/448).
+The digest is part of the stored row and deduplication key. It is absent from
+older rows. Both the verifier and live configuration use the same TLS builder.
 
-Brief recorded before changes. Runtime behavior and macOS runner capacity remain unverified.
+1. Build pending Release CI on the implementation commit.
+2. Tests pending CI for HTTPS negotiation, the shared VPNctl fixture, settings
+   persistence, invalid options and loopback transfer with the packaged core.
+3. Docs updated in both READMEs and the defect ledger.
+4. Independent source reviews covered correctness, TLS and tests. The manual
+   selection follows a unique pinned successor in the same registration.
+   Cleartext responses produce one warning without endpoint data. Pinned
+   automatic groups exclude unpinned fallbacks. The last filter was checked
+   manually and has a regression test. A separate focused review exceeded
+   the provider input limit.
+5. UI N/A for a shared parser change without release or UI edits.
+6. Characterization N/A for a behavior change.
+
+In an isolated guest the 1.14.10-vpnctl.2 core from the Arch package for
+`7af91301` transferred a loopback HTTP response over Hysteria2 with Salamander,
+refused a one-bit key mismatch and succeeded after restoring the digest.
+This separate core test did not use an installed app or a live subscription.

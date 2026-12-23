@@ -33,6 +33,21 @@ public sealed class AutoSelectServerPoolTests
     }
 
     [Fact]
+    public void PinnedHysteria2OnlyGroupsWithOtherPinnedServers()
+    {
+        var config = Cfg(true, "Pinned");
+        var selected = Srv("Pinned", "192.0.2.1", "hysteria2", null);
+        var other = Srv("Other", "192.0.2.2", "hysteria2", null);
+        selected.HysteriaSpkiSha256 = new string('a', 64);
+        other.HysteriaSpkiSha256 = new string('b', 64);
+        config.Servers.AddRange([selected, other]);
+
+        Assert.Equal(new[] { selected, other }, config.GetActiveServers());
+        config.AutoSelectBestServer = false;
+        Assert.Same(selected, Assert.Single(config.GetActiveServers()));
+    }
+
+    [Fact]
     public void On_VlessVision_DropsNoFlowSiblingToAvoidCrossNodeSplit()
     {
         var cfg = new VlessConfig
