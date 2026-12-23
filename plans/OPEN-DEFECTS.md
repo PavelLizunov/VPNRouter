@@ -16,6 +16,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P1** - RESOLVED in PR #837 by seeding and checking the marker after construction. CI 4a88a193. Both restart timeout cases seed the default store before first-run language initialization overwrites the marker.
 - [x] **P1** - RESOLVED in PR #837 with a read-only projection of published subscriptions. Building a probe snapshot during deferred refresh replaced the foreground subscription list and repeated cache retirement, even without consent. Read the published rows without changing connection state.
 - [x] **P1** - RESOLVED in PR #837 with retained process ownership and a refusal/retry test. If a verifier refuses to exit, the one-second child wait can expire before the restart drain. The task then appears complete and drops the only process handle. Keep cleanup tracked and refuse restart or ordinary quit while termination is unconfirmed.
 - [x] **P1** - RESOLVED in PR #837 after Neon UI review and CI 305ba5aa. Both DesktopOverflowMenuShowsAlignedActionIcons cases still expect the old action sequence after adding Help the project.

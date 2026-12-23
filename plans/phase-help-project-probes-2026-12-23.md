@@ -190,3 +190,13 @@ e166ee9527b3c6b80b506b0a1af71ecc89853eb9) found no remaining blockers for
 subscription revocation, tunnel policy, or shutdown. XML parsing, shutdown
 ordering checks, diff checks and secret scanning passed locally. GitHub
 Actions must build and run the new tests on the published revision.
+
+### Restart test fixture correction
+
+GitHub Actions run 51349415550 on 4a88a193 reported two failures in 6,427
+tests. Both reset options failed at the same marker assertion. The fake
+store keys the default slot separately from the configuration path. During
+construction the first-run language save replaced the seeded default slot.
+Seed it after construction and assert the precondition before running the
+restart. Preserve the timeout, retry and reset assertions. This correction
+changes only tests and records. Runtime verification is deferred to CI.

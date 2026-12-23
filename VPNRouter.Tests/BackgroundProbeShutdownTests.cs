@@ -400,11 +400,13 @@ public sealed class BackgroundProbeShutdownTests
             drainTimeout: TimeSpan.FromMilliseconds(100));
 
         var store = new InMemorySettingsStore();
+        using var vm = new MainWindowViewModel(store, logger, backgroundProbes: probes);
+
+        // First-run language selection can write the default store during construction.
         var settings = store.Load();
         settings.App.ZapretStrategy = "keep-until-reset";
         store.Save(settings);
-
-        using var vm = new MainWindowViewModel(store, logger, backgroundProbes: probes);
+        Assert.Equal("keep-until-reset", store.Load().App.ZapretStrategy);
 
         var launches = 0;
         var exits = 0;
