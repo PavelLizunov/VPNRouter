@@ -637,6 +637,7 @@ public partial class MainWindowViewModel
                     _autoPickResult = previousResult;
                 }
                 finally { _isLoadingUI = false; }
+                RefreshBackgroundProbeConfigSnapshot();
             }
 
             bool PublishIfCurrent(Action publish)
@@ -1002,6 +1003,7 @@ public partial class MainWindowViewModel
             bool RejectRevokedCache()
             {
                 if (RejectionJournal?.RetireRevokedCaches(submitted) != true) return false;
+                RefreshBackgroundProbeConfigSnapshot();
                 FailPreparation(Core.Localization.Strings.UnsupportedServerOption("previously rejected subscription cache"));
                 return true;
             }
@@ -1564,6 +1566,7 @@ public partial class MainWindowViewModel
         _settings.App.ConfigMode = "subscribe";
         IsSubscribeMode = true;
         IsVlessMode = false;
+        RefreshBackgroundProbeConfigSnapshot();
         return action;
     }
 
@@ -1691,6 +1694,7 @@ public partial class MainWindowViewModel
         RememberSimpleDirectLink(_settings.App, row.SourceEntry, uri, pair != null);
         _consumedServerInput = retainRows || pair != null ? uri : null;
         _consumedServerEntry = retainRows || pair != null ? row.SourceEntry : null;
+        RefreshBackgroundProbeConfigSnapshot();
         return true;
     }
 

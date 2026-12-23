@@ -16,10 +16,12 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P1** - RESOLVED in PR #837 with a read-only projection of published subscriptions. Building a probe snapshot during deferred refresh replaced the foreground subscription list and repeated cache retirement, even without consent. Read the published rows without changing connection state.
+- [x] **P1** - RESOLVED in PR #837 with retained process ownership and a refusal/retry test. If a verifier refuses to exit, the one-second child wait can expire before the restart drain. The task then appears complete and drops the only process handle. Keep cleanup tracked and refuse restart or ordinary quit while termination is unconfirmed.
 - [x] **P1** - RESOLVED in PR #837 after Neon UI review and CI 305ba5aa. Both DesktopOverflowMenuShowsAlignedActionIcons cases still expect the old action sequence after adding Help the project.
-- [ ] **P1** - PR #837, Neon routing review. A saved Simple link, deferred subscription refresh or rollback can bypass the probe snapshot refresh. Exclude journal-revoked caches before checking or reporting.
-- [ ] **P1** - PR #837, Neon routing review. The live split tunnel can still route DNS or all non-excluded applications through the VPN. Skip when direct network independence is uncertain.
-- [ ] **P1** - PR #837, Neon routing review. Restart may exit before the temporary verifier and its config are cleaned up. Cancel and drain active probes first.
+- [x] **P1** - RESOLVED in PR #837 by refreshing candidates and checking the rejection journal before sending. A saved Simple link, deferred subscription refresh or rollback can bypass the probe snapshot refresh. Exclude journal-revoked caches before checking or reporting.
+- [x] **P1** - RESOLVED in PR #837 by checking the accepted route and DNS alongside current settings. The live split tunnel can still route DNS or all non-excluded applications through the VPN. Skip when direct network independence is uncertain.
+- [x] **P1** - RESOLVED in PR #837 by draining cancelled and active sessions before restart. Restart may exit before the temporary verifier and its config are cleaned up. Cancel and drain active probes first.
 
 - [x] **P1** - RESOLVED in dsh/help-project-probes after 17d6032e. A subscription change during a batch can leave obsolete candidates in use until the next round. An opt-out also retains an unused copy of profile data.
 

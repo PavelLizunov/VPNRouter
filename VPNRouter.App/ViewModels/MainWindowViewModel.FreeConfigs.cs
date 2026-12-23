@@ -53,6 +53,7 @@ public partial class MainWindowViewModel
                 SelectedServerModeIndex = 0;
             }
             finally { _isLoadingUI = false; }
+            RefreshBackgroundProbeConfigSnapshot();
 
             _displayExternalTunnel = false;
             IsConnected = true;
@@ -85,7 +86,7 @@ public partial class MainWindowViewModel
         try
         {
             _settings = SettingsLoader.Copy(current);
-            ReadSettingsFromControls();
+            ReadSettingsFromControls(refreshProbeSnapshot: false);
             if (!string.IsNullOrEmpty(CustomRulesErrorText))
                 throw new InvalidOperationException("Invalid custom routing rules");
             // The controls return their backing server objects. Detach those before choosing the candidate.

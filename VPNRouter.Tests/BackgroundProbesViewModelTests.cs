@@ -17,21 +17,48 @@ namespace VPNRouter.Tests;
 public sealed class BackgroundProbesViewModelTests
 {
     [Theory]
-    [InlineData(false, false, false, false, "full", null, true)]
-    [InlineData(false, false, true, false, "split", "split", true)]
-    [InlineData(false, false, true, false, "full", "full", false)]
-    [InlineData(false, false, true, false, "split", "full", false)]
-    [InlineData(false, false, true, false, "full", "split", false)]
-    [InlineData(false, false, true, true, "split", "split", false)]
-    [InlineData(false, false, true, false, "split", null, false)]
-    [InlineData(false, true, true, false, "split", "split", false)]
-    [InlineData(true, false, false, false, "split", null, false)]
+    [InlineData(false, false, false, false, "full", false, true)]
+    [InlineData(false, false, true, true, "split", true, true)]
+    [InlineData(false, false, true, true, "full", false, false)]
+    [InlineData(false, false, true, true, "split", false, false)]
+    [InlineData(false, false, true, true, "full", true, false)]
+    [InlineData(false, false, true, false, "split", true, false)]
+    [InlineData(false, true, true, true, "split", true, false)]
+    [InlineData(true, false, false, true, "split", false, false)]
     public void SavedSplitSelectionDoesNotOverrideLiveTunnelOrTransitions(
-        bool transitioning, bool external, bool active, bool fullRequested,
-        string activeMode, string? acceptedMode, bool permitted)
+        bool transitioning, bool external, bool active, bool settingsAllowDirect,
+        string activeMode, bool tunnelAllowsDirect, bool permitted)
     {
         Assert.Equal(permitted, MainWindowViewModel.ProbeRoutePermitted(
-            transitioning, external, active, fullRequested, activeMode, acceptedMode));
+            transitioning, external, active, settingsAllowDirect, activeMode, tunnelAllowsDirect));
+    }
+
+    [Fact]
+    public void RevokingAnOfficialCacheInvalidatesAnInProgressCheckEvenInManualMode()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var journal = new SubscriptionRejectionJournal(Path.Combine(directory.FullName, "config.yaml"));
+            var settings = new VPNRouter.Core.Models.AppSettings();
+            var feed = new VPNRouter.Core.Models.SubscriptionEntry
+            {
+                Enabled = true,
+                Url = "https://ninitux.com/sub/test-only",
+                LastRefreshedAt = DateTimeOffset.UnixEpoch,
+                Servers = [BackgroundProbeTargetTests.DirectReality("8.8.8.8")],
+            };
+            settings.App.ConfigMode = "custom";
+            settings.App.Subscriptions.Add(feed);
+            var admitted = journal.CaptureProbeAdmission(settings.App.Subscriptions);
+            Assert.True(admitted());
+            journal.RecordEvictions(feed.Url, [feed.LastRefreshedAt], "test");
+            Assert.False(admitted());
+            feed.LastRefreshedAt = DateTimeOffset.UnixEpoch.AddDays(1);
+            Assert.True(journal.CaptureProbeAdmission(settings.App.Subscriptions)());
+            Assert.False(admitted());
+        }
+        finally { directory.Delete(recursive: true); }
     }
 
     [AvaloniaFact]

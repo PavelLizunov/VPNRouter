@@ -27,8 +27,8 @@ public static partial class Strings
         : "While VPNRouter is running on Windows, it checks up to three direct VLESS REALITY IPv4 profiles from your ninitux.com subscription every 15 minutes. Checks use data and leave your connection and server choice unchanged.";
 
     internal static string HelpProjectGuards => Ru
-        ? "Для проверки интернета приложение обращается к www.gstatic.com напрямую. Через каждый тестируемый профиль оно запрашивает www.gstatic.com и www.cloudflare.com. Если нельзя подтвердить прямой маршрут, проверка пропускается."
-        : "The app contacts www.gstatic.com directly to check connectivity. It requests www.gstatic.com and www.cloudflare.com through each tested profile. Checks are skipped if the direct route cannot be confirmed.";
+        ? "Для проверки интернета приложение обращается к www.gstatic.com напрямую. Через каждый тестируемый профиль оно запрашивает www.gstatic.com и www.cloudflare.com. При полном туннелировании, строгом DNS или неясном маршруте проверки приостанавливаются."
+        : "The app contacts www.gstatic.com directly to check connectivity. It requests www.gstatic.com and www.cloudflare.com through each tested profile. Checks pause for full tunnels, strict DNS or an uncertain route.";
 
     internal static string HelpProjectData => Ru
         ? "VPNRouter отправляет на ninitux.com версию формата, код сервера, протокол, тип маршрута и результат. В отчёте нет ваших ключей, ссылки на подписку, идентификаторов пользователя или устройства и истории посещений."
@@ -53,6 +53,10 @@ public static partial class Strings
     internal const string HelpProjectSampleJson = """
         {"schema":1,"node":"37fcff24bf62035b2b08020afc08b4fecd4fcffce57ab23518e3561ff0fe76b9","protocol":"vless","route":"direct","result":"verified"}
         """;
+
+    internal static string HelpProjectQuitPending => Ru
+        ? "VPNRouter ещё останавливает фоновую проверку. Через несколько секунд снова нажмите «Выход»."
+        : "VPNRouter is still stopping a background check. Choose Quit again in a few seconds.";
 
     internal static string HelpProjectResetError => Ru
         ? "Сброс настроек отменён. Не удалось сохранить отключение «Помочь проекту». Повторите сброс до перезапуска приложения."

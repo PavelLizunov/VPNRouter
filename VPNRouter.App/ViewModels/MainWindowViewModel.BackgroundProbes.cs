@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.Input;
 using VPNRouter.App.Localization;
 using VPNRouter.App.Services;
+using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 
 namespace VPNRouter.App.ViewModels;
@@ -11,8 +12,9 @@ public partial class MainWindowViewModel
         string TunName,
         string? LocalDns,
         bool SuperStrictMode,
-        bool IsFullTunnel,
-        IReadOnlyList<BackgroundProbeTarget> Candidates, long Revision = 0)
+        bool SettingsAllowDirect,
+        IReadOnlyList<BackgroundProbeTarget> Candidates, long Revision = 0,
+        Func<bool>? StillAuthorized = null)
     {
         internal static BackgroundProbeConfigSnapshot Empty { get; } = new(
             "VPNRouter-TUN", null, false, false, Array.Empty<BackgroundProbeTarget>());
@@ -90,10 +92,17 @@ public partial class MainWindowViewModel
             var tunName = ConfigGenerator.GetTunInterfaceName(settings.Tun);
             var localDns = settings.Dns?.LocalDns;
             var superStrict = SuperStrictPolicy.IsEnabled(settings);
-            var fullTunnel = string.Equals((settings.App.RoutingMode ?? "split").Trim(), "full", StringComparison.OrdinalIgnoreCase);
-            var candidates = BackgroundProbeTarget.CollectFromSettings(settings);
-            _probeConfigSnapshot = new BackgroundProbeConfigSnapshot(tunName, localDns, superStrict, fullTunnel, candidates,
-                Interlocked.Increment(ref _probeSettingsRevision));
+            var direct = AcceptedTunnelInfo.SettingsAllowDirectBackgroundProbes(settings);
+            var journal = RejectionJournal;
+            // While applying changes is deferred, the published rows can be newer
+            // than the running session. Read them without committing editor data.
+            IReadOnlyList<SubscriptionEntry> feeds = _deferSubscriptionRefreshApply
+                ? Subscriptions.Select(row => row.UnderlyingEntry).ToArray()
+                : settings.App.Subscriptions;
+            var admitted = journal?.CaptureProbeAdmission(feeds);
+            var candidates = BackgroundProbeTarget.CollectFromFeeds(feeds, journal);
+            _probeConfigSnapshot = new BackgroundProbeConfigSnapshot(tunName, localDns, superStrict, direct, candidates,
+                Interlocked.Increment(ref _probeSettingsRevision), admitted);
         }
         catch
         {
@@ -104,25 +113,29 @@ public partial class MainWindowViewModel
     // A settings change can be saved before Apply. Only trust a live tunnel
     // when the app owns it and both engine views confirm split routing.
     internal static bool ProbeRoutePermitted(bool transitioning, bool externalTunnel,
-        bool tunnelActive, bool fullRequested, string? activeMode, string? acceptedMode)
+        bool tunnelActive, bool settingsAllowDirect, string? activeMode, bool tunnelAllowsDirect)
     {
         if (transitioning || externalTunnel) return false;
         if (!tunnelActive) return true;
-        return !fullRequested &&
-            string.Equals(activeMode, "split", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(acceptedMode, "split", StringComparison.OrdinalIgnoreCase);
+        return settingsAllowDirect && tunnelAllowsDirect &&
+            string.Equals(activeMode, "split", StringComparison.OrdinalIgnoreCase);
     }
 
     internal BackgroundProbeEnvironment ReadBackgroundProbeEnvironment()
     {
         var snapshot = _probeConfigSnapshot;
-        if (_disposed || SafeMode.Enabled || AppAutomationDriver.IsRunning ||
+        // A rejection can arrive from another process during a round, without
+        // a UI event. Recheck before each candidate and before sending.
+        if (!ProbesEnabled || snapshot.Candidates.Count == 0 || !ProbeCachesAvailable(snapshot))
+            return new BackgroundProbeEnvironment(false, null, 0, null, Array.Empty<BackgroundProbeTarget>());
+
+        if (_disposed || _restartReserved || SafeMode.Enabled || AppAutomationDriver.IsRunning ||
             snapshot.SuperStrictMode || SuperStrictMode || _engine.SuperStrictState != SuperStrictStatus.Off ||
             !ProbeRoutePermitted(
                 IsConnecting || IsApplying || IsSimpleConnectActive || _isReconnecting,
                 _displayExternalTunnel || IsServiceManagedVpn,
-                IsConnected || _engine.HasActiveTunnel, snapshot.IsFullTunnel,
-                _engine.ActiveRoutingMode, _engine.AcceptedTunnel?.RoutingMode) ||
+                IsConnected || _engine.HasActiveTunnel, snapshot.SettingsAllowDirect,
+                _engine.ActiveRoutingMode, _engine.AcceptedTunnel?.AllowsDirectBackgroundProbes == true) ||
             IsZapretActiveForProbes())
         {
             return new BackgroundProbeEnvironment(false, null, Interlocked.Read(ref _autoPickNetworkGeneration),
@@ -139,6 +152,12 @@ public partial class MainWindowViewModel
         var uplink = NetworkInterfaceDetector.GetUnambiguousProbeInterface(snapshot.TunName, _logger);
         var netGen = Interlocked.Read(ref _autoPickNetworkGeneration);
         return new BackgroundProbeEnvironment(uplink is { Index: > 0 }, uplink, netGen, snapshot.LocalDns, snapshot.Candidates, snapshot.Revision);
+    }
+
+    private static bool ProbeCachesAvailable(BackgroundProbeConfigSnapshot snapshot)
+    {
+        try { return snapshot.StillAuthorized?.Invoke() != false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     private bool IsZapretActiveForProbes()

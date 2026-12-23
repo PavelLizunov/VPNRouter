@@ -18,6 +18,7 @@ public partial class MainWindowViewModel
         {
             _overrideRejectionJournal = value;
             _engine.LaunchJournal = RejectionJournal;
+            RefreshBackgroundProbeConfigSnapshot();
         }
     }
 
@@ -169,6 +170,7 @@ public partial class MainWindowViewModel
         if (!IsConnected || !_engine.IsRunning) return;
         SaveSettings();
         _settings = _settingsStore.Load(AppPaths.ConfigYamlPath);
+        RefreshBackgroundProbeConfigSnapshot();
         var capturedSettings = CaptureConnectionSettings();
 #if PLATFORM_WINDOWS
         await Task.Run(() =>
@@ -347,6 +349,7 @@ public partial class MainWindowViewModel
             {
                 SaveSettings();
                 _settings = _settingsStore.Load(AppPaths.ConfigYamlPath);
+                RefreshBackgroundProbeConfigSnapshot();
             }
 
             if (RejectRetiredDesktopSelection(submitted ?? _settings))
@@ -395,7 +398,10 @@ public partial class MainWindowViewModel
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if (RejectionJournal?.RetireRevokedCaches(capturedSettings) == true || !CanSubmitDesktopSettings(capturedSettings))
+                {
+                    RefreshBackgroundProbeConfigSnapshot();
                     throw new UnsupportedServerOptionException("previously rejected subscription cache");
+                }
 
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 cts.CancelAfter(TimeSpan.FromSeconds(
@@ -872,7 +878,11 @@ public partial class MainWindowViewModel
 
             if (!selectionSaved) SaveSettings();
             _settings = _settingsStore.Load(AppPaths.ConfigYamlPath);
-            if (RejectRetiredDesktopSelection(_settings)) return;
+            if (RejectRetiredDesktopSelection(_settings))
+            {
+                RefreshBackgroundProbeConfigSnapshot();
+                return;
+            }
 
             _logger.Information(
                 "[VM] Reloaded reconnect settings with {Count} configured servers",
@@ -900,6 +910,7 @@ public partial class MainWindowViewModel
                     "[VM] Reconnecting with {Count} aggregated subscription servers", aggregated.Count);
             }
 
+            RefreshBackgroundProbeConfigSnapshot();
             var capturedSettings = CaptureConnectionSettings();
             var routeRejected = 0;
             bool MayUseSettings()

@@ -63,9 +63,13 @@ internal sealed record BackgroundProbeTarget
         return new BackgroundProbeTarget(ConnectionReportTarget.NodeFor(address), clone);
     }
 
-    internal static IReadOnlyList<BackgroundProbeTarget> CollectFromSettings(AppSettings? settings)
+    internal static IReadOnlyList<BackgroundProbeTarget> CollectFromSettings(
+        AppSettings? settings, SubscriptionRejectionJournal? journal = null)
+        => CollectFromFeeds(settings?.App?.Subscriptions, journal);
+
+    internal static IReadOnlyList<BackgroundProbeTarget> CollectFromFeeds(
+        IReadOnlyList<SubscriptionEntry>? feeds, SubscriptionRejectionJournal? journal)
     {
-        var feeds = settings?.App?.Subscriptions;
         if (feeds is not { Count: > 0 }) return Array.Empty<BackgroundProbeTarget>();
 
         var seenNodes = new HashSet<string>(StringComparer.Ordinal);
@@ -74,6 +78,7 @@ internal sealed record BackgroundProbeTarget
         {
             if (feed is not { Enabled: true, CacheRejected: false, Servers: not null }) continue;
             if (!SubscriptionAssistantClient.IsEligible(feed.Url)) continue;
+            if (IsFeedRevoked(journal, feed)) continue;
 
             foreach (var row in feed.Servers)
             {
@@ -83,5 +88,12 @@ internal sealed record BackgroundProbeTarget
             }
         }
         return result;
+    }
+
+    private static bool IsFeedRevoked(SubscriptionRejectionJournal? journal, SubscriptionEntry feed)
+    {
+        if (journal == null) return false;
+        try { return journal.IsCacheRevoked(feed.Url, feed.LastRefreshedAt); }
+        catch { return true; }
     }
 }

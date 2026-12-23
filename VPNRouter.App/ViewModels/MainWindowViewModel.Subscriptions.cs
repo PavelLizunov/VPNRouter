@@ -332,6 +332,7 @@ public partial class MainWindowViewModel
                 .Select(row => ((string?)s.Id, SubscriptionEntry.RowKey(row))));
         if (!shown.SequenceEqual(refreshed)) RebuildSubscriptionPool();
         if (!_deferSubscriptionRefreshApply) SaveSettings();
+        else RefreshBackgroundProbeConfigSnapshot();
         if (generatedGrant != null)
             _generatedDnsttRefreshKey = DnsttSelectionRefresh.KeyOf(DnsttSelectionRefresh.Capture(_settings));
 
@@ -421,6 +422,7 @@ public partial class MainWindowViewModel
             }
             RebuildSubscriptionPool();
         }
+        RefreshBackgroundProbeConfigSnapshot();
     }
 
     private readonly record struct SubscriptionPublishResult(

@@ -34,6 +34,7 @@ internal sealed class BackgroundProbes : IDisposable
     internal static readonly TimeSpan DefaultCandidateTimeout = TimeSpan.FromSeconds(10);
     internal static readonly TimeSpan DefaultCandidateHttpTimeout = TimeSpan.FromSeconds(6);
     internal static readonly TimeSpan DefaultPostTimeout = TimeSpan.FromSeconds(8);
+    internal static readonly TimeSpan DefaultDrainTimeout = TimeSpan.FromSeconds(3);
 
     private static readonly Uri EndpointUri = new(Endpoint, UriKind.Absolute);
 
@@ -54,17 +55,21 @@ internal sealed class BackgroundProbes : IDisposable
     private readonly TimeSpan _candidateTimeout;
     private readonly TimeSpan _candidateHttpTimeout;
     private readonly TimeSpan _postTimeout;
+    private readonly TimeSpan _drainTimeout;
     private readonly int _maxNodesPerRound;
     private readonly ILogger? _logger;
 
+    private readonly HashSet<CancellationTokenSource> _activeCts = new();
+    private readonly HashSet<Task> _activeWork = new();
+
     private bool _enabled;
+    private bool _suspended;
+    private bool _shutdownCommitted;
     private bool _disposed;
+    private bool _roundRunning;
     private long _consentGeneration;
     private int _roundRobinCursor;
-    private int _roundRunning;
     private CancellationTokenSource? _activeSessionCts;
-    private CancellationTokenSource? _activeRoundCts;
-    private Task _activeLoop = Task.CompletedTask;
 
     internal BackgroundProbes(
         Func<bool> readConsent,
@@ -85,7 +90,8 @@ internal sealed class BackgroundProbes : IDisposable
         TimeSpan? candidateHttpTimeout = null,
         TimeSpan? postTimeout = null,
         int maxNodesPerRound = DefaultMaxNodesPerRound,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        TimeSpan? drainTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(readConsent);
         _writeConsent = writeConsent ?? throw new ArgumentNullException(nameof(writeConsent));
@@ -100,6 +106,7 @@ internal sealed class BackgroundProbes : IDisposable
         _candidateTimeout = candidateTimeout ?? DefaultCandidateTimeout;
         _candidateHttpTimeout = candidateHttpTimeout ?? DefaultCandidateHttpTimeout;
         _postTimeout = postTimeout ?? DefaultPostTimeout;
+        _drainTimeout = drainTimeout ?? DefaultDrainTimeout;
         _maxNodesPerRound = maxNodesPerRound;
         _logger = logger;
 
@@ -110,6 +117,7 @@ internal sealed class BackgroundProbes : IDisposable
         if (_candidateTimeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(candidateTimeout));
         if (_candidateHttpTimeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(candidateHttpTimeout));
         if (_postTimeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(postTimeout));
+        if (_drainTimeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(drainTimeout));
         if (_maxNodesPerRound < 1) throw new ArgumentOutOfRangeException(nameof(maxNodesPerRound));
 
         _stillAllowed = stillAllowed;
@@ -120,17 +128,13 @@ internal sealed class BackgroundProbes : IDisposable
         _enabled = _platformSupported && ReadConsentSafe(readConsent);
         _consentGeneration = _enabled ? 1 : 0;
 
-        if (_enabled && _autoStartLoop && !deferInitialStart)
-            StartLoopLocked(_consentGeneration);
+        if (!deferInitialStart) StartIfEnabled();
     }
 
     internal void StartIfEnabled()
     {
         lock (_gate)
-        {
-            if (!_disposed && _platformSupported && _enabled && _autoStartLoop && _activeSessionCts == null)
-                StartLoopLocked(_consentGeneration);
-        }
+            StartLoopIfEnabledLocked();
     }
 
     internal bool PlatformSupported => _platformSupported;
@@ -179,8 +183,7 @@ internal sealed class BackgroundProbes : IDisposable
                 {
                     _consentGeneration++;
                     _enabled = true;
-                    if (_autoStartLoop)
-                        StartLoopLocked(_consentGeneration);
+                    StartLoopIfEnabledLocked();
                 }
             }
 
@@ -197,65 +200,142 @@ internal sealed class BackgroundProbes : IDisposable
 
     internal Task WaitForLoopAsync()
     {
+        Task[] active;
         lock (_gate)
-            return _activeLoop;
+            active = _activeWork.ToArray();
+        return active.Length switch
+        {
+            0 => Task.CompletedTask,
+            1 => active[0],
+            _ => Task.WhenAll(active),
+        };
     }
 
-    internal async Task RunSingleRoundAsync(CancellationToken ct = default)
+    internal Task RunSingleRoundAsync(CancellationToken ct = default)
     {
-        long generation;
         lock (_gate)
         {
-            if (_disposed || !_platformSupported || !_enabled) return;
-            generation = _consentGeneration;
+            if (_disposed || _suspended || !_platformSupported || !_enabled || ct.IsCancellationRequested)
+                return Task.CompletedTask;
+            var generation = _consentGeneration;
+            return StartTrackedWorkLocked(() => RunRoundCoreAsync(generation, ct));
+        }
+    }
+
+    internal Action<bool> SuspendForRestart() => SuspendForShutdown(quitting: false);
+
+    internal Action<bool> SuspendForQuit() => SuspendForShutdown(quitting: true);
+
+    private Action<bool> SuspendForShutdown(bool quitting)
+    {
+        var pendingMessage = quitting ? Localization.Strings.HelpProjectQuitPending : Localization.Strings.ZapretRestartPending;
+        CancellationTokenSource[] toCancel;
+        Task[] toWait;
+        lock (_gate)
+        {
+            // The updater may request normal desktop shutdown after a successful drain.
+            if (quitting && _shutdownCommitted) return static _ => { };
+            if (_disposed || _suspended)
+                throw new InvalidOperationException(pendingMessage);
+
+            _suspended = true;
+            _consentGeneration++;
+            _activeSessionCts = null;
+            toCancel = _activeCts.ToArray();
+            toWait = _activeWork.ToArray();
         }
 
-        await RunRoundCoreAsync(generation, ct).ConfigureAwait(false);
+        CancelAll(toCancel);
+
+        if (!WaitAllBounded(toWait, _drainTimeout))
+        {
+            FinishShutdown(committed: false);
+            throw new InvalidOperationException(pendingMessage);
+        }
+
+        var completed = 0;
+        return committed =>
+        {
+            if (Interlocked.Exchange(ref completed, 1) != 0) return;
+            FinishShutdown(committed);
+        };
     }
 
     public void Dispose()
     {
-        CancellationTokenSource? session;
-        CancellationTokenSource? round;
+        CancellationTokenSource[] toCancel;
+        Task[] toWait;
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
             _enabled = false;
             _consentGeneration++;
-            session = _activeSessionCts;
             _activeSessionCts = null;
-            round = _activeRoundCts;
-            _activeRoundCts = null;
+            toCancel = _activeCts.ToArray();
+            toWait = _activeWork.ToArray();
         }
-        CancelOnly(session);
-        CancelOnly(round);
+        CancelAll(toCancel);
+        if (!WaitAllBounded(toWait, _drainTimeout))
+            _logger?.Debug("[HelpProject] Timed out waiting for background probes to drain on disposal");
+    }
+
+    private void FinishShutdown(bool committed)
+    {
+        lock (_gate)
+        {
+            _shutdownCommitted = committed;
+            _suspended = committed;
+            if (!committed) StartLoopIfEnabledLocked();
+        }
     }
 
     private void Revoke()
     {
-        CancellationTokenSource? session;
-        CancellationTokenSource? round;
+        CancellationTokenSource[] toCancel;
         lock (_gate)
         {
             _enabled = false;
             _consentGeneration++;
-            session = _activeSessionCts;
             _activeSessionCts = null;
-            round = _activeRoundCts;
-            _activeRoundCts = null;
+            toCancel = _activeCts.ToArray();
         }
-        CancelOnly(session);
-        CancelOnly(round);
+        CancelAll(toCancel);
     }
 
-    private void StartLoopLocked(long generation)
+    private void StartLoopIfEnabledLocked()
     {
-        var previous = _activeSessionCts;
+        if (_disposed || _suspended || !_platformSupported || !_enabled || !_autoStartLoop || _activeSessionCts != null)
+            return;
+        var generation = _consentGeneration;
         var cts = new CancellationTokenSource();
         _activeSessionCts = cts;
-        CancelOnly(previous);
-        _activeLoop = Task.Run(() => LoopAsync(generation, cts));
+        _activeCts.Add(cts);
+        StartTrackedWorkLocked(() => LoopAsync(generation, cts));
+    }
+
+    private Task StartTrackedWorkLocked(Func<Task> body)
+    {
+        // The caller holds _gate until registration, so even a synchronously
+        // completed body removes itself only after it has been added.
+        Task? tracked = null;
+        tracked = Task.Run(async () =>
+        {
+            try
+            {
+                await body().ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    if (tracked != null)
+                        _activeWork.Remove(tracked);
+                }
+            }
+        });
+        _activeWork.Add(tracked);
+        return tracked;
     }
 
     private async Task LoopAsync(long generation, CancellationTokenSource cts)
@@ -275,7 +355,7 @@ internal sealed class BackgroundProbes : IDisposable
         }
         catch (OperationCanceledException)
         {
-            // Expected on disable or disposal.
+            // Expected on disable, suspension, or disposal.
         }
         catch (Exception ex)
         {
@@ -285,6 +365,7 @@ internal sealed class BackgroundProbes : IDisposable
         {
             lock (_gate)
             {
+                _activeCts.Remove(cts);
                 if (ReferenceEquals(_activeSessionCts, cts))
                     _activeSessionCts = null;
             }
@@ -294,20 +375,28 @@ internal sealed class BackgroundProbes : IDisposable
 
     private async Task RunRoundCoreAsync(long generation, CancellationToken ct)
     {
-        if (Interlocked.CompareExchange(ref _roundRunning, 1, 0) != 0)
-            return;
-
-        CancellationTokenSource? roundCts = null;
-        try
+        CancellationTokenSource? roundCts;
+        lock (_gate)
         {
-            roundCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            lock (_gate)
+            if (_roundRunning || _disposed || _suspended || !_platformSupported || !_enabled ||
+                _consentGeneration != generation || ct.IsCancellationRequested)
+                return;
+
+            try
             {
-                if (_disposed || !_platformSupported || !_enabled || _consentGeneration != generation || ct.IsCancellationRequested)
-                    return;
-                _activeRoundCts = roundCts;
+                roundCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
             }
 
+            _roundRunning = true;
+            _activeCts.Add(roundCts);
+        }
+
+        try
+        {
             if (!StillAllowedSafe())
                 return;
 
@@ -317,6 +406,9 @@ internal sealed class BackgroundProbes : IDisposable
 
             roundCts.CancelAfter(_roundBudget);
             var roundToken = roundCts.Token;
+
+            if (!IsGenerationActive(generation, roundToken))
+                return;
 
             if (!await CheckControlSafeAsync(uplink, roundToken).ConfigureAwait(false))
                 return;
@@ -417,11 +509,10 @@ internal sealed class BackgroundProbes : IDisposable
         {
             lock (_gate)
             {
-                if (ReferenceEquals(_activeRoundCts, roundCts))
-                    _activeRoundCts = null;
+                _activeCts.Remove(roundCts);
+                _roundRunning = false;
             }
-            try { roundCts?.Dispose(); } catch { }
-            Interlocked.Exchange(ref _roundRunning, 0);
+            try { roundCts.Dispose(); } catch { }
         }
     }
 
@@ -447,7 +538,7 @@ internal sealed class BackgroundProbes : IDisposable
     {
         if (ct.IsCancellationRequested) return false;
         lock (_gate)
-            return !_disposed && _platformSupported && _enabled && _consentGeneration == generation;
+            return !_disposed && !_suspended && _platformSupported && _enabled && _consentGeneration == generation;
     }
 
     private bool StillAllowedSafe() => _stillAllowed == null || ReadConsentSafe(_stillAllowed);
@@ -663,6 +754,27 @@ internal sealed class BackgroundProbes : IDisposable
     {
         try { return readConsent(); }
         catch { return false; }
+    }
+
+    private static void CancelAll(CancellationTokenSource[] sources)
+    {
+        foreach (var cts in sources)
+            CancelOnly(cts);
+    }
+
+    private static bool WaitAllBounded(Task[] tasks, TimeSpan timeout)
+    {
+        if (tasks.Length == 0) return true;
+        var all = tasks.Length == 1 ? tasks[0] : Task.WhenAll(tasks);
+        if (all.IsCompleted) return true;
+        try
+        {
+            return all.Wait(timeout);
+        }
+        catch (AggregateException)
+        {
+            return all.IsCompleted;
+        }
     }
 
     private static void CancelOnly(CancellationTokenSource? cts)

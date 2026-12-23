@@ -55,6 +55,7 @@ public sealed class VlessDeepVerifier
     private static readonly TimeSpan SingBoxWarmup = TimeSpan.FromMilliseconds(1500);
     private static readonly TimeSpan OverallTimeout = DeepVerifyConstants.OverallTimeout;
     private static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan BackgroundChildExitWait = TimeSpan.FromMilliseconds(250);
 
     private static readonly TimeSpan WarmupPerConcurrencySlack = TimeSpan.FromMilliseconds(300);
 
@@ -201,6 +202,7 @@ public sealed class VlessDeepVerifier
             tmpConfigPath = Path.Combine(Path.GetTempPath(), $"sb-hp-{Guid.NewGuid():N}.json");
             await using (var writer = new StreamWriter(AppPaths.CreatePrivateFile(tmpConfigPath, FileMode.CreateNew)))
                 await writer.WriteAsync(configJson.AsMemory(), overallCts.Token).ConfigureAwait(false);
+            overallCts.Token.ThrowIfCancellationRequested();
 
             var request = new ProcessRequest(
                 ExecutablePath: policy?.SelectedExecutablePath ?? _singBoxPath,
@@ -225,6 +227,7 @@ public sealed class VlessDeepVerifier
             var bindBudget = TimeSpan.FromMilliseconds(Math.Min(2500, Math.Max(500, overallTimeout.TotalMilliseconds / 3)));
             if (handle.HasExited || !await proxy.WaitUntilBoundAsync(bindBudget, overallCts.Token).ConfigureAwait(false))
                 return BackgroundProbeOutcome.Skipped;
+            TryDeleteTempFile(tmpConfigPath);
 
             var noContentTask = DeepVerifyProbe.ProbeViaProxyAsync(
                 proxy, httpTimeout, overallCts.Token,
@@ -259,24 +262,14 @@ public sealed class VlessDeepVerifier
         }
         finally
         {
-            try
-            {
-                if (handle != null)
-                {
-                    handle.Exited -= OnVerifierExit;
-                    if (!handle.HasExited)
-                    {
-                        handle.SuppressExitedEvent();
-                        handle.Kill(entireProcessTree: true);
-                    }
-                    handle.Dispose();
-                }
-            }
-            catch { }
+            TryDeleteTempFile(tmpConfigPath);
 
-            if (tmpConfigPath != null)
+            if (handle != null)
             {
-                try { File.Delete(tmpConfigPath); } catch { }
+                try { handle.Exited -= OnVerifierExit; } catch { }
+                await WaitForOwnedChildExitAsync(handle).ConfigureAwait(false);
+                try { handle.DisposeAfterExit(); } catch { }
+                TryDeleteTempFile(tmpConfigPath);
             }
         }
 
@@ -284,6 +277,58 @@ public sealed class VlessDeepVerifier
         {
             try { overallCts.Cancel(); } catch (ObjectDisposedException) { }
         }
+    }
+
+    private static async Task WaitForOwnedChildExitAsync(IProcessHandle handle)
+    {
+        if (TryQueryHasExited(handle) == true)
+            return;
+
+        try { handle.SuppressExitedEvent(); } catch { }
+
+        while (true)
+        {
+            if (TryQueryHasExited(handle) == true)
+                return;
+
+            try { handle.Kill(entireProcessTree: true); } catch { }
+
+            if (TryQueryHasExited(handle) == true)
+                return;
+
+            var timedOut = false;
+            try
+            {
+                using var exitCts = new CancellationTokenSource(BackgroundChildExitWait);
+                try
+                {
+                    await handle.WaitForExitAsync(exitCts.Token).ConfigureAwait(false);
+                    return;
+                }
+                catch (OperationCanceledException) when (exitCts.IsCancellationRequested)
+                {
+                    timedOut = true;
+                }
+            }
+            catch
+            {
+            }
+
+            if (!timedOut)
+                await Task.Delay(BackgroundChildExitWait).ConfigureAwait(false);
+        }
+    }
+
+    private static bool? TryQueryHasExited(IProcessHandle handle)
+    {
+        try { return handle.QueryHasExited(); }
+        catch { return null; }
+    }
+
+    private static void TryDeleteTempFile(string? path)
+    {
+        if (path == null) return;
+        try { File.Delete(path); } catch { }
     }
 
     internal static BackgroundProbeOutcome ClassifyBackgroundHttpsChecks(

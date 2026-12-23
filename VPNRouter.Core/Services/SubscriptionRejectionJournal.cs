@@ -174,6 +174,19 @@ internal sealed class SubscriptionRejectionJournal(string settingsPath)
         return () => !markers.Any(IsRevoked);
     }
 
+    // Background checks use enabled official feeds even when the active
+    // foreground profile is manual. Retain marker paths only, never feed URLs.
+    internal Func<bool> CaptureProbeAdmission(IEnumerable<SubscriptionEntry> feeds)
+    {
+        var markers = feeds
+            .Where(feed => feed is { Enabled: true, CacheRejected: false, Servers.Count: > 0 } &&
+                SubscriptionAssistantClient.IsEligible(feed.Url))
+            .Select(feed => MarkerPath(feed.Url, feed.LastRefreshedAt))
+            .Where(marker => !IsRevoked(marker))
+            .ToArray();
+        return () => markers.Length > 0 && !markers.Any(IsRevoked);
+    }
+
     private IEnumerable<string> CacheMarkers(AppSettings settings)
     {
         var app = settings.App;

@@ -371,6 +371,7 @@ public partial class MainWindowViewModel
             if (string.Equals(_settings.ActiveProfile ?? string.Empty, snapshot.ProfileAfterFix, StringComparison.Ordinal))
                 _settings.ActiveProfile = snapshot.ActiveProfile;
             _settingsStore.Save(_settings, AppPaths.ConfigYamlPath);
+            RefreshBackgroundProbeConfigSnapshot();
             MarkRoutingSettingsChanged();
         }
         finally

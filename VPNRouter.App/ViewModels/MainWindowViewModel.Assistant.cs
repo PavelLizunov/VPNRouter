@@ -452,8 +452,16 @@ public partial class MainWindowViewModel
             if (!_disposed && !settingsChangedAfterCommit)
             {
                 _settings = candidate;
-                if (preference == "SetFlushDnsOnStart") FlushDnsOnStart = candidate.App.FlushDnsOnStart;
-                else if (preference == "SetStrictDns") StrictDns = candidate.App.StrictDns;
+                if (preference == "SetFlushDnsOnStart")
+                {
+                    FlushDnsOnStart = candidate.App.FlushDnsOnStart;
+                    RefreshBackgroundProbeConfigSnapshot();
+                }
+                else if (preference == "SetStrictDns")
+                {
+                    StrictDns = candidate.App.StrictDns;
+                    RefreshBackgroundProbeConfigSnapshot();
+                }
                 else LoadSettingsIntoUI();
                 HasPendingAppChanges = false;
                 // A later save can normalize editor fields and profile order without a routing edit.

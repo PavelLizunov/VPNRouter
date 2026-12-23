@@ -5,11 +5,12 @@ namespace VPNRouter.Core.Services;
 
 internal sealed record TunnelServerLabel(string Name, string Address, int Port, string? RowKey = null, string? FeedId = null);
 
-internal sealed class AcceptedTunnelInfo
+internal sealed partial class AcceptedTunnelInfo
 {
     internal string ConfigMode { get; }
     internal bool StartedInSubscriptionMode { get; }
     internal string RoutingMode { get; }
+    internal bool AllowsDirectBackgroundProbes { get; }
     internal TunnelServerLabel Server { get; }
     internal int SubscriptionServerCount { get; }
     private int _exactProxyHttpsWarmup;
@@ -86,6 +87,7 @@ internal sealed class AcceptedTunnelInfo
         if (document.RootElement.TryGetProperty("route", out var route))
             _acceptedRoute = route.Clone();
         _appRoutePolicy = AppRoutePolicy.Read(document.RootElement);
+        AllowsDirectBackgroundProbes = EvaluateDirectBackgroundProbes(settings, document.RootElement);
         if (!document.RootElement.TryGetProperty("outbounds", out var outbounds)) return;
         _usesDnstt = outbounds.EnumerateArray().Any(outbound =>
             outbound.TryGetProperty("tag", out var tag) && tag.GetString() == "dnstt-transport");

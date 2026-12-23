@@ -70,12 +70,15 @@ profiles, manual/custom/free configs, mandatory relays, and arbitrary targets or
 commands are never used. Your active VPN, TUN adapter, DNS, firewall, and saved
 server choice are never changed.
 
-A round runs only when a single unambiguous physical IPv4 internet interface
-(`IP_UNICAST_IF` / `default_interface`) and a healthy direct control HTTPS check
-(`https://www.gstatic.com/generate_204`) are confirmed. Rounds are skipped when
-Full Tunnel, an externally managed tunnel, Super-strict mode, another VPN, Zapret/DPI bypass, or a connection
-transition is active, or when the network changes or any internal/local error
-occurs; skipped checks are never reported as failures.
+The app requires one unambiguous physical IPv4 interface and a successful
+direct HTTPS check at `https://www.gstatic.com/generate_204`. The control and
+upload sockets are bound to that interface. Name resolution uses Windows DNS.
+With a tunnel active, checks require a known split route with direct defaults
+for network traffic and DNS. Checks pause for full, custom, exclusion-based
+or externally managed tunnels, strict DNS, DNS lockdown, Super-strict mode,
+other VPNs, Zapret and connection transitions. If the route changes or the
+subscription is withdrawn, the app discards pending results. A skipped check
+does not count as a failed route.
 
 For each checked server, the app sends one direct HTTPS POST over that same
 physical internet interface (without proxies, cookies, tokens, redirects, or
