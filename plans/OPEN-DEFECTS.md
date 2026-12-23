@@ -16,6 +16,11 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P1** - RESOLVED in PR #837 after Neon UI review and CI 305ba5aa. Both DesktopOverflowMenuShowsAlignedActionIcons cases still expect the old action sequence after adding Help the project.
+- [ ] **P1** - PR #837, Neon routing review. A saved Simple link, deferred subscription refresh or rollback can bypass the probe snapshot refresh. Exclude journal-revoked caches before checking or reporting.
+- [ ] **P1** - PR #837, Neon routing review. The live split tunnel can still route DNS or all non-excluded applications through the VPN. Skip when direct network independence is uncertain.
+- [ ] **P1** - PR #837, Neon routing review. Restart may exit before the temporary verifier and its config are cleaned up. Cancel and drain active probes first.
+
 - [x] **P1** - RESOLVED in dsh/help-project-probes after 17d6032e. A subscription change during a batch can leave obsolete candidates in use until the next round. An opt-out also retains an unused copy of profile data.
 
 - [x] **P1** - RESOLVED in dsh/help-project-probes after Neon review of 17d6032e. A saved split preference can precede Apply while the live tunnel still carries all traffic. Require verified live split state and skip transitions and external tunnels.

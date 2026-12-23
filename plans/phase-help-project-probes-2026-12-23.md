@@ -112,3 +112,7 @@ Volunteers must explicitly opt in on each device after reading plain RU/EN expla
 The consent dialog identifies both external check hosts and describes direct IP exposure. No measured traffic ceiling is available. Tests distinguish dual HTTPS timeouts from server responses and local HTTP errors. The test theory uses outcome names to avoid exposing an internal type. Independent review of 17d6032e is in progress.
 
 Neon consent review confirmed the three initial findings and identified a saved split mode preceding Apply. An active tunnel now requires both live routing modes to confirm split. Skip service-managed, unknown and transitioning tunnels. Added a route matrix and a cancellation test during a blocked fake upload including payload clearing. Runtime verification still needs CI.
+
+### PR #837 CI follow-up
+
+GitHub Actions test on 305ba5aa reported 6202 passed, 126 skipped and two failures. Both TRX failures were the narrow overflow menu icon list in Simple and Advanced mode. Added the new globe to the expected sequence and verified its status and command. A static check matched all 13 actions to XAML. The other route and restart findings remain open pending the next green build.
