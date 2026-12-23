@@ -282,7 +282,12 @@ public partial class MainWindowViewModel
             }
             if (safeMode) info.ArgumentList.Add("--safe");
 
-            if (!safeMode && !SaveReportsConsent(false, resetting: true)) return;
+            if (!safeMode)
+            {
+                var reportsCleared = SaveReportsConsent(false, resetting: true);
+                var probesCleared = SaveBackgroundProbesConsent(false, resetting: true);
+                if (!reportsCleared || !probesCleared) return;
+            }
 
             finish = ReserveRestart();
             if (!safeMode)
@@ -713,6 +718,7 @@ public partial class MainWindowViewModel
 
             LoadApps();
 
+            RefreshBackgroundProbeConfigSnapshot();
             RefreshLocalization();
         }
         finally
@@ -1091,6 +1097,7 @@ public partial class MainWindowViewModel
         ApplyServersToSettings();
         ApplyCustomConfigsToSettings();
         ApplyAppSelectionToSettings();
+        RefreshBackgroundProbeConfigSnapshot();
     }
 
     private void BackupConfigFile()

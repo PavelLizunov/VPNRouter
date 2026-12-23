@@ -24,6 +24,23 @@ public static class Strings
     public static string ReportsResetError => global::VPNRouter.Core.Localization.Strings.ReportsResetError;
     public static string ReportsSaveError(bool enabled) => global::VPNRouter.Core.Localization.Strings.ReportsSaveError(enabled);
 
+    public static string HelpProjectTitle => global::VPNRouter.Core.Localization.Strings.HelpProjectTitle;
+    public static string HelpProjectStatus(bool enabled) => global::VPNRouter.Core.Localization.Strings.HelpProjectStatus(enabled);
+    public static string HelpProjectActiveBanner => global::VPNRouter.Core.Localization.Strings.HelpProjectActiveBanner;
+    public static string HelpProjectQuickOff => global::VPNRouter.Core.Localization.Strings.HelpProjectQuickOff;
+    public static string HelpProjectAction(bool enabled) => global::VPNRouter.Core.Localization.Strings.HelpProjectAction(enabled);
+    public static string HelpProjectIntro => global::VPNRouter.Core.Localization.Strings.HelpProjectIntro;
+    public static string HelpProjectScope => global::VPNRouter.Core.Localization.Strings.HelpProjectScope;
+    public static string HelpProjectGuards => global::VPNRouter.Core.Localization.Strings.HelpProjectGuards;
+    public static string HelpProjectData => global::VPNRouter.Core.Localization.Strings.HelpProjectData;
+    public static string HelpProjectNetwork => global::VPNRouter.Core.Localization.Strings.HelpProjectNetwork;
+    public static string HelpProjectStop => global::VPNRouter.Core.Localization.Strings.HelpProjectStop;
+    public static string HelpProjectWindowsOnly => global::VPNRouter.Core.Localization.Strings.HelpProjectWindowsOnly;
+    public static string HelpProjectExample => global::VPNRouter.Core.Localization.Strings.HelpProjectExample;
+    public static string HelpProjectSampleJson => global::VPNRouter.Core.Localization.Strings.HelpProjectSampleJson;
+    public static string HelpProjectResetError => global::VPNRouter.Core.Localization.Strings.HelpProjectResetError;
+    public static string HelpProjectSaveError(bool enabled) => global::VPNRouter.Core.Localization.Strings.HelpProjectSaveError(enabled);
+
     public static string OsDisplayName => global::VPNRouter.Core.Localization.Strings.OsDisplayName;
 
     public static string TabServers => global::VPNRouter.Core.Localization.Strings.TabServers;

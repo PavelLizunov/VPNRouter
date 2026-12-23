@@ -490,7 +490,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     internal MainWindowViewModel(ISettingsStore? settingsStore, ILogger? logger,
         VPNRouter.Core.Services.UpdateSources.IUpdateSource? updateSource = null, Action<int>? exitApplication = null,
-        ConnectionRollbackHistory? rollbackHistory = null, ConnectionReports? connectionReports = null)
+        ConnectionRollbackHistory? rollbackHistory = null, ConnectionReports? connectionReports = null,
+        BackgroundProbes? backgroundProbes = null)
     {
         _settingsStore = settingsStore ?? RealSettingsStore.Instance;
         _rollbackHistory = rollbackHistory ?? new ConnectionRollbackHistory();
@@ -525,10 +526,18 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             Program.PendingUpdateWarning = null;
         }
 
+        var startBackgroundServices =
+            !AppContext.TryGetSwitch(
+                "VPNRouter.Tests.DisableBackgroundServices",
+                out var backgroundServicesDisabled) ||
+            !backgroundServicesDisabled;
+
         AppPaths.EnsureDirectories();
         var realStore = ReferenceEquals(_settingsStore, RealSettingsStore.Instance);
         ClearReportsMarker = realStore ? ConnectionReportConsent.ClearForCurrentUser : static () => true;
         _connectionReports = connectionReports ?? (realStore ? CreateConnectionReports() : null);
+        ClearBackgroundProbesMarker = realStore ? BackgroundProbeConsent.ClearForCurrentUser : static () => true;
+        _backgroundProbes = backgroundProbes ?? (realStore ? CreateBackgroundProbes(startBackgroundServices) : null);
         DeployBundledProfiles();
 
         _engine = PlatformServices.CreateVpnEngine(_logger);
@@ -592,12 +601,6 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         WireOsThemeFollow();
 
-        var startBackgroundServices =
-            !AppContext.TryGetSwitch(
-                "VPNRouter.Tests.DisableBackgroundServices",
-                out var backgroundServicesDisabled) ||
-            !backgroundServicesDisabled;
-
         if (startBackgroundServices)
         {
             DetectServiceManagedVpn();
@@ -610,6 +613,12 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             _ = BootstrapAutostartAsync();
 
             ScheduleMtuMeasurement(TimeSpan.FromSeconds(2));
+
+            if (_backgroundProbes?.Enabled == true)
+            {
+                WatchAutoPickNetwork();
+                _backgroundProbes.StartIfEnabled();
+            }
         }
 
         ConsumeSettingsRecoveryNotice();
@@ -903,6 +912,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         _engine.DisposeOwnedSession();
         _disposed = true;
         _connectionReports?.Dispose();
+        _backgroundProbes?.Dispose();
         StopWatchingAutoPickNetwork();
 
         try { CancelCategoryVerification(); }

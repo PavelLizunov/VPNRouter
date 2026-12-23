@@ -1,0 +1,280 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:VPNRouter.App.ViewModels"
+        xmlns:icons="using:VPNRouter.App.Controls"
+        x:Class="VPNRouter.App.Views.BackgroundProbesWindow"
+        x:CompileBindings="True"
+        x:DataType="vm:MainWindowViewModel"
+        Title="{Binding ProbesTitle}"
+        Width="440" Height="640"
+        MinWidth="320" MinHeight="360"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource SurfaceBaseBrush}">
+
+  <Window.Styles>
+    <Style Selector="Border.probes-state">
+      <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderDefaultBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusPill}"/>
+      <Setter Property="Padding" Value="10,3"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+    </Style>
+    <Style Selector="Border.probes-state TextBlock">
+      <Setter Property="FontSize" Value="10"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Border.probes-state.active">
+      <Setter Property="Background" Value="{DynamicResource SuccessBgBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource SuccessBorderBrush}"/>
+    </Style>
+    <Style Selector="Border.probes-state.active TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource SuccessFgBrush}"/>
+    </Style>
+    <Style Selector="Border.probes-card">
+      <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusSm}"/>
+      <Setter Property="Padding" Value="12,10"/>
+    </Style>
+    <Style Selector="Button.probes-example-toggle">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="0,2"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.probes-example-toggle:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}"/>
+    </Style>
+    <Style Selector="Button.probes-action">
+      <Setter Property="Background" Value="{DynamicResource AccentSolidBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentOnSolidBrush}"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="14,8"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="CornerRadius" Value="{StaticResource RadiusSm}"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Button.probes-action:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentSolidHoverBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccentOnSolidBrush}"/>
+    </Style>
+    <Style Selector="Button.probes-action.revoke">
+      <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+    </Style>
+    <Style Selector="Button.probes-action.revoke:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>
+    </Style>
+  </Window.Styles>
+
+  <Border Padding="20,18">
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+
+      <StackPanel Grid.Row="0" Spacing="8">
+        <TextBlock Text="{Binding ProbesTitle}"
+                   FontSize="18" FontWeight="Bold"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+        <Border Name="ProbesStateBadge"
+                Classes="probes-state"
+                Classes.active="{Binding ProbesEnabled}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Border Width="6" Height="6" CornerRadius="999"
+                    VerticalAlignment="Center"
+                    IsVisible="{Binding ProbesEnabled}"
+                    Background="{DynamicResource SuccessSolidBrush}"/>
+            <TextBlock Name="ProbesStatusText"
+                       Text="{Binding ProbesStatus}"
+                       TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Polite"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <ScrollViewer Grid.Row="1"
+                    HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto"
+                    AllowAutoHide="False">
+        <StackPanel Spacing="10" Margin="0,0,4,0">
+          <Border Name="ProbesUnsupportedNotice"
+                  IsVisible="{Binding ProbesShowUnsupportedNotice}"
+                  Background="{DynamicResource WarningBgBrush}"
+                  BorderBrush="{DynamicResource WarningBorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="{StaticResource RadiusSm}"
+                  Padding="10,8">
+            <TextBlock Name="ProbesUnsupportedText"
+                       Text="{Binding ProbesWindowsOnly}"
+                       FontSize="11"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource WarningFgBrush}"/>
+          </Border>
+
+          <TextBlock Text="{Binding ProbesIntro}"
+                     FontSize="12"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+          <Border Classes="probes-card">
+            <StackPanel Spacing="8">
+              <TextBlock Text="{Binding ProbesScope}"
+                         FontSize="11"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextPrimaryBrush}"/>
+              <TextBlock Text="{Binding ProbesGuards}"
+                         FontSize="11"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextSecondaryBrush}"/>
+              <TextBlock Text="{Binding ProbesData}"
+                         FontSize="11"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextPrimaryBrush}"/>
+              <TextBlock Text="{Binding ProbesNetwork}"
+                         FontSize="11"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextSecondaryBrush}"/>
+              <TextBlock Text="{Binding ProbesStop}"
+                         FontSize="11"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </StackPanel>
+          </Border>
+
+          <Border Classes="probes-card">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+              <icons:Pictogram Grid.Column="0"
+                               Id="globe"
+                               Width="14" Height="14"
+                               VerticalAlignment="Top"
+                               Foreground="{DynamicResource TextMutedBrush}"/>
+              <TextBlock Grid.Column="1"
+                         Name="ProbesEndpointText"
+                         Text="{Binding ProbesEndpoint}"
+                         FontSize="10"
+                         FontFamily="Consolas, 'SF Mono', 'Cascadia Code', 'Ubuntu Mono', monospace"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </Grid>
+          </Border>
+
+          <Border Classes="probes-card">
+            <StackPanel Spacing="0">
+              <Button Name="ToggleProbesExampleButton"
+                      Classes="probes-example-toggle"
+                      Click="OnToggleExampleClick"
+                      AutomationProperties.AutomationId="BackgroundProbes.ToggleExample">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                  <icons:Pictogram Name="ProbesExampleChevron" Grid.Column="0"
+                                   Id="chevron-right"
+                                   Width="13" Height="13"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource AccentFgBrush}"/>
+                  <TextBlock Name="ShowProbesExampleLabel" Grid.Column="1"
+                             Text="{Binding ProbesShowExample}"
+                             FontSize="11" FontWeight="SemiBold"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource AccentFgBrush}"/>
+                  <TextBlock Name="HideProbesExampleLabel" Grid.Column="1"
+                             IsVisible="False"
+                             Text="{Binding ProbesHideExample}"
+                             FontSize="11" FontWeight="SemiBold"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource AccentFgBrush}"/>
+                </Grid>
+              </Button>
+              <StackPanel Name="ProbesExamplePanel"
+                          IsVisible="False"
+                          Spacing="6" Margin="0,8,0,0">
+                <TextBlock Text="{Binding ProbesExample}"
+                           FontSize="11" FontWeight="SemiBold"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <Border Background="{DynamicResource SurfaceBaseBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource RadiusXs}"
+                        Padding="8,6">
+                  <TextBox Name="ProbesSampleTextBox"
+                           Text="{Binding ProbesSampleJson, Mode=OneWay}"
+                           IsReadOnly="True"
+                           AcceptsReturn="True"
+                           TextWrapping="Wrap"
+                           FontFamily="Consolas, 'SF Mono', 'Cascadia Code', 'Ubuntu Mono', monospace"
+                           FontSize="10"
+                           MinHeight="0"
+                           Padding="0"
+                           Background="Transparent"
+                           BorderThickness="0"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           AutomationProperties.Name="{Binding ProbesExample}"/>
+                </Border>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <StackPanel Grid.Row="2" Spacing="8">
+        <Border IsVisible="{Binding HasProbesSaveError}"
+                Background="{DynamicResource DangerBgBrush}"
+                BorderBrush="{DynamicResource DangerBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource RadiusSm}"
+                Padding="10,8">
+          <TextBlock Name="ProbesSaveErrorText"
+                     Text="{Binding ProbesSaveError}"
+                     FontSize="11"
+                     TextWrapping="Wrap"
+                     Foreground="{DynamicResource DangerFgBrush}"
+                     AutomationProperties.LiveSetting="Assertive"/>
+        </Border>
+
+        <Button Name="ChangeProbesButton"
+                Classes="probes-action"
+                Classes.revoke="{Binding ProbesIsRevokeAction}"
+                Command="{Binding ChangeBackgroundProbesConsentCommand}"
+                IsEnabled="{Binding ProbesCanChangeConsent}"
+                AutomationProperties.AutomationId="ChangeBackgroundProbesButton"
+                AutomationProperties.Name="{Binding ProbesAction}">
+          <TextBlock Text="{Binding ProbesAction}"
+                     FontSize="12" FontWeight="SemiBold"
+                     TextWrapping="Wrap" TextAlignment="Center"/>
+        </Button>
+
+        <Button Name="CloseProbesButton"
+                Click="OnCloseClick"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                Padding="12,6" MinHeight="0"
+                Background="Transparent"
+                Foreground="{DynamicResource TextSecondaryBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource RadiusSm}"
+                Cursor="Hand"
+                AutomationProperties.AutomationId="CloseBackgroundProbesButton"
+                AutomationProperties.Name="{Binding ProbesClose}">
+          <TextBlock Text="{Binding ProbesClose}"
+                     FontSize="11" FontWeight="SemiBold"
+                     TextWrapping="Wrap" TextAlignment="Center"/>
+        </Button>
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>
