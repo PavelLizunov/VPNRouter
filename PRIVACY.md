@@ -62,8 +62,10 @@ visible in both Simple and Advanced modes.
 
 When enabled on Windows, about once every 15 minutes the app sequentially runs
 an isolated temporary HTTPS verification through up to 3 direct VLESS REALITY
-IPv4 servers from your enabled official `ninitux.com` subscription. Typical
-traffic is a few dozen KB per cycle (under 1 MB over several hours). Third-party
+IPv4 servers from your enabled official `ninitux.com` subscription. Each check
+uses data for HTTPS requests to www.gstatic.com and www.cloudflare.com through
+the profile. The direct connectivity check and upload go outside the VPN, so
+www.gstatic.com and ninitux.com see your public IP. Third-party
 profiles, manual/custom/free configs, mandatory relays, and arbitrary targets or
 commands are never used. Your active VPN, TUN adapter, DNS, firewall, and saved
 server choice are never changed.
@@ -71,7 +73,7 @@ server choice are never changed.
 A round runs only when a single unambiguous physical IPv4 internet interface
 (`IP_UNICAST_IF` / `default_interface`) and a healthy direct control HTTPS check
 (`https://www.gstatic.com/generate_204`) are confirmed. Rounds are skipped when
-Full Tunnel, Super-strict mode, another VPN, Zapret/DPI bypass, or a connection
+Full Tunnel, an externally managed tunnel, Super-strict mode, another VPN, Zapret/DPI bypass, or a connection
 transition is active, or when the network changes or any internal/local error
 occurs; skipped checks are never reported as failures.
 
@@ -80,7 +82,7 @@ physical internet interface (without proxies, cookies, tokens, redirects, or
 retries) to `https://ninitux.com/api/v1/vpnrouter/probes` with the same 5 JSON
 fields: `schema` (`1`), `node` (lowercase hex SHA-256 of the server's canonical
 public IPv4 UTF-8 string), `protocol` (`vless`), `route` (`direct`), and `result`
-(`verified`, `failed` only after a confirmed network failure with healthy
+(`verified`, `failed` only after both HTTPS requests time out with healthy
 pre- and post-failure control HTTPS, or `unverified` when uncertain). HTTP 204
 confirms receipt. No device or user IDs, subscription URLs, keys, configs, logs,
 or browsing traffic are included. The server sees the source IP only to estimate

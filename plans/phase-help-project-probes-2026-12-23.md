@@ -38,7 +38,7 @@ Volunteers must explicitly opt in on each device after reading plain RU/EN expla
    - Lightweight HTTPS-only transfer verification: `https://www.gstatic.com/generate_204?probe=<nonce>` (exact 204 + empty body) and `https://www.cloudflare.com/cdn-cgi/trace?probe=<nonce>` (valid non-local public IP, not reflecting host IP). No bandwidth download, no YouTube/Discord canaries, no UDP STUN.
    - Strict outcome separation:
      - `Verified`: both proxied HTTPS checks succeed while child process stays alive.
-     - `Failed`: local proxy bound cleanly, child stayed alive, and both proxied HTTPS checks failed with confirmed network/timeout/HTTP transport failure.
+     - `Failed`: local proxy bound cleanly, child stayed alive, and both proxied HTTPS requests timed out. An HTTP error or expired overall budget alone cannot confirm a failed route.
      - `Unverified`: local proxy bound cleanly, child stayed alive, but proxied HTTPS checks were partial/ambiguous (e.g. one passed and one failed, or unexpected HTTP body/status).
      - `Skipped`: missing/untrusted sing-box, spawn/bind failure, child exited early, precondition/unsupported, host-IP reflection, or unexpected internal exception (never reported as `failed`).
 
@@ -106,3 +106,9 @@ Volunteers must explicitly opt in on each device after reading plain RU/EN expla
 - Git: local branch `dsh/help-project-probes` based on `774847024a055d0d3796a9fb102f70d654e97a8d`; not pushed (`origin/main` unchanged)
 - Follow-ups: parent review, push/PR to `main`, GitHub Actions Linux + Windows CI verification, and optional WINBRAT verification after an authorized candidate ship
 - Cleanup: none required (no temporary files left in repo)
+
+### Acceptance review
+
+The consent dialog identifies both external check hosts and describes direct IP exposure. No measured traffic ceiling is available. Tests distinguish dual HTTPS timeouts from server responses and local HTTP errors. The test theory uses outcome names to avoid exposing an internal type. Independent review of 17d6032e is in progress.
+
+Neon consent review confirmed the three initial findings and identified a saved split mode preceding Apply. An active tunnel now requires both live routing modes to confirm split. Skip service-managed, unknown and transitioning tunnels. Added a route matrix and a cancellation test during a blocked fake upload including payload clearing. Runtime verification still needs CI.

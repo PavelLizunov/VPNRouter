@@ -74,26 +74,27 @@ public sealed class BackgroundProbesTests
     }
 
     [Theory]
-    [InlineData(true, null, true, null, BackgroundProbeOutcome.Verified)]
-    [InlineData(true, null, false, "http timeout", BackgroundProbeOutcome.Unverified)]
-    [InlineData(false, "http timeout", true, null, BackgroundProbeOutcome.Unverified)]
-    [InlineData(false, "http timeout", false, "http timeout", BackgroundProbeOutcome.Failed)]
-    [InlineData(false, "HTTP verification failed", false, "http 502", BackgroundProbeOutcome.Failed)]
-    [InlineData(false, "http 503", false, "http 504", BackgroundProbeOutcome.Failed)]
-    [InlineData(false, "http timeout", false, "proxy reflects host public ip", BackgroundProbeOutcome.Skipped)]
-    [InlineData(true, null, false, "proxy reflects host public ip", BackgroundProbeOutcome.Skipped)]
-    [InlineData(false, "unexpected HTTPS control response", false, "http timeout", BackgroundProbeOutcome.Unverified)]
-    [InlineData(false, "http timeout", false, "bad response", BackgroundProbeOutcome.Unverified)]
-    [InlineData(false, "http 403", false, "http timeout", BackgroundProbeOutcome.Unverified)]
+    [InlineData(true, null, true, null, nameof(BackgroundProbeOutcome.Verified))]
+    [InlineData(true, null, false, "http timeout", nameof(BackgroundProbeOutcome.Unverified))]
+    [InlineData(false, "http timeout", true, null, nameof(BackgroundProbeOutcome.Unverified))]
+    [InlineData(false, "http timeout", false, "http timeout", nameof(BackgroundProbeOutcome.Failed))]
+    [InlineData(false, "HTTP verification failed", false, "http 502", nameof(BackgroundProbeOutcome.Unverified))]
+    [InlineData(false, "http 503", false, "http 504", nameof(BackgroundProbeOutcome.Unverified))]
+    [InlineData(false, "http timeout", false, "proxy reflects host public ip", nameof(BackgroundProbeOutcome.Skipped))]
+    [InlineData(true, null, false, "proxy reflects host public ip", nameof(BackgroundProbeOutcome.Skipped))]
+    [InlineData(false, "unexpected HTTPS control response", false, "http timeout", nameof(BackgroundProbeOutcome.Unverified))]
+    [InlineData(false, "http timeout", false, "bad response", nameof(BackgroundProbeOutcome.Unverified))]
+    [InlineData(false, "http 403", false, "http timeout", nameof(BackgroundProbeOutcome.Unverified))]
+    [InlineData(false, "HTTP verification failed", false, "HTTP verification failed", nameof(BackgroundProbeOutcome.Unverified))]
     public void ClassifyBackgroundHttpsChecksSeparatesVerifiedFailedUnverifiedAndSkipped(
         bool noContentOk, string? noContentErr,
         bool traceOk, string? traceErr,
-        BackgroundProbeOutcome expected)
+        string expected)
     {
         var outcome = VlessDeepVerifier.ClassifyBackgroundHttpsChecks(
             (noContentOk, noContentOk ? 50 : 0, noContentErr),
             (traceOk, traceOk ? 60 : 0, traceErr));
-        Assert.Equal(expected, outcome);
+        Assert.Equal(expected, outcome.ToString());
     }
 
     [Fact]
@@ -221,19 +222,23 @@ public sealed class BackgroundProbesTests
         Assert.Equal(0, posts);
     }
 
-    [Fact]
-    public async Task NetworkChangeDuringProbeAbortsRoundWithoutPosting()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NetworkOrSubscriptionChangeDuringProbeAbortsRoundWithoutPosting(bool networkChanged)
     {
         long netGen = 1;
+        long settingsRevision = 1;
         var posts = 0;
         using var sut = new BackgroundProbes(
             readConsent: () => true,
             writeConsent: _ => true,
-            readEnvironment: () => new BackgroundProbeEnvironment(true, PhysicalNic(), netGen, null, [Target("8.8.8.8"), Target("1.1.1.1")]),
+            readEnvironment: () => new BackgroundProbeEnvironment(true, PhysicalNic(), netGen, null, [Target("8.8.8.8"), Target("1.1.1.1")], settingsRevision),
             checkControl: (_, _) => Task.FromResult(true),
             probeTarget: (_, _, _, _) =>
             {
-                netGen++;
+                if (networkChanged) netGen++;
+                else settingsRevision++;
                 return Task.FromResult(BackgroundProbeOutcome.Verified);
             },
             postReport: (_, _, _) => { posts++; return Task.FromResult(true); },
@@ -326,6 +331,44 @@ public sealed class BackgroundProbesTests
         Assert.False(sut.Enabled);
         Assert.True(cancelled);
         Assert.Equal(0, posts);
+    }
+
+    [Fact]
+    public async Task RevokingConsentDuringUploadCancelsItAndDoesNotSendTheNextNode()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        CancellationToken upload = default;
+        byte[]? sent = null;
+        using var sut = new BackgroundProbes(
+            readConsent: () => true,
+            writeConsent: _ => true,
+            readEnvironment: () => new BackgroundProbeEnvironment(true, PhysicalNic(), 1, null,
+                [Target("8.8.8.8"), Target("1.1.1.1")]),
+            checkControl: (_, _) => Task.FromResult(true),
+            probeTarget: (_, _, _, _) => Task.FromResult(BackgroundProbeOutcome.Verified),
+            postReport: async (_, payload, ct) =>
+            {
+                calls++;
+                sent = payload;
+                upload = ct;
+                started.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                return true;
+            },
+            platformSupported: true,
+            autoStartLoop: false);
+
+        var round = sut.RunSingleRoundAsync();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(upload.IsCancellationRequested);
+        Assert.True(sut.SetEnabled(false));
+        Assert.True(upload.IsCancellationRequested);
+        await round.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, calls);
+        Assert.NotNull(sent);
+        Assert.NotEmpty(sent);
+        Assert.All(sent, value => Assert.Equal((byte)0, value));
     }
 
     [Fact]

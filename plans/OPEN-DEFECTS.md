@@ -16,6 +16,14 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P1** - RESOLVED in dsh/help-project-probes after 17d6032e. A subscription change during a batch can leave obsolete candidates in use until the next round. An opt-out also retains an unused copy of profile data.
+
+- [x] **P1** - RESOLVED in dsh/help-project-probes after Neon review of 17d6032e. A saved split preference can precede Apply while the live tunnel still carries all traffic. Require verified live split state and skip transitions and external tunnels.
+
+- [x] **P1** - RESOLVED in dsh/help-project-probes after 17d6032e. The public theory in BackgroundProbesTests exposes an internal enum (CS0051). Use a public representation for expected values.
+- [x] **P1** - RESOLVED in dsh/help-project-probes after 17d6032e. VlessDeepVerifier treats HTTP 5xx, any HttpRequestException and an expired overall budget as confirmed route failures. Count only two HTTPS timeouts with healthy direct controls.
+- [x] **P2** - RESOLVED in dsh/help-project-probes after 17d6032e. The consent copy and PRIVACY.md promise a traffic ceiling without measurements and omit the external check hosts from the dialog. Describe the request budget and direct IP exposure.
+
 - [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A dispatch-time preference lookup can credit the preferred row even if the generated proxy picks another member. Require a single matching generated leaf and avoid retaining an entry on the Activity.
 - [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A local network outage or an ambiguous path error cannot identify a failed node. Drop errors and interrupted attempts, require an exact live service event for establishment.
 - [x] **P3** - RESOLVED in PR #832 source after Android UI review at da080994. Rebuilding Advanced on theme change can hide the failed revocation retry label.

@@ -14,7 +14,8 @@ internal sealed record BackgroundProbeEnvironment(
     NicSnapshot? Uplink,
     long NetworkGeneration,
     string? LocalDns,
-    IReadOnlyList<BackgroundProbeTarget> Candidates);
+    IReadOnlyList<BackgroundProbeTarget> Candidates,
+    long SettingsRevision = 0);
 
 // Opt-in desktop "Help the project" background verifier.
 // Runs bounded, sequential HTTPS probes over direct VLESS REALITY IPv4 profiles from
@@ -463,7 +464,8 @@ internal sealed class BackgroundProbes : IDisposable
         return current is { CanProbe: true, Uplink: { Index: > 0 } currentUplink } &&
                initial.Uplink is { Index: > 0 } initialUplink &&
                currentUplink == initialUplink &&
-               current.NetworkGeneration == initial.NetworkGeneration;
+               current.NetworkGeneration == initial.NetworkGeneration &&
+               current.SettingsRevision == initial.SettingsRevision;
     }
 
     private async Task<bool> CheckControlSafeAsync(NicSnapshot uplink, CancellationToken ct)

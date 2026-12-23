@@ -12,13 +12,14 @@ public partial class MainWindowViewModel
         string? LocalDns,
         bool SuperStrictMode,
         bool IsFullTunnel,
-        IReadOnlyList<BackgroundProbeTarget> Candidates)
+        IReadOnlyList<BackgroundProbeTarget> Candidates, long Revision = 0)
     {
         internal static BackgroundProbeConfigSnapshot Empty { get; } = new(
             "VPNRouter-TUN", null, false, false, Array.Empty<BackgroundProbeTarget>());
     }
 
     private readonly BackgroundProbes? _backgroundProbes;
+    private long _probeSettingsRevision;
     private volatile BackgroundProbeConfigSnapshot _probeConfigSnapshot = BackgroundProbeConfigSnapshot.Empty;
     // Fakes must never touch the real desktop user's consent marker.
     internal Func<bool> ClearBackgroundProbesMarker { get; init; }
@@ -76,12 +77,12 @@ public partial class MainWindowViewModel
         catch { return null; } // Background probes must never prevent VPN startup.
     }
 
-    internal void RefreshBackgroundProbeConfigSnapshot()
+    internal void RefreshBackgroundProbeConfigSnapshot(bool enabling = false)
     {
         try
         {
             var settings = _settings;
-            if (settings == null)
+            if (settings == null || (!enabling && !ProbesEnabled))
             {
                 _probeConfigSnapshot = BackgroundProbeConfigSnapshot.Empty;
                 return;
@@ -91,7 +92,8 @@ public partial class MainWindowViewModel
             var superStrict = SuperStrictPolicy.IsEnabled(settings);
             var fullTunnel = string.Equals((settings.App.RoutingMode ?? "split").Trim(), "full", StringComparison.OrdinalIgnoreCase);
             var candidates = BackgroundProbeTarget.CollectFromSettings(settings);
-            _probeConfigSnapshot = new BackgroundProbeConfigSnapshot(tunName, localDns, superStrict, fullTunnel, candidates);
+            _probeConfigSnapshot = new BackgroundProbeConfigSnapshot(tunName, localDns, superStrict, fullTunnel, candidates,
+                Interlocked.Increment(ref _probeSettingsRevision));
         }
         catch
         {
@@ -99,29 +101,44 @@ public partial class MainWindowViewModel
         }
     }
 
+    // A settings change can be saved before Apply. Only trust a live tunnel
+    // when the app owns it and both engine views confirm split routing.
+    internal static bool ProbeRoutePermitted(bool transitioning, bool externalTunnel,
+        bool tunnelActive, bool fullRequested, string? activeMode, string? acceptedMode)
+    {
+        if (transitioning || externalTunnel) return false;
+        if (!tunnelActive) return true;
+        return !fullRequested &&
+            string.Equals(activeMode, "split", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(acceptedMode, "split", StringComparison.OrdinalIgnoreCase);
+    }
+
     internal BackgroundProbeEnvironment ReadBackgroundProbeEnvironment()
     {
         var snapshot = _probeConfigSnapshot;
         if (_disposed || SafeMode.Enabled || AppAutomationDriver.IsRunning ||
             snapshot.SuperStrictMode || SuperStrictMode || _engine.SuperStrictState != SuperStrictStatus.Off ||
-            IsConnecting || IsApplying ||
-            (snapshot.IsFullTunnel && (IsConnected || _engine.HasActiveTunnel || IsServiceManagedVpn)) ||
+            !ProbeRoutePermitted(
+                IsConnecting || IsApplying || IsSimpleConnectActive || _isReconnecting,
+                _displayExternalTunnel || IsServiceManagedVpn,
+                IsConnected || _engine.HasActiveTunnel, snapshot.IsFullTunnel,
+                _engine.ActiveRoutingMode, _engine.AcceptedTunnel?.RoutingMode) ||
             IsZapretActiveForProbes())
         {
             return new BackgroundProbeEnvironment(false, null, Interlocked.Read(ref _autoPickNetworkGeneration),
-                snapshot.LocalDns, snapshot.Candidates);
+                snapshot.LocalDns, snapshot.Candidates, snapshot.Revision);
         }
 
         if (ConflictingVpnDetector.DetectConflictingVpnProcesses(_logger).Count > 0 ||
             ConflictingVpnDetector.DetectCoexistingVpnProcesses(_logger).Count > 0)
         {
             return new BackgroundProbeEnvironment(false, null, Interlocked.Read(ref _autoPickNetworkGeneration),
-                snapshot.LocalDns, snapshot.Candidates);
+                snapshot.LocalDns, snapshot.Candidates, snapshot.Revision);
         }
 
         var uplink = NetworkInterfaceDetector.GetUnambiguousProbeInterface(snapshot.TunName, _logger);
         var netGen = Interlocked.Read(ref _autoPickNetworkGeneration);
-        return new BackgroundProbeEnvironment(uplink is { Index: > 0 }, uplink, netGen, snapshot.LocalDns, snapshot.Candidates);
+        return new BackgroundProbeEnvironment(uplink is { Index: > 0 }, uplink, netGen, snapshot.LocalDns, snapshot.Candidates, snapshot.Revision);
     }
 
     private bool IsZapretActiveForProbes()
@@ -179,12 +196,13 @@ public partial class MainWindowViewModel
 
         if (enabled)
         {
-            RefreshBackgroundProbeConfigSnapshot();
+            RefreshBackgroundProbeConfigSnapshot(enabling: true);
             WatchAutoPickNetwork();
         }
 
         var saved = _backgroundProbes?.SetEnabled(enabled) ??
             (resetting && !enabled && ClearBackgroundProbesMarker());
+        if (!ProbesEnabled) _probeConfigSnapshot = BackgroundProbeConfigSnapshot.Empty;
         _probesResetFailed = resetting && !saved;
         _failedProbesConsentChoice = saved ? null : enabled;
         NotifyBackgroundProbesPropertiesChanged();

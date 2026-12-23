@@ -27,6 +27,8 @@ public sealed class BackgroundProbeStringsTests
             Assert.Contains("ninitux.com", Strings.HelpProjectScope);
             Assert.Contains("VLESS REALITY", Strings.HelpProjectScope);
             Assert.Contains("ninitux.com", Strings.HelpProjectData);
+            Assert.Contains("www.gstatic.com", Strings.HelpProjectNetwork);
+            Assert.Contains("www.cloudflare.com", Strings.HelpProjectGuards);
             Assert.Contains("IP", Strings.HelpProjectNetwork);
             Assert.Contains("ASN", Strings.HelpProjectNetwork);
             Assert.Contains("UTC", Strings.HelpProjectNetwork);

@@ -16,6 +16,24 @@ namespace VPNRouter.Tests;
 [Collection(SafeModeStateCollection.Name)]
 public sealed class BackgroundProbesViewModelTests
 {
+    [Theory]
+    [InlineData(false, false, false, false, "full", null, true)]
+    [InlineData(false, false, true, false, "split", "split", true)]
+    [InlineData(false, false, true, false, "full", "full", false)]
+    [InlineData(false, false, true, false, "split", "full", false)]
+    [InlineData(false, false, true, false, "full", "split", false)]
+    [InlineData(false, false, true, true, "split", "split", false)]
+    [InlineData(false, false, true, false, "split", null, false)]
+    [InlineData(false, true, true, false, "split", "split", false)]
+    [InlineData(true, false, false, false, "split", null, false)]
+    public void SavedSplitSelectionDoesNotOverrideLiveTunnelOrTransitions(
+        bool transitioning, bool external, bool active, bool fullRequested,
+        string activeMode, string? acceptedMode, bool permitted)
+    {
+        Assert.Equal(permitted, MainWindowViewModel.ProbeRoutePermitted(
+            transitioning, external, active, fullRequested, activeMode, acceptedMode));
+    }
+
     [AvaloniaFact]
     public void PreviewAndDismissalDoNotConsentOrProbeAndStayIndependentOfConnectionReports()
     {

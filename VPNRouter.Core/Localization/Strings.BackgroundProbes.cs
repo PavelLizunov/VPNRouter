@@ -19,28 +19,28 @@ public static partial class Strings
         : enabled ? "Turn off background probes" : "Enable on this device";
 
     internal static string HelpProjectIntro => Ru
-        ? "Добровольные фоновые проверки помогают замечать блокировки прямых VPN-серверов в разных сетях. Функция выключена по умолчанию, не зависит от отчётов о подключении и не включает автозапуск ОС. Просмотр окна и примера ничего не отправляет."
-        : "Voluntary background probes help detect network blocks on direct VPN servers. This feature is off by default, separate from connection reports, and does not enable OS autostart. Viewing this window or example sends nothing.";
+        ? "Помогите проверить, какие VPN-профили работают у вашего провайдера. Функция выключена по умолчанию и включается отдельно от отчётов о подключении. Открытие окна ничего не отправляет."
+        : "Help us check which VPN profiles work on your network. This feature is off by default and independent of connection reports. Opening this window sends nothing.";
 
     internal static string HelpProjectScope => Ru
-        ? "Пока приложение открыто на Windows, примерно раз в 15 минут оно последовательно проверяет реальную передачу HTTPS через до 3 прямых VLESS REALITY IPv4 серверов из вашей официальной подписки ninitux.com в изолированной проверке. Расход трафика — несколько десятков КБ за цикл (меньше 1 МБ за несколько часов). Сторонние профили, обязательные relay, произвольные цели и команды не используются; активный VPN, TUN, DNS, firewall и выбранный сервер не меняются."
-        : "While the app is open on Windows, about once every 15 minutes it sequentially checks real HTTPS transfer through up to 3 direct VLESS REALITY IPv4 servers from your official ninitux.com subscription in an isolated check. Typical traffic is a few dozen KB per cycle (under 1 MB over several hours). Third-party profiles, mandatory relays, and arbitrary targets or commands are never used; your active VPN, TUN, DNS, firewall, and saved selection are never changed.";
+        ? "Пока VPNRouter запущен на Windows, раз в 15 минут он проверяет до трёх прямых профилей VLESS REALITY IPv4 из подписки ninitux.com. Проверки расходуют трафик. Ваше подключение и выбор сервера сохраняются."
+        : "While VPNRouter is running on Windows, it checks up to three direct VLESS REALITY IPv4 profiles from your ninitux.com subscription every 15 minutes. Checks use data and leave your connection and server choice unchanged.";
 
     internal static string HelpProjectGuards => Ru
-        ? "Проверка запускается только при однозначном физическом маршруте в интернет и исправном контрольном HTTPS. При смене сети, сомнении в независимости маршрута, ошибке проверки, активном Full Tunnel, Super-strict, другом VPN или Zapret цикл пропускается и не считается отказом."
-        : "Probes run only when a single physical internet route and a healthy control HTTPS check are confirmed. If the network changes, route independence cannot be confirmed, an internal error occurs, or Full Tunnel, Super-strict, another VPN, or DPI bypass is active, the round is skipped and never counted as a failure.";
+        ? "Для проверки интернета приложение обращается к www.gstatic.com напрямую. Через каждый тестируемый профиль оно запрашивает www.gstatic.com и www.cloudflare.com. Если нельзя подтвердить прямой маршрут, проверка пропускается."
+        : "The app contacts www.gstatic.com directly to check connectivity. It requests www.gstatic.com and www.cloudflare.com through each tested profile. Checks are skipped if the direct route cannot be confirmed.";
 
     internal static string HelpProjectData => Ru
-        ? "Результат отправляется напрямую через ваш физический интернет без прокси, cookie, токенов, редиректов и повторов на ninitux.com (JSON из 5 полей: версия формата, SHA-256 IPv4 узла, протокол vless, маршрут direct и итог verified/failed/unverified). Без идентификаторов устройства и пользователя, ссылок подписки, ключей, конфигов, логов и трафика."
-        : "Each result is sent directly over your physical internet without proxies, cookies, tokens, redirects, or retries to ninitux.com (5 JSON fields: schema version, SHA-256 of server IPv4, protocol vless, route direct, and result verified/failed/unverified). No device or user IDs, subscription links, keys, configs, logs, or traffic are sent.";
+        ? "VPNRouter отправляет на ninitux.com версию формата, код сервера, протокол, тип маршрута и результат. В отчёте нет ваших ключей, ссылки на подписку, идентификаторов пользователя или устройства и истории посещений."
+        : "VPNRouter sends the format version, server code, protocol, route type and result to ninitux.com. Reports exclude keys, subscription links, user and device IDs, and browsing history.";
 
     internal static string HelpProjectNetwork => Ru
-        ? "Сервер видит исходный IP запроса только для локального определения страны/сети (ASN) и ограничения частоты. В памяти хранятся агрегаты за текущие сутки UTC; данные по отдельной сети показываются при 5 и более отчётах."
-        : "The server sees the request IP only to estimate country/network (ASN) locally and limit request rates. In-memory aggregates cover the current UTC day, and per-network details appear only at 5 or more reports.";
+        ? "Прямые запросы идут вне VPN. Сервисы www.gstatic.com и ninitux.com видят ваш внешний IP. Панель определяет страну и сеть (ASN) и ограничивает частоту запросов. Она хранит в памяти счётчики за текущие сутки по UTC и показывает сеть после 5 отчётов по профилю."
+        : "Direct requests go outside the VPN. Both www.gstatic.com and ninitux.com see your public IP. The dashboard uses it to estimate country and network (ASN) and limit requests. It keeps counters in memory for the current UTC day and shows a network after 5 reports for that profile.";
 
     internal static string HelpProjectStop => Ru
-        ? "Отключение немедленно отменяет текущую проверку и отправку; очереди и повторов нет. Уже учтённые суточные агрегаты нельзя отозвать."
-        : "Turning this off immediately cancels any running probe and upload; there is no queue or retry. Already counted daily aggregates cannot be withdrawn.";
+        ? "Отключение отменяет текущую проверку и отправку. Уже учтённые результаты остаются в суточной статистике."
+        : "Turning this off cancels the current check and upload. Results already counted stay in the daily totals.";
 
     internal static string HelpProjectWindowsOnly => Ru
         ? "Фоновые проверки «Помочь проекту» сейчас поддерживаются только на Windows, где можно подтвердить прямой физический маршрут. На этой системе включение недоступно."

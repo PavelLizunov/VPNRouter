@@ -188,7 +188,6 @@ public sealed class VlessDeepVerifier
         using var probeScope = DeepVerifyProbe.BeginProbeScope();
         string? tmpConfigPath = null;
         IProcessHandle? handle = null;
-        bool proxyBound = false;
 
         using var overallCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         overallCts.CancelAfter(overallTimeout);
@@ -227,7 +226,6 @@ public sealed class VlessDeepVerifier
             if (handle.HasExited || !await proxy.WaitUntilBoundAsync(bindBudget, overallCts.Token).ConfigureAwait(false))
                 return BackgroundProbeOutcome.Skipped;
 
-            proxyBound = true;
             var noContentTask = DeepVerifyProbe.ProbeViaProxyAsync(
                 proxy, httpTimeout, overallCts.Token,
                 $"{DeepVerifyConstants.NoContentProbeUrl}?probe={Guid.NewGuid():N}",
@@ -252,11 +250,8 @@ public sealed class VlessDeepVerifier
         }
         catch (OperationCanceledException)
         {
-            // Only count an overall timeout as a network failure when local sing-box
-            // bound cleanly and stayed alive; local bind/process failures always skip.
-            return proxyBound && handle is { HasExited: false }
-                ? BackgroundProbeOutcome.Failed
-                : BackgroundProbeOutcome.Skipped;
+            // The total budget includes local setup and cannot prove a network timeout.
+            return BackgroundProbeOutcome.Skipped;
         }
         catch (Exception)
         {
@@ -304,18 +299,11 @@ public sealed class VlessDeepVerifier
         if (noContent.ok || trace.ok)
             return BackgroundProbeOutcome.Unverified;
 
-        return IsConfirmedBackgroundNetworkFailure(noContent.err) &&
-               IsConfirmedBackgroundNetworkFailure(trace.err)
+        // A 5xx response or an unspecified local HTTP error cannot establish a route outage.
+        return noContent.err == "http timeout" && trace.err == "http timeout"
             ? BackgroundProbeOutcome.Failed
             : BackgroundProbeOutcome.Unverified;
     }
-
-    internal static bool IsConfirmedBackgroundNetworkFailure(string? err) =>
-        string.Equals(err, "http timeout", StringComparison.Ordinal) ||
-        string.Equals(err, "HTTP verification failed", StringComparison.Ordinal) ||
-        string.Equals(err, "http 502", StringComparison.Ordinal) ||
-        string.Equals(err, "http 503", StringComparison.Ordinal) ||
-        string.Equals(err, "http 504", StringComparison.Ordinal);
 
     private async Task<DeepVerifyResult> VerifyAsync(VlessServerEntry entry, bool measureBandwidth,
         string? localDns, string? outboundInterface, bool forSelection, CancellationToken ct)
