@@ -225,13 +225,29 @@ public static class ServerUriParser
             throw new FormatException("Invalid hysteria2 URI: host missing");
 
         var query = HttpUtility.ParseQueryString(parsed.Query);
-        if (query.GetValues("pinSHA256") is not null ||
-            Array.Exists(query.GetValues(null) ?? [], value => string.Equals(value, "pinSHA256", StringComparison.OrdinalIgnoreCase)))
+        var bare = query.GetValues(null) ?? [];
+        // pinSHA256 hashes the leaf certificate. Only spkiSHA256 identifies the public key.
+        if (query.GetValues("pinSHA256") is not null || bare.Contains("pinSHA256", StringComparer.OrdinalIgnoreCase))
             throw new UnsupportedServerOptionException("Hysteria2 pinSHA256");
-        var optionNames = query.AllKeys.OfType<string>().Concat(query.GetValues(null) ?? []);
+        if (bare.Contains("spkiSHA256", StringComparer.OrdinalIgnoreCase))
+            throw new UnsupportedServerOptionException("Hysteria2 spkiSHA256");
+        string? spki = null;
+        if (query.GetValues("spkiSHA256") is { } pins)
+        {
+            if (pins.Length != 1 || !IsHysteriaSpki(pins[0]))
+                throw new UnsupportedServerOptionException("Hysteria2 spkiSHA256");
+            foreach (var key in new[] { "insecure", "allowInsecure", "allow_insecure" })
+            {
+                if (bare.Contains(key, StringComparer.OrdinalIgnoreCase) ||
+                    query[key] is { } value && value != "0" && !value.Equals("false", StringComparison.OrdinalIgnoreCase))
+                    throw new UnsupportedServerOptionException("Hysteria2 spkiSHA256");
+            }
+            spki = pins[0].ToLowerInvariant();
+        }
+        var optionNames = query.AllKeys.OfType<string>().Concat(bare);
         if (optionNames.Any(IsHysteria2HopIntervalOption))
             throw new UnsupportedServerOptionException("Hysteria2 hop_interval");
-        if (Array.Exists(query.GetValues(null) ?? [], value => string.Equals(value, "ports", StringComparison.OrdinalIgnoreCase)))
+        if (bare.Contains("ports", StringComparer.OrdinalIgnoreCase))
             throw new UnsupportedServerOptionException("Hysteria2 server_ports");
         if (query.GetValues("ports") is { } ranges)
         {
@@ -249,6 +265,7 @@ public static class ServerUriParser
             Port = port,
             Password = password,
             HysteriaPortRanges = portRanges,
+            HysteriaSpkiSha256 = spki,
             PairGroup = query["pair"] ?? string.Empty,
             Tls = new VlessTlsConfig
             {
@@ -280,6 +297,9 @@ public static class ServerUriParser
 
         return entry;
     }
+
+    internal static bool IsHysteriaSpki(string value) =>
+        value.Length == 64 && value.All(char.IsAsciiHexDigit);
 
     private static int ParseHysteriaRate(string? raw, string direction)
     {

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
@@ -13,6 +14,7 @@ using VPNRouter.Core.Services;
 using VPNRouter.Headless;
 using VPNRouter.Headless.Lifecycle;
 using VPNRouter.Headless.Protocol;
+using VPNRouter.Headless.Storage;
 
 namespace VPNRouter.Headless.Tests;
 
@@ -136,6 +138,16 @@ public static class LifecycleChecks
 
         await CheckRecoveryTypedTrueRestoresAsync();
         Console.WriteLine("  ✓ CheckRecoveryTypedTrueRestores passed");
+
+        await CheckAutomaticExitUpdatesConfirmedSessionAsync();
+        Console.WriteLine("  ✓ CheckAutomaticExitUpdatesConfirmedSession passed");
+
+        await CheckAutomaticExitIntegrationAsync();
+        Console.WriteLine("  ✓ CheckAutomaticExitIntegration passed");
+
+        await CheckAutomaticExitRefusedForForeignOwnerAsync(OwnershipCheckResult.HeldByAnother(9777, "VPNRouter.App"));
+        await CheckAutomaticExitRefusedForForeignOwnerAsync(OwnershipCheckResult.Unavailable("Fixture owner unavailable"));
+        Console.WriteLine("  ✓ CheckAutomaticExitRefusedForForeignOwner passed");
 
         await CheckTypedEventNeverResurrectsDuringDisconnectedDisposedOrDisconnectingAsync();
         Console.WriteLine("  ✓ CheckTypedEventNeverResurrectsDuringDisconnectedDisposedOrDisconnecting passed");
@@ -1133,6 +1145,365 @@ public static class LifecycleChecks
         AssertEqual(null, session.ErrorCode, "ErrorCode must be cleared on successful typed recovery");
     }
 
+    private static async Task CheckAutomaticExitUpdatesConfirmedSessionAsync()
+    {
+        int currentPid = 9501;
+        var fake = new FakeLifecycleEngine
+        {
+            OnStartAction = f =>
+            {
+                f.FireSingBoxStarted(currentPid);
+                f.FireConnected(currentPid);
+            },
+            ReadinessGuardFactory = pid => () => pid == currentPid
+        };
+        await using var session = new RouterSession(fake, () => OwnershipCheckResult.Free(), () => true);
+        await session.ConnectAsync(new AppSettings(), CancellationToken.None);
+        AssertEqual(SessionStates.Connected, session.State, "Initial automatic exit fixture must be connected");
+
+        bool wants = true;
+        session.StillWantsAutomaticExit = _ => wants;
+        var preference = new SubscriptionServerPreference { Automatic = true, FeedId = "fixture", RowKey = "first" };
+        AssertTrue(fake.StillWantsAutomaticExit?.Invoke(preference) == true,
+            "Connected owned session must consult the automatic intent callback");
+        wants = false;
+        AssertTrue(fake.StillWantsAutomaticExit?.Invoke(preference) == false,
+            "Session must fail closed when the automatic intent callback declines");
+        wants = true;
+
+        var received = new List<AutomaticExitSelection>();
+        session.AutomaticExitChanged += received.Add;
+        var confirmed = new AutomaticExitSelection("fixture", "second", preference);
+        currentPid = 9502;
+        fake.SingBoxPid = 9502;
+        fake.IsRunning = true;
+        AssertEqual(SessionStates.Error, session.State,
+            "A replaced child pid must fail closed until the confirmed automatic exit is handled");
+        fake.FireAutomaticExitChanged(confirmed);
+        AssertEqual(SessionStates.Connected, session.State,
+            "Confirmed automatic exit must refresh retained ownership to the replacement pid");
+        AssertEqual(1, received.Count, "Confirmed automatic exit must be forwarded once");
+        AssertEqual(confirmed, received[0], "Forwarded selection must match the confirmed replacement");
+
+        currentPid = 9512;
+        fake.SingBoxPid = currentPid;
+        fake.FireAutomaticExitRejected(TunnelApplyOutcome.RolledBack);
+        AssertEqual(SessionStates.Connected, session.State,
+            "Restoring the original selection with a new pid must renew readiness");
+        AssertEqual(1, received.Count, "A rollback must never publish the failed choice");
+        fake.FireAutomaticExitRejected(TunnelApplyOutcome.RejectedPreviousRuntimeLive);
+        AssertEqual(SessionStates.Connected, session.State, "A retained child remains connected");
+
+        currentPid = 9503;
+        fake.SingBoxPid = 9503;
+        fake.IsRunning = true;
+        bool replacementReady = false;
+        fake.ReadinessGuardFactory = _ => () => replacementReady;
+        int changes = 0;
+        int errorChanges = 0;
+        session.Changed += () =>
+        {
+            changes++;
+            if (session.State == SessionStates.Error && session.ErrorCode == "connection_lost")
+                errorChanges++;
+        };
+        var unconfirmed = new AutomaticExitSelection("fixture", "third", preference);
+        fake.FireAutomaticExitChanged(unconfirmed);
+        AssertEqual(1, received.Count, "Unconfirmed replacement must not publish the selection");
+        AssertEqual(SessionStates.Error, session.State, "Unconfirmed replacement must stay connection_lost");
+        AssertEqual("connection_lost", session.ErrorCode, "Unconfirmed replacement must report connection_lost");
+        AssertTrue(errorChanges > 0, "Unconfirmed replacement failure must publish Changed with connection_lost");
+
+        var changesAfterFailure = changes;
+        replacementReady = true;
+        AssertEqual(SessionStates.Error, session.State,
+            "A later ready guard without a new confirmation must stay Error");
+        AssertEqual("connection_lost", session.ErrorCode,
+            "A later ready guard without a new confirmation must keep connection_lost");
+        AssertEqual(changesAfterFailure, changes,
+            "A later ready guard without a new confirmation must not publish recovery");
+
+        fake.ReadinessGuardFactory = _ => () => true;
+        fake.FireConnected(9503);
+        AssertEqual(SessionStates.Connected, session.State, "Typed confirmation can recover readiness");
+        fake.FireAutomaticExitRejected(TunnelApplyOutcome.TunnelUnavailable);
+        AssertEqual(SessionStates.Error, session.State, "An unavailable rollback is a connection loss");
+        AssertEqual("connection_lost", session.ErrorCode, "An unavailable rollback must publish the failure");
+
+        fake.IsRunning = false;
+        fake.FireStatusChanged("Stopped");
+        AssertTrue(fake.StillWantsAutomaticExit?.Invoke(preference) == false,
+            "A stopped owned tunnel must not want automatic exit");
+
+        await session.DisconnectAsync(CancellationToken.None);
+        AssertTrue(fake.StillWantsAutomaticExit?.Invoke(preference) == false,
+            "Disconnected session must not want automatic exit");
+    }
+
+    private static async Task CheckAutomaticExitIntegrationAsync()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            const string feedId = "automatic-exit-integration";
+            var storage = new ConfigStorage(root.FullName);
+            var alpha = new VlessServerEntry { Name = "Alpha", Server = "192.0.2.60", Port = 443 };
+            var beta = new VlessServerEntry { Name = "Beta", Server = "192.0.2.61", Port = 443 };
+            var seed = storage.GetSettings();
+            seed.App.Subscriptions.Add(new SubscriptionEntry
+            {
+                Id = feedId,
+                Url = "https://example.invalid/automatic-exit-integration",
+                Servers = [alpha, beta]
+            });
+            storage.SaveSettings(seed, storage.CurrentRevision);
+
+            int pid = 9600;
+            AppSettings? accepted = null;
+            var fake = new FakeLifecycleEngine
+            {
+                ReadinessGuardFactory = _ => () => true,
+                MatchesSubscriptionFunc = candidate => accepted != null &&
+                    accepted.App.ActiveSubscriptionId == candidate.App.ActiveSubscriptionId &&
+                    accepted.App.ActiveSubscriptionRow == candidate.App.ActiveSubscriptionRow,
+                VerifySubscriptionFunc = (candidate, _) => Task.FromResult(accepted != null &&
+                    accepted.App.ActiveSubscriptionId == candidate.App.ActiveSubscriptionId &&
+                    accepted.App.ActiveSubscriptionRow == candidate.App.ActiveSubscriptionRow),
+                OnStartAction = f =>
+                {
+                    accepted = ConfigStorage.CloneSettings(f.LastStartSettings!);
+                    f.AcceptedServerName = accepted.App.ActiveSubscriptionServer;
+                    f.FireSingBoxStarted(++pid);
+                    f.FireConnected(pid);
+                },
+                OnApply = f =>
+                {
+                    accepted = ConfigStorage.CloneSettings(f.LastApplySettings!);
+                    f.AcceptedServerName = accepted.App.ActiveSubscriptionServer;
+                    return TunnelApplyOutcome.Applied;
+                }
+            };
+            await using var session = new RouterSession(fake, () => OwnershipCheckResult.Free(), () => true);
+            await using var backend = new RouterBackend(session, root.FullName);
+            backend.Servers.SelectionProbe = (row, _, _, _) => Task.FromResult(
+                new DeepVerifyResult(true, row.Server == alpha.Server ? 20 : 80, null, null));
+            JsonElement Args() => JsonSerializer.SerializeToElement(new { revision = storage.CurrentRevision });
+            var autoConnected = JsonSerializer.SerializeToElement(
+                await backend.ExecuteAsync("servers.autoConnect", Args()));
+            AssertEqual("connected", autoConnected.GetProperty("state").GetString(),
+                "Verified Home auto-connect must connect");
+            AssertEqual(alpha.Name, autoConnected.GetProperty("activeServer").GetString(),
+                "Verified Home auto-connect must start the fastest row");
+            var alphaKey = SubscriptionEntry.RowKey(alpha);
+            var betaKey = SubscriptionEntry.RowKey(beta);
+            var previousAutomatic = new SubscriptionServerPreference
+            {
+                Automatic = true, FeedId = feedId, RowKey = alphaKey
+            };
+            var initial = new ConfigStorage(root.FullName).GetSettings();
+            AssertEqual(previousAutomatic, SubscriptionServerPreference.For(initial.App),
+                "Home auto-connect must persist automatic intent for alpha");
+            AssertEqual(alphaKey, initial.App.ActiveSubscriptionRow,
+                "Home auto-connect must save the verified alpha row");
+
+            var received = new List<AutomaticExitSelection>();
+            session.AutomaticExitChanged += received.Add;
+            var snapshots = new List<object>();
+            backend.StateChanged += snapshots.Add;
+            var operation = fake.TryBeginAutomaticExitApply?.Invoke();
+            AssertTrue(operation != null, "Automatic commit must reserve ordinary operation admission");
+            AssertTrue(fake.TryBeginAutomaticExitApply?.Invoke() == null, "Do not overlap automatic commits");
+            try
+            {
+                await backend.ExecuteAsync("servers.autoSelect", Args());
+                throw new InvalidOperationException("Expected busy while an automatic replacement is committing");
+            }
+            catch (RouterException ex) when (ex.Code == "busy") { }
+            var whileBusy = JsonSerializer.SerializeToElement(
+                await backend.ExecuteAsync("snapshot", JsonSerializer.SerializeToElement(new { })));
+            AssertTrue(whileBusy.GetProperty("busy").GetBoolean(), "Snapshot stays available during automatic apply");
+            fake.SingBoxPid = ++pid;
+            fake.IsRunning = true;
+            fake.AcceptedServerName = beta.Name;
+            accepted = new ConfigStorage(root.FullName).GetSettings();
+            accepted.App.ActiveSubscriptionRow = betaKey;
+            accepted.App.ActiveSubscriptionServer = accepted.Vless.ActiveServer = beta.Name;
+            fake.FireAutomaticExitChanged(new AutomaticExitSelection(feedId, betaKey, previousAutomatic));
+            operation!.Dispose();
+
+            AssertEqual(1, received.Count, "Confirmed automatic replacement must be forwarded once");
+            var expectedAutomatic = previousAutomatic with { RowKey = betaKey };
+            var persisted = new ConfigStorage(root.FullName).GetSettings();
+            AssertEqual(expectedAutomatic, SubscriptionServerPreference.For(persisted.App),
+                "Confirmed automatic replacement must persist beta while keeping automatic intent");
+            AssertEqual(betaKey, persisted.App.ActiveSubscriptionRow,
+                "Confirmed automatic replacement must persist the beta row");
+            AssertEqual(beta.Name, persisted.App.ActiveSubscriptionServer,
+                "Confirmed automatic replacement must persist the beta server name");
+            AssertEqual(beta.Name, persisted.Vless.ActiveServer,
+                "Confirmed automatic replacement must persist the beta engine target");
+            AssertTrue(session.StillWantsAutomaticExit?.Invoke(expectedAutomatic) == true,
+                "Saved automatic intent must track the confirmed replacement");
+            AssertTrue(session.StillWantsAutomaticExit?.Invoke(previousAutomatic) == false,
+                "Previous automatic row must no longer match saved intent");
+
+            var snapshot = JsonSerializer.SerializeToElement(backend.GetSnapshot());
+            AssertEqual("connected", snapshot.GetProperty("state").GetString(),
+                "Confirmed automatic replacement snapshot must stay connected");
+            AssertEqual(beta.Name, snapshot.GetProperty("activeServer").GetString(),
+                "Confirmed automatic replacement snapshot must report beta");
+            AssertEqual(storage.CurrentRevision, snapshot.GetProperty("revision").GetString(),
+                "Confirmed automatic replacement snapshot must carry the saved revision");
+            AssertTrue(snapshots.Count > 0, "Confirmed automatic replacement must emit a state snapshot");
+            var emitted = JsonSerializer.SerializeToElement(snapshots[^1]);
+            AssertTrue(!emitted.GetProperty("busy").GetBoolean(), "Automatic commit must release admission");
+            AssertEqual(beta.Name, emitted.GetProperty("activeServer").GetString(),
+                "Emitted snapshot must report the confirmed beta server");
+
+            var list = JsonSerializer.SerializeToElement(
+                await backend.ExecuteAsync("servers.list", JsonSerializer.SerializeToElement(new { })));
+            var selected = list.GetProperty("items").EnumerateArray()
+                .Single(item => item.GetProperty("selected").GetBoolean());
+            AssertEqual(beta.Name, selected.GetProperty("name").GetString(),
+                "servers.list must select the confirmed beta row");
+
+            await backend.ExecuteAsync("disconnect", JsonSerializer.SerializeToElement(new { }));
+            AssertEqual(SessionStates.Disconnected, session.State, "Disconnect must clear the connected fixture");
+            var nextConnect = JsonSerializer.SerializeToElement(
+                await backend.ExecuteAsync("connect", Args()));
+            AssertEqual("connected", nextConnect.GetProperty("state").GetString(),
+                "Next ordinary connect must connect using saved settings");
+            AssertEqual(beta.Name, nextConnect.GetProperty("activeServer").GetString(),
+                "Next ordinary connect snapshot must report beta");
+            AssertEqual(betaKey, fake.LastStartSettings?.App.ActiveSubscriptionRow,
+                "Next ordinary connect must start the confirmed beta row");
+            AssertEqual(expectedAutomatic, SubscriptionServerPreference.For(fake.LastStartSettings!.App),
+                "Next ordinary connect must pass the saved beta automatic intent");
+
+            var alphaItem = JsonSerializer.SerializeToElement(backend.Servers.List(
+                JsonSerializer.SerializeToElement(new { }))).GetProperty("items").EnumerateArray()
+                .Single(item => item.GetProperty("name").GetString() == alpha.Name);
+            var manualSnapshot = JsonSerializer.SerializeToElement(await backend.ExecuteAsync(
+                "servers.select",
+                JsonSerializer.SerializeToElement(new
+                {
+                    revision = storage.CurrentRevision,
+                    id = alphaItem.GetProperty("id").GetString()
+                })));
+            AssertEqual(alpha.Name, manualSnapshot.GetProperty("activeServer").GetString(),
+                "Manual server selection must become active");
+            var manualStored = new ConfigStorage(root.FullName).GetSettings();
+            AssertEqual(null, SubscriptionServerPreference.For(manualStored.App),
+                "Manual server selection must clear automatic intent");
+            AssertEqual(alphaKey, manualStored.App.ActiveSubscriptionRow,
+                "Manual server selection must persist alpha");
+            var manualRevision = new ConfigStorage(root.FullName).CurrentRevision;
+
+            fake.SingBoxPid = ++pid;
+            fake.IsRunning = true;
+            fake.AcceptedServerName = beta.Name;
+            fake.FireAutomaticExitChanged(new AutomaticExitSelection(feedId, betaKey, expectedAutomatic));
+            AssertEqual(manualRevision, new ConfigStorage(root.FullName).CurrentRevision,
+                "A late automatic exit must not overwrite a manual selection");
+            var lateSnapshot = JsonSerializer.SerializeToElement(backend.GetSnapshot());
+            AssertEqual("error", lateSnapshot.GetProperty("state").GetString(),
+                "A different pid with superseded intent is not a confirmed replacement");
+            AssertEqual(alpha.Name, lateSnapshot.GetProperty("activeServer").GetString(),
+                "An unsolicited late event must not advertise a new confirmed server");
+            var lateStored = new ConfigStorage(root.FullName).GetSettings();
+            AssertEqual(null, SubscriptionServerPreference.For(lateStored.App),
+                "A late automatic exit must keep the manual selection");
+            AssertEqual(alphaKey, lateStored.App.ActiveSubscriptionRow,
+                "A late automatic exit must keep the manually chosen alpha row");
+            var lateList = JsonSerializer.SerializeToElement(
+                await backend.ExecuteAsync("servers.list", JsonSerializer.SerializeToElement(new { })));
+            var lateSelected = lateList.GetProperty("items").EnumerateArray()
+                .Single(item => item.GetProperty("selected").GetBoolean());
+            AssertEqual(alpha.Name, lateSelected.GetProperty("name").GetString(),
+                "servers.list must still show the manual alpha selection");
+        }
+        finally
+        {
+            try { root.Delete(recursive: true); } catch { }
+        }
+    }
+
+    private static async Task CheckAutomaticExitRefusedForForeignOwnerAsync(OwnershipCheckResult blocked)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            const string feedId = "automatic-exit-foreign";
+            var storage = new ConfigStorage(root.FullName);
+            var alpha = new VlessServerEntry { Name = "Alpha", Server = "192.0.2.70", Port = 443 };
+            var beta = new VlessServerEntry { Name = "Beta", Server = "192.0.2.71", Port = 443 };
+            var alphaKey = SubscriptionEntry.RowKey(alpha);
+            var betaKey = SubscriptionEntry.RowKey(beta);
+            var previousAutomatic = new SubscriptionServerPreference
+            {
+                Automatic = true, FeedId = feedId, RowKey = alphaKey
+            };
+            var seed = storage.GetSettings();
+            seed.App.ConfigMode = "subscribe";
+            seed.App.ActiveSubscriptionId = feedId;
+            seed.App.ActiveSubscriptionRow = alphaKey;
+            seed.App.ActiveSubscriptionServer = alpha.Name;
+            seed.App.SubscriptionPreference = previousAutomatic;
+            seed.Vless.ActiveServer = alpha.Name;
+            seed.App.Subscriptions.Add(new SubscriptionEntry
+            {
+                Id = feedId,
+                Url = "https://example.invalid/automatic-exit-foreign",
+                Servers = [alpha, beta]
+            });
+            storage.SaveSettings(seed, storage.CurrentRevision);
+
+            int pid = 9700;
+            var fake = new FakeLifecycleEngine
+            {
+                ReadinessGuardFactory = _ => () => true,
+                OnStartAction = f =>
+                {
+                    f.AcceptedServerName = f.LastStartSettings?.App.ActiveSubscriptionServer;
+                    f.FireSingBoxStarted(++pid);
+                    f.FireConnected(pid);
+                }
+            };
+            var ownership = OwnershipCheckResult.Free();
+            await using var session = new RouterSession(fake, () => ownership, () => true);
+            await using var backend = new RouterBackend(session, root.FullName);
+            await backend.ExecuteAsync("connect", JsonSerializer.SerializeToElement(new
+            {
+                revision = new ConfigStorage(root.FullName).CurrentRevision
+            }));
+            AssertEqual(SessionStates.Connected, session.State, "Foreign-owner fixture must connect cleanly");
+
+            var received = new List<AutomaticExitSelection>();
+            session.AutomaticExitChanged += received.Add;
+            var beforeRevision = new ConfigStorage(root.FullName).CurrentRevision;
+            ownership = blocked;
+            fake.SingBoxPid = ++pid;
+            fake.IsRunning = true;
+            fake.AcceptedServerName = beta.Name;
+            fake.FireAutomaticExitChanged(new AutomaticExitSelection(feedId, betaKey, previousAutomatic));
+
+            AssertEqual(0, received.Count, "Foreign-owned session must not publish an automatic replacement");
+            AssertEqual(beforeRevision, new ConfigStorage(root.FullName).CurrentRevision,
+                "Foreign-owned automatic replacement must not modify saved settings");
+            var stored = new ConfigStorage(root.FullName).GetSettings();
+            AssertEqual(previousAutomatic, SubscriptionServerPreference.For(stored.App),
+                "Foreign-owned automatic replacement must preserve the saved automatic row");
+            AssertEqual(alphaKey, stored.App.ActiveSubscriptionRow,
+                "Foreign-owned automatic replacement must keep the alpha row");
+            AssertEqual(alpha.Name, stored.App.ActiveSubscriptionServer,
+                "Foreign-owned automatic replacement must keep the alpha server");
+        }
+        finally
+        {
+            try { root.Delete(recursive: true); } catch { }
+        }
+    }
+
     private static async Task CheckTypedEventNeverResurrectsDuringDisconnectedDisposedOrDisconnectingAsync()
     {
         // 1. While Disconnected: typed event must never resurrect to Connected
@@ -2025,11 +2396,21 @@ public static class LifecycleChecks
         public Func<FakeLifecycleEngine, TunnelApplyOutcome>? OnApply { get; set; }
         public Func<int, Func<bool>?>? ReadinessGuardFactory { get; set; }
         public Func<bool>? CapabilityReadinessFunc { get; set; } = () => true;
+        public Func<SubscriptionServerPreference, bool>? StillWantsAutomaticExit { get; set; }
+        public Func<AppSettings, bool>? MatchesSubscriptionFunc { get; set; }
+        public Func<AppSettings, CancellationToken, Task<bool>>? VerifySubscriptionFunc { get; set; }
+        public string? AcceptedServerName { get; set; }
+        public AppSettings? LastStartSettings { get; private set; }
+        public AppSettings? LastApplySettings { get; private set; }
 
         public event Action<int>? SingBoxStarted;
         public event Action<int>? Connected;
         public event Action<string>? StatusChanged;
         public event Action<string>? Warning;
+        public event Action<AutomaticExitSelection>? AutomaticExitChanged;
+        public event Action<TunnelApplyOutcome>? AutomaticExitRejected;
+        public Func<IDisposable?>? TryBeginAutomaticExitApply { get; set; }
+        public void FireAutomaticExitRejected(TunnelApplyOutcome result) => AutomaticExitRejected?.Invoke(result);
 
         public void FireSingBoxStarted(int pid)
         {
@@ -2045,9 +2426,18 @@ public static class LifecycleChecks
 
         public void FireStatusChanged(string status) => StatusChanged?.Invoke(status);
         public void FireWarning(string warning) => Warning?.Invoke(warning);
+        public void FireAutomaticExitChanged(AutomaticExitSelection selection) =>
+            AutomaticExitChanged?.Invoke(selection);
+
+        public bool MatchesSubscription(AppSettings settings) =>
+            MatchesSubscriptionFunc?.Invoke(settings) == true;
+
+        public Task<bool> VerifySubscriptionAsync(AppSettings settings, CancellationToken ct) =>
+            VerifySubscriptionFunc?.Invoke(settings, ct) ?? Task.FromResult(false);
 
         public Task StartAsync(AppSettings settings, CancellationToken ct)
         {
+            LastStartSettings = settings;
             OnStartAction?.Invoke(this);
             return Task.CompletedTask;
         }
@@ -2055,6 +2445,7 @@ public static class LifecycleChecks
         public Task<TunnelApplyOutcome> ApplyAsync(AppSettings settings, CancellationToken ct)
         {
             ApplyCalled = true;
+            LastApplySettings = settings;
             return Task.FromResult(OnApply?.Invoke(this) ?? TunnelApplyOutcome.Applied);
         }
 

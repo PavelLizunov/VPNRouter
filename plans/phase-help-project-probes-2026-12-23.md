@@ -200,3 +200,16 @@ construction the first-run language save replaced the seeded default slot.
 Seed it after construction and assert the precondition before running the
 restart. Preserve the timeout, retry and reset assertions. This correction
 changes only tests and records. Runtime verification is deferred to CI.
+
+### 2.54.0-r1 integration
+
+Combine #837 at f353860e with #835 at 7af91301 and main at 00a59a99.
+Retain Hysteria2 key verification from #836. The periodic opt-in only
+measures direct IPv4 VLESS REALITY. No result should change routing or
+describe the health of a different protocol. Keep each consent independent
+and off by default. Validate the combined package versions, test suites,
+Android network handoff, Windows consent UI and connection cycles.
+Before publishing, verify the companion #449 receiver and exclude this
+exact path from proxy access logs. To roll back, close the probe endpoint,
+restore the matching controller bundle and return to the last verified
+client. Never move a published tag.

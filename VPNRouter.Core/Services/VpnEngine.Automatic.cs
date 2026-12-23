@@ -11,6 +11,8 @@ public partial class VpnEngine
     internal Func<SubscriptionServerPreference, bool>? StillWantsAutomaticExit { get; set; }
     internal event Action<AcceptedTunnelInfo, SubscriptionServerPreference>? AutomaticExitChanged;
     internal event Action<AcceptedTunnelInfo>? AutomaticExitRestored;
+    internal event Action<TunnelApplyOutcome>? AutomaticExitRejected;
+    internal Func<IDisposable?>? TryBeginAutomaticExitApply { get; set; }
     private readonly HashSet<string> _rejectedAutomaticRows = new(StringComparer.Ordinal);
 
     private async Task OnAutomaticExitCheckedAsync(AppSettings settings, SingBoxManager.RuntimeIdentity runtime,
@@ -73,6 +75,11 @@ public partial class VpnEngine
         VlessServersResolver.Resolve(snapshot);
         if (snapshot.App.ActiveSubscriptionId != choice.FeedId || snapshot.App.ActiveSubscriptionRow != choice.RowKey) return;
 
+        // The host may be committing an ordinary edit. Never wait for the host
+        // inside the lifecycle gate or reserve it while probing alternatives.
+        var tryBegin = TryBeginAutomaticExitApply;
+        using var operation = tryBegin?.Invoke();
+        if (tryBegin != null && operation == null) return;
         await _lifecycleGate.WaitAsync(round).ConfigureAwait(false);
         try
         {
@@ -97,9 +104,15 @@ public partial class VpnEngine
                 _logger?.Information("[Auto] Replacement confirmed through the selected VPN proxy");
                 AutomaticExitChanged?.Invoke(accepted, preference);
             }
-            else if (choice.RowKey != null && StillWanted())
+            else
             {
-                lock (_rejectedAutomaticRows) _rejectedAutomaticRows.Add(choice.RowKey);
+                if (choice.RowKey != null && StillWanted())
+                {
+                    lock (_rejectedAutomaticRows) _rejectedAutomaticRows.Add(choice.RowKey);
+                }
+                // Restoring the previous document can replace its process. Never
+                // publish a different selected row for an unsuccessful attempt.
+                AutomaticExitRejected?.Invoke(outcome);
             }
         }
         finally { _lifecycleGate.Release(); }

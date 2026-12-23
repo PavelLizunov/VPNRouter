@@ -103,8 +103,21 @@ Both use enabled, non-revoked feeds and HTTPS checks, with two probes at a
 time and a 20-second search budget. Home can finish early. It tries at most
 two verified rows when starting offline. A failed live proxy check stops the
 new session before trying another. An existing verified route is retained
-when the exact feed and row win again. A switch checks the replacement while
-the previous runtime configuration is still available for rollback.
+when the exact feed and row win again; `servers.autoConnect` still applies a
+same-row manual-to-automatic intent change without restarting a route already
+in automatic mode. A switch checks the replacement while the previous runtime
+configuration is still available for rollback.
+
+`servers.autoSelect` saves only a one-time verified manual pin.
+`servers.autoConnect` persists `Automatic` intent for the exact verified
+winner at start and on a running connection. The existing Core health monitor
+then checks that route and verifies alternatives after a failed exit. Manual
+selection or a one-time `servers.autoSelect` replaces automatic intent. Only a
+replacement accepted and confirmed through the selected proxy updates the
+saved row, active snapshots and session ownership; it is never saved as the
+previous route. Persistence is revision-guarded and validates the enabled
+feed and eligible row, so concurrent manual or unrelated edits, revocation and
+reporting consent are preserved.
 
 Use `capabilities.serverAutoSelect` and `capabilities.serverAutoConnect` to
 discover support. Home requires eligible subscription rows. Both methods

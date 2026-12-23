@@ -258,6 +258,14 @@ public static partial class ConfigGenerator
             Alpn       = new List<string> { "h3" },
         };
 
+        if (entry.HysteriaSpkiSha256 is { } pin)
+        {
+            // Persisted settings can reach this builder without going through URI import.
+            if (tls.Insecure || !ServerUriParser.IsHysteriaSpki(pin))
+                throw new UnsupportedServerOptionException("Hysteria2 spkiSHA256");
+            tls.CertificatePublicKeySha256 = [Convert.ToBase64String(Convert.FromHexString(pin))];
+        }
+
         var ob = new SingBoxOutbound
         {
             Type           = "hysteria2",

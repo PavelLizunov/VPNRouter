@@ -67,7 +67,7 @@ internal sealed record SubscriptionChainSelection(string FeedId, string Url, Vle
             var exactRow = feed.FindExactRow(Target.Name, SubscriptionEntry.RowKey(Target));
             if (exactRow is { } && ConfigGenerator.IsServerRuntimeAvailable(exactRow)) return exactRow;
             var sameProfile = feed.Servers.Where(row =>
-                string.IsNullOrEmpty(row.DetourVia) && row.Protocol == Target.Protocol &&
+                row.IsNativeTransport && string.IsNullOrEmpty(row.DetourVia) && row.Protocol == Target.Protocol &&
                 row.Name == Target.Name && row.Server == Target.Server && row.Port == Target.Port &&
                 ConfigGenerator.IsServerRuntimeAvailable(row)).Take(2).ToList();
             return sameProfile.Count == 1 ? sameProfile[0] : null;

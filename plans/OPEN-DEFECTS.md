@@ -16,6 +16,20 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P1** - 2026-12-23. In PR #835 a paired Android path could verify before the first physical interface was installed or during another update of the same handle. Start offline and invalidate before applying an interface. RESOLVED in PR #835.
+- [x] **P2** - 2026-12-23. Automatic confirmation in #835 skipped the production ownership probe and treated an unavailable result as success. Check the actual owner before retaining the new runtime. RESOLVED in PR #835.
+
+- [x] **P1** - 2026-12-23. During #835 review a failed automatic apply could roll back to the original configuration with a new PID while Headless retained the retired PID. A simultaneous ordinary edit could also reapply the old route after a successful switch. Revalidate restored ownership and serialize publication with ordinary requests. RESOLVED in PR #835.
+
+- [x] **P2** - 2026-12-23. Headless review of PR #835 found a race between saving a verified replacement and subscription revocation, and a failed replacement guard could later show connected without a confirmed selection. Serialize publication and make failure observable and durable. RESOLVED in PR #835.
+
+- [x] **P2** - 2026-12-23. Android review of PR #835 found a probe could wake before libbox switched interfaces, the first update could race loss, and opting out of reconnect could leave an old confirmation valid. Queue interface events together and suspend verification until the new interface is installed. RESOLVED in PR #835.
+
+- [x] **P1** - 2026-12-23. AndroidPathMonitor accepted a completed selection after networkChanged without rechecking the revision. VpnRouterService.onLost did not invalidate that verification. A paired route could look ready using the old network. Track loss and reject late confirmations in PR #835. RESOLVED in PR #835.
+
+- [x] **P2** - 2026-12-23. Headless Home auto-connect records the verified row without automatic intent in ServerFeature.FindVerifiedAsync. HealthMonitor then skips automatic exit checks. Preserve manual pins and verify replacement across a live connection. RESOLVED in PR #835.
+- [x] **P2** - 2026-12-23. With libbox 1.14.10 the two Android platform implementations lack underAppStore. Keep the shared implementation compatible with the 1.14.7 and 1.14.10 bindings. RESOLVED in PR #835.
+
 - [x] **P1** - RESOLVED in PR #837 by seeding and checking the marker after construction. CI 4a88a193. Both restart timeout cases seed the default store before first-run language initialization overwrites the marker.
 - [x] **P1** - RESOLVED in PR #837 with a read-only projection of published subscriptions. Building a probe snapshot during deferred refresh replaced the foreground subscription list and repeated cache retirement, even without consent. Read the published rows without changing connection state.
 - [x] **P1** - RESOLVED in PR #837 with retained process ownership and a refusal/retry test. If a verifier refuses to exit, the one-second child wait can expire before the restart drain. The task then appears complete and drops the only process handle. Keep cleanup tracked and refuse restart or ordinary quit while termination is unconfirmed.
@@ -35,6 +49,11 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 - [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A dispatch-time preference lookup can credit the preferred row even if the generated proxy picks another member. Require a single matching generated leaf and avoid retaining an entry on the Activity.
 - [x] **P2** - RESOLVED in PR #832 source after Android integration on c45b39e0. A local network outage or an ambiguous path error cannot identify a failed node. Drop errors and interrupted attempts, require an exact live service event for establishment.
 - [x] **P3** - RESOLVED in PR #832 source after Android UI review at da080994. Rebuilding Advanced on theme change can hide the failed revocation retry label.
+
+- [x] **P2** - RESOLVED in PR #836 after TLS review. SubscriptionFetcher silently skips verified Hysteria2 rows on HTTP. Report the reason once per response without identifying the feed or servers.
+- [x] **P1** - RESOLVED in PR #836 source. BuildAutoSelectPool matches protocol alone. Selecting a pinned Hysteria2 server can put unpinned rows into its automatic group. Require a public key pin for every member of that group.
+- [x] **P1** - RESOLVED in PR #836 source. The public key changes RowKey on refresh. SubscriptionChainSelection skips pinned Hysteria2, so a manual choice no longer matches after key rotation. Require a unique pinned successor in the same feed.
+- [x] **P1** - Pinned Hysteria2 app-config entries cannot be imported with a verified public key. ServerUriParser rejects leaf pins and BuildHysteria2Outbound has no public key binding. See phase-hy2-pin-2026-12-23. RESOLVED in PR #836 source. HTTPS subscriptions carry the SPKI digest into the verifier and the active outbound.
 
 - [x] **P2** - RESOLVED in PR #832 Android UI source after integration on c45b39e0. The shared desktop sample shows a verified HTTPS result. Android currently observes only tunnel establishment and needs an unverified example.
 

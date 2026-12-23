@@ -7,6 +7,33 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 final class AndroidPathPolicy {
+    // Remain offline until libbox has installed the first physical interface.
+    static final class Verification {
+        private long network;
+        private long revision;
+        private boolean verified;
+
+        boolean networkChanged(long handle) {
+            if (network == handle) return false;
+            network = handle;
+            invalidate();
+            return true;
+        }
+
+        void invalidate() {
+            revision++;
+            verified = false;
+        }
+
+        boolean offline() { return network <= 0; }
+        long revision() { return revision; }
+        boolean verified() { return verified; }
+
+        void confirm(long startedOn) {
+            if (!offline() && revision == startedOn) verified = true;
+        }
+    }
+
     final String group, original, ipv6;
     volatile String selected;
     boolean usingIpv6;

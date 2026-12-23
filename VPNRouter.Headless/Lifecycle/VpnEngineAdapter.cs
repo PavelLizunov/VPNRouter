@@ -46,6 +46,7 @@ public sealed class VpnEngineAdapter : ILifecycleEngine
         _engine.StatusChanged += OnStatusChanged;
         _engine.Warning += OnWarning;
         _engine.SingBoxCrashed += OnSingBoxCrashed;
+        _engine.AutomaticExitChanged += OnAutomaticExitChanged;
     }
 
     private void OnSingBoxStarted(int pid) => SingBoxStarted?.Invoke(pid);
@@ -53,6 +54,13 @@ public sealed class VpnEngineAdapter : ILifecycleEngine
     private void OnStatusChanged(string status) => StatusChanged?.Invoke(status);
     private void OnWarning(string warning) => Warning?.Invoke(warning);
     private void OnSingBoxCrashed() => SingBoxCrashed?.Invoke();
+
+    private void OnAutomaticExitChanged(AcceptedTunnelInfo tunnel, SubscriptionServerPreference previous)
+    {
+        if (_disposed || !ReferenceEquals(tunnel, _engine.AcceptedTunnel)) return;
+        if (string.IsNullOrEmpty(tunnel.Server.FeedId) || string.IsNullOrEmpty(tunnel.Server.RowKey)) return;
+        AutomaticExitChanged?.Invoke(new AutomaticExitSelection(tunnel.Server.FeedId, tunnel.Server.RowKey, previous));
+    }
 
     public bool IsRunning => _engine.IsRunning;
     public string ActiveProfileName => _engine.ActiveProfileName;
@@ -92,6 +100,25 @@ public sealed class VpnEngineAdapter : ILifecycleEngine
     public event Action<string>? StatusChanged;
     public event Action<string>? Warning;
     public event Action? SingBoxCrashed;
+    public event Action<AutomaticExitSelection>? AutomaticExitChanged;
+    public event Action<TunnelApplyOutcome>? AutomaticExitRejected
+    {
+        add => _engine.AutomaticExitRejected += value;
+        remove => _engine.AutomaticExitRejected -= value;
+    }
+
+
+    public Func<IDisposable?>? TryBeginAutomaticExitApply
+    {
+        get => _engine.TryBeginAutomaticExitApply;
+        set => _engine.TryBeginAutomaticExitApply = value;
+    }
+
+    public Func<SubscriptionServerPreference, bool>? StillWantsAutomaticExit
+    {
+        get => _engine.StillWantsAutomaticExit;
+        set => _engine.StillWantsAutomaticExit = value;
+    }
 
     public Task StartAsync(AppSettings settings, CancellationToken ct)
     {
@@ -130,6 +157,8 @@ public sealed class VpnEngineAdapter : ILifecycleEngine
         _engine.StatusChanged -= OnStatusChanged;
         _engine.Warning -= OnWarning;
         _engine.SingBoxCrashed -= OnSingBoxCrashed;
+        _engine.AutomaticExitChanged -= OnAutomaticExitChanged;
+        AutomaticExitChanged = null;
         _engine.Dispose();
     }
 

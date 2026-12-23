@@ -256,7 +256,7 @@ public sealed class ServerFeature
     internal bool HasCandidates(AppSettings settings) =>
         AllowsSelection(settings) && Eligible(settings, new SubscriptionRejectionJournal(_storage.ConfigPath)).Any();
 
-    internal async Task<AppSettings[]> FindVerifiedAsync(AppSettings settings, bool connected, bool quick, CancellationToken ct)
+    internal async Task<AppSettings[]> FindVerifiedAsync(AppSettings settings, bool connected, bool quick, bool automatic, CancellationToken ct)
     {
         using var scope = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
         if (!AllowsSelection(settings)) throw new RouterException("unsupported");
@@ -324,6 +324,7 @@ public sealed class ServerFeature
                 SetSelectedServer(candidate, row, isSubscription: true, subscriptionId: feed.Id);
                 candidate.App.SubscriptionPreference = new SubscriptionServerPreference
                 {
+                    Automatic = automatic,
                     FeedId = feed.Id,
                     RowKey = candidate.App.ActiveSubscriptionRow
                 };
@@ -343,6 +344,42 @@ public sealed class ServerFeature
             !IsCurrent(journal, choice.Feed))
             throw new RouterException("no_verified_server");
         return _storage.SaveSettingsAndGetRevision(candidate, revision, ct);
+    }
+
+    // Use the same publication lock and revision checks as an explicit selection.
+    // GetSettingsAtRevision returns a detached copy. Retry unrelated concurrent edits.
+    internal bool SaveAutomaticExit(AutomaticExitSelection change)
+    {
+        using var _ = SingBoxRuntimePolicy.EnterScope(EffectivePolicy);
+        var previous = change.Previous;
+        if (previous?.IsAutomatic() != true ||
+            string.IsNullOrEmpty(change.FeedId) || string.IsNullOrEmpty(change.RowKey))
+            return false;
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                var revision = _storage.CurrentRevision;
+                var current = _storage.GetSettingsAtRevision(revision);
+                if (!AllowsSelection(current) || SubscriptionServerPreference.For(current.App) != previous)
+                    return false;
+                var next = previous with { FeedId = change.FeedId, RowKey = change.RowKey };
+                if (next.Preferred(current.App) is not { } target ||
+                    target.Feed.Id != change.FeedId || SubscriptionEntry.RowKey(target.Server) != change.RowKey ||
+                    !VlessServersResolver.IsUsableRow(target.Server))
+                    return false;
+                SetSelectedServer(current, target.Server, isSubscription: true, subscriptionId: target.Feed.Id);
+                current.App.SubscriptionPreference = next;
+                current.Vless.AutoSelectBestServer = false;
+                SaveSelection(current, revision, CancellationToken.None);
+                return true;
+            }
+            catch (RouterException ex) when (ex.Code == "conflict") { }
+            catch (RouterException ex) when (ex.Code == "no_verified_server") { return false; }
+        }
+        _logger.Warning("[ServerFeature] Automatic replacement persistence conflicted");
+        return false;
     }
 
     public void Remove(JsonElement parameters)

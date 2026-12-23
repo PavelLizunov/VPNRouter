@@ -68,9 +68,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           LIBBOX_SOURCE_REPO: "PavelLizunov/sing-box-vpnctl"
-          LIBBOX_RELEASE_TAG: "v1.14.7-vpnctl.1"
-          LIBBOX_ASSET: "libbox-legacy-1.14.7-vpnctl.1.aar"
-          LIBBOX_AAR_SHA256: "9bce1ce11491cf08c8f5b5759e49724745a36f4f4e9f563962085ca6f1f494fe"
+          LIBBOX_RELEASE_TAG: "v1.14.10-vpnctl.2"
+          LIBBOX_ASSET: "libbox-legacy-1.14.10-vpnctl.2.aar"
+          LIBBOX_AAR_SHA256: "d3e53b6507c6366e44f7ba15f472653de257bc0773a8e7d9585200a43360711c"
         run: |
           set -euo pipefail
           mkdir -p VPNRouter.Android/Lib

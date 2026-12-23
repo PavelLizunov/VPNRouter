@@ -3,8 +3,6 @@ package com.ninitux.vpnrouter;
 import android.os.SystemClock;
 
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import io.nekohasekai.libbox.CommandClient;
 import io.nekohasekai.libbox.CommandClientHandler;
@@ -23,14 +21,11 @@ import io.nekohasekai.libbox.StringIterator;
 // libbox tests the two VPN children concurrently using its HTTPS generate_204 probe.
 final class AndroidPathMonitor implements CommandClientHandler {
     private final Map<String, AndroidPathPolicy> pairs;
-    private final CountDownLatch ready = new CountDownLatch(1);
+    private final AndroidPathPolicy.Verification verification = new AndroidPathPolicy.Verification();
     private final Thread worker = new Thread(this::run, "vpn-paths");
     private volatile boolean stopped;
-    private volatile boolean verified;
     private boolean disconnected;
     private String current;
-    private long network;
-    private long revision;
 
     AndroidPathMonitor(Map<String, AndroidPathPolicy> pairs) { this.pairs = pairs; }
 
@@ -39,21 +34,28 @@ final class AndroidPathMonitor implements CommandClientHandler {
         worker.start();
         long deadline = SystemClock.elapsedRealtime() + 4500;
         while (owner.current() && SystemClock.elapsedRealtime() < deadline) {
-            if (ready.await(100, TimeUnit.MILLISECONDS)) return verified;
+            synchronized (this) {
+                if (stopped) return false;
+                if (verification.verified()) return true;
+                wait(100);
+            }
         }
         return false;
     }
 
-    void close() {
+    synchronized boolean verified() {
+        return !stopped && !disconnected && verification.verified();
+    }
+
+    synchronized void close() {
         stopped = true;
+        notifyAll();
         worker.interrupt();
     }
 
     synchronized void networkChanged(long handle) {
-        if (network == handle) return;
-        network = handle;
+        if (stopped || !verification.networkChanged(handle)) return;
         for (AndroidPathPolicy pair : pairs.values()) pair.invalidate();
-        revision++;
         notifyAll();
     }
 
@@ -85,8 +87,17 @@ final class AndroidPathMonitor implements CommandClientHandler {
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
         } finally {
-            ready.countDown();
+            synchronized (this) {
+                stopped = true;
+                notifyAll();
+            }
         }
+    }
+
+    private synchronized void confirm(long generation) {
+        if (stopped || disconnected) return;
+        verification.confirm(generation);
+        notifyAll();
     }
 
     private void watch(CommandClient client) throws Exception {
@@ -94,15 +105,14 @@ final class AndroidPathMonitor implements CommandClientHandler {
             AndroidPathPolicy pair;
             long generation;
             synchronized (this) {
-                while (current == null && !disconnected && !stopped) wait();
+                while ((current == null || verification.offline()) && !disconnected && !stopped) wait();
                 if (disconnected || stopped) return;
-                generation = revision;
+                generation = verification.revision();
                 pair = pairs.get(current);
             }
             if (pair == null) {
                 // An ordinary member of an existing automatic pool keeps its own policy.
-                verified = true;
-                ready.countDown();
+                confirm(generation);
             } else {
                 long since;
                 synchronized (this) { since = pair.begin(System.currentTimeMillis() / 1000); }
@@ -111,29 +121,28 @@ final class AndroidPathMonitor implements CommandClientHandler {
                 client.urlTest(pair.group);
                 String target;
                 synchronized (this) {
-                    while (!stopped && !disconnected && generation == revision && pair.needsMore(since)) {
+                    while (!stopped && !disconnected && generation == verification.revision() && pair.needsMore(since)) {
                         long remaining = end - SystemClock.elapsedRealtime();
                         if (remaining <= 0) break;
-                        if (pair.freshOriginal(since) && !pair.usingIpv6 && !verified) {
+                        if (pair.freshOriginal(since) && !pair.usingIpv6 && !verification.verified()) {
                             remaining = Math.min(remaining, began + 500 - SystemClock.elapsedRealtime());
                             if (remaining <= 0) break;
                         }
                         wait(remaining);
                     }
                     if (disconnected || stopped) return;
-                    if (generation != revision) continue;
+                    if (generation != verification.revision()) continue;
                     target = pair.choose(since);
                 }
                 if (target != null) {
                     if (stopped) return;
                     if (!target.equals(pair.selected)) client.selectOutbound(pair.group, target);
-                    verified = true;
-                    ready.countDown();
+                    confirm(generation);
                 }
             }
             synchronized (this) {
-                long next = SystemClock.elapsedRealtime() + (verified ? 10000 : 500);
-                while (!stopped && !disconnected && generation == revision) {
+                long next = SystemClock.elapsedRealtime() + (verification.verified() ? 10000 : 500);
+                while (!stopped && !disconnected && generation == verification.revision()) {
                     long remaining = next - SystemClock.elapsedRealtime();
                     if (remaining <= 0) break;
                     wait(remaining);
@@ -150,7 +159,7 @@ final class AndroidPathMonitor implements CommandClientHandler {
             String tag = group.getTag();
             if ("proxy".equals(tag)) {
                 String next = pairs.containsKey(tag) ? tag : group.getSelected();
-                if (!java.util.Objects.equals(current, next)) revision++;
+                if (!java.util.Objects.equals(current, next)) verification.invalidate();
                 current = next;
             }
             AndroidPathPolicy pair = pairs.get(tag);
@@ -166,7 +175,11 @@ final class AndroidPathMonitor implements CommandClientHandler {
         notifyAll();
     }
 
-    public synchronized void disconnected(String message) { disconnected = true; notifyAll(); }
+    public synchronized void disconnected(String message) {
+        disconnected = true;
+        verification.invalidate();
+        notifyAll();
+    }
     public void connected() { }
     public void writeOutbounds(OutboundGroupItemIterator items) { }
     public void setDefaultLogLevel(int level) { }

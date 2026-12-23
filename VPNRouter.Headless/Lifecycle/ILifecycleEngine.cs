@@ -40,6 +40,13 @@ public interface ILifecycleEngine : IAsyncDisposable, IDisposable
     /// <summary>The engine's sing-box process exited unexpectedly. Engines without crash reporting never raise it.</summary>
     event Action? SingBoxCrashed { add { } remove { } }
 
+    Func<SubscriptionServerPreference, bool>? StillWantsAutomaticExit { get => null; set { } }
+    Func<IDisposable?>? TryBeginAutomaticExitApply { get => null; set { } }
+
+    /// <summary>Raised after an automatic replacement is accepted and confirmed by the engine.</summary>
+    event Action<AutomaticExitSelection>? AutomaticExitChanged { add { } remove { } }
+    event Action<TunnelApplyOutcome>? AutomaticExitRejected { add { } remove { } }
+
     Task StartAsync(AppSettings settings, CancellationToken ct);
     Task<TunnelApplyOutcome> ApplyAsync(AppSettings settings, CancellationToken ct);
     void Stop();

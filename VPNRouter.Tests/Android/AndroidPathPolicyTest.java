@@ -6,6 +6,41 @@ public final class AndroidPathPolicyTest {
     }
 
     public static void main(String[] args) throws Exception {
+        AndroidPathPolicy.Verification state = new AndroidPathPolicy.Verification();
+        check(state.offline());
+        state.confirm(state.revision());
+        check(!state.verified());
+        check(state.networkChanged(11));
+        long wifi = state.revision();
+        state.confirm(wifi);
+        check(state.verified() && !state.networkChanged(11) && state.verified());
+        check(state.networkChanged(22) && !state.verified());
+        state.confirm(wifi);
+        check(!state.verified());
+        long cellular = state.revision();
+        state.confirm(cellular);
+        check(state.verified());
+        check(state.networkChanged(0) && state.offline() && !state.verified());
+        state.confirm(state.revision());
+        check(!state.verified());
+        check(state.networkChanged(11) && !state.offline());
+        state.confirm(cellular);
+        state.confirm(wifi);
+        check(!state.verified());
+        state.confirm(state.revision());
+        check(state.verified());
+        long beforeInterfaceUpdate = state.revision();
+        check(state.networkChanged(0));
+        state.confirm(beforeInterfaceUpdate);
+        check(!state.verified());
+        check(state.networkChanged(11));
+        state.confirm(beforeInterfaceUpdate);
+        check(!state.verified());
+        state.confirm(state.revision());
+        check(state.verified());
+        state.invalidate();
+        check(!state.verified());
+
         String config = """
             {"outbounds":[
                 {"type":"selector","tag":"proxy","outbounds":["vpnrouter-path-0-base","vpnrouter-path-0-ipv6"]},
