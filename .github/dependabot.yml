@@ -4,9 +4,12 @@ updates:
     directories:
       - "/VPNRouter.Core"
       - "/VPNRouter.App"
+      - "/VPNRouter.Android"
       - "/VPNRouter.CLI"
       - "/VPNRouter.Service"
       - "/VPNRouter.Tests"
+      - "/VPNRouter.Tools/UiProbe"
+      - "/VPNRouter.Tools/PoolAggregator"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
