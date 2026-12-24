@@ -13,6 +13,7 @@ namespace VPNRouter.Tests;
 public sealed class SubscriptionChainRefreshTests : IDisposable
 {
     private const string Feed = "https://chain.invalid/feed";
+    private const string Uuid = "00000000-0000-4000-8000-000000000001";
     private readonly IHttpClient _previousHttp = SubscriptionFetcher.Http;
 
     public SubscriptionChainRefreshTests() => SubscriptionFetcher.Http = new FakeHttpClient();

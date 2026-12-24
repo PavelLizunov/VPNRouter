@@ -46,6 +46,22 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
         string domain, char noise, string id = "senko", string name = "senko DNSTT") =>
         $"dnstt://{Payload(domain, noise, id)}#{Uri.EscapeDataString(name)}";
 
+    private static string Payload(string domain, char noise, string id)
+    {
+        var encoded = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            id,
+            resolver = "192.0.2.53",
+            port = 53,
+            domain,
+            noise_key = new string(noise, 64),
+            ssh_host_key = "ssh-ed25519 " + FixturePublic,
+            ssh_private_key = new string(PemEncoding.Write(
+                "OPENSSH PRIVATE KEY", Convert.FromBase64String(FixturePrivateBlob))),
+        })).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return encoded;
+    }
+
     private static AppSettings GeneratedSettings(VlessServerEntry active, params SubscriptionEntry[] feeds)
     {
         var settings = new AppSettings();

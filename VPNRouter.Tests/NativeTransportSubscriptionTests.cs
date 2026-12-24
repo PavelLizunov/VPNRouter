@@ -15,6 +15,7 @@ namespace VPNRouter.Tests;
 public sealed class NativeTransportSubscriptionTests : IDisposable
 {
     private const string Url = "https://feed.example.test/sub";
+    private static readonly string Pin = new('a', 64);
     private static string TrustLink => $"trusttunnel://pilot:fixture%3Asecret@[2001:db8::2]:8444?sni=edge.example.test&quic=1&udp=0&pk_sha256={Pin}#Trust";
     private const string MieruLink = "mieru://pilot:fixture%40secret@edge.example.test:8445?transport=udp&multiplexing=middle&handshake=no_wait#Mieru";
     private readonly IHttpClient _http = SubscriptionFetcher.Http;

@@ -8,6 +8,7 @@ namespace VPNRouter.Tests;
 
 public sealed class SubscriptionAssistantClientTests
 {
+    private const string Device = "0123456789abcdef0123456789abcdef";
     private const string DeviceUrl = "https://ninitux.com/api/v1/app/config/" + Device;
     private const string Endpoint = "https://ninitux.com/api/v1/assistant/vpnrouter/plan";
     private const string Action = """{"schema":1,"result":{"operation":"route_only_app"}}""";

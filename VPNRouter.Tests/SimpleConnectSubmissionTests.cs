@@ -19,6 +19,8 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
     private const string Feed = "https://feed.invalid/Token";
     private const string NextFeed = "https://feed.invalid/token";
 
+    private const string Id = "00000000-0000-4000-8000-000000000001";
+
     private static string Link(string name) => $"vless://{Id}@{name}.invalid:443?security=none#{name}";
 
     [AvaloniaTheory]
