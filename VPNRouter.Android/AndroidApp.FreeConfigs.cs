@@ -711,7 +711,7 @@ public partial class AndroidApp
             FreeConfigStatus.TlsFailed                         => "#F97316",
             _                                                   => "#9CA3AF",
         };
-        IBrush latencyBg = TryParseBrush(latencyHex) ?? new SolidColorBrush(Color.Parse("#9CA3AF"));
+        IBrush latencyBg = TryParseBrush(latencyHex) ?? FallbackLatencyBrush;
         var latencyBadge = new Border
         {
             CornerRadius = new CornerRadius(GetRadius("RadiusXs")),
@@ -799,10 +799,21 @@ public partial class AndroidApp
         return grid;
     }
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IBrush> ParsedBrushCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly IBrush FallbackLatencyBrush =
+        new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse("#9CA3AF"));
+
     private static IBrush? TryParseBrush(string hex)
     {
-        try { return new SolidColorBrush(Color.Parse(hex)); }
-        catch { return null; }
+        if (ParsedBrushCache.TryGetValue(hex, out var cached))
+            return cached;
+        if (!Color.TryParse(hex, out var color))
+            return null;
+        var brush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(color);
+        ParsedBrushCache[hex] = brush;
+        return brush;
     }
 
     private static string FlagFor(string? cc)

@@ -299,8 +299,9 @@ public partial class SubscriptionServerPicker : UserControl
         var button = _autoPickButton;
         var eligible = (!_homeLayout || vm.CanPickSimpleSubscriptionServer) && vm.SubscriptionServers.Any(row =>
             VPNRouter.Core.Models.SubscriptionServerPreference.CanAutoSelect(row.SourceEntry));
+        var result = vm.AutoPickResult;
         button.IsVisible = eligible && !filtering;
-        if (!eligible || vm.IsConnecting || vm.AutoPickResult != null ||
+        if (!eligible || vm.IsConnecting || result != null ||
             (_autoPickFailed && vm.IsConnected != _autoPickFailedWhileConnected))
         {
             _autoPickFailed = false;
@@ -308,7 +309,6 @@ public partial class SubscriptionServerPicker : UserControl
         }
         if (_homeLayout) IsVisible = button.IsVisible || IsManualListOpen;
         button.IsEnabled = _autoPickRequest == null && !vm.SimpleCtaIsConnecting && !vm.SmpSubscriptionsRefreshing;
-        var result = vm.AutoPickResult;
         if (result == null) _autoPickResultTimer.Stop();
         else if (!_autoPickResultTimer.IsEnabled) _autoPickResultTimer.Start();
         button.Classes.Set("current", vm.AutoPickSelected);

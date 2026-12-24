@@ -177,11 +177,10 @@ public static class ServiceInstaller
         using var proc = Process.Start(psi)
             ?? throw new Exception("Failed to start sc.exe");
 
-        var output = proc.StandardOutput.ReadToEnd()
-                   + proc.StandardError.ReadToEnd();
-        proc.WaitForExit(10000);
+        if (!BoundedProcessOutput.TryWaitAndRead(proc, 10000, out var stdout, out var stderr))
+            return (-1, "sc.exe timed out");
 
-        return (proc.ExitCode, output.Trim());
+        return (proc.ExitCode, (stdout + stderr).Trim());
     }
 
     private static bool WaitForStatus(ServiceControllerStatus target, TimeSpan timeout)

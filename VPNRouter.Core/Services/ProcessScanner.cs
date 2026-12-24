@@ -22,13 +22,25 @@ public class ProcessScanner : IProcessScanner
     {
         var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var runningNow = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var pidsByName = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
 
         var allProcesses = Process.GetProcesses();
         try
         {
             foreach (var p in allProcesses)
             {
-                try { runningNow.Add(p.ProcessName + ".exe"); }
+                try
+                {
+                    var exeName = p.ProcessName + ".exe";
+                    runningNow.Add(exeName);
+                    var pid = p.Id;
+                    if (!pidsByName.TryGetValue(exeName, out var pids))
+                    {
+                        pids = new List<int>();
+                        pidsByName[exeName] = pids;
+                    }
+                    pids.Add(pid);
+                }
                 catch { }
             }
 
@@ -67,13 +79,10 @@ public class ProcessScanner : IProcessScanner
                 var rootPids = new HashSet<int>();
                 foreach (var rule in childRules)
                 {
-                    var ruleName = rule.Name;
-                    foreach (var p in allProcesses)
+                    if (pidsByName.TryGetValue(rule.Name, out var pids))
                     {
-                        if (string.Equals(p.ProcessName + ".exe", ruleName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            try { rootPids.Add(p.Id); } catch { }
-                        }
+                        foreach (var pid in pids)
+                            rootPids.Add(pid);
                     }
                 }
                 if (rootPids.Count > 0)

@@ -38,6 +38,42 @@ public static class ServerHealthStore
     private static Dictionary<string, ServerHealthRecordDto>? _cache;
     private static string? _cachePath;
     private static bool _cacheNeedsSave;
+    private static int _batchDepth;
+    private static bool _batchDirty;
+
+    public static IDisposable BeginBatch()
+    {
+        lock (Gate) _batchDepth++;
+        return new BatchScope();
+    }
+
+    private sealed class BatchScope : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (System.Threading.Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            lock (Gate)
+            {
+                if (_batchDepth > 0) _batchDepth--;
+                if (_batchDepth == 0 && _batchDirty)
+                {
+                    _batchDirty = false;
+                    try
+                    {
+                        var map = LoadLocked();
+                        SaveLocked(map);
+                        _cacheNeedsSave = false;
+                    }
+                    catch
+                    {
+                        _cacheNeedsSave = true;
+                    }
+                }
+            }
+        }
+    }
 
     private static string StorePath => Path.Combine(AppPaths.CacheDir, "server_health.json");
 
@@ -70,6 +106,11 @@ public static class ServerHealthStore
                     return;
 
                 map[key] = record;
+                if (_batchDepth > 0)
+                {
+                    _batchDirty = true;
+                    return;
+                }
                 try
                 {
                     SaveLocked(map);
@@ -106,7 +147,14 @@ public static class ServerHealthStore
 
     public static void ResetForTests()
     {
-        lock (Gate) { _cache = null; _cachePath = null; _cacheNeedsSave = false; }
+        lock (Gate)
+        {
+            _cache = null;
+            _cachePath = null;
+            _cacheNeedsSave = false;
+            _batchDepth = 0;
+            _batchDirty = false;
+        }
     }
 
     private static Dictionary<string, ServerHealthRecordDto> LoadLocked()
@@ -251,14 +299,19 @@ public static class ServerHealthStore
     {
         var changed = false;
         var cutoff = now - FreshTtl;
+        List<string>? expired = null;
 
-        foreach (var key in map.Keys.ToList())
+        foreach (var kv in map)
         {
-            if (map[key].RecordedAt < cutoff)
-            {
+            if (kv.Value.RecordedAt < cutoff)
+                (expired ??= new List<string>()).Add(kv.Key);
+        }
+
+        if (expired != null)
+        {
+            foreach (var key in expired)
                 map.Remove(key);
-                changed = true;
-            }
+            changed = true;
         }
 
         if (map.Count > MaxRecords)
@@ -269,14 +322,16 @@ public static class ServerHealthStore
                 .Select(kv => kv.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var key in map.Keys.ToList())
+            var evicted = new List<string>(map.Count - keep.Count);
+            foreach (var key in map.Keys)
             {
                 if (!keep.Contains(key))
-                {
-                    map.Remove(key);
-                    changed = true;
-                }
+                    evicted.Add(key);
             }
+            foreach (var key in evicted)
+                map.Remove(key);
+            if (evicted.Count > 0)
+                changed = true;
         }
 
         return changed;

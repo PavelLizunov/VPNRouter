@@ -29,6 +29,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private const int ServiceReleaseRetryDelayMs = 2000;
 
     private readonly VpnEngine _engine;
+    private readonly CancellationTokenSource _disposeCts = new();
     private bool _disposed;
 #if PLATFORM_WINDOWS
     private ZapretManager? _zapret;
@@ -511,6 +512,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
                 .WriteTo.File(
                     Path.Combine(AppPaths.LogsDir, "vpnrouter.log"),
                     rollingInterval: RollingInterval.Day,
+                    fileSizeLimitBytes: 50L * 1024 * 1024,
+                    rollOnFileSizeLimit: true,
                     retainedFileCountLimit: 7)
                 .WriteTo.Console()
                 .CreateLogger();
@@ -740,19 +743,22 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
+    private static readonly System.Text.RegularExpressions.Regex StatsPairRegex =
+        new(@"(\w+)=(\S+)", System.Text.RegularExpressions.RegexOptions.Compiled);
+
     private static string ParseStatsShort(string statsLine)
     {
-        var parts = new Dictionary<string, string>();
-        foreach (System.Text.RegularExpressions.Match m in
-            System.Text.RegularExpressions.Regex.Matches(statsLine, @"(\w+)=(\S+)"))
+        string? active = null, total = null, up = null, down = null;
+        foreach (System.Text.RegularExpressions.Match m in StatsPairRegex.Matches(statsLine))
         {
-            parts[m.Groups[1].Value] = m.Groups[2].Value;
+            switch (m.Groups[1].Value)
+            {
+                case "active": active = m.Groups[2].Value; break;
+                case "total":  total  = m.Groups[2].Value; break;
+                case "up":     up     = m.Groups[2].Value; break;
+                case "down":   down   = m.Groups[2].Value; break;
+            }
         }
-
-        parts.TryGetValue("active", out var active);
-        parts.TryGetValue("total", out var total);
-        parts.TryGetValue("up", out var up);
-        parts.TryGetValue("down", out var down);
 
         var sb = new System.Text.StringBuilder();
         if (active != null) sb.Append($"{Strings.TgProxyStatsActive}: {active}");
@@ -936,6 +942,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         RetryExitCheckCommand.Cancel();
         _engine.DisposeOwnedSession();
         _disposed = true;
+        try { _disposeCts.Cancel(); }
+        catch (Exception ex) { _logger.Debug(ex, "[VM] Dispose: _disposeCts cancel failed"); }
         _connectionReports?.Dispose();
         _backgroundProbes?.Dispose();
         StopWatchingAutoPickNetwork();
@@ -1044,6 +1052,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             _rulesToastCts?.Cancel();
             _rulesToastCts?.Dispose();
             _rulesToastCts = null;
+            _resetDisarmCts?.Cancel();
+            _resetDisarmCts?.Dispose();
+            _resetDisarmCts = null;
             _tgProxyToastToken++;
             CancelProblemScan();
             try { _serverTestCts?.Cancel(); } catch (ObjectDisposedException) { }

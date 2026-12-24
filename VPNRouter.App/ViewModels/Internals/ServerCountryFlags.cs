@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -18,6 +19,8 @@ internal static class ServerCountryFlags
     ];
 
     private static readonly Dictionary<string, IImage> Flags = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, (string Display, string English, string Native)?> RegionNames =
+        new(StringComparer.OrdinalIgnoreCase);
 
     internal static string Code(string? name)
     {
@@ -57,14 +60,22 @@ internal static class ServerCountryFlags
             country.Labels.Any(label => label.Contains(query, StringComparison.OrdinalIgnoreCase))))
             return true;
 
-        try
+        var names = RegionNames.GetOrAdd(code, static c =>
         {
-            var region = new RegionInfo(code);
-            return region.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                region.EnglishName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                region.NativeName.Contains(query, StringComparison.OrdinalIgnoreCase);
-        }
-        catch (ArgumentException) { return false; }
+            try
+            {
+                var region = new RegionInfo(c);
+                return (region.DisplayName, region.EnglishName, region.NativeName);
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        });
+        return names is { } n && (
+            n.Display.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            n.English.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            n.Native.Contains(query, StringComparison.OrdinalIgnoreCase));
     }
 
     private static string? LeadingIndicatorCode(string name)

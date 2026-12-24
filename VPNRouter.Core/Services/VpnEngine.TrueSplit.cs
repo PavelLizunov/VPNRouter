@@ -33,7 +33,7 @@ public partial class VpnEngine
         var dosPaths = new List<string>();
         foreach (var name in app.RoutingAppsExclude)
         {
-            var p = ProcessImagePath.ResolveRunningPath(name) ?? ProcessImagePath.ResolveNameToPath(name);
+            var p = ProcessImagePath.ResolveRunningPath(name) ?? ProcessImagePath.ResolveNameOnPath(name);
             if (!string.IsNullOrEmpty(p)) dosPaths.Add(p!);
             else _logger?.Information("[VpnEngine] Split-tunnel: '{Name}' not running/unresolved — post-capture rule covers it", name);
         }

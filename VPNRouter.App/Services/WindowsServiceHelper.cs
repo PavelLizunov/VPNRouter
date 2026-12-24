@@ -197,9 +197,8 @@ public static class WindowsServiceHelper
             using var proc = Process.Start(psi);
             if (proc == null) return (-1, "Failed to start sc.exe");
 
-            var stdout = proc.StandardOutput.ReadToEnd();
-            var stderr = proc.StandardError.ReadToEnd();
-            proc.WaitForExit(10000);
+            if (!BoundedProcessOutput.TryWaitAndRead(proc, 10000, out var stdout, out var stderr))
+                return (-1, "sc.exe timed out");
 
             return (proc.ExitCode, (stdout + stderr).Trim());
         }
