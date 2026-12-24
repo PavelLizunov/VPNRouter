@@ -69,6 +69,86 @@ public class SuperStrictModeTests : IDisposable
         BlockOnVpnFail = false,
     };
 
+    [Fact]
+    public void Acceptance_CategoryGamesDirect_IgnoredInSuperStrict_AndRestoredWhenDisabled()
+    {
+        var settings = CreateBaselineSettings();
+        settings.App.RoutingMode = "full";
+        settings.App.CustomRules = new List<CustomRule>
+        {
+            new() { Action = "direct", Type = "geosite", Value = "category-games", Enabled = true },
+            new() { Action = "block", Type = "domain_suffix", Value = "tracker.example", Enabled = true },
+        };
+
+        var fakeRuleSetPath = Path.Combine(_tempDir, "user-geosite-category-games.srs");
+        File.WriteAllBytes(fakeRuleSetPath, new byte[] { 1, 2, 3 });
+        string? ResolveRuleSet(string url, string file) => Path.Combine(_tempDir, file);
+
+        // Turn Super-strict ON
+        settings.App.SuperStrictMode = true;
+        settings.Tun.AutoRoute = false;
+        var strictConfig = ConfigGenerator.Generate(
+            CreateProfile(),
+            new[] { "EpicGamesLauncher.exe" },
+            settings,
+            strictDnsOverride: false, // Even a fail-open override must be ignored
+            isServerAlive: null,
+            resolveRuleSet: ResolveRuleSet);
+
+        Assert.DoesNotContain(strictConfig.Outbounds, o => o.Type == "direct");
+        Assert.Equal("proxy", strictConfig.Route.Final);
+        Assert.Equal("vpn-dns", strictConfig.Dns.Final);
+        Assert.DoesNotContain(strictConfig.Dns.Servers, s => s.Type is "local" or "dhcp" || s.Tag is "local-dns" or "dns-system");
+
+        // category-games -> direct must NOT appear anywhere in route or DNS rules
+        Assert.DoesNotContain(strictConfig.Route.Rules, r => r.Outbound == "direct" || r.Action == "direct");
+        Assert.DoesNotContain(strictConfig.Route.Rules, r => r.RuleSet?.Contains("user-geosite-category-games") == true);
+        Assert.DoesNotContain(strictConfig.Route.Rules, r => r.RuleSet?.Contains(ConfigGenerator.GeoSiteRuleSetTag) == true);
+        Assert.DoesNotContain(strictConfig.Route.Rules, r => r.ProcessName?.Contains("EpicGamesLauncher.exe") == true);
+
+        // Blocking rule MUST remain active
+        Assert.Contains(strictConfig.Route.Rules, r => r.Action == "reject" && r.DomainSuffix?.Contains("tracker.example") == true);
+        Assert.Contains(strictConfig.Dns.Rules, r => r.Action == "reject" && r.DomainSuffix?.Contains("tracker.example") == true);
+
+        // LAN/Private IPs rejected and excluded ONLY for loopback
+        var privRule = Assert.Single(strictConfig.Route.Rules, r => r.IpIsPrivate == true);
+        Assert.Equal("reject", privRule.Action);
+        Assert.Null(privRule.Outbound);
+        var tun = Assert.Single(strictConfig.Inbounds, i => i.Type == "tun");
+        Assert.Equal(new[] { "127.0.0.0/8", "::1/128" }, tun.RouteExcludeAddress);
+        Assert.True(tun.AutoRoute);
+        Assert.False(settings.Tun.AutoRoute);
+        if (OperatingSystem.IsLinux())
+            Assert.Equal(SuperStrictPolicy.LinuxTransportMark, strictConfig.Route.DefaultMark);
+
+        // LeakProtection validates cleanly
+        var validation = LeakProtection.ValidateConfig(strictConfig, settings);
+        Assert.True(validation.IsValid, string.Join("; ", validation.Errors));
+
+        // The Linux CI namespace test feeds this synthetic policy to the pinned core.
+        if (OperatingSystem.IsLinux() &&
+            Environment.GetEnvironmentVariable("VPNROUTER_STRICT_FIXTURE") is { Length: > 0 } fixture)
+            File.WriteAllText(fixture, ConfigGenerator.Serialize(strictConfig));
+
+        // Turn Super-strict OFF -> saved rules and settings are preserved and restored!
+        settings.App.SuperStrictMode = false;
+        Assert.Contains(settings.App.CustomRules, r => r.Action == "direct" && r.Value == "category-games");
+        Assert.True(settings.App.BypassRussianTraffic);
+        Assert.Contains("10.99.0.0/16", settings.Tun.RouteExcludeAddress);
+
+        var restoredConfig = ConfigGenerator.Generate(
+            CreateProfile(),
+            new[] { "EpicGamesLauncher.exe" },
+            settings,
+            strictDnsOverride: null,
+            isServerAlive: null,
+            resolveRuleSet: ResolveRuleSet);
+
+        Assert.Contains(restoredConfig.Outbounds, o => o.Tag == "direct");
+        Assert.Contains(restoredConfig.Route.Rules,
+            r => r.Outbound == "direct" && r.RuleSet?.Contains("user-geosite-category-games") == true);
+    }
+
     [Theory]
     [InlineData("custom_first")]
     [InlineData("toggles_first")]
