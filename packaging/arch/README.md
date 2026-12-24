@@ -7,6 +7,15 @@ that unit on demand and attaches to its private Unix socket. It is not enabled
 at boot. A separate system unit restores the firewall only when Super-strict mode was enabled. Older plugins can still use
 `--stdio`. See [session modes](../../VPNRouter.Headless/README.md#usage).
 
+## Subscription recovery
+
+Choose **Auto-select** on Home to connect to a verified subscription server
+and keep checking that route. When it stops carrying traffic, Headless checks
+the alternatives before switching. A failed replacement retains the previous
+selection. Choosing an individual server pins it again. The separate one-time
+selection command also leaves a manual pin. An existing manual choice survives
+the package upgrade.
+
 ## Build
 
 Use an Arch CI container or build worker with base-devel, Python, git, libarchive,
@@ -31,8 +40,8 @@ workflow runs or rerun attempts compare newer in pacman.
 `--work-dir` must be new and absolute. `--archive-cache` optionally reads an
 existing directory of verified archives.
 
-The package uses sing-box-vpnctl 1.14.4-vpnctl.3 linux-amd64 and libcronet.so
-from its pinned cronet-go module (4ecba4761b20). Both payload hashes match
+The package uses sing-box-vpnctl 1.14.10-vpnctl.2 linux-amd64 with TrustTunnel
+and Mieru. Its archive hash matches
 [the desktop Linux workflow](../../.github/workflows/build-linux.yml).
 The [Arch CI workflow](../../.github/workflows/arch-headless.yml) builds from
 `github.sha`, installs and upgrades the result with pacman, verifies capabilities,
@@ -161,5 +170,5 @@ ping and /dev/net/tun. It creates no VPN connection.
 The manifest verifies file hashes and modes; ELF dependencies are inventoried
 with readelf. Managed and native notice evidence is collected offline from the
 source, SDK and [notice catalog](notices/catalog.json). Native corresponding
-source and linked Cronet notice coverage remain partial; this CI artifact is
+source coverage remains partial; this CI artifact is
 not a tagged release and does not claim complete license inventory.
