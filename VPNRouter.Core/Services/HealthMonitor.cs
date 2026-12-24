@@ -799,7 +799,7 @@ public class HealthMonitor : IDisposable
             return true;
 
         if (!processName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
-            scan.ProcessNames.Contains(processName + ".exe", StringComparison.OrdinalIgnoreCase))
+            scan.ProcessNames.Contains(processName + ".exe", StringComparer.OrdinalIgnoreCase))
             return true;
 
         return false;
