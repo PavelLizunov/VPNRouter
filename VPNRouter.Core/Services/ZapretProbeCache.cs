@@ -64,19 +64,72 @@ public sealed class ZapretProbeCacheEntry
 public static class ZapretProbeCache
 {
     private const int CurrentSchema = 4;
+    private static readonly JsonSerializerOptions WriteIndentedOptions = new() { WriteIndented = true };
+    private static readonly object CacheGate = new();
+    private static readonly Dictionary<ZapretEdition, CachedEntry> ReadCache = new();
+
+    private sealed record CachedEntry(string Path, long LastWriteTicks, long Length, ZapretProbeCacheEntry Entry);
+
     private static string GetCachePath(ZapretEdition edition) =>
         Path.Combine(AppPaths.CacheDir, ZapretEditionSpec.ProbeCacheFileName(edition));
+
+    private static ZapretProbeCacheEntry CloneEntry(ZapretProbeCacheEntry source)
+    {
+        var copy = new ZapretProbeCacheEntry
+        {
+            Strategy = source.Strategy,
+            LastSuccessAt = source.LastSuccessAt,
+            LastSweepAt = source.LastSweepAt,
+            LastAttemptAt = source.LastAttemptAt,
+            LastAttempt = source.LastAttempt,
+            SuccessRunCount = source.SuccessRunCount,
+            LastFailureCount = source.LastFailureCount,
+            TargetsPassed = source.TargetsPassed,
+            TargetsTotal = source.TargetsTotal,
+            SchemaVersion = source.SchemaVersion,
+            PerStrategyResults = new Dictionary<string, ZapretStrategyTestResult>(
+                source.PerStrategyResults?.Count ?? 0, StringComparer.Ordinal),
+        };
+        if (source.PerStrategyResults != null)
+        {
+            foreach (var kv in source.PerStrategyResults)
+            {
+                copy.PerStrategyResults[kv.Key] = new ZapretStrategyTestResult
+                {
+                    Passed = kv.Value.Passed,
+                    Total = kv.Value.Total,
+                    At = kv.Value.At,
+                };
+            }
+        }
+        return copy;
+    }
 
     public static ZapretProbeCacheEntry? TryLoad(ILogger? logger = null, ZapretEdition edition = ZapretEdition.V1)
     {
         var cachePath = GetCachePath(edition);
         try
         {
-            if (!File.Exists(cachePath))
+            var info = new FileInfo(cachePath);
+            if (!info.Exists)
             {
+                lock (CacheGate) ReadCache.Remove(edition);
                 logger?.Debug("[ZapretProbeCache] No cache at {Path}", cachePath);
                 return null;
             }
+            var ticks = info.LastWriteTimeUtc.Ticks;
+            var length = info.Length;
+            lock (CacheGate)
+            {
+                if (ReadCache.TryGetValue(edition, out var cached)
+                    && string.Equals(cached.Path, cachePath, StringComparison.OrdinalIgnoreCase)
+                    && cached.LastWriteTicks == ticks
+                    && cached.Length == length)
+                {
+                    return CloneEntry(cached.Entry);
+                }
+            }
+
             string json;
             try { json = File.ReadAllText(cachePath); }
             catch (Exception ioEx)
@@ -94,6 +147,7 @@ public static class ZapretProbeCache
             }
             catch (JsonException jsonEx)
             {
+                lock (CacheGate) ReadCache.Remove(edition);
                 var preview = json.Length > 100 ? json.Substring(0, 100) + "…" : json;
                 logger?.Warning(jsonEx,
                     "[ZapretProbeCache] CORRUPTED JSON at {Path}: {Preview}",
@@ -102,15 +156,23 @@ public static class ZapretProbeCache
             }
 
             if (entry == null)
+            {
+                lock (CacheGate) ReadCache.Remove(edition);
                 return null;
+            }
 
             entry.PerStrategyResults ??= new(StringComparer.Ordinal);
             if (entry.SchemaVersion < CurrentSchema)
                 RestoreLegacyAttempt(entry);
             if (string.IsNullOrWhiteSpace(entry.Strategy) && entry.LastAttempt != ZapretProbeAttempt.SweepWithoutWinner)
             {
+                lock (CacheGate) ReadCache.Remove(edition);
                 logger?.Debug("[ZapretProbeCache] Cache deserialized to null/empty");
                 return null;
+            }
+            lock (CacheGate)
+            {
+                ReadCache[edition] = new CachedEntry(cachePath, ticks, length, CloneEntry(entry));
             }
             return entry;
         }
@@ -250,6 +312,7 @@ public static class ZapretProbeCache
     public static void Clear(ILogger? logger = null, ZapretEdition edition = ZapretEdition.V1)
     {
         var cachePath = GetCachePath(edition);
+        lock (CacheGate) ReadCache.Remove(edition);
         try
         {
             if (File.Exists(cachePath))
@@ -269,9 +332,17 @@ public static class ZapretProbeCache
         var cachePath = GetCachePath(edition);
         entry.SchemaVersion = CurrentSchema;
         var tmp = cachePath + ".tmp";
-        var json = JsonSerializer.Serialize(entry,
-            new JsonSerializerOptions { WriteIndented = true });
+        var json = JsonSerializer.Serialize(entry, WriteIndentedOptions);
         File.WriteAllText(tmp, json);
         File.Move(tmp, cachePath, overwrite: true);
+        var info = new FileInfo(cachePath);
+        if (info.Exists)
+        {
+            lock (CacheGate)
+            {
+                ReadCache[edition] = new CachedEntry(
+                    cachePath, info.LastWriteTimeUtc.Ticks, info.Length, CloneEntry(entry));
+            }
+        }
     }
 }

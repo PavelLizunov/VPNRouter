@@ -89,6 +89,8 @@ public static class Strings
     public static string SelectExecutableDialogTitle => global::VPNRouter.Core.Localization.Strings.SelectExecutableDialogTitle;
     public static string ExecutableFileFilter => global::VPNRouter.Core.Localization.Strings.ExecutableFileFilter;
     public static string AllFilesFilter => global::VPNRouter.Core.Localization.Strings.AllFilesFilter;
+    public static string RulesImportFileFilter => global::VPNRouter.Core.Localization.Strings.RulesImportFileFilter;
+    public static string ConnStatsUnit => global::VPNRouter.Core.Localization.Strings.ConnStatsUnit;
     public static string LoadingProcesses => global::VPNRouter.Core.Localization.Strings.LoadingProcesses;
     public static string NoRunningProcessesFound => global::VPNRouter.Core.Localization.Strings.NoRunningProcessesFound;
 

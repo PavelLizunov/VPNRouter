@@ -255,6 +255,7 @@ public partial class AndroidApp : Avalonia.Application
             {
                 try
                 {
+                    DetachTopLevelInsets();
                     var topLevel = TopLevel.GetTopLevel(sender as Visual);
                     if (topLevel?.InsetsManager is { } insetsMgr)
                     {
@@ -264,17 +265,28 @@ public partial class AndroidApp : Avalonia.Application
                         // the insets, the scaling or the size change.
                         _avaloniaInsetsActive = true;
                         void Reapply() => ApplySafeArea(insetsMgr.SafeAreaPadding);
-                        insetsMgr.SafeAreaChanged += (_, _) => Reapply();
-                        topLevel.ScalingChanged += (_, _) => Reapply();
-                        topLevel.PropertyChanged += (_, e) =>
+                        void OnSafeAreaChanged(object? _, EventArgs __) => Reapply();
+                        void OnScalingChanged(object? _, EventArgs __) => Reapply();
+                        void OnTopLevelPropertyChanged(object? _, AvaloniaPropertyChangedEventArgs e)
                         {
                             if (e.Property == TopLevel.ClientSizeProperty) Reapply();
+                        }
+                        insetsMgr.SafeAreaChanged += OnSafeAreaChanged;
+                        topLevel.ScalingChanged += OnScalingChanged;
+                        topLevel.PropertyChanged += OnTopLevelPropertyChanged;
+                        _detachTopLevelInsets = () =>
+                        {
+                            insetsMgr.SafeAreaChanged -= OnSafeAreaChanged;
+                            topLevel.ScalingChanged -= OnScalingChanged;
+                            topLevel.PropertyChanged -= OnTopLevelPropertyChanged;
                         };
                         Reapply();
                     }
                 }
                 catch { }
             };
+
+            view.DetachedFromVisualTree += (_, _) => DetachTopLevelInsets();
 
             EventHandler<Avalonia.VisualTreeAttachmentEventArgs>? attachHandler = null;
             attachHandler = (sender, _) =>
@@ -295,6 +307,16 @@ public partial class AndroidApp : Avalonia.Application
     }
 
     private bool _avaloniaInsetsActive;
+    private Action? _detachTopLevelInsets;
+
+    private void DetachTopLevelInsets()
+    {
+        var detach = _detachTopLevelInsets;
+        _detachTopLevelInsets = null;
+        if (detach is null) return;
+        try { detach(); }
+        catch { }
+    }
 
     private void OnMainActivitySafeAreaChanged(Thickness insets)
     {

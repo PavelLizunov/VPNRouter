@@ -27,6 +27,7 @@ public sealed class ClashLogStream : IDisposable
 
     private CancellationTokenSource? _cts;
     private Task? _loop;
+    private int _disposed;
 
     public ClashLogStream(
         string clashBaseUrl,
@@ -77,23 +78,30 @@ public sealed class ClashLogStream : IDisposable
 
     public void Start()
     {
+        if (Volatile.Read(ref _disposed) != 0)
+            return;
         if (_loop is { IsCompleted: false })
             return;
-        _cts = new CancellationTokenSource();
-        var ct = _cts.Token;
+        var nextCts = new CancellationTokenSource();
+        var oldCts = Interlocked.Exchange(ref _cts, nextCts);
+        try { oldCts?.Cancel(); } catch { }
+        try { oldCts?.Dispose(); } catch { }
+        var ct = nextCts.Token;
         _loop = Task.Run(() => RunAsync(ct));
     }
 
     public void Stop()
     {
-        try { _cts?.Cancel(); } catch { }
+        var cts = Volatile.Read(ref _cts);
+        try { cts?.Cancel(); } catch { }
     }
 
     public void Dispose()
     {
-        Stop();
-        try { _cts?.Dispose(); } catch { }
-        _cts = null;
+        Interlocked.Exchange(ref _disposed, 1);
+        var cts = Interlocked.Exchange(ref _cts, null);
+        try { cts?.Cancel(); } catch { }
+        try { cts?.Dispose(); } catch { }
     }
 
     private async Task RunAsync(CancellationToken ct)
@@ -150,10 +158,19 @@ public sealed class ClashLogStream : IDisposable
             if (!result.EndOfMessage)
                 continue;
 
-            var text = message.Complete();
-            if (text is not null)
-                HandleMessage(text);
+            if (message.TryGetUtf8Span(out var utf8))
+                HandleMessageUtf8(utf8);
+            message.Reset();
         }
+    }
+
+    internal void HandleMessageUtf8(ReadOnlySpan<byte> utf8Json)
+    {
+        if (!TryExtractPayload(utf8Json, out var payload))
+            return;
+        var ev = ConnectionHealthClassifier.Classify(payload, _proxyEndpoints());
+        if (ev is not null)
+            _state.Record(ev);
     }
 
     internal void HandleMessage(string json)
@@ -163,6 +180,47 @@ public sealed class ClashLogStream : IDisposable
         var ev = ConnectionHealthClassifier.Classify(payload, _proxyEndpoints());
         if (ev is not null)
             _state.Record(ev);
+    }
+
+    internal static bool TryExtractPayload(ReadOnlySpan<byte> utf8Json, out string payload)
+    {
+        payload = string.Empty;
+        if (utf8Json.StartsWith("\uFEFF"u8))
+            utf8Json = utf8Json[3..];
+        if (utf8Json.IsEmpty)
+            return false;
+        try
+        {
+            var reader = new Utf8JsonReader(utf8Json);
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+                return false;
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonTokenType.EndObject)
+                    return false;
+                if (reader.TokenType == JsonTokenType.PropertyName)
+                {
+                    var isPayload = reader.ValueTextEquals("payload"u8);
+                    if (!reader.Read())
+                        return false;
+                    if (isPayload)
+                    {
+                        if (reader.TokenType == JsonTokenType.String)
+                        {
+                            payload = reader.GetString() ?? string.Empty;
+                            return payload.Length > 0;
+                        }
+                        return false;
+                    }
+                    if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+                        reader.Skip();
+                }
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return false;
     }
 
     internal static bool TryExtractPayload(string json, out string payload)
@@ -230,6 +288,21 @@ internal sealed class ClashLogMessageBuffer
 
         chunk.CopyTo(_buffer.AsSpan(_length));
         _length += chunk.Length;
+    }
+
+    /// <summary>
+    /// Exposes the buffered UTF-8 bytes without allocating a string. Call <see cref="Reset"/>
+    /// immediately after reading the span.
+    /// </summary>
+    internal bool TryGetUtf8Span(out ReadOnlySpan<byte> utf8)
+    {
+        if (_oversized)
+        {
+            utf8 = default;
+            return false;
+        }
+        utf8 = _buffer.AsSpan(0, _length);
+        return true;
     }
 
     /// <summary>

@@ -67,16 +67,18 @@ public static class DiagnosticsRedactor
         @"(?i)\b((?:[a-z0-9_]*[_-])?(?:password|passwd|pass|secret|token|uuid|short[_-]?id|sid|private[_-]?key|secret[_-]?key|api[_-]?key|access[_-]?key|enc(?:ryption)?[_-]?key|auth[_-]?key|session[_-]?key|client[_-]?key|app[_-]?key|user[_-]?key|psk|pre[_-]?shared[_-]?key|preshared[_-]?key|auth|authorization|proxy[-_]?authorization|credential|obfs[_-]?password|turn[_-]?(?:username|password))|client[_-]?secret|client[_-]?pass(?:word|wd)?|refresh[_-]?token|access[_-]?token|id[_-]?token|app[_-]?secret|user[_-]?secret|user[_-]?pass(?:word|wd)?|auth[_-]?secret|auth[_-]?token)\b([""']?\s*[=:]\s*)(?:((?:bearer|basic|token|digest|negotiate)\s+))?([^\s""',]+)",
         RegexOptions.Compiled);
 
+    private static readonly IDeserializer YamlDeserializer = new DeserializerBuilder().Build();
+    private static readonly ISerializer YamlSerializer = new SerializerBuilder().Build();
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
+
     public static string RedactConfigYaml(string yaml)
     {
         if (string.IsNullOrWhiteSpace(yaml)) return yaml ?? string.Empty;
         try
         {
-            var deserializer = new DeserializerBuilder().Build();
-            var root = deserializer.Deserialize<object?>(yaml);
+            var root = YamlDeserializer.Deserialize<object?>(yaml);
             var redacted = WalkYaml(root, parentKey: null);
-            var serializer = new SerializerBuilder().Build();
-            return serializer.Serialize(redacted ?? new Dictionary<object, object>());
+            return YamlSerializer.Serialize(redacted ?? new Dictionary<object, object>());
         }
         catch
         {
@@ -95,7 +97,7 @@ public static class DiagnosticsRedactor
                 AllowTrailingCommas = true,
             });
             WalkJson(node, parentKey: null);
-            return node?.ToJsonString(new JsonSerializerOptions { WriteIndented = true })
+            return node?.ToJsonString(IndentedJsonOptions)
                    ?? OmittedOnParseFailure;
         }
         catch

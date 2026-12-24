@@ -508,6 +508,7 @@ public class VPNRouterService : BackgroundService
 
     public override void Dispose()
     {
+        try { _reloadLifetime.Cancel(); } catch { }
         WaitForZapretShutdown();
         _stoppingRegistration.Dispose();
         base.Dispose();

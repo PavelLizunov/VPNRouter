@@ -90,7 +90,8 @@ public class MacProcessMonitor : IProcessMonitor
     private void RunPolling(CancellationToken ct)
     {
         if (ct.IsCancellationRequested) return;
-        var lastPids = _takeSnapshot().Keys.ToHashSet();
+        var lastPids = new HashSet<int>(_takeSnapshot().Keys);
+        var currentPids = new HashSet<int>(lastPids.Count);
         _logger.Debug("[MacProcessMonitor] Initial snapshot: {Count} processes", lastPids.Count);
 
         while (!ct.WaitHandle.WaitOne(_pollInterval))
@@ -99,29 +100,33 @@ public class MacProcessMonitor : IProcessMonitor
             {
                 var current = _takeSnapshot();
                 if (ct.IsCancellationRequested) break;
-                var currentPids = current.Keys.ToHashSet();
+                currentPids.Clear();
 
-                if (ProcessStarted is { } onStart)
+                var onStart = ProcessStarted;
+                foreach (var kv in current)
                 {
-                    foreach (var pid in currentPids.Except(lastPids))
-                        onStart(this, current[pid]);
+                    currentPids.Add(kv.Key);
+                    if (onStart != null && !lastPids.Contains(kv.Key))
+                        onStart(this, kv.Value);
                 }
 
                 if (ProcessStopped is { } onStop)
                 {
-                    foreach (var pid in lastPids.Except(currentPids))
+                    foreach (var pid in lastPids)
                     {
-                        onStop(this, new ProcessEventArgs
+                        if (!currentPids.Contains(pid))
                         {
-                            ProcessId = pid,
-                            ProcessName = string.Empty,
-                            ParentProcessId = 0
-                        });
+                            onStop(this, new ProcessEventArgs
+                            {
+                                ProcessId = pid,
+                                ProcessName = string.Empty,
+                                ParentProcessId = 0
+                            });
+                        }
                     }
-
                 }
 
-                lastPids = currentPids;
+                (lastPids, currentPids) = (currentPids, lastPids);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested && ex is not ThreadInterruptedException)
             {

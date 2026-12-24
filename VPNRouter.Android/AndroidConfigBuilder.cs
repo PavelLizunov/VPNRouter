@@ -140,14 +140,16 @@ public static class AndroidConfigBuilder
                 }
             }
 
-            return root.ToJsonString(new System.Text.Json.JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
+            return root.ToJsonString(IndentedJsonOptions);
         }
         catch
         {
             return json;
         }
     }
+
+    private static readonly System.Text.Json.JsonSerializerOptions IndentedJsonOptions = new()
+    {
+        WriteIndented = true
+    };
 }

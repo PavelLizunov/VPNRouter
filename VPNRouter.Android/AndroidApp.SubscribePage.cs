@@ -914,7 +914,7 @@ public partial class AndroidApp
         {
             time = sub.LastRefreshedAt.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
         }
-        var nFmt = string.Format(Localization.SubsServersFormat, n);
+        var nFmt = Localization.SmpKindServers(n);
         return $"{url} · {nFmt} · {time}";
     }
 

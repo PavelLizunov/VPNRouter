@@ -26,8 +26,7 @@ public partial class SubscriptionViewModel : ObservableObject
 
     public int SelectableServerCount => _entry.Servers?.Count(s => !s.IsTurnRelay) ?? 0;
 
-    public string ServerCountText => string.Format(
-        VPNRouter.Core.Localization.Strings.SubsServersFormat,
+    public string ServerCountText => VPNRouter.Core.Localization.Strings.SmpKindServers(
         _entry.Servers is { Count: > 0 } ? SelectableServerCount : LastServerCount);
     [ObservableProperty] private bool _isRefreshing;
 

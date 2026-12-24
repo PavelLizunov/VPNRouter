@@ -533,13 +533,13 @@ public partial class MainWindowViewModel
                 AllowMultiple = false,
                 FileTypeFilter = new[]
                 {
-                    new Avalonia.Platform.Storage.FilePickerFileType("Rule files (CSV, JSON)")
+                    new Avalonia.Platform.Storage.FilePickerFileType(Strings.RulesImportFileFilter)
                     {
                         Patterns = new[] { "*.csv", "*.json", "*.txt" },
                     },
-                    new Avalonia.Platform.Storage.FilePickerFileType("All files")
+                    new Avalonia.Platform.Storage.FilePickerFileType(Strings.AllFilesFilter)
                     {
-                        Patterns = new[] { "*.*" },
+                        Patterns = new[] { "*" },
                     },
                 }
             });

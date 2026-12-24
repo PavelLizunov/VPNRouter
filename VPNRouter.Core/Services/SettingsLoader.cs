@@ -216,18 +216,32 @@ public static class SettingsLoader
         catch (Exception) { return null; }
     }
 
-    private static AppSettings Deserialize(string yaml) =>
+    private static readonly IDeserializer YamlDeserializer =
         new StaticDeserializerBuilder(new YamlStaticContext())
             .WithNamingConvention(UnderscoredNamingConvention.Instance)
             .WithTypeConverter(new DateTimeOffsetYamlConverter())
             .IgnoreUnmatchedProperties()
-            .Build().Deserialize<AppSettings>(yaml);
+            .Build();
 
-    private static string Serialize(AppSettings settings) =>
+    private static readonly ISerializer YamlSerializer =
         new StaticSerializerBuilder(new YamlStaticContext())
             .WithNamingConvention(UnderscoredNamingConvention.Instance)
             .WithTypeConverter(new DateTimeOffsetYamlConverter())
-            .Build().Serialize(settings);
+            .Build();
+
+    private static readonly HashSet<string> KnownRootKeys = new(StringComparer.Ordinal)
+    {
+        "schema_version", "app", "profile_sources", "active_profile",
+        "vless", "tun", "dns", "singbox", "monitoring",
+        "custom_apps", "custom_group_apps", "custom_categories", "update",
+        "emergency_channel",
+    };
+
+    private static AppSettings Deserialize(string yaml) =>
+        YamlDeserializer.Deserialize<AppSettings>(yaml);
+
+    private static string Serialize(AppSettings settings) =>
+        YamlSerializer.Serialize(settings);
 
     public static AppSettings Parse(string yaml) => Parse(yaml, persistMigrations: true);
 
@@ -246,20 +260,13 @@ public static class SettingsLoader
                         throw new InvalidDataException(
                             $"config.yaml root must be a YAML mapping (key: value pairs), got {root.NodeType}. Check indentation / syntax.");
 
-                    var knownKeys = new HashSet<string>(StringComparer.Ordinal)
-                    {
-                        "schema_version", "app", "profile_sources", "active_profile",
-                        "vless", "tun", "dns", "singbox", "monitoring",
-                        "custom_apps", "custom_group_apps", "custom_categories", "update",
-                        "emergency_channel",
-                    };
                     var hasKnownKey = map.Children.Keys
                         .OfType<YamlScalarNode>()
-                        .Any(k => k.Value != null && knownKeys.Contains(k.Value));
+                        .Any(k => k.Value != null && KnownRootKeys.Contains(k.Value));
                     if (!hasKnownKey)
                         throw new InvalidDataException(
                             "config.yaml does not contain any recognized VPNRouter settings keys " +
-                            $"(expected at least one of: {string.Join(", ", knownKeys.Take(5))}, ...). " +
+                            $"(expected at least one of: {string.Join(", ", KnownRootKeys.Take(5))}, ...). " +
                             "The file may be corrupted or from a different application.");
                 }
             }
@@ -397,9 +404,11 @@ public static class SettingsLoader
         return managerPid.HasValue ? GetRevision(yaml) : string.Empty;
     }
 
+    private static readonly object _watchGate = new();
     private static FileSystemWatcher? _watcher;
     private static System.Timers.Timer? _debounceTimer;
     private static Action<AppSettings?, string>? _reloadCallback;
+    private static long _watchGeneration;
 
     public static void StartWatching(string? path = null, Action<AppSettings>? onReload = null) =>
         WatchRevisions(path, (settings, _) => { if (settings != null) onReload?.Invoke(settings); });
@@ -415,55 +424,85 @@ public static class SettingsLoader
         if (string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(file)) return;
         if (!Directory.Exists(dir)) return;
 
-        _reloadCallback = onReload;
-
-        try
+        lock (_watchGate)
         {
-            _watcher = new FileSystemWatcher(dir, file)
+            var generation = ++_watchGeneration;
+            _reloadCallback = onReload;
+            FileSystemWatcher? watcher = null;
+            try
             {
-                NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName,
-                EnableRaisingEvents = true
-            };
-            _watcher.Changed += (_, _) => ScheduleReload(configPath);
-            _watcher.Created += (_, _) => ScheduleReload(configPath);
-            _watcher.Renamed += (_, _) => ScheduleReload(configPath);
-        }
-        catch
-        {
-            _watcher = null;
+                watcher = new FileSystemWatcher(dir, file)
+                {
+                    NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName
+                };
+                watcher.Changed += (_, _) => ScheduleReload(configPath, generation);
+                watcher.Created += (_, _) => ScheduleReload(configPath, generation);
+                watcher.Renamed += (_, _) => ScheduleReload(configPath, generation);
+                _watcher = watcher;
+                watcher.EnableRaisingEvents = true;
+            }
+            catch
+            {
+                try { watcher?.Dispose(); } catch { }
+                _watcher = null;
+                _reloadCallback = null;
+            }
         }
     }
 
     public static void StopWatching()
     {
-        try { _watcher?.Dispose(); } catch { }
-        _watcher = null;
-        try { _debounceTimer?.Stop(); _debounceTimer?.Dispose(); } catch { }
-        _debounceTimer = null;
-        _reloadCallback = null;
+        FileSystemWatcher? watcher;
+        System.Timers.Timer? timer;
+        lock (_watchGate)
+        {
+            _watchGeneration++;
+            watcher = _watcher;
+            _watcher = null;
+            timer = _debounceTimer;
+            _debounceTimer = null;
+            _reloadCallback = null;
+        }
+        try { watcher?.Dispose(); } catch { }
+        try { timer?.Stop(); timer?.Dispose(); } catch { }
     }
 
-    private static void ScheduleReload(string configPath)
+    private static void ScheduleReload(string configPath, long generation)
     {
-        try { _debounceTimer?.Stop(); _debounceTimer?.Dispose(); } catch { }
-
-        _debounceTimer = new System.Timers.Timer(2000) { AutoReset = false };
-        _debounceTimer.Elapsed += (_, _) =>
+        System.Timers.Timer? oldTimer;
+        System.Timers.Timer newTimer;
+        lock (_watchGate)
         {
-            try
+            if (_watcher == null || _watchGeneration != generation) return;
+            oldTimer = _debounceTimer;
+            newTimer = new System.Timers.Timer(2000) { AutoReset = false };
+            newTimer.Elapsed += (_, _) =>
             {
-                AppPaths.VerifyLocalSystemPath(configPath);
-                var yaml = File.ReadAllText(configPath);
-                var settings = ParseLiveCandidate(yaml);
-                _reloadCallback?.Invoke(settings, GetRevision(yaml));
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                Serilog.Log.Warning("[SettingsLoader] Settings reload refused: {Reason}", ex.Message);
-            }
-            catch { }
-        };
-        _debounceTimer.Start();
+                Action<AppSettings?, string>? callback;
+                lock (_watchGate)
+                {
+                    if (_watchGeneration != generation) return;
+                    callback = _reloadCallback;
+                }
+                if (callback == null) return;
+                try
+                {
+                    AppPaths.VerifyLocalSystemPath(configPath);
+                    var yaml = File.ReadAllText(configPath);
+                    var settings = ParseLiveCandidate(yaml);
+                    callback(settings, GetRevision(yaml));
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    Serilog.Log.Warning("[SettingsLoader] Settings reload refused: {Reason}", ex.Message);
+                }
+                catch { }
+            };
+            _debounceTimer = newTimer;
+        }
+
+        try { oldTimer?.Stop(); oldTimer?.Dispose(); } catch { }
+        try { newTimer.Start(); } catch (ObjectDisposedException) { }
     }
 
     public static string? ResetToDefaults(string? path = null)
