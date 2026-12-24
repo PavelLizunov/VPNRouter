@@ -17,8 +17,14 @@ public sealed class AppPathsUnixPermissionsTests
         {
             AppPaths.EnsureDirectories();
 
-            Assert.Equal(AppPaths.PrivateUnixDirectoryMode, File.GetUnixFileMode(AppPaths.DataDir));
-            Assert.Equal(AppPaths.PrivateUnixDirectoryMode, File.GetUnixFileMode(AppPaths.ConfigDir));
+            const UnixFileMode ownerFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            const UnixFileMode ownerDirectory = ownerFile | UnixFileMode.UserExecute;
+            var secret = Path.Combine(AppPaths.ConfigDir, "secret.txt");
+            AppPaths.WritePrivateText(secret, "fixture");
+
+            Assert.Equal(ownerDirectory, File.GetUnixFileMode(AppPaths.DataDir));
+            Assert.Equal(ownerDirectory, File.GetUnixFileMode(AppPaths.ConfigDir));
+            Assert.Equal(ownerFile, File.GetUnixFileMode(secret));
         });
     }
 
