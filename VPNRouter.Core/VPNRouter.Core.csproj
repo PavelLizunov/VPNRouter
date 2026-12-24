@@ -55,9 +55,9 @@
        PowerEventListener that drives sleep/wake/lock/unlock recovery
        (brat user-reported recovery gap). -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' AND $([MSBuild]::IsOSPlatform('Windows'))">
-    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.2.2" />
-    <PackageReference Include="System.Management" Version="10.0.0" />
-    <PackageReference Include="Microsoft.Win32.SystemEvents" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.2" />
+    <PackageReference Include="System.Management" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Win32.SystemEvents" Version="11.0.1" />
   </ItemGroup>
 
   <!-- v2.27.2: expose internals to the test project so unit tests can
