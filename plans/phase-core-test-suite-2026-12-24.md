@@ -6,7 +6,7 @@ The owner asked to keep only the most important tests, about 10 percent.
 
 ## What
 
-- Reduce `VPNRouter.Tests` from 3,748 test methods to 407.
+- Reduce `VPNRouter.Tests` from 3,748 test methods to 408.
 - Keep checks for traffic and DNS leaks, kill switch, connection and rollback,
   updates, secrets, settings and user data, subscriptions and privileged helpers.
 - Keep every test that a CI workflow selects by name.
@@ -31,4 +31,7 @@ and rare edge cases. Rollback: revert this change; Git keeps every deleted test.
 
 ## Outcome
 
-Pending CI.
+- Linux and Windows PR CI passed with the reduced suite at `303acf5c`.
+- Eleven protections were broken on purpose in #842. The suite caught ten.
+  Private file permissions were missed, so the existing Unix permission test now
+  checks files and literal modes.
