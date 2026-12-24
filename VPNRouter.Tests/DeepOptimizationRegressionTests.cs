@@ -42,13 +42,13 @@ public sealed class DeepOptimizationRegressionTests
                 ServerHealthStore.Record(e1, ServerHealthVerdict.Healthy);
                 using (ServerHealthStore.BeginBatch())
                 {
-                    ServerHealthStore.Record(e2, ServerHealthVerdict.PortUnreachable);
+                    ServerHealthStore.Record(e2, ServerHealthVerdict.ProtocolHandshakeBlockedLikely);
                 }
 
                 // Inner batch dispose must not flush before the outer batch finishes.
                 Assert.False(File.Exists(storeFile));
                 Assert.Equal(ServerHealthVerdict.Healthy, ServerHealthStore.GetFresh(e1));
-                Assert.Equal(ServerHealthVerdict.PortUnreachable, ServerHealthStore.GetFresh(e2));
+                Assert.Equal(ServerHealthVerdict.ProtocolHandshakeBlockedLikely, ServerHealthStore.GetFresh(e2));
             }
 
             Assert.True(File.Exists(storeFile));
@@ -56,7 +56,7 @@ public sealed class DeepOptimizationRegressionTests
 
             ServerHealthStore.ResetForTests();
             Assert.Equal(ServerHealthVerdict.Healthy, ServerHealthStore.GetFresh(e1));
-            Assert.Equal(ServerHealthVerdict.PortUnreachable, ServerHealthStore.GetFresh(e2));
+            Assert.Equal(ServerHealthVerdict.ProtocolHandshakeBlockedLikely, ServerHealthStore.GetFresh(e2));
         }
         finally
         {
