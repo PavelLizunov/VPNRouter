@@ -35,7 +35,7 @@ public class StopCommand : Command
         Refused
     }
 
-    protected override int Execute(CommandContext context, CancellationToken cancellationToken)
+    public override int Execute(CommandContext context, CancellationToken cancellationToken)
     {
         RunState? observed;
         try
