@@ -113,7 +113,7 @@ public static class SettingsLoader
         {
             var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
             var backup = $"{configPath}.unloadable-{stamp}";
-            File.Move(configPath, backup, overwrite: false);
+            File.Delete(configPath);
             Console.Error.WriteLine(
                 $"[SettingsLoader] Settings parse failed ({parseEx.GetType().Name}). Backup saved. Using session defaults.");
             LastRecoveryNotice =

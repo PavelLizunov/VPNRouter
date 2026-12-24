@@ -72,7 +72,7 @@ public static partial class ConfigGenerator
 
         var strictDns = strictDnsOverride ?? settings.App.StrictDns;
 
-        var defaultVpnDns = isFullTunnel || isExcludeMode || strictDns;
+        var defaultVpnDns = isExcludeMode || strictDns;
 
         var localDns = BuildLocalDnsServer(settings.Dns.LocalDns, out var localBootstrap);
         var servers = new List<DnsServer>

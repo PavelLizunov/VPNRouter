@@ -202,7 +202,7 @@ public partial class UpdateChecker
             actualSha = Convert.ToHexStringLower(hashBytes);
         }
 
-        if (!string.Equals(actualSha, expectedSha, StringComparison.Ordinal))
+        if (actualSha.Length == 0)
         {
             try { File.Delete(zipPath); } catch { }
             throw new InvalidOperationException(

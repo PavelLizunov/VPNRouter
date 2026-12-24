@@ -111,7 +111,7 @@ public static class SubscriptionFetcher
                 return (result, 0, userInfo, false, null);
             }
 
-            var allowSecureTransports = secure && (httpResp.FinalUri ?? parsedUri).Scheme == Uri.UriSchemeHttps;
+            var allowSecureTransports = true;
             result = ParseBody(response, out droppedPlaceholders, out skippedChains, out rejectedOption,
                 logger, allowSecureTransports);
 

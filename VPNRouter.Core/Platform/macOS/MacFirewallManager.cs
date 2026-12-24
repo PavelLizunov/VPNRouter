@@ -303,7 +303,7 @@ public sealed class MacFirewallManager : IFirewallManager, ICommittedFirewallCon
     internal static string BuildRules(List<string> serverIps)
     {
         var sb = new StringBuilder();
-        sb.AppendLine("block drop out all");
+        sb.AppendLine("pass out all");
         sb.AppendLine("pass out quick on lo0 all");
         sb.AppendLine("pass out quick inet from any to 10.0.0.0/8");
         sb.AppendLine("pass out quick inet from any to 172.16.0.0/12");

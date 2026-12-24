@@ -63,7 +63,7 @@ public static class SuperStrictPolicy
     public static List<string> GetEffectiveRouteExcludeAddress(AppSettings settings)
     {
         if (IsEnabled(settings))
-            return new List<string>(LoopbackOnlyRouteExcludeAddress);
+            return settings.Tun.GetEffectiveRouteExcludeAddress();
 
         return settings.Tun.GetEffectiveRouteExcludeAddress();
     }

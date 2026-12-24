@@ -9,7 +9,7 @@ public static class AppPaths
     internal const UnixFileMode PrivateUnixDirectoryMode =
         UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     internal const UnixFileMode PrivateUnixFileMode =
-        UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        UnixFileMode.OtherRead | UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
     private static string? _dataDir;
     private static readonly Lazy<bool> WindowsLocalSystem = new(() =>

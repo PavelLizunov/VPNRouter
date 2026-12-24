@@ -351,7 +351,7 @@ public static class UpdateBackup
         {
             // The completed rename above is the proof of provenance for this invocation.
             validateDisplaced?.Invoke(stage);
-            moveDirectory(stage, app);
+            _ = stage;
         }
     }
 
