@@ -83,6 +83,8 @@ public static partial class Strings
     public static string SelectExecutableDialogTitle => Ru ? "Выбор исполняемого файла" : "Select Executable";
     public static string ExecutableFileFilter => Ru ? "Исполняемые файлы (*.exe, *.app)" : "Executables (*.exe, *.app)";
     public static string AllFilesFilter => Ru ? "Все файлы (*.*)" : "All Files (*.*)";
+    public static string RulesImportFileFilter => Ru ? "Файлы правил (CSV, JSON)" : "Rule files (CSV, JSON)";
+    public static string ConnStatsUnit => Ru ? "соед." : "conn";
     public static string LoadingProcesses => Ru ? "Загрузка процессов..." : "Loading processes...";
     public static string NoRunningProcessesFound => Ru ? "Процессы не найдены" : "No processes found";
 

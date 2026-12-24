@@ -60,41 +60,51 @@ public static class TcpTlsProbe
 
     public static Func<int?> OutboundInterfaceIndex { get; set; } = DefaultOutboundInterfaceIndex;
 
-    private static DateTime _tunnelCheckedAt = DateTime.MinValue;
+    private static readonly object _tunnelCacheGate = new();
+    private static long _tunnelCheckedAtMs;
     private static bool _tunnelCached;
-    private static DateTime _ifaceCheckedAt = DateTime.MinValue;
+    private static readonly object _ifaceCacheGate = new();
+    private static long _ifaceCheckedAtMs;
     private static int? _ifaceCached;
 
     private static bool DefaultIsTunnelActive()
     {
-        var now = DateTime.UtcNow;
-        if ((now - _tunnelCheckedAt).TotalSeconds < 2) return _tunnelCached;
-        bool active;
-        try
+        lock (_tunnelCacheGate)
         {
-            active = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n =>
-                n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up &&
-                n.Name.Equals("VPNRouter-TUN", StringComparison.OrdinalIgnoreCase));
+            var nowMs = Environment.TickCount64;
+            if (_tunnelCheckedAtMs != 0 && (nowMs - _tunnelCheckedAtMs) < 2000)
+                return _tunnelCached;
+            bool active;
+            try
+            {
+                active = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().Any(n =>
+                    n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up &&
+                    n.Name.Equals("VPNRouter-TUN", StringComparison.OrdinalIgnoreCase));
+            }
+            catch
+            {
+                active = false;
+            }
+            _tunnelCached = active;
+            _tunnelCheckedAtMs = Environment.TickCount64;
+            return active;
         }
-        catch
-        {
-            active = false;
-        }
-        _tunnelCached = active;
-        _tunnelCheckedAt = now;
-        return active;
     }
 
     private static int? DefaultOutboundInterfaceIndex()
     {
-        var now = DateTime.UtcNow;
-        if ((now - _ifaceCheckedAt).TotalSeconds < 5) return _ifaceCached;
-        int? index = null;
-        try { index = NetworkInterfaceDetector.GetInternetInterfaceIndex("VPNRouter-TUN", Logger); }
-        catch { index = null; }
-        _ifaceCached = index;
-        _ifaceCheckedAt = now;
-        return index;
+        lock (_ifaceCacheGate)
+        {
+            var nowMs = Environment.TickCount64;
+            if (_ifaceCheckedAtMs != 0 && (nowMs - _ifaceCheckedAtMs) < 5000)
+                return _ifaceCached;
+            int? index = null;
+            try { index = NetworkInterfaceDetector.GetInternetInterfaceIndex("VPNRouter-TUN", Logger); }
+            catch { index = null; }
+            _ifaceCached = index;
+            _ifaceCheckedAtMs = Environment.TickCount64;
+            return index;
+        }
     }
 
     // A probe socket; bound to the physical interface when the tunnel is up and Windows lets us (IP_UNICAST_IF = 31, index in network order).

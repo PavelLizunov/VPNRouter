@@ -109,6 +109,9 @@ public final class VpnRouterService extends VpnService {
     private static final int NOTIFICATION_ID = 100;
     private static final String NOTIFICATION_CHANNEL_ID = "vpnrouter_tunnel";
     private static final String LOG_TAG = "VpnRouter";
+    private static final java.util.concurrent.atomic.AtomicBoolean JAVA_CRASH_HANDLER_INSTALLED =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private static volatile File crashFilesDir;
 
     private static final String PREFS_NAME = "vpnrouter_settings";
     private static final String KEY_LAST_GOOD_CONFIG = "last_good_config_json";
@@ -329,24 +332,40 @@ public final class VpnRouterService extends VpnService {
 
     private void installJavaUncaughtHandler() {
         try {
+            Context appContext = getApplicationContext();
+            File dir = appContext != null ? appContext.getFilesDir() : getFilesDir();
+            if (dir != null) {
+                crashFilesDir = dir;
+            }
+            if (!JAVA_CRASH_HANDLER_INSTALLED.compareAndSet(false, true)) {
+                return;
+            }
             final Thread.UncaughtExceptionHandler previous =
                     Thread.getDefaultUncaughtExceptionHandler();
-            Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
-                @Override
-                public void uncaughtException(Thread thread, Throwable throwable) {
-                    try {
-                        writeJavaCrashReport(thread, throwable);
-                    } catch (Throwable t) {
-                        Log.w(LOG_TAG, "AND-CRASH-HOOK: writeJavaCrashReport threw: " + t.getMessage());
-                    }
-                    if (previous != null) {
-                        previous.uncaughtException(thread, throwable);
-                    }
-                }
-            });
+            Thread.setDefaultUncaughtExceptionHandler(new JavaCrashHandler(previous));
             Log.i(LOG_TAG, "AND-CRASH-HOOK: Java uncaught-handler installed");
         } catch (Exception e) {
             Log.w(LOG_TAG, "AND-CRASH-HOOK: install failed: " + e.getMessage());
+        }
+    }
+
+    private static final class JavaCrashHandler implements Thread.UncaughtExceptionHandler {
+        private final Thread.UncaughtExceptionHandler previous;
+
+        JavaCrashHandler(Thread.UncaughtExceptionHandler previous) {
+            this.previous = previous;
+        }
+
+        @Override
+        public void uncaughtException(Thread thread, Throwable throwable) {
+            try {
+                writeJavaCrashReport(crashFilesDir, thread, throwable);
+            } catch (Throwable t) {
+                Log.w(LOG_TAG, "AND-CRASH-HOOK: writeJavaCrashReport threw: " + t.getMessage());
+            }
+            if (previous != null) {
+                previous.uncaughtException(thread, throwable);
+            }
         }
     }
 
@@ -395,9 +414,8 @@ public final class VpnRouterService extends VpnService {
         }
     }
 
-    private void writeJavaCrashReport(Thread thread, Throwable throwable) {
+    private static void writeJavaCrashReport(File filesDir, Thread thread, Throwable throwable) {
         try {
-            File filesDir = getFilesDir();
             if (filesDir == null) return;
             File crashesDir = new File(filesDir, "crashes");
             if (!crashesDir.exists() && !crashesDir.mkdirs()) {

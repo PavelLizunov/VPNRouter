@@ -2,6 +2,7 @@ using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 using VPNRouter.App.ViewModels;
 
 namespace VPNRouter.App.Views.Pages;
@@ -13,14 +14,20 @@ public partial class ServersPage : UserControl
     public ServersPage()
     {
         InitializeComponent();
-        DataContextChanged += OnDataContextChanged;
+        AttachedToVisualTree += (_, _) => Bind(DataContext as MainWindowViewModel);
+        DetachedFromVisualTree += (_, _) => Bind(null);
+        DataContextChanged += (_, _) =>
+        {
+            if (this.IsAttachedToVisualTree()) Bind(DataContext as MainWindowViewModel);
+        };
     }
 
-    private void OnDataContextChanged(object? sender, System.EventArgs e)
+    private void Bind(MainWindowViewModel? vm)
     {
+        if (ReferenceEquals(_subscribedVm, vm)) return;
         if (_subscribedVm is not null)
             _subscribedVm.ActiveServerChanged -= OnActiveServerChanged;
-        _subscribedVm = DataContext as MainWindowViewModel;
+        _subscribedVm = vm;
         if (_subscribedVm is not null)
             _subscribedVm.ActiveServerChanged += OnActiveServerChanged;
     }

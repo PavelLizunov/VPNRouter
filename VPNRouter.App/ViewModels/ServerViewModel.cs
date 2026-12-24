@@ -109,6 +109,9 @@ public partial class ServerViewModel : ViewModelBase
         _                                      => "○"
     };
 
+    private static readonly IBrush FallbackMutedBrush =
+        new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0x94, 0xA0, 0xB2));
+
     public IBrush StatusDotBrush
     {
         get
@@ -124,7 +127,7 @@ public partial class ServerViewModel : ViewModelBase
                 ServerProbeStatus.SkippedNotApplicable => "TextMutedBrush",
                 _                                      => "TextMutedBrush"
             };
-            return LookupBrush(key) ?? new SolidColorBrush(Color.FromRgb(0x94, 0xA0, 0xB2));
+            return LookupBrush(key) ?? FallbackMutedBrush;
         }
     }
 

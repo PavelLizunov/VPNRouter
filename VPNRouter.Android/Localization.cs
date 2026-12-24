@@ -788,6 +788,8 @@ internal static class Localization
     public static string SubsRemoveConfirm => global::VPNRouter.Core.Localization.Strings.SubsRemoveConfirm;
     public static string SubsNeverRefreshed => global::VPNRouter.Core.Localization.Strings.SubsNeverRefreshed;
     public static string SubsServersFormat => global::VPNRouter.Core.Localization.Strings.SubsServersFormat;
+    public static string SmpKindServers(int n) => global::VPNRouter.Core.Localization.Strings.SmpKindServers(n);
+    public static string ConnStatsUnit => global::VPNRouter.Core.Localization.Strings.ConnStatsUnit;
     public static string SubsRefreshing => global::VPNRouter.Core.Localization.Strings.SubsRefreshing;
     public static string SubsRefreshFailed => global::VPNRouter.Core.Localization.Strings.SubsRefreshFailed;
     public static string SubsRefreshAllDone => global::VPNRouter.Core.Localization.Strings.SubsRefreshAllDone;

@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using VPNRouter.App.Localization;
 using VPNRouter.Core.Services;
 
 namespace VPNRouter.App.ViewModels;
@@ -102,7 +103,7 @@ public partial class MainWindowViewModel
                     {
                         var dRate = Math.Max(0, snap.TotalDownloadBytes - _statsPrevDown) / dt;
                         var uRate = Math.Max(0, snap.TotalUploadBytes - _statsPrevUp) / dt;
-                        ConnectionStatsText = $"↓ {HumanRate(dRate)}   ↑ {HumanRate(uRate)}   · {snap.ActiveCount} conn";
+                        ConnectionStatsText = $"↓ {HumanRate(dRate)}   ↑ {HumanRate(uRate)}   · {snap.ActiveCount} {Strings.ConnStatsUnit}";
                     }
                 }
                 else
@@ -161,12 +162,13 @@ public partial class MainWindowViewModel
         RestoreConnectedStatus();
     }
 
+    private static readonly string[] RateUnits = { "B", "KB", "MB", "GB" };
+
     private static string HumanRate(double bytesPerSec)
     {
-        string[] u = { "B", "KB", "MB", "GB" };
         double v = bytesPerSec; int i = 0;
-        while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; }
+        while (v >= 1024 && i < RateUnits.Length - 1) { v /= 1024; i++; }
         return (i >= 2 ? v.ToString("0.0", CultureInfo.InvariantCulture)
-                       : v.ToString("0", CultureInfo.InvariantCulture)) + " " + u[i] + "/s";
+                       : v.ToString("0", CultureInfo.InvariantCulture)) + " " + RateUnits[i] + "/s";
     }
 }
