@@ -114,6 +114,9 @@ public partial class ServerViewModel : ViewModelBase
         _                                      => "○"
     };
 
+    private static readonly IBrush FallbackMutedBrush =
+        new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0x94, 0xA0, 0xB2));
+
     public IBrush StatusDotBrush
     {
         get
@@ -129,7 +132,7 @@ public partial class ServerViewModel : ViewModelBase
                 ServerProbeStatus.SkippedNotApplicable => "TextMutedBrush",
                 _                                      => "TextMutedBrush"
             };
-            return LookupBrush(key) ?? new SolidColorBrush(Color.FromRgb(0x94, 0xA0, 0xB2));
+            return LookupBrush(key) ?? FallbackMutedBrush;
         }
     }
 
@@ -398,11 +401,44 @@ public partial class ServerViewModel : ViewModelBase
 
     public string DisplayName => string.IsNullOrEmpty(Name) ? Server : Name;
 
+    private string? _cachedExplicitCountryName;
+    private string _cachedExplicitCountryCode = string.Empty;
+    private string? _cachedIpCountryServer;
+    private string _cachedIpCountryCode = string.Empty;
+
+    private string ExplicitCountryCode
+    {
+        get
+        {
+            var name = Name;
+            if (!string.Equals(_cachedExplicitCountryName, name, StringComparison.Ordinal))
+            {
+                _cachedExplicitCountryName = name;
+                _cachedExplicitCountryCode = ServerCountryFlags.Code(name);
+            }
+            return _cachedExplicitCountryCode;
+        }
+    }
+
+    private string IpCountryCode
+    {
+        get
+        {
+            var server = Server;
+            if (!string.Equals(_cachedIpCountryServer, server, StringComparison.Ordinal))
+            {
+                _cachedIpCountryServer = server;
+                _cachedIpCountryCode = BundledServerIpCountry.Code(server);
+            }
+            return _cachedIpCountryCode;
+        }
+    }
+
     public string SimpleDisplayName => ServerCountryFlags.DisplayName(DisplayName);
-    public string CountryCode => ServerCountryFlags.Code(Name) is { Length: > 0 } explicitCode
-        ? explicitCode : BundledServerIpCountry.Code(Server);
-    public string CountryFlagTooltip => ServerCountryFlags.Code(Name) is { Length: > 0 } explicitCode
-        ? explicitCode : CoreStrings.SmpServerCountryByIp(CountryCode);
+    public string CountryCode => ExplicitCountryCode is { Length: > 0 } explicitCode
+        ? explicitCode : IpCountryCode;
+    public string CountryFlagTooltip => ExplicitCountryCode is { Length: > 0 } explicitCode
+        ? explicitCode : CoreStrings.SmpServerCountryByIp(IpCountryCode);
     public string SimpleLocation => CountryCode is { Length: > 0 } country
         ? $"{ServerCountryFlags.CountryName(country)} · {Endpoint}" : Endpoint;
     public IImage? CountryFlag => ServerCountryFlags.Flag(CountryCode);
@@ -558,6 +594,17 @@ public partial class ServerViewModel : ViewModelBase
         foreach (var group in list.GroupBy(v => v.SubscriptionId ?? string.Empty, StringComparer.Ordinal))
         {
             var members = group.ToList();
+            var byOutboundId = new System.Collections.Generic.Dictionary<string, (ServerViewModel? First, int Count)>(StringComparer.Ordinal);
+            foreach (var m in members)
+            {
+                var id = m._originalEntry?.OutboundId;
+                if (string.IsNullOrEmpty(id)) continue;
+                if (byOutboundId.TryGetValue(id, out var existing))
+                    byOutboundId[id] = (existing.First, existing.Count + 1);
+                else
+                    byOutboundId[id] = (m, 1);
+            }
+
             foreach (var v in members)
             {
                 var detour = v._originalEntry?.DetourVia;
@@ -567,13 +614,39 @@ public partial class ServerViewModel : ViewModelBase
 
                 if (!string.IsNullOrWhiteSpace(detour))
                 {
-                    var matches = members.Where(other =>
-                        !ReferenceEquals(other, v) &&
-                        other._originalEntry != null &&
-                        string.Equals(other._originalEntry.OutboundId, detour, StringComparison.Ordinal)).ToList();
-                    if (matches.Count == 1)
+                    ServerViewModel? uniqueMatch = null;
+                    if (byOutboundId.TryGetValue(detour, out var bucket))
                     {
-                        var hop = matches[0]._originalEntry!;
+                        var effectiveCount = bucket.Count;
+                        var selfMatches = v._originalEntry != null &&
+                            string.Equals(v._originalEntry.OutboundId, detour, StringComparison.Ordinal);
+                        if (selfMatches) effectiveCount--;
+
+                        if (effectiveCount == 1)
+                        {
+                            if (!ReferenceEquals(bucket.First, v))
+                            {
+                                uniqueMatch = bucket.First;
+                            }
+                            else
+                            {
+                                foreach (var other in members)
+                                {
+                                    if (!ReferenceEquals(other, v) &&
+                                        other._originalEntry != null &&
+                                        string.Equals(other._originalEntry.OutboundId, detour, StringComparison.Ordinal))
+                                    {
+                                        uniqueMatch = other;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (uniqueMatch != null)
+                    {
+                        var hop = uniqueMatch._originalEntry!;
                         if (hop.IsTurnRelay)
                         {
                             hasTurnRelay = true;

@@ -17,6 +17,10 @@ public partial class MainWindowViewModel
 
     private int _runtimeSkipRemaining;
 
+    private int _runtimePollInFlight;
+
+    private long _runtimePollVersion;
+
     private static readonly IBrush FallbackRunningBrush =
         new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0x16, 0xA3, 0x4A));
     private static readonly IBrush FallbackFailedBrush =
@@ -79,11 +83,59 @@ public partial class MainWindowViewModel
 
         _runtimeStatusTimer = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (_, _) =>
         {
-            UpdateRuntimeStatus();
+            ScheduleRuntimeStatusPoll();
             DropStaleExitCheck();
             MaybePollConnStats();
         });
         _runtimeStatusTimer.Start();
+    }
+
+    private void ScheduleRuntimeStatusPoll()
+    {
+        if (_disposed) return;
+        if (_runtimeSkipRemaining > 0)
+        {
+            _runtimeSkipRemaining--;
+            return;
+        }
+        if (Interlocked.CompareExchange(ref _runtimePollInFlight, 1, 0) != 0)
+            return;
+
+        bool isHidden;
+        try
+        {
+            var window = GetMainWindow();
+            isHidden = window != null && (!window.IsVisible || window.WindowState == WindowState.Minimized);
+        }
+        catch
+        {
+            isHidden = false;
+        }
+
+        var version = Interlocked.Increment(ref _runtimePollVersion);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var vpnRunning = RuntimeStatusDetector.IsVpnRunning();
+                var zapretRunning = RuntimeStatusDetector.IsZapretRunning();
+                var zapret2Running = RuntimeStatusDetector.IsZapret2Running();
+                Dispatcher.UIThread.Post(() =>
+                {
+                    try
+                    {
+                        if (!_disposed && version == Volatile.Read(ref _runtimePollVersion))
+                            ApplyRuntimeStatusSnapshot(isHidden, vpnRunning, zapretRunning, zapret2Running);
+                    }
+                    catch { }
+                });
+            }
+            catch { }
+            finally
+            {
+                Volatile.Write(ref _runtimePollInFlight, 0);
+            }
+        });
     }
 
     private void UpdateRuntimeStatus()
@@ -96,6 +148,8 @@ public partial class MainWindowViewModel
                 return;
             }
 
+            Interlocked.Increment(ref _runtimePollVersion);
+
             var window = GetMainWindow();
             var isHidden = window != null && (!window.IsVisible || window.WindowState == WindowState.Minimized);
 
@@ -103,56 +157,61 @@ public partial class MainWindowViewModel
             var zapretRunning = RuntimeStatusDetector.IsZapretRunning();
             var zapret2Running = RuntimeStatusDetector.IsZapret2Running();
 
-            var tgProxyRunning = false;
-#if PLATFORM_WINDOWS
-            var proxy = Volatile.Read(ref _tgProxy);
-            tgProxyRunning = proxy?.IsRunning == true;
-#endif
-
-            if (isHidden)
-            {
-                _runtimeSkipRemaining = 14;
-            }
-            else if (vpnRunning || zapretRunning || zapret2Running || tgProxyRunning)
-            {
-                _runtimeIdleStreak = 0;
-                _runtimeSkipRemaining = 0;
-            }
-            else
-            {
-                _runtimeIdleStreak++;
-                _runtimeSkipRemaining = _runtimeIdleStreak switch
-                {
-                    < 3   => 0,
-                    < 6   => 1,
-                    < 12  => 2,
-                    _      => 3,
-                };
-            }
-
-            var nextVpn      = vpnRunning    ? ComponentRuntimeStatus.Running : ComponentRuntimeStatus.Idle;
-            var nextTgProxy  = tgProxyRunning? ComponentRuntimeStatus.Running : ComponentRuntimeStatus.Idle;
-
-            if (VpnRuntimeStatus != ComponentRuntimeStatus.Failed || nextVpn == ComponentRuntimeStatus.Running)
-                VpnRuntimeStatus = nextVpn;
-
-            SyncZapretWithRuntime(zapretRunning);
-            SyncZapret2WithRuntime(zapret2Running);
-
-            if (TgProxyRuntimeStatus != ComponentRuntimeStatus.Failed || nextTgProxy == ComponentRuntimeStatus.Running)
-                TgProxyRuntimeStatus = nextTgProxy;
-
-            SyncConnectedWithVpnRuntime(vpnRunning);
-
-            if ((DateTime.UtcNow - _lastSkiaPurgeAt).TotalSeconds >= 60)
-            {
-                _lastSkiaPurgeAt = DateTime.UtcNow;
-                try { SkiaSharp.SKGraphics.PurgeAllCaches(); }
-                catch { }
-            }
+            ApplyRuntimeStatusSnapshot(isHidden, vpnRunning, zapretRunning, zapret2Running);
         }
         catch
         {
+        }
+    }
+
+    private void ApplyRuntimeStatusSnapshot(bool isHidden, bool vpnRunning, bool zapretRunning, bool zapret2Running)
+    {
+        var tgProxyRunning = false;
+#if PLATFORM_WINDOWS
+        var proxy = Volatile.Read(ref _tgProxy);
+        tgProxyRunning = proxy?.IsRunning == true;
+#endif
+
+        if (isHidden)
+        {
+            _runtimeSkipRemaining = 14;
+        }
+        else if (vpnRunning || zapretRunning || zapret2Running || tgProxyRunning)
+        {
+            _runtimeIdleStreak = 0;
+            _runtimeSkipRemaining = 0;
+        }
+        else
+        {
+            _runtimeIdleStreak++;
+            _runtimeSkipRemaining = _runtimeIdleStreak switch
+            {
+                < 3   => 0,
+                < 6   => 1,
+                < 12  => 2,
+                _      => 3,
+            };
+        }
+
+        var nextVpn      = vpnRunning    ? ComponentRuntimeStatus.Running : ComponentRuntimeStatus.Idle;
+        var nextTgProxy  = tgProxyRunning? ComponentRuntimeStatus.Running : ComponentRuntimeStatus.Idle;
+
+        if (VpnRuntimeStatus != ComponentRuntimeStatus.Failed || nextVpn == ComponentRuntimeStatus.Running)
+            VpnRuntimeStatus = nextVpn;
+
+        SyncZapretWithRuntime(zapretRunning);
+        SyncZapret2WithRuntime(zapret2Running);
+
+        if (TgProxyRuntimeStatus != ComponentRuntimeStatus.Failed || nextTgProxy == ComponentRuntimeStatus.Running)
+            TgProxyRuntimeStatus = nextTgProxy;
+
+        SyncConnectedWithVpnRuntime(vpnRunning);
+
+        if ((DateTime.UtcNow - _lastSkiaPurgeAt).TotalSeconds >= 60)
+        {
+            _lastSkiaPurgeAt = DateTime.UtcNow;
+            try { SkiaSharp.SKGraphics.PurgeAllCaches(); }
+            catch { }
         }
     }
 

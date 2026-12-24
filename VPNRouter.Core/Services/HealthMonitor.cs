@@ -316,6 +316,11 @@ public class HealthMonitor : IDisposable
             Timeout.Infinite);
         var oldTimer = System.Threading.Interlocked.Exchange(ref _debounceTimer, newTimer);
         oldTimer?.Dispose();
+        if (_isStopping || _disposed)
+        {
+            if (ReferenceEquals(System.Threading.Interlocked.CompareExchange(ref _debounceTimer, null, newTimer), newTimer))
+                newTimer.Dispose();
+        }
     }
 
     private void OnHealthTick(object? state)

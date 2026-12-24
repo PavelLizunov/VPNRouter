@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using VPNRouter.App.Localization;
 using VPNRouter.App.ViewModels;
 
@@ -33,18 +34,24 @@ public partial class ApplicationsPage : UserControl
     public ApplicationsPage()
     {
         InitializeComponent();
-        DataContextChanged += OnDataContextChanged;
+        AttachedToVisualTree += (_, _) => Bind(DataContext as MainWindowViewModel);
+        DetachedFromVisualTree += (_, _) => Bind(null);
+        DataContextChanged += (_, _) =>
+        {
+            if (this.IsAttachedToVisualTree()) Bind(DataContext as MainWindowViewModel);
+        };
         Loaded += (_, _) => UpdateLocalizedStrings();
     }
 
-    private void OnDataContextChanged(object? sender, EventArgs e)
+    private void Bind(MainWindowViewModel? vm)
     {
+        if (ReferenceEquals(_subscribedVm, vm)) return;
         if (_subscribedVm != null)
         {
             _subscribedVm.PropertyChanged -= OnVmPropertyChanged;
         }
 
-        _subscribedVm = DataContext as MainWindowViewModel;
+        _subscribedVm = vm;
         if (_subscribedVm != null)
         {
             _subscribedVm.PropertyChanged += OnVmPropertyChanged;

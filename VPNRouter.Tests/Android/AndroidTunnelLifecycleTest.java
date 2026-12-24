@@ -31,6 +31,7 @@ public final class AndroidTunnelLifecycleTest {
         onlyTheSessionWithAnOpenDescriptorIsReady();
         lateTunWaitsForMainClose();
         statsReconnectOnlyForTheCurrentGeneration();
+        javaUncaughtHandlerInstalledOnceWithoutServiceCapture();
     }
 
     private static void reportsRequireAnExplicitLocalChoice() throws IOException {
@@ -905,6 +906,24 @@ public final class AndroidTunnelLifecycleTest {
         stats.stop();
         require(!stats.acceptStatus(f.generation, 400) && !stats.hasRecentStatus(400)
                 && f.disconnects == f.starts, "stats survived stop");
+    }
+
+    private static void javaUncaughtHandlerInstalledOnceWithoutServiceCapture() throws IOException {
+        Path android = Path.of(System.getenv().getOrDefault("GITHUB_WORKSPACE", "."), "VPNRouter.Android");
+        String service = Files.readString(android.resolve("VpnRouterService.java"));
+        String install = service.substring(service.indexOf("private void installJavaUncaughtHandler()"),
+                service.indexOf("private void initScreenStateReceiver()"));
+        requireOrdered(install,
+                "getApplicationContext()",
+                "crashFilesDir = dir;",
+                "if (!JAVA_CRASH_HANDLER_INSTALLED.compareAndSet(false, true))",
+                "new JavaCrashHandler(previous)",
+                "private static final class JavaCrashHandler implements Thread.UncaughtExceptionHandler",
+                "writeJavaCrashReport(crashFilesDir, thread, throwable);");
+        require(!install.contains("new Thread.UncaughtExceptionHandler()"),
+                "uncaught handler must be a static class so it never captures VpnRouterService.this");
+        require(service.contains("private static void writeJavaCrashReport(File filesDir, Thread thread, Throwable throwable)"),
+                "writeJavaCrashReport must be static and avoid holding a service reference");
     }
 
     private static void await(CountDownLatch latch) {

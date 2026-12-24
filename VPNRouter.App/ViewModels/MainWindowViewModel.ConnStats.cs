@@ -170,12 +170,13 @@ public partial class MainWindowViewModel
         RestoreConnectedStatus();
     }
 
+    private static readonly string[] RateUnits = { "B", "KB", "MB", "GB" };
+
     private static string HumanRate(double bytesPerSec)
     {
-        string[] u = { "B", "KB", "MB", "GB" };
         double v = bytesPerSec; int i = 0;
-        while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; }
+        while (v >= 1024 && i < RateUnits.Length - 1) { v /= 1024; i++; }
         return (i >= 2 ? v.ToString("0.0", CultureInfo.InvariantCulture)
-                       : v.ToString("0", CultureInfo.InvariantCulture)) + " " + u[i] + "/s";
+                       : v.ToString("0", CultureInfo.InvariantCulture)) + " " + RateUnits[i] + "/s";
     }
 }

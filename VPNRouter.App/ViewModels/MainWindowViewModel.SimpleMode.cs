@@ -82,6 +82,11 @@ public partial class MainWindowViewModel
 
     public string SmpConnectButtonText => IsConnected ? Strings.SmpStopVpn : Strings.SmpStartVpn;
 
+    private static readonly IBrush SmpFallbackDangerBrush =
+        new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26));
+    private static readonly IBrush SmpFallbackAccentBrush =
+        new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0x0E, 0xA5, 0xE9));
+
     public IBrush SmpConnectButtonBrush
     {
         get
@@ -92,9 +97,7 @@ public partial class MainWindowViewModel
                 app.Resources.TryGetResource(key, app.ActualThemeVariant, out var res) &&
                 res is IBrush brush)
                 return brush;
-            return IsConnected
-                ? new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26))
-                : new SolidColorBrush(Color.FromRgb(0x0E, 0xA5, 0xE9));
+            return IsConnected ? SmpFallbackDangerBrush : SmpFallbackAccentBrush;
         }
     }
 
@@ -375,6 +378,13 @@ public partial class MainWindowViewModel
         NetworkInterface.GetAllNetworkInterfaces().Select(iface =>
             (iface.Name, (Func<string>)(() => DescribeAutoPickInterface(iface))));
 
+    private static readonly TimeSpan WindowsAutoPickUplinkCacheTtl = TimeSpan.FromSeconds(10);
+    private NicSnapshot? _cachedWindowsAutoPickUplink;
+    private long _cachedWindowsAutoPickUplinkGeneration = -1;
+    private long _cachedWindowsAutoPickUplinkAt;
+    private string? _cachedWindowsAutoPickUplinkTun;
+    internal Func<string, NicSnapshot?>? WindowsAutoPickUplinkReader { get; set; }
+
     internal (ServerViewModel Row, int LatencyMs)? AutoPickResult =>
         _autoPickResult is { } result && ReferenceEquals(result.Row, SelectedSubscriptionServer) &&
         result.Measurement.Intent == ConnectionIntent.Normalize(_settings.App.ConnectionIntent) &&
@@ -383,8 +393,38 @@ public partial class MainWindowViewModel
         AutoPickCache(result.Row) == result.Cache && IsAutoPickCacheAvailable(RejectionJournal, result.Cache)
             ? (result.Row, result.Measurement.LatencyMs) : null;
 
-    private NicSnapshot? ReadWindowsAutoPickUplink() =>
-        NetworkInterfaceDetector.GetUnambiguousProbeInterface(ConfigGenerator.GetTunInterfaceName(_settings.Tun), _logger);
+    private NicSnapshot? ReadWindowsAutoPickUplink(bool forceRefresh = false)
+    {
+        var tunName = ConfigGenerator.GetTunInterfaceName(_settings.Tun);
+        var generation = Interlocked.Read(ref _autoPickNetworkGeneration);
+        lock (_autoPickNetworkGate)
+        {
+            if (!forceRefresh &&
+                _cachedWindowsAutoPickUplinkAt != 0 &&
+                _cachedWindowsAutoPickUplinkGeneration == generation &&
+                string.Equals(_cachedWindowsAutoPickUplinkTun, tunName, StringComparison.OrdinalIgnoreCase) &&
+                Stopwatch.GetElapsedTime(_cachedWindowsAutoPickUplinkAt) < WindowsAutoPickUplinkCacheTtl)
+            {
+                return _cachedWindowsAutoPickUplink;
+            }
+        }
+
+        var snapshot = WindowsAutoPickUplinkReader != null
+            ? WindowsAutoPickUplinkReader(tunName)
+            : NetworkInterfaceDetector.GetUnambiguousProbeInterface(tunName, _logger);
+
+        lock (_autoPickNetworkGate)
+        {
+            if (generation == Interlocked.Read(ref _autoPickNetworkGeneration))
+            {
+                _cachedWindowsAutoPickUplink = snapshot;
+                _cachedWindowsAutoPickUplinkGeneration = generation;
+                _cachedWindowsAutoPickUplinkTun = tunName;
+                _cachedWindowsAutoPickUplinkAt = Stopwatch.GetTimestamp();
+            }
+        }
+        return snapshot;
+    }
 
     private bool IsCurrentAutoPickNetwork(long generation, NicSnapshot? uplink) =>
         generation == Interlocked.Read(ref _autoPickNetworkGeneration) &&
@@ -392,9 +432,9 @@ public partial class MainWindowViewModel
 
     private void WatchAutoPickNetwork()
     {
-        if (_autoPickNetworkWatching) return;
         lock (_autoPickNetworkGate)
         {
+            if (_autoPickNetworkWatching) return;
             NetworkChange.NetworkAddressChanged += OnAutoPickNetworkChanged;
             NetworkChange.NetworkAvailabilityChanged += OnAutoPickAvailabilityChanged;
             _autoPickUplinkState = ReadAutoPickUplinkState();
@@ -404,10 +444,14 @@ public partial class MainWindowViewModel
 
     private void StopWatchingAutoPickNetwork()
     {
-        if (!_autoPickNetworkWatching) return;
-        NetworkChange.NetworkAddressChanged -= OnAutoPickNetworkChanged;
-        NetworkChange.NetworkAvailabilityChanged -= OnAutoPickAvailabilityChanged;
-        _autoPickNetworkWatching = false;
+        lock (_autoPickNetworkGate)
+        {
+            _cachedWindowsAutoPickUplinkAt = 0;
+            if (!_autoPickNetworkWatching) return;
+            NetworkChange.NetworkAddressChanged -= OnAutoPickNetworkChanged;
+            NetworkChange.NetworkAvailabilityChanged -= OnAutoPickAvailabilityChanged;
+            _autoPickNetworkWatching = false;
+        }
     }
 
     private void OnAutoPickAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs args) => ObserveAutoPickNetworkChange();
@@ -445,6 +489,7 @@ public partial class MainWindowViewModel
             var current = ReadAutoPickUplinkState();
             if (current != null && current == _autoPickUplinkState) return;
             _autoPickUplinkState = current;
+            _cachedWindowsAutoPickUplinkAt = 0;
             Interlocked.Increment(ref _autoPickNetworkGeneration);
         }
         NotifyAutoPickNetworkChanged();
@@ -453,7 +498,10 @@ public partial class MainWindowViewModel
     internal void InvalidateAutoPickNetwork()
     {
         lock (_autoPickNetworkGate)
+        {
+            _cachedWindowsAutoPickUplinkAt = 0;
             Interlocked.Increment(ref _autoPickNetworkGeneration);
+        }
         NotifyAutoPickNetworkChanged();
     }
 
@@ -510,7 +558,7 @@ public partial class MainWindowViewModel
         WatchAutoPickNetwork();
         var network = Interlocked.Read(ref _autoPickNetworkGeneration);
         var requiresUplink = OperatingSystem.IsWindows() && (IsConnected || _engine.HasActiveTunnel) && CategoryProbe == null;
-        var uplink = requiresUplink ? ReadWindowsAutoPickUplink() : null;
+        var uplink = requiresUplink ? ReadWindowsAutoPickUplink(forceRefresh: true) : null;
         if (requiresUplink && uplink == null) return null;
         var journal = RejectionJournal;
         var caches = new Dictionary<VlessServerEntry, (string Url, DateTimeOffset? Generation)>(ReferenceEqualityComparer.Instance);
