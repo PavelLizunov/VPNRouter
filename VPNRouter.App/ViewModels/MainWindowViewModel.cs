@@ -512,6 +512,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
                 .WriteTo.File(
                     Path.Combine(AppPaths.LogsDir, "vpnrouter.log"),
                     rollingInterval: RollingInterval.Day,
+                    fileSizeLimitBytes: 50L * 1024 * 1024,
+                    rollOnFileSizeLimit: true,
                     retainedFileCountLimit: 7)
                 .WriteTo.Console()
                 .CreateLogger();

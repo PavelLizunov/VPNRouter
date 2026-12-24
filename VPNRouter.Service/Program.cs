@@ -115,6 +115,8 @@ try
         .WriteTo.File(
             path: Path.Combine(logDir, "vpnrouter.log"),
             rollingInterval: RollingInterval.Day,
+            fileSizeLimitBytes: 50L * 1024 * 1024,
+            rollOnFileSizeLimit: true,
             retainedFileCountLimit: 7,
             outputTemplate: "[{Timestamp:yyyy-MM-dd HH:mm:ss}] [{Level:u5}] {Message:lj}{NewLine}{Exception}")
         .CreateLogger();

@@ -329,4 +329,64 @@ public sealed class DeepOptimizationRegressionTests
         vm.Dispose();
         vm.Dispose(); // idempotent
     }
+
+    [Fact]
+    public void BoundedProcessOutput_ReadsFastProcessAndEnforcesTimeoutOnHangingProcess()
+    {
+        var fastPsi = OperatingSystem.IsWindows()
+            ? new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c echo hello-bounded")
+            : new System.Diagnostics.ProcessStartInfo("/bin/sh", "-c \"echo hello-bounded\"");
+        fastPsi.UseShellExecute = false;
+        fastPsi.CreateNoWindow = true;
+        fastPsi.RedirectStandardOutput = true;
+        fastPsi.RedirectStandardError = true;
+
+        using (var fast = System.Diagnostics.Process.Start(fastPsi))
+        {
+            Assert.NotNull(fast);
+            Assert.True(BoundedProcessOutput.TryWaitAndRead(fast!, 5000, out var stdout, out _));
+            Assert.Contains("hello-bounded", stdout);
+        }
+
+        var slowPsi = OperatingSystem.IsWindows()
+            ? new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c ping -n 6 127.0.0.1 >nul")
+            : new System.Diagnostics.ProcessStartInfo("/bin/sh", "-c \"sleep 5\"");
+        slowPsi.UseShellExecute = false;
+        slowPsi.CreateNoWindow = true;
+        slowPsi.RedirectStandardOutput = true;
+        slowPsi.RedirectStandardError = true;
+
+        using (var slow = System.Diagnostics.Process.Start(slowPsi))
+        {
+            Assert.NotNull(slow);
+            Assert.False(BoundedProcessOutput.TryWaitAndRead(slow!, 200, out _, out _));
+        }
+    }
+
+    [Fact]
+    public void SubscriptionServerCount_And_RussianLabels_UseProperPluralizationAndTranslation()
+    {
+        var prevLang = VPNRouter.Core.Localization.Strings.Lang;
+        try
+        {
+            VPNRouter.Core.Localization.Strings.Lang = "ru";
+            var sub1 = new SubscriptionViewModel(new SubscriptionEntry { Url = "https://example.invalid/1", LastServerCount = 1 });
+            var sub2 = new SubscriptionViewModel(new SubscriptionEntry { Url = "https://example.invalid/2", LastServerCount = 2 });
+            var sub5 = new SubscriptionViewModel(new SubscriptionEntry { Url = "https://example.invalid/5", LastServerCount = 5 });
+            Assert.Equal("1 сервер", sub1.ServerCountText);
+            Assert.Equal("2 сервера", sub2.ServerCountText);
+            Assert.Equal("5 серверов", sub5.ServerCountText);
+            Assert.Equal("соед.", VPNRouter.Core.Localization.Strings.ConnStatsUnit);
+            Assert.DoesNotContain("Rule files", VPNRouter.Core.Localization.Strings.RulesImportFileFilter);
+
+            VPNRouter.Core.Localization.Strings.Lang = "en";
+            Assert.Equal("1 server", sub1.ServerCountText);
+            Assert.Equal("2 servers", sub2.ServerCountText);
+            Assert.Equal("conn", VPNRouter.Core.Localization.Strings.ConnStatsUnit);
+        }
+        finally
+        {
+            VPNRouter.Core.Localization.Strings.Lang = prevLang;
+        }
+    }
 }

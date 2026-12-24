@@ -178,19 +178,20 @@ public partial class AndroidApp
         {
             if (MainActivity.IsActivityPaused || _connectionStartedAt == null || _statusCard == null) return;
             if (_traffic.Measure(owner.Session, sampleMs, down, up) is not { } rate) return;
-            var subtitle = $"↓ {HumanRate(rate.Down)}   ↑ {HumanRate(rate.Up)}   · {connections} conn";
+            var subtitle = $"↓ {HumanRate(rate.Down)}   ↑ {HumanRate(rate.Up)}   · {connections} {Localization.ConnStatsUnit}";
             if (_statusCard.Subtitle != subtitle) _statusCard.Subtitle = subtitle;
             _lastStatsSubtitle = subtitle;
         }, MainActivity.ReadServiceEvent);
     }
 
+    private static readonly string[] RateUnits = { "B", "KB", "MB", "GB" };
+
     private static string HumanRate(double bytesPerSec)
     {
-        string[] u = { "B", "KB", "MB", "GB" };
         double v = bytesPerSec; int i = 0;
-        while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; }
+        while (v >= 1024 && i < RateUnits.Length - 1) { v /= 1024; i++; }
         return (i >= 2 ? v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
-                       : v.ToString("0", System.Globalization.CultureInfo.InvariantCulture)) + " " + u[i] + "/s";
+                       : v.ToString("0", System.Globalization.CultureInfo.InvariantCulture)) + " " + RateUnits[i] + "/s";
     }
 
     private void UpdateConnectionState(bool connected)

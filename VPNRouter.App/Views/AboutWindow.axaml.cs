@@ -84,9 +84,8 @@ public partial class AboutWindow : Window
             };
             proc.Start();
 
-            var stdout = proc.StandardOutput.ReadToEnd();
-            var stderr = proc.StandardError.ReadToEnd();
-            proc.WaitForExit(3000);
+            if (!BoundedProcessOutput.TryWaitAndRead(proc, 3000, out var stdout, out var stderr))
+                return "unknown";
 
             foreach (var source in new[] { stdout, stderr })
             {

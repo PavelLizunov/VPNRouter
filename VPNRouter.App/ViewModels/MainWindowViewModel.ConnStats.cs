@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using VPNRouter.App.Localization;
 using VPNRouter.Core.Services;
 
 namespace VPNRouter.App.ViewModels;
@@ -110,7 +111,7 @@ public partial class MainWindowViewModel
                     {
                         var dRate = Math.Max(0, snap.TotalDownloadBytes - _statsPrevDown) / dt;
                         var uRate = Math.Max(0, snap.TotalUploadBytes - _statsPrevUp) / dt;
-                        ConnectionStatsText = $"↓ {HumanRate(dRate)}   ↑ {HumanRate(uRate)}   · {snap.ActiveCount} conn";
+                        ConnectionStatsText = $"↓ {HumanRate(dRate)}   ↑ {HumanRate(uRate)}   · {snap.ActiveCount} {Strings.ConnStatsUnit}";
                     }
                 }
                 else

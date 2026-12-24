@@ -103,7 +103,7 @@ public partial class ApplicationsPage : UserControl
                 },
                 new FilePickerFileType(Strings.AllFilesFilter)
                 {
-                    Patterns = new[] { "*.*" }
+                    Patterns = new[] { "*" }
                 }
             }
         });
@@ -177,7 +177,6 @@ public partial class ApplicationsPage : UserControl
                 .Where(n => !string.IsNullOrWhiteSpace(n))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-                .Take(60)
                 .ToList();
         });
 

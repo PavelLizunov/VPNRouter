@@ -750,8 +750,11 @@ public static class HealthCheck
             psi.ArgumentList.Add("VPNRouter");
             using var proc = Process.Start(psi);
             if (proc == null) return;
-            var stdout = proc.StandardOutput.ReadToEnd();
-            proc.WaitForExit(3000);
+            if (!BoundedProcessOutput.TryWaitAndRead(proc, 3000, out var stdout, out _))
+            {
+                results.Add(new(Level.Warn, "could not query Windows Service: sc.exe timed out"));
+                return;
+            }
 
             if (proc.ExitCode != 0)
             {
@@ -843,8 +846,9 @@ public static class HealthCheck
         psi.ArgumentList.Add(serviceName);
         using var proc = Process.Start(psi);
         if (proc == null) return (false, false, "");
-        var output = proc.StandardOutput.ReadToEnd() + proc.StandardError.ReadToEnd();
-        proc.WaitForExit(3000);
+        if (!BoundedProcessOutput.TryWaitAndRead(proc, 3000, out var stdout, out var stderr))
+            return (false, false, "");
+        var output = stdout + stderr;
         return (proc.ExitCode == 0, output.Contains("RUNNING", StringComparison.OrdinalIgnoreCase), output);
     }
 
