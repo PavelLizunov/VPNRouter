@@ -54,7 +54,4 @@ public sealed class AppPathsUnixPermissionsTests
             catch { }
         }
     }
-
-    [DllImport("libc", EntryPoint = "umask")]
-    private static extern uint Umask(uint mask);
 }

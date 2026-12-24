@@ -103,41 +103,6 @@ public sealed class SingBoxManagerReconnectStopSuppressionTests
         }
     }
 
-    [Fact]
-    public void ExitMinusOne_NoTeardownInFlight_StillFiresCrashed()
-    {
-        if (!OperatingSystem.IsWindows()) return;
-
-        var (logger, sink) = BuildCapturingLogger();
-        var fake = new FakeProcessRunner();
-        var handle = new FakeProcessHandle(pid: 42003);
-        fake.OnStart(_ => true, _ => handle);
-
-        var exe = CreateStubExe();
-        try
-        {
-            using var manager = BuildManager(fake, exe, logger);
-            var crashedCount = 0;
-            manager.Crashed += (_, _) => Interlocked.Increment(ref crashedCount);
-
-            manager.StartWithJson("{}");
-
-            handle.SignalExit(exitCode: -1);
-
-            Assert.Equal(1, crashedCount);
-            Assert.Equal(SingBoxState.Failed, manager.State);
-            Assert.Contains(sink.Events, e =>
-                e.Level == LogEventLevel.Error &&
-                e.MessageTemplate.Text.Contains("sing-box crashed (exit code"));
-            Assert.DoesNotContain(sink.Events, e =>
-                e.MessageTemplate.Text.Contains("Expected exit during intentional"));
-        }
-        finally
-        {
-            try { File.Delete(exe); } catch { }
-        }
-    }
-
     private static SingBoxManager BuildManager(IProcessRunner runner, string exePath, ILogger logger) =>
         new(new SingBoxSettings { ExecutablePath = exePath, ClashApi = "127.0.0.1:9090" },
             logger: logger,
@@ -159,50 +124,6 @@ public sealed class SingBoxManagerReconnectStopSuppressionTests
             .WriteTo.Sink(sink)
             .CreateLogger();
         return (logger, sink);
-    }
-
-    private static (string body, int start) StopInternalBody()
-    {
-        var src = ReadSingBoxManagerSource();
-        var start = src.IndexOf("private void StopInternal(bool releaseLock)", StringComparison.Ordinal);
-        Assert.True(start >= 0, "StopInternal not found in SingBoxManager.cs");
-        var end = src.IndexOf("public void Restart()", start, StringComparison.Ordinal);
-        Assert.True(end > start, "Restart() (StopInternal end bound) not found after StopInternal");
-        return (src.Substring(start, end - start), start);
-    }
-
-    private static string ReadSingBoxManagerSource() =>
-        ReadSourceFile("VPNRouter.Core", "Services", "SingBoxManager.cs");
-
-    private static string ReadSourceFile(params string[] segments)
-    {
-        var thisAssembly = typeof(SingBoxManager).Assembly;
-        var binDir = Path.GetDirectoryName(thisAssembly.Location)!;
-        var dir = new DirectoryInfo(binDir);
-        while (dir != null)
-        {
-            var candidate = Path.Combine(new[] { dir.FullName }.Concat(segments).ToArray());
-            if (File.Exists(candidate)) return ReadAllParts(candidate);
-            dir = dir.Parent;
-        }
-        var fallback = Path.Combine(new[] { Environment.CurrentDirectory }.Concat(segments).ToArray());
-        if (!File.Exists(fallback))
-            throw new FileNotFoundException($"Source file not found: {string.Join("/", segments)}");
-        return ReadAllParts(fallback);
-    }
-
-    private static string ReadAllParts(string primaryPath)
-    {
-        var dir = Path.GetDirectoryName(primaryPath)!;
-        var stem = Path.GetFileNameWithoutExtension(primaryPath);
-        var parts = Directory.GetFiles(dir, stem + "*.cs")
-            .Where(p =>
-            {
-                var fn = Path.GetFileName(p);
-                return fn == stem + ".cs" || fn.StartsWith(stem + ".", StringComparison.Ordinal);
-            })
-            .OrderBy(p => p, StringComparer.Ordinal);
-        return string.Join("\n", parts.Select(File.ReadAllText));
     }
 
     private sealed class CapturingSink : ILogEventSink

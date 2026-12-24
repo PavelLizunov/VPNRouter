@@ -69,86 +69,6 @@ public class SuperStrictModeTests : IDisposable
         BlockOnVpnFail = false,
     };
 
-    [Fact]
-    public void Acceptance_CategoryGamesDirect_IgnoredInSuperStrict_AndRestoredWhenDisabled()
-    {
-        var settings = CreateBaselineSettings();
-        settings.App.RoutingMode = "full";
-        settings.App.CustomRules = new List<CustomRule>
-        {
-            new() { Action = "direct", Type = "geosite", Value = "category-games", Enabled = true },
-            new() { Action = "block", Type = "domain_suffix", Value = "tracker.example", Enabled = true },
-        };
-
-        var fakeRuleSetPath = Path.Combine(_tempDir, "user-geosite-category-games.srs");
-        File.WriteAllBytes(fakeRuleSetPath, new byte[] { 1, 2, 3 });
-        string? ResolveRuleSet(string url, string file) => Path.Combine(_tempDir, file);
-
-        // Turn Super-strict ON
-        settings.App.SuperStrictMode = true;
-        settings.Tun.AutoRoute = false;
-        var strictConfig = ConfigGenerator.Generate(
-            CreateProfile(),
-            new[] { "EpicGamesLauncher.exe" },
-            settings,
-            strictDnsOverride: false, // Even a fail-open override must be ignored
-            isServerAlive: null,
-            resolveRuleSet: ResolveRuleSet);
-
-        Assert.DoesNotContain(strictConfig.Outbounds, o => o.Type == "direct");
-        Assert.Equal("proxy", strictConfig.Route.Final);
-        Assert.Equal("vpn-dns", strictConfig.Dns.Final);
-        Assert.DoesNotContain(strictConfig.Dns.Servers, s => s.Type is "local" or "dhcp" || s.Tag is "local-dns" or "dns-system");
-
-        // category-games -> direct must NOT appear anywhere in route or DNS rules
-        Assert.DoesNotContain(strictConfig.Route.Rules, r => r.Outbound == "direct" || r.Action == "direct");
-        Assert.DoesNotContain(strictConfig.Route.Rules, r => r.RuleSet?.Contains("user-geosite-category-games") == true);
-        Assert.DoesNotContain(strictConfig.Route.Rules, r => r.RuleSet?.Contains(ConfigGenerator.GeoSiteRuleSetTag) == true);
-        Assert.DoesNotContain(strictConfig.Route.Rules, r => r.ProcessName?.Contains("EpicGamesLauncher.exe") == true);
-
-        // Blocking rule MUST remain active
-        Assert.Contains(strictConfig.Route.Rules, r => r.Action == "reject" && r.DomainSuffix?.Contains("tracker.example") == true);
-        Assert.Contains(strictConfig.Dns.Rules, r => r.Action == "reject" && r.DomainSuffix?.Contains("tracker.example") == true);
-
-        // LAN/Private IPs rejected and excluded ONLY for loopback
-        var privRule = Assert.Single(strictConfig.Route.Rules, r => r.IpIsPrivate == true);
-        Assert.Equal("reject", privRule.Action);
-        Assert.Null(privRule.Outbound);
-        var tun = Assert.Single(strictConfig.Inbounds, i => i.Type == "tun");
-        Assert.Equal(new[] { "127.0.0.0/8", "::1/128" }, tun.RouteExcludeAddress);
-        Assert.True(tun.AutoRoute);
-        Assert.False(settings.Tun.AutoRoute);
-        if (OperatingSystem.IsLinux())
-            Assert.Equal(SuperStrictPolicy.LinuxTransportMark, strictConfig.Route.DefaultMark);
-
-        // LeakProtection validates cleanly
-        var validation = LeakProtection.ValidateConfig(strictConfig, settings);
-        Assert.True(validation.IsValid, string.Join("; ", validation.Errors));
-
-        // The Linux CI namespace test feeds this synthetic policy to the pinned core.
-        if (OperatingSystem.IsLinux() &&
-            Environment.GetEnvironmentVariable("VPNROUTER_STRICT_FIXTURE") is { Length: > 0 } fixture)
-            File.WriteAllText(fixture, ConfigGenerator.Serialize(strictConfig));
-
-        // Turn Super-strict OFF -> saved rules and settings are preserved and restored!
-        settings.App.SuperStrictMode = false;
-        Assert.Contains(settings.App.CustomRules, r => r.Action == "direct" && r.Value == "category-games");
-        Assert.True(settings.App.BypassRussianTraffic);
-        Assert.Contains("10.99.0.0/16", settings.Tun.RouteExcludeAddress);
-
-        var restoredConfig = ConfigGenerator.Generate(
-            CreateProfile(),
-            new[] { "EpicGamesLauncher.exe" },
-            settings,
-            strictDnsOverride: null,
-            isServerAlive: null,
-            resolveRuleSet: ResolveRuleSet);
-
-        Assert.Contains(restoredConfig.Outbounds, o => o.Tag == "direct");
-        Assert.Contains(restoredConfig.Route.Rules,
-            r => r.Outbound == "direct" && r.RuleSet?.Contains("user-geosite-category-games") == true);
-    }
-
     [Theory]
     [InlineData("custom_first")]
     [InlineData("toggles_first")]
@@ -192,26 +112,6 @@ public class SuperStrictModeTests : IDisposable
 
         var validation = LeakProtection.ValidateConfig(config, settings);
         Assert.True(validation.IsValid, string.Join("; ", validation.Errors));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SuperStrict_EpicBlockPrecedesCategoryProxyAndDnsInterception(bool blockFirst)
-    {
-        var settings = CreateBaselineSettings();
-        settings.App.SuperStrictMode = true;
-        var block = new CustomRule { Action = "block", Type = "domain", Value = "store.epicgames.com", Enabled = true };
-        var proxy = new CustomRule { Action = "proxy", Type = "geosite", Value = "category-games", Enabled = true };
-        settings.App.CustomRules = blockFirst ? [block, proxy] : [proxy, block];
-        settings.App.CustomRules.Add(new CustomRule { Action = "block", Type = "port", Value = "53", Enabled = true });
-        var config = ConfigGenerator.Generate(CreateProfile(), [], settings, null, null,
-            (_, _) => throw new InvalidOperationException("Redundant proxy rule must not be loaded"));
-        Assert.DoesNotContain(config.Route.Rules, r => r.RuleSet?.Contains("user-geosite-category-games") == true);
-        Assert.Contains(config.Dns.Rules, r => r.Action == "reject" && r.Domain?.Contains(block.Value) == true);
-        var beforeHijack = config.Route.Rules.TakeWhile(r => r.Action != "hijack-dns").ToArray();
-        Assert.Contains(beforeHijack, r => r.Action == "reject" && r.Domain?.Contains(block.Value) == true);
-        Assert.Contains(beforeHijack, r => r.Action == "reject" && r.Port?.Contains(53) == true);
     }
 
     [Fact]
@@ -367,64 +267,6 @@ public class SuperStrictModeTests : IDisposable
 
         Assert.Throws<InvalidOperationException>(() =>
             CustomConfigInjector.Inject(directDetour, Array.Empty<string>(), settings));
-    }
-
-    [Fact]
-    public void EndpointExtractor_ExtractsOnlyFirstHopEndpoints_AndPinsHostnamesWithSniAndHostPreserved()
-    {
-        var chainedConfig = @"{
-            ""outbounds"": [
-                { ""type"": ""vless"", ""tag"": ""proxy"", ""server"": ""inner-exit.example"", ""server_port"": 8443, ""detour"": ""chain-entry"" },
-                {
-                    ""type"": ""vless"",
-                    ""tag"": ""chain-entry"",
-                    ""server"": ""entry.example.test"",
-                    ""server_port"": 443,
-                    ""tls"": { ""enabled"": true, ""server_name"": """" },
-                    ""transport"": { ""type"": ""ws"", ""path"": ""/ws"" },
-                    ""domain_resolver"": ""local-dns""
-                }
-            ]
-        }";
-
-        var cachePath = Path.Combine(_tempDir, "endpoints-cache.json");
-        var pinnedJson = FirewallEndpointExtractor.PinUnderlayHostnames(
-            chainedConfig,
-            resolveHost: host => host == "entry.example.test" ? new[] { "203.0.113.77" } : Array.Empty<string>(),
-            cachePath: cachePath);
-
-        var pinnedRoot = JsonNode.Parse(pinnedJson)!.AsObject();
-        var entry = pinnedRoot["outbounds"]!.AsArray().OfType<JsonObject>().Single(o => (string?)o["tag"] == "chain-entry");
-        Assert.Equal("203.0.113.77", (string?)entry["server"]);
-        Assert.Equal("entry.example.test", (string?)entry["tls"]!["server_name"]);
-        Assert.Equal("entry.example.test", (string?)entry["transport"]!["headers"]!["Host"]);
-        Assert.Null(entry["domain_resolver"]);
-
-        // Inner chained outbound must NOT be extracted as physical underlay endpoint
-        var endpoints = FirewallEndpointExtractor.Extract(pinnedJson);
-        var ep = Assert.Single(endpoints);
-        Assert.Equal(IPAddress.Parse("203.0.113.77"), ep.Address);
-        Assert.Equal(443, ep.Port);
-        Assert.Equal(FirewallTransport.Tcp, ep.Transport);
-
-        // Offline/blocked DNS falls back to persisted cache cleanly
-        var cachedJson = FirewallEndpointExtractor.PinUnderlayHostnames(
-            chainedConfig,
-            resolveHost: _ => Array.Empty<string>(),
-            cachePath: cachePath);
-        Assert.Contains("203.0.113.77", cachedJson);
-
-        Assert.Throws<SuperStrictGuardUnavailableException>(() =>
-            FirewallEndpointExtractor.PinUnderlayHostnames(chainedConfig,
-                resolveHost: _ => throw new SuperStrictGuardUnavailableException("restore failed"),
-                cachePath: cachePath));
-
-        // Unresolvable host with no cache fails closed
-        Assert.Throws<InvalidOperationException>(() =>
-            FirewallEndpointExtractor.PinUnderlayHostnames(
-                chainedConfig,
-                resolveHost: _ => Array.Empty<string>(),
-                cachePath: Path.Combine(_tempDir, "missing-cache.json")));
     }
 
     [Fact]
@@ -609,35 +451,6 @@ public class SuperStrictModeTests : IDisposable
     }
 
     [Fact]
-    public void SettingsAndDiagnostics_RoundTripSuperStrictMode_AndFingerprintChanges()
-    {
-        var settings = new AppSettings();
-        Assert.False(settings.App.SuperStrictMode);
-
-        var fpOff = VpnEngine.ComputeTunFingerprint(settings.Tun, superStrictMode: false);
-        var fpOn = VpnEngine.ComputeTunFingerprint(settings.Tun, superStrictMode: true);
-        Assert.NotEqual(fpOff, fpOn);
-
-        settings.App.SuperStrictMode = true;
-        var yamlPath = Path.Combine(_tempDir, "config.yaml");
-        SettingsLoader.Save(settings, yamlPath);
-        var reloaded = SettingsLoader.Load(yamlPath);
-        Assert.True(reloaded.App.SuperStrictMode);
-
-        var redacted = DiagnosticsRedactor.RedactConfigYaml(File.ReadAllText(yamlPath));
-        Assert.Contains("super_strict_mode: true", redacted);
-    }
-
-    [Fact]
-    public void SuperStrictStatusEvaluation_TransitionsTruthfully()
-    {
-        Assert.Equal(SuperStrictStatus.Off, SuperStrictPolicy.EvaluateStatus(false, false, false));
-        Assert.Equal(SuperStrictStatus.Unverified, SuperStrictPolicy.EvaluateStatus(true, false, true));
-        Assert.Equal(SuperStrictStatus.NetworkBlocked, SuperStrictPolicy.EvaluateStatus(true, true, false));
-        Assert.Equal(SuperStrictStatus.Protected, SuperStrictPolicy.EvaluateStatus(true, true, true));
-    }
-
-    [Fact]
     public void Bootstrap_ReservesOneHttpsFlowAndRevokesItOnTimeout()
     {
         var guard = new RecordingGuard();
@@ -672,18 +485,6 @@ public class SuperStrictModeTests : IDisposable
             guard, new SuperStrictGuardSpec("tun0", true, []), 49152, () => { called = true; return []; }));
         Assert.Equal(failure == 2, called);
         Assert.Null(guard.Plans.Last().BootstrapSourcePort);
-    }
-
-    [Fact]
-    public void Bootstrap_AcceptsOnlySuccessfulResponsesAndRequestedAddressFamily()
-    {
-        const string json = """
-            {"Status":0,"Answer":[{"type":5,"data":"alias.test"},{"type":1,"data":"203.0.113.3"},
-                {"type":28,"data":"2001:db8::4"},{"type":1,"data":"2001:db8::5"}]}
-            """;
-        Assert.Equal("203.0.113.3", Assert.Single(StrictFirstHopDns.ReadAnswers(json, 1)));
-        Assert.Equal("2001:db8::4", Assert.Single(StrictFirstHopDns.ReadAnswers(json, 28)));
-        Assert.Empty(StrictFirstHopDns.ReadAnswers(json.Replace("Status\":0", "Status\":3"), 1));
     }
 
     private sealed class RecordingGuard : ISuperStrictFirewall

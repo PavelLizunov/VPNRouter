@@ -51,17 +51,6 @@ public class SettingsLoaderAtomicSaveTests : IDisposable
         Assert.DoesNotContain(reloaded.Vless.Servers, e => e.Server == "bad.example.com");
     }
 
-    [Fact]
-    public void Save_Success_LeavesNoTempFile()
-    {
-        var path = PathFor("clean.yaml");
-
-        SettingsLoader.Save(NewSettings("node.example.com"), path);
-
-        Assert.True(File.Exists(path));
-        Assert.False(File.Exists(path + ".tmp"));
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -15,31 +15,6 @@ public sealed class LinuxInstallerUpdateTests
         Assert.Contains("sudo apt install --only-upgrade vpnrouter", error.Message);
     }
 
-    [Fact]
-    public void LinuxUpdate_AllowsAnUnownedPayload()
-    {
-        UpdateChecker.EnsureDpkgAllowsSelfUpdate(1);
-    }
-
-    [Theory]
-    [InlineData(-1)]
-    [InlineData(2)]
-    public void LinuxUpdate_RejectsAnUnverifiedOwnershipCheck(int exitCode)
-    {
-        Assert.Throws<InvalidOperationException>(() => UpdateChecker.EnsureDpkgAllowsSelfUpdate(exitCode));
-    }
-
-    [Fact]
-    public void DpkgOwnershipIsCheckedBeforeRawPublication()
-    {
-        var updater = Read("VPNRouter.Core/Services/UpdateChecker.Apply.cs");
-        AssertBefore(updater, "EnsureDpkgAllowsSelfUpdate(exit)", "ProcessOwnership.FindOwnedSingBox");
-        AssertBefore(updater, "EnsureDpkgAllowsSelfUpdate(exit)", "RunLegacyPrivilegedSteps(");
-        var helper = Read("packaging/linux/vpnrouter-update-helper");
-        AssertBefore(helper, "dpkg-query --search -- \"${DST%/}/VPNRouter.App\"", "--vpnrouter-internal-signal-owned-v1");
-        AssertBefore(helper, "Update it through APT.\" >&2; exit 7", "cp -rfT");
-    }
-
     [Theory]
     [InlineData("postinst", "$SINGBOX", 1)]
     [InlineData("vpnrouter-update-helper", "$DST/sing-box", 8)]

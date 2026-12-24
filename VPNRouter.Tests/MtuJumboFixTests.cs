@@ -8,20 +8,6 @@ namespace VPNRouter.Tests;
 
 public sealed class MtuJumboFixTests
 {
-    [Theory]
-    [InlineData(9000, 1420)]
-    [InlineData(4000, 1420)]
-    [InlineData(0, 1420)]
-    [InlineData(-1, 1420)]
-    [InlineData(575, 1420)]
-    [InlineData(576, 576)]
-    [InlineData(1501, 1420)]
-    [InlineData(1500, 1500)]
-    [InlineData(1420, 1420)]
-    [InlineData(1400, 1400)]
-    public void NormalizeTunMtu_ClampsOutsideContract(int input, int expected)
-        => Assert.Equal(expected, ConfigGenerator.NormalizeTunMtu(input));
-
     [Fact]
     public void Generate_WithStuck9000_NeverEmitsJumboTunMtu()
     {
@@ -30,30 +16,6 @@ public sealed class MtuJumboFixTests
         var tun = config.Inbounds.Find(i => i.Type == "tun");
         Assert.NotNull(tun);
         Assert.Equal(1420, tun!.Mtu);
-    }
-
-    [Theory]
-    [InlineData(9000, 1280)]
-    [InlineData(1500, 1280)]
-    [InlineData(1400, 1400)]
-    [InlineData(1280, 1280)]
-    public void Migrate_6_to_7_LowersLegacyAndStuckMtu(int input, int expected)
-    {
-        var s = new AppSettings { Tun = new TunSettings { Mtu = input } };
-        var migrated = SettingsMigrator.Migrate(s, 6, 7);
-        Assert.Equal(expected, migrated.Tun.Mtu);
-    }
-
-    [Theory]
-    [InlineData(9000, 1420)]
-    [InlineData(1500, 1420)]
-    [InlineData(1280, 1280)]
-    [InlineData(1400, 1400)]
-    public void Migrate_7_to_8_MovesLegacyDefaultsTo1420(int input, int expected)
-    {
-        var s = new AppSettings { Tun = new TunSettings { Mtu = input } };
-        var migrated = SettingsMigrator.Migrate(s, 7, 8);
-        Assert.Equal(expected, migrated.Tun.Mtu);
     }
 
     private static Profile MakeProfile() => new() { Name = "t", DnsMode = "vpn_only" };

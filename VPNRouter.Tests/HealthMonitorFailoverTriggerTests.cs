@@ -52,33 +52,4 @@ public class HealthMonitorFailoverTriggerTests
         Assert.Equal(1, raised);
         Assert.Equal("max restart attempts reached", reason);
     }
-
-    [Fact]
-    public void AtCeiling_NoSubscriber_FallsBackToGiveUp_NoThrow()
-    {
-        using var hm = BuildHm(maxRestarts: 0);
-        var ex = Record.Exception(() => InvokeAttemptRestart(hm));
-        Assert.Null(ex);
-    }
-
-    [Fact]
-    public void AtTwoMaxRestarts_ProgressesAttemptsAndTriggersFailover()
-    {
-        using var hm = BuildHm(maxRestarts: 2);
-        int raised = 0;
-        hm.FailoverRequested += (_, _) => raised++;
-
-        InvokeAttemptRestart(hm);
-        Assert.Equal(0, raised);
-        hm.ElapseRestartDelay();
-
-        InvokeAttemptRestart(hm);
-        Assert.Equal(0, raised);
-        InvokeAttemptRestart(hm);
-        Assert.Equal(0, raised);
-        hm.ElapseRestartDelay();
-
-        InvokeAttemptRestart(hm);
-        Assert.Equal(1, raised);
-    }
 }

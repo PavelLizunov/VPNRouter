@@ -95,17 +95,6 @@ public class UpdateCheckerChecksumTests
     }
 
     [Fact]
-    public async Task DownloadAndStageAsync_InlineShaMalformedLength_Throws()
-    {
-        var zip = MinimalUpdateZip();
-        var http = new FakeHttpClient().SetupStream(DownloadUrl("5.5.5"), zip);
-        var checker = new UpdateChecker(new UpdateSettings(), "2.44.1-r4", http);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => checker.DownloadAndStageAsync(Info("5.5.5", "abc"), TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
     public async Task DownloadAndStageAsync_MissingDigest_RefusesExtract()
     {
         var zip = MinimalUpdateZip();

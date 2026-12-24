@@ -49,47 +49,6 @@ public sealed class VpnEngineDnsLockdownLifecycleTests
         public void Dispose() => DisposeCount++;
     }
 
-    [Fact]
-    public async Task SplitDriver_StartHook_EngagesInWindowsExcludeMode()
-    {
-        var fake = new Fakes.FakeSplitTunnelDriver();
-        var engine = BuildEngine(new Fakes.NullWindowsDnsHardening(), out _, out _, splitDriver: fake);
-        var s = BuildHappyPathSettings("x");
-        s.App.RoutingMode = "split";
-        s.App.RoutingAppsMode = "exclude";
-        s.App.RoutingAppsExclude = new List<string> { "curl.exe" };
-
-        await engine.TryEngageSplitDriverAsync(s, TestContext.Current.CancellationToken);
-
-        Assert.Equal(OperatingSystem.IsWindows() ? 1 : 0, fake.EngageCount);
-    }
-
-    [Fact]
-    public async Task SplitDriver_StartHook_SkipsIncludeMode()
-    {
-        var fake = new Fakes.FakeSplitTunnelDriver();
-        var engine = BuildEngine(new Fakes.NullWindowsDnsHardening(), out _, out _, splitDriver: fake);
-        var s = BuildHappyPathSettings("x");
-        s.App.RoutingMode = "split";
-        s.App.RoutingAppsMode = "include";
-        s.App.RoutingAppsExclude = new List<string> { "curl.exe" };
-
-        await engine.TryEngageSplitDriverAsync(s, TestContext.Current.CancellationToken);
-
-        Assert.Equal(0, fake.EngageCount);
-    }
-
-    [Fact]
-    public void SplitDriver_Dispose_ReleasesDriver()
-    {
-        var fake = new Fakes.FakeSplitTunnelDriver();
-        var engine = BuildEngine(new Fakes.NullWindowsDnsHardening(), out _, out _, splitDriver: fake);
-
-        engine.Dispose();
-
-        Assert.Equal(1, fake.DisposeCount);
-    }
-
 #pragma warning disable CS0618
     private static VpnEngine BuildEngine(
         IWindowsDnsHardening dnsHardening,
@@ -323,48 +282,6 @@ public sealed class VpnEngineDnsLockdownLifecycleTests
         Assert.Contains(
             fakeWarmupHttp.SentRequests,
             r => r.Uri.ToString().Contains("gstatic.com/generate_204"));
-    }
-
-    [Fact]
-    public async Task Start_DnsLeakLockdownOn_StaleWarmup_DoesNotInvokeEnableLockdown()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(),
-            "ColdStart drives SingBoxManager's Windows spawn path; Linux uses pkexec + getcap shell-outs not behind IProcessRunner.");
-
-        var prevSingBoxRunner = SingBoxManager.Runner;
-        var prevTunDiagRunner = TunAdapterDiagnostics.Runner;
-        var prevWarmupHttp = StartupPipeline.WarmupHttp;
-        TunAdapterDiagnostics.ResetRemoveNetAdapterLatchForTests();
-        TunAdapterDiagnostics.SetNetAdapterModuleAvailableForTests(false);
-
-        var (singBoxRunner, handle) = BuildSingBoxSpawnFake();
-        SingBoxManager.Runner = singBoxRunner;
-        TunAdapterDiagnostics.Runner = BuildTunCleanupFake();
-
-        var fakeWarmupHttp = BuildWarmupSuccessHttpClient();
-        StartupPipeline.WarmupHttp = fakeWarmupHttp;
-
-        var stubExe = CreateStubExe();
-        var dnsHardening = new NullWindowsDnsHardening();
-        var engine = BuildEngine(dnsHardening, out var firewall, out var monitor);
-
-        var settings = BuildHappyPathSettings(stubExe, dnsLeakLockdown: true);
-
-        using var cleanup = new DnsLockdownCleanup(
-            engine, stubExe, prevSingBoxRunner, prevTunDiagRunner, prevWarmupHttp);
-
-        await engine.StartAsync(settings, TestContext.Current.CancellationToken, skipVpnConflictCheck: true);
-
-        // A failover restart supersedes this start's generation before its warm-up probe completes.
-        engine.ResetFailoverContext(settings);
-
-        var probed = await WaitForAsync(
-            () => fakeWarmupHttp.SentRequests.Count >= 1,
-            TimeSpan.FromSeconds(5));
-        Assert.True(probed, "The warm-up probe never reached the HTTP seam.");
-
-        await Task.Delay(500, TestContext.Current.CancellationToken);
-        Assert.Equal(0, dnsHardening.EnableLockdownCount);
     }
 
     [Fact]

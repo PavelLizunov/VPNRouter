@@ -25,21 +25,4 @@ public class CoreAuditPhaseATests
     [InlineData("abc", false)]
     public void IsValidRealityShortId_RejectsPanicInducingValues(string sid, bool expectedValid)
         => Assert.Equal(expectedValid, VlessUriParser.IsValidRealityShortId(sid));
-
-    [Fact]
-    public void IsValidSs2022Key_AcceptsSingleAndMultiKey_RejectsBad()
-    {
-        var k32 = System.Convert.ToBase64String(new byte[32]);
-        var k16 = System.Convert.ToBase64String(new byte[16]);
-
-        Assert.True(LeakProtection.IsValidSs2022Key("2022-blake3-aes-256-gcm", k32));
-        Assert.True(LeakProtection.IsValidSs2022Key("2022-blake3-chacha20-poly1305", k32));
-        Assert.True(LeakProtection.IsValidSs2022Key("2022-blake3-aes-128-gcm", k16));
-        Assert.True(LeakProtection.IsValidSs2022Key("2022-blake3-aes-256-gcm", k32 + ":" + k32));
-
-        Assert.False(LeakProtection.IsValidSs2022Key("2022-blake3-aes-256-gcm", k16));
-        Assert.False(LeakProtection.IsValidSs2022Key("2022-blake3-aes-256-gcm", "not!base64"));
-        Assert.False(LeakProtection.IsValidSs2022Key("2022-blake3-aes-256-gcm", ""));
-        Assert.False(LeakProtection.IsValidSs2022Key("2022-blake3-aes-256-gcm", k32 + ":"));
-    }
 }

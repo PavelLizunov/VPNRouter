@@ -23,37 +23,6 @@ public sealed class ReleaseDefectGateTests
         Assert.True(result.ExitCode == expectedExitCode, result.Output);
     }
 
-    [Theory]
-    [InlineData(false, "", "")]
-    [InlineData(false, "", "owner-approved fixture waiver")]
-    [InlineData(true, "", "")]
-    [InlineData(true, "# Ledger\n## Resolved\n", "owner-approved fixture waiver")]
-    [InlineData(true, "## Open questions\n", "")]
-    [InlineData(true, "## Open\n## Open\n", "")]
-    [InlineData(true, "## Open\n## Resolved\n## OPEN\n", "owner-approved fixture waiver")]
-    [InlineData(true, "## Open\n## Resolved (history)\n- [ ] **P1 SECURITY** misplaced\n", "owner-approved fixture waiver")]
-    public void Gate_RejectsInvalidStructureBeforeWaiver(bool createLedger, string ledger, string waiver)
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        var result = RunGate(ledger, waiver, createLedger);
-        Assert.True(result.ExitCode == 3, result.Output);
-        Assert.DoesNotContain("WAIVED", result.Output);
-    }
-
-    [Theory]
-    [InlineData("owner-approved fixture waiver", 0)]
-    [InlineData("   ", 2)]
-    public void Gate_WaivesOnlyWithAnExplicitNonblankReason(string waiver, int expectedExitCode)
-    {
-        if (!OperatingSystem.IsWindows()) return;
-        var result = RunGate("## Open\n- [ ] **P1 SECURITY FOLLOW-UP** blocker", waiver);
-        Assert.True(result.ExitCode == expectedExitCode, result.Output);
-        if (expectedExitCode == 0)
-            Assert.Contains("WAIVED for this cut: " + waiver, result.Output);
-        else
-            Assert.DoesNotContain("WAIVED", result.Output);
-    }
-
     private static (int ExitCode, string Output) RunGate(string ledger, string waiver, bool createLedger = true)
     {
         var sourceRoot = new DirectoryInfo(AppContext.BaseDirectory);

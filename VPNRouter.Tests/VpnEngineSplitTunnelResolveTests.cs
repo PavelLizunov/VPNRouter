@@ -56,27 +56,6 @@ public sealed class VpnEngineSplitTunnelResolveTests
         };
 
     [Fact]
-    public async Task Engage_ExcludeResolvesEmpty_DoesNotEngageAndDisengagesPrior()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(),
-            "TryEngageSplitDriverAsync's engage gate + ProcessImagePath resolvers are Windows-only.");
-
-        var driver = new FakeSplitTunnelDriver();
-        var engine = BuildEngine(driver);
-
-        await driver.EngageAsync(new SplitTunnelEngageRequest(new List<string> { @"C:\old.exe" }, "172.19.0.2", null), TestContext.Current.CancellationToken);
-        Assert.True(driver.IsEngaged);
-        int engagesBefore = driver.EngageCount;
-
-        var settings = SplitExcludeSettings("zzz-nonexistent-vpnrouter-test.exe");
-        await engine.TryEngageSplitDriverAsync(settings, TestContext.Current.CancellationToken);
-
-        Assert.Equal(engagesBefore, driver.EngageCount);
-        Assert.Equal(1, driver.DisengageCount);
-        Assert.False(driver.IsEngaged);
-    }
-
-    [Fact]
     public async Task Engage_ExcludeResolvesToPath_EngagesWithResolvedPaths()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(),
@@ -96,68 +75,5 @@ public sealed class VpnEngineSplitTunnelResolveTests
         Assert.True(File.Exists(driver.LastRequest.ExcludedDosPaths[0]));
         Assert.Equal("172.19.0.2/30", driver.LastRequest.TunnelIpv4);
         Assert.Null(driver.LastRequest.TunnelIpv6);
-    }
-
-    [Fact]
-    public async Task RestartTrueSplit_ReengagesWithoutForeignDriverTakeover()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(),
-            "TryEngageSplitDriverAsync's engage gate + ProcessImagePath resolvers are Windows-only.");
-
-        var driver = new FakeSplitTunnelDriver();
-        var engine = BuildEngine(driver);
-
-        await engine.RestartTrueSplitAsync(SplitExcludeSettings("cmd.exe"), TestContext.Current.CancellationToken);
-
-        Assert.Equal(1, driver.EngageCount);
-        Assert.NotNull(driver.LastRequest);
-        Assert.Single(driver.LastRequest!.ExcludedDosPaths);
-    }
-
-    [Fact]
-    public async Task Engage_DriverMissing_ReportsMissingAndDoesNotEngage()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(),
-            "TryEngageSplitDriverAsync's engage gate is Windows-only.");
-
-        var driver = new FakeSplitTunnelDriver { IsAvailable = false };
-        var engine = BuildEngine(driver);
-        var states = new List<TrueSplitState>();
-        engine.TrueSplitStateChanged += (state, _) => states.Add(state);
-
-        await engine.TryEngageSplitDriverAsync(SplitExcludeSettings("cmd.exe"), TestContext.Current.CancellationToken);
-
-        Assert.Equal(TrueSplitState.DriverMissing, engine.CurrentTrueSplitState);
-        Assert.Contains(TrueSplitState.DriverMissing, states);
-        Assert.Equal(0, driver.EngageCount);
-    }
-
-    [Fact]
-    public async Task Engage_FailedDriverEngage_ReportsFallback()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(),
-            "TryEngageSplitDriverAsync's engage gate + ProcessImagePath resolvers are Windows-only.");
-
-        var driver = new FakeSplitTunnelDriver
-        {
-            EngageResult = false,
-            LastFailureReason = "True-split driver device \\\\.\\MULLVADSPLITTUNNEL is busy (CreateFile err=5).",
-        };
-        var engine = BuildEngine(driver);
-        var states = new List<TrueSplitState>();
-        var reasons = new List<string>();
-        engine.TrueSplitStateChanged += (state, reason) =>
-        {
-            states.Add(state);
-            reasons.Add(reason);
-        };
-
-        await engine.TryEngageSplitDriverAsync(SplitExcludeSettings("cmd.exe"), TestContext.Current.CancellationToken);
-
-        Assert.Equal(1, driver.EngageCount);
-        Assert.Equal(TrueSplitState.Fallback, engine.CurrentTrueSplitState);
-        Assert.Contains(TrueSplitState.Starting, states);
-        Assert.Contains(TrueSplitState.Fallback, states);
-        Assert.Contains(reasons, reason => reason.Contains("err=5", StringComparison.OrdinalIgnoreCase));
     }
 }

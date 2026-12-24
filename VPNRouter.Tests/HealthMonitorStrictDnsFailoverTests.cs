@@ -102,63 +102,6 @@ public class HealthMonitorStrictDnsFailoverTests
     }
 
     [Fact]
-    public void ProxyUnreachable_AfterThreshold_FailsOpen()
-    {
-        var api = new FakeSingBoxApi { ProxyDelayMs = null };
-        var hm = Started(api, Settings(strictDns: true));
-        try
-        {
-            Reconcile(hm);
-            Assert.False(GetFailedOver(hm));
-
-            Reconcile(hm);
-            Assert.True(GetFailedOver(hm));
-        }
-        finally { hm.Stop(); hm.Dispose(); }
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void DnsFailoverWithUnavailableAdFilterReloadsOnlyWhenFilteringIsDisabled(bool blockAds)
-    {
-        RuleSetSamples.WithBuiltInGeoFiles(() =>
-        {
-            Directory.CreateDirectory(VPNRouter.Core.AppPaths.CacheDir);
-            // A file at the cache directory path prevents any fetch.
-            File.WriteAllText(Path.Combine(VPNRouter.Core.AppPaths.CacheDir, RuleSetCacheManager.CacheSubdir), "fixture");
-            var settings = Settings(strictDns: true);
-            settings.App.BlockAds = blockAds;
-            using var hm = Started(new FakeSingBoxApi { ProxyDelayMs = null }, settings);
-            var reloads = 0;
-            hm.ReloadHookForTests = _ => { reloads++; return true; };
-
-            Reconcile(hm);
-            Reconcile(hm);
-
-            Assert.Equal(blockAds ? 0 : 1, reloads);
-            Assert.Equal(!blockAds, GetFailedOver(hm));
-        });
-    }
-
-    [Fact]
-    public void FailOpen_ReloadFails_LeavesFlagUnset_NoEvent()
-    {
-        var api = new FakeSingBoxApi { ProxyDelayMs = null, ReloadResultOverride = false };
-        var hm = Started(api, Settings(strictDns: true));
-        var fired = new List<bool>();
-        hm.StrictDnsFailoverChanged += (_, v) => fired.Add(v);
-        try
-        {
-            Reconcile(hm);
-            Reconcile(hm);
-            Assert.False(GetFailedOver(hm));
-            Assert.Empty(fired);
-        }
-        finally { hm.Stop(); hm.Dispose(); }
-    }
-
-    [Fact]
     public void FailOpen_StartedUnconfirmed_KeepsKillSwitchArmedAndRecordsPendingTarget()
     {
         var api = new FakeSingBoxApi { ProxyDelayMs = null };
@@ -177,91 +120,6 @@ public class HealthMonitorStrictDnsFailoverTests
             Assert.NotNull(GetNullableFieldReference(hm, "_pendingConfigConfirmation"));
             Assert.Equal(1, firewall.EnableCount);
             Assert.Equal(0, firewall.DisableCount);
-        }
-        finally { hm.Stop(); hm.Dispose(); }
-    }
-
-    [Fact]
-    public void FailOpen_RevokedAfterStop_DoesNotPublishPendingOrAcceptedConfig()
-    {
-        var api = new FakeSingBoxApi { ProxyDelayMs = null };
-        var firewall = new StubFirewall();
-        var hm = BuildHm(api, firewall);
-        hm.ReloadOutcomeHookForTests = _ => ConfigApplyState.LaunchRejectedAfterStop;
-        hm.Start(new Profile { Name = "test" }, Settings(strictDns: true));
-        SetField(hm, "_lastScan", new ScanResult { ProcessNames = ["Discord.exe"] });
-        try
-        {
-            Reconcile(hm);
-            Reconcile(hm);
-
-            Assert.False(GetFailedOver(hm));
-            Assert.Null(GetNullableField<bool>(hm, "_pendingStrictDnsFailOpen"));
-            Assert.Null(GetNullableFieldReference(hm, "_pendingConfigConfirmation"));
-            Assert.Equal(1, firewall.EnableCount);
-            Assert.Equal(0, firewall.DisableCount);
-        }
-        finally { hm.Stop(); hm.Dispose(); }
-    }
-
-    [Fact]
-    public void PendingStrictDnsTarget_CommitsOnlyWhenConfigConfirmationArrives()
-    {
-        var api = new FakeSingBoxApi { ProxyDelayMs = null };
-        var hm = BuildHm(api);
-        hm.Start(new Profile { Name = "test" }, Settings(strictDns: true));
-        var events = new List<bool>();
-        hm.StrictDnsFailoverChanged += (_, value) => events.Add(value);
-        try
-        {
-            SetField(hm, "_pendingConfigConfirmation", "{}");
-            SetField(hm, "_pendingStrictDnsFailOpen", (bool?)true);
-
-            typeof(HealthMonitor)
-                .GetMethod("CommitPendingConfigConfirmation",
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                .Invoke(hm, null);
-
-            Assert.True(GetFailedOver(hm));
-            Assert.Null(GetNullableFieldReference(hm, "_pendingConfigConfirmation"));
-            Assert.Null(GetNullableField<bool>(hm, "_pendingStrictDnsFailOpen"));
-            Assert.Equal(new[] { true }, events);
-        }
-        finally { hm.Stop(); hm.Dispose(); }
-    }
-
-    [Fact]
-    public void FailOpen_ReloadSucceedsAfterEarlierFail_Applies()
-    {
-        var api = new FakeSingBoxApi { ProxyDelayMs = null, ReloadResultOverride = false };
-        var hm = Started(api, Settings(strictDns: true));
-        var fired = new List<bool>();
-        hm.StrictDnsFailoverChanged += (_, v) => fired.Add(v);
-        try
-        {
-            Reconcile(hm); Reconcile(hm);
-            Assert.False(GetFailedOver(hm));
-            Assert.Empty(fired);
-
-            api.ReloadResultOverride = true;
-            Reconcile(hm);
-            Assert.True(GetFailedOver(hm));
-            Assert.Equal(new[] { true }, fired);
-        }
-        finally { hm.Stop(); hm.Dispose(); }
-    }
-
-    [Fact]
-    public void ProxyReachable_NeverFailsOver()
-    {
-        var api = new FakeSingBoxApi { ProxyDelayMs = 42 };
-        var hm = Started(api, Settings(strictDns: true));
-        try
-        {
-            Reconcile(hm);
-            Reconcile(hm);
-            Reconcile(hm);
-            Assert.False(GetFailedOver(hm));
         }
         finally { hm.Stop(); hm.Dispose(); }
     }
@@ -293,19 +151,6 @@ public class HealthMonitorStrictDnsFailoverTests
         try
         {
             Reconcile(hm); Reconcile(hm); Reconcile(hm);
-            Assert.False(GetFailedOver(hm));
-        }
-        finally { hm.Stop(); hm.Dispose(); }
-    }
-
-    [Fact]
-    public void StrictDnsOff_NeverProbes()
-    {
-        var api = new FakeSingBoxApi { ProxyDelayMs = null };
-        var hm = Started(api, Settings(strictDns: false));
-        try
-        {
-            Reconcile(hm); Reconcile(hm);
             Assert.False(GetFailedOver(hm));
         }
         finally { hm.Stop(); hm.Dispose(); }

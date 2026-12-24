@@ -74,16 +74,4 @@ public sealed class HealthMonitorStartIdempotencyTests
         Assert.Null(GetField<object?>(hm, "_healthTimer"));
         Assert.Null(GetField<object?>(hm, "_powerListener"));
     }
-
-    private static string FindRepoFile(params string[] segments)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            var candidate = Path.Combine(new[] { dir.FullName }.Concat(segments).ToArray());
-            if (File.Exists(candidate)) return candidate;
-            dir = dir.Parent;
-        }
-        return Path.Combine(AppContext.BaseDirectory, segments.Last());
-    }
 }

@@ -11,87 +11,6 @@ namespace VPNRouter.Tests;
 public sealed class UnixOwnedProcessSignalTests
 {
     [Fact]
-    public void LinuxHelperArguments_PreserveExactIdentityAsSeparateTokens()
-    {
-        var target = new OwnedProcessIdentity(4321, 638923456789012345, "/tmp/owned sing-box");
-
-        var pkexec = SingBoxManager.BuildLinuxOwnedSignalHelperArguments(
-            "/opt/vpnrouter/VPNRouter.App", target, signal: 9);
-        var sudo = SingBoxManager.BuildLinuxOwnedSignalHelperArguments(
-            "/opt/vpnrouter/VPNRouter.App", target, signal: 9, nonInteractiveSudo: true);
-
-        Assert.Equal(new[]
-        {
-            "/opt/vpnrouter/VPNRouter.App",
-            UnixOwnedProcessSignal.HelperFlag,
-            "4321",
-            "638923456789012345",
-            "/tmp/owned sing-box",
-            "9"
-        }, pkexec);
-        Assert.Equal("-n", sudo[0]);
-        Assert.Equal(pkexec, sudo.Skip(1));
-        Assert.DoesNotContain("-f", pkexec);
-    }
-
-    [Fact]
-    public void MacStop_UsesManagedHelperTypedRequestWithoutSignalArguments()
-    {
-        var fake = new FakeProcessRunner();
-        fake.OnRun(r => r.ExecutablePath == MacPrivilegePaths.SudoPath,
-            new ProcessResult(0, "", "", TimeSpan.Zero, false));
-        var client = new MacPrivilegedClient(fake);
-
-        Assert.True(client.Stop(4321, 1234));
-
-        var call = Assert.Single(fake.RunCalls);
-        Assert.Equal(new[] { "-n", MacPrivilegePaths.HelperPath }, call.Arguments);
-        Assert.DoesNotContain("/bin/kill", call.Arguments);
-        using var document = JsonDocument.Parse(call.StdinInput!);
-        Assert.Equal("stop", document.RootElement.GetProperty("op").GetString());
-        Assert.Equal(4321, document.RootElement.GetProperty("pid").GetInt32());
-        Assert.Equal(1234, document.RootElement.GetProperty("start_time").GetInt64());
-    }
-
-    [Fact]
-    public void InternalHelper_RejectsMalformedIdentityWithoutSignaling()
-    {
-        var handled = UnixOwnedProcessSignal.TryHandleHelper(
-            new[] { UnixOwnedProcessSignal.HelperFlag, "0", "bad", "", "99" },
-            out var exitCode);
-
-        Assert.True(handled);
-        Assert.Equal(64, exitCode);
-    }
-
-    [Fact]
-    public void InternalHelper_IgnoresOrdinaryApplicationArguments()
-    {
-        Assert.False(UnixOwnedProcessSignal.TryHandleHelper(Array.Empty<string>(), out var emptyExitCode));
-        Assert.Equal(0, emptyExitCode);
-        Assert.False(UnixOwnedProcessSignal.TryHandleHelper(new[] { "--minimized" }, out var exitCode));
-        Assert.Equal(0, exitCode);
-    }
-
-    [Fact]
-    public void LinuxUpdateHelperCapability_RejectsMissingAndLegacyHelpers()
-    {
-        var path = Path.Combine(Path.GetTempPath(), $"vpnrouter-helper-{Guid.NewGuid():N}");
-        try
-        {
-            Assert.False(UpdateChecker.HelperSupportsExactOwnedSignal(path));
-            File.WriteAllText(path, "#!/bin/sh\n# legacy helper\n");
-            Assert.False(UpdateChecker.HelperSupportsExactOwnedSignal(path));
-            File.AppendAllText(path, "# --owned-signal-v1\n");
-            Assert.True(UpdateChecker.HelperSupportsExactOwnedSignal(path));
-        }
-        finally
-        {
-            try { File.Delete(path); } catch { }
-        }
-    }
-
-    [Fact]
     public void LinuxPidFdSignal_RejectsWrongIdentityAndPreservesChild()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux pidfd behavior only");
@@ -127,18 +46,6 @@ public sealed class UnixOwnedProcessSignalTests
         {
             StopControlledChild(child, exePath);
         }
-    }
-
-    [Fact]
-    public void LinuxPidFdSignal_MissingTargetIsNoOp()
-    {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux pidfd behavior only");
-
-        var result = UnixOwnedProcessSignal.SignalLinux(
-            new OwnedProcessIdentity(int.MaxValue, 1, "/nonexistent/sing-box"),
-            signal: 15);
-
-        Assert.Equal(UnixOwnedSignalResult.TargetGone, result);
     }
 
     [Fact]

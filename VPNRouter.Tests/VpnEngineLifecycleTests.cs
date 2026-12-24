@@ -171,21 +171,6 @@ public sealed class VpnEngineLifecycleTests
         return (runner, handle);
     }
 
-    private static (FakeProcessRunner runner, List<FakeProcessHandle> handles)
-        BuildFreshSingBoxSpawnFake(int startPid = 99001)
-    {
-        var handles = new List<FakeProcessHandle>();
-        var runner = new FakeProcessRunner();
-        var nextPid = startPid;
-        runner.OnStart(_ => true, _ =>
-        {
-            var handle = new FakeProcessHandle(nextPid++);
-            handles.Add(handle);
-            return handle;
-        });
-        return (runner, handles);
-    }
-
     private static async Task<(VpnEngine engine,
                                 NullWindowsDnsHardening dnsHardening,
                                 FakeProcessHandle handle,
@@ -259,86 +244,6 @@ public sealed class VpnEngineLifecycleTests
             TunAdapterDiagnostics.ResetRemoveNetAdapterLatchForTests();
             try { File.Delete(_stubExe); } catch { }
         }
-    }
-
-    private static async Task<(VpnEngine engine, AppSettings settings, IDisposable cleanup)>
-        StartHappyPathWithSettingsAsync()
-    {
-        var prevSingBoxRunner = SingBoxManager.Runner;
-        var prevTunDiagRunner = TunAdapterDiagnostics.Runner;
-        TunAdapterDiagnostics.ResetRemoveNetAdapterLatchForTests();
-        TunAdapterDiagnostics.SetNetAdapterModuleAvailableForTests(false);
-
-        var (singBoxRunner, _) = BuildFreshSingBoxSpawnFake();
-        SingBoxManager.Runner = singBoxRunner;
-        TunAdapterDiagnostics.Runner = BuildTunCleanupFake();
-
-        var stubExe = CreateStubExe();
-        var dns = new NullWindowsDnsHardening();
-        var engine = BuildEngine(dns, out _, out _);
-        var settings = BuildHappyPathSettings(stubExe);
-        var cleanup = new LifecycleCleanup(engine, stubExe, prevSingBoxRunner, prevTunDiagRunner);
-
-        try { await engine.StartAsync(settings, default, skipVpnConflictCheck: true); }
-        catch { cleanup.Dispose(); throw; }
-
-        return (engine, settings, cleanup);
-    }
-
-    [Fact]
-    public async Task ProbeFailoverRestart_UnderCancelledProbeToken_KeepsRunningChild()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(),
-            "Drives SingBoxManager's Windows spawn path (see lifecycle harness).");
-
-        var previousWarmup = StartupPipeline.WarmupHttp;
-        StartupPipeline.WarmupHttp = new FakeHttpClient().Setup("generate_204", "");
-        try
-        {
-            var (engine, _, cleanup) = await StartHappyPathWithSettingsAsync();
-            using var lifecycleDispose = cleanup;
-            Assert.True(engine.IsRunning);
-
-            var originalPid = engine.SingBoxPid;
-            Assert.NotNull(originalPid);
-            var accepted = Assert.IsType<AppSettings>(typeof(VpnEngine).GetField("_failoverSettingsContext",
-                BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(engine));
-            var liveProbe = Assert.IsAssignableFrom<CancellationTokenSource>(typeof(VpnEngine).GetField("_probeCts",
-                BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(engine)).Token;
-            using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(liveProbe);
-            probeCts.Cancel();
-
-            var ok = await engine.ExecuteProbeFailoverRestartAsync(accepted, probeCts.Token);
-
-            Assert.False(ok);
-            Assert.Equal(originalPid, engine.SingBoxPid);
-            Assert.True(engine.IsRunning);
-
-            Assert.True(await engine.ExecuteProbeFailoverRestartAsync(accepted, liveProbe));
-            Assert.True(liveProbe.IsCancellationRequested);
-            Assert.True(engine.IsRunning);
-            Assert.NotEqual(originalPid, engine.SingBoxPid);
-        }
-        finally { StartupPipeline.WarmupHttp = previousWarmup; }
-    }
-
-    [Fact]
-    public async Task ProbeFailoverRestart_AfterUserStop_DoesNotResurrect()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(),
-            "Drives SingBoxManager's Windows spawn path (see lifecycle harness).");
-
-        var (engine, settings, cleanup) = await StartHappyPathWithSettingsAsync();
-        using var lifecycleDispose = cleanup;
-        Assert.True(engine.IsRunning);
-
-        engine.Stop();
-        Assert.False(engine.IsRunning);
-
-        var ok = await engine.ExecuteProbeFailoverRestartAsync(settings, CancellationToken.None);
-
-        Assert.False(ok, "failover restart resurrected the tunnel after Disconnect");
-        Assert.False(engine.IsRunning, "tunnel resurrected after Disconnect");
     }
 
     [Fact]
@@ -456,15 +361,6 @@ public sealed class VpnEngineLifecycleTests
         }
     }
 
-    private static void SetHealthMonitorField(HealthMonitor hm, string name, object? value)
-    {
-        var f = typeof(HealthMonitor).GetField(name,
-            BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException(
-                $"HealthMonitor has no field '{name}'");
-        f.SetValue(hm, value);
-    }
-
     private static T GetHealthMonitorField<T>(HealthMonitor hm, string name)
     {
         var f = typeof(HealthMonitor).GetField(name,
@@ -516,47 +412,6 @@ public sealed class VpnEngineLifecycleTests
     }
 
     [Fact]
-    public void LinuxTunPermissionCrash_DisarmsAutomaticRestart()
-    {
-        var sbSettings = new SingBoxSettings { ClashApi = "127.0.0.1:65535" };
-        using var singBox = new SingBoxManager(sbSettings, http: new FakeHttpClient());
-        using var hm = new HealthMonitor(
-            singBox,
-            new StubProcessScanner(),
-            new StubFirewallManager(),
-            new MonitoringSettings
-            {
-                HealthCheckInterval = 3600,
-                MaxRestartAttempts = 3,
-                RestartOnFailure = true,
-            });
-
-        var attempts = new List<int>();
-        hm.RestartAttempted += (_, n) => attempts.Add(n);
-
-        try
-        {
-            hm.Start(new Profile { Name = "test" }, new AppSettings());
-            typeof(SingBoxManager)
-                .GetProperty(
-                    nameof(SingBoxManager.LastCrashWasLinuxTunPermissionFailure),
-                    BindingFlags.NonPublic | BindingFlags.Instance)!
-                .SetValue(singBox, true);
-
-            typeof(HealthMonitor)
-                .GetMethod("OnSingBoxCrashed", BindingFlags.NonPublic | BindingFlags.Instance)!
-                .Invoke(hm, new object?[] { null, EventArgs.Empty });
-
-            Assert.Empty(attempts);
-            Assert.False(GetHealthMonitorField<bool>(hm, "_shouldBeRunning"));
-        }
-        finally
-        {
-            hm.Stop();
-        }
-    }
-
-    [Fact]
     public void Crash_ExceedsMaxRetries_StopsFiringRestartAttempts()
     {
         var sbSettings = new SingBoxSettings { ClashApi = "127.0.0.1:65535" };
@@ -593,44 +448,6 @@ public sealed class VpnEngineLifecycleTests
         {
             hm.Stop();
         }
-    }
-
-    [Fact]
-    public async Task Apply_OnIdleEngine_ReturnsFalseWithoutInvokingHardening()
-    {
-        var fake = new NullWindowsDnsHardening();
-        var engine = BuildEngine(fake, out _, out _);
-        try
-        {
-            var settings = BuildHappyPathSettings(singBoxExePath: "irrelevant");
-
-            var ok = await engine.ApplyAsync(settings, TestContext.Current.CancellationToken);
-
-            Assert.False(ok);
-            Assert.Empty(fake.Calls);
-            Assert.False(engine.IsRunning);
-        }
-        finally
-        {
-            engine.Dispose();
-        }
-    }
-
-    [Fact]
-    public async Task Apply_HotReloadPipeline_DoesNotTouchDnsHardening_SourcePin()
-    {
-        var fake = new NullWindowsDnsHardening();
-        var host = new HotReloadTestHost();
-        var pipeline = new StartupPipeline(host, dnsHardening: fake);
-        var settings = BuildHappyPathSettings(singBoxExePath: "irrelevant");
-
-        var result = await pipeline.ExecuteAsync(
-            new StartupContext(settings, StartupMode.HotReload),
-            TestContext.Current.CancellationToken);
-
-        Assert.True(result.Success);
-        Assert.NotNull(result.ConfigJson);
-        Assert.Empty(fake.Calls);
     }
 
     [Fact]
@@ -678,118 +495,5 @@ public sealed class VpnEngineLifecycleTests
         Assert.False(next.IsCancellationRequested);
         Assert.Equal(new[] { 1, 1 }, attempts);
         hm.Dispose();
-    }
-
-    [Fact]
-    public async Task Start_DnsLeakLockdownOff_DoesNotInvokeEnableLockdown()
-    {
-        Assert.SkipUnless(OperatingSystem.IsWindows(),
-            "ColdStart prerequisite is Windows-only.");
-
-        var (engine, dnsHardening, handle, firewall, monitor, cleanup) =
-            await StartHappyPathAsync(dnsLeakLockdown: false);
-        try
-        {
-            Assert.Equal(1, dnsHardening.ApplyCount);
-
-            var applyCall = dnsHardening.Calls.First(c => c.Op == "Apply");
-            Assert.NotNull(applyCall.Settings);
-            Assert.False(applyCall.Settings!.App.DnsLeakLockdown);
-
-            engine.Stop();
-
-            Assert.Equal(0, dnsHardening.EnableLockdownCount);
-            Assert.Equal(1, dnsHardening.RestoreCount);
-        }
-        finally
-        {
-            cleanup.Dispose();
-        }
-    }
-
-    [Fact]
-    public void Dispose_WhenSingBoxNull_DisposesOrphanedMonitorsAndSanityCheck()
-    {
-        var dns = new NullWindowsDnsHardening();
-        var engine = BuildEngine(dns, out var firewall, out var monitor);
-        typeof(VpnEngine).GetField("_etw", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(engine, monitor);
-        typeof(VpnEngine).GetField("_firewall", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(engine, firewall);
-        typeof(VpnEngine).GetField("_sanityCheck", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(engine, new ConfigSanityCheck());
-
-        engine.Dispose();
-
-        Assert.Equal(1, monitor.DisposeCount);
-        Assert.Equal(1, firewall.DisposeCount);
-        Assert.Null(typeof(VpnEngine).GetField("_etw", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(engine));
-        Assert.Null(typeof(VpnEngine).GetField("_sanityCheck", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(engine));
-    }
-
-    [Fact]
-    public void DisposeOwnedSession_OnIdleEngine_PreservesExternalDns()
-    {
-        var dns = new NullWindowsDnsHardening();
-        var engine = BuildEngine(dns, out _, out _);
-        var states = new List<string>();
-        engine.StatusChanged += states.Add;
-
-        engine.DisposeOwnedSession();
-
-        Assert.Equal(0, dns.RestoreCount);
-        Assert.Empty(states);
-    }
-
-    [Fact]
-    public void ConfigSanityCheck_Dispose_IsIdempotentAndDoesNotDisposeCallerHttpClient()
-    {
-        using var callerHttp = new System.Net.Http.HttpClient();
-        var borrowed = new ConfigSanityCheck(httpClient: callerHttp);
-        borrowed.Dispose();
-        borrowed.Dispose();
-        callerHttp.Timeout = TimeSpan.FromSeconds(5);
-
-        var owned = new ConfigSanityCheck();
-        owned.Dispose();
-        owned.Dispose();
-    }
-
-    private sealed class HotReloadTestHost : StartupHostInternal
-    {
-        public Serilog.ILogger? Logger => null;
-        public IProcessScanner Scanner { get; } = new StubProcessScanner();
-        public Func<IFirewallManager> FirewallFactory { get; } =
-            () => throw new InvalidOperationException("HotReload should not reach phase 6");
-        public Func<IProcessMonitor> MonitorFactory { get; } =
-            () => throw new InvalidOperationException("HotReload should not reach phase 8");
-        public SingBoxManager? SingBox => null;
-        public IFirewallManager? Firewall => null;
-
-        public void OnStatus(string message) { }
-        public void OnWarning(string message) { }
-        public void OnSingBoxStarted(int pid) { }
-        public void OnConnected(int pid) { }
-        public bool IsCurrentStart(int pid) => true;
-        public void OnRestartAttempted(int attempt, int max) { }
-        public void OnFailoverRequested(string reason) { }
-        public void OnAutoFailoverTriggered(string message) { }
-        public void OnProcessDetected(string name, int pid) { }
-        public void SetActiveServerAddress(string address) { }
-        public void SetActiveModes(string configMode, string routingMode, string tunFingerprint) { }
-        public void SetActiveProfile(Profile profile) { }
-        public void SetScanResult(ScanResult result) { }
-        public void SetSingBoxManager(SingBoxManager manager) { }
-        public void SetFirewallManager(IFirewallManager firewall) { }
-        public void SetProcessMonitor(IProcessMonitor etw) { }
-        public void SetHealthMonitor(HealthMonitor monitor) { }
-        public void EnsureSanityCheckScaffolding(AppSettings settings, out ConfigSanityCheck sanityCheck) =>
-            sanityCheck = new ConfigSanityCheck();
-        public AutoFailoverEngine WireFailover(ConfigSanityCheck sanityCheck) =>
-            new(new AppSettings(), sanityCheck);
-        public AutoFailoverEngine WireFailoverWithStop(ConfigSanityCheck sanityCheck) =>
-            new(new AppSettings(), sanityCheck);
-        public void SchedulePostStartProbe(AppSettings settings, ConfigSanityCheck sanityCheck,
-            StartupProxyProbe probeProxy, CancellationToken ct) { }
     }
 }

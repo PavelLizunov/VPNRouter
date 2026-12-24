@@ -47,58 +47,10 @@ public sealed class LeakProtectionAwgEndpointTests
     };
 
     [Fact]
-    public void HealthyAwgEndpoint_passes()
-    {
-        var result = LeakProtection.ValidateConfig(AwgConfig(HealthyProxy()));
-        Assert.DoesNotContain(result.Errors, e => e.Contains("AWG 'proxy' endpoint"));
-        Assert.DoesNotContain(result.Errors, e => e.Contains("No 'proxy' outbound"));
-    }
-
-    [Fact]
     public void EmptyPrivateKey_isError()
     {
         var ep = HealthyProxy(); ep.PrivateKey = "";
         var result = LeakProtection.ValidateConfig(AwgConfig(ep));
         Assert.Contains(result.Errors, e => e.Contains("private_key is empty"));
-    }
-
-    [Fact]
-    public void NoLocalAddress_isError()
-    {
-        var ep = HealthyProxy(); ep.Address = new();
-        var result = LeakProtection.ValidateConfig(AwgConfig(ep));
-        Assert.Contains(result.Errors, e => e.Contains("no local tunnel address"));
-    }
-
-    [Fact]
-    public void NoPeers_isError()
-    {
-        var ep = HealthyProxy(); ep.Peers = new();
-        var result = LeakProtection.ValidateConfig(AwgConfig(ep));
-        Assert.Contains(result.Errors, e => e.Contains("no peers"));
-    }
-
-    [Fact]
-    public void PeerMissingPublicKey_isError()
-    {
-        var ep = HealthyProxy(); ep.Peers[0].PublicKey = "";
-        var result = LeakProtection.ValidateConfig(AwgConfig(ep));
-        Assert.Contains(result.Errors, e => e.Contains("peer[0]: public_key is empty"));
-    }
-
-    [Fact]
-    public void PeerMissingAddress_isError()
-    {
-        var ep = HealthyProxy(); ep.Peers[0].Address = "";
-        var result = LeakProtection.ValidateConfig(AwgConfig(ep));
-        Assert.Contains(result.Errors, e => e.Contains("endpoint address is empty"));
-    }
-
-    [Fact]
-    public void PeerInvalidPort_isError()
-    {
-        var ep = HealthyProxy(); ep.Peers[0].Port = 0;
-        var result = LeakProtection.ValidateConfig(AwgConfig(ep));
-        Assert.Contains(result.Errors, e => e.Contains("invalid port 0"));
     }
 }

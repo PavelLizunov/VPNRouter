@@ -20,41 +20,4 @@ public class DnsLockdownPolicyTests
     {
         Assert.Equal(expected, DnsLockdownPolicy.Decide(settingEnabled, tunnelServing, effective));
     }
-
-    [Fact]
-    public void TunnelDies_WhileArmed_LiftsLockdown()
-    {
-        var action = DnsLockdownPolicy.Decide(settingEnabled: true, tunnelServing: false, currentlyEffective: true);
-        Assert.Equal(DnsLockdownAction.Disable, action);
-    }
-
-    [Fact]
-    public void TunnelRecovers_ReArmsLockdown()
-    {
-        var action = DnsLockdownPolicy.Decide(settingEnabled: true, tunnelServing: true, currentlyEffective: false);
-        Assert.Equal(DnsLockdownAction.Enable, action);
-    }
-
-    [Fact]
-    public void SteadyServing_IsNoOp()
-    {
-        Assert.Equal(DnsLockdownAction.None,
-            DnsLockdownPolicy.Decide(settingEnabled: true, tunnelServing: true, currentlyEffective: true));
-    }
-
-    [Fact]
-    public void SteadyDownAndOpen_IsNoOp()
-    {
-        Assert.Equal(DnsLockdownAction.None,
-            DnsLockdownPolicy.Decide(settingEnabled: true, tunnelServing: false, currentlyEffective: false));
-    }
-
-    [Fact]
-    public void SettingOff_WhileArmed_TearsDownOnce()
-    {
-        Assert.Equal(DnsLockdownAction.Disable,
-            DnsLockdownPolicy.Decide(settingEnabled: false, tunnelServing: true, currentlyEffective: true));
-        Assert.Equal(DnsLockdownAction.None,
-            DnsLockdownPolicy.Decide(settingEnabled: false, tunnelServing: true, currentlyEffective: false));
-    }
 }

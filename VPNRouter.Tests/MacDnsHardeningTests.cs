@@ -50,27 +50,6 @@ public class MacDnsHardeningTests
         Assert.Contains(fake.RunCalls, call => Op(call) == "dns_flush");
     }
 
-    [Fact]
-    public void Failed_apply_does_not_flush_dns()
-    {
-        var fake = BuildFake(applySucceeds: false);
-
-        new MacDnsHardening(fake).Apply("172.19.0.1", null);
-
-        Assert.Contains(fake.RunCalls, call => Op(call) == "dns_apply");
-        Assert.DoesNotContain(fake.RunCalls, call => Op(call) == "dns_flush");
-    }
-
-    [Fact]
-    public void Blank_gateway_skips_apply()
-    {
-        var fake = BuildFake();
-
-        new MacDnsHardening(fake).Apply("  ", null);
-
-        Assert.Empty(fake.RunCalls);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

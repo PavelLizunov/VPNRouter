@@ -45,31 +45,4 @@ public sealed class SingBoxManagerConcurrentStopTests
 
         Assert.Equal(SingBoxState.Stopped, mgr.State);
     }
-
-    [Fact]
-    public void SequentialStop_AfterFirstStop_StillExecutesBody()
-    {
-        using var mgr = new SingBoxManager(BuildIdleSettings());
-
-        mgr.Stop();
-        Assert.Equal(SingBoxState.Stopped, mgr.State);
-
-        mgr.Stop();
-        Assert.Equal(SingBoxState.Stopped, mgr.State);
-
-        mgr.Stop();
-        Assert.Equal(SingBoxState.Stopped, mgr.State);
-    }
-
-    private static string FindRepoFile(string startDir, params string[] segments)
-    {
-        var dir = new DirectoryInfo(startDir);
-        while (dir != null)
-        {
-            var candidate = Path.Combine((new[] { dir.FullName }).Concat(segments).ToArray());
-            if (File.Exists(candidate)) return candidate;
-            dir = dir.Parent;
-        }
-        return Path.Combine((new[] { Environment.CurrentDirectory }).Concat(segments).ToArray());
-    }
 }

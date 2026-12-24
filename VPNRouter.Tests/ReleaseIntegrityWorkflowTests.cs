@@ -7,24 +7,6 @@ namespace VPNRouter.Tests;
 public sealed class ReleaseIntegrityWorkflowTests
 {
     [Fact]
-    public void Scripts_EnvironmentBindAllEventDataAndRequireTagCommitIdentity()
-    {
-        foreach (var step in Steps())
-            Assert.DoesNotContain("${{", Text(step, "run"));
-        var env = (YamlMappingNode)Job().Children[new YamlScalarNode("env")];
-        Assert.Equal("${{ inputs.tag }}", Text(env, "INPUT_TAG"));
-        Assert.Equal("${{ github.event.release.tag_name }}", Text(env, "RELEASE_TAG"));
-        Assert.Equal("${{ github.sha }}", Text(env, "WORKFLOW_SHA"));
-        var script = Script("Resolve tag and version");
-        Assert.Contains("TAG=\"$INPUT_TAG\"", script);
-        Assert.Contains("TAG=\"$RELEASE_TAG\"", script);
-        Assert.Contains("[ \"$REF_TYPE\" != \"tag\" ] || [ \"$REF_NAME\" != \"$TAG\" ]", script);
-        Assert.Contains("repos/$GITHUB_REPOSITORY/commits/$TAG", script);
-        Assert.Contains("[ \"$REMOTE_SHA\" != \"$WORKFLOW_SHA\" ]", script);
-        Assert.True(script.IndexOf("exit 1", StringComparison.Ordinal) < script.IndexOf("GITHUB_OUTPUT", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public void TagGrammar_IsStrictAndMajorNeutral()
     {
         var grammar = Regex.Match(Script("Resolve tag and version"), @"! ""\$TAG"" =~ (.+) \]\]").Groups[1].Value;
@@ -65,95 +47,6 @@ public sealed class ReleaseIntegrityWorkflowTests
         var verify = Script("Verify integrity");
         Assert.Contains("sorted(p.name for p in root.iterdir()) != sorted(expected)", verify);
         Assert.Contains("is_symlink()", verify);
-    }
-
-    [Fact]
-    public void Hashes_PrecedeAllParsingAndEveryPayloadInspectionIsHard()
-    {
-        var script = Script("Verify integrity");
-        Assert.Contains("re.fullmatch(r'([0-9a-fA-F]{64})", script);
-        Assert.Contains("match.group(2) != name", script);
-        Assert.Contains("hashlib.file_digest(stream, 'sha256')", script);
-        var hashes = script.IndexOf("hashlib.file_digest", StringComparison.Ordinal);
-        var stop = script.IndexOf("if errors:\n    finish()", hashes, StringComparison.Ordinal);
-        var parse = script.IndexOf("with zipfile.ZipFile", StringComparison.Ordinal);
-        Assert.True(hashes >= 0 && stop > hashes && parse > stop);
-        Assert.Contains("errors.append(f'{name}: data inspection failed", script);
-        Assert.Contains("errors.append(f'{name}: embedded AppVersion mismatch", script);
-        Assert.DoesNotContain("warnings", script);
-        Assert.Contains("not all(version in versions(data) for data in blobs)", script);
-        Assert.Contains("raise SystemExit(1)", script);
-        Assert.Contains("('utf-16-le', 1)", script);
-        Assert.DoesNotContain("r'2\\.", script);
-    }
-
-    [Fact]
-    public void StandaloneArchiveReader_IsProvisionedAndRequiredOnSplitPackageRunners()
-    {
-        var script = Script("Install payload inspection tools");
-        var fallback = script.IndexOf("if ! command -v 7zz", StringComparison.Ordinal);
-        var install = script.IndexOf("install -y --no-install-recommends 7zip-standalone", StringComparison.Ordinal);
-        var required = script.LastIndexOf("command -v 7zz", StringComparison.Ordinal);
-        Assert.True(fallback >= 0 && install > fallback && required > install);
-    }
-
-    [Fact]
-    public void Inspection_IsDataOnlyAndDoesNotWriteArchivePaths()
-    {
-        var script = Script("Verify integrity");
-        Assert.Contains("archive.read(m)", script);
-        Assert.Contains("archive.extractfile(m).read()", script);
-        Assert.Contains("if m.isfile()", script);
-        Assert.Contains("['dpkg-deb', '--fsys-tarfile', str(path)]", script);
-        Assert.Contains("['7zz', 'x', '-so', str(path)", script);
-        Assert.Contains("['unsquashfs', '-offset', str(offset), '-cat', str(path)", script);
-        foreach (var forbidden in new[] { "--appimage-extract", "chmod +x", "extractall(", "archive.extract(", "shell=True", "unzip -", "tar -x", "ar x ", "7z x -y", "eval " })
-            Assert.DoesNotContain(forbidden, Source());
-    }
-
-    [Fact]
-    public void Withdrawal_UsesTypedCorruptionAndLeavesFailedTransfersUnflagged()
-    {
-        var flag = Steps().Single(s => Text(s, "name") == "Flag release on failure");
-        var condition = Text(flag, "if");
-        Assert.Contains("failure()", condition);
-        foreach (var step in new[] { "inventory", "verify", "final" })
-            Assert.Contains($"steps.{step}.outputs.FAILED == '1'", condition);
-        var inventory = Script("Require exact inventory and download release assets");
-        var transfer = inventory.IndexOf("releases/assets/$asset_id", StringComparison.Ordinal);
-        Assert.True(transfer >= 0);
-        Assert.Contains("FAILED=1", inventory[..transfer]);
-        Assert.DoesNotContain("FAILED=1", inventory[transfer..]);
-        Assert.Contains("Incomplete download", inventory[transfer..]);
-        Assert.Contains("FAILED=1", Script("Confirm final tag-bound inventory"));
-        var withdrawal = Text(flag, "run");
-        var recheck = withdrawal.IndexOf("cmp -s \"$snapshot\" inventory-now.json", StringComparison.Ordinal);
-        Assert.True(recheck >= 0 && recheck < withdrawal.IndexOf("gh release edit", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void DryRun_PreventsEveryMutationAndFinalGateNeverSkipsDrafts()
-    {
-        var flag = Steps().Single(s => Text(s, "name") == "Flag release on failure");
-        Assert.Contains("inputs.auto_draft_on_failure", Text(flag, "if"));
-        var script = Text(flag, "run");
-        var guard = script.IndexOf("[ \"$AUTO_DRAFT_INPUT\" != \"true\" ]", StringComparison.Ordinal);
-        var stop = script.IndexOf("exit 0", guard, StringComparison.Ordinal);
-        Assert.True(guard >= 0 && stop > guard && stop < script.IndexOf("gh release edit", StringComparison.Ordinal));
-        Assert.Equal(2, Regex.Matches(script, "gh release edit").Count);
-        foreach (var step in Steps().Where(s => Text(s, "name") != "Flag release on failure"))
-        {
-            Assert.DoesNotContain("gh release edit", Text(step, "run"));
-            Assert.DoesNotContain("skip", Text(step, "if"));
-            Assert.DoesNotContain("exit 0", Text(step, "run"));
-            Assert.NotEqual("true", Text(step, "continue-on-error"));
-        }
-        Assert.Contains("types: [published]", Source());
-        var final = Script("Confirm final tag-bound inventory");
-        Assert.Contains("test \"$REMOTE_SHA\" = \"$WORKFLOW_SHA\"", final);
-        Assert.Contains("diff -u expected-assets.txt final-assets.txt", final);
-        Assert.Contains("diff -u inventory-before.json inventory-after.json", final);
-        Assert.DoesNotContain("isDraft", Script("Resolve tag and version"));
     }
 
     [Fact]

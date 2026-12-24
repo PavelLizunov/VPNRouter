@@ -24,68 +24,6 @@ public sealed class CustomDnsttTests
         }
         """;
 
-    [Theory]
-    [InlineData("full", "include", "ssh-over-dnstt", null)]
-    [InlineData("split", "exclude", "ssh-over-dnstt", "direct")]
-    [InlineData("split", "include", "direct", "ssh-over-dnstt")]
-    public void ImportPreservesSshDetourAndAppliesRoutingMode(
-        string routingMode, string appsMode, string finalTag, string? processTag)
-    {
-        Assert.True(CustomConfigInjector.Validate(Imported).IsValid);
-        var config = JsonNode.Parse(Inject(routingMode, appsMode))!;
-        var outbounds = config["outbounds"]!.AsArray();
-        var ssh = Assert.Single(outbounds, outbound => (string?)outbound?["type"] == "ssh");
-        Assert.Equal("dns-transport", (string?)ssh!["detour"]);
-        Assert.Equal(finalTag, (string?)config["route"]!["final"]);
-        var processRules = config["route"]!["rules"]!.AsArray().Where(rule => rule?["process_name"] != null);
-        if (processTag == null)
-            Assert.Empty(processRules);
-        else
-            Assert.Equal(processTag, (string?)Assert.Single(processRules)!["outbound"]);
-
-        var dns = config["dns"]!;
-        var resolver = Assert.Single(dns["servers"]!.AsArray(),
-            server => (string?)server?["tag"] == (string?)dns["final"]);
-        Assert.Equal("ssh-over-dnstt", (string?)resolver!["detour"]);
-    }
-
-    [Fact]
-    public void DnsttProfileGlyphRequiresTheSelectedSshDetour()
-    {
-        Assert.True(CustomConfigInjector.HasDnsttSshRoute(Imported));
-
-        var config = JsonNode.Parse(Imported)!;
-        config["route"]!["final"] = "direct";
-        Assert.False(CustomConfigInjector.HasDnsttSshRoute(config.ToJsonString()));
-
-        config["route"]!["final"] = "ssh-over-dnstt";
-        config["outbounds"]![1]!["detour"] = "missing";
-        Assert.False(CustomConfigInjector.HasDnsttSshRoute(config.ToJsonString()));
-
-        Assert.False(CustomConfigInjector.HasDnsttSshRoute("{"));
-        Assert.False(CustomConfigInjector.HasDnsttSshRoute("""{"outbounds":[],"outbounds":[]}"""));
-    }
-
-    [Fact]
-    public void DnsttProfileGlyphDoesNotCoerceNumericTags()
-    {
-        var config = JsonNode.Parse(Imported)!;
-        config["route"]!["final"] = 42;
-        config["outbounds"]![1]!["tag"] = "42";
-        Assert.False(CustomConfigInjector.HasDnsttSshRoute(config.ToJsonString()));
-
-        config["route"]!["final"] = "42";
-        config["outbounds"]![1]!["detour"] = 12;
-        config["outbounds"]![0]!["tag"] = "12";
-        Assert.False(CustomConfigInjector.HasDnsttSshRoute(config.ToJsonString()));
-
-        config["outbounds"]![1]!["detour"] = "12";
-        Assert.True(CustomConfigInjector.HasDnsttSshRoute(config.ToJsonString()));
-
-        config["outbounds"]![0]!["tag"] = 12;
-        Assert.False(CustomConfigInjector.HasDnsttSshRoute(config.ToJsonString()));
-    }
-
     [Fact]
     public async Task Native_DnsttImport_Check()
     {

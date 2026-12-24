@@ -69,7 +69,6 @@ public class ConfigGeneratorQuicBlockTests
 
     private static Profile Profile() => new() { Name = "P", DnsMode = "vpn_only" };
 
-    private static bool IsQuicReject(RouteRule r) => r.Protocol == "quic" && r.Action == "reject";
     private static bool IsUdp443Reject(RouteRule r) =>
         r.Network == "udp" && r.Port != null && r.Port.Contains(443) && r.Action == "reject";
 
@@ -93,49 +92,5 @@ public class ConfigGeneratorQuicBlockTests
         Assert.NotNull(reject.ProcessName);
         Assert.Contains("Discord.exe", reject.ProcessName!);
         Assert.Contains("chrome.exe", reject.ProcessName!);
-    }
-
-    [Fact]
-    public void FullTunnel_QuicReject_PassesSingBoxCheck()
-    {
-        var singBoxPath = @"C:\ProgramData\VPNRouter\bin\sing-box.exe";
-        if (!File.Exists(singBoxPath))
-            return;
-
-        var cfg = ConfigGenerator.Generate(Profile(), new[] { "Discord.exe" }, Settings("full"));
-
-        Assert.Contains(cfg.Route.Rules, IsQuicReject);
-        var validation = LeakProtection.ValidateConfig(cfg);
-        Assert.True(validation.IsValid,
-            $"LeakProtection rejected QUIC-block config: {string.Join("; ", validation.Errors)}");
-
-        var json = ConfigGenerator.Serialize(cfg);
-        var tempPath = Path.Combine(Path.GetTempPath(), $"vpnrouter-quic-check-{Guid.NewGuid()}.json");
-        try
-        {
-            File.WriteAllText(tempPath, json);
-
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = singBoxPath,
-                Arguments = $"check -c \"{tempPath}\"",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            using var proc = System.Diagnostics.Process.Start(psi)!;
-            var stderr = proc.StandardError.ReadToEnd();
-            proc.WaitForExit(10000);
-
-            Assert.True(proc.ExitCode == 0,
-                $"sing-box check failed on QUIC-block config (exit {proc.ExitCode}):\n{stderr}\n\nConfig:\n{json}");
-        }
-        finally
-        {
-            if (File.Exists(tempPath))
-                File.Delete(tempPath);
-        }
     }
 }

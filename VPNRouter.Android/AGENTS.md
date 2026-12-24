@@ -13,7 +13,7 @@ Canonical test oracle: `docs/agent-contract.md`.
 
 Run shared Android-logic unit tests (not an APK or AndroidApp surface check):
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~AndroidStorageSaneTests|FullyQualifiedName~AndroidDpiBypassInjectorTests"
+dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~AndroidSubscriptionRefreshTests|FullyQualifiedName~AndroidTunnelRestoreTests"
 ```
 
 Release APK Build (requires local `libbox.aar` in `VPNRouter.Android/Lib/`):

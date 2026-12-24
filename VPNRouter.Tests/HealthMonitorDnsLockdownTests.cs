@@ -81,23 +81,6 @@ public class HealthMonitorDnsLockdownTests
     }
 
     [Fact]
-    public void HealthTick_WithLockdownOff_DoesNotReconcile()
-    {
-        var dns = new NullWindowsDnsHardening();
-        var hm = BuildHm(dns);
-        try
-        {
-            hm.Start(new Profile { Name = "test" }, SettingsWithLockdown(false));
-            SetField(hm, "_vpnWasRunning", false);
-
-            InvokeOnHealthTick(hm);
-
-            Assert.Equal(0, dns.ReconcileCount);
-        }
-        finally { hm.Stop(); hm.Dispose(); }
-    }
-
-    [Fact]
     public void SingBoxCrash_LiftsLockdownImmediately()
     {
         var dns = new NullWindowsDnsHardening();

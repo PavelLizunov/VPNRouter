@@ -218,7 +218,6 @@ Pure logic. Без device dependency, без network, без UI framework.
 | `*ValidatorTests` | Schema, leak protection | shared |
 | `*ResolverTests` | VLESS resolution | shared |
 | `*MigratorTests` | Settings migration | shared |
-| `AndroidStorageSaneTests` | Android-specific paths | shared (#if ANDROID) |
 
 **Coverage gate**: каждый public method из Core должен иметь как минимум
 один Unit test, проверяющий happy path + один failure path.

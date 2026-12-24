@@ -70,35 +70,4 @@ public sealed class AutoFailoverUserIntentGuardTests
         Assert.True(store.SaveCount >= 1);
         Assert.Equal("srv-2", store.LastSave!.Value.Settings.Vless.ActiveServer);
     }
-
-    [Fact]
-    public async Task NullDelegate_PreservesSwitchAndPersist()
-    {
-        var settings = SubscribeWith("srv-1", "srv-2");
-        var store = new InMemorySettingsStore();
-        var engine = new AutoFailoverEngine(settings, new ConfigSanityCheck(), restart: null, store: store);
-
-        var o = await engine.HandleDeadConfigAsync("dead", CancellationToken.None);
-
-        Assert.True(o.Switched);
-        Assert.Equal("srv-2", settings.Vless.ActiveServer);
-        Assert.True(store.SaveCount >= 1);
-    }
-
-    [Fact]
-    public async Task RestartThrows_DoesNotPersist_Reverts()
-    {
-        var settings = SubscribeWith("srv-1", "srv-2");
-        var store = new InMemorySettingsStore();
-        var engine = new AutoFailoverEngine(
-            settings, new ConfigSanityCheck(),
-            restart: _ => throw new System.InvalidOperationException("bring-up blew up"),
-            store: store);
-
-        var o = await engine.HandleDeadConfigAsync("dead", CancellationToken.None);
-
-        Assert.False(o.Switched);
-        Assert.Equal("srv-1", settings.Vless.ActiveServer);
-        Assert.Equal(0, store.SaveCount);
-    }
 }

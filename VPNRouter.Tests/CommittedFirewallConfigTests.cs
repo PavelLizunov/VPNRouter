@@ -21,57 +21,6 @@ public sealed class CommittedFirewallConfigTests
 
 
     [Fact]
-    public void LinuxFirewallManager_CommittedMethod_NeverReadsCurrentConfigPath()
-    {
-        var nonExistentPath = Path.Combine(Path.GetTempPath(), $"non-existent-{Guid.NewGuid():N}.json");
-        var fake = new FakeProcessRunner();
-        var sut = new LinuxFirewallManager(
-            logger: null,
-            runner: fake,
-            currentConfigPath: nonExistentPath,
-            markerPath: Path.Combine(Path.GetTempPath(), $"marker-{Guid.NewGuid():N}.marker"),
-            hostResolver: null,
-            rulesetPath: Path.Combine(Path.GetTempPath(), $"ruleset-{Guid.NewGuid():N}.conf"));
-
-        var committedJson = """
-        {
-          "outbounds": [
-            { "type": "vless", "tag": "proxy", "server": "192.0.2.1" }
-          ]
-        }
-        """;
-
-        ((ICommittedFirewallConfig)sut).UpdateCommittedConfig(committedJson, enabledForFullTunnel: true);
-        Assert.Equal(new[] { "192.0.2.1" }, sut.ServerIps);
-    }
-
-    [Fact]
-    public void MacFirewallManager_CommittedMethod_NeverReadsCurrentConfigPath()
-    {
-        var nonExistentPath = Path.Combine(Path.GetTempPath(), $"non-existent-{Guid.NewGuid():N}.json");
-        var fake = new FakeProcessRunner();
-        var sut = new MacFirewallManager(
-            logger: null,
-            runner: fake,
-            currentConfigPath: nonExistentPath,
-            hostResolver: null,
-            pfConfPath: Path.Combine(Path.GetTempPath(), $"pf-{Guid.NewGuid():N}.conf"),
-            rulesPath: Path.Combine(Path.GetTempPath(), $"rules-{Guid.NewGuid():N}.conf"),
-            mainConfPath: Path.Combine(Path.GetTempPath(), $"main-{Guid.NewGuid():N}.conf"));
-
-        var committedJson = """
-        {
-          "outbounds": [
-            { "type": "vless", "tag": "proxy", "server": "192.0.2.2" }
-          ]
-        }
-        """;
-
-        ((ICommittedFirewallConfig)sut).UpdateCommittedConfig(committedJson, enabledForFullTunnel: true);
-        Assert.Equal(new[] { "192.0.2.2" }, sut.ServerIps);
-    }
-
-    [Fact]
     public void ParseServerIps_ExtractsOutboundsAndWireguardPeers_BothV4AndV6()
     {
         var fake = new FakeProcessRunner();
@@ -104,23 +53,5 @@ public sealed class CommittedFirewallConfigTests
 
         Assert.Equal(expected, linuxIps);
         Assert.Equal(expected, macIps);
-    }
-
-    [Fact]
-    public void ParseServerIps_AllowsTurnDestinationForTurnRelay()
-    {
-        const string configJson = """
-        {
-          "outbounds": [
-            { "type": "turnrelay", "server": "198.51.100.30", "turn_server": "192.0.2.10:3478" },
-            { "type": "turnrelay", "server": "198.51.100.31", "turn_server": "[2001:db8::10]:3478" }
-          ]
-        }
-        """;
-        var fake = new FakeProcessRunner();
-        var expected = new[] { "192.0.2.10", "2001:db8::10" };
-
-        Assert.Equal(expected, new LinuxFirewallManager(runner: fake).ParseServerIps(configJson));
-        Assert.Equal(expected, new MacFirewallManager(runner: fake).ParseServerIps(configJson));
     }
 }

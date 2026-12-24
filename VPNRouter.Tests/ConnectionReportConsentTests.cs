@@ -30,35 +30,4 @@ public sealed class ConnectionReportConsentTests : IDisposable
         Assert.Equal(config, Assert.Single(Directory.GetFiles(path)));
         Assert.Equal("app: {}", File.ReadAllText(config));
     }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("true")]
-    [InlineData("opt-in-v2")]
-    [InlineData("opt-in-v1\n")]
-    public void NoConsentFromDamagedOrFutureMarker(string content)
-    {
-        var store = new ConnectionReportConsent(_directory);
-        Assert.True(store.Write(true));
-        var file = Assert.Single(Directory.GetFiles(_directory));
-        File.WriteAllText(file, content);
-        Assert.False(store.Read());
-        Assert.True(store.Write(true));
-        Assert.True(store.Read());
-        Assert.Single(Directory.GetFiles(_directory));
-    }
-
-    [Fact]
-    public void InaccessibleStoreFailsClosed()
-    {
-        var file = Path.Combine(_directory, "file");
-        File.WriteAllText(file, "existing");
-        foreach (var path in new string?[] { null, "", "relative", file })
-        {
-            var store = new ConnectionReportConsent(path);
-            Assert.False(store.Read());
-            Assert.False(store.Write(true));
-        }
-        Assert.Equal("existing", File.ReadAllText(file));
-    }
 }

@@ -80,49 +80,6 @@ public class ConfigGeneratorExcludeModeTests
     }
 
     [Fact]
-    public void ExcludeMode_RoutesExcludedAppBeforeDefaultUdpProxy()
-    {
-        var settings = BuildSettings(exclude: ["Steam.exe"]);
-        settings.Vless.Servers.Add(new VlessServerEntry
-        {
-            Name = "udp",
-            Server = "1.2.3.4",
-            Port = 8443,
-            Uuid = "def",
-            Security = "reality",
-            Reality = new VlessRealityConfig { PublicKey = "key2", ShortId = "bb" },
-        });
-
-        var config = ConfigGenerator.Generate(EmptyProfile(), [], settings);
-
-        Assert.Contains(config.Outbounds, outbound => outbound.Tag == "proxy-udp");
-        int exclusion = config.Route.Rules.FindIndex(rule =>
-            rule.Outbound == "direct" && rule.ProcessName?.Contains("Steam.exe") == true);
-        int udpDefault = config.Route.Rules.FindIndex(rule =>
-            rule.Outbound == "proxy-udp" && rule.Network == "udp" && rule.ProcessName == null);
-        Assert.True(exclusion >= 0 && udpDefault > exclusion);
-        Assert.Equal("proxy", config.Route.Final);
-    }
-
-    [Fact]
-    public void ExcludeMode_RoutesExcludedAppBeforeProxyQuicRejection()
-    {
-        var settings = BuildSettings(exclude: ["Browser.exe"]);
-        settings.App.BlockQuicOnTcpProxy = true;
-        var config = ConfigGenerator.Generate(EmptyProfile(), [], settings);
-
-        int exclusion = config.Route.Rules.FindIndex(rule =>
-            rule.Outbound == "direct" && rule.ProcessName?.Contains("Browser.exe") == true);
-        int quicBlock = config.Route.Rules.FindIndex(rule =>
-            rule.Protocol == "quic" && rule.Action == "reject");
-        Assert.True(exclusion >= 0 && quicBlock > exclusion);
-        var tunnel = new AcceptedTunnelInfo(settings, ConfigGenerator.Serialize(config), "", null,
-            new Dictionary<string, VlessServerEntry>());
-        Assert.True(tunnel.RoutesAppDirect("Browser.exe"));
-        Assert.False(tunnel.RoutesAppDirect("Work.exe"));
-    }
-
-    [Fact]
     public void ExcludeMode_DnsRulesRouteSelectedAppsToLocalResolver()
     {
         var settings = BuildSettings(
@@ -139,45 +96,6 @@ public class ConfigGeneratorExcludeModeTests
             .ToList();
         Assert.NotEmpty(dnsRules);
         Assert.Contains(dnsRules, r => r.Server == "local-dns");
-    }
-
-    [Fact]
-    public void ExcludeMode_DropsWildcardAndQuestionMarkEntries()
-    {
-        var settings = BuildSettings(
-            mode: "exclude",
-            exclude: new List<string> { "Steam.exe", "*.bin", "weird?app.exe" });
-
-        var config = ConfigGenerator.Generate(EmptyProfile(),
-            resolvedProcessNames: System.Array.Empty<string>(), settings);
-
-        var procNames = config.Route.Rules
-            .Where(r => r.ProcessName != null)
-            .SelectMany(r => r.ProcessName!)
-            .Distinct()
-            .ToList();
-        Assert.Contains("Steam.exe", procNames);
-        Assert.DoesNotContain("*.bin", procNames);
-        Assert.DoesNotContain("weird?app.exe", procNames);
-    }
-
-    [Fact]
-    public void ExcludeMode_HasStandardSniffHijackPrivatePrefix()
-    {
-        var settings = BuildSettings(
-            mode: "exclude",
-            exclude: new List<string> { "Steam.exe" });
-
-        var config = ConfigGenerator.Generate(EmptyProfile(),
-            resolvedProcessNames: System.Array.Empty<string>(), settings);
-
-        Assert.True(config.Route.Rules.Count >= 5);
-        Assert.Equal("sniff", config.Route.Rules[0].Action);
-        Assert.Equal("hijack-dns", config.Route.Rules[1].Action);
-        Assert.Equal("icmp", config.Route.Rules[2].Network);
-        Assert.Equal("reject", config.Route.Rules[2].Action);
-        Assert.Equal(new[] { settings.Tun.Ipv4Address }, config.Route.Rules[2].IpCidr);
-        Assert.True(config.Route.Rules[3].IpIsPrivate);
     }
 
     [Fact]

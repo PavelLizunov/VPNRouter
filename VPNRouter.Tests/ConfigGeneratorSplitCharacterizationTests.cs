@@ -286,16 +286,4 @@ public sealed class ConfigGeneratorSplitCharacterizationTests : IDisposable
         Assert.Contains(config.Route.Rules, r => r.Action == "reject" && r.Domain != null && r.Domain.Contains("malicious.test"));
         Assert.Contains(config.Route.Rules, r => r.Action == "route" && r.Outbound == "direct" && r.IpCidr != null && r.IpCidr.Contains("192.168.1.0/24"));
     }
-
-    private static string FindCoreServicesDirectory()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-        {
-            var candidate = Path.Combine(dir.FullName, "VPNRouter.Core", "Services");
-            if (Directory.Exists(candidate)) return candidate;
-        }
-
-        throw new DirectoryNotFoundException(
-            $"Could not locate VPNRouter.Core/Services starting from {AppContext.BaseDirectory}");
-    }
 }

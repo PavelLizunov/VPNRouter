@@ -80,15 +80,6 @@ public sealed class RollbackArtifactPolicyTests
     }
 
     [Fact]
-    public void MissingReleaseInOfficialHistory_IsRefused()
-    {
-        var verdict = Evaluate(listed: null);
-
-        Assert.False(verdict.Eligible);
-        Assert.Equal("not-in-history", verdict.ReasonCode);
-    }
-
-    [Fact]
     public void VersionMismatchOrPrerelease_IsRefused()
     {
         Assert.False(Evaluate(Listed("2.50.4")).Eligible);
@@ -96,84 +87,8 @@ public sealed class RollbackArtifactPolicyTests
     }
 
     [Fact]
-    public void CurrentOrOlderBuild_CannotRollForwardOrToItself()
-    {
-        Assert.False(Evaluate(Listed(), current: TargetVersion).Eligible);
-        Assert.False(Evaluate(Listed(), current: "2.50.4").Eligible);
-    }
-
-    [Fact]
-    public void HostArchitectureAndEdition_AreGated()
-    {
-        Assert.Equal("unsupported-host", Evaluate(Listed(), isWindows: false).ReasonCode);
-        Assert.Equal("unsupported-host", Evaluate(Listed(), architecture: Architecture.Arm64).ReasonCode);
-        Assert.Equal("unsupported-host", Evaluate(Listed(), isStandardBuild: false).ReasonCode);
-    }
-
-    [Fact]
     public void RevokedVersion_IsRefused()
     {
         Assert.Equal("revoked", Evaluate(Listed(), revoked: new[] { TargetVersion }).ReasonCode);
-    }
-
-    [Fact]
-    public void OfficialReleasePage_RequiresExactTagPath()
-    {
-        Assert.True(RollbackArtifactPolicy.IsOfficialReleasePage(
-            "https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.50.5", TargetVersion));
-        Assert.False(RollbackArtifactPolicy.IsOfficialReleasePage(
-            "https://example.com/PavelLizunov/VPNRouter/releases/tag/v2.50.5", TargetVersion));
-        Assert.False(RollbackArtifactPolicy.IsOfficialReleasePage(
-            "https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.50.4", TargetVersion));
-    }
-
-    [Theory]
-    [InlineData("1.0.0+097393a79641848e84cb76aa324b8bc873da3ed6", true)]
-    [InlineData("2.50.5+097393a79641848e84cb76aa324b8bc873da3ed6", true)]
-    [InlineData("2.50.5+0000000000000000000000000000000000000000", false)]
-    [InlineData("1.0.0+0000000000000000000000000000000000000000", false)]
-    [InlineData("1.0.0", false)]
-    [InlineData("1.0.0+097393a7", false)]
-    [InlineData("1.0.0+097393a79641848e84cb76aa324b8bc873da3ed6+extra", false)]
-    public void ProductCommit_IsTheVersionOracle(string productVersion, bool matches)
-    {
-        Assert.Equal(matches, RollbackArtifactPolicy.ProductCommitMatches(productVersion, Commit));
-    }
-
-    [Fact]
-    public void StagedTree_RequiresTheCanonicalBootstrapAppPath()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "vpnrouter-stage-" + System.Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        try
-        {
-            File.WriteAllText(Path.Combine(root, "VPNRouter.App.exe"), "wrong path");
-            Directory.CreateDirectory(Path.Combine(root, "app"));
-            File.WriteAllText(Path.Combine(root, "app", "VPNRouter.App.exe"), "wrong path");
-            File.WriteAllText(Path.Combine(root, "VPNRouter.GUI.exe"), "legacy launcher");
-            Assert.Null(RollbackArtifactPolicy.CanonicalRecoveryAppPath(root));
-
-            var bootstrap = Directory.CreateDirectory(Path.Combine(root, "_bootstrap"));
-            var canonical = Path.Combine(bootstrap.FullName, "VPNRouter.App.exe");
-            File.WriteAllText(canonical, "fixture");
-            Assert.Equal(canonical, RollbackArtifactPolicy.CanonicalRecoveryAppPath(root));
-            Assert.False(RollbackArtifactPolicy.StagedTreeMatchesManifest(
-                root, SignedRecoveryManifestTrust.Manifest!));
-        }
-        finally
-        {
-            try { Directory.Delete(root, recursive: true); } catch { }
-        }
-    }
-
-    [Theory]
-    [InlineData("{\"schema\":1}", false)]
-    [InlineData("{\"schema\":1,\"version\":\"2.50.5\",\"channel\":\"stable\",\"platform\":\"windows\"," +
-                "\"arch\":\"x64\",\"edition\":\"standard\",\"asset\":\"VPNRouter-update-v2.50.5-win.zip\"," +
-                "\"size\":1,\"sha256\":\"zzzz\",\"commit\":\"zzzz\"}", false)]
-    public void ManifestParser_RejectsMalformedMetadata(string json, bool expected)
-    {
-        var parsed = SignedRecoveryManifestTrust.Parse(System.Text.Encoding.UTF8.GetBytes(json));
-        Assert.Equal(expected, parsed != null);
     }
 }

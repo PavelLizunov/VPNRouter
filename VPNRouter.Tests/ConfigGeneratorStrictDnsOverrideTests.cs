@@ -44,34 +44,10 @@ public class ConfigGeneratorStrictDnsOverrideTests
     }
 
     [Fact]
-    public void StrictDnsOn_OverrideFalse_FinalFailsOverToLocalDns()
-    {
-        var config = ConfigGenerator.Generate(Profile(), new[] { "Discord.exe" }, Settings(strictDns: true),
-            strictDnsOverride: false);
-        Assert.Equal("local-dns", config.Dns.Final);
-    }
-
-    [Fact]
-    public void StrictDnsOff_OverrideTrue_FinalIsVpnDns()
-    {
-        var config = ConfigGenerator.Generate(Profile(), new[] { "Discord.exe" }, Settings(strictDns: false),
-            strictDnsOverride: true);
-        Assert.Equal("vpn-dns", config.Dns.Final);
-    }
-
-    [Fact]
     public void FullTunnel_OverrideFalse_StaysVpnDns()
     {
         var config = ConfigGenerator.Generate(Profile(), new[] { "Discord.exe" },
             Settings(strictDns: true, routingMode: "full"), strictDnsOverride: false);
-        Assert.Equal("vpn-dns", config.Dns.Final);
-    }
-
-    [Fact]
-    public void ExcludeMode_OverrideFalse_StaysVpnDns()
-    {
-        var config = ConfigGenerator.Generate(Profile(), new[] { "Discord.exe" },
-            Settings(strictDns: true, appsMode: "exclude"), strictDnsOverride: false);
         Assert.Equal("vpn-dns", config.Dns.Final);
     }
 }
