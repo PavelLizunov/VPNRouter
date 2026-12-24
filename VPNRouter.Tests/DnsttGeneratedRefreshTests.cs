@@ -46,6 +46,11 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
         string domain, char noise, string id = "senko", string name = "senko DNSTT") =>
         $"dnstt://{Payload(domain, noise, id)}#{Uri.EscapeDataString(name)}";
 
+    // Synthetic, disposable Ed25519 fixtures accepted by the native SSH parser.
+    private const string FixturePublic = "AAAAC3NzaC1lZDI1NTE5AAAAINU/+FJlDgzz2zyObeOpgwHpVphkf9n/TFbWGDSi2xFF";
+    private const string FixturePrivateBlob =
+        "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZWQyNTUxOQAAACDVP/hSZQ4M89s8jm3jqYMB6VaYZH/Z/0xW1hg0otsRRQAAAJg0xLT4NMS0+AAAAAtzc2gtZWQyNTUxOQAAACDVP/hSZQ4M89s8jm3jqYMB6VaYZH/Z/0xW1hg0otsRRQAAAECO5nXpiNySwNAh00detEjmri8plv0cJ+YYAD0Ynj2opNU/+FJlDgzz2zyObeOpgwHpVphkf9n/TFbWGDSi2xFFAAAAFHZwbnJvdXRlci1kbnN0dC10ZXN0AQ==";
+
     private static string Payload(string domain, char noise, string id)
     {
         var encoded = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new
