@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
+import android.net.InetAddresses;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -41,8 +42,13 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -54,6 +60,7 @@ import io.nekohasekai.libbox.CommandClientHandler;
 import io.nekohasekai.libbox.CommandClientOptions;
 import io.nekohasekai.libbox.CommandServer;
 import io.nekohasekai.libbox.ConnectionEvents;
+import io.nekohasekai.libbox.ConnectionOwner;
 import io.nekohasekai.libbox.LogIterator;
 import io.nekohasekai.libbox.OutboundGroupIterator;
 import io.nekohasekai.libbox.OutboundGroupItemIterator;
@@ -1390,7 +1397,10 @@ public final class VpnRouterService extends VpnService {
         return id != 0 ? id : android.R.drawable.ic_lock_idle_lock;
     }
 
-    private ParcelFileDescriptor establishTun(TunOptions options, String mode, String[] packages, AndroidTunnelStart start) throws Exception {
+    private ParcelFileDescriptor establishTun(TunOptions options, VpnRouterPlatformInterface platform) throws Exception {
+        AndroidTunnelStart start = platform.start;
+        String mode = platform.mode;
+        String[] packages = platform.packages;
         Builder builder = new Builder()
                 .setSession("Virtual Penguin Network")
                 .setMtu(options.getMTU());
@@ -1445,7 +1455,7 @@ public final class VpnRouterService extends VpnService {
         }
         List<String> selected = packages == null
                 ? java.util.Collections.emptyList() : java.util.Arrays.asList(packages);
-        java.util.Set<String> applied = new java.util.TreeSet<>();
+        Map<String, Integer> applied = new TreeMap<>();
         boolean allowlist = isInclude || (!isExclude && !profileIncludes.isEmpty());
         if (allowlist) {
             AndroidTunnelPolicy.requireAllowedPackage(isInclude ? selected : profileIncludes,
@@ -1456,12 +1466,29 @@ public final class VpnRouterService extends VpnService {
             builder.addDisallowedApplication(getPackageName());
         }
 
+        // Android applies these filters to UIDs. Report packages that inherit the policy
+        // from any accepted package, including exclusions inherited from this app.
+        Set<Integer> uids = new HashSet<>(applied.values());
+        if (!superStrict && !allowlist) uids.add(getApplicationInfo().uid);
+        boolean filtered = allowlist || isExclude || !profileExcludes.isEmpty();
+        AndroidTunnelPolicy.Owners owners = filtered
+                ? new AndroidTunnelPolicy.Owners(allowlist, uids, Build.VERSION.SDK_INT) : null;
+        Set<String> effective = new TreeSet<>(applied.keySet());
+        for (int uid : uids) {
+            String[] group = getPackageManager().getPackagesForUid(uid);
+            if (group != null) Collections.addAll(effective, group);
+        }
+        if (!allowlist && !applied.containsKey(getPackageName())) effective.remove(getPackageName());
+        Set<String> shared = new TreeSet<>(effective);
+        shared.removeAll(applied.keySet());
+
         // The profile can supply its own packages when the picker is off. Keep what the
         // builder accepted separate from the picker selection submitted for this session.
-        String activeMode = allowlist ? "include" : (isExclude || !applied.isEmpty() ? "exclude" : "off");
+        String activeMode = allowlist ? "include" : (isExclude || !effective.isEmpty() ? "exclude" : "off");
         String snapshot = new org.json.JSONObject()
                 .put("ActiveMode", activeMode)
-                .put("ActivePackages", new org.json.JSONArray(applied))
+                .put("ActivePackages", new org.json.JSONArray(effective))
+                .put("SharedUidPackages", new org.json.JSONArray(shared))
                 .put("RequestedMode", mode == null ? "off" : mode)
                 .put("RequestedPackages", new org.json.JSONArray(selected)).toString();
         requireMainStartPermitted(start);
@@ -1469,6 +1496,7 @@ public final class VpnRouterService extends VpnService {
         if (pfd == null) {
             throw new Exception("VpnService.Builder.establish returned null");
         }
+        platform.owners = owners;
         establishedAppPolicy = snapshot;
         return pfd;
     }
@@ -1524,11 +1552,13 @@ public final class VpnRouterService extends VpnService {
         return packages;
     }
 
-    private static boolean addPackage(Builder builder, String pkg, boolean allow, java.util.Set<String> applied) {
+    private boolean addPackage(Builder builder, String pkg, boolean allow, Map<String, Integer> applied) {
         try {
+            // Android 14's VPN builder accepts unknown names. Check again when registering the TUN.
+            int uid = getPackageManager().getApplicationInfo(pkg, 0).uid;
             if (allow) builder.addAllowedApplication(pkg);
             else builder.addDisallowedApplication(pkg);
-            applied.add(pkg);
+            applied.put(pkg, uid);
             return true;
         } catch (PackageManager.NameNotFoundException e) {
             return false;
@@ -1541,6 +1571,7 @@ public final class VpnRouterService extends VpnService {
         private final AndroidTunnelStart start;
         private final String mode;
         private final String[] packages;
+        private volatile AndroidTunnelPolicy.Owners owners;
 
         private InterfaceUpdateListener defaultListener;
         private ConnectivityManager.NetworkCallback defaultCallback;
@@ -1559,10 +1590,44 @@ public final class VpnRouterService extends VpnService {
         public int openTun(TunOptions options) throws Exception {
             ParcelFileDescriptor pfd = session.openTun(() -> {
                 service.requireMainStartPermitted(start);
-                return service.establishTun(options, mode, packages, start);
+                return service.establishTun(options, this);
             }, ParcelFileDescriptor::getFileDescriptor);
             service.requireMainStartPermitted(start);
             return pfd.getFd();
+        }
+
+        @Override
+        public ConnectionOwner findConnectionOwner(int ipProtocol, String sourceAddress, int sourcePort,
+                                                   String destinationAddress, int destinationPort) {
+            // Never expose the UID or application name to libbox. An empty result
+            // cannot satisfy either of the per-app admission rules.
+            ConnectionOwner result = new ConnectionOwner();
+            result.setUserId(-1);
+            AndroidTunnelPolicy.Owners policy = owners;
+            if (policy == null || !session.acceptsTraffic()
+                    || (ipProtocol != OsConstants.IPPROTO_TCP && ipProtocol != OsConstants.IPPROTO_UDP)) {
+                return result;
+            }
+            try {
+                int uid;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ConnectivityManager cm = service.getSystemService(ConnectivityManager.class);
+                    if (cm == null) return result;
+                    uid = cm.getConnectionOwnerUid(ipProtocol,
+                            new InetSocketAddress(InetAddresses.parseNumericAddress(sourceAddress), sourcePort),
+                            new InetSocketAddress(InetAddresses.parseNumericAddress(destinationAddress), destinationPort));
+                } else {
+                    uid = Libbox.findConnectionOwner(ipProtocol, sourceAddress, sourcePort,
+                            destinationAddress, destinationPort).getUserId();
+                }
+                // A lookup can overlap a TUN replacement or retirement.
+                if (policy.allows(uid) && session.acceptsTraffic() && policy == owners) {
+                    result.setUserName(AndroidTunnelPolicy.APPROVED_OWNER);
+                }
+            } catch (Exception | LinkageError ignored) {
+                // An unavailable owner is not proof that a socket is outside the exclusion list.
+            }
+            return result;
         }
 
         @Override

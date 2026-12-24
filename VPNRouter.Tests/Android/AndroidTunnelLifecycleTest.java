@@ -95,6 +95,20 @@ public final class AndroidTunnelLifecycleTest {
                 "pendingProbeManagedDnstt = probeManagedDnstt;",
                 "editor.putBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, pendingProbeManagedDnstt);",
                 "pendingProbeManagedDnstt = prefs.getBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, false);");
+        requireOrdered(source, "private ParcelFileDescriptor establishTun(", "new HashSet<>(applied.values())",
+                "uids.add(getApplicationInfo().uid)",
+                "allowlist || isExclude || !profileExcludes.isEmpty()",
+                "new AndroidTunnelPolicy.Owners(allowlist, uids, Build.VERSION.SDK_INT)",
+                "requireMainStartPermitted(start);", "builder.establish()", "if (pfd == null)",
+                "platform.owners = owners;", "return pfd;");
+        requireOrdered(source, "private volatile AndroidTunnelPolicy.Owners owners;",
+                "public int openTun(TunOptions options)", "service.establishTun(options, this)",
+                "public ConnectionOwner findConnectionOwner(",
+                "result.setUserId(-1);", "policy == null || !session.acceptsTraffic()", "Build.VERSION_CODES.Q",
+                "cm.getConnectionOwnerUid(ipProtocol,", "parseNumericAddress(sourceAddress), sourcePort",
+                "parseNumericAddress(destinationAddress), destinationPort", "} else {", "Libbox.findConnectionOwner(",
+                "policy.allows(uid) && session.acceptsTraffic() && policy == owners",
+                "result.setUserName(AndroidTunnelPolicy.APPROVED_OWNER);", "catch (Exception | LinkageError ignored)");
 
         String stop = source.substring(source.indexOf("private void stopTunnel("),
                 source.indexOf("public synchronized void onRevoke("));
