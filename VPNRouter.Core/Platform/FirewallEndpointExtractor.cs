@@ -401,6 +401,8 @@ internal static class FirewallEndpointExtractor
         return result;
     }
 
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
+
     private static void SaveEndpointCache(string path, Dictionary<string, List<string>> cache, ILogger log)
     {
         try
@@ -416,7 +418,7 @@ internal static class FirewallEndpointExtractor
                     arr.Add(ip);
                 obj[host] = arr;
             }
-            AppPaths.WritePrivateText(path, obj.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            AppPaths.WritePrivateText(path, obj.ToJsonString(IndentedJsonOptions));
         }
         catch (Exception ex)
         {

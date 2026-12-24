@@ -144,6 +144,8 @@ public static class RemoteVersionChecker
         }
     }
 
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
+
     private static void SaveEntry(string ownerRepo, RemoteVersionCacheEntry entry, ILogger? logger)
     {
         lock (_lock)
@@ -153,8 +155,7 @@ public static class RemoteVersionChecker
                 Directory.CreateDirectory(AppPaths.CacheDir);
                 var all = LoadAll(logger);
                 all[ownerRepo] = entry;
-                var json = JsonSerializer.Serialize(all,
-                    new JsonSerializerOptions { WriteIndented = true });
+                var json = JsonSerializer.Serialize(all, IndentedJsonOptions);
                 var tmp = CachePath + ".tmp";
                 File.WriteAllText(tmp, json);
                 File.Move(tmp, CachePath, overwrite: true);

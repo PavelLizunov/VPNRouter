@@ -183,29 +183,35 @@ public partial class MainWindowViewModel
     /// </summary>
     private void ScheduleMtuMeasurement(TimeSpan delay)
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (_disposed || !OperatingSystem.IsWindows()) return;
+        var ct = _disposeCts.Token;
         _ = Task.Run(async () =>
         {
             try
             {
                 var generation = Volatile.Read(ref _connectionGeneration);
-                await Task.Delay(delay).ConfigureAwait(false);
-                if (IsConnected || IsConnecting || !OperatingSystem.IsWindows())
+                await Task.Delay(delay, ct).ConfigureAwait(false);
+                if (_disposed || ct.IsCancellationRequested || IsConnected || IsConnecting || !OperatingSystem.IsWindows())
                 {
-                    _logger.Information("[Problems] MTU path measurement skipped: VPN connecting or connected");
+                    if (!_disposed && !ct.IsCancellationRequested)
+                        _logger.Information("[Problems] MTU path measurement skipped: VPN connecting or connected");
                     return;
                 }
                 var probe = HealthCheck.ProbePathMtuPayload();
                 // Any connect or disconnect during the pings may have put them through the tunnel: drop the result.
-                if (probe.SkippedTunnelUp || IsConnected || IsConnecting
+                if (_disposed || ct.IsCancellationRequested || probe.SkippedTunnelUp || IsConnected || IsConnecting
                     || generation != Volatile.Read(ref _connectionGeneration))
                 {
-                    _logger.Information("[Problems] MTU path measurement discarded: the tunnel was up or a connect overlapped");
+                    if (!_disposed && !ct.IsCancellationRequested)
+                        _logger.Information("[Problems] MTU path measurement discarded: the tunnel was up or a connect overlapped");
                     return;
                 }
                 _sessionPathMtu = probe;
                 _logger.Information("[Problems] MTU path measured: payload={Payload} blocked={Blocked}",
                     probe.BestPayload?.ToString() ?? "-", probe.PlainPingBlocked);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
             }
             catch (Exception ex)
             {

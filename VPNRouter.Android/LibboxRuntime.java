@@ -164,6 +164,11 @@ public final class LibboxRuntime {
 
     /** What the app does not offer to the engine: shell, bridge, neighbor table, owner lookup, SSH. */
     abstract static class PlatformDefaults implements PlatformInterface {
+        // No @Override here so this also compiles with older 1.14 bindings.
+        public boolean underAppStore() {
+            return false;
+        }
+
         @Override
         public void cancelNotification(String identifier, int typeID) { }
 

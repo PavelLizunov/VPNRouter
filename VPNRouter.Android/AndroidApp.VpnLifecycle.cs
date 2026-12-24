@@ -87,19 +87,20 @@ public partial class AndroidApp
         {
             if (MainActivity.IsActivityPaused || _connectionStartedAt == null || _statusCard == null) return;
             if (_traffic.Measure(owner.Session, sampleMs, down, up) is not { } rate) return;
-            var subtitle = $"↓ {HumanRate(rate.Down)}   ↑ {HumanRate(rate.Up)}   · {connections} conn";
+            var subtitle = $"↓ {HumanRate(rate.Down)}   ↑ {HumanRate(rate.Up)}   · {connections} {Localization.ConnStatsUnit}";
             if (_statusCard.Subtitle != subtitle) _statusCard.Subtitle = subtitle;
             _lastStatsSubtitle = subtitle;
         }, MainActivity.ReadServiceEvent);
     }
 
+    private static readonly string[] RateUnits = { "B", "KB", "MB", "GB" };
+
     private static string HumanRate(double bytesPerSec)
     {
-        string[] u = { "B", "KB", "MB", "GB" };
         double v = bytesPerSec; int i = 0;
-        while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; }
+        while (v >= 1024 && i < RateUnits.Length - 1) { v /= 1024; i++; }
         return (i >= 2 ? v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
-                       : v.ToString("0", System.Globalization.CultureInfo.InvariantCulture)) + " " + u[i] + "/s";
+                       : v.ToString("0", System.Globalization.CultureInfo.InvariantCulture)) + " " + RateUnits[i] + "/s";
     }
 
     private void UpdateConnectionState(bool connected)
@@ -419,36 +420,64 @@ public partial class AndroidApp
         _firstProbePending = false;
     }
 
+    private int _lastHealthDisplayKind;
+    private TextBlock? _lastHealthDisplayTarget;
+    private string? _lastHealthOkRawFormat;
+    private string? _lastHealthOkStrippedFormat;
+
     private void ApplyHealthCheckDisplay()
     {
         if (_statusHealthCheck is null) return;
         if (_connectionStartedAt is null)
         {
             _statusHealthCheck.IsVisible = false;
+            _lastHealthDisplayKind = 0;
             return;
         }
         _statusHealthCheck.IsVisible = true;
+        var targetChanged = !ReferenceEquals(_lastHealthDisplayTarget, _statusHealthCheck);
 
         if (_firstProbePending && _lastHealthProbeAt == DateTime.MinValue)
         {
             _statusHealthCheck.Text = Localization.DiagHealthCheckPending;
-            _statusHealthCheck.BindToken(TextBlock.ForegroundProperty, "TextMutedBrush");
-            SetStatusIcon(_statusHealthIcon, null);
+            if (targetChanged || _lastHealthDisplayKind != 1)
+            {
+                _lastHealthDisplayTarget = _statusHealthCheck;
+                _lastHealthDisplayKind = 1;
+                _statusHealthCheck.BindToken(TextBlock.ForegroundProperty, "TextMutedBrush");
+                SetStatusIcon(_statusHealthIcon, null);
+            }
             return;
         }
 
         if (_lastHealthOk)
         {
+            var rawFormat = Localization.DiagHealthCheckOk;
+            if (!ReferenceEquals(_lastHealthOkRawFormat, rawFormat))
+            {
+                _lastHealthOkRawFormat = rawFormat;
+                _lastHealthOkStrippedFormat = UiIcons.StripSymbols(rawFormat);
+            }
             var ago = (int)Math.Max(0, (DateTime.UtcNow - _lastHealthProbeAt).TotalSeconds);
-            _statusHealthCheck.Text = string.Format(UiIcons.StripSymbols(Localization.DiagHealthCheckOk), ago);
-            _statusHealthCheck.BindToken(TextBlock.ForegroundProperty, "TextMutedBrush");
-            SetStatusIcon(_statusHealthIcon, UiIcons.CircleCheck);
+            _statusHealthCheck.Text = string.Format(_lastHealthOkStrippedFormat ?? rawFormat, ago);
+            if (targetChanged || _lastHealthDisplayKind != 2)
+            {
+                _lastHealthDisplayTarget = _statusHealthCheck;
+                _lastHealthDisplayKind = 2;
+                _statusHealthCheck.BindToken(TextBlock.ForegroundProperty, "TextMutedBrush");
+                SetStatusIcon(_statusHealthIcon, UiIcons.CircleCheck);
+            }
         }
         else
         {
             _statusHealthCheck.Text = Localization.DiagHealthCheckStale;
-            _statusHealthCheck.BindToken(TextBlock.ForegroundProperty, "WarningFgBrush");
-            SetStatusIcon(_statusHealthIcon, UiIcons.CircleAlert);
+            if (targetChanged || _lastHealthDisplayKind != 3)
+            {
+                _lastHealthDisplayTarget = _statusHealthCheck;
+                _lastHealthDisplayKind = 3;
+                _statusHealthCheck.BindToken(TextBlock.ForegroundProperty, "WarningFgBrush");
+                SetStatusIcon(_statusHealthIcon, UiIcons.CircleAlert);
+            }
         }
     }
 

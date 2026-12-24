@@ -6,11 +6,14 @@ namespace VPNRouter.App;
 
 public class BoolToStatusColorConverter : IValueConverter
 {
+    private static readonly IBrush ActiveBrush =
+        new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(34, 197, 94));
+    private static readonly IBrush InactiveBrush =
+        new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(161, 161, 170));
+
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
-        if (value is true)
-            return new SolidColorBrush(Color.FromRgb(34, 197, 94));
-        return new SolidColorBrush(Color.FromRgb(161, 161, 170));
+        return value is true ? ActiveBrush : InactiveBrush;
     }
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
@@ -104,11 +107,14 @@ public class BoolToBrushConverter : IValueConverter
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {
         var isTrue = value is bool b && b;
-        var keys = (parameter as string ?? string.Empty).Split('|');
-        if (keys.Length != 2) return Avalonia.AvaloniaProperty.UnsetValue;
-        var key = isTrue ? keys[0] : keys[1];
-        if (string.Equals(key, "Transparent", StringComparison.Ordinal))
+        var raw = parameter as string;
+        if (string.IsNullOrEmpty(raw)) return Avalonia.AvaloniaProperty.UnsetValue;
+        var sep = raw.IndexOf('|');
+        if (sep < 0 || raw.IndexOf('|', sep + 1) >= 0) return Avalonia.AvaloniaProperty.UnsetValue;
+        var keySpan = isTrue ? raw.AsSpan(0, sep) : raw.AsSpan(sep + 1);
+        if (keySpan.Equals("Transparent", StringComparison.Ordinal))
             return Brushes.Transparent;
+        var key = keySpan.ToString();
         var app = Avalonia.Application.Current;
         if (app != null
             && app.TryGetResource(key, app.ActualThemeVariant, out var res)

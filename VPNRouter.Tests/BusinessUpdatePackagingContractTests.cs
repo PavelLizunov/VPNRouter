@@ -61,10 +61,10 @@ public sealed class BusinessUpdatePackagingContractTests
     {
         var root = FindRoot();
         var pin = File.ReadAllText(Path.Combine(root, "packaging", "windows", "business-core.ps1"));
-        Assert.Contains("$BusinessSingBoxVersion = '1.14.4-vpnctl.3'", pin);
-        Assert.Contains("$BusinessSingBoxAsset = 'sing-box-1.14.4-vpnctl.3-windows-amd64.zip'", pin);
+        Assert.Contains("$BusinessSingBoxVersion = '1.14.10-vpnctl.2'", pin);
+        Assert.Contains("$BusinessSingBoxAsset = 'sing-box-1.14.10-vpnctl.2-windows-amd64.zip'", pin);
         Assert.Contains(
-            "$BusinessSingBoxSha256 = '11f5194ea8bf7b1796c9cfa3a160adf8748b2fd26b22bbaa1b1ff4b42f715825'",
+            "$BusinessSingBoxSha256 = '1ba4f86b2525225e6f7d18208929f1bdbbcb00a2d97db62940ba9814b8b1092f'",
             pin);
 
         foreach (var script in new[] { "build-business.ps1", "build-business-update.ps1" })
@@ -108,7 +108,7 @@ public sealed class BusinessUpdatePackagingContractTests
             var app = Path.Combine(directory, "app");
             Assert.Equal(app, BusinessUpdatePackage.ValidateStaged(directory, AppVersion.Version));
             if (OperatingSystem.IsWindows())
-                Assert.Equal("sing-box version 1.14.4-vpnctl.3", ReadCoreVersion(app));
+                Assert.Equal("sing-box version 1.14.10-vpnctl.2", ReadCoreVersion(app));
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
     }

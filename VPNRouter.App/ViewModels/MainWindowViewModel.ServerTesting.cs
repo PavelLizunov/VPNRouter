@@ -135,6 +135,7 @@ public partial class MainWindowViewModel
         foreach (var s in servers) s.IsTesting = true;
 
         using var sem = new SemaphoreSlim(ServerTestConcurrency);
+        using var healthBatch = ServerHealthStore.BeginBatch();
         var done = 0;
         var total = servers.Count;
 
@@ -292,6 +293,7 @@ public partial class MainWindowViewModel
 
         var total = entries.Count;
         var verified = 0;
+        using var healthBatch = ServerHealthStore.BeginBatch();
 
         try
         {
@@ -318,6 +320,9 @@ public partial class MainWindowViewModel
                 }),
                 ct: ct);
 
+            // Drain queued UI updates before flushing the batched health store once.
+            try { await Dispatcher.UIThread.InvokeAsync(() => { }); } catch { }
+
             setProgress(IsRussian
                 ? $"Готово. Verified: {verified} / {total}"
                 : $"Done. Verified: {verified} / {total}");
@@ -326,6 +331,7 @@ public partial class MainWindowViewModel
         }
         catch (OperationCanceledException)
         {
+            try { await Dispatcher.UIThread.InvokeAsync(() => { }); } catch { }
             setProgress(Strings.ServerTestCancelled);
             foreach (var vm in servers)
             {
@@ -334,6 +340,7 @@ public partial class MainWindowViewModel
         }
         catch (Exception ex)
         {
+            try { await Dispatcher.UIThread.InvokeAsync(() => { }); } catch { }
             _logger.Warning(ex, "[DeepVerifyAll] failed");
             setProgress($"Error: {ex.GetType().Name}");
         }

@@ -87,6 +87,9 @@ public static partial class ConfigGenerator
             return found;
         }
 
+        var hasLocalDns = HasDnsServer(config, "local-dns");
+        var directDnsServer = hasLocalDns ? "local-dns" : config.Dns.Final;
+
         foreach (var rule in rules)
         {
             if (!rule.Enabled) continue;
@@ -113,15 +116,31 @@ public static partial class ConfigGenerator
             }
 
             routes.Add(route);
-            if ((route.Action == "reject" && IsDomainTypeForDns(rule.Type)) ||
-                (route.Outbound == "proxy" && route.RuleSet != null && IsDomainTypeForDns(rule.Type)))
+            if (IsDomainTypeForDns(rule.Type))
             {
+                // Explicitly bypassed direct rules resolve via local-dns (encrypted direct DoH
+                // by default) so direct sites do not leak foreign VPN DNS or hit AdGuard blocks.
+                var server = route.Outbound == "proxy" ? "vpn-dns" : directDnsServer;
+                if (route.Action != "reject" && server == null) continue;
                 dnsRules.Add(new DnsRule
                 {
                     CustomRule = rule,
-                    Action = route.Action, Server = route.Outbound == "proxy" ? "vpn-dns" : null,
+                    Action = route.Action, Server = route.Action == "reject" ? null : server,
                     Domain = route.Domain, DomainSuffix = route.DomainSuffix,
                     DomainKeyword = route.DomainKeyword, RuleSet = route.RuleSet,
+                });
+            }
+            else if (string.Equals(rule.Type?.Trim(), "process_name", StringComparison.OrdinalIgnoreCase)
+                     && route.ProcessName is { Count: > 0 })
+            {
+                var server = route.Outbound == "proxy" ? "vpn-dns" : directDnsServer;
+                if (route.Action != "reject" && server == null) continue;
+                dnsRules.Add(new DnsRule
+                {
+                    CustomRule = rule,
+                    Action = route.Action,
+                    Server = route.Action == "reject" ? null : server,
+                    ProcessName = route.ProcessName,
                 });
             }
         }
@@ -227,6 +246,9 @@ public static partial class ConfigGenerator
         return route;
     }
 
+    private static bool HasDnsServer(SingBoxConfig config, string tag) =>
+        config.Dns?.Servers?.Any(s => string.Equals(s.Tag, tag, StringComparison.Ordinal)) == true;
+
     private static bool IsDomainTypeForDns(string? type) => (type ?? "domain_suffix").ToLowerInvariant() switch
     {
         "domain" or "domain_suffix" or "domain_keyword" or "geosite" => true,
@@ -306,11 +328,12 @@ public static partial class ConfigGenerator
             Path = geoSitePath
         });
 
-        config.Dns.Rules.Insert(0, new DnsRule
+        var geoDnsServer = HasDnsServer(config, "local-dns") ? "local-dns" : "vpn-dns";
+        config.Dns.Rules.Insert(FindDnsRulesInsertionPoint(config), new DnsRule
         {
             RuleSet = new List<string> { GeoSiteRuleSetTag },
             Action = "route",
-            Server = "vpn-dns"
+            Server = geoDnsServer
         });
 
         int insertAt = 0;

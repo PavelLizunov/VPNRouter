@@ -174,6 +174,8 @@ sealed class Program
                 .WriteTo.File(
                     System.IO.Path.Combine(VPNRouter.Core.AppPaths.LogsDir, "vpnrouter.log"),
                     rollingInterval: Serilog.RollingInterval.Day,
+                    fileSizeLimitBytes: 50L * 1024 * 1024,
+                    rollOnFileSizeLimit: true,
                     retainedFileCountLimit: 7)
                 .WriteTo.Console()
                 .CreateLogger();

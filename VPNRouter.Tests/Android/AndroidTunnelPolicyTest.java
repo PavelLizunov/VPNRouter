@@ -24,7 +24,77 @@ public final class AndroidTunnelPolicyTest {
         checkPrivatePathsAndListeners();
         checkPackageSelection();
         checkRulesAndDns();
+        checkOwners();
+        checkOwnerGuards();
         checkRestorePreferences();
+    }
+
+    private static void checkOwners() throws Exception {
+        List<Integer> selected = new ArrayList<>(Arrays.asList(10100, 10101, 10101, 110102));
+        AndroidTunnelPolicy.Owners included = new AndroidTunnelPolicy.Owners(true, selected, 33);
+        AndroidTunnelPolicy.Owners excluded = new AndroidTunnelPolicy.Owners(false, selected, 33);
+        selected.clear();
+        selected.add(10999);
+        AndroidTunnelPolicy.Owners next = new AndroidTunnelPolicy.Owners(true, selected, 33);
+        for (int uid : new int[]{10100, 10101, 20100, 110102, 120102}) {
+            require(included.allows(uid) && !excluded.allows(uid) && !next.allows(uid));
+        }
+        for (int uid : new int[]{1000, 10999, 110100, 120100, 10102, 20102}) {
+            require(!included.allows(uid) && excluded.allows(uid));
+        }
+        require(next.allows(10999) && next.allows(20999));
+        require(!included.allows(-1) && !excluded.allows(-1));
+        require(!new AndroidTunnelPolicy.Owners(true, selected, 32).allows(20999));
+        AndroidTunnelPolicy.Owners edges = new AndroidTunnelPolicy.Owners(true,
+                Arrays.asList(9999, 10000, 119999, 120000), 33);
+        require(edges.allows(20000) && edges.allows(129999));
+        require(!edges.allows(19999) && !edges.allows(130000));
+        require(!edges.allows(29999) && !edges.allows(39999));
+        rejected(() -> new AndroidTunnelPolicy.Owners(false, Arrays.asList(10100, -1), 33));
+    }
+
+    private static void checkOwnerGuards() throws Exception {
+        String plain = PROFILE.replace(",\"include_package\":[\"profile.app\"]", "");
+        for (String mode : Arrays.asList("include", "exclude")) {
+            requireOwnerGuards(plain, mode, "apps");
+        }
+        requireOwnerGuards(PROFILE, "off", "");
+        requireOwnerGuards(PROFILE.replace("include_package", "exclude_package"), "off", "profile");
+        JSONObject full = new JSONObject(prepare(plain, "off", false));
+        require(!full.has("route") && !full.has("dns"));
+    }
+
+    private static void requireOwnerGuards(String json, String mode, String tag) throws Exception {
+        JSONObject profile = new JSONObject(json);
+        if (!tag.isEmpty()) profile.getJSONArray("inbounds").getJSONObject(0).put("tag", tag);
+        JSONArray existing = new JSONArray("""
+                [{"domain":"local.example","action":"reject"},{"domain":"other.example","action":"reject"}]
+                """);
+        for (String section : Arrays.asList("route", "dns")) {
+            profile.put(section, new JSONObject().put("rules", existing));
+        }
+        JSONObject prepared = new JSONObject(prepare(profile.toString(), mode, false));
+        require(prepared.similar(new JSONObject(prepare(prepared.toString(), mode, false))));
+        for (String section : Arrays.asList("route", "dns")) {
+            JSONArray rules = prepared.getJSONObject(section).getJSONArray("rules");
+            require(rules.length() == existing.length() + 1);
+            for (int i = 0; i < existing.length(); i++) require(rules.getJSONObject(i + 1).similar(existing.get(i)));
+            JSONObject guard = rules.getJSONObject(0);
+            require("reject".equals(guard.getString("action")) && "drop".equals(guard.getString("method")));
+            JSONObject condition = guard;
+            if ("dns".equals(section)) {
+                require("logical".equals(guard.getString("type")) && "and".equals(guard.getString("mode")));
+                JSONArray parts = guard.getJSONArray("rules");
+                require(parts.length() == 2 && (tag.isEmpty() ? "0" : tag).equals(parts.getJSONObject(0).getString("inbound")));
+                condition = parts.getJSONObject(1);
+            }
+            require(AndroidTunnelPolicy.APPROVED_OWNER.equals(condition.getString("user")) && condition.getBoolean("invert"));
+            // No profile rule (including a nested one after the guard) can supply our verdict.
+            rules.put(new JSONObject().put("type", "logical").put("mode", "and")
+                    .put("rules", new JSONArray().put(new JSONObject().put("user", AndroidTunnelPolicy.APPROVED_OWNER))));
+            rejected(() -> prepare(prepared.toString(), mode, false));
+            rules.remove(rules.length() - 1);
+        }
     }
 
     private static void checkVpnInboundCount() throws Exception {

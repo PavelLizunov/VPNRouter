@@ -71,6 +71,11 @@ public partial class MainWindowViewModel
 
     public string SmpConnectButtonText => IsConnected ? Strings.SmpStopVpn : Strings.SmpStartVpn;
 
+    private static readonly IBrush SmpFallbackDangerBrush =
+        new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26));
+    private static readonly IBrush SmpFallbackAccentBrush =
+        new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.FromRgb(0x0E, 0xA5, 0xE9));
+
     public IBrush SmpConnectButtonBrush
     {
         get
@@ -81,9 +86,7 @@ public partial class MainWindowViewModel
                 app.Resources.TryGetResource(key, app.ActualThemeVariant, out var res) &&
                 res is IBrush brush)
                 return brush;
-            return IsConnected
-                ? new SolidColorBrush(Color.FromRgb(0xDC, 0x26, 0x26))
-                : new SolidColorBrush(Color.FromRgb(0x0E, 0xA5, 0xE9));
+            return IsConnected ? SmpFallbackDangerBrush : SmpFallbackAccentBrush;
         }
     }
 

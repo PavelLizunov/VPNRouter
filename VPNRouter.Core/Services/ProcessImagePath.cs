@@ -170,9 +170,8 @@ internal static class ProcessImagePath
             proc = Process.Start(psi);
             if (proc is null) return null;
 
-            var stdout = proc.StandardOutput.ReadToEnd();
-            if (!proc.WaitForExit(WhereExeTimeoutMs)) { try { proc.Kill(true); } catch { } return null; }
-            proc.StandardError.ReadToEnd();
+            if (!BoundedProcessOutput.TryWaitAndRead(proc, WhereExeTimeoutMs, out var stdout, out _))
+                return null;
 
             return proc.ExitCode == 0 ? FirstExistingPath(stdout) : null;
         }

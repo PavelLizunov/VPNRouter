@@ -17,7 +17,7 @@ public class CleanupSettings : CommandSettings
 /// </summary>
 public class CleanupCommand : Command<CleanupSettings>
 {
-    protected override int Execute(CommandContext context, CleanupSettings settings, CancellationToken cancellationToken)
+    public override int Execute(CommandContext context, CleanupSettings settings, CancellationToken cancellationToken)
     {
         if (!OperatingSystem.IsWindows())
         {

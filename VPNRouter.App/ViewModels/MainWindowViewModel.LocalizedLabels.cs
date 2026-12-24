@@ -123,7 +123,9 @@ public partial class MainWindowViewModel
     public string LblDiscordHostsDesc => IsRussian
         ? "Перенаправляет Discord voice серверы (finland*.discord.media) на рабочий Cloudflare IP. Фиксит голосовые каналы."
         : "Redirects Discord voice servers (finland*.discord.media) to working Cloudflare IP. Fixes voice channels.";
-    public string ReceivePrereleasesLabel => IsRussian ? "Получать prerelease обновления (experimental канал)" : "Receive prereleases (experimental channel)";
+    public string ReceivePrereleasesLabel => IsRussian
+        ? "Получать пре-релизы (экспериментальный канал)"
+        : "Receive prereleases (experimental channel)";
     public string UpdateChannelHeader => IsRussian ? "Канал обновлений" : "Update channel";
 
     public string LblTabTelegram => Strings.TabTgWsProxy;

@@ -17,8 +17,7 @@ internal static class PortOwnerResolver
             };
             using var proc = Process.Start(psi);
             if (proc == null) return null;
-            var stdout = proc.StandardOutput.ReadToEnd();
-            proc.WaitForExit(2000);
+            if (!BoundedProcessOutput.TryWaitAndRead(proc, 2000, out var stdout, out _)) return null;
             foreach (var line in stdout.Split('\n'))
             {
                 if (!line.Contains("LISTENING")) continue;

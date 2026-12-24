@@ -24,7 +24,7 @@ public partial class SubscriptionViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ServerCountText))]
     private int _lastServerCount;
 
-    public string ServerCountText => string.Format(VPNRouter.Core.Localization.Strings.SubsServersFormat, LastServerCount);
+    public string ServerCountText => VPNRouter.Core.Localization.Strings.SmpKindServers(LastServerCount);
     [ObservableProperty] private bool _isRefreshing;
 
     [ObservableProperty]

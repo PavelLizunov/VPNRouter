@@ -9,8 +9,8 @@ Go and PowerShell 7.2 or newer already available:
 
 The script reuses `build.ps1` and its verified native dependency packaging. The
 Windows Business core is pinned separately in `packaging/windows/business-core.ps1`
-(`1.14.4-vpnctl.3`, official `windows-amd64` archive SHA256
-`11f5194ea8bf7b1796c9cfa3a160adf8748b2fd26b22bbaa1b1ff4b42f715825`); both the
+(`1.14.10-vpnctl.2`, official `windows-amd64` archive SHA256
+`1ba4f86b2525225e6f7d18208929f1bdbbcb00a2d97db62940ba9814b8b1092f`); both the
 private installer and this shared update consume that one pin, while the Standard
 Windows pin in `build.ps1` is unchanged. It sets `VPNRouterEdition=Business` and
 `BusinessSharedUpdate=true`, excludes the consumer GUI/CLI/Service entry points,
