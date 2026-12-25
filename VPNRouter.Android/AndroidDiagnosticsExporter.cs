@@ -57,7 +57,7 @@ internal static class AndroidDiagnosticsExporter
         string staging;
         try
         {
-            staging = Path.Combine(Path.GetTempPath(), $"vpnrouter-diag-{stamp}-{Guid.NewGuid():N}");
+            staging = Path.Combine(Path.GetTempPath(), $"{DiagnosticsArchiveRetention.ExportDirPrefix}{stamp}-{Guid.NewGuid():N}");
             Directory.CreateDirectory(staging);
         }
         catch (Exception ex)
@@ -233,19 +233,25 @@ internal static class AndroidDiagnosticsExporter
     private static string WriteZip(string staging, string stamp, string root)
     {
         // Each export owns its destination so a second share cannot replace an already granted ZIP.
-        var destDir = Path.Combine(root, ZipDirectoryName, Path.GetFileName(staging));
+        var diagnosticsRoot = Path.Combine(root, ZipDirectoryName);
+        var destDir = Path.Combine(diagnosticsRoot, Path.GetFileName(staging));
         Directory.CreateDirectory(destDir);
         var zipPath = Path.Combine(destDir, $"VPNRouter-diagnostics-{stamp}.zip");
         try
         {
             ZipFile.CreateFromDirectory(staging, zipPath, CompressionLevel.Optimal, includeBaseDirectory: false);
-            return zipPath;
         }
         catch
         {
             try { Directory.Delete(destDir, recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             throw;
         }
+
+        DiagnosticsArchiveRetention.PruneOldExportDirs(
+            diagnosticsRoot,
+            DiagnosticsArchiveRetention.DefaultMaxRetainedExports,
+            protectedDir: destDir);
+        return zipPath;
     }
 
     private static string ReadAllTextShared(string path)

@@ -572,14 +572,22 @@ public static class ZapretActions
 
     private static string IpSetListPath(string package) => Path.Combine(package, "lists", "ipset-all.txt");
 
-    public static IpSetMode GetIpSetMode(ZapretEdition edition = ZapretEdition.V1)
+    public static bool TryGetIpSetMode(out IpSetMode mode, ZapretEdition edition = ZapretEdition.V1)
     {
         try
         {
-            return ZapretRuntimeDirectory.WithPackage(edition, package => GetIpSetMode(package));
+            mode = ZapretRuntimeDirectory.WithPackage(edition, package => GetIpSetMode(package));
+            return true;
         }
-        catch { return IpSetMode.Any; }
+        catch
+        {
+            mode = IpSetMode.Any;
+            return false;
+        }
     }
+
+    public static IpSetMode GetIpSetMode(ZapretEdition edition = ZapretEdition.V1)
+        => TryGetIpSetMode(out var mode, edition) ? mode : IpSetMode.Any;
 
     internal static IpSetMode GetIpSetMode(string package)
     {

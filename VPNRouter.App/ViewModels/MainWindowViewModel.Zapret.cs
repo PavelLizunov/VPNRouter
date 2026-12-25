@@ -426,6 +426,9 @@ public partial class MainWindowViewModel
     [ObservableProperty] private int _gameFilterModeIndex = -1;
     [ObservableProperty] private int _ipSetModeIndex;
     [ObservableProperty] private bool _zapretAutoUpdateCheck;
+#if PLATFORM_WINDOWS
+    private bool _isRefreshingZapretFilters;
+#endif
 
     public string LblFlowsealHosts => IsRussian
         ? (FlowsealHostsInstalled ? "Убрать Flowseal hosts" : "Добавить Flowseal hosts")
@@ -1627,9 +1630,22 @@ public partial class MainWindowViewModel
 #if PLATFORM_WINDOWS
         await RunZapretActionAsync(IsRussian ? "Обновить IPSet" : "Update IPSet list",
             ct => ZapretActions.UpdateIpSetListAsync(ct));
-        IpSetModeIndex = (int)ZapretActions.GetIpSetMode();
+        RefreshIpSetModeFromDisk();
 #endif
     }
+
+#if PLATFORM_WINDOWS
+    internal void RefreshIpSetModeFromDisk(Func<ZapretActions.IpSetMode?>? readMode = null)
+    {
+        var refreshed = readMode is not null
+            ? readMode()
+            : (ZapretActions.TryGetIpSetMode(out var diskMode) ? diskMode : (ZapretActions.IpSetMode?)null);
+        if (refreshed is null) return;
+        _isRefreshingZapretFilters = true;
+        try { IpSetModeIndex = (int)refreshed.Value; }
+        finally { _isRefreshingZapretFilters = false; }
+    }
+#endif
 
     public string L_ZapretApplyServiceStrategy => Strings.ZapretApplyServiceStrategy;
 
@@ -1670,19 +1686,19 @@ public partial class MainWindowViewModel
 #if PLATFORM_WINDOWS
     partial void OnGameFilterModeIndexChanged(int value)
     {
-        if (_isLoadingUI || value < 0) return;
+        if (_isLoadingUI || _isRefreshingZapretFilters || value < 0) return;
         ZapretActions.SetGameFilterMode((ZapretActions.GameFilterMode)value);
     }
 
     partial void OnIpSetModeIndexChanged(int value)
     {
-        if (_isLoadingUI) return;
+        if (_isLoadingUI || _isRefreshingZapretFilters) return;
         ZapretActions.SetIpSetMode((ZapretActions.IpSetMode)value);
     }
 
     partial void OnZapretAutoUpdateCheckChanged(bool value)
     {
-        if (_isLoadingUI) return;
+        if (_isLoadingUI || _isRefreshingZapretFilters) return;
         ZapretActions.SetAutoUpdateCheck(value);
     }
 #endif
