@@ -99,11 +99,11 @@ dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQua
 - Internal methods and helpers (e.g. `SubscriptionFetcher.ParseBody`, `FreeConfigAggregator.PreservePreviousValidation`) are directly testable thanks to `InternalsVisibleTo` declarations in `VPNRouter.Core.csproj`.
 - Core test targets in `VPNRouter.Tests` include:
   - `ConfigGeneratorTests`: Validates DNS rules, routing rules, and outbound generation.
-  - `VlessServersResolverTests`: Validates subscription aggregation logic.
+  - `VlessServersResolverScopeGuardTests`: Validates subscription aggregation and scope isolation.
   - `ConfigGeneratorEmptyServersGuardTests`: Pin for empty server guard throwing behavior.
   - `LeakProtectionTests`: Protocol-aware dispatch and DNS strategy leak protection.
   - `CustomConfigInjectorTests`: Custom JSON validation, injection, and fail-closed DNS configuration.
-  - `RoutingAppListEditorTests`: App list additions/removals and survivor-guard process routing.
-  - `ProcessQueryTests`: Handle disposal verification for process queries.
+  - `ScrubRoutingForAppBridgeTests`: App list additions/removals and survivor-guard process routing.
+  - `ProcessOwnershipTests`: Process ownership verification and handle safety.
   - `SubscriptionFetcherParserTests`: Multi-format subscription payload parsing.
   - `FreeConfigAggregatorPreserveTests`: Cache validation merging.

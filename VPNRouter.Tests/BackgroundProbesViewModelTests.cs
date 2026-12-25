@@ -269,4 +269,53 @@ public sealed class BackgroundProbesViewModelTests
         Assert.False(context.Probes.Enabled);
         Assert.Empty(context.ProbeWrites);
     }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ActiveBannerQuickDisableTurnsOffProbesInPlace(bool enabled)
+    {
+        using var context = new BackgroundProbesContext(probesEnabled: enabled, language: "en");
+        var vm = context.Vm;
+        var window = new MainWindow { DataContext = vm, Width = 520, Height = 760 };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            var banner = window.FindControl<Border>("BackgroundProbesBanner");
+            var button = window.FindControl<Button>("BackgroundProbesButton");
+            var quickOff = window.FindControl<Button>("QuickDisableBackgroundProbesButton");
+            Assert.NotNull(banner);
+            Assert.NotNull(button);
+            Assert.NotNull(quickOff);
+
+            if (enabled)
+            {
+                Assert.True(banner!.IsEffectivelyVisible);
+                Assert.True(quickOff!.IsEffectivelyVisible);
+                Assert.True(quickOff.IsEffectivelyEnabled);
+
+                quickOff.Command!.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.False(vm.ProbesEnabled);
+                Assert.False(banner.IsEffectivelyVisible);
+            }
+            else
+            {
+                Assert.False(banner!.IsEffectivelyVisible);
+                Assert.False(button!.IsEffectivelyVisible);
+                Assert.False(quickOff!.IsEffectivelyVisible);
+            }
+
+            Assert.Equal(0, context.ProbeCalls);
+            Assert.Equal(0, context.PostCalls);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 }

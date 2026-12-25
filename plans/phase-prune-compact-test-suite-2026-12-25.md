@@ -80,3 +80,21 @@ Addressed every remaining P1 and P2 finding from Astra Round 2 (`e2e98ed0`):
 - `main` (`7fe456a8`): 474 `.cs` files | 3,743 test methods | 106,853 lines | 4.21 MB
 - Pass 3 HEAD: 342 `.cs` files | 2,969 test methods | 87,488 lines | 3.51 MB
 - Net reduction: -132 files (-27.8%), -774 test methods (-20.7%), -19,365 lines (-18.1%), -0.70 MB (-16.5%)
+
+## Pass 4 (Closing All Round 3 Independent Review Findings)
+
+Addressed every remaining P1, P2, and documentation finding from Astra Round 3 (`f0e22e9e`):
+1. **Restored all 6 remaining P1 behavioral files intact from `origin/main`**:
+   - `MacHelperNameExpansionTests`, `ShellVerbRoutingTests`, `ScrubRoutingForAppBridgeTests`, `NetworkInterfaceDetectorTests`, `SingBoxFeaturesGateTests`, `CliStopHandleCharacterizationTests`.
+2. **Restored all remaining P2 behavioral checks without cosmetic bloat**:
+   - Restored `AwgLimitTests`, `VlessDeepVerifierBehaviourTests`, `VlessDeepVerifierProtocolSupportTests`.
+   - Restored `Repair_explains_disabled_auto_route_without_asking_the_model_or_changing_settings` in `AssistantSetupPanelTests.cs`.
+   - Ported exact 5-field disclosure contract checks into `BackgroundProbeConsentTests.cs` and `ConnectionReportConsentTests.cs`, and interactive quick-disable / failed-revocation retry checks (without screenshot/layout assertions) into `BackgroundProbesViewModelTests.cs` and `ConnectionReportsViewModelTests.cs`.
+3. **Eliminated all stale doc, checklist, and script references (0 remaining)**:
+   - Updated all 6 `.dsh/skills/post-ship-mcp-verify/references/checklist-*.md` files so none claim `PageScreenshotTests` captures removed page cases.
+   - Updated `VPNRouter.App/AGENTS.md`, `VPNRouter.Core/AGENTS.md`, `VPNRouter.Service/AGENTS.md`, `VPNRouter.Tools/AGENTS.md`, and `tools/watch-after-push.ps1` to remove all references to deleted test classes.
+
+### Pass 4 Metrics (`VPNRouter.Tests/*.cs`)
+- `main` (`7fe456a8`): 474 `.cs` files | 3,743 test methods | 106,853 lines | 4.21 MB
+- Pass 4 HEAD: 351 `.cs` files | 3,028 test methods | 88,744 lines | 3.56 MB
+- Net reduction: -123 files (-25.9%), -715 test methods (-19.1%), -18,109 lines (-16.9%), -0.65 MB (-15.5%)

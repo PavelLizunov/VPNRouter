@@ -2,11 +2,10 @@
 
 Use for subscriptions, VLESS, sing-box, TUN, connect/disconnect, and failover changes. Set `$v` to the shipped version.
 
-1. Render the disconnected main window through isolated headless tests and
-confirm mode/layout/no-error state without loading the live subscription:
+1. Verify disconnected/connect main-window flows through isolated headless tests (in-memory settings, no live subscription) and use `UiProbe` / `UiMcp` when visual layout changed:
 
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests"
+dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~SimpleConnectStatusTests|FullyQualifiedName~PageScreenshotTests"
 ```
 
 2. Resolve the RU Connect button Name from current XAML/resources. Inspect then invoke it through UIA. Do not guess it:

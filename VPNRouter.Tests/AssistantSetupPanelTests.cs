@@ -667,6 +667,40 @@ public sealed class AssistantSetupPanelTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Repair_explains_disabled_auto_route_without_asking_the_model_or_changing_settings()
+    {
+        var dataDir = AppPaths.DataDir;
+        var temporary = Path.Combine(Path.GetTempPath(), $"vpnrouter-repair-{Guid.NewGuid():N}");
+        try
+        {
+            AppPaths.OverrideDataDir(temporary);
+            var settings = new AppSettings();
+            settings.App.ConfigMode = "subscribe";
+            settings.Tun.AutoRoute = false;
+            settings.App.Subscriptions = [new() { Url = "https://ninitux.com/sub/synthetic-assistant", Enabled = true }];
+            SettingsLoader.Save(settings, AppPaths.ConfigYamlPath);
+            var original = File.ReadAllText(AppPaths.ConfigYamlPath);
+            var store = new InMemorySettingsStore();
+            store.Save(settings, AppPaths.ConfigYamlPath);
+            using var logger = new Serilog.LoggerConfiguration().CreateLogger();
+            using var vm = new MainWindowViewModel(store, logger)
+            {
+                StepAssistantAsync = (_, _, _, _, _) => throw new InvalidOperationException("Unexpected provider call."),
+            };
+
+            Assert.Equal(VPNRouter.Core.Localization.Strings.AssistantRepairAutoRoute,
+                await vm.RepairAssistantVpnAsync(TestContext.Current.CancellationToken));
+            Assert.Equal(original, File.ReadAllText(AppPaths.ConfigYamlPath));
+            Assert.False(vm.IsConnected);
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(dataDir);
+            if (Directory.Exists(temporary)) Directory.Delete(temporary, recursive: true);
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData("shell")]
     [InlineData("escape")]

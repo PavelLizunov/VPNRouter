@@ -218,4 +218,51 @@ public sealed class ConnectionReportsViewModelTests
         Assert.False(context.Vm.ReportsAvailable);
         Assert.Empty(context.Writes);
     }
+
+    [AvaloniaTheory]
+    [InlineData("ru")]
+    [InlineData("en")]
+    public void FailedRevocationLeavesRetryActionAndWarningVisible(string language)
+    {
+        using var context = new ConnectionReportsContext(true, language) { CanWrite = false };
+        var vm = context.Vm;
+        var owner = new MainWindow { DataContext = vm, Width = 380, Height = 640 };
+        owner.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            vm.ShowConnectionReportsCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            var dialog = Assert.IsType<ConnectionReportsWindow>(owner.ReportsDialog);
+            var action = dialog.FindControl<Button>("ChangeReportsButton")!;
+            action.Command!.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            dialog.UpdateLayout();
+
+            Assert.False(vm.ReportsEnabled);
+            Assert.True(vm.ShowReportsBanner);
+            Assert.True(vm.ReportsIsRevokeAction);
+            Assert.Contains("revoke", action.Classes);
+            Assert.Equal(new[] { false }, context.Writes);
+            var error = dialog.FindControl<TextBlock>("ReportsSaveErrorText")!;
+            Assert.True(error.IsEffectivelyVisible);
+            Assert.True(action.IsEffectivelyVisible);
+            Assert.True(action.IsEffectivelyEnabled);
+
+            dialog.Close();
+            Dispatcher.UIThread.RunJobs();
+            owner.UpdateLayout();
+            var banner = owner.FindControl<Border>("ConnectionReportsBanner")!;
+            var warning = owner.FindControl<TextBlock>("ReportsWarning")!;
+            Assert.True(banner.IsEffectivelyVisible);
+            Assert.Contains("error", banner.Classes);
+            Assert.True(warning.IsEffectivelyVisible);
+            Assert.Equal(vm.ReportsSaveError, warning.Text);
+        }
+        finally
+        {
+            if (owner.ReportsDialog is { IsVisible: true } open) open.Close();
+            owner.Close();
+        }
+    }
 }

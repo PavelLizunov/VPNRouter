@@ -2,9 +2,7 @@
 
 Use for Strings.cs/localization-only changes. Set `$v`. This is visual and semantic verification, not a translation rewrite.
 
-1. Keep WINBRAT in the locale named by the release notes. Render every changed
-page/dialog at the top and bottom of each viewport through isolated headless
-screenshot cases.
+1. Keep WINBRAT in the locale named by the release notes. Run `PageScreenshotTests` for the Russian routing settings baseline and render any other changed page/dialog headlessly via `UiProbe` / `UiMcp`.
 
 2. For each changed interactive label with a proven runtime accessibility Name, assert it through UIA:
 
