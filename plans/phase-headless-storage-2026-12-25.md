@@ -17,12 +17,19 @@ Share matching path and permission primitives in VPNRouter.Headless/Storage. Pre
 
 1. Build - BLOCKED pending Release CI on the implementation.
 2. Tests - BLOCKED pending focused and full CI results. Compare both sets of guards and error paths. Exercise headless storage, protocol tests and the package checks.
-3. Documentation - BLOCKED pending outcome. No public contract change planned.
-4. Review - BLOCKED pending independent review of the implementation.
+3. Documentation - PASS. The protocol, error codes and storage format are unchanged.
+4. Review - PASS. Independent review of tree 7b9532f0 found no regressions.
 5. UI - N/A. No UI changes.
-6. Characterization - BLOCKED pending comparison against the base.
+6. Characterization - PASS. The target and ancestor checks match both originals, including the two distinct error messages.
 
 ## Outcome
 
-Planning only. Rechecked the duplication on the accepted main revision.
-Record the implementation and source comparison here and final checks on the PR.
+[PR #847](https://github.com/PavelLizunov/VPNRouter/pull/847) shares the path
+walk, private file creation options and Unix mode constants. All original call
+sites still invoke the guards. ConfigStorage retains its permission readback
+and cleanup. CustomConfigStorage retains its best-effort permission updates.
+
+The planning revision passed all seven checks. Compared each guard and its call
+sites to the base. Existing storage checks cover link rejection and strict Unix
+permissions. Custom import and removal coverage is indirect. The two error
+messages were checked by source comparison. See the implementation CI on the PR.
