@@ -29,17 +29,28 @@ Read and Write. Keep settings, imports, UI, network code and Android out of scop
 
 ## Verification
 
-1. Build - BLOCKED pending the implementation revision and Release CI.
-2. Tests - BLOCKED pending both consent test classes and the full suite on that revision.
-3. Docs - BLOCKED pending the outcome. The privacy notice already names both markers.
-4. Review - BLOCKED pending independent review of isolation, failure handling and coverage.
+1. Build - BLOCKED until GitHub runs the Release build on the implementation commit.
+2. Tests - BLOCKED until the implementation CI runs both consent classes and the full suite.
+3. Docs - PASS. The privacy notice already names both markers and remains accurate.
+4. Review - PASS. Independent review of tree 581d1cab found no defects in the
+   marker pairs, callers, reset, concurrent writes, permissions or test coverage.
 5. UI - N/A. No screens, controls or release changes.
-6. Characterization - BLOCKED pending post-change comparison against the baseline below.
+6. Characterization - PASS. Both wrappers match the v1 file pairs and factory signatures.
+   The shared read/write bodies match both originals after normalizing the filename
+   parameter. The path selector matches after removing the constructor calls.
 
 ## Outcome
 
-PARTIAL. Compared the two stores at the base commit. All method bodies from
-ForCurrentUser through Write match exactly. The desktop startup and settings
-callers use separate typed factories and reset methods. The existing tests cover
-independent opt-in, revocation, malformed markers and inaccessible locations.
-Check the two exact filename and payload pairs during extraction as well.
+PR [#846](https://github.com/PavelLizunov/VPNRouter/pull/846). Baseline checks
+passed on main (8) and on the planning commit 731ca4e3 (7).
+The two desktop stores now share DesktopConsentMarker (60 fewer production lines).
+The desktop startup and settings callers retain separate typed factories and reset
+methods. No migration or cleanup is needed.
+
+Extended OptInIsSeparateFromConnectionReportsAndSettings to start with each v1
+file independently and verify both choices before removing it. The original
+empty-directory, enable and revoke checks still run. A static comparison of the
+fixtures against the two wrappers rejected three in-memory mutations (swapped
+pairs, renamed file and changed payload). This did not run mutated C# binaries.
+The Windows worker was leased by another job and the Mac had SDK 8.0.125.
+Use the implementation commit's GitHub checks for the Linux and Windows results.
