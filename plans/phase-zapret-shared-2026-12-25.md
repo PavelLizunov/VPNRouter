@@ -17,12 +17,20 @@ Extract the action loop first, then the elapsed timer and shared refresh logic i
 
 1. Build - BLOCKED pending Release CI on the implementation.
 2. Tests - BLOCKED pending focused and full CI results. Check both command paths, timer reset/disposal and the five summary notifications against the original code. Run Zapret and view model tests and the existing headless screenshot.
-3. Documentation - BLOCKED pending outcome. No public contract change planned.
-4. Review - BLOCKED pending independent review of the implementation.
+3. Documentation - PASS. No screen or setup changes.
+4. Review - PASS. Independent review of tree ab7ace68 found no regressions.
 5. UI - BLOCKED pending CI. Check binding names and the headless screen. No layout changes.
-6. Characterization - BLOCKED pending comparison against the base.
+6. Characterization - PASS. Both sets of public members, commands, platform guards and cache lookups match the base.
 
 ## Outcome
 
-Planning only. Rechecked the duplication on the accepted main revision.
-Record the implementation and source comparison here and final checks on the PR.
+[PR #848](https://github.com/PavelLizunov/VPNRouter/pull/848) shares the
+action runner, per-owner elapsed timer, strategy formatting and summary refresh.
+Each screen retains its own state, restart checks, logs and cache selection.
+The timer ignores delayed updates from stopped probes, including after restart.
+
+The planning revision passed all seven checks. Verified the binding names,
+refresh order and platform branches by source comparison. Existing tests
+exercise the two pages and their caches. A delayed timer callback was checked
+by inspection only. See the implementation CI on the PR for runtime checks.
+The cleanup ledger references the four separate changes in this release batch.

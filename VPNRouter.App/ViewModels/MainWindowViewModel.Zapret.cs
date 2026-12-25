@@ -606,42 +606,7 @@ public partial class MainWindowViewModel
         cached = ZapretProbeCache.TryLoad(_logger);
 #endif
 
-        var newDisplay = new ObservableCollection<ZapretStrategyDisplayItem>();
-        foreach (var name in ZapretStrategies)
-        {
-            if (cached == null)
-            {
-                newDisplay.Add(FormatZapretStrategyScore(name, 0, 0));
-            }
-            else if (name == cached.Strategy && cached.LastAttempt == ZapretProbeAttempt.Verified)
-            {
-                newDisplay.Add(cached.IsStale()
-                    ? new ZapretStrategyDisplayItem { NameText = name, Glyph = "⏱", Kind = ZapretStrategyDisplayKind.Stale }
-                    : FormatZapretStrategyScore(name, cached.TargetsPassed, cached.TargetsTotal));
-            }
-            else if ((name != cached.Strategy || cached.LastAttempt == ZapretProbeAttempt.SweepWithoutWinner)
-                && cached.PerStrategyResults.TryGetValue(name, out var result))
-            {
-                newDisplay.Add(FormatZapretStrategyScore(name, result.Passed, result.Total));
-            }
-            else
-            {
-                newDisplay.Add(FormatZapretStrategyScore(name, 0, 0));
-            }
-        }
-        ZapretStrategiesDisplay = newDisplay;
-    }
-
-    private static ZapretStrategyDisplayItem FormatZapretStrategyScore(string name, int passed, int total)
-    {
-        var (glyph, kind) = (passed, total) switch
-        {
-            (_, <= 0) => ("◌", ZapretStrategyDisplayKind.Muted),
-            (0, _) => ($"✗ 0/{total}", ZapretStrategyDisplayKind.Danger),
-            _ when passed == total => ($"✓ {passed}/{total}", ZapretStrategyDisplayKind.Success),
-            _ => ($"⚠ {passed}/{total}", ZapretStrategyDisplayKind.Warning),
-        };
-        return new ZapretStrategyDisplayItem { NameText = name, Glyph = glyph, Kind = kind };
+        ZapretStrategiesDisplay = ZapretSummaryRefresh.BuildDisplay(ZapretStrategies, cached);
     }
 
 #if PLATFORM_WINDOWS
@@ -1040,8 +1005,7 @@ public partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(LblZapretProbeElapsed))]
     private int _zapretProbeElapsedSeconds;
 
-    private DateTime _zapretProbeStartTime;
-    private System.Threading.Timer? _zapretProbeElapsedTimer;
+    private ZapretProbeElapsedTimer? _zapretProbeElapsedTimer;
 
     public string L_ZapretStartSelectedStrategyButton => Strings.ZapretStartSelectedStrategyButton;
     public string L_ZapretStartSelectedStrategyHint => Strings.ZapretStartSelectedStrategyHint;
@@ -1144,48 +1108,24 @@ public partial class MainWindowViewModel
 
     private void StartZapretProbeElapsedTimer()
     {
-        _zapretProbeStartTime = DateTime.UtcNow;
-        ZapretProbeElapsedSeconds = 0;
-        _zapretProbeElapsedTimer?.Dispose();
-        _zapretProbeElapsedTimer = new System.Threading.Timer(_ =>
-        {
-            if (_disposed) return;
-            try
-            {
-                var elapsed = (int)(DateTime.UtcNow - _zapretProbeStartTime).TotalSeconds;
-                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                {
-                    ZapretProbeElapsedSeconds = elapsed;
-                });
-            }
-            catch (Exception ex)
-            {
-                _logger.Debug(ex, "[VM] Probe elapsed tick failed");
-            }
-        }, null, dueTime: TimeSpan.FromSeconds(1), period: TimeSpan.FromSeconds(1));
+        _zapretProbeElapsedTimer ??= new ZapretProbeElapsedTimer(
+            () => _disposed,
+            seconds => ZapretProbeElapsedSeconds = seconds,
+            ex => _logger.Debug(ex, "[VM] Probe elapsed tick failed"));
+        _zapretProbeElapsedTimer.Start();
     }
 
     private void StopZapretProbeElapsedTimer()
     {
-        _zapretProbeElapsedTimer?.Dispose();
-        _zapretProbeElapsedTimer = null;
+        _zapretProbeElapsedTimer?.Stop();
         ZapretProbeElapsedSeconds = 0;
     }
 
-    private void NotifyZapretSummaryChanged()
-    {
-        OnPropertyChanged(nameof(IsZapretSummaryVisible));
-        OnPropertyChanged(nameof(IsZapretCacheStale));
-        OnPropertyChanged(nameof(LblZapretSummaryHeader));
-        OnPropertyChanged(nameof(LblZapretSummarySubtext));
-        OnPropertyChanged(nameof(LblZapretCacheStatus));
-    }
+    private void NotifyZapretSummaryChanged() =>
+        ZapretSummaryRefresh.Notify(OnPropertyChanged);
 
-    private void RefreshZapretProbeEvidence()
-    {
-        RefreshZapretStrategiesDisplay();
-        NotifyZapretSummaryChanged();
-    }
+    private void RefreshZapretProbeEvidence() =>
+        ZapretSummaryRefresh.Refresh(RefreshZapretStrategiesDisplay, OnPropertyChanged);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsZapretTab0))]
@@ -1575,31 +1515,14 @@ public partial class MainWindowViewModel
 #endif
     }
 
-    private async Task RunZapretActionAsync(string title,
-        Func<CancellationToken, IAsyncEnumerable<string>> action)
-    {
-        if (_disposed || _restartReserved || IsZapretActionRunning) return;
-        IsZapretActionRunning = true;
-        ZapretActionTitle = title;
-        ZapretActionOutput.Clear();
-        try
-        {
-            await Task.Run(async () =>
-            {
-                await foreach (var line in action(CancellationToken.None))
-                {
-                    var captured = line;
-                    await Dispatcher.UIThread.InvokeAsync(() => ZapretActionOutput.Add(captured));
-                }
-            });
-        }
-        catch (Exception ex)
-        {
-            _logger.Error(ex, "[VM] Zapret action failed");
-            await Dispatcher.UIThread.InvokeAsync(() => ZapretActionOutput.Add($"ERROR: {ex.Message}"));
-        }
-        finally { IsZapretActionRunning = false; }
-    }
+    private Task RunZapretActionAsync(string title,
+        Func<CancellationToken, IAsyncEnumerable<string>> action) =>
+        ZapretActionRunner.RunAsync(title, action,
+            () => !_disposed && !_restartReserved && !IsZapretActionRunning,
+            running => IsZapretActionRunning = running,
+            value => ZapretActionTitle = value,
+            ZapretActionOutput,
+            ex => _logger.Error(ex, "[VM] Zapret action failed"));
 
     [RelayCommand]
     private async Task ToggleFlowsealHostsAsync()
