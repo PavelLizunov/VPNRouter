@@ -59,6 +59,7 @@ public partial class MainWindowViewModel
             VlessServerEntry[]? pair = null;
             SubscriptionEntry? feed = null;
             var refreshFailed = false;
+            ProviderAutoHints.Snapshot? hints = null;
             SubscriptionInputAction action = default;
             if (kind == SmpInputKind.ServerUri)
             {
@@ -93,6 +94,7 @@ public partial class MainWindowViewModel
                     refreshFailed = update.Failed || update.Candidate.Servers.Count == 0;
                     update.Candidate.Name = feed.Name;
                     feed = update.Candidate;
+                    hints = update.Hints;
                     if (update.RejectedOption != null && refreshFailed)
                         return new(Strings.UnsupportedServerOption(update.RejectedOption), null);
                 }
@@ -145,6 +147,7 @@ public partial class MainWindowViewModel
             BackupConfigFile();
             _settingsStore.Save(candidate, AppPaths.ConfigYamlPath);
             PublishSavedSimpleLink(candidate, input, server != null);
+            ProviderAutoHints.Shared.Publish(hints);
             if (rememberConsumedLink || pair != null)
             {
                 _consumedServerInput = input;

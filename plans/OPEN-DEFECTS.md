@@ -16,6 +16,15 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - 2026-12-26. Review of #851 v2 found that reranking beyond the eight-probe failover limit changes unverified fallback. A saved paired route can also lose its prior first attempt to an IPv4-only hint. RESOLVED in #851.
+- [x] **P2** - 2026-12-26. In #851 v2 a queued Android refresh captures the old generation before waiting. A failure can leave the preceding request's hint in use. RESOLVED in #851.
+- [x] **P2** - 2026-12-26. In #851 v2 a redirected official request can lose its cookie or stall on the redirect body. A refresh over IPv6 cannot establish the IPv4 provider. RESOLVED in #851.
+- [x] **P2** - 2026-12-26. In #851 an unfiltered desktop address callback retires hints on creation of the app's own TUN. The existing desktop observer already compares non-TUN state. RESOLVED in #851.
+- [x] **P3** - 2026-12-26. In #851 a backward clock step leaves the last refresh time pinned in the future, discarding subsequent hints. RESOLVED in #851.
+- [x] **P2** - 2026-12-26. In #851 sorting the failover pool changes unverified restart choices when all probes fail or are undecided. Legacy guarded retries can also include dedicated routes or failed exits. RESOLVED in #851.
+- [x] **P2** - 2026-12-26. In #851 a detached refresh consumes a cache slot before publication and a session can keep its older hint after its feed refreshes or fails. RESOLVED in #851.
+- [x] **P2** - 2026-12-26. In #851 automatic redirects carry the optional capability to another origin. A proxied subscription or an IPv6-first exit can also apply evidence from a different route. RESOLVED in #851.
+
 - [x] **P2** - 2026-12-25. Both Zapret view models repeat the action loop, one-second timer and summary refresh. RESOLVED in #848.
 - [x] **P2** - 2026-12-25. LinuxTunOwnership and SingBoxRuntimePolicy duplicate the native statx buffer and entry point. RESOLVED in #849.
 - [x] **P2** - 2026-12-25. Both runtime verification paths in SingBoxRuntimePolicy repeat the same bounded file read and checksum logic. RESOLVED in #850.

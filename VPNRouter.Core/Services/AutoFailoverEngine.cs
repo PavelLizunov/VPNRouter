@@ -328,7 +328,15 @@ public sealed class AutoFailoverEngine
         if (ProbeCandidate is null || pool.Count < 2 || ct.IsCancellationRequested)
             return pool[0];
 
-        var head = pool.Take(MaxCandidateProbes).ToList();
+        // Order only the probe budget. An inconclusive check is not evidence
+        // in favor of a suggested exit, so keep the original fallback order.
+        var order = pool.Take(MaxCandidateProbes);
+        if (SubscriptionServerPreference.For(_settings.App)?.IsAutomatic() == true)
+        {
+            var priorities = ProviderAutoHints.Shared.Priorities(_settings.App.Subscriptions);
+            order = order.OrderByDescending(row => priorities.GetValueOrDefault(row));
+        }
+        var head = order.ToList();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(CandidateProbeBudget);
 
@@ -361,7 +369,8 @@ public sealed class AutoFailoverEngine
             _logger?.Information(
                 "[AutoFailover] Candidate probe: none confirmed, selecting from {Count} unverified candidates",
                 undecided.Count);
-            return head[undecided[0]];
+            var unknown = undecided.Select(i => head[i]).ToHashSet(ReferenceEqualityComparer.Instance);
+            return pool.First(unknown.Contains);
         }
 
         _logger?.Warning(

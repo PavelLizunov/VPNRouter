@@ -606,6 +606,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         if (startBackgroundServices)
         {
+            WatchAutoPickNetwork();
             DetectServiceManagedVpn();
             RestoreDisconnectedGuard();
 
@@ -619,7 +620,6 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
             if (_backgroundProbes?.Enabled == true)
             {
-                WatchAutoPickNetwork();
                 _backgroundProbes.StartIfEnabled();
             }
         }

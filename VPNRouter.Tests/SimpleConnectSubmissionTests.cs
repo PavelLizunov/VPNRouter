@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using Avalonia.Headless.XUnit;
 using VPNRouter.App.ViewModels;
 using VPNRouter.App.ViewModels.Internals;
@@ -21,6 +24,79 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
     private const string Id = "00000000-0000-4000-8000-000000000001";
 
     private static string Link(string name) => $"vless://{Id}@{name}.invalid:443?security=none#{name}";
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GeneralAutomaticConnectTriesFavoredRowBeforeSavedRow(bool favoredVerified)
+    {
+        const string feedUrl = "https://ninitux.com/sub/fixture-Auto";
+        const string savedIp = "93.184.216.34";
+        const string favoredIp = "93.184.216.35";
+        const string reality = "security=reality&type=tcp&pbk=AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA&sid=1234&sni=edge.example";
+        var savedLink = $"vless://{Id}@{savedIp}:443?{reality}#saved";
+        var favoredLink = $"vless://{Id}@{favoredIp}:443?{reality}#favored";
+        static string Code(string address) => Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(address)));
+
+        var response = new HttpResponse(200, new Dictionary<string, string>
+        {
+            ["X-VPNRouter-Auto-Hints"] = $"v1;{Code(favoredIp)}:vless:+;{Code(savedIp)}:vless:-",
+        }, Encoding.UTF8.GetBytes($"{savedLink}\n{favoredLink}"), TimeSpan.Zero) { FinalUri = new Uri(feedUrl) };
+        var http = new FakeHttpClient().Setup(feedUrl, response);
+        SubscriptionFetcher.Http = http;
+
+        var savedRow = ServerUriParser.Parse(savedLink);
+        var feed = new SubscriptionEntry { Url = feedUrl, Servers = [savedRow, ServerUriParser.Parse(favoredLink)] };
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.ConnectionIntent = "general";
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(savedRow),
+        };
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+
+        var previousLanguage = Core.Localization.Strings.Lang;
+        var previousProbeLogger = TcpTlsProbe.Logger;
+        var previousUpdateWarning = VPNRouter.App.Program.PendingUpdateWarning;
+        try
+        {
+            using var vm = CreateVm(store);
+            vm.AutoPickInterfaces = () => [("fixture-uplink", () => "stable")];
+            Assert.Equal(SubscriptionEntry.RowKey(savedRow), vm.SimpleServerPreference?.RowKey);
+            var probes = new ConcurrentQueue<string>();
+            vm.CategoryProbe = (row, _, _) =>
+            {
+                probes.Enqueue(row.Server);
+                return Task.FromResult(row.Server == savedIp || (row.Server == favoredIp && favoredVerified)
+                    ? new DeepVerifyResult(true, 20, null, null)
+                    : DeepVerifyResult.Failed("fixture unreachable"));
+            };
+            var starts = CaptureSimpleStarts(vm);
+
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
+
+            Assert.Equal(response.FinalUri, Assert.Single(http.SentRequests).Uri);
+            Assert.True(vm.IsConnected);
+            string[] expectedProbes = favoredVerified ? [favoredIp] : [favoredIp, savedIp];
+            Assert.Equal(expectedProbes, probes.ToArray());
+            var started = Assert.Single(EngineSelection(Assert.Single(starts)));
+            Assert.Equal(expectedProbes[^1], started.Server);
+            Assert.Equal(new SubscriptionServerPreference
+            {
+                Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(started),
+            }, store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference);
+        }
+        finally
+        {
+            Core.Localization.Strings.Lang = previousLanguage;
+            TcpTlsProbe.Logger = previousProbeLogger;
+            VPNRouter.App.Program.PendingUpdateWarning = previousUpdateWarning;
+        }
+    }
 
     [AvaloniaTheory]
     [InlineData(false)]

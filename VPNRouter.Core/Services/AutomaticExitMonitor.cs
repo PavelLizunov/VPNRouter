@@ -97,7 +97,8 @@ internal sealed class AutomaticExitMonitor(ILogger logger)
         var pool = preference.Candidates(settings.App.Subscriptions)
             .Where(row => !row.Feed.CacheRejected && SubscriptionEntry.AutoSelectOutboundKey(row.Server) != activeKey)
             .DistinctBy(row => SubscriptionEntry.AutoSelectOutboundKey(row.Server))
-            .OrderBy(row => rejected?.Contains(SubscriptionEntry.RowKey(row.Server)) == true).ToArray();
+            .OrderBy(row => rejected?.Contains(SubscriptionEntry.RowKey(row.Server)) == true)
+            .ThenByDescending(row => ProviderAutoHints.Shared.Priority(row.Feed, row.Server)).ToArray();
         if (pool.Length == 0) return null;
 
         SubscriptionServerPreference Choice(int index) => new()

@@ -1048,7 +1048,7 @@ public partial class AndroidApp
             }
             // Single and bulk page refreshes redraw once in their completion handlers.
             if (selectingCommand != null) RebuildSubsList();
-        });
+        }, candidate => _subs.Find(feed => feed.Id == candidate.Id && feed.Url == candidate.Url)?.LastRefreshedAt);
     }
 
     private async Task RefreshOneAsync(SubscriptionEntry sub)

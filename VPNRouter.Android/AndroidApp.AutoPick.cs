@@ -157,17 +157,14 @@ public partial class AndroidApp
 
         var source = AndroidStorage.ReadAutoPickSource();
         List<SubscriptionEntry> feeds = feed == null ? AndroidStorage.GetSubscriptions() : [feed];
-        var candidates = AndroidSubscriptionRefresh.EnabledFeedExits(feeds)
-            .Where(choice => SubscriptionServerPreference.CanAutoSelect(choice.Row))
-            .OrderByDescending(choice => forConnect && choice.Feed.Id == source.FeedId &&
-                AndroidSubscriptionRefresh.RowIdentity(choice.Row) == source.RowKey).ToArray();
-        if (candidates.Length == 0) return null;
         if (MainActivity.ReadTunnelEvent() is not { } command || (forConnect && !command.OwnsCommand(connectCommand)) ||
             MainActivity.ReadAutoPickNetwork() is not { } network)
         {
             SetAutoPickStatus(home, AutoPickStatus.Interrupted);
             return null;
         }
+        var candidates = AndroidSubscriptionRefresh.AutoCandidates(feeds, forConnect ? source : null);
+        if (candidates.Length == 0) return null;
         using var request = new CancellationTokenSource();
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _autoPickFinished = finished;
