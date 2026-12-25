@@ -216,11 +216,9 @@ public sealed class ConfigStorage
                     {
                         try
                         {
-                            File.SetUnixFileMode(ConfigPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                            File.SetUnixFileMode(ConfigPath, StorageGuards.PrivateFileMode);
                             var mode = File.GetUnixFileMode(ConfigPath);
-                            const UnixFileMode forbiddenMask = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
-                                                               UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-                            if ((mode & forbiddenMask) != 0)
+                            if ((mode & StorageGuards.ForbiddenUnixModeMask) != 0)
                             {
                                 throw new RouterException("storage_error", "Configuration file has non-private permissions after commit");
                             }
@@ -428,72 +426,8 @@ public sealed class ConfigStorage
         }
     }
 
-    private static void AssertNoSymlinksInPath(string path)
-    {
-        var fullPath = Path.GetFullPath(path);
-        var current = fullPath;
-        while (!string.IsNullOrEmpty(current))
-        {
-            if (IsSymlinkOrReparsePoint(current))
-            {
-                throw new RouterException("storage_error", $"Symlinks are not permitted for configuration storage: {Path.GetFileName(current)}");
-            }
-
-            var parent = Directory.GetParent(current);
-            if (parent == null || string.Equals(parent.FullName, current, StringComparison.Ordinal))
-                break;
-
-            current = parent.FullName;
-        }
-    }
-
-    private static bool IsSymlinkOrReparsePoint(string path)
-    {
-        try
-        {
-            var fileInfo = new FileInfo(path);
-            if (fileInfo.LinkTarget != null)
-                return true;
-
-            if (fileInfo.Exists && fileInfo.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                return true;
-
-            var dirInfo = new DirectoryInfo(path);
-            if (dirInfo.LinkTarget != null)
-                return true;
-
-            if (dirInfo.Exists && dirInfo.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                return true;
-
-            try
-            {
-                if (File.ResolveLinkTarget(path, returnFinalTarget: false) != null)
-                    return true;
-            }
-            catch { }
-
-            try
-            {
-                if (Directory.ResolveLinkTarget(path, returnFinalTarget: false) != null)
-                    return true;
-            }
-            catch { }
-
-            return false;
-        }
-        catch (FileNotFoundException)
-        {
-            return false;
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return false;
-        }
-        catch
-        {
-            return true; // Fail closed
-        }
-    }
+    private static void AssertNoSymlinksInPath(string path) =>
+        StorageGuards.AssertNoSymlinksInPath(path, "configuration storage");
 
     private static void EnsurePrivateDirectory(string path)
     {
@@ -504,11 +438,9 @@ public sealed class ConfigStorage
 
             if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
             {
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(path, StorageGuards.PrivateDirectoryMode);
                 var mode = File.GetUnixFileMode(path);
-                const UnixFileMode forbiddenMask = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
-                                                   UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-                if ((mode & forbiddenMask) != 0)
+                if ((mode & StorageGuards.ForbiddenUnixModeMask) != 0)
                 {
                     throw new RouterException("storage_error", "Refusing to persist configuration in non-private directory");
                 }
@@ -526,16 +458,7 @@ public sealed class ConfigStorage
 
     private static FileStream CreatePrivateFile(string path)
     {
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None
-        };
-        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
-        {
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
+        var options = StorageGuards.CreatePrivateFileOptions();
 
         FileStream stream;
         try
@@ -551,11 +474,9 @@ public sealed class ConfigStorage
         {
             try
             {
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                File.SetUnixFileMode(path, StorageGuards.PrivateFileMode);
                 var mode = File.GetUnixFileMode(path);
-                const UnixFileMode forbiddenMask = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
-                                                   UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-                if ((mode & forbiddenMask) != 0)
+                if ((mode & StorageGuards.ForbiddenUnixModeMask) != 0)
                 {
                     stream.Dispose();
                     File.Delete(path);
