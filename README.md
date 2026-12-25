@@ -91,6 +91,8 @@ The guide pages are in English; Russian versions are in [docs/guide/ru](docs/gui
 
 ## Privacy and trust
 
+**Auto** can use recent results from your network to decide which servers to check first. It still verifies connectivity on your device. Receiving hints does not require sending reports.
+
 **Connection reports and "Help the project" background probes are off by default.** Open **Connection reports** or **Help the project** (Windows desktop, separate opt-in) in Diagnostics or Settings -> Support to review an example or change your choice; when enabled, an active indicator stays highlighted on the main screen with quick disable. [Privacy details](PRIVACY.md#optional-connection-reports).
 
 This is a VPN client, so verify the code before trusting it. Crash reports stay on your machine and are never uploaded automatically. Settings and generated configurations contain connection credentials: do not publish them or raw logs. SHA256 files prove that a download matches its hash, not who published it. Report security problems privately: see [SECURITY.md](SECURITY.md).

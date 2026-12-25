@@ -628,7 +628,10 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     private static void AdvanceAutoPickNetwork()
     {
         lock (AutoPickNetworkGate)
+        {
+            ProviderAutoHints.Shared.NetworkChanged();
             Interlocked.Increment(ref _autoPickNetworkGeneration);
+        }
     }
 
     internal static bool TryPublishAutoPick(Func<bool> isCurrent, Action publish)
@@ -653,6 +656,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
                 .AddCapability(NetCapability.NotVpn).Build(), observer);
             _autoPickNetworkObserver = observer;
             AdvanceAutoPickNetwork();
+            ProviderAutoHints.Shared.MatchesUplink = IsSubscriptionUplink;
         }
         catch (Exception ex)
         {
@@ -664,12 +668,23 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     {
         if (_autoPickNetworkObserver is not { } observer) return;
         _autoPickNetworkObserver = null;
+        ProviderAutoHints.Shared.MatchesUplink = null;
         AdvanceAutoPickNetwork();
         try { (GetSystemService(ConnectivityService) as ConnectivityManager)?.UnregisterNetworkCallback(observer); }
         catch (Exception ex)
         {
             global::Android.Util.Log.Warn("VpnRouter", $"Could not remove network observer ({ex.GetType().Name})");
         }
+    }
+
+    private static bool IsSubscriptionUplink(System.Net.IPAddress address)
+    {
+        if (Instance?.GetSystemService(ConnectivityService) is not ConnectivityManager manager ||
+            manager.ActiveNetwork is not { } active ||
+            manager.GetNetworkCapabilities(active)?.HasCapability(NetCapability.NotVpn) != true) return false;
+        var bytes = address.GetAddressBytes();
+        return manager.GetLinkProperties(active)?.LinkAddresses?.Any(link =>
+            link.Address?.GetAddress()?.SequenceEqual(bytes) == true) == true;
     }
 
     internal static AndroidVerifiedNetwork? ReadAutoPickNetwork()

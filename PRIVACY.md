@@ -96,6 +96,27 @@ Turning **Help the project** off immediately cancels any running probe and
 upload. There is no offline queue and no retry. Already counted daily aggregates
 cannot be withdrawn individually.
 
+## How Auto uses recent results
+
+When an official ninitux.com subscription refreshes, the server may suggest
+which eligible profiles to check earlier or later. This works with both
+reporting options off. It adds a capability to the existing request and
+requires no additional request. The response contains only server address
+codes, protocols and ordering signs for eligible profiles in the subscription.
+It carries no counts, provider identifiers or individual results.
+
+The controller uses the network (ASN) it sees on the request. It ignores
+unknown networks and known VPN exits. It considers direct IPv4 outcomes for
+the same server and protocol in the current and three preceding 15-minute
+intervals of the current UTC day. Each source separately needs at least five
+decisive results across at least two intervals, with at least 80% successes
+or failures. Unverified connections do not count. Conflicting signals cancel.
+Several observations can come from one device.
+
+The client uses hints for at most five minutes in memory. Changing networks
+or refreshing the list invalidates them. Auto still checks connectivity on
+the device. Manual choices and mandatory relay routes keep their usual rules.
+
 ## Stored locally
 
 The optional consent markers `connection-reports.v1` and `background-probes.v1`

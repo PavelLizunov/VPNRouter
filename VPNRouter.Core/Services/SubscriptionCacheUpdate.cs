@@ -7,6 +7,8 @@ namespace VPNRouter.Core.Services;
 internal sealed record SubscriptionCacheUpdate(SubscriptionEntry Origin, List<VlessServerEntry> PreviousRows,
     SubscriptionEntry Candidate, bool Failed, string? RejectedOption = null, DateTimeOffset? PreviousRefreshedAt = null)
 {
+    internal ProviderAutoHints.Snapshot? Hints { get; init; }
+
     // Capture generations before starting any request. A delayed response must never
     // retire a cache that another refresh published while that request was in flight.
     internal sealed class RejectionScope(AppConfig app, IEnumerable<SubscriptionEntry> feeds)
@@ -68,9 +70,11 @@ internal sealed record SubscriptionCacheUpdate(SubscriptionEntry Origin, List<Vl
         SubscriptionCacheUpdate update;
         try
         {
-            var (count, rejectedOption) = await SubscriptionFetcher.RefreshEntryWithRejectionAsync(candidate, logger, ct);
+            ProviderAutoHints.Snapshot? hints = null;
+            var (count, rejectedOption) = await SubscriptionFetcher.RefreshEntryWithRejectionAsync(
+                candidate, logger, ct, snapshot => hints = snapshot);
             ct.ThrowIfCancellationRequested();
-            update = new(origin, previous, candidate, count == 0, rejectedOption, previousRefreshedAt);
+            update = new(origin, previous, candidate, count == 0, rejectedOption, previousRefreshedAt) { Hints = hints };
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -110,6 +114,7 @@ internal sealed record SubscriptionCacheUpdate(SubscriptionEntry Origin, List<Vl
             source.LastRefreshedAt = candidate.LastRefreshedAt;
             source.LastServerCount = candidate.LastServerCount;
             source.CacheRejected = candidate.CacheRejected;
+            ProviderAutoHints.Shared.Publish(update.Hints);
         }
         if (app != null && legacyPin != null && updates.Any(update => update.Origin.Id == legacyPin.FeedId &&
             VlessSecurityOptions.IsRejection(update.RejectedOption)) && legacyPin.Preferred(app, feeds) == null)

@@ -26,6 +26,7 @@ public sealed class PolicyHttpClient : IHttpClient, IDisposable
 
     private readonly HttpClient _client;
     private readonly bool _ownsClient;
+    private readonly CookieContainer? _cookies;
 
     public PolicyHttpClient()
     {
@@ -35,6 +36,7 @@ public sealed class PolicyHttpClient : IHttpClient, IDisposable
             AutomaticDecompression = DecompressionMethods.All,
         };
 
+        _cookies = handler.CookieContainer;
         _client = new HttpClient(handler, disposeHandler: true)
         {
             Timeout = DefaultTimeout,
@@ -42,6 +44,15 @@ public sealed class PolicyHttpClient : IHttpClient, IDisposable
         _client.DefaultRequestHeaders.UserAgent.ParseAdd("VPNRouter");
         _ownsClient = true;
     }
+
+    // A manually followed first hop must share the same cookies as the
+    // ordinary client that will handle any remaining redirects.
+    internal static SocketsHttpHandler SubscriptionFirstHop() => new()
+    {
+        AutomaticDecompression = DecompressionMethods.All,
+        AllowAutoRedirect = false,
+        CookieContainer = Shared._cookies!
+    };
 
     public PolicyHttpClient(HttpClient httpClient)
     {

@@ -144,7 +144,7 @@ internal static class AndroidSubscriptionRefresh
     private static readonly Dictionary<string, Task> PendingRefreshes = new(StringComparer.Ordinal);
 
     internal static async Task<int> RefreshAsync(SubscriptionEntry entry, string? importRevision,
-        Action<SubscriptionEntry, bool, string?> persist)
+        Action<SubscriptionEntry, bool, string?> persist, Func<SubscriptionEntry, DateTimeOffset?>? latest = null)
     {
         // Keep the request tied to the URL it actually fetched if the user edits the feed while waiting.
         var candidate = new SubscriptionEntry { Id = entry.Id, Url = entry.Url };
@@ -159,6 +159,7 @@ internal static class AndroidSubscriptionRefresh
         try
         {
             await previous;
+            candidate.LastRefreshedAt = latest?.Invoke(candidate) ?? entry.LastRefreshedAt;
             return await FetchAndSaveAsync(candidate, (result, rejected) => persist(result, rejected, importRevision));
         }
         finally
@@ -173,9 +174,15 @@ internal static class AndroidSubscriptionRefresh
 
     private static async Task<int> FetchAndSaveAsync(SubscriptionEntry candidate, Action<SubscriptionEntry, bool> persist)
     {
+        ProviderAutoHints.Snapshot? hints = null;
         var (count, option) = await Task.Run(() =>
-            SubscriptionFetcher.RefreshEntryWithRejectionAsync(candidate, logger: null, CancellationToken.None));
-        if (count > 0 || option != null) persist(candidate, option != null);
+            SubscriptionFetcher.RefreshEntryWithRejectionAsync(candidate, logger: null, CancellationToken.None,
+                snapshot => hints = snapshot));
+        if (count > 0 || option != null)
+        {
+            persist(candidate, option != null);
+            ProviderAutoHints.Shared.Publish(hints);
+        }
         if (count == 0 && option != null) throw SubscriptionFetcher.CreateRejection(option);
         return count;
     }
@@ -881,6 +888,17 @@ internal static class AndroidSubscriptionRefresh
         // to a retired row in the applicable feed, so don't resolve it to a neighbor.
         return rows.FirstOrDefault(choice => Named(choice) && IsRetiredRow(choice.Row)) ??
             rows.FirstOrDefault(Named) ?? rows.FirstOrDefault(choice => IsSupportedExit(choice.Row));
+    }
+
+    internal static FeedRow[] AutoCandidates(IEnumerable<SubscriptionEntry> feeds, AutoPickSource? saved)
+    {
+        bool Saved(FeedRow choice) => saved != null && choice.Feed.Id == saved.FeedId &&
+            RowIdentity(choice.Row) == saved.RowKey;
+        return EnabledFeedExits(feeds)
+            .Where(choice => SubscriptionServerPreference.CanAutoSelect(choice.Row))
+            .OrderByDescending(choice => choice.Row.DirectIpv6 != null && Saved(choice))
+            .ThenByDescending(choice => ProviderAutoHints.Shared.Priority(choice.Feed, choice.Row))
+            .ThenByDescending(Saved).ToArray();
     }
 
     internal static IEnumerable<FeedRow> EnabledFeedExits(IEnumerable<SubscriptionEntry> subscriptions) =>

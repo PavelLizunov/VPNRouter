@@ -435,10 +435,23 @@ public partial class MainWindowViewModel
         lock (_autoPickNetworkGate)
         {
             if (_autoPickNetworkWatching) return;
-            NetworkChange.NetworkAddressChanged += OnAutoPickNetworkChanged;
-            NetworkChange.NetworkAvailabilityChanged += OnAutoPickAvailabilityChanged;
-            _autoPickUplinkState = ReadAutoPickUplinkState();
+            try
+            {
+                NetworkChange.NetworkAddressChanged += OnAutoPickNetworkChanged;
+                NetworkChange.NetworkAvailabilityChanged += OnAutoPickAvailabilityChanged;
+                _autoPickUplinkState = ReadAutoPickUplinkState();
+            }
+            catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException
+                                       or System.Net.Sockets.SocketException)
+            {
+                NetworkChange.NetworkAddressChanged -= OnAutoPickNetworkChanged;
+                NetworkChange.NetworkAvailabilityChanged -= OnAutoPickAvailabilityChanged;
+                return;
+            }
             _autoPickNetworkWatching = true;
+            ProviderAutoHints.Shared.MatchesUplink = static address =>
+                NetworkInterfaceDetector.GetUnambiguousProbeInterface(string.Empty) is { } nic &&
+                address.Equals(nic.V4);
         }
     }
 
@@ -451,6 +464,8 @@ public partial class MainWindowViewModel
             NetworkChange.NetworkAddressChanged -= OnAutoPickNetworkChanged;
             NetworkChange.NetworkAvailabilityChanged -= OnAutoPickAvailabilityChanged;
             _autoPickNetworkWatching = false;
+            ProviderAutoHints.Shared.MatchesUplink = null;
+            ProviderAutoHints.Shared.NetworkChanged();
         }
     }
 
@@ -490,6 +505,7 @@ public partial class MainWindowViewModel
             if (current != null && current == _autoPickUplinkState) return;
             _autoPickUplinkState = current;
             _cachedWindowsAutoPickUplinkAt = 0;
+            ProviderAutoHints.Shared.NetworkChanged();
             Interlocked.Increment(ref _autoPickNetworkGeneration);
         }
         NotifyAutoPickNetworkChanged();
@@ -500,6 +516,7 @@ public partial class MainWindowViewModel
         lock (_autoPickNetworkGate)
         {
             _cachedWindowsAutoPickUplinkAt = 0;
+            ProviderAutoHints.Shared.NetworkChanged();
             Interlocked.Increment(ref _autoPickNetworkGeneration);
         }
         NotifyAutoPickNetworkChanged();
@@ -573,7 +590,9 @@ public partial class MainWindowViewModel
         var connected = IsConnected;
         var intent = ConnectionIntent.Normalize(_settings.App.ConnectionIntent);
         var preferred = intent == ConnectionIntent.General ? null : SelectedSubscriptionServer?.SourceEntry;
-        var winner = await VerifyServerCandidatesAsync(rows.Select(row => row.SourceEntry).ToList(), _settings.Dns.LocalDns,
+        var ordered = rows.Select(row => row.SourceEntry)
+            .OrderByDescending(row => ProviderAutoHints.Shared.Priority(caches[row], row)).ToList();
+        var winner = await VerifyServerCandidatesAsync(ordered, _settings.Dns.LocalDns,
             cancellation, entry => IsCurrentAutoPickNetwork(network, uplink) &&
                 IsAutoPickCacheAvailable(journal, caches[entry]), outboundInterface: uplink?.Name,
             rank: results => ConnectionIntentScorer.PickRegisteredServer(results, intent, preferred),
@@ -1106,6 +1125,16 @@ public partial class MainWindowViewModel
                     !SubscriptionChainSelection.RequiresMatchingSuccessor(preferred) &&
                     SubscriptionServerPreference.CanAutoSelect(preferred);
                 automatic |= legacyAuto;
+                if (legacyAuto && submitted.App.SuperStrictMode)
+                {
+                    candidates.RemoveAll(row => !SubscriptionServerPreference.CanAutoSelect(row) ||
+                        failedOutbounds.Contains(SubscriptionEntry.AutoSelectOutboundKey(row)));
+                    if (candidates.Count == 0)
+                    {
+                        FailPreparation(Core.Localization.Strings.SmpAutoPickPoolExhausted);
+                        return null;
+                    }
+                }
                 StatusText = IsRussian ? "Подбираем рабочий сервер…" : "Finding a working server…";
                 VlessServerEntry? chosen = preferred;
                 if (submitted.App.SuperStrictMode)
@@ -1114,7 +1143,11 @@ public partial class MainWindowViewModel
                     // candidate through the guarded tunnel, with the same per-click exclusions.
                     if (automatic)
                     {
-                        if (!candidates.Contains(preferred)) chosen = candidates[0];
+                        // Only order the existing guarded attempts. Never open a direct probe here.
+                        var priorities = ProviderAutoHints.Shared.Priorities(submitted.App.Subscriptions);
+                        chosen = candidates.OrderByDescending(row => row.DirectIpv6 != null && ReferenceEquals(row, preferred))
+                            .ThenByDescending(row => priorities.GetValueOrDefault(row))
+                            .ThenByDescending(row => ReferenceEquals(row, preferred)).First();
                         verifiedForStart = chosen;
                     }
                     else if (!candidates.Contains(preferred))
@@ -1144,7 +1177,7 @@ public partial class MainWindowViewModel
                         WatchAutoPickNetwork();
                         var network = Interlocked.Read(ref _autoPickNetworkGeneration);
                         newlyVerified = await PickVerifiedHomeServerAsync(
-                            submitted, preferred, CanUseVerification, failedOutbounds, network, probes, cancelToken);
+                            submitted, preferred, automatic, CanUseVerification, failedOutbounds, network, probes, cancelToken);
                         if (cancelToken.IsCancellationRequested) return null;
                         verificationInterrupted = !IsCurrentAutoPickNetwork(network, null);
                         if (!verificationInterrupted) verified = newlyVerified?.Server;
@@ -1348,7 +1381,7 @@ public partial class MainWindowViewModel
     internal TimeSpan HomeVerifyCandidateLimit { get; set; } = TimeSpan.FromSeconds(5);
 
     private async Task<VerifiedHomePick?> PickVerifiedHomeServerAsync(AppSettings submitted, VlessServerEntry preferred,
-        Func<bool> isCurrent, HashSet<string> failedOutbounds, long network, AutoPickProbeLedger probes,
+        bool automatic, Func<bool> isCurrent, HashSet<string> failedOutbounds, long network, AutoPickProbeLedger probes,
         CancellationToken cancellationToken)
     {
         var journal = RejectionJournal;
@@ -1387,15 +1420,22 @@ public partial class MainWindowViewModel
         {
             var intent = submitted.App.ConnectionIntent;
             var isGeneral = ConnectionIntent.Normalize(intent) == ConnectionIntent.General;
-            var remaining = caches.Keys.ToList();
-            if (isGeneral && remaining.Remove(preferred))
+            var remaining = automatic
+                ? caches.Keys.OrderByDescending(row => ProviderAutoHints.Shared.Priority(caches[row], row))
+                    .ThenByDescending(row => isGeneral && ReferenceEquals(row, preferred)).ToList()
+                : caches.Keys.ToList();
+            // The saved automatic row wins ties. A stronger candidate gets
+            // the same single-probe time budget and must prove connectivity.
+            if (isGeneral && caches.ContainsKey(preferred))
             {
-                var current = await VerifyServerCandidatesAsync([preferred], submitted.Dns.LocalDns,
+                var first = automatic && preferred.DirectIpv6 == null ? remaining[0] : preferred;
+                remaining.Remove(first);
+                var current = await VerifyServerCandidatesAsync([first], submitted.Dns.LocalDns,
                     cancellationToken, IsAvailable, timeLimit: HomeVerifyPreferredLimit,
                     perCandidateLimit: HomeVerifyPreferredLimit, reuse: Reuse, retain: Retain);
                 if (!isCurrent() || cancellationToken.IsCancellationRequested) return null;
-                if (current is { } verifiedPreferred && IsAvailable(preferred))
-                    return new(preferred, verifiedPreferred.LatencyMs, network, caches[preferred]);
+                if (current is { } verifiedFirst && IsAvailable(first))
+                    return new(first, verifiedFirst.LatencyMs, network, caches[first]);
             }
 
             var winner = await VerifyServerCandidatesAsync(remaining, submitted.Dns.LocalDns,

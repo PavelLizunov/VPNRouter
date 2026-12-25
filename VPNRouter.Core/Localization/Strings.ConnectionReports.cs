@@ -19,8 +19,8 @@ public static partial class Strings
         ? enabled ? "Выключить отчёты" : "Включить на этом устройстве"
         : enabled ? "Turn off reports" : "Enable on this device";
     internal static string ReportsIntro => Ru
-        ? "Отчёты помогают понять, в каких сетях VPN не работает. По умолчанию они выключены. Просмотр примера ничего не отправляет. Выбор не влияет на подключение."
-        : "Reports help identify networks where VPN connections fail. They are off by default. Viewing the example sends nothing. Your choice does not affect your connection.";
+        ? "Общая статистика помогает автовыбору решить, какие серверы проверить первыми у вашего провайдера. Подсказки работают и без отправки отчётов. Отчёты по умолчанию выключены. Просмотр примера ничего не отправляет."
+        : "Combined results help Auto decide which servers to check first on your network. You can receive hints with reporting off. Reports are off by default. Viewing the example sends nothing.";
     internal static string ReportsScope => Ru
         ? "При ручном подключении по официальной подписке VPNRouter может отправить на ninitux.com версию формата, код VPN-сервера, протокол, маршрут и результат. В отчёте нет ссылки на подписку, ключей, идентификаторов пользователя и устройства, сайтов, трафика и журналов."
         : "When you connect manually using an official subscription, VPNRouter may send the format version, VPN server code, protocol, route and outcome to ninitux.com. Reports exclude subscription links, keys, user and device IDs, sites, traffic and logs.";

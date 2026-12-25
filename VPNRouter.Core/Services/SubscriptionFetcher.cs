@@ -32,7 +32,7 @@ public static class SubscriptionFetcher
             ["X-VPNRouter-Capabilities"] = "detour-v1, vmess-v1"
         };
 
-    private static IReadOnlyDictionary<string, string> GetSubscriptionHeaders(bool secure)
+    private static IReadOnlyDictionary<string, string> GetSubscriptionHeaders(bool secure, bool autoHints)
     {
         if (!secure) return SubscriptionHeaders;
 
@@ -43,6 +43,7 @@ public static class SubscriptionFetcher
         if (SingBoxFeatures.TrustTunnelAvailable) capabilities.Add("trusttunnel-v1");
         if (SingBoxFeatures.MieruAvailable) capabilities.Add("mieru-v1");
         capabilities.Add("hy2-spki-v1");
+        if (autoHints) capabilities.Add(ProviderAutoHints.Capability);
         return new Dictionary<string, string>
         {
             ["X-VPNRouter-Capabilities"] = string.Join(", ", capabilities),
@@ -62,7 +63,7 @@ public static class SubscriptionFetcher
     }
 
     private static async Task<(List<VlessServerEntry> Entries, int DroppedPlaceholders, string? UserInfo,
-        bool SkippedChains, string? RejectedOption)>
+        bool SkippedChains, string? RejectedOption, string? AutoHints)>
         FetchWithDiagnosticsAsync(string url, ILogger? logger = null, CancellationToken ct = default)
     {
         var result = new List<VlessServerEntry>();
@@ -70,15 +71,16 @@ public static class SubscriptionFetcher
         var skippedChains = false;
         string? rejectedOption = null;
         string? userInfo = null;
+        string? autoHints = null;
 
         if (string.IsNullOrWhiteSpace(url))
-            return (result, 0, userInfo, false, null);
+            return (result, 0, userInfo, false, null, null);
 
         if (!Uri.TryCreate(url, UriKind.Absolute, out var parsedUri) ||
             (parsedUri.Scheme != Uri.UriSchemeHttp && parsedUri.Scheme != Uri.UriSchemeHttps))
         {
             logger?.Warning("[Subscription] Refusing non-http(s) subscription URL");
-            return (result, 0, userInfo, false, null);
+            return (result, 0, userInfo, false, null, null);
         }
 
         var secure = parsedUri.Scheme == Uri.UriSchemeHttps;
@@ -86,29 +88,36 @@ public static class SubscriptionFetcher
         {
             logger?.Information("[Subscription] Fetching server list");
 
-            var httpResp = await Http.SendAsync(
-                new HttpRequest(HttpMethod.Get, parsedUri,
-                    Headers: GetSubscriptionHeaders(secure),
-                    Timeout: TimeSpan.FromSeconds(15)),
-                ct);
+            var http = Http;
+            var official = secure && parsedUri.Host == "ninitux.com" && SubscriptionAssistantClient.IsEligible(url) &&
+                (http is IDirectHttpClient || ReferenceEquals(http, PolicyHttpClient.Shared) && ProviderAutoHints.Shared.MatchesUplink != null);
+            var request = new HttpRequest(HttpMethod.Get, parsedUri, Headers: GetSubscriptionHeaders(secure, official),
+                Timeout: TimeSpan.FromSeconds(15));
+            var (httpResp, direct) = official
+                ? await SubscriptionHintRequest.SendAsync(http, request, GetSubscriptionHeaders(secure, false), ct)
+                : (await http.SendAsync(request, ct), false);
             if (!httpResp.IsSuccess())
             {
                 logger?.Warning("[Subscription] Fetch returned HTTP {Status}", httpResp.StatusCode);
-                return (result, 0, userInfo, false, null);
+                return (result, 0, userInfo, false, null, null);
             }
             if (httpResp.Headers != null)
             {
+                var acceptHints = direct && httpResp.StatusCode == 200 &&
+                    httpResp.FinalUri is { IsAbsoluteUri: true } final && final.AbsoluteUri == parsedUri.AbsoluteUri;
                 foreach (var kv in httpResp.Headers)
                 {
                     if (string.Equals(kv.Key, "subscription-userinfo", StringComparison.OrdinalIgnoreCase))
-                    { userInfo = kv.Value; break; }
+                        userInfo ??= kv.Value;
+                    if (acceptHints && string.Equals(kv.Key, ProviderAutoHints.Header, StringComparison.OrdinalIgnoreCase))
+                        autoHints = autoHints == null ? kv.Value : string.Empty;
                 }
             }
             var response = httpResp.AsString();
             if (string.IsNullOrWhiteSpace(response))
             {
                 logger?.Warning("[Subscription] Empty response");
-                return (result, 0, userInfo, false, null);
+                return (result, 0, userInfo, false, null, null);
             }
 
             var allowSecureTransports = secure && (httpResp.FinalUri ?? parsedUri).Scheme == Uri.UriSchemeHttps;
@@ -129,7 +138,7 @@ public static class SubscriptionFetcher
             logger?.Error("[Subscription] Fetch failed ({ExceptionType})", ex.GetType().Name);
         }
 
-        return (result, droppedPlaceholders, userInfo, skippedChains, rejectedOption);
+        return (result, droppedPlaceholders, userInfo, skippedChains, rejectedOption, autoHints);
     }
 
     internal static List<VlessServerEntry> ParseBody(string responseBody, ILogger? logger = null) =>
@@ -409,12 +418,17 @@ public static class SubscriptionFetcher
     }
 
     internal static async Task<(int Count, string? RejectedOption)> RefreshEntryWithRejectionAsync(
-        SubscriptionEntry entry, ILogger? logger, CancellationToken ct)
+        SubscriptionEntry entry, ILogger? logger, CancellationToken ct,
+        Action<ProviderAutoHints.Snapshot>? deferHints = null)
     {
         if (entry == null || string.IsNullOrWhiteSpace(entry.Url)) return (0, null);
 
-        var (servers, droppedPlaceholders, userInfo, skippedChains, rejectedOption) =
-            await FetchWithDiagnosticsAsync(entry.Url, logger, ct);
+        var url = entry.Url;
+        // A failed or delayed refresh can retire only its own old generation.
+        ProviderAutoHints.Shared.Retire(url, entry.LastRefreshedAt);
+        var network = ProviderAutoHints.Shared.Network;
+        var (servers, droppedPlaceholders, userInfo, skippedChains, rejectedOption, hints) =
+            await FetchWithDiagnosticsAsync(url, logger, ct);
         if (skippedChains) rejectedOption ??= UnsupportedChainOption;
         if (ct.IsCancellationRequested) return (0, rejectedOption);
 
@@ -433,7 +447,8 @@ public static class SubscriptionFetcher
             // Preserve retired identities so a refresh cannot reinterpret an old pin by name.
             entry.Servers = [.. (entry.Servers ?? []).Where(row => row?.IsRetiredDnsTunnel() == true), .. servers];
             entry.LastServerCount = servers.Count;
-            entry.LastRefreshedAt = DateTimeOffset.UtcNow;
+            entry.LastRefreshedAt = ProviderAutoHints.Shared.Refreshed(url, network,
+                rejectedOption == null && url == entry.Url ? hints : null, deferHints);
             entry.CacheRejected = rejectedOption != null;
         }
         else

@@ -19,8 +19,8 @@ public static partial class Strings
         : enabled ? "Turn off background probes" : "Enable on this device";
 
     internal static string HelpProjectIntro => Ru
-        ? "Помогите проверить, какие VPN-профили работают у вашего провайдера. Функция выключена по умолчанию и включается отдельно от отчётов о подключении. Открытие окна ничего не отправляет."
-        : "Help us check which VPN profiles work on your network. This feature is off by default and independent of connection reports. Opening this window sends nothing.";
+        ? "Результаты помогают автовыбору сначала проверять серверы, которые чаще работают у вашего провайдера. Фоновые проверки выключены по умолчанию и включаются отдельно от отчётов. Открытие окна ничего не отправляет."
+        : "Results help Auto check servers that often work on your network first. Background checks are off by default and independent of connection reports. Opening this window sends nothing.";
 
     internal static string HelpProjectScope => Ru
         ? "Пока VPNRouter запущен на Windows, раз в 15 минут он проверяет до трёх прямых профилей VLESS REALITY IPv4 из подписки ninitux.com. Проверки расходуют трафик. Ваше подключение и выбор сервера сохраняются."
