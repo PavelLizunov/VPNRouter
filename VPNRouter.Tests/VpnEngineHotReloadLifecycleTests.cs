@@ -13,12 +13,6 @@ namespace VPNRouter.Tests;
 [Collection(SafeModeStateCollection.Name)]
 public sealed class VpnEngineHotReloadLifecycleTests
 {
-    private sealed class StubProcessScanner : IProcessScanner
-    {
-        public ScanResult ScanForProfile(Profile profile) =>
-            new() { ProcessNames = new List<string>(), ScannedAt = DateTime.Now };
-    }
-
     private sealed class StubFirewallManager : IFirewallManager, ISuperStrictFirewall
     {
         public int CreateBlockRulesCount;
@@ -53,21 +47,6 @@ public sealed class VpnEngineHotReloadLifecycleTests
         }
         public void DisableBlockRules() => DisableBlockRulesCount++;
         public void DeleteAllRules() => DeleteAllRulesCount++;
-        public void Dispose() => DisposeCount++;
-    }
-
-    private sealed class StubProcessMonitor : IProcessMonitor
-    {
-#pragma warning disable CS0067 // stub implements the interface; the events are never raised
-        public event EventHandler<ProcessEventArgs>? ProcessStarted;
-        public event EventHandler<ProcessEventArgs>? ProcessStopped;
-#pragma warning restore CS0067
-        public int StartCount;
-        public int StopCount;
-        public int DisposeCount;
-
-        public void Start() => StartCount++;
-        public void Stop() => StopCount++;
         public void Dispose() => DisposeCount++;
     }
 
@@ -134,107 +113,13 @@ public sealed class VpnEngineHotReloadLifecycleTests
 #pragma warning restore CS0618
 
     private static AppSettings BuildHappyPathSettings(string singBoxExePath) =>
-        new()
-        {
-            App = new AppConfig
-            {
-                ConfigMode = "generated",
-                RoutingMode = "full",
-                FlushDnsOnStart = false,
-                BypassRussianTraffic = false,
-                Subscriptions = new List<SubscriptionEntry>(),
-                DnsLeakLockdown = false,
-            },
-            Vless = new VlessConfig
-            {
-                ActiveServer = "main",
-                Servers = new List<VlessServerEntry>
-                {
-                    new()
-                    {
-                        Name = "main",
-                        Server = "10.0.0.1",
-                        Port = 443,
-                        Uuid = "11111111-2222-3333-4444-555555555555",
-                        Flow = "xtls-rprx-vision",
-                        Security = "reality",
-                        Reality = new VlessRealityConfig
-                        {
-                            Enabled = true,
-                            ServerName = "www.cloudflare.com",
-                            Fingerprint = "chrome",
-                            PublicKey = "gDawCMB0X6iGXZkG8nZIFW5TaaW29x0DMzWijN-gc2A",
-                            ShortId = "d86e92a0c6dd2271",
-                        },
-                    },
-                },
-            },
-            Tun = new TunSettings(),
-            Dns = new DnsSettings { VpnDns = "https://1.1.1.1/dns-query" },
-            SingBox = new SingBoxSettings
-            {
-                ExecutablePath = singBoxExePath,
-                ClashApi = "127.0.0.1:65535",
-            },
-            Monitoring = new MonitoringSettings
-            {
-                HealthCheckInterval = 3600,
-                MaxRestartAttempts = 5,
-                RestartOnFailure = true,
-            },
-            ActiveProfile = "",
-        };
+        VpnEngineTestHarness.BuildSettings(singBoxExePath);
 
-    private static string CreateStubExe()
-    {
-        var path = Path.Combine(
-            Path.GetTempPath(),
-            $"vpnrouter-hot-reload-stub-{Guid.NewGuid():N}.exe");
-        File.WriteAllText(path, "stub");
-        return path;
-    }
-
-    private static FakeProcessRunner BuildTunCleanupFake() =>
-        new FakeProcessRunner()
-            .OnRun(
-                r => r.ExecutablePath == "netsh"
-                  && r.Arguments.Count >= 3
-                  && r.Arguments[0] == "interface"
-                  && r.Arguments[1] == "show",
-                new ProcessResult(
-                    ExitCode: 0,
-                    Stdout: "Admin State    State          Type             Interface Name\r\n"
-                          + "----------------------------------------------------------\r\n"
-                          + "Enabled        Connected      Dedicated        Ethernet\r\n",
-                    Stderr: "",
-                    Duration: TimeSpan.FromMilliseconds(1),
-                    TimedOut: false))
-            .OnRun(
-                r => r.ExecutablePath == "netsh"
-                  && r.Arguments.Contains("admin=disabled"),
-                new ProcessResult(
-                    ExitCode: 5,
-                    Stdout: "",
-                    Stderr: "Adapter not found (synthetic)",
-                    Duration: TimeSpan.FromMilliseconds(1),
-                    TimedOut: false));
-
+    private static string CreateStubExe() => VpnEngineTestHarness.CreateStubExe("vpnrouter-hot-reload-stub");
+    private static FakeProcessRunner BuildTunCleanupFake() => VpnEngineTestHarness.BuildTunCleanupFake();
     private static (FakeProcessRunner runner, List<FakeProcessHandle> spawnedHandles)
-        BuildFreshHandleSpawnFake(int startPid = 99301, Action<int>? beforeSpawn = null)
-    {
-        var spawnedHandles = new List<FakeProcessHandle>();
-        var runner = new FakeProcessRunner();
-        var nextPid = startPid;
-        var attempts = 0;
-        runner.OnStart(_ => true, _ =>
-        {
-            beforeSpawn?.Invoke(++attempts);
-            var handle = new FakeProcessHandle(pid: nextPid++);
-            spawnedHandles.Add(handle);
-            return handle;
-        });
-        return (runner, spawnedHandles);
-    }
+        BuildFreshHandleSpawnFake(int startPid = 99301, Action<int>? beforeSpawn = null) =>
+        VpnEngineTestHarness.BuildFreshSingBoxSpawnFake(startPid, beforeSpawn);
 
     private static async Task<(VpnEngine engine,
                                 NullWindowsDnsHardening dnsHardening,
@@ -283,14 +168,15 @@ public sealed class VpnEngineHotReloadLifecycleTests
         SingBoxManager.ControllerTransportForTests = controllerTransport ?? new FakeHttpClient()
             .Setup("/proxies", """{"proxies":{"proxy":{},"proxy-udp":{},"chain-entry":{},"custom-proxy":{}}}""");
 
-        var cleanup = new HotReloadCleanup(
+        var cleanup = new VpnEngineTestHarness.EngineCleanup(
             engine,
             stubExe,
-            previousDataDir,
-            tempDataDir,
             prevSingBoxRunner,
             prevTunDiagRunner,
-            previousControllerTransport);
+            restoreControllerTransport: true,
+            prevControllerTransport: previousControllerTransport,
+            previousDataDir: previousDataDir,
+            tempDataDir: tempDataDir);
 
         try
         {
@@ -303,51 +189,6 @@ public sealed class VpnEngineHotReloadLifecycleTests
         }
 
         return (engine, dnsHardening, spawnedHandles, firewall, monitor, settings, cleanup);
-    }
-
-    private sealed class HotReloadCleanup : IDisposable
-    {
-        private readonly VpnEngine _engine;
-        private readonly string _stubExe;
-        private readonly string _previousDataDir;
-        private readonly string _tempDataDir;
-        private readonly IProcessRunner _prevSingBoxRunner;
-        private readonly IProcessRunner _prevTunDiagRunner;
-        private readonly IHttpClient? _prevControllerTransport;
-        private bool _disposed;
-
-        public HotReloadCleanup(
-            VpnEngine engine,
-            string stubExe,
-            string previousDataDir,
-            string tempDataDir,
-            IProcessRunner prevSingBoxRunner,
-            IProcessRunner prevTunDiagRunner,
-            IHttpClient? prevControllerTransport)
-        {
-            _engine = engine;
-            _stubExe = stubExe;
-            _previousDataDir = previousDataDir;
-            _tempDataDir = tempDataDir;
-            _prevSingBoxRunner = prevSingBoxRunner;
-            _prevTunDiagRunner = prevTunDiagRunner;
-            _prevControllerTransport = prevControllerTransport;
-        }
-
-        public void Dispose()
-        {
-            if (_disposed) return;
-            _disposed = true;
-            try { _engine.Stop(); } catch { }
-            try { _engine.Dispose(); } catch { }
-            SingBoxManager.Runner = _prevSingBoxRunner;
-            SingBoxManager.ControllerTransportForTests = _prevControllerTransport;
-            TunAdapterDiagnostics.Runner = _prevTunDiagRunner;
-            TunAdapterDiagnostics.ResetRemoveNetAdapterLatchForTests();
-            AppPaths.OverrideDataDir(_previousDataDir);
-            try { Directory.Delete(_tempDataDir, recursive: true); } catch { }
-            try { File.Delete(_stubExe); } catch { }
-        }
     }
 
     [Theory]

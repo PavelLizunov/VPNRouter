@@ -212,8 +212,8 @@ try {
     Invoke-CheckedNative -FilePath $dotnet -Arguments @(
         'test', (Join-Path $Root 'VPNRouter.Tests\VPNRouter.Tests.csproj'),
         '-c', 'Release',
-        '--filter', 'FullyQualifiedName~PageScreenshotTests|FullyQualifiedName~VisualDiffTests'
-    ) -Step 'Page screenshot and visual-diff gate'
+        '--filter', 'FullyQualifiedName~PageScreenshotTests'
+    ) -Step 'Page screenshot gate'
 
     $CurrentStep = 'CommitCi'
     Push-Location $Root
@@ -314,7 +314,7 @@ $summary = [ordered]@{
     Status = $status
     Version = $Version
     Target = 'WINBRAT'
-    VisualGate = 'PageScreenshotTests+VisualDiffTests'
+    VisualGate = 'PageScreenshotTests'
     ColdCycles = $Cycles
     Evidence = $EvidenceRoot.Substring($Root.Length).TrimStart('\')
     FailedStep = if ($RunFailure) { $CurrentStep } else { $null }

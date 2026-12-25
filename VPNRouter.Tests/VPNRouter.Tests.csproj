@@ -79,7 +79,6 @@
     <ProjectReference Include="..\VPNRouter.Core\VPNRouter.Core.csproj" />
     <ProjectReference Include="..\VPNRouter.App\VPNRouter.App.csproj" />
     <ProjectReference Include="..\VPNRouter.Headless\VPNRouter.Headless.csproj" />
-    <ProjectReference Include="..\VPNRouter.Tools\UiProbe\UiProbe.csproj" />
   </ItemGroup>
 
   <ItemGroup>

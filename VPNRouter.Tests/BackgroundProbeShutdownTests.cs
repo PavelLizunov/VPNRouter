@@ -39,6 +39,27 @@ public sealed class BackgroundProbeShutdownTests
         return path;
     }
 
+    private static BackgroundProbes CreateProbes(
+        Func<BackgroundProbeTarget, NicSnapshot, string?, CancellationToken, Task<BackgroundProbeOutcome>> probeTarget,
+        Func<bool>? readConsent = null,
+        Func<bool, bool>? writeConsent = null,
+        bool autoStartLoop = true,
+        TimeSpan? initialDelay = null,
+        TimeSpan? roundInterval = null,
+        TimeSpan? drainTimeout = null) =>
+        new(
+            readConsent: readConsent ?? (() => true),
+            writeConsent: writeConsent ?? (_ => true),
+            readEnvironment: ReadyEnvironment,
+            checkControl: (_, _) => Task.FromResult(true),
+            probeTarget: probeTarget,
+            postReport: (_, _, _) => Task.FromResult(true),
+            platformSupported: true,
+            autoStartLoop: autoStartLoop,
+            initialDelay: initialDelay,
+            roundInterval: roundInterval,
+            drainTimeout: drainTimeout);
+
     private static UpdateSourceInfo FakeRelease() => new(
         "99.0.0",
         "https://example.test/release",
@@ -180,11 +201,7 @@ public sealed class BackgroundProbeShutdownTests
             });
             runner.AfterObserversAttached = (_, _) => spawned.TrySetResult();
 
-            using var probes = new BackgroundProbes(
-                readConsent: () => true,
-                writeConsent: _ => true,
-                readEnvironment: ReadyEnvironment,
-                checkControl: (_, _) => Task.FromResult(true),
+            using var probes = CreateProbes(
                 probeTarget: (target, uplink, localDns, ct) =>
                 {
                     var verifier = new VlessDeepVerifier(logger, binPath, runner) { MaxConcurrency = 1 };
@@ -192,9 +209,6 @@ public sealed class BackgroundProbeShutdownTests
                         target.ProbeServer, localDns, uplink.Name,
                         TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(6), ct);
                 },
-                postReport: (_, _, _) => Task.FromResult(true),
-                platformSupported: true,
-                autoStartLoop: true,
                 initialDelay: TimeSpan.Zero,
                 drainTimeout: TimeSpan.FromSeconds(5));
 
@@ -245,11 +259,8 @@ public sealed class BackgroundProbeShutdownTests
         var cleanedUp = false;
         var consentWrites = new List<bool>();
 
-        using var probes = new BackgroundProbes(
-            readConsent: () => true,
+        using var probes = CreateProbes(
             writeConsent: value => { consentWrites.Add(value); return true; },
-            readEnvironment: ReadyEnvironment,
-            checkControl: (_, _) => Task.FromResult(true),
             probeTarget: async (_, _, _, ct) =>
             {
                 entered.TrySetResult();
@@ -264,9 +275,6 @@ public sealed class BackgroundProbeShutdownTests
                     Volatile.Write(ref cleanedUp, true);
                 }
             },
-            postReport: (_, _, _) => Task.FromResult(true),
-            platformSupported: true,
-            autoStartLoop: true,
             initialDelay: TimeSpan.Zero,
             drainTimeout: TimeSpan.FromSeconds(5));
 
@@ -312,11 +320,7 @@ public sealed class BackgroundProbeShutdownTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cleanedUp = false;
 
-        using var probes = new BackgroundProbes(
-            readConsent: () => true,
-            writeConsent: _ => true,
-            readEnvironment: ReadyEnvironment,
-            checkControl: (_, _) => Task.FromResult(true),
+        using var probes = CreateProbes(
             probeTarget: async (_, _, _, ct) =>
             {
                 entered.TrySetResult();
@@ -331,8 +335,6 @@ public sealed class BackgroundProbeShutdownTests
                     Volatile.Write(ref cleanedUp, true);
                 }
             },
-            postReport: (_, _, _) => Task.FromResult(true),
-            platformSupported: true,
             autoStartLoop: false,
             drainTimeout: TimeSpan.FromSeconds(5));
 
@@ -379,11 +381,7 @@ public sealed class BackgroundProbeShutdownTests
         var unblock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var probeCalls = 0;
 
-        using var probes = new BackgroundProbes(
-            readConsent: () => true,
-            writeConsent: _ => true,
-            readEnvironment: ReadyEnvironment,
-            checkControl: (_, _) => Task.FromResult(true),
+        using var probes = CreateProbes(
             probeTarget: async (_, _, _, _) =>
             {
                 var call = Interlocked.Increment(ref probeCalls);
@@ -394,8 +392,6 @@ public sealed class BackgroundProbeShutdownTests
                 }
                 return BackgroundProbeOutcome.Verified;
             },
-            postReport: (_, _, _) => Task.FromResult(true),
-            platformSupported: true,
             autoStartLoop: false,
             drainTimeout: TimeSpan.FromMilliseconds(100));
 
@@ -466,11 +462,7 @@ public sealed class BackgroundProbeShutdownTests
         var cleanedUp = false;
         var probeCalls = 0;
 
-        using var probes = new BackgroundProbes(
-            readConsent: () => true,
-            writeConsent: _ => true,
-            readEnvironment: ReadyEnvironment,
-            checkControl: (_, _) => Task.FromResult(true),
+        using var probes = CreateProbes(
             probeTarget: async (_, _, _, ct) =>
             {
                 var call = Interlocked.Increment(ref probeCalls);
@@ -488,8 +480,6 @@ public sealed class BackgroundProbeShutdownTests
                 }
                 return BackgroundProbeOutcome.Verified;
             },
-            postReport: (_, _, _) => Task.FromResult(true),
-            platformSupported: true,
             autoStartLoop: false,
             drainTimeout: TimeSpan.FromSeconds(5));
 
@@ -535,11 +525,7 @@ public sealed class BackgroundProbeShutdownTests
         var secondCleanedUp = false;
         var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        using var probes = new BackgroundProbes(
-            readConsent: () => true,
-            writeConsent: _ => true,
-            readEnvironment: ReadyEnvironment,
-            checkControl: (_, _) => Task.FromResult(true),
+        using var probes = CreateProbes(
             probeTarget: async (_, _, _, ct) =>
             {
                 var call = Interlocked.Increment(ref probeCalls);
@@ -563,8 +549,6 @@ public sealed class BackgroundProbeShutdownTests
                 }
                 return BackgroundProbeOutcome.Verified;
             },
-            postReport: (_, _, _) => Task.FromResult(true),
-            platformSupported: true,
             autoStartLoop: false,
             drainTimeout: TimeSpan.FromMilliseconds(100));
 
@@ -624,18 +608,12 @@ public sealed class BackgroundProbeShutdownTests
         using var logger = new LoggerConfiguration().CreateLogger();
         var probeCalls = 0;
 
-        using var probes = new BackgroundProbes(
-            readConsent: () => true,
-            writeConsent: _ => true,
-            readEnvironment: ReadyEnvironment,
-            checkControl: (_, _) => Task.FromResult(true),
+        using var probes = CreateProbes(
             probeTarget: (_, _, _, _) =>
             {
                 Interlocked.Increment(ref probeCalls);
                 return Task.FromResult(BackgroundProbeOutcome.Verified);
             },
-            postReport: (_, _, _) => Task.FromResult(true),
-            platformSupported: true,
             autoStartLoop: false,
             drainTimeout: TimeSpan.FromSeconds(5));
 
@@ -665,11 +643,7 @@ public sealed class BackgroundProbeShutdownTests
         var resumedEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var callCount = 0;
 
-        using var sut = new BackgroundProbes(
-            readConsent: () => true,
-            writeConsent: _ => true,
-            readEnvironment: ReadyEnvironment,
-            checkControl: (_, _) => Task.FromResult(true),
+        using var sut = CreateProbes(
             probeTarget: async (_, _, _, ct) =>
             {
                 var call = Interlocked.Increment(ref callCount);
@@ -692,9 +666,6 @@ public sealed class BackgroundProbeShutdownTests
                 }
                 return BackgroundProbeOutcome.Verified;
             },
-            postReport: (_, _, _) => Task.FromResult(true),
-            platformSupported: true,
-            autoStartLoop: true,
             initialDelay: TimeSpan.Zero,
             roundInterval: TimeSpan.FromMinutes(15),
             drainTimeout: TimeSpan.FromSeconds(5));
@@ -721,19 +692,14 @@ public sealed class BackgroundProbeShutdownTests
         var probeCalls = 0;
         var writes = new List<bool>();
 
-        using var probes = new BackgroundProbes(
+        using var probes = CreateProbes(
             readConsent: () => false,
             writeConsent: value => { writes.Add(value); return true; },
-            readEnvironment: ReadyEnvironment,
-            checkControl: (_, _) => Task.FromResult(true),
             probeTarget: (_, _, _, _) =>
             {
                 Interlocked.Increment(ref probeCalls);
                 return Task.FromResult(BackgroundProbeOutcome.Verified);
             },
-            postReport: (_, _, _) => Task.FromResult(true),
-            platformSupported: true,
-            autoStartLoop: true,
             initialDelay: TimeSpan.Zero);
 
         var store = new InMemorySettingsStore();
@@ -843,11 +809,7 @@ public sealed class BackgroundProbeShutdownTests
             });
             runner.AfterObserversAttached = (_, _) => spawned.TrySetResult();
 
-            using var probes = new BackgroundProbes(
-                readConsent: () => true,
-                writeConsent: _ => true,
-                readEnvironment: ReadyEnvironment,
-                checkControl: (_, _) => Task.FromResult(true),
+            using var probes = CreateProbes(
                 probeTarget: (target, uplink, localDns, ct) =>
                 {
                     var verifier = new VlessDeepVerifier(logger, binPath, runner) { MaxConcurrency = 1 };
@@ -855,8 +817,6 @@ public sealed class BackgroundProbeShutdownTests
                         target.ProbeServer, localDns, uplink.Name,
                         TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(6), ct);
                 },
-                postReport: (_, _, _) => Task.FromResult(true),
-                platformSupported: true,
                 autoStartLoop: false,
                 drainTimeout: TimeSpan.FromMilliseconds(100));
 
@@ -934,18 +894,12 @@ public sealed class BackgroundProbeShutdownTests
         using var logger = new LoggerConfiguration().CreateLogger();
         var probeCalls = 0;
 
-        using var probes = new BackgroundProbes(
-            readConsent: () => true,
-            writeConsent: _ => true,
-            readEnvironment: ReadyEnvironment,
-            checkControl: (_, _) => Task.FromResult(true),
+        using var probes = CreateProbes(
             probeTarget: (_, _, _, _) =>
             {
                 Interlocked.Increment(ref probeCalls);
                 return Task.FromResult(BackgroundProbeOutcome.Verified);
             },
-            postReport: (_, _, _) => Task.FromResult(true),
-            platformSupported: true,
             autoStartLoop: false,
             drainTimeout: TimeSpan.FromSeconds(5));
 

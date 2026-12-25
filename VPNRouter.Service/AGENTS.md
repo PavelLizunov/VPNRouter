@@ -5,7 +5,7 @@ Windows Service wrapper running under `LocalSystem` at boot before user logon. S
 ## Quick Verification
 
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~ServiceAppCoexistenceTests|FullyQualifiedName~AutostartContractTests|FullyQualifiedName~RuntimeStatusAdoptionTests"
+dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~ServiceAppCoexistenceTests|FullyQualifiedName~WindowsServiceCommandTests|FullyQualifiedName~RuntimeStatusAdoptionTests"
 ```
 
 ## Structure & Layout

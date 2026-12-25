@@ -46,8 +46,8 @@ the full executable gate (the manual phases never replace it):
 powershell -ExecutionPolicy Bypass -File tools/post-ship-verify.ps1 -Version $v
 ```
 
-This single fail-closed command runs the existing `PageScreenshotTests` and
-`VisualDiffTests` against secret-free in-memory settings, requires the clean
+This single fail-closed command runs the existing `PageScreenshotTests`
+against secret-free in-memory settings, requires the clean
 checkout and CI commit to equal the published release tag, verifies WINBRAT
 identity, SHA-verifies and deploys a freshly downloaded published Windows ZIP,
 then performs two complete
@@ -149,7 +149,7 @@ powershell -ExecutionPolicy Bypass -File tools/brat-verify.ps1 -Action uia -Name
 
 Confirm the launched window exposes the primary action through semantic UIA.
 Rendered page layout and fixed viewport sizes are covered by the mandatory
-headless `PageScreenshotTests` + `VisualDiffTests` gate.
+headless `PageScreenshotTests` gate.
 
 ## 6. Release-note checklists — semantic UIA + headless screenshots
 

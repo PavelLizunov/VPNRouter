@@ -10,11 +10,6 @@ namespace VPNRouter.Tests;
 
 public sealed class VpnEngineStartAsyncSeamTests
 {
-    private sealed class StubProcessScanner : IProcessScanner
-    {
-        public ScanResult ScanForProfile(Profile profile) => new();
-    }
-
     private sealed class SlowOrThrowingScanner : IProcessScanner
     {
         private readonly Func<ScanResult>? _func;
@@ -106,25 +101,6 @@ public sealed class VpnEngineStartAsyncSeamTests
         private readonly Action _action;
         public ActionDisposable(Action action) => _action = action;
         public void Dispose() => _action();
-    }
-
-    private sealed class StubFirewallManager : IFirewallManager
-    {
-        public void CreateBlockRules(IEnumerable<string> processNames, bool isFullTunnel = true) { }
-        public void EnableBlockRules() { }
-        public void DisableBlockRules() { }
-        public void DeleteAllRules() { }
-        public void Dispose() { }
-    }
-
-    private sealed class StubProcessMonitor : IProcessMonitor
-    {
-        public event EventHandler<ProcessEventArgs>? ProcessStarted;
-        public event EventHandler<ProcessEventArgs>? ProcessStopped;
-        public void Start() { }
-        public void Stop() { }
-        public void Dispose() { }
-        public void RaiseDummy() { ProcessStarted?.Invoke(this, new()); ProcessStopped?.Invoke(this, new()); }
     }
 
 #pragma warning disable CS0618

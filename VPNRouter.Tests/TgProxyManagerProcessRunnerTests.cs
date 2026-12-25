@@ -11,7 +11,7 @@ public sealed class TgProxyManagerProcessRunnerTests : IDisposable
     private readonly string _tgProxyDir = Path.Combine(Path.GetTempPath(), "tgproxy-manager-" + Guid.NewGuid().ToString("N"));
     private string PythonExePath => Path.Combine(_tgProxyDir, "python", "python.exe");
 
-    public TgProxyManagerProcessRunnerTests() => AutostartContractTests.SeedPinnedRuntime(_tgProxyDir);
+    public TgProxyManagerProcessRunnerTests() => TgProxyUpdaterRuntimeTests.SeedPinnedRuntime(_tgProxyDir);
 
     private static int PickFreePort()
     {

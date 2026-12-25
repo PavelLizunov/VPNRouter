@@ -775,7 +775,7 @@ public partial class SingBoxManager
                         $"{Strings.LinuxTunSandboxUnsupported} ({blocker})");
                 }
 
-                if (HasNetCapability(exePath))
+                if (HasNetCapability(exePath) || (EffectivePolicy?.AssumesNetAdminCapabilityFor(exePath) ?? false))
                 {
                     _logger.Information("[SingBoxManager] Linux: launching as user (CAP_NET_ADMIN present, no pkexec needed)");
                     _linuxUsedPkexec = false;

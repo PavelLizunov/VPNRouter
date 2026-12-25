@@ -2,8 +2,7 @@
 
 Use for autostart, lockdown, custom routes/rules, app include/exclude, and settings changes. Set `$v`.
 
-1. Render each changed page at its normal and narrow viewport through isolated
-`PageScreenshotTests`; include the viewport bottom and synthetic control state.
+1. Run isolated `PageScreenshotTests` for the Russian Network/SuperStrict settings baseline, and render any other changed settings/apps view headlessly via `UiProbe` / `UiMcp`.
 
 2. For each changed control, read its current RU accessibility Name from the UI, run `Inspect`, then use the matching semantic operation (`Toggle`, `Invoke`, or `SetValue`). Never guess a Name or AutomationId.
 
@@ -19,7 +18,7 @@ fails the checklist until the product exposes one.
 3. Verify persistence by leaving and returning to the page. For routing/lockdown changes, run only the release-note scenario on WINBRAT and confirm the visible final state; never touch dev-box networking.
 
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests|FullyQualifiedName~VisualDiffTests"
+dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests"
 powershell -ExecutionPolicy Bypass -File tools/brat-verify.ps1 -Action logs
 ```
 

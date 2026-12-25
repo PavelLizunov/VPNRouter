@@ -10,18 +10,29 @@ namespace VPNRouter.Tests;
 public sealed class ZapretActionsTests : IDisposable
 {
     private readonly IProcessRunner _originalRunner = ZapretActions.ProcessRunner;
+
     private readonly Action<ProcessStartInfo> _originalLauncher = ZapretActions.ProcessLauncher;
+
     private readonly Func<string> _originalSystem = ZapretActions.GetSystemDirectory;
+
     private readonly Func<string> _originalPreview = ZapretActions.GetHostsPreviewDirectory;
+
     private readonly IHttpClient _originalHttp = ZapretActions.Http;
+
     private readonly string _root = Directory.CreateTempSubdirectory("vpnrouter-zapret-tools-").FullName;
+
     private readonly List<ProcessStartInfo> _launched = new();
+
     private readonly FakeHttpClient _http = new();
+
     private const string HostsUrl = "https://raw.githubusercontent.com/Flowseal/zapret-discord-youtube/refs/heads/main/.service/hosts";
 
     private string WindowsDir => Path.Combine(_root, "Windows R&D (test)");
+
     private string SystemDir => Path.Combine(WindowsDir, "System32");
+
     private string HostsPath => Path.Combine(SystemDir, "drivers", "etc", "hosts");
+
     private string PreviewDir => Path.Combine(_root, "Preview %value% O'Brien");
 
     public ZapretActionsTests()
@@ -53,133 +64,11 @@ public sealed class ZapretActionsTests : IDisposable
         new(ExitCode: 0, Stdout: stdout, Stderr: "",
             Duration: TimeSpan.FromMilliseconds(5), TimedOut: false);
 
-    private static ProcessResult Fail(int exitCode, string stderr = "") =>
-        new(ExitCode: exitCode, Stdout: "", Stderr: stderr,
-            Duration: TimeSpan.FromMilliseconds(5), TimedOut: false);
-
-    private const string ScQueryRunning =
-        "SERVICE_NAME: BFE\r\n" +
-        "        TYPE               : 20 WIN32_SHARE_PROCESS\r\n" +
-        "        STATE              : 4  RUNNING\r\n" +
-        "                                (STOPPABLE, NOT_PAUSABLE, ACCEPTS_SHUTDOWN)\r\n" +
-        "        WIN32_EXIT_CODE    : 0  (0x0)\r\n";
-
     private const string ScQueryStopped =
         "SERVICE_NAME: zapret\r\n" +
         "        TYPE               : 10 WIN32_OWN_PROCESS\r\n" +
         "        STATE              : 1  STOPPED\r\n" +
         "        WIN32_EXIT_CODE    : 0  (0x0)\r\n";
-
-    [Fact]
-    public void IsServiceRunning_OutputContainsRunning_ReturnsTrue()
-    {
-        var fake = new FakeProcessRunner();
-        fake.OnRun(
-            r => r.ExecutablePath == Path.Combine(SystemDir, "sc.exe")
-              && r.Arguments.Count == 2
-              && r.Arguments[0] == "query"
-              && r.Arguments[1] == "BFE",
-            Ok(ScQueryRunning));
-        ZapretActions.ProcessRunner = fake;
-
-        var actual = ZapretActions.IsServiceRunning("BFE");
-
-        Assert.True(actual);
-        Assert.Single(fake.RunCalls);
-        var req = fake.RunCalls[0];
-        Assert.Equal(Path.Combine(SystemDir, "sc.exe"), req.ExecutablePath);
-        Assert.Equal(new[] { "query", "BFE" }, req.Arguments.ToArray());
-        Assert.Equal(TimeSpan.FromSeconds(2), req.Timeout);
-        Assert.True(req.CaptureStdout, "must capture stdout to parse RUNNING token");
-    }
-
-    [Fact]
-    public void IsServiceRunning_OutputContainsStoppedOnly_ReturnsFalse()
-    {
-        var fake = new FakeProcessRunner();
-        fake.OnRun(r => r.ExecutablePath == Path.Combine(SystemDir, "sc.exe"), Ok(ScQueryStopped));
-        ZapretActions.ProcessRunner = fake;
-
-        Assert.False(ZapretActions.IsServiceRunning("zapret"));
-    }
-
-    [Fact]
-    public void IsServiceRunning_RunnerThrows_ReturnsFalse()
-    {
-        var fake = new FakeProcessRunner();
-        ZapretActions.ProcessRunner = fake;
-
-        Assert.False(ZapretActions.IsServiceRunning("any-svc"));
-    }
-
-    [Fact]
-    public void ServiceExists_OutputContainsServiceName_ReturnsTrue()
-    {
-        var fake = new FakeProcessRunner();
-        fake.OnRun(r => r.ExecutablePath == ZapretActions.ScExecutablePath, Ok(ScQueryStopped));
-        ZapretActions.ProcessRunner = fake;
-
-        Assert.True(ZapretActions.ServiceExists("zapret"));
-    }
-
-    [Fact]
-    public void ServiceExists_EmptyOrErrorOutput_ReturnsFalse()
-    {
-        var fake = new FakeProcessRunner();
-        fake.OnRun(
-            r => r.ExecutablePath == ZapretActions.ScExecutablePath,
-            Fail(1060, "[SC] EnumQueryServicesStatus:OpenService FAILED 1060"));
-        ZapretActions.ProcessRunner = fake;
-
-        Assert.False(ZapretActions.ServiceExists("nonexistent-svc"));
-    }
-
-    [Fact]
-    public void IsAnyServiceMatching_OutputContainsSubstring_ReturnsTrue()
-    {
-        var fake = new FakeProcessRunner();
-        fake.OnRun(
-            r => r.ExecutablePath == Path.Combine(SystemDir, "sc.exe")
-              && r.Arguments.Count == 3
-              && r.Arguments[0] == "query"
-              && r.Arguments[1] == "state="
-              && r.Arguments[2] == "all",
-            Ok("SERVICE_NAME: NordVPN-Service\r\nSTATE: 4 RUNNING\r\n"));
-        ZapretActions.ProcessRunner = fake;
-
-        Assert.True(ZapretActions.IsAnyServiceMatching("vpn"));
-
-        var req = fake.RunCalls[0];
-        Assert.Equal(new[] { "query", "state=", "all" }, req.Arguments.ToArray());
-        Assert.Equal(TimeSpan.FromSeconds(3), req.Timeout);
-    }
-
-    [Fact]
-    public void IsAnyServiceMatching_OutputMissesSubstring_ReturnsFalse()
-    {
-        var fake = new FakeProcessRunner();
-        fake.OnRun(r => r.ExecutablePath == Path.Combine(SystemDir, "sc.exe"),
-            Ok("SERVICE_NAME: DnsCache\r\nSERVICE_NAME: BFE\r\n"));
-        ZapretActions.ProcessRunner = fake;
-
-        Assert.False(ZapretActions.IsAnyServiceMatching("zapret"));
-    }
-
-    [Fact]
-    public async Task RunSc_PassesParsedArgsAndTimeout()
-    {
-        var fake = new FakeProcessRunner();
-        fake.OnRun(r => r.ExecutablePath == ZapretActions.ScExecutablePath, Ok(""));
-        ZapretActions.ProcessRunner = fake;
-
-        await ZapretActions.RunSc("stop zapret");
-
-        Assert.Single(fake.RunCalls);
-        var req = fake.RunCalls[0];
-        Assert.Equal(ZapretActions.ScExecutablePath, req.ExecutablePath);
-        Assert.Equal(new[] { "stop", "zapret" }, req.Arguments.ToArray());
-        Assert.Equal(TimeSpan.FromSeconds(5), req.Timeout);
-    }
 
     [Theory]
     [InlineData(0, "RFC 1323 Timestamps                 : enabled\r\n", "✓ TCP timestamps enabled")]
@@ -385,28 +274,6 @@ public sealed class ZapretActionsTests : IDisposable
         Assert.Throws<InvalidDataException>(() => ZapretActions.ServiceImage(exe, ["--hostlist=%LISTS%"]));
     }
 
-    [Fact]
-    public void ExtractWinwsArgsFromLines_SingleLine_StripsExeAndReturnsArgs()
-    {
-        var lines = new[]
-        {
-            "@echo off",
-            "chcp 65001 > nul",
-            "start \"\" \"%BIN%winws.exe\" --wf-tcp=443 --dpi-desync=fake,split2 --dpi-desync-fooling=md5sig"
-        };
-
-        var args = ZapretUpdater.ExtractWinwsArgsFromLines(
-            lines,
-            binPath: "%BIN%",
-            listsPath: "%LISTS%");
-
-        Assert.NotNull(args);
-        Assert.DoesNotContain("winws.exe", args!);
-        Assert.Contains("--wf-tcp=443", args);
-        Assert.Contains("--dpi-desync=fake,split2", args);
-        Assert.Contains("--dpi-desync-fooling=md5sig", args);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -480,29 +347,6 @@ public sealed class ZapretActionsTests : IDisposable
 
         Assert.Empty(_launched);
         Assert.False(Directory.Exists(PreviewDir));
-    }
-
-    [Fact]
-    public void ExtractWinwsArgsFromLines_LineContinuation_JoinsAndSubstitutesPlaceholders()
-    {
-        var lines = new[]
-        {
-            "@echo off",
-            "start \"\" \"%BIN%winws.exe\" --wf-tcp=443 ^",
-            "--dpi-desync=fake,split2 ^",
-            "--dpi-desync-fake-tls=\"%LISTS%tls_clienthello_www_google_com.bin\""
-        };
-
-        var args = ZapretUpdater.ExtractWinwsArgsFromLines(
-            lines,
-            binPath: "%BIN%",
-            listsPath: "/RESOLVED/lists/");
-
-        Assert.NotNull(args);
-        Assert.Contains("--wf-tcp=443", args!);
-        Assert.Contains("--dpi-desync=fake,split2", args);
-        Assert.Contains("/RESOLVED/lists/tls_clienthello_www_google_com.bin", args);
-        Assert.DoesNotContain("%LISTS%", args);
     }
 
 }

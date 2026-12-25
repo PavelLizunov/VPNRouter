@@ -53,7 +53,7 @@ jobs:
       - name: Test
         env:
           VPNROUTER_STRICT_FIXTURE: ${{ runner.temp }}/strict-generated.json
-        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName!~Headless&FullyQualifiedName!~PageScreenshot&FullyQualifiedName!~VisualDiff" --logger "trx;LogFileName=test-results.trx" --logger "console;verbosity=normal"
+        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName!~PageScreenshot" --logger "trx;LogFileName=test-results.trx" --logger "console;verbosity=normal"
 
       - name: Verify HTTPS across a Super-strict tunnel interruption
         run: |
@@ -177,7 +177,7 @@ jobs:
             if ($errors) { throw ($errors -join [Environment]::NewLine) }
           }
       - name: Characterization and release-gate contracts (Windows)
-        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "(FullyQualifiedName~Characterization|FullyQualifiedName~PostShipVerifierContractTests|FullyQualifiedName~BratVerifierContractTests|FullyQualifiedName~ReleaseDefectGateTests|FullyQualifiedName~ReleaseToolingContractTests|FullyQualifiedName~PlatformReleaseWorkflowTests|FullyQualifiedName~ReleaseSafetyBehaviorTests|FullyQualifiedName~ReleaseIntegrityWorkflowTests|FullyQualifiedName~AptReleaseWorkflowTests|FullyQualifiedName~PerformanceShareLinkTests|FullyQualifiedName~UrlValidationSecurityTests|FullyQualifiedName~Night|FullyQualifiedName~CommittedFirewallConfigTests|FullyQualifiedName~SingBoxManagerRestartTunLockTests|FullyQualifiedName~SingBoxManagerSuppressExitedEventTests|FullyQualifiedName~MvmTwoPhaseStartTimerTests|FullyQualifiedName~FreeConfigFetcherTests|FullyQualifiedName~ZapretAutoStrategyR4Tests|FullyQualifiedName~VPNRouter.Tests)&FullyQualifiedName!~PageScreenshot&FullyQualifiedName!~VisualDiff&FullyQualifiedName!~HeadlessGui" --logger "console;verbosity=normal" --blame-hang-timeout 4m --blame-hang-dump-type none
+        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName!~PageScreenshot" --logger "console;verbosity=normal" --blame-hang-timeout 4m --blame-hang-dump-type none
 
       - name: Retain Simple desktop screenshots
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -185,7 +185,5 @@ jobs:
           name: simple-desktop-windows
           path: |
             VPNRouter.Tests/screenshots/simple-home-*.png
-            VPNRouter.Tests/screenshots/simple-picker-*.png
-            VPNRouter.Tests/screenshots/connection-reports-*.png
           if-no-files-found: error
           retention-days: 14

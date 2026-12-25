@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using VPNRouter.Core.Localization;
 using VPNRouter.Core.Services;
 
 namespace VPNRouter.Tests;
@@ -60,5 +63,22 @@ public sealed class ConnectionReportConsentTests : IDisposable
             Assert.False(store.Write(true));
         }
         Assert.Equal("existing", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void PreviewUsesOnlyTheFiveFieldsAndADocumentationAddress()
+    {
+        using var example = JsonDocument.Parse(Strings.ReportsSampleJson);
+        var payload = example.RootElement;
+        Assert.Equal(new[] { "schema", "node", "protocol", "route", "result" },
+            payload.EnumerateObject().Select(property => property.Name));
+        Assert.Equal(1, payload.GetProperty("schema").GetInt32());
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData("192.0.2.1"u8)),
+            payload.GetProperty("node").GetString());
+        Assert.Equal("verified", payload.GetProperty("result").GetString());
+
+        using var android = JsonDocument.Parse(Strings.AndroidReportsSampleJson);
+        Assert.Equal("unverified", android.RootElement.GetProperty("result").GetString());
+        Assert.Equal(payload.GetProperty("node").GetString(), android.RootElement.GetProperty("node").GetString());
     }
 }

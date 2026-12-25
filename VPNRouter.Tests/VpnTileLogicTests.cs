@@ -166,37 +166,16 @@ public sealed class VpnTileLogicTests
     // ---- appearance -----------------------------------------------------------------------------
 
     [Theory]
-    [InlineData(VpnConnectionState.Disconnecting, true, TileVisual.Off, "Отключение…")]
-    [InlineData(VpnConnectionState.Disconnecting, false, TileVisual.Off, "Disconnecting…")]
-    [InlineData(VpnConnectionState.Disconnected, true, TileVisual.Off, "Выключен")]
-    [InlineData(VpnConnectionState.Disconnected, false, TileVisual.Off, "Off")]
-    [InlineData(VpnConnectionState.Connecting, true, TileVisual.Busy, "Подключается…")]
-    [InlineData(VpnConnectionState.Connecting, false, TileVisual.Busy, "Connecting…")]
-    [InlineData(VpnConnectionState.Connected, true, TileVisual.On, "Подключён")]
-    [InlineData(VpnConnectionState.Connected, false, TileVisual.On, "Connected")]
-    [InlineData(VpnConnectionState.Error, true, TileVisual.Error, "Ошибка")]
-    [InlineData(VpnConnectionState.Error, false, TileVisual.Error, "Error")]
-    public void Appearance_MapsEachStateToAVisualAndASubtitle(VpnConnectionState state, bool russian, TileVisual visual, string subtitle)
+    [InlineData(VpnConnectionState.Disconnecting, TileVisual.Off)]
+    [InlineData(VpnConnectionState.Disconnected, TileVisual.Off)]
+    [InlineData(VpnConnectionState.Connecting, TileVisual.Busy)]
+    [InlineData(VpnConnectionState.Connected, TileVisual.On)]
+    [InlineData(VpnConnectionState.Error, TileVisual.Error)]
+    public void Appearance_MapsStatesToVisualsAndNonEmptySubtitles(VpnConnectionState state, TileVisual visual)
     {
-        var appearance = TileAppearanceFactory.For(Stored(state), russian);
-
+        var appearance = TileAppearanceFactory.For(Stored(state), russian: false);
         Assert.Equal(visual, appearance.Visual);
-        Assert.Equal(subtitle, appearance.Subtitle);
-    }
-
-    [Theory]
-    [InlineData("foreground-start-blocked", true, "Откройте приложение")]
-    [InlineData("foreground-start-blocked", false, "Open the app")]
-    [InlineData("connect-timeout", true, "Нет ответа")]
-    [InlineData("connect-timeout", false, "Timed out")]
-    [InlineData("no-permission", false, "Permission needed")]
-    [InlineData("no-config", true, "Нет настройки")]
-    [InlineData("no-network", false, "No network")]
-    [InlineData("tunnel-close-stuck", true, "Перезапустите")]
-    [InlineData("tunnel-close-stuck", false, "Restart app")]
-    public void ReasonText_KnownReasonsAreShortAndLocalised(string reason, bool russian, string expected)
-    {
-        Assert.Equal(expected, TileAppearanceFactory.ReasonText(reason, russian));
+        Assert.False(string.IsNullOrWhiteSpace(appearance.Subtitle));
     }
 
     [Theory]

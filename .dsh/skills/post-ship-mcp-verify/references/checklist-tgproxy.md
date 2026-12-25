@@ -6,15 +6,13 @@ All interaction runs through `tools/brat-verify.ps1` on fixed WINBRAT. Set `$v` 
 
 ## End-to-end scenario
 
-1. Render **Tools > Telegram proxy** in the isolated screenshot suite:
+1. Run the isolated TgProxy tests (in-memory settings) and, for layout changes, render **Tools > Telegram proxy** headlessly via `UiProbe` / `UiMcp`:
 
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests|FullyQualifiedName~VisualDiffTests"
+dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~TgProxy"
 ```
 
-The headless render uses in-memory settings and must cover the page/title/three
-setup steps. Live navigation or state without a stable selector is a failed
-checklist item, not permission to capture the remote desktop.
+Live navigation or state without a stable selector is a failed checklist item, not permission to capture the remote desktop.
 
 2. Resolve the current RU main-action label from `VPNRouter.Core/Localization/Strings.Telegram.cs`, its App pass-through, and XAML. The button has `AutomationProperties.Name="{Binding LblTgProxyMainAction}"`; inspect it, then invoke it:
 

@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using VPNRouter.Core.Localization;
 using VPNRouter.Core.Services;
 
 namespace VPNRouter.Tests;
@@ -74,5 +77,20 @@ public sealed class BackgroundProbeConsentTests : IDisposable
             Assert.False(store.Write(true));
         }
         Assert.Equal("existing", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void PreviewPayloadMatchesExactFiveFieldProbeContract()
+    {
+        using var example = JsonDocument.Parse(Strings.HelpProjectSampleJson);
+        var payload = example.RootElement;
+        Assert.Equal(new[] { "schema", "node", "protocol", "route", "result" },
+            payload.EnumerateObject().Select(property => property.Name).ToArray());
+        Assert.Equal(1, payload.GetProperty("schema").GetInt32());
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData("192.0.2.1"u8)),
+            payload.GetProperty("node").GetString());
+        Assert.Equal("vless", payload.GetProperty("protocol").GetString());
+        Assert.Equal("direct", payload.GetProperty("route").GetString());
+        Assert.Equal("verified", payload.GetProperty("result").GetString());
     }
 }

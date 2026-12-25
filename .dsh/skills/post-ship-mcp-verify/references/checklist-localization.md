@@ -2,9 +2,7 @@
 
 Use for Strings.cs/localization-only changes. Set `$v`. This is visual and semantic verification, not a translation rewrite.
 
-1. Keep WINBRAT in the locale named by the release notes. Render every changed
-page/dialog at the top and bottom of each viewport through isolated headless
-screenshot cases.
+1. Keep WINBRAT in the locale named by the release notes. Run `PageScreenshotTests` for the Russian routing settings baseline and render any other changed page/dialog headlessly via `UiProbe` / `UiMcp`.
 
 2. For each changed interactive label with a proven runtime accessibility Name, assert it through UIA:
 
@@ -19,7 +17,7 @@ selectors or the checklist fails.
 3. Check exact strings, interpolation values, wrapping at the normal narrow window size, clipped/overflowing text, mixed-language fragments, untranslated resource keys, and every interactive control in the changed scope. Open the real dialog/state when a string is conditional.
 
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests|FullyQualifiedName~VisualDiffTests"
+dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests"
 powershell -ExecutionPolicy Bypass -File tools/brat-verify.ps1 -Action logs
 ```
 

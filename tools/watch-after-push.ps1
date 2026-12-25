@@ -1,4 +1,4 @@
-
+﻿
 param(
     [string]$Sha = "",
     [string]$Repo = "PavelLizunov/VPNRouter",
@@ -36,29 +36,7 @@ while (((Get-Date) - $start).TotalSeconds -lt $MaxWaitSec) {
         exit 0
     }
 
-    Write-Host "[watch] test job FAILURE on $Sha — capturing diagnostic..." -ForegroundColor Red
-
-    $jobId = $testRun.id
-    $log = gh api "repos/$Repo/actions/jobs/$jobId/logs" 2>$null
-    if ($log -match "Actual:\s+([a-f0-9]{64})") {
-        $actualHash = $matches[1]
-        $suggestionPath = Join-Path $repoRoot ".git-suggested-hash-bump.txt"
-        @"
-COMMIT: $Sha
-JOB:    $($testRun.html_url)
-ACTUAL_LINUX_HASH: $actualHash
-CAPTURED_AT: $(Get-Date -Format 'yyyy-MM-ddTHH:mm:ssZ')
-
-Next ship should bump VPNRouter.Tests/MainWindowViewModelCharacterizationTests.cs
-PinnedHashLinux to this value to clear the red `test` check.
-"@ | Out-File $suggestionPath -Encoding utf8 -NoNewline
-
-        Write-Host "[watch] Linux hash drift captured: $actualHash" -ForegroundColor Yellow
-        Write-Host "[watch] Wrote $suggestionPath — next ship MUST consume this." -ForegroundColor Yellow
-        exit 0
-    }
-
-    Write-Host "[watch] test failed but no hash-drift pattern matched. URL: $($testRun.html_url)" -ForegroundColor Red
+    Write-Host "[watch] test job FAILURE on $Sha. Inspect logs: $($testRun.html_url)" -ForegroundColor Red
     exit 0
 }
 

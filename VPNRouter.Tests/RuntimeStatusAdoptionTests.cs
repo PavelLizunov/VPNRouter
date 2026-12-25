@@ -284,60 +284,6 @@ public sealed class RuntimeStatusAdoptionTests
             ownerOverride: CurrentOwner(live)));
     }
 
-    private static string? LoadSource(params string[] relativeParts)
-    {
-        var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
-        for (var i = 0; i < 8 && dir != null; i++, dir = dir.Parent)
-        {
-            var candidate = Path.Combine(new[] { dir.FullName }.Concat(relativeParts).ToArray());
-            if (File.Exists(candidate)) return File.ReadAllText(candidate);
-        }
-        return null;
-    }
-
-    private static string? LoadMethodBody(string[] relativeParts, string methodName)
-    {
-        var src = LoadSource(relativeParts);
-        if (src == null) return null;
-
-        var needle = methodName + "(";
-        for (var from = 0; ; )
-        {
-            var sigIdx = src.IndexOf(needle, from, StringComparison.Ordinal);
-            if (sigIdx < 0) return null;
-            from = sigIdx + needle.Length;
-
-            var paren = 0;
-            var close = -1;
-            for (var i = sigIdx + methodName.Length; i < src.Length; i++)
-            {
-                if (src[i] == '(') paren++;
-                else if (src[i] == ')') { if (--paren == 0) { close = i; break; } }
-            }
-            if (close < 0) return null;
-
-            var j = close + 1;
-            while (j < src.Length && char.IsWhiteSpace(src[j])) j++;
-            if (j >= src.Length || src[j] != '{') continue;
-
-            var depth = 0;
-            for (var i = j; i < src.Length; i++)
-            {
-                if (src[i] == '{') depth++;
-                else if (src[i] == '}')
-                {
-                    depth--;
-                    if (depth == 0) return src.Substring(j, i - j + 1);
-                }
-            }
-            return null;
-        }
-    }
-
-    private static string StripLineComments(string src)
-        => string.Join('\n',
-            src.Split('\n').Select(l => l.Contains("//") ? l[..l.IndexOf("//", StringComparison.Ordinal)] : l));
-
     private static RuntimeOwnerRecordRead CurrentOwner(
         OwnedProcessIdentity child,
         OwnedProcessIdentity? owner = null)

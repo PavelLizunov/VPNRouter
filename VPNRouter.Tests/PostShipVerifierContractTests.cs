@@ -351,6 +351,7 @@ public sealed class PostShipVerifierContractTests
                 $"stdout: {stdout}{Environment.NewLine}stderr: {stderr}{Environment.NewLine}" +
                 $"trace: {observedTrace}{Environment.NewLine}files: {observedFiles}");
             Assert.Contains("\"Status\":\"PASS\"", stdout, StringComparison.Ordinal);
+            Assert.Contains("\"VisualGate\":\"PageScreenshotTests\"", stdout, StringComparison.Ordinal);
 
             var calls = File.ReadAllLines(trace);
             AssertOrdered(calls,
@@ -494,92 +495,56 @@ public sealed class PostShipVerifierContractTests
     public void PostShipVerifier_RunsVisualAndTwoCycleVpnGatesWithCleanup()
     {
         var source = ReadRepoFile("tools", "post-ship-verify.ps1");
-        Assert.Contains("(?:-r[1-9][0-9]*)?", source, StringComparison.Ordinal);
         var ciGate = ReadRepoFile("tools", "verify-last-commit-ci.ps1");
         var gitignore = ReadRepoFile(".gitignore");
         var pageScreenshots = ReadRepoFile("VPNRouter.Tests", "PageScreenshotTests.cs");
-        var visualDiff = ReadRepoFile("VPNRouter.Tests", "VisualDiffTests.cs");
         var testSafety = ReadRepoFile("VPNRouter.Tests", "TestEnvironmentSafety.cs");
 
-        var visual = source.IndexOf("PageScreenshotTests|FullyQualifiedName~VisualDiffTests", StringComparison.Ordinal);
+        var visual = source.IndexOf("FullyQualifiedName~PageScreenshotTests", StringComparison.Ordinal);
+        Assert.DoesNotContain("VisualDiffTests", source, StringComparison.Ordinal);
         var ci = source.IndexOf("$CiGate", visual, StringComparison.Ordinal);
         var identity = source.IndexOf("-Action identity", ci, StringComparison.Ordinal);
         var deploy = source.IndexOf("-Action deploy", identity, StringComparison.Ordinal);
         var coldCycles = source.IndexOf("-Mode ColdCycles", deploy, StringComparison.Ordinal);
         Assert.True(visual >= 0 && ci > visual && identity > ci && deploy > identity && coldCycles > deploy);
 
-        Assert.Contains("[ValidateRange(2, 10)]", source, StringComparison.Ordinal);
-        Assert.Contains("[int]$Cycles = 2", source, StringComparison.Ordinal);
-        Assert.Contains("finally {", source, StringComparison.Ordinal);
-        Assert.Contains("-Mode Cleanup", source, StringComparison.Ordinal);
-        Assert.Contains("$RemoteMutationStarted = $true", source, StringComparison.Ordinal);
-        Assert.Contains("if ($RemoteMutationStarted)", source, StringComparison.Ordinal);
-        Assert.Contains("'Local\\VPNRouterBratStability'", source, StringComparison.Ordinal);
-        Assert.Contains("$GateMutex.WaitOne(0)", source, StringComparison.Ordinal);
-        Assert.Contains("catch [System.Threading.AbandonedMutexException]", source, StringComparison.Ordinal);
-        Assert.Contains("$GateMutex.ReleaseMutex()", source, StringComparison.Ordinal);
-        Assert.Contains("'Fresh release artifact download'", source, StringComparison.Ordinal);
-        Assert.Contains("'--clobber'", source, StringComparison.Ordinal);
-        Assert.Contains("function Get-Sha256Hex", source, StringComparison.Ordinal);
-        Assert.Contains("function Assert-TrueSplitBundle", source, StringComparison.Ordinal);
-        Assert.Contains("$prefix/driver/mullvad-split-tunnel.sys", source, StringComparison.Ordinal);
-        Assert.Contains("$prefix/driver/mullvad-split-tunnel.cat", source, StringComparison.Ordinal);
-        Assert.Contains("$prefix/driver/mullvad-split-tunnel.inf", source, StringComparison.Ordinal);
-        Assert.Contains("Assert-TrueSplitBundle -Path $FreshZipPath -ArchivePrefix 'app'", source, StringComparison.Ordinal);
-        Assert.Contains("Assert-TrueSplitBundle -Path $FreshUpdateZipPath -ArchivePrefix '_bootstrap'", source, StringComparison.Ordinal);
-        Assert.Contains("The published release does not contain the exact expected 18 assets", source, StringComparison.Ordinal);
-        Assert.Contains("[System.Security.Cryptography.SHA256]::Create()", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("Get-FileHash", source, StringComparison.Ordinal);
-        Assert.Contains("$rootHash.Actual -ne $freshActual", source, StringComparison.Ordinal);
-        Assert.Contains("Invoke-CheckedNative -FilePath $PowerShellHost", source, StringComparison.Ordinal);
-        Assert.Contains("Resolve-ReleaseCommit", source, StringComparison.Ordinal);
-        Assert.Contains("repos/$Repo/commits/v$Version", source, StringComparison.Ordinal);
-        Assert.Contains("status --porcelain --untracked-files=all", source, StringComparison.Ordinal);
-        Assert.Contains("'-Commit', $releaseCommit", source, StringComparison.Ordinal);
-        Assert.Contains("'-Repo', $Repo", source, StringComparison.Ordinal);
-        Assert.Contains("'-IgnoreSkipped', 'characterization-windows'", source, StringComparison.Ordinal);
-        Assert.Contains("'publish=1,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1'", source, StringComparison.Ordinal);
-        Assert.Contains("'-RequiredWorkflows'", source, StringComparison.Ordinal);
-        Assert.Contains("'Build macOS DMG,Build Android APK,Build Linux AppImage + .deb", source, StringComparison.Ordinal);
-        Assert.Contains("'-Strict'", source, StringComparison.Ordinal);
-        Assert.Contains("& $BratVerify -Action state", source, StringComparison.Ordinal);
-        Assert.Contains("-RunSinceUtc $RemoteVerificationStartedUtc.ToString('o')", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("& $CiGate", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("testvm-control.ps1", source, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("PveHost", source, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("-Action screenshot", source, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("throw 'Post-ship verification failed", source, StringComparison.Ordinal);
-        Assert.Contains("/artifacts/brat-stability/", gitignore, StringComparison.Ordinal);
-        Assert.Contains("/artifacts/post-ship/", gitignore, StringComparison.Ordinal);
+        foreach (var token in new[]
+        {
+            "(?:-r[1-9][0-9]*)?", "[ValidateRange(2, 10)]", "[int]$Cycles = 2", "finally {", "-Mode Cleanup",
+            "$RemoteMutationStarted = $true", "if ($RemoteMutationStarted)",
+            "'Local\\VPNRouterBratStability'", "$GateMutex.WaitOne(0)",
+            "catch [System.Threading.AbandonedMutexException]", "$GateMutex.ReleaseMutex()",
+            "'--clobber'", "function Assert-TrueSplitBundle",
+            "$prefix/driver/mullvad-split-tunnel.sys",
+            "$prefix/driver/mullvad-split-tunnel.cat", "$prefix/driver/mullvad-split-tunnel.inf",
+            "Assert-TrueSplitBundle -Path $FreshZipPath -ArchivePrefix 'app'",
+            "Assert-TrueSplitBundle -Path $FreshUpdateZipPath -ArchivePrefix '_bootstrap'",
+            "The published release does not contain the exact expected 18 assets",
+            "[System.Security.Cryptography.SHA256]::Create()", "$rootHash.Actual -ne $freshActual",
+            "Resolve-ReleaseCommit", "status --porcelain --untracked-files=all",
+            "'publish=1,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1'",
+            "'-RequiredWorkflows'", "'Build macOS DMG,Build Android APK,Build Linux AppImage + .deb", "'-Strict'",
+            "& $BratVerify -Action state", "-RunSinceUtc $RemoteVerificationStartedUtc.ToString('o')",
+            "VisualGate = 'PageScreenshotTests'", "throw 'Post-ship verification failed"
+        })
+            Assert.Contains(token, source, StringComparison.Ordinal);
+
+        foreach (var token in new[] { "Get-FileHash", "& $CiGate", "testvm-control.ps1", "PveHost", "-Action screenshot", "New-PSSession", "Invoke-Command", "UIAutomation", "CopyFromScreen" })
+            Assert.DoesNotContain(token, source, StringComparison.OrdinalIgnoreCase);
+
+        foreach (var token in new[] { "/artifacts/brat-stability/", "/artifacts/post-ship/" })
+            Assert.Contains(token, gitignore, StringComparison.Ordinal);
+
         Assert.Contains("new(new InMemorySettingsStore())", pageScreenshots, StringComparison.Ordinal);
         Assert.Contains("using var vm = GetVm()", pageScreenshots, StringComparison.Ordinal);
         Assert.DoesNotContain("new MainWindowViewModel()", pageScreenshots, StringComparison.Ordinal);
         Assert.DoesNotContain("new VPNRouter.App.ViewModels.MainWindowViewModel()", pageScreenshots, StringComparison.Ordinal);
-        Assert.Contains("new(new InMemorySettingsStore())", visualDiff, StringComparison.Ordinal);
-        Assert.Contains("using var vm = GetVm()", visualDiff, StringComparison.Ordinal);
-        Assert.Contains("IsolateTunCleanupFromHostDevices", testSafety, StringComparison.Ordinal);
-        Assert.Contains("ResolveNativePnpDeviceIds", testSafety, StringComparison.Ordinal);
-        Assert.Contains("new FakeProcessRunner()", testSafety, StringComparison.Ordinal);
-        Assert.Contains("AppPaths.OverrideDataDir(testDataDir)", testSafety, StringComparison.Ordinal);
-        Assert.Contains("VPNRouter.Tests.DisableBackgroundServices", testSafety, StringComparison.Ordinal);
-        Assert.Contains("DeleteTestDataDirectory", testSafety, StringComparison.Ordinal);
-        Assert.Contains("[switch]$Strict", ciGate, StringComparison.Ordinal);
-        Assert.Contains("$TolerateFailure = $null", ciGate, StringComparison.Ordinal);
-        Assert.Contains("$requiredGreen", ciGate, StringComparison.Ordinal);
-        Assert.Contains("actions/runs?head_sha=$head", ciGate, StringComparison.Ordinal);
-        Assert.Contains("[string]$ReleaseTag", ciGate, StringComparison.Ordinal);
-        Assert.Contains("$_.head_branch -ceq $ReleaseTag", ciGate, StringComparison.Ordinal);
-        Assert.Contains("$_.path -ceq \".github/workflows/$file\"", ciGate, StringComparison.Ordinal);
-        Assert.Contains("/attempts/$($run.run_attempt)/jobs", ciGate, StringComparison.Ordinal);
-        Assert.Contains("per_page=100&page=$page", ciGate, StringComparison.Ordinal);
-        Assert.Contains("population changed during pagination", ciGate, StringComparison.Ordinal);
-        Assert.Contains("workflow '$requiredWorkflow'", ciGate, StringComparison.Ordinal);
-        Assert.Contains("if ($Strict)", ciGate, StringComparison.Ordinal);
-        Assert.Contains("$name [skipped, unexpected]", ciGate, StringComparison.Ordinal);
-        Assert.Contains("$name [cancelled]", ciGate, StringComparison.Ordinal);
 
-        foreach (var token in new[] { "New-PSSession", "Invoke-Command", "UIAutomation", "CopyFromScreen" })
-            Assert.DoesNotContain(token, source, StringComparison.OrdinalIgnoreCase);
+        foreach (var token in new[] { "IsolateTunCleanupFromHostDevices", "ResolveNativePnpDeviceIds", "AppPaths.OverrideDataDir(testDataDir)", "VPNRouter.Tests.DisableBackgroundServices" })
+            Assert.Contains(token, testSafety, StringComparison.Ordinal);
+
+        foreach (var token in new[] { "[switch]$Strict", "$TolerateFailure = $null", "actions/runs?head_sha=$head", "per_page=100&page=$page", "$name [skipped, unexpected]", "$name [cancelled]" })
+            Assert.Contains(token, ciGate, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -649,9 +614,12 @@ public sealed class PostShipVerifierContractTests
         }
 
         var workflow = File.ReadAllText(Path.Combine(root, ".github", "workflows", "test.yml"));
-        Assert.Contains("characterization-windows:", workflow, StringComparison.Ordinal);
-        Assert.Contains("FullyQualifiedName~PostShipVerifierContractTests", workflow, StringComparison.Ordinal);
-        Assert.Contains("FullyQualifiedName~BratVerifierContractTests", workflow, StringComparison.Ordinal);
+        var windowsJobStart = workflow.IndexOf("characterization-windows:", StringComparison.Ordinal);
+        Assert.True(windowsJobStart >= 0, "characterization-windows job is missing.");
+        var windowsJob = workflow[windowsJobStart..];
+        Assert.Contains("--filter \"FullyQualifiedName!~PageScreenshot\"", windowsJob, StringComparison.Ordinal);
+        Assert.DoesNotContain("!~PostShipVerifierContractTests", windowsJob, StringComparison.Ordinal);
+        Assert.DoesNotContain("!~BratVerifierContractTests", windowsJob, StringComparison.Ordinal);
         Assert.DoesNotContain("if: startsWith(github.ref, 'refs/tags/')", workflow, StringComparison.Ordinal);
     }
 

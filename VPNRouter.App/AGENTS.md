@@ -12,10 +12,10 @@ Canonical test oracle: `docs/agent-contract.md`.
 
 Run ViewModel & App-layer unit tests:
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~MainWindowViewModelCharacterizationTests|FullyQualifiedName~MainWindowViewModelAppsModeTests|FullyQualifiedName~MainWindowViewModelTests"
+dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~MainWindowViewModelConcurrencyAndDataLossTests|FullyQualifiedName~MainWindowViewModelAppsModeTests|FullyQualifiedName~SimpleConnectStatusTests"
 ```
 
-Headless Avalonia harness in `VPNRouter.Tests` runs offscreen rendering, page screenshot, and visual diff tests.
+Headless Avalonia harness in `VPNRouter.Tests` runs offscreen rendering and headless page screenshot tests.
 
 ## Layout & Mapped Directories
 
@@ -37,7 +37,7 @@ Headless Avalonia harness in `VPNRouter.Tests` runs offscreen rendering, page sc
 
 ### Partial Class Extraction & Binding Contracts
 - `MainWindowViewModel` is structured across partial files organized by concern. `MainWindowViewModel.cs` retains constructor and cross-concern orchestration.
-- [ViewModel characterization](../VPNRouter.Tests/MainWindowViewModelCharacterizationTests.cs) checks the compiled public property types and accessor visibility for selected Desktop shell, Simple Home and subscription bindings on Linux and Windows. Review the affected consumers before changing an expectation.
+- Behavioral ViewModel tests in `VPNRouter.Tests` (`MainWindowViewModelAppsModeTests`, `MainWindowViewModelConcurrencyAndDataLossTests`, `SimpleConnectStatusTests`) cover Desktop shell, Simple Home, apps routing, and subscription flows on Linux and Windows. Review affected consumers before changing bound properties.
 
 ### Bilingual UI
 - Add new bilingual values to the single source of truth, `VPNRouter.Core/Localization/Strings.cs`.

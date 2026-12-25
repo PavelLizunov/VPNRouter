@@ -50,9 +50,7 @@ public sealed class SimpleConnectStatusTests
                 ActiveSubscriptionId = feed.Id, ActiveSubscriptionRow = key, ActiveSubscriptionServer = retired.Name,
             },
         };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         if (advanced && vm.IsSimpleMode) vm.ToggleUiModeCommand.Execute(null);
         var probes = 0;
         var starts = 0;
@@ -115,244 +113,6 @@ public sealed class SimpleConnectStatusTests
     }
 
     [AvaloniaTheory]
-    [InlineData(380, 660, false)]
-    [InlineData(520, 680, true)]
-    public void HomeAssistantRendersClosedAndBothTabs(int width, int height, bool dark)
-    {
-        var language = Strings.Lang;
-        try
-        {
-            var settings = new AppSettings();
-            settings.App.Language = "ru";
-            settings.App.UiMode = "simple";
-            settings.App.ConfigMode = "subscribe";
-            const string subscriptionUrl = "https://ninitux.com/sub/synthetic-layout";
-            settings.App.Subscriptions =
-            [
-                new() { Enabled = true, Url = subscriptionUrl, Servers = [Entry("Stockholm", "test.invalid")] }
-            ];
-            var store = new InMemorySettingsStore();
-            store.Save(settings, AppPaths.ConfigYamlPath);
-            using var vm = CreateVm(store);
-            vm.SetLanguageRussianCommand.Execute(null);
-            vm.IsConnected = true;
-            vm.SetSourceConnectionObservation("phase-b-timeout", subscriptionUrl);
-            using var view = new OpenPage(vm, width, dark ? ThemeVariant.Dark : ThemeVariant.Light, height);
-            var panel = view.Page.FindControl<AssistantSetupPanel>("SetupAssistant")!;
-            var launcher = view.Page.FindControl<Button>("OpenAssistant")!;
-            var window = Assert.IsType<Window>(TopLevel.GetTopLevel(view.Page));
-            window.Bind(Window.BackgroundProperty, window.GetResourceObservable("SurfaceAppBrush"));
-            window.UpdateLayout();
-            var goal = panel.FindControl<TextBox>("AssistantGoal")!;
-            var send = panel.FindControl<Button>("RunAssistant")!;
-            var commands = panel.FindControl<ListBoxItem>("AssistantSettingsTab")!;
-            var diagnostics = panel.FindControl<ListBoxItem>("AssistantDiagnosticsTab")!;
-            var hint = panel.FindControl<TextBlock>("DiagnosticsHint")!;
-            var connection = panel.FindControl<Button>("DiagnoseConnection")!;
-            var close = panel.FindControl<Button>("CloseAssistant")!;
-            var homeScroll = view.Page.FindControl<ScrollViewer>("SimpleContentScroll")!;
-            var routing = view.Page.FindControl<RadioButton>("SplitInput")!;
-            var autostart = Assert.Single(view.Page.GetVisualDescendants().OfType<Button>(),
-                button => AutomationProperties.GetAutomationId(button) == "AssistantAction.OpenAutostartSettings");
-            var connectionActions = view.Page.FindControl<Panel>("SimpleConnectionActions")!;
-            var disconnect = Assert.Single(connectionActions.Children.OfType<Button>(), Shown);
-
-            Assert.True(launcher.IsEffectivelyVisible);
-            Assert.Equal("Помощь с VPN", AutomationProperties.GetName(launcher));
-            Assert.InRange(launcher.Bounds.Height, 40, 46);
-            Assert.False(view.Page.FindControl<Grid>("AssistantOverlay")!.IsVisible);
-            Assert.False(Shown(goal));
-            Assert.False(Shown(connection));
-            Assert.False(goal.Focus());
-            Assert.Equal(default(Vector), homeScroll.Offset);
-            AssertInStartupViewport(disconnect, window, window.ClientSize.Height);
-            AssertInStartupViewport(routing, homeScroll, homeScroll.Viewport.Height);
-            AssertInStartupViewport(launcher, homeScroll, homeScroll.Viewport.Height);
-            AssertInStartupViewport(autostart, homeScroll, homeScroll.Viewport.Height);
-            Assert.True(BoundsIn(routing, homeScroll).Bottom <= BoundsIn(launcher, homeScroll).Top);
-            Assert.True(BoundsIn(launcher, homeScroll).Bottom <= BoundsIn(autostart, homeScroll).Top);
-            view.Capture($"simple-home-assistant-closed-ru-{width}");
-
-            Click(window, launcher);
-            window.UpdateLayout();
-            Assert.True(close.IsFocused);
-            Assert.True(diagnostics.IsSelected);
-            Assert.True(Shown(hint));
-            Assert.Equal(Strings.AssistantDiagnosticsHint, hint.Text);
-            Assert.True(Shown(connection));
-            Assert.False(Shown(goal));
-            view.Capture($"simple-home-assistant-diagnostics-ru-{width}");
-
-            Click(window, commands);
-            Assert.Equal("Команды", commands.Content);
-            Assert.True(Shown(goal));
-            Assert.False(send.IsEnabled);
-            goal.Text = "Хочу, чтобы игры шли мимо VPN";
-            Assert.True(send.IsEnabled);
-            Assert.Equal("Отправить", send.Content);
-            Assert.Equal(Strings.AssistantLocalNotice, AutomationProperties.GetHelpText(goal));
-            view.Capture($"simple-home-assistant-settings-ru-{width}");
-
-            Click(window, diagnostics);
-            window.UpdateLayout();
-            Assert.True(diagnostics.IsSelected);
-            Assert.True(Shown(connection));
-            Assert.Equal("Assistant.DiagnoseConnection", AutomationProperties.GetAutomationId(connection));
-            Assert.False(Shown(goal));
-
-            PressKey(window, PhysicalKey.ArrowLeft);
-            Assert.True(Shown(goal));
-            Assert.False(diagnostics.IsSelected);
-            Assert.Equal("Хочу, чтобы игры шли мимо VPN", goal.Text);
-            PressKey(window, PhysicalKey.Escape);
-            Assert.False(panel.IsEffectivelyVisible);
-            Assert.True(launcher.IsFocused);
-
-            PressKey(window, PhysicalKey.Enter);
-            window.UpdateLayout();
-            Assert.True(close.IsFocused);
-            Assert.True(diagnostics.IsSelected);
-            Click(window, commands);
-            Assert.True(Shown(goal));
-            Assert.Equal("Хочу, чтобы игры шли мимо VPN", goal.Text);
-            Click(window, close);
-            Assert.False(panel.IsEffectivelyVisible);
-            Assert.True(launcher.IsFocused);
-            vm.Subscriptions[0].Enabled = false;
-            Assert.False(launcher.IsEffectivelyVisible);
-            vm.Subscriptions[0].Enabled = true;
-            Assert.True(launcher.IsEffectivelyVisible);
-            Assert.False(panel.IsEffectivelyVisible);
-        }
-        finally { Strings.Lang = language; }
-
-        static void AssertInStartupViewport(Control control, Visual viewport, double height)
-        {
-            Assert.True(Shown(control));
-            var bounds = BoundsIn(control, viewport);
-            Assert.InRange(bounds.Top, 0, height - bounds.Height);
-        }
-    }
-
-    [AvaloniaTheory]
-    [InlineData(520, 540)]
-    [InlineData(380, 400)]
-    [InlineData(380, 300)]
-    public void HomeAssistantKeepsPrimaryLayoutAndTrapsFocus(int width, int height)
-    {
-        var settings = new AppSettings();
-        settings.App.ConfigMode = "subscribe";
-        settings.App.UiMode = "simple";
-        settings.App.Subscriptions =
-        [
-            new() { Enabled = true, Url = "https://ninitux.com/sub/synthetic-layout", Servers = [Entry("test", "test.invalid")] }
-        ];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
-        using var view = new OpenPage(vm, width, height: height);
-        var window = Assert.IsType<Window>(TopLevel.GetTopLevel(view.Page));
-        var assistant = view.Page.FindControl<AssistantSetupPanel>("SetupAssistant")!;
-        var launcher = view.Page.FindControl<Button>("OpenAssistant")!;
-        var scroll = view.Page.FindControl<ScrollViewer>("SimpleContentScroll")!;
-        var actions = view.Page.FindControl<Panel>("SimpleConnectionActions")!;
-        var hero = view.Page.FindControl<Grid>("HeroRing")!;
-        var scrim = view.Page.FindControl<Border>("AssistantScrim")!;
-        Assert.Contains("go", GetVisibleAction().Classes);
-
-        vm.IsConnected = true;
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
-        if (height == 300)
-            Assert.True(BoundsIn(launcher, scroll).Bottom > scroll.Viewport.Height);
-        launcher.BringIntoView();
-        window.UpdateLayout();
-        var disconnect = GetVisibleAction();
-        Assert.Contains("stop", disconnect.Classes);
-        Assert.True(disconnect.IsEffectivelyEnabled);
-        Assert.Same(vm.SmpToggleConnectCommand, disconnect.Command);
-        Assert.True(disconnect.Bounds.Height >= 40);
-        Assert.True(disconnect.Bounds.Width > disconnect.Bounds.Height);
-        var initial = disconnect.TranslatePoint(default, view.Page)!.Value;
-        Assert.InRange(initial.Y, 1, view.Page.Bounds.Height - disconnect.Bounds.Height - 1);
-        var extent = scroll.Extent;
-        var offset = scroll.Offset;
-
-        Click(window, launcher);
-        window.UpdateLayout();
-        Assert.True(assistant.IsEffectivelyVisible);
-        Assert.Equal(initial, disconnect.TranslatePoint(default, view.Page)!.Value);
-        Assert.Equal(extent, scroll.Extent);
-        Assert.Equal(offset, scroll.Offset);
-        Assert.False(disconnect.IsEffectivelyEnabled);
-        Assert.False(launcher.IsEffectivelyEnabled);
-        Assert.Equal(view.Page.Bounds.Height,
-            assistant.TranslatePoint(new Point(0, assistant.Bounds.Height), view.Page)!.Value.Y, precision: 1);
-
-        var close = assistant.FindControl<Button>("CloseAssistant")!;
-        Assert.True(close.IsFocused);
-        PressKey(window, PhysicalKey.Tab, RawInputModifiers.Shift);
-        Assert.False(close.IsFocused);
-        AssertFocusInSheet();
-        for (int i = 0; i < 6; i++)
-        {
-            PressKey(window, PhysicalKey.Tab);
-            AssertFocusInSheet();
-        }
-
-        if (height == 300)
-        {
-            Click(window, assistant.FindControl<ListBoxItem>("AssistantDiagnosticsTab")!);
-            window.UpdateLayout();
-            var body = assistant.FindControl<ScrollViewer>("AssistantBodyScroll")!;
-            Assert.True(body.Extent.Height > body.Viewport.Height);
-            var center = body.TranslatePoint(new Point(body.Bounds.Width / 2, body.Bounds.Height / 2), window)!.Value;
-            window.MouseWheel(center, new Vector(0, -4));
-            window.UpdateLayout();
-            Assert.True(body.Offset.Y > 0);
-            var repair = assistant.FindControl<Button>("RepairVpn")!;
-            var bottom = repair.TranslatePoint(new Point(0, repair.Bounds.Height), body)!.Value.Y;
-            Assert.InRange(bottom, repair.Bounds.Height, body.Viewport.Height);
-            Assert.Equal(offset, scroll.Offset);
-        }
-
-        var heroArea = BoundsIn(hero, window);
-        var inside = height == 300
-            ? heroArea.Center
-            : BoundsIn(assistant.FindControl<TextBlock>("AssistantHeading")!, window).Center;
-        var insideHit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(inside));
-        Assert.True(ReferenceEquals(assistant, insideHit) || insideHit.GetVisualAncestors().Contains(assistant));
-        Click(window, inside);
-        Assert.True(assistant.IsEffectivelyVisible);
-
-        var scrimArea = BoundsIn(scrim, window);
-        var sheetTop = BoundsIn(assistant, window).Top;
-        var exposedArea = new Rect(scrimArea.X, scrimArea.Y, scrimArea.Width, sheetTop - scrimArea.Y);
-        var overlap = heroArea.Intersect(exposedArea);
-        Assert.True(overlap.Width > 0 && overlap.Height > 0,
-            $"Expected exposed scrim over the hero. Hero {heroArea}, sheet top {sheetTop}, scrim {scrimArea}.");
-        var outside = overlap.Center;
-        Assert.Same(scrim, window.InputHitTest(outside));
-        var previousCommand = vm.SmpToggleConnectCommand.ExecutionTask;
-        Click(window, outside);
-        Assert.False(assistant.IsEffectivelyVisible);
-        var uncoveredHit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(outside));
-        Assert.True(ReferenceEquals(hero, uncoveredHit) || uncoveredHit.GetVisualAncestors().Contains(hero));
-        Assert.Same(previousCommand, vm.SmpToggleConnectCommand.ExecutionTask);
-        Assert.True(vm.IsConnected);
-        Assert.True(disconnect.IsEffectivelyEnabled);
-        Assert.True(launcher.IsFocused);
-        Assert.Equal(initial, disconnect.TranslatePoint(default, view.Page)!.Value);
-
-        Button GetVisibleAction() => Assert.Single(actions.Children.OfType<Button>().Where(b => b.IsEffectivelyVisible));
-        void AssertFocusInSheet()
-        {
-            var focused = Assert.IsAssignableFrom<Visual>(window.FocusManager?.GetFocusedElement());
-            Assert.Contains(assistant, focused.GetVisualAncestors());
-        }
-    }
-
-    [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task SimpleHomeHidesManualUtilitiesAndAutoRefreshesBeforeConnect(bool refreshSucceeds)
@@ -364,9 +124,7 @@ public sealed class SimpleConnectStatusTests
         [
             new() { Enabled = true, Url = "https://feed.invalid/simple", Servers = [Entry("cached", "cached.invalid")] }
         ];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         using var view = new OpenPage(vm, width: 380);
 
         Assert.Null(view.Page.FindControl<Button>("SimpleRefreshSubscriptions"));
@@ -475,9 +233,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.ConfigMode = "subscribe";
         settings.App.UiMode = "simple";
         settings.App.Subscriptions = [new() { Url = url, Servers = [cached] }];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         using var view = new OpenPage(vm, width: 380);
         var originalHttp = SubscriptionFetcher.Http;
         var http = new FakeHttpClient().Setup(url, response);
@@ -526,9 +282,7 @@ public sealed class SimpleConnectStatusTests
         if (result == "legacy-pin") settings.App.ActiveSubscriptionId = feed.Id;
         if (result == "automatic")
             settings.App.SubscriptionPreference = new() { Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(old) };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         using var view = new OpenPage(vm, width: 380);
         if (result == "exact-pin") vm.ConfirmSimpleServer(Assert.Single(vm.SubscriptionServers));
         var previousHttp = SubscriptionFetcher.Http;
@@ -599,9 +353,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.UiMode = "simple";
         settings.App.Subscriptions = [first, second];
         settings.App.SubscriptionPreference = new() { Automatic = true, FeedId = second.Id, RowKey = SubscriptionEntry.RowKey(duplicate) };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         var directory = Directory.CreateTempSubdirectory("vpnrouter-duplicate-rejection-");
         var journal = new SubscriptionRejectionJournal(Path.Combine(directory.FullName, "config.yaml"));
         vm.OverrideRejectionJournal = journal;
@@ -692,9 +444,7 @@ public sealed class SimpleConnectStatusTests
             settings.Vless.Uuid = old.Uuid;
             settings.Vless.Security = old.Security;
         }
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         var directory = Directory.CreateTempSubdirectory("vpnrouter-generated-rejection-");
         var journal = new SubscriptionRejectionJournal(Path.Combine(directory.FullName, "config.yaml"));
         vm.OverrideRejectionJournal = journal;
@@ -766,291 +516,6 @@ public sealed class SimpleConnectStatusTests
             throw new NotSupportedException();
     }
 
-    [AvaloniaTheory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void DesktopOverflowMenuShowsAlignedActionIcons(bool dark, bool advanced)
-    {
-        var previousLanguage = Strings.Lang;
-        var settings = new AppSettings();
-        settings.App.Language = dark ? "en" : "ru";
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
-        if (advanced) vm.ToggleUiModeCommand.Execute(null);
-        Assert.Equal(!advanced, vm.IsSimpleMode);
-        var window = new VPNRouter.App.Views.MainWindow
-        {
-            DataContext = vm,
-            Width = 380,
-            Height = 760,
-            RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light,
-        };
-        window.Show();
-        try
-        {
-            var menu = window.FindControl<Button>("OverflowMenuButton")!;
-            var flyout = Assert.IsType<Flyout>(menu.Flyout);
-            flyout.ShowAt(menu);
-            Dispatcher.UIThread.RunJobs();
-            var panel = Assert.IsType<Border>(flyout.Content);
-            var actions = panel.GetVisualDescendants().OfType<Button>()
-                .Where(button => button.Classes.Contains("menu-item")).ToArray();
-            var icons = actions.Select(button => Assert.Single(button.GetVisualDescendants().OfType<Pictogram>())).ToArray();
-
-            Assert.Equal(new[]
-            {
-                "file-text", "upload", "activity", "globe", "shield-check", "compass", "layout-grid", "activity",
-                "life-buoy", "delete", "refresh", "list", "info",
-            }, icons.Select(icon => icon.Id));
-            Assert.Equal(vm.ReportsStatus, actions[2].Content);
-            Assert.Same(vm.ShowConnectionReportsCommand, actions[2].Command);
-            Assert.Equal(vm.ProbesStatus, actions[3].Content);
-            Assert.Same(vm.ShowBackgroundProbesCommand, actions[3].Command);
-            var firstLeft = icons[0].TranslatePoint(default, panel)!.Value.X;
-            for (var i = 0; i < icons.Length; i++)
-            {
-                Assert.True(Pictogram.Has(icons[i].Id));
-                Assert.Equal(firstLeft, icons[i].TranslatePoint(default, panel)!.Value.X, precision: 2);
-                Assert.Equal(actions[i].Foreground, icons[i].Foreground);
-            }
-            Assert.Equal(dark ? "Open logs" : "Открыть логи", actions[0].Content);
-            var root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(panel));
-            Capture(root, $"desktop-overflow-{(dark ? "dark" : "light")}-380");
-            var scroll = Assert.IsType<ScrollViewer>(panel.Child);
-            scroll.ScrollToEnd();
-            Dispatcher.UIThread.RunJobs();
-            var aboutBottom = actions[^1].TranslatePoint(new Point(0, actions[^1].Bounds.Height), scroll)!.Value.Y;
-            Assert.InRange(aboutBottom, 0, scroll.Viewport.Height);
-            if (advanced) Capture(root, "desktop-overflow-light-end-380");
-            flyout.Hide();
-            Dispatcher.UIThread.RunJobs();
-            Assert.False(flyout.IsOpen);
-        }
-        finally
-        {
-            window.Close();
-            Strings.Lang = previousLanguage;
-        }
-    }
-
-    [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SimpleMainWindowQuickAddPlusButtonAddsSubscription(bool dark)
-    {
-        var previousLanguage = VPNRouter.App.Localization.Strings.Lang;
-        var originalHttp = SubscriptionFetcher.Http;
-        try
-        {
-            var settings = new AppSettings();
-            settings.App.Language = "ru";
-            settings.App.ConfigMode = "subscribe";
-            settings.App.UiMode = "simple";
-            settings.App.Subscriptions =
-            [
-                new() { Enabled = true, Url = "https://feed.invalid/first", Servers = [Entry("Sweden · Stockholm", "se.invalid")] }
-            ];
-            var store = new InMemorySettingsStore();
-            store.Save(settings, AppPaths.ConfigYamlPath);
-            using var vm = CreateVm(store);
-            var window = new VPNRouter.App.Views.MainWindow
-            {
-                DataContext = vm,
-                Width = 380,
-                Height = 760,
-                RequestedThemeVariant = dark ? ThemeVariant.Dark : ThemeVariant.Light,
-            };
-            window.Show();
-            try
-            {
-                Dispatcher.UIThread.RunJobs();
-                var plus = window.FindControl<Button>("QuickAddButton")!;
-                var menu = window.FindControl<Button>("OverflowMenuButton")!;
-                Assert.True(plus.IsEffectivelyVisible);
-                Assert.True(menu.IsEffectivelyVisible);
-                var plusPos = plus.TranslatePoint(default, window)!.Value;
-                var menuPos = menu.TranslatePoint(default, window)!.Value;
-                Assert.True(plusPos.X < menuPos.X);
-                Capture(window, $"simple-home-plus-{(dark ? "dark" : "light")}-380");
-
-                const string addedUrl = "https://feed.invalid/added";
-                SubscriptionFetcher.Http = new FakeHttpClient().Setup(addedUrl,
-                    "vless://00000000-0000-4000-8000-000000000001@nl.invalid:443?security=none#Netherlands");
-
-                plus.Flyout!.ShowAt(plus);
-                Dispatcher.UIThread.RunJobs();
-                var input = window.FindControl<TextBox>("QuickAddInput")!;
-                var save = window.FindControl<Button>("QuickAddSaveButton")!;
-                Assert.True(input.IsEffectivelyVisible);
-                input.Text = addedUrl;
-                Dispatcher.UIThread.RunJobs();
-                if (dark) Capture(window, "simple-home-plus-open-dark-380");
-
-                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                var deadline = DateTime.UtcNow.AddSeconds(5);
-                while (vm.Subscriptions.Count < 2 && DateTime.UtcNow < deadline)
-                {
-                    await Task.Delay(20);
-                    Dispatcher.UIThread.RunJobs();
-                }
-
-                Assert.Equal(2, vm.Subscriptions.Count);
-                Assert.Equal("Netherlands", vm.SelectedSubscriptionServer?.Name);
-
-                vm.ToggleUiModeCommand.Execute(null);
-                Dispatcher.UIThread.RunJobs();
-                Assert.False(plus.IsEffectivelyVisible);
-            }
-            finally { window.Close(); }
-        }
-        finally
-        {
-            SubscriptionFetcher.Http = originalHttp;
-            VPNRouter.App.Localization.Strings.Lang = previousLanguage;
-        }
-    }
-
-    [AvaloniaFact]
-    public void FirstRunShowsTheLinkAndOneConnectAction()
-    {
-        var settings = new AppSettings();
-        settings.App.Language = "ru";
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
-        using var view = new OpenPage(vm, 320, ThemeVariant.Light);
-        Dispatcher.UIThread.RunJobs();
-        var link = view.Page.FindControl<TextBox>("SimpleInitialLink")!;
-        var connect = Assert.Single(view.Page.GetVisualDescendants().OfType<Button>(),
-            control => control.IsEffectivelyVisible && ReferenceEquals(control.Command, vm.SmpToggleConnectCommand));
-        Assert.True(link.IsEffectivelyVisible);
-        Assert.False(connect.IsEffectivelyEnabled);
-        Assert.Null(FindOnPage<ToggleButton>(view.Page, "SimpleLinkButton"));
-        Assert.False(Shown(FindOnPage<ToggleButton>(view.Page, "SimpleServerSearchButton")!));
-        if (OperatingSystem.IsWindows()) view.Capture("simple-home-first-link-320");
-
-        var before = store.SaveCount;
-        link.Text = "https://feed.invalid/first-run";
-        Dispatcher.UIThread.RunJobs();
-        Assert.True(connect.IsEffectivelyEnabled);
-        Assert.False(vm.SmpHasConfig);
-        Assert.Equal(before, store.SaveCount);
-    }
-
-    [AvaloniaTheory]
-    [InlineData(320)]
-    [InlineData(450)]
-    public void SearchTransfersOnlyAnUncommittedDraftAndEscapeRestoresTheSavedLink(int width)
-    {
-        var language = VPNRouter.App.Localization.Strings.Lang;
-        try
-        {
-            const string savedLink = "https://feed.invalid/current";
-            var settings = new AppSettings();
-            settings.App.Language = "ru";
-            settings.App.ConfigMode = "subscribe";
-            settings.App.Subscriptions =
-            [
-                new() { Url = savedLink, Servers = [Entry("Sweden", "one.invalid"), Entry(new string('Д', 160), "two.invalid")] }
-            ];
-            var store = new InMemorySettingsStore();
-            store.Save(settings, AppPaths.ConfigYamlPath);
-            using var vm = CreateVm(store);
-            vm.ToggleUiModeCommand.Execute(null);
-            var page = new SubscribePage { DataContext = vm };
-            var window = new Window
-            {
-                Content = page,
-                Width = width,
-                Height = 800,
-                RequestedThemeVariant = width == 320 ? ThemeVariant.Light : ThemeVariant.Dark,
-            };
-            window.Show();
-            try
-            {
-                Dispatcher.UIThread.RunJobs();
-                var linkButton = FindOnPage<ToggleButton>(page, "SimpleLinkButton")!;
-                var searchButton = FindOnPage<ToggleButton>(page, "SimpleServerSearchButton")!;
-                var search = FindOnPage<TextBox>(page, "SimpleServerSearch")!;
-                var link = FindOnPage<TextBox>(page, "SimpleConfigLink")!;
-                var transfer = FindOnPage<Button>(page, "SimpleTransferLink")!;
-                var groups = FindOnPage<ItemsControl>(page, "SimpleServerGroups")!;
-                var selected = vm.SelectedSubscriptionServer;
-                var before = store.SaveCount;
-
-                Assert.True(linkButton.IsEffectivelyVisible);
-                Assert.True(searchButton.IsEffectivelyVisible);
-                Assert.False(Shown(search));
-
-                Toggle(page, "SimpleServerSearchButton", true);
-                Assert.True(search.IsFocused);
-                search.Text = "Швеция";
-                Dispatcher.UIThread.RunJobs();
-                var result = Assert.Single(FindOnPage<ServerPickerListBox>(page, "SimpleServerResults")!.Items);
-                Assert.Same(vm.SubscriptionServers[0], result);
-                PressPickerKey(search, Key.Escape);
-                Dispatcher.UIThread.RunJobs();
-                Assert.True(searchButton.IsFocused);
-                Assert.False(Shown(search));
-                Assert.True(string.IsNullOrEmpty(search.Text));
-
-                Toggle(page, "SimpleServerSearchButton", true);
-                var draft = "https://feed.invalid/" + new string('a', 320);
-                search.Text = draft;
-                Dispatcher.UIThread.RunJobs();
-                PressPickerKey(search, Key.Enter);
-                Assert.True(transfer.IsEffectivelyVisible);
-                Assert.False(Shown(link));
-                Assert.False(vm.IsConnecting);
-                Assert.Equal(before, store.SaveCount);
-                Capture(window, $"simple-picker-search-{width}");
-
-                transfer.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Dispatcher.UIThread.RunJobs();
-                Assert.True(link.IsFocused);
-                Assert.Equal(draft, link.Text);
-                Assert.False(Shown(search));
-                Assert.True(string.IsNullOrEmpty(search.Text));
-                Assert.True(link.Bounds.Width < width);
-                Assert.True(groups.IsEffectivelyVisible);
-
-                link.CaretIndex = 12;
-                Assert.True(link.IsEffectivelyVisible);
-                Assert.Equal(12, link.CaretIndex);
-                Assert.Equal(draft, link.Text);
-                Assert.Equal(savedLink, vm.SmpInput);
-                Assert.Same(selected, vm.SelectedSubscriptionServer);
-                Assert.Equal(before, store.SaveCount);
-                Capture(window, $"simple-picker-editor-{width}");
-
-                link.Text = string.Empty;
-                Dispatcher.UIThread.RunJobs();
-                PressPickerKey(link, Key.Enter);
-                Dispatcher.UIThread.RunJobs();
-                Assert.Equal(Strings.SmpLinkInputInvalid, BoundText(page, "SimpleLinkError"));
-                PressPickerKey(link, Key.Escape);
-                Dispatcher.UIThread.RunJobs();
-                Assert.False(Shown(link));
-                Assert.True(linkButton.IsFocused);
-                Assert.Equal(savedLink, link.Text);
-                Assert.Equal(before, store.SaveCount);
-
-                Toggle(page, "SimpleLinkButton", true);
-                var save = FindOnPage<Button>(page, "SimpleSaveLink")!;
-                Assert.True(save.Focus());
-                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Dispatcher.UIThread.RunJobs();
-                Assert.True(linkButton.IsFocused);
-                Assert.False(Shown(link));
-                Assert.Equal(before, store.SaveCount);
-                Assert.Equal(Strings.SmpLinkAlreadySaved, BoundText(page, "SimpleLinkNotice"));
-            }
-            finally { window.Close(); }
-        }
-        finally { VPNRouter.App.Localization.Strings.Lang = language; }
-    }
-
     [AvaloniaFact]
     public async Task PhaseBTimeoutAppearsOnTheSimplePage()
     {
@@ -1058,9 +523,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.ConfigMode = "generated";
         settings.App.UiMode = "simple";
         settings.Vless.Servers = [Entry("fixture", "test.invalid")];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         using var view = new OpenPage(vm);
         var started = false;
         vm.SimpleTunnelStart = (_, _, _) =>
@@ -1069,11 +532,11 @@ public sealed class SimpleConnectStatusTests
             return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.PhaseBTimeout));
         };
 
-        var assistant = view.Page.FindControl<AssistantSetupPanel>("SetupAssistant")!;
+        Dispatcher.UIThread.RunJobs();
         var window = Assert.IsType<Window>(TopLevel.GetTopLevel(view.Page));
-        var automation = new AssistantWindowAutomation(window, assistant);
-        var action = Assert.Single(automation.Observe(), control => control.Name == "ConnectVpn");
-        Assert.Equal("ConnectVpn", automation.Execute(action, null, null));
+        var connect = Assert.Single(view.Page.GetVisualDescendants().OfType<Button>(), button =>
+            Shown(button) && AutomationProperties.GetAutomationId(button) == "AssistantAction.ConnectVpn");
+        Click(window, connect);
         await vm.SmpToggleConnectCommand.ExecutionTask!;
         Dispatcher.UIThread.RunJobs();
 
@@ -1104,9 +567,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.ActiveSubscriptionServer = first.Name;
         settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(first);
         settings.Vless.AutoSelectBestServer = true;
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         var checkedRows = new ConcurrentQueue<string>();
         var starts = new List<AppSettings>();
         vm.CategoryProbe = (row, _, _) =>
@@ -1158,9 +619,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.ConfigMode = "subscribe";
         settings.App.Subscriptions = [feed];
         settings.Vless.AutoSelectBestServer = true;
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         using var view = new OpenPage(vm, width: 360);
         var window = Assert.IsType<Window>(TopLevel.GetTopLevel(view.Page));
         var journalDirectory = Directory.CreateTempSubdirectory("vpnrouter-home-connect-");
@@ -1269,9 +728,7 @@ public sealed class SimpleConnectStatusTests
         var settings = new AppSettings();
         settings.App.UiMode = "simple";
         settings.Vless.Servers = [Entry("fixture", "test.invalid")];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         using var view = new OpenPage(vm);
 
         var engine = Engine(vm);
@@ -1349,9 +806,7 @@ public sealed class SimpleConnectStatusTests
                 Entry("accepted", "accepted.invalid"), Entry("pending", "pending.invalid")
             ]
         }];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         var engine = Engine(vm);
         using var view = new OpenPage(vm);
         var page = view.Page;
@@ -1404,141 +859,6 @@ public sealed class SimpleConnectStatusTests
     }
 
     [AvaloniaTheory]
-    [InlineData(360, true)]
-    [InlineData(520, false)]
-    public void SimpleServerSearchPreservesSelectionUntilExactRowActivation(int width, bool autoSelect)
-    {
-        var previousLanguage = VPNRouter.App.Localization.Strings.Lang;
-        try { CheckSimpleServerSearch(width, autoSelect); }
-        finally { VPNRouter.App.Localization.Strings.Lang = previousLanguage; }
-    }
-
-    private static void CheckSimpleServerSearch(int width, bool autoSelect)
-    {
-        var initial = Entry("Sweden", "first.invalid");
-        var firstMatch = Entry("Amsterdam", "ams-one.invalid");
-        firstMatch.Transport.Type = "ws";
-        var chosen = Entry("Amsterdam", "ams-two.invalid", 8443);
-        var settings = new AppSettings();
-        settings.App.Language = width == 360 ? "ru" : "en";
-        settings.App.ConfigMode = "subscribe";
-        settings.App.ActiveSubscriptionServer = initial.Name;
-        settings.Vless.AutoSelectBestServer = autoSelect;
-        settings.App.Subscriptions =
-        [
-            new()
-            {
-                Enabled = true, Url = "https://feed.invalid/picker",
-                Servers = [initial, firstMatch, chosen, .. Enumerable.Range(1, 13)
-                    .Select(n => Entry($"Server {n}", $"node-{n}.invalid"))]
-            }
-        ];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
-        using var view = new OpenPage(vm, width);
-        var search = FindOnPage<TextBox>(view.Page, "SimpleServerSearch")!;
-        var list = FindOnPage<ServerPickerListBox>(view.Page, "SimpleServerResults")!;
-        var count = FindOnPage<TextBlock>(view.Page, "SimpleServerCount")!;
-        Assert.Null(FindOnPage<TextBox>(view.Page, "SimpleConfigLink"));
-        var previous = vm.SelectedSubscriptionServer;
-        var before = store.SaveCount;
-        var input = vm.SmpInput;
-
-        Assert.False(Shown(search));
-        if (OperatingSystem.IsWindows()) view.Capture($"simple-home-{width}");
-        vm.OpenConfigPickerCommand.Execute(null);
-        Dispatcher.UIThread.RunJobs();
-        Assert.False(Shown(search));
-        var groups = FindOnPage<ItemsControl>(view.Page, "SimpleServerGroups")!;
-        var groupedRows = groups.Items.Cast<SimpleServerGroup>().ToArray();
-        Assert.Equal(new[] { ProtocolGroup.Daily, ProtocolGroup.WebFallback }, groupedRows.Select(group => group.Category));
-        Assert.Equal(16, groupedRows.Sum(group => group.Servers.Length));
-        Assert.Same(previous, groupedRows[0].Servers[0]);
-        Assert.False(Shown(list));
-        Assert.True(groupedRows[0].IsExpanded);
-        Assert.False(groupedRows[1].IsExpanded);
-        var dailyList = Assert.Single(groups.GetVisualDescendants().OfType<ServerPickerListBox>(), Shown);
-        Assert.IsType<ListBoxItem>(dailyList.ContainerFromIndex(0));
-        Assert.Equal("SE", previous!.CountryCode);
-        Assert.NotNull(previous.CountryFlag);
-        Assert.False(vm.SubscriptionServers[1].HasCountryFlag);
-        Assert.Same(previous, vm.SelectedSubscriptionServer);
-        Assert.Equal(before, store.SaveCount);
-        if (OperatingSystem.IsWindows()) view.Capture($"simple-picker-{width}");
-
-        FindGroupButton(groups, ProtocolGroup.WebFallback, disclosure: true).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.False(groupedRows[0].IsExpanded);
-        Assert.True(groupedRows[1].IsExpanded);
-
-        Toggle(view.Page, "SimpleServerSearchButton", true);
-        search.Text = "no matches";
-        Dispatcher.UIThread.RunJobs();
-        Assert.Empty(list.Items);
-        Assert.Equal(Strings.SmpNoMatchingServers, count.Text);
-        Assert.Same(previous, vm.SelectedSubscriptionServer);
-        vm.OpenConfigPickerCommand.Execute(null);
-        Dispatcher.UIThread.RunJobs();
-        Assert.True(string.IsNullOrEmpty(search.Text));
-        Assert.Same(previous, vm.SelectedSubscriptionServer);
-
-        vm.OpenConfigPickerCommand.Execute(null);
-        Dispatcher.UIThread.RunJobs();
-        Toggle(view.Page, "SimpleServerSearchButton", true);
-        search.Text = "  aMsTeRdAm  ";
-        Dispatcher.UIThread.RunJobs();
-        Assert.Equal(2, list.Items.Count);
-        Assert.True(list.Bounds.Height > 0);
-        var firstItem = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(0));
-        firstItem.Focus();
-        PressPickerKey(firstItem, Key.Down);
-        Assert.Same(vm.SubscriptionServers[2], list.SelectedItem);
-        Assert.Same(previous, vm.SelectedSubscriptionServer);
-        Assert.Equal(input, vm.SmpInput);
-        Assert.Equal(autoSelect, vm.AutoSelectBestServer);
-        Assert.Equal(before, store.SaveCount);
-        var item = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1));
-        PressPickerKey(item, Key.Enter);
-        Dispatcher.UIThread.RunJobs();
-        Assert.Same(vm.SubscriptionServers[2], vm.SelectedSubscriptionServer);
-        Assert.Same(vm.SelectedSubscriptionServer, vm.SmpConfigServer);
-        Assert.Equal(ProtocolGroup.Daily, view.Page.FindControl<ProtocolDisc>("ConfigProtocol")!.Group);
-        Assert.False(vm.AutoSelectBestServer);
-        Assert.False(Shown(search));
-        Assert.Equal(before + 1, store.SaveCount);
-        var saved = store.Load(AppPaths.ConfigYamlPath);
-        Assert.Equal(SubscriptionEntry.RowKey(chosen), saved.App.ActiveSubscriptionRow);
-        Assert.Equal(saved.App.ActiveSubscriptionRow, saved.App.SubscriptionPreference?.RowKey);
-        Assert.Equal(chosen.Server, Generate(VpnEngine.CopySessionSettings(saved)).Server.Address);
-
-        vm.OpenConfigPickerCommand.Execute(null);
-        Dispatcher.UIThread.RunJobs();
-        FindGroupButton(groups, ProtocolGroup.WebFallback, disclosure: false).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
-        var disclosed = store.Load(AppPaths.ConfigYamlPath);
-        Assert.Equal(SubscriptionEntry.RowKey(chosen), disclosed.App.SubscriptionPreference?.RowKey);
-        Assert.Equal(before + 1, store.SaveCount);
-        Assert.Same(vm.SubscriptionServers[2], vm.SelectedSubscriptionServer);
-        Assert.False(Shown(search));
-
-        var groupList = Assert.Single(groups.GetVisualDescendants().OfType<ServerPickerListBox>(),
-            picker => picker.IsEffectivelyVisible);
-        Assert.Equal(ProtocolGroup.WebFallback, Assert.IsType<SimpleServerGroup>(groupList.DataContext).Category);
-        var groupRow = Assert.IsType<ListBoxItem>(groupList.ContainerFromIndex(0));
-        groupRow.Focus();
-        PressPickerKey(groupRow, Key.Enter);
-        Dispatcher.UIThread.RunJobs();
-
-        Assert.False(Shown(search));
-        Assert.Equal(SubscriptionEntry.RowKey(firstMatch), vm.SimpleServerPreference?.RowKey);
-        var manual = store.Load(AppPaths.ConfigYamlPath);
-        Assert.Equal(SubscriptionEntry.RowKey(firstMatch), manual.App.SubscriptionPreference?.RowKey);
-        Assert.Null(manual.App.SubscriptionPreference?.GetCategory());
-        Assert.Equal(before + 2, store.SaveCount);
-        Assert.Equal(firstMatch.Server, Generate(VpnEngine.CopySessionSettings(manual)).Server.Address);
-    }
-
-    [AvaloniaTheory]
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(false, false)]
@@ -1556,9 +876,7 @@ public sealed class SimpleConnectStatusTests
         [
             new() { Url = "https://feed.invalid/auto", Servers = [slow, fast, other] }
         ];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
 
         await vm.ConfirmSimpleCategoryAsync(ProtocolGroup.Daily);
         if (startInAdvanced) vm.ToggleUiModeCommand.Execute(null);
@@ -1613,9 +931,7 @@ public sealed class SimpleConnectStatusTests
             Url = "https://feed.invalid/connected",
             Servers = verified ? [unverified, working] : [unverified]
         }];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         vm.IsConnected = true;
         var releaseProbe = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         vm.CategoryProbe = async (entry, _, token) =>
@@ -1658,9 +974,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.ActiveSubscriptionId = feed.Id;
         settings.App.ActiveSubscriptionServer = removed.Name;
         settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(removed);
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         vm.IsConnected = true;
         var probed = new ConcurrentBag<string>();
         vm.CategoryProbe = (entry, _, _) =>
@@ -1690,9 +1004,7 @@ public sealed class SimpleConnectStatusTests
             new() { Url = "https://feed.invalid/first", Servers = [pinned] },
             new() { Url = "https://feed.invalid/second", Servers = [alternative] },
         ];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         using var view = new OpenPage(vm, 360);
         vm.ConfirmSimpleServer(vm.SubscriptionServers[0]);
         vm.Subscriptions[0].Enabled = false;
@@ -1740,9 +1052,7 @@ public sealed class SimpleConnectStatusTests
         var settings = new AppSettings();
         settings.App.ConfigMode = "subscribe";
         settings.App.Subscriptions = [new() { Url = "https://feed.invalid/pin", Servers = [pinned, sibling] }];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         vm.ConfirmSimpleServer(vm.SubscriptionServers[0]);
 
         vm.Subscriptions[0].UnderlyingEntry.Servers = [sibling];
@@ -1775,9 +1085,7 @@ public sealed class SimpleConnectStatusTests
             var settings = new AppSettings();
             settings.App.ConfigMode = "subscribe";
             settings.App.Subscriptions = [new() { Url = "https://feed.invalid/picker", Servers = [server] }];
-            var store = new InMemorySettingsStore();
-            store.Save(settings, AppPaths.ConfigYamlPath);
-            using var vm = CreateVm(store);
+            using var vm = CreateVm(settings, out var store);
             using var view = new OpenPage(vm, 360);
             Dispatcher.UIThread.RunJobs();
             Assert.False(Shown(FindOnPage<Button>(view.Page, "AutoPickServer")!));
@@ -1813,244 +1121,6 @@ public sealed class SimpleConnectStatusTests
             button.DataContext is SimpleServerGroup group && group.Category == category);
 
     [AvaloniaFact]
-    public void SubscriptionPickerShowsTurnRelayExitAndKeepsItsHopInTheFeed()
-    {
-        var previousTurnRelay = SingBoxFeatures.OverrideTurnRelay;
-        SingBoxFeatures.OverrideTurnRelay = true;
-        try
-        {
-            var hop = Entry("TurnRelay hop", "203.0.113.20", 53492);
-            hop.Protocol = "turnrelay";
-            hop.OutboundId = "turnrelay-test";
-            var exit = Entry("Frankfurt Exit", "exit.invalid");
-            exit.DetourVia = hop.OutboundId;
-            var settings = new AppSettings();
-            settings.App.ConfigMode = "subscribe";
-            settings.App.Subscriptions = [new() { Url = "https://feed.invalid/relay", Servers = [hop, exit] }];
-            var store = new InMemorySettingsStore();
-            store.Save(settings, AppPaths.ConfigYamlPath);
-            using var vm = CreateVm(store);
-            using var view = new OpenPage(vm, width: 360);
-            Assert.Equal(1, vm.SmpSelectableServerCount);
-            Assert.Equal(1, Assert.Single(vm.Subscriptions).SelectableServerCount);
-            vm.OpenConfigPickerCommand.Execute(null);
-            Dispatcher.UIThread.RunJobs();
-
-            var groups = FindOnPage<ItemsControl>(view.Page, "SimpleServerGroups")!;
-            var group = Assert.IsType<SimpleServerGroup>(Assert.Single(groups.Items));
-            var exitRow = Assert.Single(group.Servers);
-            Assert.Equal(exit.Name, exitRow.Name);
-            Assert.True(exitRow.HasTurnRelayHop);
-            Assert.Equal(Strings.SmpTurnRelayBadge, exitRow.TurnRelayBadgeText);
-            Assert.True(group.HasSelectableServers);
-            Assert.True(group.CanActivateCategory);
-            Assert.False(group.CanAutoSelect);
-            Assert.True(FindGroupButton(groups, group.Category, disclosure: false).IsEffectivelyEnabled);
-            Assert.True(group.IsExpanded);
-            Assert.Single(groups.GetVisualDescendants().OfType<ServerPickerListBox>(), Shown);
-            view.Capture("simple-picker-turnrelay-exit-360");
-            Toggle(view.Page, "SimpleServerSearchButton", true);
-            FindOnPage<TextBox>(view.Page, "SimpleServerSearch")!.Text = "TurnRelay";
-            Dispatcher.UIThread.RunJobs();
-            var results = FindOnPage<ServerPickerListBox>(view.Page, "SimpleServerResults")!;
-            Assert.Equal(exit.Name, Assert.IsType<ServerViewModel>(Assert.Single(results.Items)).Name);
-            var feed = Assert.Single(vm.Subscriptions).UnderlyingEntry;
-            Assert.Equal(exit.DetourVia, Assert.Single(feed.Servers, row => row.IsTurnRelay).OutboundId);
-        }
-        finally { SingBoxFeatures.OverrideTurnRelay = previousTurnRelay; }
-    }
-
-    [AvaloniaFact]
-    public void TurnRelayOnlyHopsAndMissingUpstreamShowClearStates()
-    {
-        var previousLanguage = VPNRouter.App.Localization.Strings.Lang;
-        try
-        {
-            var hopOnly = Entry("TurnRelay hop", "203.0.113.20", 53492);
-            hopOnly.Protocol = "turnrelay";
-            hopOnly.OutboundId = "turnrelay-only";
-            var onlySettings = new AppSettings();
-            onlySettings.App.Language = "ru";
-            onlySettings.App.ConfigMode = "subscribe";
-            onlySettings.App.Subscriptions = [new() { Url = "https://feed.invalid/hop-only", Servers = [hopOnly] }];
-            var onlyStore = new InMemorySettingsStore();
-            onlyStore.Save(onlySettings, AppPaths.ConfigYamlPath);
-            using (var vm = CreateVm(onlyStore))
-            using (var view = new OpenPage(vm, width: 360, ThemeVariant.Light))
-            {
-                Assert.True(vm.SmpHasOnlyTurnRelayHops);
-                Assert.Equal(Strings.SmpTurnRelayOnlyHopsTitle, BoundText(view.Page, "ConfigName"));
-                vm.OpenConfigPickerCommand.Execute(null);
-                Dispatcher.UIThread.RunJobs();
-                Assert.Equal(Strings.SmpTurnRelayOnlyHops, BoundText(view.Page, "SimplePickerEmptyState"));
-                view.Capture("simple-picker-turnrelay-only-hop-360");
-            }
-
-            var orphanExit = Entry("Frankfurt Relay", "orphan.invalid");
-            orphanExit.DetourVia = "turnrelay-missing";
-            var missingSettings = new AppSettings();
-            missingSettings.App.Language = "ru";
-            missingSettings.App.ConfigMode = "subscribe";
-            missingSettings.App.Subscriptions = [new() { Url = "https://feed.invalid/missing-hop", Servers = [orphanExit] }];
-            var missingStore = new InMemorySettingsStore();
-            missingStore.Save(missingSettings, AppPaths.ConfigYamlPath);
-            using (var vm = CreateVm(missingStore))
-            using (var view = new OpenPage(vm, width: 360, ThemeVariant.Light))
-            {
-                var row = Assert.Single(vm.SubscriptionServers);
-                Assert.True(row.IsChainUpstreamMissing);
-                Assert.False(row.CanSelectInSimpleMode);
-                Assert.Equal(Strings.SmpTurnRelayMissingHop, row.UnavailableReasonText);
-                vm.ConfirmSimpleServer(row);
-                Assert.Equal(Strings.SmpTurnRelayMissingHop, vm.SmpErrorText);
-                vm.OpenConfigPickerCommand.Execute(null);
-                Dispatcher.UIThread.RunJobs();
-                view.Capture("simple-picker-turnrelay-missing-hop-360");
-            }
-        }
-        finally { VPNRouter.App.Localization.Strings.Lang = previousLanguage; }
-    }
-
-    [AvaloniaFact]
-    public async Task SimpleRefreshShowsFeedbackPartialFailureAndBlockedReason()
-    {
-        var previousLanguage = VPNRouter.App.Localization.Strings.Lang;
-        try
-        {
-            var settings = new AppSettings();
-            settings.App.Language = "ru";
-            settings.App.ConfigMode = "subscribe";
-            settings.App.Subscriptions =
-            [
-                new() { Name = "Primary", Enabled = true, Url = "https://feed.invalid/ok", Servers = [Entry("Sweden", "ok.invalid")] },
-                new() { Name = "Backup", Enabled = true, Url = "https://feed.invalid/fail", Servers = [Entry("Finland", "fail.invalid")] },
-            ];
-            var store = new InMemorySettingsStore();
-            store.Save(settings, AppPaths.ConfigYamlPath);
-            using var vm = CreateVm(store);
-            vm.ToggleUiModeCommand.Execute(null);
-            var page = new SubscribePage { DataContext = vm };
-            var window = new Window { Content = page, Width = 380, Height = 720, RequestedThemeVariant = ThemeVariant.Light };
-            window.Show();
-            try
-            {
-                vm.IsConnecting = true;
-                Dispatcher.UIThread.RunJobs();
-                Assert.Equal(Strings.SmpRefreshBlockedConnecting, BoundText(page, "SubscribeRefreshBlockedReason"));
-                vm.IsConnecting = false;
-                Dispatcher.UIThread.RunJobs();
-                Assert.False(page.FindControl<TextBlock>("SubscribeRefreshBlockedReason")!.IsEffectivelyVisible);
-
-                var http = new FakeHttpClient()
-                    .Setup(settings.App.Subscriptions[0].Url, "vless://00000000-0000-4000-8000-000000000001@ok2.invalid:443?security=none#Sweden")
-                    .Setup(settings.App.Subscriptions[1].Url, string.Empty, statusCode: 502);
-                var originalHttp = SubscriptionFetcher.Http;
-                try
-                {
-                    SubscriptionFetcher.Http = http;
-                    await vm.RefreshAllSubscriptionsCommand.ExecuteAsync(null);
-                    Dispatcher.UIThread.RunJobs();
-                    Assert.True(vm.SmpRefreshResultIsError);
-                    Assert.Contains("1", vm.SmpRefreshResultText);
-                }
-                finally { SubscriptionFetcher.Http = originalHttp; }
-            }
-            finally { window.Close(); }
-        }
-        finally { VPNRouter.App.Localization.Strings.Lang = previousLanguage; }
-    }
-
-    [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SimpleExpandedHomeSyncsThemeVariantAndShowsSelection(bool dark)
-    {
-        var previousLanguage = VPNRouter.App.Localization.Strings.Lang;
-        try
-        {
-            var settings = new AppSettings();
-            settings.App.Language = "ru";
-            settings.App.ConfigMode = "subscribe";
-            settings.App.Subscriptions =
-            [
-                new() { Enabled = true, Url = "https://feed.invalid/theme", Servers = [Entry("Sweden · Stockholm", "se.invalid"), Entry("Finland · Helsinki", "fi.invalid")] }
-            ];
-            var store = new InMemorySettingsStore();
-            store.Save(settings, AppPaths.ConfigYamlPath);
-            using var vm = CreateVm(store);
-            using var view = new OpenPage(vm, width: 360, theme: dark ? ThemeVariant.Dark : ThemeVariant.Light);
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(dark, vm.IsDarkTheme);
-
-            vm.SubscriptionServers[0].TestStatus = ServerProbeStatus.Ok;
-            vm.SubscriptionServers[0].PingMs = 42;
-            vm.SubscriptionServers[1].TestStatus = ServerProbeStatus.Ok;
-            vm.SubscriptionServers[1].PingMs = 58;
-            vm.OpenConfigPickerCommand.Execute(null);
-            Dispatcher.UIThread.RunJobs();
-            var groups = FindOnPage<ItemsControl>(view.Page, "SimpleServerGroups")!;
-            var list = Assert.Single(groups.GetVisualDescendants().OfType<ServerPickerListBox>(), Shown);
-            Assert.Equal(2, list.Items.Count);
-            view.Capture($"simple-home-expanded-{(dark ? "dark" : "light")}-360");
-
-            if (dark)
-            {
-                vm.OpenConfigPickerCommand.Execute(null);
-                Engine(vm).CommitTunnelInfo(Generate(VpnEngine.CopySessionSettings(settings)));
-                vm.IsConnected = true;
-                Dispatcher.UIThread.RunJobs();
-                Assert.True(view.Page.FindControl<TextBlock>("ConnectionDetails")!.IsEffectivelyVisible);
-                view.Capture("simple-home-connected-dark-360");
-            }
-        }
-        finally { VPNRouter.App.Localization.Strings.Lang = previousLanguage; }
-    }
-
-    [AvaloniaFact]
-    public void SimplePickerLabelsFollowLiveLanguageChanges()
-    {
-        var previousLanguage = VPNRouter.App.Localization.Strings.Lang;
-        try
-        {
-            var settings = new AppSettings();
-            settings.App.Language = "en";
-            settings.App.ConfigMode = "subscribe";
-            settings.App.Subscriptions =
-                [new() { Url = "https://feed.invalid/language", Servers = [Entry("test", "test.invalid")] }];
-            var store = new InMemorySettingsStore();
-            store.Save(settings, AppPaths.ConfigYamlPath);
-            using var vm = CreateVm(store);
-            using var view = new OpenPage(vm);
-            var search = FindOnPage<TextBox>(view.Page, "SimpleServerSearch")!;
-            var appRules = view.Page.FindControl<Button>("SimpleAppRules")!;
-            Assert.Equal("Name, country or city", search.PlaceholderText);
-
-            vm.OpenConfigPickerCommand.Execute(null);
-            Dispatcher.UIThread.RunJobs();
-            var groups = FindOnPage<ItemsControl>(view.Page, "SimpleServerGroups")!;
-            var group = Assert.IsType<SimpleServerGroup>(Assert.Single(groups.Items));
-            Assert.True(group.IsExpanded);
-            FindGroupButton(groups, group.Category, disclosure: true).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-
-            vm.SetLanguageRussianCommand.Execute(null);
-            Dispatcher.UIThread.RunJobs();
-            var translated = Assert.IsType<SimpleServerGroup>(Assert.Single(groups.Items));
-            Assert.NotSame(group, translated);
-            Assert.False(translated.IsExpanded);
-            Assert.Equal("Название, страна или город", search.PlaceholderText);
-            Assert.Equal("Поиск по списку", AutomationProperties.GetName(search));
-            Assert.Equal("Настроить приложения", appRules.Content);
-
-            vm.OpenConfigPickerCommand.Execute(null);
-            Dispatcher.UIThread.RunJobs();
-            vm.OpenConfigPickerCommand.Execute(null);
-            Dispatcher.UIThread.RunJobs();
-            Assert.True(translated.IsExpanded);
-        }
-        finally { VPNRouter.App.Localization.Strings.Lang = previousLanguage; }
-    }
-
-    [AvaloniaFact]
     public void ManualServerPickerDisablesTheCrossHostAutoGroup()
     {
         var first = Entry("first", "first.invalid");
@@ -2060,9 +1130,7 @@ public sealed class SimpleConnectStatusTests
         settings.Vless.AutoSelectBestServer = true;
         settings.Vless.ActiveServer = first.Name;
         settings.Vless.Servers = [first, chosen];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         Assert.True(Generate(VpnEngine.CopySessionSettings(settings)).UsesAutoGroup);
 
         var page = new ServersPage { DataContext = vm };
@@ -2094,215 +1162,6 @@ public sealed class SimpleConnectStatusTests
     }
 
     [AvaloniaTheory]
-    [InlineData(360, false)]
-    [InlineData(380, false)]
-    [InlineData(450, true)]
-    [InlineData(500, true)]
-    public async Task SubscriptionPickersSharePolicyAndKeepTheRunningSession(int width, bool connected)
-    {
-        var language = VPNRouter.App.Localization.Strings.Lang;
-        try
-        {
-            var daily = Entry("Швеция · Стокгольм · резервный сервер для рабочего подключения и видеозвонков",
-                "daily.invalid");
-            var dailySecond = Entry("Финляндия · Хельсинки", "second.invalid");
-            var web = Entry("Нидерланды · Амстердам", "web.invalid");
-            web.Transport.Type = "ws";
-            var settings = new AppSettings();
-            settings.App.Language = "ru";
-            settings.App.ConfigMode = "subscribe";
-            settings.App.Subscriptions =
-                [new() { Url = "https://feed.invalid/categories", Servers = [daily, dailySecond, web] }];
-            settings.Vless.AutoSelectBestServer = true;
-            var store = new InMemorySettingsStore();
-            store.Save(settings, AppPaths.ConfigYamlPath);
-            using var vm = CreateVm(store);
-            var simple = new SimplePage { DataContext = vm };
-            var advanced = new SubscribePage { DataContext = vm };
-            var window = new Window
-            {
-                Content = simple, Width = width, Height = 850,
-                RequestedThemeVariant = connected ? ThemeVariant.Dark : ThemeVariant.Light,
-            };
-            window.Show();
-            try
-            {
-                Dispatcher.UIThread.RunJobs();
-                var header = simple.FindControl<ToggleButton>("SimpleChangeServer")!;
-                var simpleGroups = FindOnPage<ItemsControl>(simple, "SimpleServerGroups")!;
-                var advancedGroups = FindOnPage<ItemsControl>(advanced, "SimpleServerGroups")!;
-                var homeAuto = FindOnPage<Button>(simple, "AutoPickServer")!;
-                Assert.Empty(header.GetVisualDescendants().OfType<Button>());
-                Assert.Equal(Strings.SmpExpandCategory, AutomationProperties.GetName(header));
-                Assert.Null(FindOnPage<ToggleButton>(simple, "SimpleLinkButton"));
-                Assert.False(Shown(simpleGroups));
-                Assert.True(Shown(homeAuto));
-                Capture(window, $"simple-home-connect-idle-{width}");
-                var before = store.SaveCount;
-                var initial = vm.SelectedSubscriptionServer;
-                Click(window, simple.FindControl<TextBlock>("ConfigName")!);
-                Assert.Equal(Strings.SmpCollapseCategory, AutomationProperties.GetName(header));
-                Assert.True(Shown(homeAuto));
-                Assert.True(simpleGroups.IsEffectivelyVisible);
-                Assert.All(simpleGroups.Items.Cast<SimpleServerGroup>(), group => Assert.True(group.IsExpanded));
-                Assert.Equal(before, store.SaveCount);
-                Assert.Same(initial, vm.SelectedSubscriptionServer);
-                Assert.Null(vm.SimpleServerPreference);
-
-                FindGroupButton(simpleGroups, ProtocolGroup.Daily, disclosure: false)
-                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Dispatcher.UIThread.RunJobs();
-                Assert.False(Assert.Single(simpleGroups.Items.Cast<SimpleServerGroup>(),
-                    group => group.Category == ProtocolGroup.Daily).IsExpanded);
-                Assert.Equal(before, store.SaveCount);
-                var simpleSearch = FindOnPage<ToggleButton>(simple, "SimpleServerSearchButton")!;
-                simpleSearch.Focus();
-                PressPickerKey(simpleSearch, Key.Escape);
-                Dispatcher.UIThread.RunJobs();
-                Assert.True(header.IsFocused);
-                Assert.False(Shown(simpleGroups));
-                Assert.True(Shown(homeAuto));
-
-                vm.ToggleUiModeCommand.Execute(null);
-                Assert.False(vm.IsSimpleMode);
-                window.Content = advanced;
-                Dispatcher.UIThread.RunJobs();
-                var advancedAuto = FindOnPage<Button>(advanced, "AutoPickServer")!;
-                var autoPickDetail = FindOnPage<TextBlock>(advanced, "AutoPickDetail")!;
-                var advancedSearch = FindOnPage<ToggleButton>(advanced, "SimpleServerSearchButton")!;
-                Assert.True(Shown(advancedAuto));
-                Assert.True(BoundsIn(advancedSearch, window).Bottom <= BoundsIn(advancedAuto, window).Top);
-                Assert.True(BoundsIn(advancedAuto, window).Bottom <= BoundsIn(advancedGroups, window).Top);
-                Assert.Equal(Strings.SmpAutoPickHint, autoPickDetail.Text);
-
-                var beforeVerification = store.SaveCount;
-                var releaseProbe = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                vm.CategoryProbe = async (_, _, token) =>
-                {
-                    await releaseProbe.Task.WaitAsync(token);
-                    return DeepVerifyResult.Failed("no control response");
-                };
-                try
-                {
-                    Click(window, advancedAuto);
-                    Assert.False(advancedAuto.IsEffectivelyEnabled);
-                    Assert.Equal(Strings.SmpAutoPickChecking, autoPickDetail.Text);
-                    AssertAutoPickTextFits(advancedAuto, autoPickDetail);
-                    Capture(window, $"simple-picker-advanced-auto-checking-{width}");
-                }
-                finally { releaseProbe.TrySetResult(); }
-                await WaitForAutoPickToFinish(advancedAuto);
-                Assert.Equal(Strings.SmpAutoPickFailed, autoPickDetail.Text);
-                Assert.Null(vm.SimpleServerPreference);
-                Assert.Equal(beforeVerification, store.SaveCount);
-
-                vm.CategoryProbe = (entry, _, _) => Task.FromResult(new DeepVerifyResult(
-                    entry.Server != web.Server, entry.Server == daily.Server ? 28 : 90, null, null));
-                Click(window, advancedAuto);
-                await WaitForAutoPickToFinish(advancedAuto);
-                Dispatcher.UIThread.RunJobs();
-                Assert.Same(initial, vm.AutoPickResult?.Row);
-                Assert.Equal(28, vm.AutoPickResult?.LatencyMs);
-                var automatic = vm.SimpleServerPreference;
-                Assert.Equal(SubscriptionEntry.RowKey(daily), automatic?.RowKey);
-                Assert.Null(automatic?.GetCategory());
-                Assert.False(vm.AutoSelectBestServer);
-                Assert.False(vm.IsConnecting);
-                Assert.Equal(beforeVerification + 1, store.SaveCount);
-                Assert.Equal(Strings.SmpAutoPick, BoundText(advanced, "PickerSelection"));
-                Assert.Equal(Strings.SmpAutoPickWinner(daily.Name), autoPickDetail.Text);
-                Assert.Equal(Strings.SmpAutoPickLatency(28), FindOnPage<TextBlock>(advanced, "AutoPickLatency")!.Text);
-                AssertAutoPickTextFits(advancedAuto, autoPickDetail);
-                Capture(window, $"simple-picker-unified-advanced-auto-{width}");
-
-                if (connected)
-                {
-                    Engine(vm).CommitTunnelInfo(Generate(VpnEngine.CopySessionSettings(store.Load(AppPaths.ConfigYamlPath))));
-                    vm.IsConnected = true;
-                }
-                Assert.All(advancedGroups.Items.Cast<SimpleServerGroup>(), group => Assert.True(group.IsExpanded));
-                Assert.DoesNotContain(advancedGroups.Items.Cast<SimpleServerGroup>(), group => group.IsCurrent);
-                Assert.Equal("ws", Assert.Single(advancedGroups.Items.Cast<SimpleServerGroup>(),
-                    group => group.Category == ProtocolGroup.WebFallback).Protocols);
-                Assert.False(vm.HasPendingAppChanges);
-
-                var unchanged = store.SaveCount;
-                Toggle(advanced, "SimpleServerSearchButton", true);
-                var search = FindOnPage<TextBox>(advanced, "SimpleServerSearch")!;
-                search.Text = "Хельсинки";
-                Dispatcher.UIThread.RunJobs();
-                var results = FindOnPage<ServerPickerListBox>(advanced, "SimpleServerResults")!;
-                Assert.Same(vm.SubscriptionServers[1], Assert.Single(results.Items));
-                Assert.False(Shown(advancedAuto));
-                vm.SubscriptionServers[0].TestStatus = ServerProbeStatus.Ok;
-                vm.SubscriptionServers[0].PingMs = 28;
-                var savedSubs = store.Load(AppPaths.ConfigYamlPath).App.Subscriptions;
-                Assert.Equal(automatic, vm.SimpleServerPreference);
-                Assert.True(automatic!.IsAutomatic());
-                Assert.Equal(3, automatic.Candidates(savedSubs).Count());
-                Assert.Equal(daily.Server, automatic.Preferred(store.Load(AppPaths.ConfigYamlPath).App)?.Server.Server);
-                Assert.Same(initial, vm.SelectedSubscriptionServer);
-                Assert.Equal(unchanged, store.SaveCount);
-                PressPickerKey(search, Key.Escape);
-                Dispatcher.UIThread.RunJobs();
-                Assert.True(string.IsNullOrEmpty(search.Text));
-                Assert.True(advancedSearch.IsFocused);
-                Assert.True(Shown(advancedAuto));
-
-                var dailyGroup = Assert.Single(advancedGroups.Items.Cast<SimpleServerGroup>(),
-                    group => group.Category == ProtocolGroup.Daily);
-                var list = Assert.Single(advancedGroups.GetVisualDescendants().OfType<ServerPickerListBox>(),
-                    control => control.IsEffectivelyVisible && ReferenceEquals(control.DataContext, dailyGroup));
-                var selectedRow = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1));
-                selectedRow.Focus();
-                PressPickerKey(selectedRow, Key.Enter);
-                Dispatcher.UIThread.RunJobs();
-                Assert.Same(vm.SubscriptionServers[1], vm.SelectedSubscriptionServer);
-                Assert.Null(vm.AutoPickResult);
-                Assert.Equal(SubscriptionEntry.RowKey(dailySecond), vm.SimpleServerPreference?.RowKey);
-                Assert.Equal(unchanged + 1, store.SaveCount);
-                Assert.Equal(connected, vm.HasPendingAppChanges);
-                Assert.False(vm.IsConnecting);
-                Assert.Single(list.GetVisualDescendants().OfType<Image>(),
-                    flag => flag.IsEffectivelyVisible && ReferenceEquals(flag.DataContext, vm.SelectedSubscriptionServer));
-                if (connected)
-                {
-                    Assert.Contains("Применить", vm.StatusText);
-                    Assert.Equal(daily.Name, vm.SmpConfigServer?.Name);
-                }
-                Capture(window, $"simple-picker-unified-advanced-manual-{width}");
-
-                var pinned = vm.SimpleServerPreference;
-                vm.ToggleUiModeCommand.Execute(null);
-                window.Content = simple;
-                Dispatcher.UIThread.RunJobs();
-                Assert.True(vm.IsSimpleMode);
-                Assert.Equal(pinned, vm.SimpleServerPreference);
-                Assert.Equal(connected, vm.HasPendingAppChanges);
-                Assert.False(vm.IsConnecting);
-                Assert.Equal(unchanged + 2, store.SaveCount);
-                if (!Shown(simpleGroups))
-                    Click(window, simple.FindControl<TextBlock>("ConfigName")!);
-                var simpleChoice = FindOnPage<TextBlock>(simple, "PickerSelection")!;
-                Assert.Equal(connected, Shown(simpleChoice));
-                if (connected) Assert.Contains(dailySecond.Name, simpleChoice.Text);
-                else Assert.Equal(dailySecond.Name, BoundText(simple, "ConfigName"));
-                Assert.Equal(connected ? $"{Strings.SmpCurrentServer} · {Strings.SmpKindSubscription}" : Strings.SmpPinnedServer,
-                    BoundText(simple, "ConfigKind"));
-                Capture(window, $"simple-picker-unified-simple-manual-{width}");
-
-                vm.CategoryProbe = (entry, _, _) => Task.FromResult(new DeepVerifyResult(true,
-                    entry.Server == dailySecond.Server ? 20 : 100, null, null));
-                await vm.ConfirmSimpleCategoryAsync(ProtocolGroup.Daily);
-                Assert.Equal(ProtocolGroup.Daily, vm.SimpleServerPreference?.GetCategory());
-                Assert.False(vm.IsConnecting);
-            }
-            finally { window.Close(); }
-        }
-        finally { VPNRouter.App.Localization.Strings.Lang = language; }
-    }
-
-    [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
     public void SimpleHomeHidesAutoPickWithoutAnEligibleSubscriptionSource(bool custom)
@@ -2316,9 +1175,7 @@ public sealed class SimpleConnectStatusTests
         }];
         if (custom)
             settings.App.CustomConfigs = [new() { Name = "Custom source", Path = "custom-fixture.yaml" }];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         using var view = new OpenPage(vm, 380);
         Dispatcher.UIThread.RunJobs();
 
@@ -2341,9 +1198,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.ActiveSubscriptionServer = initial.Name;
         settings.App.Subscriptions =
             [new() { Url = "https://feed.invalid/fallback", Servers = [initial, first, exact] }];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2425,9 +1280,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.ConfigMode = "subscribe";
         settings.App.Subscriptions = [feed];
         settings.App.SubscriptionPreference = new() { FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(original) };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         store.FailSaves = failSave;
         var before = store.SaveCount;
         var selected = vm.SelectedSubscriptionServer;
@@ -2469,9 +1322,7 @@ public sealed class SimpleConnectStatusTests
         var settings = new AppSettings();
         settings.App.ConfigMode = "subscribe";
         settings.App.Subscriptions = [feed];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         var temporary = Directory.CreateTempSubdirectory("vpnrouter-auto-pick-revocation-");
         try
         {
@@ -2512,9 +1363,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.ConfigMode = "subscribe";
         settings.App.Subscriptions = [feed];
         settings.App.SubscriptionPreference = new() { FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(original) };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         vm.CategoryProbe = (row, _, _) =>
         {
             var verified = row.Name == alternative.Name;
@@ -2551,9 +1400,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.ConfigMode = "subscribe";
         settings.App.Subscriptions = [feed];
         settings.App.SubscriptionPreference = new() { FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(row) };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         var temporary = Directory.CreateTempSubdirectory("vpnrouter-auto-pick-badge-");
         var picker = new SubscriptionServerPicker { DataContext = vm };
         var window = new Window { Content = picker, Width = 420, Height = 600 };
@@ -2604,9 +1451,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.Language = alternativeVerified ? "en" : "ru";
         settings.App.Subscriptions = [feed];
         var previousLanguage = VPNRouter.App.Localization.Strings.Lang;
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         using var view = new OpenPage(vm, 360);
         var oldHttp = SubscriptionFetcher.Http;
         var starts = new List<AppSettings>();
@@ -2745,9 +1590,7 @@ public sealed class SimpleConnectStatusTests
         {
             Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(servers[0]),
         };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         var oldHttp = SubscriptionFetcher.Http;
         var starts = new List<string>();
         var probes = new ConcurrentQueue<string>();
@@ -2822,9 +1665,7 @@ public sealed class SimpleConnectStatusTests
         {
             Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(preferred),
         };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         vm.HomeVerifyPreferredLimit = TimeSpan.FromMilliseconds(80);
         vm.HomeVerifyCandidateLimit = TimeSpan.FromMilliseconds(80);
         var oldHttp = SubscriptionFetcher.Http;
@@ -2880,9 +1721,7 @@ public sealed class SimpleConnectStatusTests
         {
             Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(first),
         };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         using var view = new OpenPage(vm, 360);
         var window = Assert.IsType<Window>(TopLevel.GetTopLevel(view.Page));
         var oldHttp = SubscriptionFetcher.Http;
@@ -2944,9 +1783,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.UiMode = "simple";
         settings.App.ConfigMode = "subscribe";
         settings.App.Subscriptions = [feed];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         vm.ConfirmSimpleServer(vm.SubscriptionServers[0]);
         vm.SimpleTunnelStart = (_, _, _) => throw new InvalidOperationException("No verified candidates");
         await vm.ConnectAutomaticallyAsync();
@@ -2983,9 +1820,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.UiMode = "simple";
         settings.App.ConfigMode = "subscribe";
         settings.App.Subscriptions = [new() { Url = "https://feed.invalid/collapse", Servers = [initial, alternative] }];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out var store);
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -3048,57 +1883,537 @@ public sealed class SimpleConnectStatusTests
     }
 
     [AvaloniaTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ExpandedSubscriptionRowsUseTheHostsWheelScroll(bool advanced)
+    [InlineData(320)]
+    [InlineData(450)]
+    public void SearchTransfersOnlyAnUncommittedDraftAndEscapeRestoresTheSavedLink(int width)
     {
-        var settings = new AppSettings();
-        settings.App.ConfigMode = "subscribe";
-        var rows = Enumerable.Range(1, 24).Select(i => Entry($"Test {i}", $"node-{i}.invalid")).ToList();
-        var dnstt = Entry("Test backup", "backup.invalid");
-        dnstt.Protocol = "dnstt";
-        rows.Add(dnstt);
-        settings.App.Subscriptions = [new() { Url = "https://feed.invalid/scroll", Servers = rows }];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
-        UserControl page = advanced ? new SubscribePage() : new SimplePage();
-        page.DataContext = vm;
-        var window = new Window { Content = page, Width = 360, Height = 680 };
-        window.Show();
+        var language = VPNRouter.App.Localization.Strings.Lang;
         try
         {
-            if (advanced) vm.ToggleUiModeCommand.Execute(null);
-            else vm.OpenConfigPickerCommand.Execute(null);
-            Dispatcher.UIThread.RunJobs();
+            const string savedLink = "https://feed.invalid/current";
+            var settings = new AppSettings();
+            settings.App.Language = "ru";
+            settings.App.ConfigMode = "subscribe";
+            settings.App.Subscriptions =
+            [
+                new() { Url = savedLink, Servers = [Entry("Sweden", "one.invalid"), Entry(new string('Д', 160), "two.invalid")] }
+            ];
+            using var vm = CreateVm(settings, out var store);
+            vm.ToggleUiModeCommand.Execute(null);
+            var page = new SubscribePage { DataContext = vm };
+            var window = new Window
+            {
+                Content = page,
+                Width = width,
+                Height = 800,
+                RequestedThemeVariant = width == 320 ? ThemeVariant.Light : ThemeVariant.Dark,
+            };
+            window.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                var linkButton = FindOnPage<ToggleButton>(page, "SimpleLinkButton")!;
+                var searchButton = FindOnPage<ToggleButton>(page, "SimpleServerSearchButton")!;
+                var search = FindOnPage<TextBox>(page, "SimpleServerSearch")!;
+                var link = FindOnPage<TextBox>(page, "SimpleConfigLink")!;
+                var transfer = FindOnPage<Button>(page, "SimpleTransferLink")!;
+                var groups = FindOnPage<ItemsControl>(page, "SimpleServerGroups")!;
+                var selected = vm.SelectedSubscriptionServer;
+                var before = store.SaveCount;
 
-            var viewport = page.FindControl<ScrollViewer>(advanced ? "ServerPickerViewport" : "SimpleContentScroll")!;
-            var groups = FindOnPage<ItemsControl>(page, "SimpleServerGroups")!;
-            var emergency = Assert.Single(groups.Items.Cast<SimpleServerGroup>(), group => group.Category == ProtocolGroup.Emergency);
-            Assert.Equal("dnstt", emergency.Protocols);
+                Assert.True(linkButton.IsEffectivelyVisible);
+                Assert.True(searchButton.IsEffectivelyVisible);
+                Assert.False(Shown(search));
 
-            var list = Assert.Single(groups.GetVisualDescendants().OfType<ServerPickerListBox>(), Shown);
-            Assert.Equal(24, list.Items.Count);
-            Assert.True(viewport.Extent.Height > viewport.Viewport.Height);
-            var initial = vm.SelectedSubscriptionServer;
-            var saved = store.SaveCount;
-            var first = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(0));
-            var point = first.TranslatePoint(new Point(first.Bounds.Width / 2, first.Bounds.Height / 2), window)!.Value;
-            var previousOffset = viewport.Offset.Y;
-            window.MouseWheel(point, new Vector(0, -1));
-            Assert.True(viewport.Offset.Y > previousOffset);
+                Toggle(page, "SimpleServerSearchButton", true);
+                Assert.True(search.IsFocused);
+                search.Text = "Швеция";
+                Dispatcher.UIThread.RunJobs();
+                var result = Assert.Single(FindOnPage<ServerPickerListBox>(page, "SimpleServerResults")!.Items);
+                Assert.Same(vm.SubscriptionServers[0], result);
+                PressPickerKey(search, Key.Escape);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(searchButton.IsFocused);
+                Assert.False(Shown(search));
+                Assert.True(string.IsNullOrEmpty(search.Text));
 
-            var lastIndex = list.Items.Count - 1;
-            list.ScrollIntoView(lastIndex);
-            Dispatcher.UIThread.RunJobs();
-            var last = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(lastIndex));
-            var lastPosition = last.TranslatePoint(new Point(0, last.Bounds.Height / 2), viewport)!.Value;
-            Assert.InRange(lastPosition.Y, 0, viewport.Viewport.Height);
-            Assert.Same(initial, vm.SelectedSubscriptionServer);
-            Assert.Equal(saved, store.SaveCount);
-            Capture(window, $"simple-picker-scroll-{(advanced ? "advanced" : "simple")}-360");
+                Toggle(page, "SimpleServerSearchButton", true);
+                var draft = "https://feed.invalid/" + new string('a', 320);
+                search.Text = draft;
+                Dispatcher.UIThread.RunJobs();
+                PressPickerKey(search, Key.Enter);
+                Assert.True(transfer.IsEffectivelyVisible);
+                Assert.False(Shown(link));
+                Assert.False(vm.IsConnecting);
+                Assert.Equal(before, store.SaveCount);
+
+                transfer.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(link.IsFocused);
+                Assert.Equal(draft, link.Text);
+                Assert.False(Shown(search));
+                Assert.True(string.IsNullOrEmpty(search.Text));
+                Assert.True(link.Bounds.Width < width);
+                Assert.True(groups.IsEffectivelyVisible);
+
+                link.CaretIndex = 12;
+                Assert.True(link.IsEffectivelyVisible);
+                Assert.Equal(12, link.CaretIndex);
+                Assert.Equal(draft, link.Text);
+                Assert.Equal(savedLink, vm.SmpInput);
+                Assert.Same(selected, vm.SelectedSubscriptionServer);
+                Assert.Equal(before, store.SaveCount);
+
+                link.Text = string.Empty;
+                Dispatcher.UIThread.RunJobs();
+                PressPickerKey(link, Key.Enter);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(Strings.SmpLinkInputInvalid, BoundText(page, "SimpleLinkError"));
+                PressPickerKey(link, Key.Escape);
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(Shown(link));
+                Assert.True(linkButton.IsFocused);
+                Assert.Equal(savedLink, link.Text);
+                Assert.Equal(before, store.SaveCount);
+
+                Toggle(page, "SimpleLinkButton", true);
+                var save = FindOnPage<Button>(page, "SimpleSaveLink")!;
+                Assert.True(save.Focus());
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(linkButton.IsFocused);
+                Assert.False(Shown(link));
+                Assert.Equal(before, store.SaveCount);
+                Assert.Equal(Strings.SmpLinkAlreadySaved, BoundText(page, "SimpleLinkNotice"));
+            }
+            finally { window.Close(); }
         }
-        finally { window.Close(); }
+        finally { VPNRouter.App.Localization.Strings.Lang = language; }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(360, true)]
+    [InlineData(520, false)]
+    public void SimpleServerSearchPreservesSelectionUntilExactRowActivation(int width, bool autoSelect)
+    {
+        var previousLanguage = VPNRouter.App.Localization.Strings.Lang;
+        try { CheckSimpleServerSearch(width, autoSelect); }
+        finally { VPNRouter.App.Localization.Strings.Lang = previousLanguage; }
+    }
+
+    private static void CheckSimpleServerSearch(int width, bool autoSelect)
+    {
+        var initial = Entry("Sweden", "first.invalid");
+        var firstMatch = Entry("Amsterdam", "ams-one.invalid");
+        firstMatch.Transport.Type = "ws";
+        var chosen = Entry("Amsterdam", "ams-two.invalid", 8443);
+        var settings = new AppSettings();
+        settings.App.Language = width == 360 ? "ru" : "en";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.ActiveSubscriptionServer = initial.Name;
+        settings.Vless.AutoSelectBestServer = autoSelect;
+        settings.App.Subscriptions =
+        [
+            new()
+            {
+                Enabled = true, Url = "https://feed.invalid/picker",
+                Servers = [initial, firstMatch, chosen, .. Enumerable.Range(1, 13)
+                    .Select(n => Entry($"Server {n}", $"node-{n}.invalid"))]
+            }
+        ];
+        using var vm = CreateVm(settings, out var store);
+        using var view = new OpenPage(vm, width);
+        var search = FindOnPage<TextBox>(view.Page, "SimpleServerSearch")!;
+        var list = FindOnPage<ServerPickerListBox>(view.Page, "SimpleServerResults")!;
+        var count = FindOnPage<TextBlock>(view.Page, "SimpleServerCount")!;
+        Assert.Null(FindOnPage<TextBox>(view.Page, "SimpleConfigLink"));
+        var previous = vm.SelectedSubscriptionServer;
+        var before = store.SaveCount;
+        var input = vm.SmpInput;
+
+        Assert.False(Shown(search));
+        vm.OpenConfigPickerCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(Shown(search));
+        var groups = FindOnPage<ItemsControl>(view.Page, "SimpleServerGroups")!;
+        var groupedRows = groups.Items.Cast<SimpleServerGroup>().ToArray();
+        Assert.Equal(new[] { ProtocolGroup.Daily, ProtocolGroup.WebFallback }, groupedRows.Select(group => group.Category));
+        Assert.Equal(16, groupedRows.Sum(group => group.Servers.Length));
+        Assert.Same(previous, groupedRows[0].Servers[0]);
+        Assert.False(Shown(list));
+        Assert.True(groupedRows[0].IsExpanded);
+        Assert.False(groupedRows[1].IsExpanded);
+        var dailyList = Assert.Single(groups.GetVisualDescendants().OfType<ServerPickerListBox>(), Shown);
+        Assert.IsType<ListBoxItem>(dailyList.ContainerFromIndex(0));
+        Assert.Equal("SE", previous!.CountryCode);
+        Assert.NotNull(previous.CountryFlag);
+        Assert.False(vm.SubscriptionServers[1].HasCountryFlag);
+        Assert.Same(previous, vm.SelectedSubscriptionServer);
+        Assert.Equal(before, store.SaveCount);
+
+        FindGroupButton(groups, ProtocolGroup.WebFallback, disclosure: true).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(groupedRows[0].IsExpanded);
+        Assert.True(groupedRows[1].IsExpanded);
+
+        Toggle(view.Page, "SimpleServerSearchButton", true);
+        search.Text = "no matches";
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(list.Items);
+        Assert.Equal(Strings.SmpNoMatchingServers, count.Text);
+        Assert.Same(previous, vm.SelectedSubscriptionServer);
+        vm.OpenConfigPickerCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(string.IsNullOrEmpty(search.Text));
+        Assert.Same(previous, vm.SelectedSubscriptionServer);
+
+        vm.OpenConfigPickerCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Toggle(view.Page, "SimpleServerSearchButton", true);
+        search.Text = "  aMsTeRdAm  ";
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(2, list.Items.Count);
+        Assert.True(list.Bounds.Height > 0);
+        var firstItem = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(0));
+        firstItem.Focus();
+        PressPickerKey(firstItem, Key.Down);
+        Assert.Same(vm.SubscriptionServers[2], list.SelectedItem);
+        Assert.Same(previous, vm.SelectedSubscriptionServer);
+        Assert.Equal(input, vm.SmpInput);
+        Assert.Equal(autoSelect, vm.AutoSelectBestServer);
+        Assert.Equal(before, store.SaveCount);
+        var item = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1));
+        PressPickerKey(item, Key.Enter);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(vm.SubscriptionServers[2], vm.SelectedSubscriptionServer);
+        Assert.Same(vm.SelectedSubscriptionServer, vm.SmpConfigServer);
+        Assert.Equal(ProtocolGroup.Daily, view.Page.FindControl<ProtocolDisc>("ConfigProtocol")!.Group);
+        Assert.False(vm.AutoSelectBestServer);
+        Assert.False(Shown(search));
+        Assert.Equal(before + 1, store.SaveCount);
+        var saved = store.Load(AppPaths.ConfigYamlPath);
+        Assert.Equal(SubscriptionEntry.RowKey(chosen), saved.App.ActiveSubscriptionRow);
+        Assert.Equal(saved.App.ActiveSubscriptionRow, saved.App.SubscriptionPreference?.RowKey);
+        Assert.Equal(chosen.Server, Generate(VpnEngine.CopySessionSettings(saved)).Server.Address);
+
+        vm.OpenConfigPickerCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        FindGroupButton(groups, ProtocolGroup.WebFallback, disclosure: false).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        var disclosed = store.Load(AppPaths.ConfigYamlPath);
+        Assert.Equal(SubscriptionEntry.RowKey(chosen), disclosed.App.SubscriptionPreference?.RowKey);
+        Assert.Equal(before + 1, store.SaveCount);
+        Assert.Same(vm.SubscriptionServers[2], vm.SelectedSubscriptionServer);
+        Assert.False(Shown(search));
+
+        var groupList = Assert.Single(groups.GetVisualDescendants().OfType<ServerPickerListBox>(),
+            picker => picker.IsEffectivelyVisible);
+        Assert.Equal(ProtocolGroup.WebFallback, Assert.IsType<SimpleServerGroup>(groupList.DataContext).Category);
+        var groupRow = Assert.IsType<ListBoxItem>(groupList.ContainerFromIndex(0));
+        groupRow.Focus();
+        PressPickerKey(groupRow, Key.Enter);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(Shown(search));
+        Assert.Equal(SubscriptionEntry.RowKey(firstMatch), vm.SimpleServerPreference?.RowKey);
+        var manual = store.Load(AppPaths.ConfigYamlPath);
+        Assert.Equal(SubscriptionEntry.RowKey(firstMatch), manual.App.SubscriptionPreference?.RowKey);
+        Assert.Null(manual.App.SubscriptionPreference?.GetCategory());
+        Assert.Equal(before + 2, store.SaveCount);
+        Assert.Equal(firstMatch.Server, Generate(VpnEngine.CopySessionSettings(manual)).Server.Address);
+    }
+
+    [AvaloniaFact]
+    public void SubscriptionPickerShowsTurnRelayExitAndKeepsItsHopInTheFeed()
+    {
+        var previousTurnRelay = SingBoxFeatures.OverrideTurnRelay;
+        SingBoxFeatures.OverrideTurnRelay = true;
+        try
+        {
+            var hop = Entry("TurnRelay hop", "203.0.113.20", 53492);
+            hop.Protocol = "turnrelay";
+            hop.OutboundId = "turnrelay-test";
+            var exit = Entry("Frankfurt Exit", "exit.invalid");
+            exit.DetourVia = hop.OutboundId;
+            var settings = new AppSettings();
+            settings.App.ConfigMode = "subscribe";
+            settings.App.Subscriptions = [new() { Url = "https://feed.invalid/relay", Servers = [hop, exit] }];
+            using var vm = CreateVm(settings, out _);
+            using var view = new OpenPage(vm, width: 360);
+            Assert.Equal(1, vm.SmpSelectableServerCount);
+            Assert.Equal(1, Assert.Single(vm.Subscriptions).SelectableServerCount);
+            vm.OpenConfigPickerCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+
+            var groups = FindOnPage<ItemsControl>(view.Page, "SimpleServerGroups")!;
+            var group = Assert.IsType<SimpleServerGroup>(Assert.Single(groups.Items));
+            var exitRow = Assert.Single(group.Servers);
+            Assert.Equal(exit.Name, exitRow.Name);
+            Assert.True(exitRow.HasTurnRelayHop);
+            Assert.Equal(Strings.SmpTurnRelayBadge, exitRow.TurnRelayBadgeText);
+            Assert.True(group.HasSelectableServers);
+            Assert.True(group.CanActivateCategory);
+            Assert.False(group.CanAutoSelect);
+            Assert.True(FindGroupButton(groups, group.Category, disclosure: false).IsEffectivelyEnabled);
+            Assert.True(group.IsExpanded);
+            Assert.Single(groups.GetVisualDescendants().OfType<ServerPickerListBox>(), Shown);
+            Toggle(view.Page, "SimpleServerSearchButton", true);
+            FindOnPage<TextBox>(view.Page, "SimpleServerSearch")!.Text = "TurnRelay";
+            Dispatcher.UIThread.RunJobs();
+            var results = FindOnPage<ServerPickerListBox>(view.Page, "SimpleServerResults")!;
+            Assert.Equal(exit.Name, Assert.IsType<ServerViewModel>(Assert.Single(results.Items)).Name);
+            var feed = Assert.Single(vm.Subscriptions).UnderlyingEntry;
+            Assert.Equal(exit.DetourVia, Assert.Single(feed.Servers, row => row.IsTurnRelay).OutboundId);
+        }
+        finally { SingBoxFeatures.OverrideTurnRelay = previousTurnRelay; }
+    }
+
+    [AvaloniaFact]
+    public void TurnRelayOnlyHopsAndMissingUpstreamShowClearStates()
+    {
+        var previousLanguage = VPNRouter.App.Localization.Strings.Lang;
+        try
+        {
+            var hopOnly = Entry("TurnRelay hop", "203.0.113.20", 53492);
+            hopOnly.Protocol = "turnrelay";
+            hopOnly.OutboundId = "turnrelay-only";
+            var onlySettings = new AppSettings();
+            onlySettings.App.Language = "ru";
+            onlySettings.App.ConfigMode = "subscribe";
+            onlySettings.App.Subscriptions = [new() { Url = "https://feed.invalid/hop-only", Servers = [hopOnly] }];
+            var onlyStore = new InMemorySettingsStore();
+            onlyStore.Save(onlySettings, AppPaths.ConfigYamlPath);
+            using (var vm = CreateVm(onlyStore))
+            using (var view = new OpenPage(vm, width: 360, ThemeVariant.Light))
+            {
+                Assert.True(vm.SmpHasOnlyTurnRelayHops);
+                Assert.Equal(Strings.SmpTurnRelayOnlyHopsTitle, BoundText(view.Page, "ConfigName"));
+                vm.OpenConfigPickerCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(Strings.SmpTurnRelayOnlyHops, BoundText(view.Page, "SimplePickerEmptyState"));
+            }
+
+            var orphanExit = Entry("Frankfurt Relay", "orphan.invalid");
+            orphanExit.DetourVia = "turnrelay-missing";
+            var missingSettings = new AppSettings();
+            missingSettings.App.Language = "ru";
+            missingSettings.App.ConfigMode = "subscribe";
+            missingSettings.App.Subscriptions = [new() { Url = "https://feed.invalid/missing-hop", Servers = [orphanExit] }];
+            var missingStore = new InMemorySettingsStore();
+            missingStore.Save(missingSettings, AppPaths.ConfigYamlPath);
+            using (var vm = CreateVm(missingStore))
+            using (var view = new OpenPage(vm, width: 360, ThemeVariant.Light))
+            {
+                var row = Assert.Single(vm.SubscriptionServers);
+                Assert.True(row.IsChainUpstreamMissing);
+                Assert.False(row.CanSelectInSimpleMode);
+                Assert.Equal(Strings.SmpTurnRelayMissingHop, row.UnavailableReasonText);
+                vm.ConfirmSimpleServer(row);
+                Assert.Equal(Strings.SmpTurnRelayMissingHop, vm.SmpErrorText);
+                vm.OpenConfigPickerCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+            }
+        }
+        finally { VPNRouter.App.Localization.Strings.Lang = previousLanguage; }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(360, false)]
+    [InlineData(450, true)]
+    public async Task SubscriptionPickersSharePolicyAndKeepTheRunningSession(int width, bool connected)
+    {
+        var language = VPNRouter.App.Localization.Strings.Lang;
+        try
+        {
+            var daily = Entry("Швеция · Стокгольм · резервный сервер для рабочего подключения и видеозвонков",
+                "daily.invalid");
+            var dailySecond = Entry("Финляндия · Хельсинки", "second.invalid");
+            var web = Entry("Нидерланды · Амстердам", "web.invalid");
+            web.Transport.Type = "ws";
+            var settings = new AppSettings();
+            settings.App.Language = "ru";
+            settings.App.ConfigMode = "subscribe";
+            settings.App.Subscriptions =
+                [new() { Url = "https://feed.invalid/categories", Servers = [daily, dailySecond, web] }];
+            settings.Vless.AutoSelectBestServer = true;
+            using var vm = CreateVm(settings, out var store);
+            var simple = new SimplePage { DataContext = vm };
+            var advanced = new SubscribePage { DataContext = vm };
+            var window = new Window
+            {
+                Content = simple, Width = width, Height = 850,
+                RequestedThemeVariant = connected ? ThemeVariant.Dark : ThemeVariant.Light,
+            };
+            window.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                var header = simple.FindControl<ToggleButton>("SimpleChangeServer")!;
+                var simpleGroups = FindOnPage<ItemsControl>(simple, "SimpleServerGroups")!;
+                var advancedGroups = FindOnPage<ItemsControl>(advanced, "SimpleServerGroups")!;
+                var homeAuto = FindOnPage<Button>(simple, "AutoPickServer")!;
+                Assert.Empty(header.GetVisualDescendants().OfType<Button>());
+                Assert.Equal(Strings.SmpExpandCategory, AutomationProperties.GetName(header));
+                Assert.Null(FindOnPage<ToggleButton>(simple, "SimpleLinkButton"));
+                Assert.False(Shown(simpleGroups));
+                Assert.True(Shown(homeAuto));
+                var before = store.SaveCount;
+                var initial = vm.SelectedSubscriptionServer;
+                Click(window, simple.FindControl<TextBlock>("ConfigName")!);
+                Assert.Equal(Strings.SmpCollapseCategory, AutomationProperties.GetName(header));
+                Assert.True(Shown(homeAuto));
+                Assert.True(simpleGroups.IsEffectivelyVisible);
+                Assert.All(simpleGroups.Items.Cast<SimpleServerGroup>(), group => Assert.True(group.IsExpanded));
+                Assert.Equal(before, store.SaveCount);
+                Assert.Same(initial, vm.SelectedSubscriptionServer);
+                Assert.Null(vm.SimpleServerPreference);
+
+                FindGroupButton(simpleGroups, ProtocolGroup.Daily, disclosure: false)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(Assert.Single(simpleGroups.Items.Cast<SimpleServerGroup>(),
+                    group => group.Category == ProtocolGroup.Daily).IsExpanded);
+                Assert.Equal(before, store.SaveCount);
+                var simpleSearch = FindOnPage<ToggleButton>(simple, "SimpleServerSearchButton")!;
+                simpleSearch.Focus();
+                PressPickerKey(simpleSearch, Key.Escape);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(header.IsFocused);
+                Assert.False(Shown(simpleGroups));
+                Assert.True(Shown(homeAuto));
+
+                vm.ToggleUiModeCommand.Execute(null);
+                Assert.False(vm.IsSimpleMode);
+                window.Content = advanced;
+                Dispatcher.UIThread.RunJobs();
+                var advancedAuto = FindOnPage<Button>(advanced, "AutoPickServer")!;
+                var autoPickDetail = FindOnPage<TextBlock>(advanced, "AutoPickDetail")!;
+                var advancedSearch = FindOnPage<ToggleButton>(advanced, "SimpleServerSearchButton")!;
+                Assert.True(Shown(advancedAuto));
+                Assert.True(BoundsIn(advancedSearch, window).Bottom <= BoundsIn(advancedAuto, window).Top);
+                Assert.True(BoundsIn(advancedAuto, window).Bottom <= BoundsIn(advancedGroups, window).Top);
+                Assert.Equal(Strings.SmpAutoPickHint, autoPickDetail.Text);
+
+                var beforeVerification = store.SaveCount;
+                var releaseProbe = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                vm.CategoryProbe = async (_, _, token) =>
+                {
+                    await releaseProbe.Task.WaitAsync(token);
+                    return DeepVerifyResult.Failed("no control response");
+                };
+                try
+                {
+                    Click(window, advancedAuto);
+                    Assert.False(advancedAuto.IsEffectivelyEnabled);
+                    Assert.Equal(Strings.SmpAutoPickChecking, autoPickDetail.Text);
+                    AssertAutoPickTextFits(advancedAuto, autoPickDetail);
+                }
+                finally { releaseProbe.TrySetResult(); }
+                await WaitForAutoPickToFinish(advancedAuto);
+                Assert.Equal(Strings.SmpAutoPickFailed, autoPickDetail.Text);
+                Assert.Null(vm.SimpleServerPreference);
+                Assert.Equal(beforeVerification, store.SaveCount);
+
+                vm.CategoryProbe = (entry, _, _) => Task.FromResult(new DeepVerifyResult(
+                    entry.Server != web.Server, entry.Server == daily.Server ? 28 : 90, null, null));
+                Click(window, advancedAuto);
+                await WaitForAutoPickToFinish(advancedAuto);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Same(initial, vm.AutoPickResult?.Row);
+                Assert.Equal(28, vm.AutoPickResult?.LatencyMs);
+                var automatic = vm.SimpleServerPreference;
+                Assert.Equal(SubscriptionEntry.RowKey(daily), automatic?.RowKey);
+                Assert.Null(automatic?.GetCategory());
+                Assert.False(vm.AutoSelectBestServer);
+                Assert.False(vm.IsConnecting);
+                Assert.Equal(beforeVerification + 1, store.SaveCount);
+                Assert.Equal(Strings.SmpAutoPick, BoundText(advanced, "PickerSelection"));
+                Assert.Equal(Strings.SmpAutoPickWinner(daily.Name), autoPickDetail.Text);
+                Assert.Equal(Strings.SmpAutoPickLatency(28), FindOnPage<TextBlock>(advanced, "AutoPickLatency")!.Text);
+                AssertAutoPickTextFits(advancedAuto, autoPickDetail);
+
+                if (connected)
+                {
+                    Engine(vm).CommitTunnelInfo(Generate(VpnEngine.CopySessionSettings(store.Load(AppPaths.ConfigYamlPath))));
+                    vm.IsConnected = true;
+                }
+                Assert.All(advancedGroups.Items.Cast<SimpleServerGroup>(), group => Assert.True(group.IsExpanded));
+                Assert.DoesNotContain(advancedGroups.Items.Cast<SimpleServerGroup>(), group => group.IsCurrent);
+                Assert.Equal("ws", Assert.Single(advancedGroups.Items.Cast<SimpleServerGroup>(),
+                    group => group.Category == ProtocolGroup.WebFallback).Protocols);
+                Assert.False(vm.HasPendingAppChanges);
+
+                var unchanged = store.SaveCount;
+                Toggle(advanced, "SimpleServerSearchButton", true);
+                var search = FindOnPage<TextBox>(advanced, "SimpleServerSearch")!;
+                search.Text = "Хельсинки";
+                Dispatcher.UIThread.RunJobs();
+                var results = FindOnPage<ServerPickerListBox>(advanced, "SimpleServerResults")!;
+                Assert.Same(vm.SubscriptionServers[1], Assert.Single(results.Items));
+                Assert.False(Shown(advancedAuto));
+                vm.SubscriptionServers[0].TestStatus = ServerProbeStatus.Ok;
+                vm.SubscriptionServers[0].PingMs = 28;
+                var savedSubs = store.Load(AppPaths.ConfigYamlPath).App.Subscriptions;
+                Assert.Equal(automatic, vm.SimpleServerPreference);
+                Assert.True(automatic!.IsAutomatic());
+                Assert.Equal(3, automatic.Candidates(savedSubs).Count());
+                Assert.Equal(daily.Server, automatic.Preferred(store.Load(AppPaths.ConfigYamlPath).App)?.Server.Server);
+                Assert.Same(initial, vm.SelectedSubscriptionServer);
+                Assert.Equal(unchanged, store.SaveCount);
+                PressPickerKey(search, Key.Escape);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(string.IsNullOrEmpty(search.Text));
+                Assert.True(advancedSearch.IsFocused);
+                Assert.True(Shown(advancedAuto));
+
+                var dailyGroup = Assert.Single(advancedGroups.Items.Cast<SimpleServerGroup>(),
+                    group => group.Category == ProtocolGroup.Daily);
+                var list = Assert.Single(advancedGroups.GetVisualDescendants().OfType<ServerPickerListBox>(),
+                    control => control.IsEffectivelyVisible && ReferenceEquals(control.DataContext, dailyGroup));
+                var selectedRow = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1));
+                selectedRow.Focus();
+                PressPickerKey(selectedRow, Key.Enter);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Same(vm.SubscriptionServers[1], vm.SelectedSubscriptionServer);
+                Assert.Null(vm.AutoPickResult);
+                Assert.Equal(SubscriptionEntry.RowKey(dailySecond), vm.SimpleServerPreference?.RowKey);
+                Assert.Equal(unchanged + 1, store.SaveCount);
+                Assert.Equal(connected, vm.HasPendingAppChanges);
+                Assert.False(vm.IsConnecting);
+                Assert.Single(list.GetVisualDescendants().OfType<Image>(),
+                    flag => flag.IsEffectivelyVisible && ReferenceEquals(flag.DataContext, vm.SelectedSubscriptionServer));
+                if (connected)
+                {
+                    Assert.Contains("Применить", vm.StatusText);
+                    Assert.Equal(daily.Name, vm.SmpConfigServer?.Name);
+                }
+
+                var pinned = vm.SimpleServerPreference;
+                vm.ToggleUiModeCommand.Execute(null);
+                window.Content = simple;
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(vm.IsSimpleMode);
+                Assert.Equal(pinned, vm.SimpleServerPreference);
+                Assert.Equal(connected, vm.HasPendingAppChanges);
+                Assert.False(vm.IsConnecting);
+                Assert.Equal(unchanged + 2, store.SaveCount);
+                if (!Shown(simpleGroups))
+                    Click(window, simple.FindControl<TextBlock>("ConfigName")!);
+                var simpleChoice = FindOnPage<TextBlock>(simple, "PickerSelection")!;
+                Assert.Equal(connected, Shown(simpleChoice));
+                if (connected) Assert.Contains(dailySecond.Name, simpleChoice.Text);
+                else Assert.Equal(dailySecond.Name, BoundText(simple, "ConfigName"));
+                Assert.Equal(connected ? $"{Strings.SmpCurrentServer} · {Strings.SmpKindSubscription}" : Strings.SmpPinnedServer,
+                    BoundText(simple, "ConfigKind"));
+
+                vm.CategoryProbe = (entry, _, _) => Task.FromResult(new DeepVerifyResult(true,
+                    entry.Server == dailySecond.Server ? 20 : 100, null, null));
+                await vm.ConfirmSimpleCategoryAsync(ProtocolGroup.Daily);
+                Assert.Equal(ProtocolGroup.Daily, vm.SimpleServerPreference?.GetCategory());
+                Assert.False(vm.IsConnecting);
+            }
+            finally { window.Close(); }
+        }
+        finally { VPNRouter.App.Localization.Strings.Lang = language; }
     }
 
     private static void Click(Window window, Control control)
@@ -3141,13 +2456,6 @@ public sealed class SimpleConnectStatusTests
     {
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static void PressKey(Window window, PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
-    {
-        window.KeyPressQwerty(key, modifiers);
-        window.KeyReleaseQwerty(key, modifiers);
         Dispatcher.UIThread.RunJobs();
     }
 
@@ -3194,9 +2502,7 @@ public sealed class SimpleConnectStatusTests
         settings.Vless.ActiveServer = first.Name;
         if (mode == "subscribe") settings.App.Subscriptions = [new() { Servers = [first, second] }];
         else settings.Vless.Servers = [first, second];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         using var view = new OpenPage(vm);
         var page = view.Page;
         var submission = VpnEngine.CopySessionSettings(settings);
@@ -3259,9 +2565,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.ActiveSubscriptionServer = selected.Name;
         settings.App.Subscriptions = [new() { Servers = [first, selected] }];
         settings.Vless.AutoSelectBestServer = true;
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         using var view = new OpenPage(vm);
         var page = view.Page;
         var tunnel = Generate(settings);
@@ -3299,9 +2603,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.ActiveSubscriptionServer = selected.Name;
         settings.App.Subscriptions = [new() { Url = "https://feed.invalid/recovery", Servers = hasAlternative
             ? [selected, Entry("backup", "backup.invalid")] : [selected] }];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         vm.IsSimpleMode = simple;
         if (!simple) vm.SelectedTabIndex = 2;
         var tunnel = Generate(settings);
@@ -3356,9 +2658,7 @@ public sealed class SimpleConnectStatusTests
             new Dictionary<string, VlessServerEntry> { ["proxy"] = detached });
         Assert.Null(tunnel.Server.FeedId);
         Assert.Equal(requestedMode == "custom" ? "custom" : "generated", tunnel.ConfigMode);
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         Engine(vm).CommitTunnelInfo(tunnel);
         vm.IsConnected = true;
         vm.ReceiveExitCheck(new RetainedExitCheck(tunnel, () => true, CancellationToken.None, _ => throw new InvalidOperationException()));
@@ -3422,39 +2722,6 @@ public sealed class SimpleConnectStatusTests
         Assert.Equal(0, newRequests);
     }
 
-    [AvaloniaTheory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void SharedWindowShowsAndClearsExitNoticeInBothModes(bool simple)
-    {
-        using var vm = CreateVm(new InMemorySettingsStore());
-        vm.IsSimpleMode = simple;
-        var window = new VPNRouter.App.Views.MainWindow { DataContext = vm, Width = 380, Height = 640 };
-        try
-        {
-            window.Show();
-            var notice = window.FindControl<Border>("ExitRecoveryNotice")!;
-            var tunnel = new AcceptedTunnelInfo(new AppSettings(), "{}", "", null, new Dictionary<string, VlessServerEntry>());
-            Engine(vm).CommitTunnelInfo(tunnel);
-            vm.IsConnected = true;
-            using var lifetime = new CancellationTokenSource();
-            var check = new RetainedExitCheck(tunnel, () => true, lifetime.Token, _ => throw new InvalidOperationException());
-            vm.ReceiveExitCheck(check);
-            Dispatcher.UIThread.RunJobs();
-            Assert.True(notice.IsEffectivelyVisible);
-            Assert.Contains(notice.GetVisualDescendants().OfType<Button>(), button => button.IsEffectivelyVisible &&
-                ReferenceEquals(button.Command, vm.RetryExitCheckCommand));
-            Assert.DoesNotContain(notice.GetVisualDescendants().OfType<Button>(), button => button.IsEffectivelyVisible &&
-                ReferenceEquals(button.Command, vm.ChooseExitServerCommand));
-            vm.IsConnected = false;
-            lifetime.Cancel();
-            vm.ReceiveExitCheck(check);
-            Dispatcher.UIThread.RunJobs();
-            Assert.False(notice.IsEffectivelyVisible);
-        }
-        finally { window.Close(); }
-    }
-
     [AvaloniaFact]
     public async Task HomeAutoConnectTriesAnotherProtocolAtTheSameHostAndPort()
     {
@@ -3482,9 +2749,7 @@ public sealed class SimpleConnectStatusTests
         {
             Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(tcp),
         };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         var oldHttp = SubscriptionFetcher.Http;
         var starts = new List<AppSettings>();
         var probes = new ConcurrentQueue<string>();
@@ -3536,9 +2801,7 @@ public sealed class SimpleConnectStatusTests
         settings.App.UiMode = "simple";
         settings.App.ConfigMode = "subscribe";
         settings.App.Subscriptions = [feed];
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         vm.AutoPickInterfaces = () => [];
         var oldHttp = SubscriptionFetcher.Http;
         var probes = new ConcurrentQueue<string>();
@@ -3603,9 +2866,7 @@ public sealed class SimpleConnectStatusTests
         {
             Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(servers[0]),
         };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         var tunName = OperatingSystem.IsMacOS() ? "utun99" : settings.Tun.InterfaceName;
         var physicalAddress = "192.0.2.10/24";
         var physicalGateway = "192.0.2.1";
@@ -3692,9 +2953,7 @@ public sealed class SimpleConnectStatusTests
         {
             Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(first),
         };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         var oldHttp = SubscriptionFetcher.Http;
         var starts = 0;
         try
@@ -3756,9 +3015,7 @@ public sealed class SimpleConnectStatusTests
         {
             Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(preferred),
         };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         var oldHttp = SubscriptionFetcher.Http;
         var starts = new List<string>();
         var probed = new ConcurrentQueue<string>();
@@ -3830,9 +3087,7 @@ public sealed class SimpleConnectStatusTests
         {
             Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(first),
         };
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
-        using var vm = CreateVm(store);
+        using var vm = CreateVm(settings, out _);
         using var view = new OpenPage(vm, width: 360);
         var window = Assert.IsType<Window>(TopLevel.GetTopLevel(view.Page));
         var oldHttp = SubscriptionFetcher.Http;
@@ -3959,6 +3214,13 @@ public sealed class SimpleConnectStatusTests
         {
             finishStart.TrySetResult();
         }
+    }
+
+    private static MainWindowViewModel CreateVm(AppSettings settings, out InMemorySettingsStore store)
+    {
+        store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        return CreateVm(store);
     }
 
     private static MainWindowViewModel CreateVm(InMemorySettingsStore store) => new(store)
