@@ -6,10 +6,14 @@ When release or platform facts change, update this file.
 
 ## Releases
 
+- **Latest candidate:** [v2.54.0-r2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0-r2)
+  shipped on 2026-12-24 from `7fe456a8` with 18 assets. It includes memory
+  and responsiveness fixes and dependency updates. The test cleanup (#843)
+  and the Zapret and Android diagnostics fixes (#844) landed after this tag.
 - **Current stable:** [v2.53.2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.53.2)
   became Latest on 2026-12-21 at 15:07:51 UTC. The verified v2.53.2-r1
   candidate and stable share commit `acc8084165184d013bbde536d0fb2b051b031ce3`.
-  No candidate is in flight. Desktop subscription connections now check the
+  Desktop subscription connections now check the
   selected VPN route before accepting startup or a replacement. Eligible
   older Auto profiles retry verified servers. Explicit pins stay fixed.
   All 18 assets, APT, Homebrew, Windows update from 2.53.1 to the candidate,
@@ -167,7 +171,7 @@ When release or platform facts change, update this file.
 
 | Platform | Built by | Notes |
 |---|---|---|
-| Windows (x64 ZIP) | `build.ps1 -Upload` stages unsigned ZIPs; `sign-windows.yml` builds/signs from the exact tag when configured | existing immutable tag and draft required; any SignPath settings prohibit unsigned fallback; no overwrite or publication |
+| Windows (x64 ZIPs and installer) | `test-windows-update.yml` builds unsigned packages from the tag | [Release preparation](docs/release-strategy.md) verifies the artifacts and stages them in the draft. SignPath configuration disables the unsigned fallback. |
 | macOS (DMG / ZIP) | GitHub Actions `build-mac.yml` on a `v*` tag | Apple Silicon; not Developer ID signed or notarized yet |
 | Linux (.deb / AppImage / tar.gz) | GitHub Actions `build-linux.yml` on a `v*` tag | `.deb` postinst applies `setcap` for passwordless TUN |
 | Android (ARM64 APK) | GitHub Actions `build-android.yml` on a `v*` tag | built and signed in CI; shipped to Releases and `vpn.ninitux.com/android` |
