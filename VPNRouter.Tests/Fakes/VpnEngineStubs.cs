@@ -2,6 +2,7 @@
 
 using VPNRouter.Core.Interfaces;
 using VPNRouter.Core.Models;
+using VPNRouter.Core.Services;
 
 namespace VPNRouter.Tests.Fakes;
 
