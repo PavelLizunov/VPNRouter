@@ -95,7 +95,7 @@ public sealed class LinuxTunOwnership : IDisposable
             try
             {
                 // Verify opened file directly via fstatx: must be regular file, owned by current UID, and private
-                int statRes = Statx(fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS, out var statxBuf);
+                int statRes = LinuxStatx.Read(fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS, out var statxBuf);
                 if (statRes != 0)
                 {
                     int err = Marshal.GetLastPInvokeError();
@@ -231,7 +231,7 @@ public sealed class LinuxTunOwnership : IDisposable
         try
         {
             // Verify opened fd directly via fstatx to prevent TOCTOU and reject FIFOs/symlinks/wrong owner/lax permissions
-            int statRes = Statx(fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS, out var statxBuf);
+            int statRes = LinuxStatx.Read(fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS, out var statxBuf);
             if (statRes != 0)
             {
                 return TunOwnershipStatus.Unavailable;
@@ -318,7 +318,7 @@ public sealed class LinuxTunOwnership : IDisposable
 
     private static bool TryValidateDirectory(string dirPath, uint expectedUid, out string? failureReason)
     {
-        int statRes = Statx(AT_FDCWD, dirPath, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS, out var statxBuf);
+        int statRes = LinuxStatx.Read(AT_FDCWD, dirPath, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS, out var statxBuf);
         if (statRes != 0)
         {
             int err = Marshal.GetLastPInvokeError();
@@ -392,53 +392,6 @@ public sealed class LinuxTunOwnership : IDisposable
     private const int EAGAIN      = 11;
     private const int EWOULDBLOCK = 11;
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct StatxTimestamp
-    {
-        public long tv_sec;
-        public uint tv_nsec;
-        public int __pad;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct StatxStruct
-    {
-        public uint stx_mask;
-        public uint stx_blksize;
-        public ulong stx_attributes;
-        public uint stx_nlink;
-        public uint stx_uid;
-        public uint stx_gid;
-        public ushort stx_mode;
-        public ushort __spare0;
-        public ulong stx_ino;
-        public ulong stx_size;
-        public ulong stx_blocks;
-        public ulong stx_attributes_mask;
-        public StatxTimestamp stx_atime;
-        public StatxTimestamp stx_btime;
-        public StatxTimestamp stx_ctime;
-        public StatxTimestamp stx_mtime;
-        public uint stx_rdev_major;
-        public uint stx_rdev_minor;
-        public uint stx_dev_major;
-        public uint stx_dev_minor;
-        public ulong spare2_0;
-        public ulong spare2_1;
-        public ulong spare2_2;
-        public ulong spare2_3;
-        public ulong spare2_4;
-        public ulong spare2_5;
-        public ulong spare2_6;
-        public ulong spare2_7;
-        public ulong spare2_8;
-        public ulong spare2_9;
-        public ulong spare2_10;
-        public ulong spare2_11;
-        public ulong spare2_12;
-        public ulong spare2_13;
-    }
-
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int Open(string pathname, int flags, int mode);
 
@@ -450,14 +403,6 @@ public sealed class LinuxTunOwnership : IDisposable
 
     [DllImport("libc", EntryPoint = "geteuid")]
     private static extern uint Geteuid();
-
-    [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
-    private static extern int Statx(
-        int dirfd,
-        string pathname,
-        int flags,
-        uint mask,
-        out StatxStruct statxbuf);
 
     #endregion
 }

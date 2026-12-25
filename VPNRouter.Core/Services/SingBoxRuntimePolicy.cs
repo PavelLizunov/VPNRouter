@@ -341,7 +341,7 @@ internal sealed class SingBoxRuntimePolicy
             using var safeHandle = new SafeFileHandle((nint)fd, ownsHandle: true);
 
             // Descriptor statx AT_EMPTY_PATH regular/type mask/size verification BEFORE read
-            int statRes = Statx(fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS, out var beforeStat);
+            int statRes = LinuxStatx.Read(fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS, out var beforeStat);
             if (statRes != 0)
             {
                 failure = SingBoxRuntimeFailure.Untrusted;
@@ -380,7 +380,7 @@ internal sealed class SingBoxRuntimePolicy
             string? current = Path.GetDirectoryName(_path!);
             while (!string.IsNullOrEmpty(current))
             {
-                if (Statx(AT_FDCWD, current, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS, out var dirBuf) != 0)
+                if (LinuxStatx.Read(AT_FDCWD, current, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS, out var dirBuf) != 0)
                 {
                     failure = SingBoxRuntimeFailure.Untrusted;
                     return false;
@@ -457,7 +457,7 @@ internal sealed class SingBoxRuntimePolicy
                 currentHash = Convert.ToHexString(sha.Hash!).ToLowerInvariant();
 
                 // Before/after descriptor metadata verify while fd is still open
-                int afterRes = Statx(fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS, out var afterStat);
+                int afterRes = LinuxStatx.Read(fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS, out var afterStat);
                 if (afterRes != 0)
                 {
                     failure = SingBoxRuntimeFailure.Untrusted;
@@ -805,53 +805,6 @@ internal sealed class SingBoxRuntimePolicy
 
     private const int ENOENT = 2;
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct StatxTimestamp
-    {
-        public long tv_sec;
-        public uint tv_nsec;
-        public int __pad;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct StatxStruct
-    {
-        public uint stx_mask;
-        public uint stx_blksize;
-        public ulong stx_attributes;
-        public uint stx_nlink;
-        public uint stx_uid;
-        public uint stx_gid;
-        public ushort stx_mode;
-        public ushort __spare0;
-        public ulong stx_ino;
-        public ulong stx_size;
-        public ulong stx_blocks;
-        public ulong stx_attributes_mask;
-        public StatxTimestamp stx_atime;
-        public StatxTimestamp stx_btime;
-        public StatxTimestamp stx_ctime;
-        public StatxTimestamp stx_mtime;
-        public uint stx_rdev_major;
-        public uint stx_rdev_minor;
-        public uint stx_dev_major;
-        public uint stx_dev_minor;
-        public ulong spare2_0;
-        public ulong spare2_1;
-        public ulong spare2_2;
-        public ulong spare2_3;
-        public ulong spare2_4;
-        public ulong spare2_5;
-        public ulong spare2_6;
-        public ulong spare2_7;
-        public ulong spare2_8;
-        public ulong spare2_9;
-        public ulong spare2_10;
-        public ulong spare2_11;
-        public ulong spare2_12;
-        public ulong spare2_13;
-    }
-
     [DllImport("libc", EntryPoint = "open", SetLastError = true)]
     private static extern int Open(string pathname, int flags, int mode);
 
@@ -860,14 +813,6 @@ internal sealed class SingBoxRuntimePolicy
 
     [DllImport("libc", EntryPoint = "geteuid")]
     private static extern uint Geteuid();
-
-    [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
-    private static extern int Statx(
-        int dirfd,
-        string pathname,
-        int flags,
-        uint mask,
-        out StatxStruct statxbuf);
 
     #endregion
 }
