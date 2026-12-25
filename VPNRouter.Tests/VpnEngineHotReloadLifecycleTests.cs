@@ -13,12 +13,6 @@ namespace VPNRouter.Tests;
 [Collection(SafeModeStateCollection.Name)]
 public sealed class VpnEngineHotReloadLifecycleTests
 {
-    private sealed class StubProcessScanner : IProcessScanner
-    {
-        public ScanResult ScanForProfile(Profile profile) =>
-            new() { ProcessNames = new List<string>(), ScannedAt = DateTime.Now };
-    }
-
     private sealed class StubFirewallManager : IFirewallManager, ISuperStrictFirewall
     {
         public int CreateBlockRulesCount;
@@ -53,21 +47,6 @@ public sealed class VpnEngineHotReloadLifecycleTests
         }
         public void DisableBlockRules() => DisableBlockRulesCount++;
         public void DeleteAllRules() => DeleteAllRulesCount++;
-        public void Dispose() => DisposeCount++;
-    }
-
-    private sealed class StubProcessMonitor : IProcessMonitor
-    {
-#pragma warning disable CS0067 // stub implements the interface; the events are never raised
-        public event EventHandler<ProcessEventArgs>? ProcessStarted;
-        public event EventHandler<ProcessEventArgs>? ProcessStopped;
-#pragma warning restore CS0067
-        public int StartCount;
-        public int StopCount;
-        public int DisposeCount;
-
-        public void Start() => StartCount++;
-        public void Stop() => StopCount++;
         public void Dispose() => DisposeCount++;
     }
 

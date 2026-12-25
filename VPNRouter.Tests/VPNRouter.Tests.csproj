@@ -71,15 +71,12 @@
        keeps test behavior aligned with the pre-bump baseline. -->
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
-    <EmbeddedResource Include="Fixtures/AssistantAbstention.json" LogicalName="AssistantAbstention.json" />
-    <EmbeddedResource Include="Fixtures/AssistantAppTargets.jsonl" LogicalName="AssistantAppTargets.jsonl" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\VPNRouter.Core\VPNRouter.Core.csproj" />
     <ProjectReference Include="..\VPNRouter.App\VPNRouter.App.csproj" />
     <ProjectReference Include="..\VPNRouter.Headless\VPNRouter.Headless.csproj" />
-    <ProjectReference Include="..\VPNRouter.Tools\UiProbe\UiProbe.csproj" />
   </ItemGroup>
 
   <ItemGroup>

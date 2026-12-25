@@ -9,30 +9,6 @@ namespace VPNRouter.Tests;
 
 public sealed class VpnEngineSplitTunnelResolveTests
 {
-    private sealed class StubProcessScanner : IProcessScanner
-    {
-        public ScanResult ScanForProfile(Profile profile) =>
-            new() { ProcessNames = new List<string>(), ScannedAt = DateTime.Now };
-    }
-
-    private sealed class StubFirewallManager : IFirewallManager
-    {
-        public void CreateBlockRules(IEnumerable<string> processNames, bool isFullTunnel = true) { }
-        public void EnableBlockRules() { }
-        public void DisableBlockRules() { }
-        public void DeleteAllRules() { }
-        public void Dispose() { }
-    }
-
-    private sealed class StubProcessMonitor : IProcessMonitor
-    {
-        public event EventHandler<ProcessEventArgs>? ProcessStarted;
-        public event EventHandler<ProcessEventArgs>? ProcessStopped;
-        public void Start() { _ = ProcessStarted; }
-        public void Stop() { _ = ProcessStopped; }
-        public void Dispose() { }
-    }
-
 #pragma warning disable CS0618
     private static VpnEngine BuildEngine(FakeSplitTunnelDriver driver) =>
         new VpnEngine(

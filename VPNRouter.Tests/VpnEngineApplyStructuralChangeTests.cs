@@ -593,29 +593,6 @@ public sealed class VpnEngineApplyStructuralChangeTests
         f?.SetValue(null, priorDataDir);
     }
 
-    private sealed class StubProcessScanner : IProcessScanner
-    {
-        public ScanResult ScanForProfile(Profile profile) => new();
-    }
-
-    private sealed class StubFirewallManager : IFirewallManager
-    {
-        public void CreateBlockRules(IEnumerable<string> processNames, bool isFullTunnel = true) { }
-        public void EnableBlockRules() { }
-        public void DisableBlockRules() { }
-        public void DeleteAllRules() { }
-        public void Dispose() { }
-    }
-
-    private sealed class StubProcessMonitor : IProcessMonitor
-    {
-        public event EventHandler<ProcessEventArgs>? ProcessStarted { add { } remove { } }
-        public event EventHandler<ProcessEventArgs>? ProcessStopped { add { } remove { } }
-        public void Start() { }
-        public void Stop() { }
-        public void Dispose() { }
-    }
-
     private static string? LoadVpnEngineSource()
     {
         var directory = new DirectoryInfo(Directory.GetCurrentDirectory());

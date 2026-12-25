@@ -21,39 +21,6 @@ public sealed class VpnEngineSplitTunnelLifecycleTests
             };
     }
 
-    private sealed class StubFirewallManager : IFirewallManager
-    {
-        public int CreateBlockRulesCount;
-        public int EnableBlockRulesCount;
-        public int DisableBlockRulesCount;
-        public int DeleteAllRulesCount;
-        public int DisposeCount;
-
-        public void CreateBlockRules(IEnumerable<string> processNames, bool isFullTunnel = true) => CreateBlockRulesCount++;
-        public void EnableBlockRules() => EnableBlockRulesCount++;
-        public void DisableBlockRules() => DisableBlockRulesCount++;
-        public void DeleteAllRules() => DeleteAllRulesCount++;
-        public void Dispose() => DisposeCount++;
-    }
-
-    private sealed class StubProcessMonitor : IProcessMonitor
-    {
-        public event EventHandler<ProcessEventArgs>? ProcessStarted;
-        public event EventHandler<ProcessEventArgs>? ProcessStopped;
-        public int StartCount;
-        public int StopCount;
-        public int DisposeCount;
-
-        public void Start() => StartCount++;
-        public void Stop() => StopCount++;
-        public void Dispose() => DisposeCount++;
-        public void RaiseDummy()
-        {
-            ProcessStarted?.Invoke(this, new());
-            ProcessStopped?.Invoke(this, new());
-        }
-    }
-
 #pragma warning disable CS0618
     private static VpnEngine BuildEngine(
         IWindowsDnsHardening dnsHardening,

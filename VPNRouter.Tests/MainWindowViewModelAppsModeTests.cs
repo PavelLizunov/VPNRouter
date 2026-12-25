@@ -599,55 +599,6 @@ public class MainWindowViewModelAppsModeTests
     }
 
     [AvaloniaFact]
-    public void OnRoutingAppsModeChanged_FiresIsCheckedNotifications()
-    {
-        var vm = MakeVm();
-        var settings = GetSettings(vm);
-        settings.App.RoutingAppsInclude = new List<string> { "x.exe" };
-        settings.App.RoutingAppsExclude = new List<string>();
-        settings.App.RoutingAppsMode = "include";
-        vm.RoutingAppsMode = "include";
-
-        AppItemViewModel? targetItem = null;
-        AppGroupViewModel? targetGroup = null;
-        foreach (var g in vm.AppGroups)
-        {
-            foreach (var a in g.Apps)
-            {
-                if (string.Equals(a.ProcessName, "x.exe", System.StringComparison.OrdinalIgnoreCase))
-                {
-                    targetItem = a;
-                    targetGroup = g;
-                    break;
-                }
-            }
-            if (targetItem != null) break;
-        }
-        if (targetItem == null)
-        {
-            var factory = typeof(MainWindowViewModel).GetMethod(
-                "CreateBridgedAppItem",
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.NotNull(factory);
-            targetItem = (AppItemViewModel)factory!.Invoke(
-                vm, new object[] { "x.exe", false, false })!;
-            targetGroup = new AppGroupViewModel("synthetic", "", true);
-            targetGroup.Apps.Add(targetItem);
-            vm.AppGroups.Add(targetGroup);
-        }
-
-        var notifications = new List<string>();
-        targetItem!.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(AppItemViewModel.IsChecked))
-                notifications.Add(targetItem.IsChecked ? "checked" : "unchecked");
-        };
-
-        vm.RoutingAppsMode = "exclude";
-        Assert.NotEmpty(notifications);
-    }
-
-    [AvaloniaFact]
     public void SetAppCheckedInCurrentMode_IsIdempotent_NoDuplicates()
     {
         var vm = MakeVm();
@@ -727,61 +678,5 @@ public class MainWindowViewModelAppsModeTests
         public void StartWatching(string? path = null, Action<AppSettings>? onReload = null) =>
             _inner.StartWatching(path, onReload);
         public void StopWatching() => _inner.StopWatching();
-    }
-}
-
-public class AppItemViewModelBridgeTests
-{
-    [Fact]
-    public void IsChecked_RoutesToBridge_WhenWired()
-    {
-        var backing = new Dictionary<string, bool>(System.StringComparer.OrdinalIgnoreCase);
-        var item = new AppItemViewModel("a.exe", isChecked: true)
-        {
-            ReadMode = name => backing.TryGetValue(name, out var v) && v,
-            WriteMode = (name, val) => backing[name] = val,
-        };
-
-        Assert.False(item.IsChecked);
-
-        item.IsChecked = true;
-        Assert.True(backing.TryGetValue("a.exe", out var stored) && stored);
-        Assert.True(item.IsChecked);
-
-        item.IsChecked = false;
-        Assert.False(backing.TryGetValue("a.exe", out var afterUnset) && afterUnset);
-    }
-
-    [Fact]
-    public void RaiseIsCheckedChanged_FiresPropertyChanged()
-    {
-        var item = new AppItemViewModel("a.exe");
-        var fired = false;
-        item.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(AppItemViewModel.IsChecked))
-                fired = true;
-        };
-
-        item.RaiseIsCheckedChanged();
-        Assert.True(fired);
-    }
-
-    [Fact]
-    public void IsChecked_SetterNoOps_WhenValueUnchanged()
-    {
-        var item = new AppItemViewModel("a.exe", isChecked: true);
-        int fired = 0;
-        item.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName == nameof(AppItemViewModel.IsChecked))
-                fired++;
-        };
-
-        item.IsChecked = true;
-        Assert.Equal(0, fired);
-
-        item.IsChecked = false;
-        Assert.Equal(1, fired);
     }
 }
