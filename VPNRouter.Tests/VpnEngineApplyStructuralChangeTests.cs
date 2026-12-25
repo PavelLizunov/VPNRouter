@@ -593,47 +593,6 @@ public sealed class VpnEngineApplyStructuralChangeTests
         f?.SetValue(null, priorDataDir);
     }
 
-    private static string? LoadVpnEngineSource()
-    {
-        var directory = new DirectoryInfo(Directory.GetCurrentDirectory());
-        for (var depth = 0; depth < 8 && directory != null; depth++, directory = directory.Parent)
-        {
-            var candidate = Path.Combine(
-                directory.FullName,
-                "VPNRouter.Core",
-                "Services",
-                "VpnEngine.cs");
-            if (File.Exists(candidate))
-                return File.ReadAllText(candidate);
-        }
-
-        return null;
-    }
-
-    private static string? LoadStartupPipelineSource()
-    {
-        var directory = new DirectoryInfo(Directory.GetCurrentDirectory());
-        for (var depth = 0; depth < 8 && directory != null; depth++, directory = directory.Parent)
-        {
-            var candidate = Path.Combine(
-                directory.FullName,
-                "VPNRouter.Core",
-                "Services",
-                "StartupPipeline.cs");
-            if (File.Exists(candidate))
-                return File.ReadAllText(candidate);
-        }
-
-        return null;
-    }
-
-    private static string StripComments(string source)
-    {
-        var noBlock = System.Text.RegularExpressions.Regex.Replace(source, @"/\*.*?\*/", "", System.Text.RegularExpressions.RegexOptions.Singleline);
-        var noLine = System.Text.RegularExpressions.Regex.Replace(noBlock, @"//.*", "");
-        return noLine;
-    }
-
     private sealed class CapturingCommittedFirewallManager : IFirewallManager, ICommittedFirewallConfig
     {
         public List<(string ConfigJson, bool EnabledForFullTunnel)> UpdateCalls { get; } = new();

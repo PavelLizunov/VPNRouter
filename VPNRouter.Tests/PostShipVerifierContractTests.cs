@@ -351,6 +351,7 @@ public sealed class PostShipVerifierContractTests
                 $"stdout: {stdout}{Environment.NewLine}stderr: {stderr}{Environment.NewLine}" +
                 $"trace: {observedTrace}{Environment.NewLine}files: {observedFiles}");
             Assert.Contains("\"Status\":\"PASS\"", stdout, StringComparison.Ordinal);
+            Assert.Contains("\"VisualGate\":\"PageScreenshotTests\"", stdout, StringComparison.Ordinal);
 
             var calls = File.ReadAllLines(trace);
             AssertOrdered(calls,
@@ -499,7 +500,8 @@ public sealed class PostShipVerifierContractTests
         var pageScreenshots = ReadRepoFile("VPNRouter.Tests", "PageScreenshotTests.cs");
         var testSafety = ReadRepoFile("VPNRouter.Tests", "TestEnvironmentSafety.cs");
 
-        var visual = source.IndexOf("PageScreenshotTests|FullyQualifiedName~VisualDiffTests", StringComparison.Ordinal);
+        var visual = source.IndexOf("FullyQualifiedName~PageScreenshotTests", StringComparison.Ordinal);
+        Assert.DoesNotContain("VisualDiffTests", source, StringComparison.Ordinal);
         var ci = source.IndexOf("$CiGate", visual, StringComparison.Ordinal);
         var identity = source.IndexOf("-Action identity", ci, StringComparison.Ordinal);
         var deploy = source.IndexOf("-Action deploy", identity, StringComparison.Ordinal);
@@ -511,9 +513,14 @@ public sealed class PostShipVerifierContractTests
             "(?:-r[1-9][0-9]*)?", "[ValidateRange(2, 10)]", "[int]$Cycles = 2", "finally {", "-Mode Cleanup",
             "$RemoteMutationStarted = $true", "'Local\\VPNRouterBratStability'", "$GateMutex.WaitOne(0)",
             "function Assert-TrueSplitBundle", "$prefix/driver/mullvad-split-tunnel.sys",
+            "$prefix/driver/mullvad-split-tunnel.cat", "$prefix/driver/mullvad-split-tunnel.inf",
+            "Assert-TrueSplitBundle -Path $FreshZipPath -ArchivePrefix 'app'",
+            "Assert-TrueSplitBundle -Path $FreshUpdateZipPath -ArchivePrefix '_bootstrap'",
             "The published release does not contain the exact expected 18 assets",
-            "[System.Security.Cryptography.SHA256]::Create()", "Resolve-ReleaseCommit", "'-Strict'",
-            "throw 'Post-ship verification failed"
+            "[System.Security.Cryptography.SHA256]::Create()", "Resolve-ReleaseCommit",
+            "'publish=1,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1'",
+            "'Build macOS DMG,Build Android APK,Build Linux AppImage + .deb", "'-Strict'",
+            "VisualGate = 'PageScreenshotTests'", "throw 'Post-ship verification failed"
         })
             Assert.Contains(token, source, StringComparison.Ordinal);
 
@@ -602,8 +609,12 @@ public sealed class PostShipVerifierContractTests
         }
 
         var workflow = File.ReadAllText(Path.Combine(root, ".github", "workflows", "test.yml"));
-        Assert.Contains("characterization-windows:", workflow, StringComparison.Ordinal);
-        Assert.Contains("FullyQualifiedName~PostShipVerifierContractTests", workflow, StringComparison.Ordinal);
+        var windowsJobStart = workflow.IndexOf("characterization-windows:", StringComparison.Ordinal);
+        Assert.True(windowsJobStart >= 0, "characterization-windows job is missing.");
+        var windowsJob = workflow[windowsJobStart..];
+        Assert.Contains("--filter \"FullyQualifiedName!~PageScreenshot\"", windowsJob, StringComparison.Ordinal);
+        Assert.DoesNotContain("!~PostShipVerifierContractTests", windowsJob, StringComparison.Ordinal);
+        Assert.DoesNotContain("!~BratVerifierContractTests", windowsJob, StringComparison.Ordinal);
         Assert.DoesNotContain("if: startsWith(github.ref, 'refs/tags/')", workflow, StringComparison.Ordinal);
     }
 

@@ -422,40 +422,4 @@ public sealed class VpnEngineConnectedEventTests
 
         SafeDetach(engine);
     }
-
-    private static string LocateStartupPipelineSource()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            var slnCandidate = Path.Combine(dir.FullName, "VPNRouter.sln");
-            if (File.Exists(slnCandidate))
-            {
-                var srcPath = Path.Combine(
-                    dir.FullName,
-                    "VPNRouter.Core", "Services", "StartupPipeline.cs");
-                if (File.Exists(srcPath)) return srcPath;
-                throw new FileNotFoundException(
-                    $"Found repo root at {dir.FullName} but " +
-                    $"StartupPipeline.cs missing: {srcPath}");
-            }
-            dir = dir.Parent;
-        }
-        throw new FileNotFoundException(
-            "Could not locate repo root (no VPNRouter.sln found in " +
-            $"any parent of {AppContext.BaseDirectory})");
-    }
-
-    private static int CountSubstring(string haystack, string needle)
-    {
-        if (string.IsNullOrEmpty(needle)) return 0;
-        int count = 0;
-        int idx = 0;
-        while ((idx = haystack.IndexOf(needle, idx, StringComparison.Ordinal)) >= 0)
-        {
-            count++;
-            idx += needle.Length;
-        }
-        return count;
-    }
 }

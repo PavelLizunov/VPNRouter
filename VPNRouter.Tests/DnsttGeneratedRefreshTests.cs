@@ -92,6 +92,20 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
     private static VlessServerEntry Active(AppSettings settings) =>
         Assert.Single(settings.Vless.GetActiveServers());
 
+    private static InMemorySettingsStore SaveStore(AppSettings settings)
+    {
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        return store;
+    }
+
+    private static MainWindowViewModel CreateVm(AppSettings settings, out InMemorySettingsStore store)
+    {
+        store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        return new MainWindowViewModel(new SerializingSettingsStore(store));
+    }
+
     private static List<AppSettings> CaptureStarts(MainWindowViewModel vm)
     {
         var starts = new List<AppSettings>();
@@ -110,9 +124,7 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
     {
         var oldLink = Link(OldDomain, 'a');
         var feed = FeedEntry(Feed, ServerUriParser.Parse(oldLink));
-        var store = new InMemorySettingsStore();
-        store.Save(GeneratedSettings(ServerUriParser.Parse(oldLink), feed), AppPaths.ConfigYamlPath);
-        using var vm = new MainWindowViewModel(new SerializingSettingsStore(store));
+        using var vm = CreateVm(GeneratedSettings(ServerUriParser.Parse(oldLink), feed), out var store);
         var starts = CaptureStarts(vm);
         var http = new ControlledSubscriptionResponse(new FakeHttpClient().Setup(Feed, Link(NewDomain, 'b')), lateResponse);
         SubscriptionFetcher.Http = http;
@@ -155,8 +167,7 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
         var settings = GeneratedSettings(active,
             FeedEntry(Feed, ServerUriParser.Parse(Link(OldDomain, 'a'))));
         settings.Vless.Servers.Add(manual);
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
+        var store = SaveStore(settings);
         var http = new FakeHttpClient().Setup(Feed, Link(NewDomain, 'b'));
         SubscriptionFetcher.Http = http;
         using var vm = new MainWindowViewModel(store);
@@ -198,8 +209,7 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
         var other = ServerUriParser.Parse(Link(OtherDomain, 'c', otherId, otherName));
         var settings = GeneratedSettings(other, FeedEntry(Feed, ServerUriParser.Parse(pasted)));
         if (alreadySaved) settings.Vless.Servers.Add(ServerUriParser.Parse(pasted));
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
+        var store = SaveStore(settings);
         var http = new FakeHttpClient().Setup(Feed, Link(NewDomain, 'b'));
         SubscriptionFetcher.Http = http;
         using var vm = new MainWindowViewModel(store);
@@ -279,8 +289,7 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
         var settings = GeneratedSettings(ServerUriParser.Parse(original),
             FeedEntry(Feed, ServerUriParser.Parse(original)));
         settings.Vless.Servers.Add(ServerUriParser.Parse(Link(OtherDomain, 'c', "manual", "Manual")));
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
+        var store = SaveStore(settings);
         using var vm = new MainWindowViewModel(store);
         var http = new FakeHttpClient().Setup(Feed, Link(NewDomain, 'b'));
         SubscriptionFetcher.Http = http;
@@ -306,8 +315,7 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
         var row = ServerUriParser.Parse(original);
         var settings = GeneratedSettings(row, FeedEntry(Feed, ServerUriParser.Parse(original)));
         settings.Vless.Servers.Add(ServerUriParser.Parse(Link(OtherDomain, 'c', "manual", "Manual")));
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
+        var store = SaveStore(settings);
         using var vm = new MainWindowViewModel(store);
 
         Assert.NotNull(await vm.SaveSimpleLinkAsync(Link(OtherDomain, 'd'), () => true));
@@ -326,8 +334,7 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
         var settings = GeneratedSettings(
             ServerUriParser.Parse(Link(OldDomain, 'a')),
             FeedEntry(Feed, ServerUriParser.Parse(Link(OldDomain, 'a'))));
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
+        var store = SaveStore(settings);
         var http = new FakeHttpClient().Setup(Feed, Link(NewDomain, 'b'));
         SubscriptionFetcher.Http = http;
         using var vm = new MainWindowViewModel(store);
@@ -354,8 +361,7 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
                 ServerUriParser.Parse(Link(OldDomain, 'a', "grant-a", "A DNSTT")),
                 ServerUriParser.Parse(Link(OtherDomain, 'c', "grant-b", "B DNSTT"))));
         settings.Vless.Servers.Add(b);
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
+        var store = SaveStore(settings);
         var firstHttp = new FakeHttpClient().Setup(Feed,
             string.Join('\n', Link(NewDomain, 'b', "grant-a", "A DNSTT"),
                 Link(OtherDomain, 'c', "grant-b", "B DNSTT")));
@@ -403,8 +409,7 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
                 ServerUriParser.Parse(Link(OldDomain, 'a', "grant-a", "A DNSTT")),
                 ServerUriParser.Parse(Link(OtherDomain, 'c', "grant-b", "B DNSTT"))));
         settings.Vless.Servers.Add(b);
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
+        var store = SaveStore(settings);
         var http = new FakeHttpClient().Setup(Feed,
             string.Join('\n', Link(OldDomain, 'a', "grant-a", "A DNSTT"),
                 Link(bNew, 'd', "grant-b", "B DNSTT")));
@@ -482,8 +487,7 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
                 ServerUriParser.Parse(Link(OldDomain, 'a', "grant-a", "A DNSTT")),
                 ServerUriParser.Parse(Link(OtherDomain, 'c', "grant-b", "B DNSTT"))));
         settings.Vless.Servers.Add(b);
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
+        var store = SaveStore(settings);
         var http = new FakeHttpClient().Setup(Feed,
             string.Join('\n', Link(OldDomain, 'a', "grant-a", "A DNSTT"),
                 Link("b-new.example.test", 'd', "grant-b", "B DNSTT")));
@@ -515,8 +519,7 @@ public sealed class DnsttGeneratedRefreshTests : IDisposable
                 ServerUriParser.Parse(Link(OldDomain, 'a', "grant-a", "A DNSTT")),
                 ServerUriParser.Parse(Link(OtherDomain, 'c', "grant-b", "B DNSTT"))));
         settings.Vless.Servers.Add(b);
-        var store = new InMemorySettingsStore();
-        store.Save(settings, AppPaths.ConfigYamlPath);
+        var store = SaveStore(settings);
         var http = new FakeHttpClient().Setup(Feed,
             string.Join('\n', Link(NewDomain, 'b', "grant-a", "A DNSTT"),
                 Link(OtherDomain, 'c', "grant-b", "B DNSTT")));

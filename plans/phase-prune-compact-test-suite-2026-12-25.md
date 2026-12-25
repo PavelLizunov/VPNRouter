@@ -35,3 +35,26 @@ Reduce agent context footprint and CI runtime of `VPNRouter.Tests` (baseline on 
 - No local `dotnet build` / `dotnet test` (forbidden on development workstation by `AGENTS.md`).
 - Local static verification: XML check on `VPNRouter.Tests.csproj`, YAML check on `.github/workflows/test.yml`, cross-file C# symbol reference check across `VPNRouter.Tests/`, workflow `--filter` existence verification, `git diff --check`, and exact before/after file/test/line/byte metrics.
 - Full compile + test + platform CI verification on GitHub Actions PR targeting `main` (`compile`, `test`, `characterization-windows`, `headless-contract`, `headless-publish`, and all required checks green at HEAD SHA).
+
+## Pass 2 (Addressing Independent Review Findings)
+
+Following independent review of Pass 1 (`9eb94884`..`659f1236`), applied a second pass on PR #843:
+1. **Closed CI filter and post-ship gaps**:
+   - Removed stale `FullyQualifiedName!~Headless` exclusion from Linux `test` job in `.github/workflows/test.yml` (restoring all 27 tests of `HeadlessRuntimePolicyTests` and `ConfigGeneratorTests.Tun_NativeDnsIsPreservedOutsideHeadless`).
+   - Updated Windows `characterization-windows` job to `--filter "FullyQualifiedName!~PageScreenshot"` so zero Windows-only or Windows-critical tests (`IProcessRunnerContractTests`, `SettingsLoaderRobustnessTests`, `Leak*`, `CrashReporterScrubberTests`, `CustomConfigInjectorTests`, `NightDnsPrivacyRegressionTests`, `PostShipVerifierContractTests`, `BratVerifierContractTests`) are dropped.
+   - Removed dead Windows artifact globs (`simple-picker-*.png`, `connection-reports-*.png`) from `.github/workflows/test.yml`.
+   - Updated `tools/post-ship-verify.ps1` and `VPNRouter.Tests/PostShipVerifierContractTests.cs` to report `VisualGate = 'PageScreenshotTests'` without phantom `VisualDiffTests`, and restored full driver bundle/CI-job assertions.
+   - Updated stale test filter references in `docs/agent-contract.md` and `.github/workflows/AGENTS.md`.
+2. **Restored unique high-signal behavioral coverage**:
+   - Restored 39 focused behavioral suites (privacy/consent, rollback confirmation & update safety, host-reflection & leak/route verification, real Linux sing-box imported schema check, process/service ownership & failover races, 5 Android session/network/summary suites, ReDoS/streaming/UDP cancellation/failover bounds, and `BratVerifierContractTests`). Moved `SeedPinnedRuntime` into `TgProxyUpdaterRuntimeTests`.
+   - Restored focused safety subsets (stripped of cosmetic/UI-glue bloat) for `AssistantSetupPanelTests.cs` (+ `Fixtures/AssistantAbstention.json`), `MainWindowViewModelZapretProbeTests.cs`, `ZapretActionsTests.cs`, and `PictogramTextTests.cs` (WeakReference leak checks only).
+   - Restored minor assertion gaps in `VpnctlFakeIpMigrationTests.cs`, `NaiveProxySupportTests.cs`, and 5 behavioral scenarios in `SimpleConnectStatusTests.cs`.
+3. **Removed dead helpers and compacted repeated setup boilerplate**:
+   - Extracted `VpnEngineTestHarness` into `VPNRouter.Tests/Fakes/VpnEngineStubs.cs`, eliminating ~500 lines of verbatim settings/TUN-cleanup/spawn/cleanup boilerplate across 4 `VpnEngine*Lifecycle*Tests.cs` files.
+   - Removed unused private helper methods across `VpnEngineApplyStructuralChangeTests.cs`, `VpnEngineConnectedEventTests.cs`, `MainWindowViewModelAppsModeTests.cs`, `SimpleConnectStatusTests.cs`, `TgProxyOwnershipCharacterizationTests.cs`, `RuntimeStatusAdoptionTests.cs`, `ZapretActionsTests.cs`, and `MainWindowViewModelZapretProbeTests.cs`.
+   - Compacted `CustomConfigInjectorTests.cs` (reused existing `AssertSingBoxCheckPasses`), `ConfigGeneratorStrictDnsOverrideTests.cs` (`[Theory]`), `BackgroundProbeShutdownTests.cs` (`CreateProbes`), `SimpleConnectStatusTests.cs` (`CreateVm` overloads), `DnsttGeneratedRefreshTests.cs` (`SaveStore`), `DeepOptimizationRegressionTests.cs`, and `VpnTileLogicTests.cs`.
+
+### Pass 2 Metrics (`VPNRouter.Tests/*.cs`)
+- `main` (`7fe456a8`): 474 `.cs` files | 3,743 test methods | 106,853 lines | 4.21 MB
+- Pass 2 HEAD: 318 `.cs` files | 2,803 test methods | 82,719 lines | 3.32 MB
+- Net reduction: -156 files (-32.9%), -940 test methods (-25.1%), -24,134 lines (-22.6%), -0.89 MB (-21.2%)

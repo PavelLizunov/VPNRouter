@@ -77,6 +77,10 @@ public class VpnctlFakeIpMigrationTests
             """);
 
         var first = CustomConfigInjector.Inject(raw, [], CreateSettings());
+        var firstRoot = JsonNode.Parse(first)!.AsObject();
+        Assert.Null(firstRoot["dns"]?["fakeip"]);
+        Assert.Equal("fakeip", (string?)FindServer(firstRoot, "my-fakeip-tag")["type"]);
+
         var second = CustomConfigInjector.Inject(first, [], CreateSettings());
         var root = JsonNode.Parse(second)!.AsObject();
 
@@ -138,6 +142,20 @@ public class VpnctlFakeIpMigrationTests
         var srv = FindServer(root, "fakeip-dns");
         Assert.Equal("fakeip", (string?)srv["type"]);
         Assert.False(srv.ContainsKey(fieldName));
+    }
+
+    [Fact]
+    public void Inject_LegacyFakeIp_AllExplicitNullOptions_RemovesAllLegacyKeys()
+    {
+        var root = Inject(Cfg($$"""
+            "servers": [{ "tag": "fakeip-dns", "address": "fakeip", "strategy": null, "address_resolver": null, "address_strategy": null, "client_subnet": null }, {{LocalDns}}],
+            "fakeip": { "enabled": true, "inet4_range": "198.18.0.0/15" }
+            """));
+        Assert.Null(root["dns"]?["fakeip"]);
+        var srv = FindServer(root, "fakeip-dns");
+        Assert.Equal("fakeip", (string?)srv["type"]);
+        foreach (var key in new[] { "strategy", "address_resolver", "address_strategy", "client_subnet" })
+            Assert.False(srv.ContainsKey(key));
     }
 
     [Fact]

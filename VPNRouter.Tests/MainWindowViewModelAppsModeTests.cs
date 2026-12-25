@@ -651,19 +651,6 @@ public class MainWindowViewModelAppsModeTests
         Assert.False(item.IsChecked);
     }
 
-    private static string FindRepoFile(params string[] parts)
-    {
-        var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
-        while (dir != null)
-        {
-            var candidate = Path.Combine(new[] { dir.FullName }.Concat(parts).ToArray());
-            if (File.Exists(candidate)) return candidate;
-            dir = dir.Parent;
-        }
-
-        throw new FileNotFoundException(string.Join(Path.DirectorySeparatorChar, parts));
-    }
-
     private sealed class ThrowingSaveSettingsStore : ISettingsStore
     {
         private readonly InMemorySettingsStore _inner = new();

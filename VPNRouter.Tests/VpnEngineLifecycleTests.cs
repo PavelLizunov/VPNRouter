@@ -36,116 +36,15 @@ public sealed class VpnEngineLifecycleTests
     }
 #pragma warning restore CS0618
 
-    private static AppSettings BuildHappyPathSettings(
-        string singBoxExePath, bool dnsLeakLockdown = false) =>
-        new()
-        {
-            App = new AppConfig
-            {
-                ConfigMode = "generated",
-                RoutingMode = "full",
-                FlushDnsOnStart = false,
-                BypassRussianTraffic = false,
-                Subscriptions = new List<SubscriptionEntry>(),
-                DnsLeakLockdown = dnsLeakLockdown,
-            },
-            Vless = new VlessConfig
-            {
-                ActiveServer = "main",
-                Servers = new List<VlessServerEntry>
-                {
-                    new()
-                    {
-                        Name = "main",
-                        Server = "10.0.0.1",
-                        Port = 443,
-                        Uuid = "11111111-2222-3333-4444-555555555555",
-                        Flow = "xtls-rprx-vision",
-                        Security = "reality",
-                        Reality = new VlessRealityConfig
-                        {
-                            Enabled = true,
-                            ServerName = "www.cloudflare.com",
-                            Fingerprint = "chrome",
-                            PublicKey = "gDawCMB0X6iGXZkG8nZIFW5TaaW29x0DMzWijN-gc2A",
-                            ShortId = "d86e92a0c6dd2271",
-                        },
-                    },
-                },
-            },
-            Tun = new TunSettings(),
-            Dns = new DnsSettings { VpnDns = "https://1.1.1.1/dns-query" },
-            SingBox = new SingBoxSettings
-            {
-                ExecutablePath = singBoxExePath,
-                ClashApi = "127.0.0.1:65535",
-            },
-            Monitoring = new MonitoringSettings
-            {
-                HealthCheckInterval = 3600,
-                MaxRestartAttempts = 5,
-                RestartOnFailure = true,
-            },
-            ActiveProfile = "",
-        };
+    private static AppSettings BuildHappyPathSettings(string singBoxExePath, bool dnsLeakLockdown = false) =>
+        VpnEngineTestHarness.BuildSettings(singBoxExePath, dnsLeakLockdown);
 
-    private static string CreateStubExe()
-    {
-        var path = Path.Combine(
-            Path.GetTempPath(),
-            $"vpnrouter-lifecycle-stub-{Guid.NewGuid():N}.exe");
-        File.WriteAllText(path, "stub");
-        return path;
-    }
-
-    private static FakeProcessRunner BuildTunCleanupFake() =>
-        new FakeProcessRunner()
-            .OnRun(
-                r => r.ExecutablePath == "netsh"
-                  && r.Arguments.Count >= 3
-                  && r.Arguments[0] == "interface"
-                  && r.Arguments[1] == "show",
-                new ProcessResult(
-                    ExitCode: 0,
-                    Stdout: "Admin State    State          Type             Interface Name\r\n"
-                          + "----------------------------------------------------------\r\n"
-                          + "Enabled        Connected      Dedicated        Ethernet\r\n",
-                    Stderr: "",
-                    Duration: TimeSpan.FromMilliseconds(1),
-                    TimedOut: false))
-            .OnRun(
-                r => r.ExecutablePath == "netsh"
-                  && r.Arguments.Contains("admin=disabled"),
-                new ProcessResult(
-                    ExitCode: 5,
-                    Stdout: "",
-                    Stderr: "Adapter not found (synthetic)",
-                    Duration: TimeSpan.FromMilliseconds(1),
-                    TimedOut: false));
-
-    private static (FakeProcessRunner runner, FakeProcessHandle handle)
-        BuildSingBoxSpawnFake(int pid = 99001)
-    {
-        var handle = new FakeProcessHandle(pid);
-        var runner = new FakeProcessRunner();
-        runner.OnStart(_ => true, _ => handle);
-        return (runner, handle);
-    }
-
-    private static (FakeProcessRunner runner, List<FakeProcessHandle> handles)
-        BuildFreshSingBoxSpawnFake(int startPid = 99001)
-    {
-        var handles = new List<FakeProcessHandle>();
-        var runner = new FakeProcessRunner();
-        var nextPid = startPid;
-        runner.OnStart(_ => true, _ =>
-        {
-            var handle = new FakeProcessHandle(nextPid++);
-            handles.Add(handle);
-            return handle;
-        });
-        return (runner, handles);
-    }
+    private static string CreateStubExe() => VpnEngineTestHarness.CreateStubExe("vpnrouter-lifecycle-stub");
+    private static FakeProcessRunner BuildTunCleanupFake() => VpnEngineTestHarness.BuildTunCleanupFake();
+    private static (FakeProcessRunner runner, FakeProcessHandle handle) BuildSingBoxSpawnFake(int pid = 99001) =>
+        VpnEngineTestHarness.BuildSingBoxSpawnFake(pid);
+    private static (FakeProcessRunner runner, List<FakeProcessHandle> handles) BuildFreshSingBoxSpawnFake(int startPid = 99001) =>
+        VpnEngineTestHarness.BuildFreshSingBoxSpawnFake(startPid);
 
     private static async Task<(VpnEngine engine,
                                 NullWindowsDnsHardening dnsHardening,
@@ -170,7 +69,7 @@ public sealed class VpnEngineLifecycleTests
 
         var settings = BuildHappyPathSettings(stubExe, dnsLeakLockdown);
 
-        var cleanup = new LifecycleCleanup(
+        var cleanup = new VpnEngineTestHarness.EngineCleanup(
             engine,
             stubExe,
             prevSingBoxRunner,
@@ -189,39 +88,6 @@ public sealed class VpnEngineLifecycleTests
         return (engine, dnsHardening, handle, firewall, monitor, cleanup);
     }
 
-    private sealed class LifecycleCleanup : IDisposable
-    {
-        private readonly VpnEngine _engine;
-        private readonly string _stubExe;
-        private readonly IProcessRunner _prevSingBoxRunner;
-        private readonly IProcessRunner _prevTunDiagRunner;
-        private bool _disposed;
-
-        public LifecycleCleanup(
-            VpnEngine engine,
-            string stubExe,
-            IProcessRunner prevSingBoxRunner,
-            IProcessRunner prevTunDiagRunner)
-        {
-            _engine = engine;
-            _stubExe = stubExe;
-            _prevSingBoxRunner = prevSingBoxRunner;
-            _prevTunDiagRunner = prevTunDiagRunner;
-        }
-
-        public void Dispose()
-        {
-            if (_disposed) return;
-            _disposed = true;
-            try { _engine.Stop(); } catch { }
-            try { _engine.Dispose(); } catch { }
-            SingBoxManager.Runner = _prevSingBoxRunner;
-            TunAdapterDiagnostics.Runner = _prevTunDiagRunner;
-            TunAdapterDiagnostics.ResetRemoveNetAdapterLatchForTests();
-            try { File.Delete(_stubExe); } catch { }
-        }
-    }
-
     private static async Task<(VpnEngine engine, AppSettings settings, IDisposable cleanup)>
         StartHappyPathWithSettingsAsync()
     {
@@ -238,7 +104,7 @@ public sealed class VpnEngineLifecycleTests
         var dns = new NullWindowsDnsHardening();
         var engine = BuildEngine(dns, out _, out _);
         var settings = BuildHappyPathSettings(stubExe);
-        var cleanup = new LifecycleCleanup(engine, stubExe, prevSingBoxRunner, prevTunDiagRunner);
+        var cleanup = new VpnEngineTestHarness.EngineCleanup(engine, stubExe, prevSingBoxRunner, prevTunDiagRunner);
 
         try { await engine.StartAsync(settings, default, skipVpnConflictCheck: true); }
         catch { cleanup.Dispose(); throw; }

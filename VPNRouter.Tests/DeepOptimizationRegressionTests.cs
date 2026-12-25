@@ -362,31 +362,4 @@ public sealed class DeepOptimizationRegressionTests
             Assert.False(BoundedProcessOutput.TryWaitAndRead(slow!, 200, out _, out _));
         }
     }
-
-    [Fact]
-    public void SubscriptionServerCount_And_RussianLabels_UseProperPluralizationAndTranslation()
-    {
-        var prevLang = VPNRouter.Core.Localization.Strings.Lang;
-        try
-        {
-            VPNRouter.Core.Localization.Strings.Lang = "ru";
-            var sub1 = new SubscriptionViewModel(new SubscriptionEntry { Url = "https://example.invalid/1", LastServerCount = 1 });
-            var sub2 = new SubscriptionViewModel(new SubscriptionEntry { Url = "https://example.invalid/2", LastServerCount = 2 });
-            var sub5 = new SubscriptionViewModel(new SubscriptionEntry { Url = "https://example.invalid/5", LastServerCount = 5 });
-            Assert.Equal("1 сервер", sub1.ServerCountText);
-            Assert.Equal("2 сервера", sub2.ServerCountText);
-            Assert.Equal("5 серверов", sub5.ServerCountText);
-            Assert.Equal("соед.", VPNRouter.Core.Localization.Strings.ConnStatsUnit);
-            Assert.DoesNotContain("Rule files", VPNRouter.Core.Localization.Strings.RulesImportFileFilter);
-
-            VPNRouter.Core.Localization.Strings.Lang = "en";
-            Assert.Equal("1 server", sub1.ServerCountText);
-            Assert.Equal("2 servers", sub2.ServerCountText);
-            Assert.Equal("conn", VPNRouter.Core.Localization.Strings.ConnStatsUnit);
-        }
-        finally
-        {
-            VPNRouter.Core.Localization.Strings.Lang = prevLang;
-        }
-    }
 }

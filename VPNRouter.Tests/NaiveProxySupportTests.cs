@@ -86,6 +86,7 @@ public class NaiveProxySupportTests : IDisposable
             Assert.Null(proxy.Tls.Utls);
             Assert.Null(proxy.Tls.Alpn);
             Assert.Equal("local-dns", proxy.DomainResolver!.Server);
+            Assert.Equal("prefer_ipv4", proxy.DomainResolver.Strategy);
 
             var node = System.Text.Json.Nodes.JsonNode.Parse(ConfigGenerator.Serialize(config))!.AsObject();
             Assert.False(new ConfigSanityCheck().CheckBeforeStart(node).IsDead);
@@ -103,10 +104,10 @@ public class NaiveProxySupportTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false, true)]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, true)]
-    public void Generate_NaivePairedWithHy2_RoutesUdpThroughHy2(bool sameHost, bool extraVless, bool expectUdp)
+    [InlineData(false, false, "213.155.15.93")]
+    [InlineData(true, false, "cdn.example.com")]
+    [InlineData(true, true, "cdn.example.com")]
+    public void Generate_NaivePairedWithHy2_RoutesUdpThroughHy2(bool sameHost, bool extraVless, string expectedUdpServer)
     {
         WithNaiveRuntime(true, () =>
         {
@@ -129,9 +130,9 @@ public class NaiveProxySupportTests : IDisposable
             var config = ConfigGenerator.Generate(NaiveProfile(), [], settings);
 
             Assert.Equal("naive", config.Outbounds.Single(o => o.Tag == "proxy").Type);
-            var proxyUdp = config.Outbounds.FirstOrDefault(o => o.Tag == "proxy-udp");
-            Assert.Equal(expectUdp, proxyUdp != null);
-            Assert.Equal("hysteria2", proxyUdp!.Type);
+            var proxyUdp = Assert.Single(config.Outbounds, o => o.Tag == "proxy-udp");
+            Assert.Equal("hysteria2", proxyUdp.Type);
+            Assert.Equal(expectedUdpServer, proxyUdp.Server);
             Assert.Contains(config.Route.Rules, r => r.Network == "udp" && r.Outbound == "proxy-udp");
         });
     }

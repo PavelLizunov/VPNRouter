@@ -839,25 +839,7 @@ public class CustomConfigInjectorTests
         Assert.NotNull(finalServer);
         Assert.Equal("proxy", finalServer!["detour"]?.ToString());
 
-        var singBoxPath = @"C:\ProgramData\VPNRouter\bin\sing-box.exe";
-        if (!File.Exists(singBoxPath)) return;
-        var tempPath = Path.Combine(Path.GetTempPath(), $"vpnrouter-h1-{routingMode}-{appsMode}-{Guid.NewGuid()}.json");
-        try
-        {
-            File.WriteAllText(tempPath, result);
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = singBoxPath, Arguments = $"check -c \"{tempPath}\"",
-                RedirectStandardOutput = true, RedirectStandardError = true,
-                UseShellExecute = false, CreateNoWindow = true
-            };
-            using var proc = System.Diagnostics.Process.Start(psi)!;
-            var stderr = proc.StandardError.ReadToEnd();
-            proc.WaitForExit(10000);
-            Assert.True(proc.ExitCode == 0,
-                $"sing-box check failed for synthesized DNS ({routingMode}/{appsMode}, exit {proc.ExitCode}):\n{stderr}\n\nConfig:\n{result}");
-        }
-        finally { if (File.Exists(tempPath)) File.Delete(tempPath); }
+        AssertSingBoxCheckPasses(result, $"h1-{routingMode}-{appsMode}");
     }
 
     [Fact]
@@ -923,25 +905,7 @@ public class CustomConfigInjectorTests
         Assert.Equal("proxy", reserved!["detour"]?.ToString());
         Assert.Equal("https", reserved["type"]?.ToString());
 
-        var singBoxPath = @"C:\ProgramData\VPNRouter\bin\sing-box.exe";
-        if (!File.Exists(singBoxPath)) return;
-        var tempPath = Path.Combine(Path.GetTempPath(), $"vpnrouter-h1-reserved-{Guid.NewGuid()}.json");
-        try
-        {
-            File.WriteAllText(tempPath, result);
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = singBoxPath, Arguments = $"check -c \"{tempPath}\"",
-                RedirectStandardOutput = true, RedirectStandardError = true,
-                UseShellExecute = false, CreateNoWindow = true
-            };
-            using var proc = System.Diagnostics.Process.Start(psi)!;
-            var stderr = proc.StandardError.ReadToEnd();
-            proc.WaitForExit(10000);
-            Assert.True(proc.ExitCode == 0,
-                $"sing-box check failed for coerced reserved-tag DNS (exit {proc.ExitCode}):\n{stderr}\n\nConfig:\n{result}");
-        }
-        finally { if (File.Exists(tempPath)) File.Delete(tempPath); }
+        AssertSingBoxCheckPasses(result, "h1-reserved");
     }
 
     private const string NoDnsSectionConfig = """
@@ -981,25 +945,7 @@ public class CustomConfigInjectorTests
         Assert.NotNull(finalServer);
         Assert.Equal("proxy", finalServer!["detour"]?.ToString());
 
-        var singBoxPath = @"C:\ProgramData\VPNRouter\bin\sing-box.exe";
-        if (!File.Exists(singBoxPath)) return;
-        var tempPath = Path.Combine(Path.GetTempPath(), $"vpnrouter-nodns-{routingMode}-{appsMode}-{Guid.NewGuid()}.json");
-        try
-        {
-            File.WriteAllText(tempPath, result);
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = singBoxPath, Arguments = $"check -c \"{tempPath}\"",
-                RedirectStandardOutput = true, RedirectStandardError = true,
-                UseShellExecute = false, CreateNoWindow = true
-            };
-            using var proc = System.Diagnostics.Process.Start(psi)!;
-            var stderr = proc.StandardError.ReadToEnd();
-            proc.WaitForExit(10000);
-            Assert.True(proc.ExitCode == 0,
-                $"sing-box check failed for synthesized DNS ({routingMode}/{appsMode}, exit {proc.ExitCode}):\n{stderr}\n\nConfig:\n{result}");
-        }
-        finally { if (File.Exists(tempPath)) File.Delete(tempPath); }
+        AssertSingBoxCheckPasses(result, $"nodns-{routingMode}-{appsMode}");
     }
 
     private const string CustomNamedDirectDnsConfig = """
@@ -1120,10 +1066,6 @@ public class CustomConfigInjectorTests
     [InlineData("include", "full")]
     public void Inject_ModePolicies_PassSingBoxCheck(string appsMode, string routingMode)
     {
-        var singBoxPath = @"C:\ProgramData\VPNRouter\bin\sing-box.exe";
-        if (!File.Exists(singBoxPath))
-            return;
-
         var settings = CreateSettings();
         settings.App.RoutingAppsMode = appsMode;
         settings.App.RoutingMode = routingMode;
@@ -1133,31 +1075,7 @@ public class CustomConfigInjectorTests
             settings.App.RoutingAppsInclude = new List<string> { "Firefox.exe" };
 
         var result = CustomConfigInjector.Inject(CheckableConfig, new[] { "chrome.exe" }, settings);
-
-        var tempPath = Path.Combine(Path.GetTempPath(), $"vpnrouter-mode-{appsMode}-{routingMode}-{Guid.NewGuid()}.json");
-        try
-        {
-            File.WriteAllText(tempPath, result);
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = singBoxPath,
-                Arguments = $"check -c \"{tempPath}\"",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            using var proc = System.Diagnostics.Process.Start(psi)!;
-            var stderr = proc.StandardError.ReadToEnd();
-            proc.WaitForExit(10000);
-            Assert.True(proc.ExitCode == 0,
-                $"sing-box check failed for {appsMode}/{routingMode} (exit {proc.ExitCode}):\n{stderr}\n\nConfig:\n{result}");
-        }
-        finally
-        {
-            if (File.Exists(tempPath))
-                File.Delete(tempPath);
-        }
+        AssertSingBoxCheckPasses(result, $"mode-{appsMode}-{routingMode}");
     }
 
     [Fact]
