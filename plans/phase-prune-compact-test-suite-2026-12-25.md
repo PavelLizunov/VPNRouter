@@ -98,3 +98,23 @@ Addressed every remaining P1, P2, and documentation finding from Astra Round 3 (
 - `main` (`7fe456a8`): 474 `.cs` files | 3,743 test methods | 106,853 lines | 4.21 MB
 - Pass 4 HEAD: 351 `.cs` files | 3,028 test methods | 88,744 lines | 3.56 MB
 - Net reduction: -123 files (-25.9%), -715 test methods (-19.1%), -18,109 lines (-16.9%), -0.65 MB (-15.5%)
+
+## Pass 5 (Final Honest & Safe Restoration — Zero Behavioral Loss)
+
+Following Astra Round 4 (`f8dc8743`) and a full audit of all 124 previously deleted `.cs` files, restored **every** remaining real behavioral, defect-regression, security, routing, migration, serialization, probe, cancellation, and ViewModel-logic suite (87 `.cs` files restored byte-for-byte from `origin/main`):
+1. **All 11 Astra Round 4 findings restored**:
+   - P1 defect regressions (8): `AutoSelectServerPoolTests`, `DnsttSelectionRefreshTests`, `SharedConfigSelectionTests`, `YamlStaticContextRoundTripTests`, `DeepVerifyProbeCancellationTests`, `ServerHealthPhaseMapperTests`, `FreeConfigMultiProtocolParseTests`, `ConflictingVpnDetectorTests`.
+   - Compact behavioral suites (3): `PsProcessLineParserTests`, `MergeUserCustomizationTests`, `SetupWizardViewModelTests`.
+2. **All 76 remaining behavioral/regression suites restored from full audit**:
+   - Including `BratYamlReproTests`, `NightBaselineRegressionTests`, `NightConnectionsFreshnessTests`, `ViewModelTests`, `Phase3StjJsonRoundTripTests`, `Phase4StjRoundTripTests`, `AwgJsonContextRoundTripTests`, `SettingsMigratorMtuTests`, `CustomRulesV2_30_MigrationTests`, `SingBoxManagerStateMachineTests`, `SingBoxManagerCleanupPathTests`, `SingBoxManagerSuppressExitedEventTests`, `TgProxyOneButtonMvpTests`, `TunMtuPersistenceTests`, `TunAdapterDiagnosticsProcessRunnerWireShapeTests`, `ServerHealthClassifierTests`, `ServerHealthClassifierEdgeTests`, `ServerHealthProbeVerifiedTests`, `ServerViewModelHealthVerdictTests`, `SimpleConnectPolicyTests`, `SimpleInputDetectorTests`, `ProfileApplicationTests`, `ProblemDetectorTests`, `ZapretModesTests`, `ZapretProbeCacheTests`, `ZapretFlowsealParserTests`, `HysteriaBrutalCalibrationTests`, `HysteriaSoleProxyTests`, `NaivePairingUdpLivenessTests`, `DnsTunnelLabelTests`, `AutostartHelperShapeTests`, and all other non-cosmetic behavioral suites.
+3. **Only 37 `.cs` files + 6 binary PNGs remain deleted** (zero non-screenshot entries in `plans/OPEN-DEFECTS.md`, zero broken code refs):
+   - Screenshots / VisualDiff / Headless GUI / UiProbe (6 `.cs` + 6 `.png`): `VisualDiffTests`, `VisualDiffHelper`, `PageScreenshotDesignTests`, `DesktopPictogramScreenshotTests`, `HeadlessGuiTests`, `UiProbeHeadlessTests`, `screenshots/baseline/*.png`, `screenshots/page-*.png`.
+   - Test-fake self-tests, orphaned hash helper, brittle doc-linter, reflection binder, covered duplicate (8 `.cs`): `AgentContextContractTests`, `AndroidAppSourceSurfaceHashHelper`, `AssistantWindowAutomationTests`, `Fakes/AssistantWindowAutomation`, `IFileSystemContractTests`, `ISettingsStoreContractTests`, `AutostartContractTests` (covered in `TgProxyUpdaterRuntimeTests`), `MainWindowViewModelCharacterizationTests`.
+   - Pure UI cosmetic / layout / window size / icons / fonts / flags / themes / strings / badges / subtitles (23 `.cs`), with all embedded consent/disclosure/retry invariants explicitly preserved in `BackgroundProbeConsentTests`, `BackgroundProbesViewModelTests`, `ConnectionReportConsentTests`, and `ConnectionReportsViewModelTests`.
+4. **Cleaned final stale references**:
+   - Updated `.gitignore` (removed stale `VisualDiffTests` / `page-*.png` exceptions), `.githooks/post-push` and `docs/agent-contract.md` (removed stale `.git-suggested-hash-bump.txt` references). `VPNRouter.Core/VPNRouter.Core.csproj` comment now matches restored `Phase3StjJsonRoundTripTests` + `Phase4StjRoundTripTests`.
+
+### Final Pass 5 Metrics (`VPNRouter.Tests/*.cs`)
+- `main` (`7fe456a8`): 474 `.cs` files | 3,742 test attrs | 106,853 lines | 4.21 MB
+- Pass 5 HEAD: 438 `.cs` files | 3,487 test attrs | 98,396 lines | 3.89 MB
+- Net reduction: -36 `.cs` files (-7.6%), -6 binary PNGs, -255 test attrs (-6.8%), -8,457 lines (-7.9%), -323 KB (-7.5%), with 100% of real behavioral, security, privacy, routing, migration, and defect-regression coverage preserved plus fixed Linux/Windows CI filters and shared test harnesses.

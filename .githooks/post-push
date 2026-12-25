@@ -22,5 +22,5 @@ nohup powershell -ExecutionPolicy Bypass -File "$SCRIPT" -Sha "$SHA" \
     > "$LOG" 2>&1 &
 
 echo "[post-push] CI watcher launched for $SHA (background, PID $!)."
-echo "[post-push] Tail $LOG for status; check .git-suggested-hash-bump.txt for fix."
+echo "[post-push] Tail $LOG for status."
 exit 0

@@ -143,8 +143,8 @@ powershell -ExecutionPolicy Bypass -File tools/verify-last-commit-ci.ps1
   This is a development-check path, not a substitute for strict release gates.
   Git has no native post-push hook; ordinary task-branch pushes do not run the
   optional `.githooks/post-push` watcher. Do not assume it verified CI.
-- At session start and before a candidate ship, inspect recent commit checks and
-  `.git-suggested-hash-bump.txt`. Fix any red check before new product work.
+- At session start and before a candidate ship, inspect recent commit checks
+  and fix any red check before new product work.
 - Every audit/review/research finding goes into `plans/OPEN-DEFECTS.md` before it
   is implemented or deferred, with evidence, severity, status and eventual
   implementation/PR reference. Existing P0/P1 gate semantics are authoritative.
