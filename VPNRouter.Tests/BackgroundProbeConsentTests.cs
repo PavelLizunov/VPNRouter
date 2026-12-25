@@ -21,6 +21,18 @@ public sealed class BackgroundProbeConsentTests : IDisposable
         Assert.False(probes.Read());
         Assert.False(Directory.Exists(path));
 
+        // An upgrade must recognize each existing v1 choice before writing anything.
+        Directory.CreateDirectory(path);
+        File.WriteAllBytes(Path.Combine(path, "connection-reports.v1"), "opt-in-v1"u8);
+        Assert.True(reports.Read());
+        Assert.False(probes.Read());
+        Assert.True(reports.Write(false));
+        File.WriteAllBytes(Path.Combine(path, "background-probes.v1"), "opt-in-probes-v1"u8);
+        Assert.True(probes.Read());
+        Assert.False(reports.Read());
+        Assert.True(probes.Write(false));
+        Directory.Delete(path);
+
         // Enabling #832 connection reports must leave background probes OFF.
         Assert.True(reports.Write(true));
         Assert.True(reports.Read());
