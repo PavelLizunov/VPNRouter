@@ -16,6 +16,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P3** - 2026-12-25. Release notes omitted v2.54.0-r2 and worker guidance used obsolete memory and SDK data. RESOLVED in dsh/docs-release-workers-20261225 using the release inventory and hypervisor configuration.
 - [x] **P1** - 2026-12-24. Android VpnRouterService.installJavaUncaughtHandler chains an anonymous handler capturing VpnRouterService.this on every onCreate, leaking stopped service instances and multiplying crash reports. Install once statically using only filesDir. RESOLVED in dsh/deep-optimization-audit-2026-12-24.
 - [x] **P1** - 2026-12-24. Desktop SubscriptionServerPicker ticks every second on the UI thread and evaluates AutoPickResult twice in RefreshAutoPicker, triggering synchronous Windows NIC enumeration via ReadWindowsAutoPickUplink on the UI thread. Cache Windows uplink per network generation and read AutoPickResult once. RESOLVED in dsh/deep-optimization-audit-2026-12-24.
 - [x] **P1** - 2026-12-24. Bulk server ping and deep verify rewrite the full server_health.json file on every server result via ServerHealthStore.Record, blocking the UI thread and allocating map.Keys.ToList in PruneInPlace. Coalesce bulk test updates with a batch scope and prune lazily. RESOLVED in dsh/deep-optimization-audit-2026-12-24.
