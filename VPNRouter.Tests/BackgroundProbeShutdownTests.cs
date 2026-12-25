@@ -45,6 +45,7 @@ public sealed class BackgroundProbeShutdownTests
         Func<bool, bool>? writeConsent = null,
         bool autoStartLoop = true,
         TimeSpan? initialDelay = null,
+        TimeSpan? roundInterval = null,
         TimeSpan? drainTimeout = null) =>
         new(
             readConsent: readConsent ?? (() => true),
@@ -56,6 +57,7 @@ public sealed class BackgroundProbeShutdownTests
             platformSupported: true,
             autoStartLoop: autoStartLoop,
             initialDelay: initialDelay,
+            roundInterval: roundInterval,
             drainTimeout: drainTimeout);
 
     private static UpdateSourceInfo FakeRelease() => new(
