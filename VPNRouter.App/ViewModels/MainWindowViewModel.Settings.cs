@@ -18,39 +18,7 @@ public partial class MainWindowViewModel
 {
     private const int ResetConfigArmedTimeoutMs = 5000;
 
-    public string VersionText => $"by NiniTux  ·  v{AppVersion.Version}  ·  sing-box {GetSingBoxVersion()}";
-
     public string AppVersionShortText => $"v{AppVersion.Version}";
-
-    private static string GetSingBoxVersion()
-    {
-        try
-        {
-            var exePath = AppPaths.SingBoxExePath;
-            if (!File.Exists(exePath)) return "?";
-
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = exePath,
-                Arguments = "version",
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                CreateNoWindow = true
-            };
-            using var proc = System.Diagnostics.Process.Start(psi);
-            var output = proc?.StandardOutput.ReadToEnd() ?? "";
-            proc?.WaitForExit(3000);
-
-            foreach (var line in output.Split('\n'))
-            {
-                var trimmed = line.Trim();
-                if (trimmed.StartsWith("sing-box version", StringComparison.OrdinalIgnoreCase))
-                    return trimmed.Substring("sing-box version".Length).Trim();
-            }
-            return "?";
-        }
-        catch { return "?"; }
-    }
 
     [RelayCommand]
     private void OpenLeakTest()

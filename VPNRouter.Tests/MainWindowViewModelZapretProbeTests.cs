@@ -682,5 +682,38 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         Assert.Equal(1, shutdowns);
     }
 
+    [AvaloniaFact]
+    public void RefreshIpSetModeFromDisk_DoesNotOverwriteLoadedListOnReadErrorOrAnyReturn()
+    {
+        const string expectedList = "1.2.3.4/32\n5.6.7.8/32\n";
+        WriteZapretFile(expectedList, "lists", "ipset-all.txt");
+        var ipsetPath = ZapretPath("lists", "ipset-all.txt");
+        var backupPath = ipsetPath + ".backup";
+        var vm = NewVm("general");
+        Assert.Equal((int)ZapretActions.IpSetMode.Loaded, vm.IpSetModeIndex);
+
+        // Even if a read-back yields Any, refreshing the UI property must not write to disk.
+        vm.RefreshIpSetModeFromDisk(() => ZapretActions.IpSetMode.Any);
+        Assert.Equal(expectedList, File.ReadAllText(ipsetPath));
+        Assert.False(File.Exists(backupPath));
+        Assert.Equal(ZapretActions.IpSetMode.Loaded, ZapretActions.GetIpSetMode());
+
+        // Restore Loaded in UI and simulate a real locked-file read failure on disk.
+        vm.RefreshIpSetModeFromDisk(() => ZapretActions.IpSetMode.Loaded);
+        using (new FileStream(ipsetPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.False(ZapretActions.TryGetIpSetMode(out _));
+            vm.RefreshIpSetModeFromDisk();
+            Assert.Equal((int)ZapretActions.IpSetMode.Loaded, vm.IpSetModeIndex);
+        }
+        Assert.Equal(expectedList, File.ReadAllText(ipsetPath));
+        Assert.False(File.Exists(backupPath));
+        Assert.Equal(ZapretActions.IpSetMode.Loaded, ZapretActions.GetIpSetMode());
+
+        // Explicit user changes via the bound property must still persist to disk.
+        vm.IpSetModeIndex = (int)ZapretActions.IpSetMode.None;
+        Assert.Equal(ZapretActions.IpSetMode.None, ZapretActions.GetIpSetMode());
+        Assert.True(File.Exists(backupPath));
+    }
 }
 #endif
