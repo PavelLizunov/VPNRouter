@@ -103,7 +103,7 @@ public sealed class CustomConfigStorage
             {
                 try
                 {
-                    File.SetUnixFileMode(destPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                    File.SetUnixFileMode(destPath, StorageGuards.PrivateFileMode);
                 }
                 catch
                 {
@@ -186,72 +186,8 @@ public sealed class CustomConfigStorage
             DeleteCustomConfig(removed.Name);
     }
 
-    private static void AssertNoSymlinksInPath(string path)
-    {
-        var fullPath = Path.GetFullPath(path);
-        var current = fullPath;
-        while (!string.IsNullOrEmpty(current))
-        {
-            if (IsSymlinkOrReparsePoint(current))
-            {
-                throw new RouterException("storage_error", $"Symlinks are not permitted for custom config storage: {Path.GetFileName(current)}");
-            }
-
-            var parent = Directory.GetParent(current);
-            if (parent == null || string.Equals(parent.FullName, current, StringComparison.Ordinal))
-                break;
-
-            current = parent.FullName;
-        }
-    }
-
-    private static bool IsSymlinkOrReparsePoint(string path)
-    {
-        try
-        {
-            var fileInfo = new FileInfo(path);
-            if (fileInfo.LinkTarget != null)
-                return true;
-
-            if (fileInfo.Exists && fileInfo.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                return true;
-
-            var dirInfo = new DirectoryInfo(path);
-            if (dirInfo.LinkTarget != null)
-                return true;
-
-            if (dirInfo.Exists && dirInfo.Attributes.HasFlag(FileAttributes.ReparsePoint))
-                return true;
-
-            try
-            {
-                if (File.ResolveLinkTarget(path, returnFinalTarget: false) != null)
-                    return true;
-            }
-            catch { }
-
-            try
-            {
-                if (Directory.ResolveLinkTarget(path, returnFinalTarget: false) != null)
-                    return true;
-            }
-            catch { }
-
-            return false;
-        }
-        catch (FileNotFoundException)
-        {
-            return false;
-        }
-        catch (DirectoryNotFoundException)
-        {
-            return false;
-        }
-        catch
-        {
-            return true; // Fail closed
-        }
-    }
+    private static void AssertNoSymlinksInPath(string path) =>
+        StorageGuards.AssertNoSymlinksInPath(path, "custom config storage");
 
     private static void EnsurePrivateDirectory(string path)
     {
@@ -262,7 +198,7 @@ public sealed class CustomConfigStorage
         {
             try
             {
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(path, StorageGuards.PrivateDirectoryMode);
             }
             catch
             {
@@ -273,23 +209,14 @@ public sealed class CustomConfigStorage
 
     private static FileStream CreatePrivateFile(string path)
     {
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None
-        };
-        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
-        {
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
+        var options = StorageGuards.CreatePrivateFileOptions();
 
         var stream = new FileStream(path, options);
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
         {
             try
             {
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                File.SetUnixFileMode(path, StorageGuards.PrivateFileMode);
             }
             catch
             {
