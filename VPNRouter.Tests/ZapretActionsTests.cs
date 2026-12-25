@@ -64,13 +64,6 @@ public sealed class ZapretActionsTests : IDisposable
         new(ExitCode: 0, Stdout: stdout, Stderr: "",
             Duration: TimeSpan.FromMilliseconds(5), TimedOut: false);
 
-    private const string ScQueryRunning =
-        "SERVICE_NAME: BFE\r\n" +
-        "        TYPE               : 20 WIN32_SHARE_PROCESS\r\n" +
-        "        STATE              : 4  RUNNING\r\n" +
-        "                                (STOPPABLE, NOT_PAUSABLE, ACCEPTS_SHUTDOWN)\r\n" +
-        "        WIN32_EXIT_CODE    : 0  (0x0)\r\n";
-
     private const string ScQueryStopped =
         "SERVICE_NAME: zapret\r\n" +
         "        TYPE               : 10 WIN32_OWN_PROCESS\r\n" +
@@ -279,6 +272,65 @@ public sealed class ZapretActionsTests : IDisposable
         Assert.Equal($"\"{exe}\" \"--wf-tcp=443\" \"--hostlist=protected runtime/list.txt\"",
             ZapretActions.ServiceImage(exe, args));
         Assert.Throws<InvalidDataException>(() => ZapretActions.ServiceImage(exe, ["--hostlist=%LISTS%"]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UpdateHosts_OpensPreviewAndSelectsSystemHostsWithPinnedTools(bool editorUnavailable)
+    {
+        const string current = "# existing hosts";
+        const string download = "# Flowseal\n127.0.0.1 example.test\n";
+        Directory.CreateDirectory(Path.GetDirectoryName(HostsPath)!);
+        File.WriteAllText(HostsPath, current);
+        _http.Setup(HostsUrl, download);
+        ZapretActions.ProcessLauncher = info =>
+        {
+            _launched.Add(info);
+            if (editorUnavailable && _launched.Count == 1) throw new System.ComponentModel.Win32Exception(2);
+        };
+
+        var lines = await ReadLinesAsync(ZapretActions.UpdateHostsAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(HostsUrl, Assert.Single(_http.SentRequests).Uri.AbsoluteUri);
+        Assert.Equal(2, _launched.Count);
+        Assert.All(_launched, info =>
+        {
+            Assert.True(Path.IsPathFullyQualified(info.FileName));
+            Assert.False(info.UseShellExecute);
+            Assert.Equal(SystemDir, info.WorkingDirectory);
+            Assert.Equal($"{SystemDir};{WindowsDir}", info.Environment["PATH"]);
+        });
+        var editor = _launched[0];
+        Assert.Equal(Path.Combine(SystemDir, "notepad.exe"), editor.FileName);
+        var preview = Assert.Single(editor.ArgumentList);
+        Assert.Empty(editor.Arguments);
+        Assert.Equal(PreviewDir, Path.GetDirectoryName(preview));
+        Assert.Matches(@"^zapret_hosts_[0-9a-f]{32}\.txt$", Path.GetFileName(preview));
+        Assert.Equal(download, File.ReadAllText(preview));
+        Assert.Contains(lines, line => line.Contains(preview, StringComparison.Ordinal) &&
+            line.StartsWith(editorUnavailable ? "✗" : "→", StringComparison.Ordinal));
+
+        var explorer = _launched[1];
+        Assert.Equal(Path.Combine(WindowsDir, "explorer.exe"), explorer.FileName);
+        Assert.Equal($"/select,\"{HostsPath}\"", explorer.Arguments);
+        Assert.Empty(explorer.ArgumentList);
+        Assert.Equal(current, File.ReadAllText(HostsPath));
+    }
+
+    [Fact]
+    public async Task UpdateHosts_CurrentEntriesSkipPreviewAndDesktopTools()
+    {
+        const string entries = "127.0.0.1 example.test\n";
+        Directory.CreateDirectory(Path.GetDirectoryName(HostsPath)!);
+        File.WriteAllText(HostsPath, entries);
+        _http.Setup(HostsUrl, entries);
+
+        var lines = await ReadLinesAsync(ZapretActions.UpdateHostsAsync(TestContext.Current.CancellationToken));
+
+        Assert.Contains(lines, line => line.Contains("up to date", StringComparison.Ordinal));
+        Assert.False(Directory.Exists(PreviewDir));
+        Assert.Empty(_launched);
     }
 
     [Theory]

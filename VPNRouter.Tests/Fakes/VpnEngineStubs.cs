@@ -30,8 +30,10 @@ internal sealed class StubFirewallManager : IFirewallManager
 
 internal sealed class StubProcessMonitor : IProcessMonitor
 {
+#pragma warning disable CS0067
     public event EventHandler<ProcessEventArgs>? ProcessStarted;
     public event EventHandler<ProcessEventArgs>? ProcessStopped;
+#pragma warning restore CS0067
     public int StartCount;
     public int StopCount;
     public int DisposeCount;
@@ -39,12 +41,6 @@ internal sealed class StubProcessMonitor : IProcessMonitor
     public void Start() => StartCount++;
     public void Stop() => StopCount++;
     public void Dispose() => DisposeCount++;
-
-    public void RaiseDummy()
-    {
-        ProcessStarted?.Invoke(this, new());
-        ProcessStopped?.Invoke(this, new());
-    }
 }
 
 internal static class VpnEngineTestHarness

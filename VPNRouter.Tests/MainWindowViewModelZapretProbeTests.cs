@@ -99,6 +99,10 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         WriteZapretFile(
             $"start \"\" \"%BIN%winws.exe\" {string.Format(StrategyArgs, name)}", name + ".bat");
 
+    private static Task InstallZapretFixtureAsync() =>
+        new ZapretUpdater(Serilog.Log.Logger, ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true))
+            .DownloadAndExtractAsync(TestContext.Current.CancellationToken);
+
     private MainWindowViewModel NewVm(params string[] strategyNames) => NewVm(true, strategyNames);
 
     private MainWindowViewModel NewVm(bool installed, params string[] strategyNames)
@@ -142,6 +146,9 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         IReadOnlyDictionary<string, ZapretStrategyTestResult>? perStrategy = null,
         string? probeLogPath = null) =>
         new(winner, 1, 1, diagnostic, perStrategy, probeLogPath);
+
+    private void SweepReturns(ZapretAutoStrategy.StrategySweepResult result) =>
+        _probeImpl = (_, _, _) => Task.FromResult(result);
 
     private static void SetProbeResponse(HttpStatusCode status) =>
         ZapretAutoStrategy.CreateHandler = () => new ZapretTestHandler(_ => status);
@@ -302,6 +309,147 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
             Assert.Equal(scenario is "stop" or "success" ? 1 : 0, _handle.KillCallCount);
         }
         finally { _handle.RefuseKill = false; }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("1.10.4", false)]
+    [InlineData("v1.10.4", false)]
+    [InlineData("v2.0.0", false)]
+    [InlineData(null, false)]
+    [InlineData("1.9.7b", true)]
+    [InlineData("1.9.7b", false)]
+    public async Task OneClickProbesInstalledPackageAndOnlyUpdatesOlderVersionsWhenEnabled(string? localVersion, bool shouldUpdate)
+    {
+        await InstallZapretFixtureAsync();
+        var vm = NewVm(installed: false);
+        if (localVersion == null) File.Delete(ZapretUpdater.VersionFilePath);
+        else WriteZapretFile(localVersion, "version.txt");
+        vm.ZapretAutoUpdateCheck = shouldUpdate;
+        vm.DiscordHostsInstalled = true;
+        vm.FlowsealHostsInstalled = true;
+        SweepReturns(Sweep(null));
+        var http = ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true);
+        int updaterCreations = 0;
+        vm.CreateZapretUpdater = logger =>
+        {
+            updaterCreations++;
+            return new ZapretUpdater(logger, http);
+        };
+
+        // A fresh cache entry exposes the old latest-release decision without contacting GitHub.
+        Directory.CreateDirectory(AppPaths.CacheDir);
+        var cachedLatest = new Dictionary<string, RemoteVersionCacheEntry>
+        {
+            ["Flowseal/zapret-discord-youtube"] = new() { LatestTag = "2.0.0", LastCheckUtc = DateTime.UtcNow },
+        };
+        File.WriteAllText(Path.Combine(AppPaths.CacheDir, "remote_versions.json"), JsonSerializer.Serialize(cachedLatest));
+
+        await vm.ZapretOneClickCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, _probeCalls);
+        Assert.Equal(shouldUpdate ? 1 : 0, updaterCreations);
+        Assert.Equal(updaterCreations, http.SentRequests.Count);
+        Assert.Equal(updaterCreations, http.SentStreamingRequests.Count);
+        Assert.Equal(shouldUpdate ? "1.10.4" : localVersion, ZapretUpdater.GetLocalVersion());
+    }
+
+    [AvaloniaTheory]
+    [InlineData("WinDivert.dll")]
+    [InlineData("winws.exe")]
+    public async Task OneClickRepairsDamagedCurrentPackageWithAutomaticUpdatesOff(string component)
+    {
+        await InstallZapretFixtureAsync();
+        var vm = NewVm(installed: false);
+        vm.ZapretAutoUpdateCheck = false;
+        vm.DiscordHostsInstalled = vm.FlowsealHostsInstalled = true;
+        var missing = ZapretPath("bin", component);
+        File.Delete(missing);
+        var http = ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true);
+        vm.CreateZapretUpdater = logger => new ZapretUpdater(logger, http);
+        SweepReturns(Sweep(null));
+
+        await vm.ZapretOneClickCommand.ExecuteAsync(null);
+
+        Assert.Single(http.SentStreamingRequests);
+        Assert.Equal(1, _probeCalls);
+        Assert.Equal("1.10.4", ZapretUpdater.GetLocalVersion());
+        Assert.True(File.Exists(missing));
+        Assert.False(ZapretActions.IsAutoUpdateCheckEnabled());
+        Assert.False(vm.ZapretAutoUpdateCheck);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, false, 1)]
+    [InlineData(false, false, 0)]
+    [InlineData(true, true, 0)]
+    public async Task OneClickOnUnavailableReleaseOnlyProbesAnInstalledPackageWithoutDriverConflict(
+        bool installed, bool driverConflict, int expectedProbes)
+    {
+        if (installed) await InstallZapretFixtureAsync();
+        var vm = NewVm(installed: false);
+        if (installed) WriteZapretFile("1.9.7b", "version.txt");
+        vm.DiscordHostsInstalled = true;
+        vm.FlowsealHostsInstalled = true;
+        SetField(vm, "_zapret", new ZapretManager(runner: _runner) { HasDriverConflict = () => driverConflict });
+        SweepReturns(Sweep(null));
+        var http = new FakeHttpClient().Setup("/releases/tags/1.10.4", "{}", statusCode: 404);
+        vm.CreateZapretUpdater = logger => new ZapretUpdater(logger, http);
+
+        await vm.ZapretOneClickCommand.ExecuteAsync(null);
+
+        if (driverConflict) Assert.Empty(http.SentRequests);
+        else Assert.NotEmpty(http.SentRequests);
+        Assert.Empty(http.SentStreamingRequests);
+        Assert.Equal(expectedProbes, _probeCalls);
+        Assert.Equal(installed ? "1.9.7b" : null, ZapretUpdater.GetLocalVersion());
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, "Download already in progress — wait for it to finish.")]
+    [InlineData(false, "No ZIP asset with the expected name was found in the Flowseal release.")]
+    public async Task OneClickReturnsWithoutWaitingWhenAnExternalLockAppearsAfterSelection(bool validMetadata, string expectedStatus)
+    {
+        await InstallZapretFixtureAsync();
+        var vm = NewVm(installed: false);
+        WriteZapretFile("1.9.7b", "version.txt");
+        vm.DiscordHostsInstalled = true;
+        vm.FlowsealHostsInstalled = true;
+        var http = validMetadata ? ZapretUpdaterDownloadTests.ReleaseForGuiUpdate(validPackage: true)
+            : new FakeHttpClient().Setup("/releases/tags/1.10.4", """{"tag_name":"1.10.4","assets":[]}""");
+        FileStream? otherInstaller = null;
+        vm.CreateZapretUpdater = logger =>
+        {
+            var updater = new ZapretUpdater(logger, http);
+            updater.StatusChanged += status =>
+            {
+                if (status == "Fetching release info...")
+                    otherInstaller = File.Open(Path.Combine(ZapretRuntimeDirectory.Root, "install.lock"),
+                        FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            };
+            return updater;
+        };
+
+        var originalObserver = ZapretRuntimeDirectory.TestLockContended;
+        // Release the lock if a regression enters the retry loop, so the test fails promptly.
+        ZapretRuntimeDirectory.TestLockContended = () => Interlocked.Exchange(ref otherInstaller, null)?.Dispose();
+        try
+        {
+            await vm.ZapretOneClickCommand.ExecuteAsync(null);
+
+            Assert.NotNull(otherInstaller);
+            Assert.Equal(expectedStatus, vm.ZapretStatus);
+            Assert.Single(http.SentRequests);
+            Assert.Empty(http.SentStreamingRequests);
+            Assert.Equal(0, _probeCalls);
+            Assert.Empty(_runner.StartCalls);
+        }
+        finally
+        {
+            otherInstaller?.Dispose();
+            ZapretRuntimeDirectory.TestLockContended = originalObserver;
+        }
+        Assert.Null(ZapretActions.GetConfiguredGameFilterMode());
+        Assert.Equal("1.9.7b", ZapretUpdater.GetLocalVersion());
     }
 
     [AvaloniaTheory]
@@ -533,5 +681,6 @@ public sealed class MainWindowViewModelZapretProbeTests : IDisposable
         vm.QuitCommand.Execute(null);
         Assert.Equal(1, shutdowns);
     }
+
 }
 #endif

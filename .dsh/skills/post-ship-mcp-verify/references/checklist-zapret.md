@@ -22,7 +22,7 @@ powershell -ExecutionPolicy Bypass -File tools/brat-verify.ps1 -Action uia -Name
 powershell -ExecutionPolicy Bypass -File tools/brat-verify.ps1 -Action uia -Name "Включить обход блокировок" -ControlType Button
 ```
 
-2. Run the isolated `PageScreenshotTests`/`VisualDiffTests` Tools-page case.
+2. Run the isolated `PageScreenshotTests` Tools-page case.
    It must cover the stopped hero, lede, 3-step chips and viewport bottom with
    in-memory settings. Add a synthetic-state screenshot test when the release
    changes an uncovered state.
@@ -87,6 +87,6 @@ powershell -ExecutionPolicy Bypass -File tools/brat-verify.ps1 -Action uia -Name
 ## Final evidence
 
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests|FullyQualifiedName~VisualDiffTests"
+dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests"
 powershell -ExecutionPolicy Bypass -File tools/brat-verify.ps1 -Action logs
 ```

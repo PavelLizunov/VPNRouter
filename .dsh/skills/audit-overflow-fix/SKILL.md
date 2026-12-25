@@ -56,8 +56,7 @@ Settings card: `Border` with `Padding="12,10"`, `CornerRadius="{StaticResource R
 ## Verification
 
 - Search for bare-string `Content="{Binding` on `CheckBox`/`Button` and for hex colors.
-- Run focused headless `PageScreenshotTests` at normal and narrow widths; use
-  `VisualDiffTests` where a baseline exists.
+- Run focused headless `PageScreenshotTests` at normal and narrow widths.
 - Live UI checks run only through the fixed-WINBRAT verifier in `docs/agent-contract.md`.
 
 ## Do not

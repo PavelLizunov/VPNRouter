@@ -168,23 +168,25 @@ internal sealed class SingBoxRuntimePolicy
     private readonly string? _path;
     private readonly string? _expectedSha256;
     private readonly Func<bool>? _prerequisites;
+    private readonly bool _assumeNetAdminCapabilityForTests;
     private readonly object _validationLock = new();
     private bool _isValidating;
     private bool _hasEverMatched;
 
     internal static Func<uint>? GeteuidOverrideForTests { get; set; }
-    internal static Func<string, bool>? HasNetAdminCapabilityOverrideForTests { get; set; }
 
     private SingBoxRuntimePolicy(
         bool isPackaged,
         string? path,
         string? expectedSha256,
-        Func<bool>? prerequisites)
+        Func<bool>? prerequisites,
+        bool assumeNetAdminCapabilityForTests = false)
     {
         _isPackaged = isPackaged;
         _path = path;
         _expectedSha256 = expectedSha256;
         _prerequisites = prerequisites;
+        _assumeNetAdminCapabilityForTests = !isPackaged && assumeNetAdminCapabilityForTests;
     }
 
     /// <summary>
@@ -194,7 +196,8 @@ internal sealed class SingBoxRuntimePolicy
     public static SingBoxRuntimePolicy ForTestFile(
         string absolutePath,
         string expectedSha256,
-        Func<bool>? prerequisites = null)
+        Func<bool>? prerequisites = null,
+        bool assumeNetAdminCapability = false)
     {
         ValidatePathBoundedAndFormatted(absolutePath);
         ValidateExpectedSha256(expectedSha256);
@@ -203,8 +206,14 @@ internal sealed class SingBoxRuntimePolicy
             isPackaged: false,
             path: absolutePath,
             expectedSha256: expectedSha256.Trim().ToLowerInvariant(),
-            prerequisites: prerequisites);
+            prerequisites: prerequisites,
+            assumeNetAdminCapabilityForTests: assumeNetAdminCapability);
     }
+
+    internal bool AssumesNetAdminCapabilityFor(string exePath) =>
+        !_isPackaged
+        && _assumeNetAdminCapabilityForTests
+        && string.Equals(exePath, _path, StringComparison.Ordinal);
 
     /// <summary>
     /// Single selected executable path used across availability, start/restart,
@@ -680,9 +689,6 @@ internal sealed class SingBoxRuntimePolicy
 
     internal static bool HasNetAdminCapability(string path)
     {
-        if (HasNetAdminCapabilityOverrideForTests is { } overrideFn)
-            return overrideFn(path);
-
         try
         {
             int fd = Open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC, 0);

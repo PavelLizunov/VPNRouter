@@ -72,6 +72,7 @@
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Fixtures/AssistantAbstention.json" LogicalName="AssistantAbstention.json" />
+    <EmbeddedResource Include="Fixtures/AssistantAppTargets.jsonl" LogicalName="AssistantAppTargets.jsonl" />
   </ItemGroup>
 
   <ItemGroup>

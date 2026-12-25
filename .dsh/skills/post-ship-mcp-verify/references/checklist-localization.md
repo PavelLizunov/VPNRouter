@@ -19,7 +19,7 @@ selectors or the checklist fails.
 3. Check exact strings, interpolation values, wrapping at the normal narrow window size, clipped/overflowing text, mixed-language fragments, untranslated resource keys, and every interactive control in the changed scope. Open the real dialog/state when a string is conditional.
 
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests|FullyQualifiedName~VisualDiffTests"
+dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests"
 powershell -ExecutionPolicy Bypass -File tools/brat-verify.ps1 -Action logs
 ```
 

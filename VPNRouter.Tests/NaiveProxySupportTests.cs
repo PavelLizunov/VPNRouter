@@ -190,6 +190,62 @@ public class NaiveProxySupportTests : IDisposable
         Assert.Same(hy2a, NaivePairing.FindUdpSibling(naive, [naive, hy2a, hy2b]));
     }
 
+    [Fact]
+    public async Task Generate_NaiveServer_PassesSingBoxCheck()
+    {
+        var singBox = await FindSingBoxWithCronetAsync(TestContext.Current.CancellationToken);
+        Assert.SkipWhen(singBox == null, "Requires sing-box with Naive outbound and Cronet.");
+
+        string json = string.Empty;
+        WithNaiveRuntime(true, () =>
+        {
+            var settings = NaiveSettings();
+            VlessServersResolver.Resolve(settings);
+            json = ConfigGenerator.Serialize(ConfigGenerator.Generate(NaiveProfile(), ["Discord.exe"], settings));
+        });
+
+        var tempPath = Path.Combine(Path.GetTempPath(), $"vpnrouter-naive-{Guid.NewGuid()}.json");
+        try
+        {
+            File.WriteAllText(tempPath, json);
+            using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = singBox!, Arguments = $"check -c \"{tempPath}\"",
+                RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true
+            })!;
+            var stderr = proc.StandardError.ReadToEnd();
+            proc.WaitForExit(10000);
+            Assert.True(proc.ExitCode == 0, $"sing-box check failed ({proc.ExitCode}):\n{stderr}\n\nConfig:\n{json}");
+        }
+        finally { if (File.Exists(tempPath)) File.Delete(tempPath); }
+    }
+
+    private static async Task<string?> FindSingBoxWithCronetAsync(CancellationToken ct)
+    {
+        var prog = @"C:\ProgramData\VPNRouter\bin\sing-box.exe";
+        if (await SupportsNaiveAsync(prog, ct)) return prog;
+        var dir = AppContext.BaseDirectory;
+        for (int i = 0; i < 8 && !string.IsNullOrEmpty(dir); i++)
+        {
+            var cache = Path.Combine(dir, "tools", "singbox-cache");
+            if (Directory.Exists(cache))
+                foreach (var sb in Directory.GetFiles(cache, "sing-box.exe", SearchOption.AllDirectories))
+                    if (await SupportsNaiveAsync(sb, ct)) return sb;
+            dir = Path.GetDirectoryName(dir.TrimEnd('\\', '/'));
+        }
+        return null;
+    }
+
+    private static async Task<bool> SupportsNaiveAsync(string path, CancellationToken ct)
+    {
+        if (!File.Exists(path) || !File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "libcronet.dll")))
+            return false;
+        var version = await new ProcessRunner().RunAsync(new ProcessRequest(path, ["version"], Timeout: TimeSpan.FromSeconds(5)), ct);
+        var tags = version.Stdout.Split('\n').FirstOrDefault(line => line.StartsWith("Tags:", StringComparison.Ordinal));
+        return version.ExitCode == 0 && tags != null &&
+            tags[5..].Split(',', StringSplitOptions.TrimEntries).Contains("with_naive_outbound", StringComparer.Ordinal);
+    }
+
     private static void WithNaiveRuntime(bool available, Action action)
     {
         var original = ServerUriParser.NaiveRuntimeAvailable;

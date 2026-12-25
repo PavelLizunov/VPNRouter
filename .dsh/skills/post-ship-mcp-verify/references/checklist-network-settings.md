@@ -19,7 +19,7 @@ fails the checklist until the product exposes one.
 3. Verify persistence by leaving and returning to the page. For routing/lockdown changes, run only the release-note scenario on WINBRAT and confirm the visible final state; never touch dev-box networking.
 
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests|FullyQualifiedName~VisualDiffTests"
+dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests"
 powershell -ExecutionPolicy Bypass -File tools/brat-verify.ps1 -Action logs
 ```
 

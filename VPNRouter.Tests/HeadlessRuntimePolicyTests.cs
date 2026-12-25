@@ -51,7 +51,6 @@ public class HeadlessRuntimePolicyTests : IDisposable
     {
         SingBoxFeatures.ResetForTests();
         SingBoxRuntimePolicy.GeteuidOverrideForTests = null;
-        SingBoxRuntimePolicy.HasNetAdminCapabilityOverrideForTests = null;
 
         ReleaseSingletonTunLockBestEffort();
 
@@ -748,9 +747,7 @@ public class HeadlessRuntimePolicyTests : IDisposable
         {
             using var sha = SHA256.Create();
             var hash = Convert.ToHexString(sha.ComputeHash(bytes));
-            var policy = SingBoxRuntimePolicy.ForTestFile(tempFile, hash);
-            SingBoxRuntimePolicy.HasNetAdminCapabilityOverrideForTests =
-                path => string.Equals(path, tempFile, StringComparison.Ordinal);
+            var policy = SingBoxRuntimePolicy.ForTestFile(tempFile, hash, assumeNetAdminCapability: true);
 
             var fakeRunner = new FakeProcessRunner();
             // Impossible PID (e.g. int.MaxValue) to prove fake handle with no actual process kill
@@ -792,7 +789,39 @@ public class HeadlessRuntimePolicyTests : IDisposable
         }
         finally
         {
-            SingBoxRuntimePolicy.HasNetAdminCapabilityOverrideForTests = null;
+            ProcessOwnership.ConfiguredExePath = null;
+            try { File.Delete(tempFile); } catch { }
+        }
+    }
+
+    [Fact]
+    public void SingBoxManager_WithoutNetAdminCapability_FailsClosedWithPrerequisiteUnavailable_OnLinux()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var tempFile = Path.Combine(_testDataDir, "nocap-sb-" + Guid.NewGuid().ToString("N") + ".bin");
+        var bytes = new byte[] { 0x05, 0x06, 0x07, 0x08 };
+        File.WriteAllBytes(tempFile, bytes);
+
+        try
+        {
+            using var sha = SHA256.Create();
+            var hash = Convert.ToHexString(sha.ComputeHash(bytes));
+            var policy = SingBoxRuntimePolicy.ForTestFile(tempFile, hash);
+            var fakeRunner = new FakeProcessRunner();
+
+            using (SingBoxRuntimePolicy.EnterScope(policy))
+            {
+                using var manager = new SingBoxManager(new SingBoxSettings(), Log.Logger, runner: fakeRunner);
+                var ex = Assert.Throws<SingBoxRuntimePolicyException>(() => manager.StartWithJson("{}"));
+                Assert.Equal(SingBoxRuntimeFailure.PrerequisiteUnavailable, ex.Failure);
+                Assert.Equal(SingBoxRuntimeOperation.Start, ex.Operation);
+                Assert.Empty(fakeRunner.StartCalls);
+            }
+        }
+        finally
+        {
             ProcessOwnership.ConfiguredExePath = null;
             try { File.Delete(tempFile); } catch { }
         }
@@ -814,9 +843,7 @@ public class HeadlessRuntimePolicyTests : IDisposable
         {
             using var sha = SHA256.Create();
             var hash = Convert.ToHexString(sha.ComputeHash(originalBytes));
-            var policy = SingBoxRuntimePolicy.ForTestFile(tempFile, hash);
-            SingBoxRuntimePolicy.HasNetAdminCapabilityOverrideForTests =
-                path => string.Equals(path, tempFile, StringComparison.Ordinal);
+            var policy = SingBoxRuntimePolicy.ForTestFile(tempFile, hash, assumeNetAdminCapability: true);
 
             var fakeRunner = new FakeProcessRunner();
             var fakeHandle = new FakeProcessHandle(pid: int.MaxValue);
@@ -847,7 +874,6 @@ public class HeadlessRuntimePolicyTests : IDisposable
         }
         finally
         {
-            SingBoxRuntimePolicy.HasNetAdminCapabilityOverrideForTests = null;
             ProcessOwnership.ConfiguredExePath = null;
             try { File.Delete(tempFile); } catch { }
         }
@@ -865,8 +891,6 @@ public class HeadlessRuntimePolicyTests : IDisposable
             using var sha = SHA256.Create();
             var hash = Convert.ToHexString(sha.ComputeHash(bytes));
             var policy = SingBoxRuntimePolicy.ForTestFile(tempFile, hash);
-            SingBoxRuntimePolicy.HasNetAdminCapabilityOverrideForTests =
-                path => string.Equals(path, tempFile, StringComparison.Ordinal);
 
             var fakeRunner = new FakeProcessRunner();
             var sentinel = new InvalidOperationException("Sentinel: avoid ANY SOCKS probes or process execution");

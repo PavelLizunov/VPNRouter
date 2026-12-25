@@ -511,15 +511,20 @@ public sealed class PostShipVerifierContractTests
         foreach (var token in new[]
         {
             "(?:-r[1-9][0-9]*)?", "[ValidateRange(2, 10)]", "[int]$Cycles = 2", "finally {", "-Mode Cleanup",
-            "$RemoteMutationStarted = $true", "'Local\\VPNRouterBratStability'", "$GateMutex.WaitOne(0)",
-            "function Assert-TrueSplitBundle", "$prefix/driver/mullvad-split-tunnel.sys",
+            "$RemoteMutationStarted = $true", "if ($RemoteMutationStarted)",
+            "'Local\\VPNRouterBratStability'", "$GateMutex.WaitOne(0)",
+            "catch [System.Threading.AbandonedMutexException]", "$GateMutex.ReleaseMutex()",
+            "'--clobber'", "function Assert-TrueSplitBundle",
+            "$prefix/driver/mullvad-split-tunnel.sys",
             "$prefix/driver/mullvad-split-tunnel.cat", "$prefix/driver/mullvad-split-tunnel.inf",
             "Assert-TrueSplitBundle -Path $FreshZipPath -ArchivePrefix 'app'",
             "Assert-TrueSplitBundle -Path $FreshUpdateZipPath -ArchivePrefix '_bootstrap'",
             "The published release does not contain the exact expected 18 assets",
-            "[System.Security.Cryptography.SHA256]::Create()", "Resolve-ReleaseCommit",
+            "[System.Security.Cryptography.SHA256]::Create()", "$rootHash.Actual -ne $freshActual",
+            "Resolve-ReleaseCommit", "status --porcelain --untracked-files=all",
             "'publish=1,verify=1,test-update=1,test=1,go-test-windows=1,characterization-windows=1'",
-            "'Build macOS DMG,Build Android APK,Build Linux AppImage + .deb", "'-Strict'",
+            "'-RequiredWorkflows'", "'Build macOS DMG,Build Android APK,Build Linux AppImage + .deb", "'-Strict'",
+            "& $BratVerify -Action state", "-RunSinceUtc $RemoteVerificationStartedUtc.ToString('o')",
             "VisualGate = 'PageScreenshotTests'", "throw 'Post-ship verification failed"
         })
             Assert.Contains(token, source, StringComparison.Ordinal);

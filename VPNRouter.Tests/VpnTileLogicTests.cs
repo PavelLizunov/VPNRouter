@@ -166,6 +166,7 @@ public sealed class VpnTileLogicTests
     // ---- appearance -----------------------------------------------------------------------------
 
     [Theory]
+    [InlineData(VpnConnectionState.Disconnecting, TileVisual.Off)]
     [InlineData(VpnConnectionState.Disconnected, TileVisual.Off)]
     [InlineData(VpnConnectionState.Connecting, TileVisual.Busy)]
     [InlineData(VpnConnectionState.Connected, TileVisual.On)]

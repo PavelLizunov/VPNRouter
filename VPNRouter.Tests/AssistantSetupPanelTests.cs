@@ -44,6 +44,48 @@ public sealed class AssistantSetupPanelTests
     public void Informational_or_compound_text_has_no_executable_intent(string goal) =>
         Assert.Null(AssistantIntent.Parse(goal));
 
+    [AvaloniaFact]
+    public void Connection_diagnosis_is_available_only_for_the_subscription_used_by_the_attempt()
+    {
+        var previous = AppPaths.DataDir;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            AppPaths.OverrideDataDir(directory.FullName);
+            const string current = "https://ninitux.com/sub/synthetic-current";
+            const string other = "https://ninitux.com/sub/synthetic-other";
+            var settings = new AppSettings();
+            settings.App.ConfigMode = "subscribe";
+            settings.App.Subscriptions = [new() { Url = current, Enabled = true }];
+            var store = new InMemorySettingsStore();
+            store.Save(settings, AppPaths.ConfigYamlPath);
+            using var logger = new Serilog.LoggerConfiguration().CreateLogger();
+            using var vm = new MainWindowViewModel(store, logger);
+            var panel = new AssistantSetupPanel { DataContext = vm };
+            var window = new Window { Content = panel };
+            window.Show();
+            try
+            {
+                var button = panel.FindControl<Button>("DiagnoseConnection")!;
+                vm.SetSourceConnectionObservation("tun-owned", other);
+                Assert.False(button.IsVisible);
+                vm.SetSourceConnectionObservation("phase-b-timeout", current);
+                Assert.True(button.IsVisible);
+                vm.SetSourceConnectionObservation(null);
+                Assert.False(button.IsVisible);
+                vm.SetSourceConnectionObservation("cancelled", current);
+                Assert.False(button.IsVisible);
+                Assert.False(vm.IsConnected);
+            }
+            finally { window.Close(); }
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previous);
+            directory.Delete(true);
+        }
+    }
+
     private static void WriteCrashReport(string dataDir)
     {
         var crashes = Directory.CreateDirectory(Path.Combine(dataDir, "crashes"));
@@ -55,6 +97,94 @@ public sealed class AssistantSetupPanelTests
             ──── Exception ────
             System.InvalidOperationException: synthetic crash
             """);
+    }
+
+    [AvaloniaFact]
+    public async Task Undo_stays_reachable_when_the_last_eligible_feed_disappears()
+    {
+        var previous = AppPaths.DataDir;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            AppPaths.OverrideDataDir(directory.FullName);
+            var settings = new AppSettings();
+            settings.App.ConfigMode = "subscribe";
+            settings.App.Language = "en";
+            settings.App.RoutingMode = "full";
+            settings.App.Subscriptions =
+            [
+                new() { Url = "https://ninitux.com/sub/synthetic-undo", Enabled = true }
+            ];
+            SettingsLoader.Save(settings, AppPaths.ConfigYamlPath);
+            using var logger = new Serilog.LoggerConfiguration().CreateLogger();
+            using var vm = new MainWindowViewModel(RealSettingsStore.Instance, logger)
+            {
+                ResolveAssistantApplication = app => app == "synthetic-target.exe" ? app : null,
+                StepAssistantAsync = (_, _, _, observation, _) =>
+                    Task.FromResult(new AssistantStep(AssistantStepStatus.Act,
+                        Assert.Single(observation.Controls))),
+            };
+            // Simulate the macOS catalog order on any host as the editor rebuilds its groups.
+            vm.PropertyChanged += (_, args) =>
+            {
+                if (!vm.IsApplying || args.PropertyName != string.Empty) return;
+                var work = vm.AppGroups.IndexOf(vm.AppGroups.Single(group => group.Name == "Work_Suite"));
+                var gaming = vm.AppGroups.IndexOf(vm.AppGroups.Single(group => group.Name == "Gaming"));
+                if (work < gaming) vm.AppGroups.Move(work, gaming);
+            };
+            var panel = new AssistantSetupPanel { DataContext = vm };
+            var window = new Window { Width = 360, Height = 560, Content = panel };
+            window.Show();
+            try
+            {
+                var original = SettingsLoader.Load(AppPaths.ConfigYamlPath);
+                Assert.Equal(Strings.AssistantPreferenceSaved,
+                    await vm.RunAssistantGoalAsync("Route synthetic-target.exe directly", window, panel,
+                        (_, _) => Task.FromResult(true), TestContext.Current.CancellationToken));
+                Assert.True(vm.HasAssistantUndo);
+                var applied = SettingsLoader.Load(AppPaths.ConfigYamlPath);
+                Assert.Equal("split", applied.App.RoutingMode);
+                Assert.Contains("synthetic-target.exe", applied.App.RoutingAppsExclude);
+
+                vm.Subscriptions.Single().Enabled = false;
+                window.UpdateLayout();
+                var editorProfile = SettingsLoader.Load(AppPaths.ConfigYamlPath).ActiveProfile;
+                Assert.NotEqual(applied.ActiveProfile, editorProfile);
+                Assert.Contains("Streaming,Gaming,Work_Suite", editorProfile);
+
+                var goal = panel.FindControl<TextBox>("AssistantGoal")!;
+                var undo = panel.FindControl<Button>("UndoAssistant")!;
+                var status = panel.FindControl<TextBlock>("AssistantStatus")!;
+                Assert.True(panel.IsVisible);
+                Assert.False(goal.IsEffectivelyVisible);
+                Assert.True(undo.IsEffectivelyVisible);
+                Assert.True(undo.IsEnabled);
+
+                var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                undo.PropertyChanged += (_, e) =>
+                {
+                    if (e.Property == InputElement.IsEnabledProperty && undo.IsEnabled)
+                        completed.TrySetResult(true);
+                };
+                undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+                Assert.Equal(Strings.AssistantUndone, status.Text);
+                Assert.False(vm.HasAssistantUndo);
+                var restored = SettingsLoader.Load(AppPaths.ConfigYamlPath);
+                Assert.Equal(original.App.RoutingMode, restored.App.RoutingMode);
+                Assert.Equal(original.ActiveProfile, restored.ActiveProfile);
+                Assert.Equal(original.App.RoutingAppsMode, restored.App.RoutingAppsMode);
+                Assert.True(original.App.RoutingAppsExclude.SequenceEqual(restored.App.RoutingAppsExclude));
+                Assert.False(Assert.Single(restored.App.Subscriptions).Enabled);
+            }
+            finally { window.Close(); }
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previous);
+            directory.Delete(true);
+        }
     }
 
     [AvaloniaTheory]
@@ -533,6 +663,123 @@ public sealed class AssistantSetupPanelTests
         finally
         {
             AppPaths.OverrideDataDir(previousDir);
+            if (Directory.Exists(temporary)) Directory.Delete(temporary, recursive: true);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("shell")]
+    [InlineData("escape")]
+    [InlineData("close")]
+    public async Task HomeCancelsThePendingAssistantRequest(string dismissal)
+    {
+        var leaveSimpleMode = dismissal == "shell";
+        var dataDir = AppPaths.DataDir;
+        var language = Strings.Lang;
+        var temporary = Path.Combine(Path.GetTempPath(), $"vpnrouter-assistant-{Guid.NewGuid():N}");
+        try
+        {
+            AppPaths.OverrideDataDir(temporary);
+            var settings = new AppSettings();
+            settings.App.ConfigMode = "subscribe";
+            settings.App.Language = "en";
+            settings.App.UiMode = "simple";
+            settings.App.Subscriptions =
+            [
+                new() { Url = "https://ninitux.com/sub/synthetic-assistant", Enabled = true }
+            ];
+            SettingsLoader.Save(settings, AppPaths.ConfigYamlPath);
+            var revision = File.ReadAllText(AppPaths.ConfigYamlPath);
+            var store = new InMemorySettingsStore();
+            store.Save(settings, AppPaths.ConfigYamlPath);
+            CancellationToken request = default;
+            var pending = new TaskCompletionSource<AssistantStep>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var logger = new Serilog.LoggerConfiguration().CreateLogger();
+            using var vm = new MainWindowViewModel(store, logger)
+            {
+                StepAssistantAsync = (_, _, _, _, ct) =>
+                {
+                    request = ct;
+                    return pending.Task.WaitAsync(ct);
+                },
+            };
+            var page = new SimplePage { DataContext = vm };
+            var panel = page.FindControl<AssistantSetupPanel>("SetupAssistant")!;
+            var launcher = page.FindControl<Button>("OpenAssistant")!;
+            var shell = new Button { Content = "Switch mode", Command = vm.ToggleUiModeCommand };
+            var host = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { shell, page } };
+            Grid.SetRow(page, 1);
+            var window = new Window { Content = host, Width = 380, Height = 500 };
+            window.Show();
+            try
+            {
+                launcher.BringIntoView();
+                Click(launcher);
+                Click(panel.FindControl<ListBoxItem>("AssistantSettingsTab")!);
+                var goal = panel.FindControl<TextBox>("AssistantGoal")!;
+                var run = panel.FindControl<Button>("RunAssistant")!;
+                var status = panel.FindControl<TextBlock>("AssistantStatus")!;
+                var close = panel.FindControl<Button>("CloseAssistant")!;
+
+                Assert.True(goal.Focus());
+                window.KeyTextInput("Connect VPN");
+                Press(PhysicalKey.Enter);
+                Assert.True(request.CanBeCanceled);
+                Assert.False(request.IsCancellationRequested);
+
+                var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                run.PropertyChanged += (_, args) =>
+                {
+                    if (args.Property == InputElement.IsEnabledProperty && run.IsEnabled)
+                        completed.TrySetResult();
+                };
+
+                Assert.True(shell.IsEffectivelyEnabled);
+                if (leaveSimpleMode) Click(shell);
+                else if (dismissal == "close") Click(close);
+                else Press(PhysicalKey.Escape);
+
+                Assert.Equal(!leaveSimpleMode, vm.IsSimpleMode);
+                Assert.True(request.IsCancellationRequested);
+                Assert.Equal(!leaveSimpleMode, panel.IsEffectivelyVisible);
+                await completed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+                Assert.Equal(Strings.AssistantCancelled, status.Text);
+                Assert.Equal(revision, File.ReadAllText(AppPaths.ConfigYamlPath));
+                Assert.False(vm.HasAssistantUndo);
+
+                if (leaveSimpleMode) Click(shell);
+                else
+                {
+                    Assert.True(status.IsEffectivelyVisible);
+                    if (dismissal == "close") Click(close);
+                    else Press(PhysicalKey.Escape);
+                    Assert.True(launcher.IsFocused);
+                }
+                Assert.True(launcher.IsEffectivelyEnabled);
+                Assert.False(panel.IsEffectivelyVisible);
+
+                void Press(PhysicalKey key)
+                {
+                    window.KeyPressQwerty(key, RawInputModifiers.None);
+                    window.KeyReleaseQwerty(key, RawInputModifiers.None);
+                }
+
+                void Click(Control control)
+                {
+                    window.UpdateLayout();
+                    var center = new Point(control.Bounds.Width / 2, control.Bounds.Height / 2);
+                    var position = control.TranslatePoint(center, window)!.Value;
+                    window.MouseDown(position, MouseButton.Left);
+                    window.MouseUp(position, MouseButton.Left);
+                    window.UpdateLayout();
+                }
+            }
+            finally { window.Close(); }
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(dataDir);
+            Strings.Lang = language;
             if (Directory.Exists(temporary)) Directory.Delete(temporary, recursive: true);
         }
     }

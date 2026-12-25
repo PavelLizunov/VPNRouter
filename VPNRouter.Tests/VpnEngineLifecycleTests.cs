@@ -283,15 +283,6 @@ public sealed class VpnEngineLifecycleTests
         }
     }
 
-    private static void SetHealthMonitorField(HealthMonitor hm, string name, object? value)
-    {
-        var f = typeof(HealthMonitor).GetField(name,
-            BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException(
-                $"HealthMonitor has no field '{name}'");
-        f.SetValue(hm, value);
-    }
-
     private static T GetHealthMonitorField<T>(HealthMonitor hm, string name)
     {
         var f = typeof(HealthMonitor).GetField(name,

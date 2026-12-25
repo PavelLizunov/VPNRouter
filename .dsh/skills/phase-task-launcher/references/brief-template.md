@@ -31,7 +31,7 @@ Use authorized, preflighted workers for builds and tests; never provision the co
 4. Review: applicable procedure, evidence and independence. `bug-hunt` requires a
    permitted model route; unavailable required independent review is BLOCKED,
    not a self-review pass. Justify N/A for a trivial no-behavior change.
-5. UI: isolated `PageScreenshotTests`/`VisualDiffTests` when applicable. After an
+5. UI: isolated `PageScreenshotTests` when applicable. After an
    explicitly authorized ship, use `tools/post-ship-verify.ps1` on
    WINBRAT @ `100.115.182.0`; missing VM/WinRM is BLOCKED, with
    no developer-machine fallback.

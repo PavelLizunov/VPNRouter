@@ -236,6 +236,26 @@ public sealed class TgProxyUpdaterRuntimeTests
         Assert.True(TgProxyUpdater.IsDependenciesCurrentAt(sandbox.Path));
     }
 
+    [Fact]
+    public void IsInstalledAt_RejectsLegacyPythonStaleSourceAndInterruptedActivation()
+    {
+        using var legacy = new TempDir();
+        SeedPinnedRuntime(legacy.Path, pythonVersion: "3.12.7");
+        Assert.False(TgProxyUpdater.IsInstalledAt(legacy.Path));
+
+        using var sandbox = new TempDir();
+        SeedPinnedRuntime(sandbox.Path);
+        Assert.True(TgProxyUpdater.IsInstalledAt(sandbox.Path));
+
+        var version = Path.Combine(sandbox.Path, "version.txt");
+        File.WriteAllText(version, "older");
+        Assert.False(TgProxyUpdater.IsInstalledAt(sandbox.Path));
+
+        File.WriteAllText(version, TgProxyUpdater.SupportedProxyVersion);
+        Directory.CreateDirectory(Path.Combine(sandbox.Path, ".activating"));
+        Assert.False(TgProxyUpdater.IsInstalledAt(sandbox.Path));
+    }
+
     internal static void SeedPinnedRuntime(string root, string pythonVersion = TgProxyUpdater.PythonVersion)
     {
         var pythonDir = Path.Combine(root, "python");

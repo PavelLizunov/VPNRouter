@@ -58,3 +58,25 @@ Following independent review of Pass 1 (`9eb94884`..`659f1236`), applied a secon
 - `main` (`7fe456a8`): 474 `.cs` files | 3,743 test methods | 106,853 lines | 4.21 MB
 - Pass 2 HEAD: 318 `.cs` files | 2,803 test methods | 82,719 lines | 3.32 MB
 - Net reduction: -156 files (-32.9%), -940 test methods (-25.1%), -24,134 lines (-22.6%), -0.89 MB (-21.2%)
+
+## Pass 3 (Closing All Round 2 Independent Review Findings)
+
+Addressed every remaining P1 and P2 finding from Astra Round 2 (`e2e98ed0`):
+1. **Instance-scoped Linux capability test seam**:
+   - Replaced global `SingBoxRuntimePolicy.HasNetAdminCapabilityOverrideForTests` with an instance-scoped, non-packaged-only parameter `ForTestFile(..., bool assumeNetAdminCapability = false)` + `AssumesNetAdminCapabilityFor(exePath)` checked in `SingBoxManager.Lifecycle.cs` (always `false` for `DefaultProduction` / packaged runtimes, strictly bound to the fixture's exact path, zero cross-test leakage).
+   - Removed the stray 3rd assignment on `VlessDeepVerifier_ConstructedOutsidePolicy_UsesFixturePathInsideScope` and added negative test `SingBoxManager_WithoutNetAdminCapability_FailsClosedWithPrerequisiteUnavailable_OnLinux`.
+2. **Restored all remaining unique P1 and P2 behavioral suites (24 files + missing cases)**:
+   - Privacy/consent/routing: `ConfigPipelineTests`, `ZapretAutoStrategyR4Tests`, `AssistantRouteRecipeViewModelTests`, `AssistantRoutePolicyTests`, `AssistantRouteRecipeTests`, `AssistantApplicationTargetTests` (+ `Fixtures/AssistantAppTargets.jsonl`), `AssistantRepairCandidateTests`.
+   - Updates/rollback/process ownership: `ConnectionAttemptClassifierTests`, `ZapretEditionSwitchTests`, `VlessDeepVerifierProcessRunnerTests`, `TunAdapterDiagnosticsHappyPathTests`, `VpnEngineOrchestratorTests`, plus legacy-Python/stale-source/`.activating` `IsInstalledAt` checks in `TgProxyUpdaterRuntimeTests`.
+   - Android (6 files): `TunnelStatePromotionTests`, `TunnelStateResyncTests`, `AndroidSimpleHomeSourcesTests`, `AndroidServerPickerListTests`, `SingBoxFeaturesEmbeddedCoreTests`, `PerAppFilterModeTests`.
+   - Release & recovery P2: `PostShipLocalContractTests`, `CacheRecoveryTests`, `FreeConfigCacheMigrationTests`, `FreeConfigRecheckMergeTests`, `CustomConfigInjectorForkGateTests`, `VlessPacketEncodingTests`, `VpnTileLogicTests` (`Disconnecting -> Off`), and `NaiveProxySupportTests.Generate_NaiveServer_PassesSingBoxCheck`.
+   - Restored missing behavioral tests in `AssistantSetupPanelTests` (3), `MainWindowViewModelZapretProbeTests` (4), and `ZapretActionsTests` (2 safe `UpdateHosts` tests).
+3. **Post-ship contracts, skill docs, and leftover dead helpers**:
+   - Restored all remaining `post-ship-verify.ps1` contract tokens in `PostShipVerifierContractTests.cs`.
+   - Removed stale `VisualDiffTests` references from `.dsh/skills/post-ship-mcp-verify/SKILL.md`, its 6 checklists, `.dsh/skills/audit-overflow-fix/SKILL.md`, and `.dsh/skills/phase-task-launcher/references/brief-template.md`.
+   - Removed remaining unused private helpers (`ZapretActionsTests.ScQueryRunning`, `VpnEngineLifecycleTests.SetHealthMonitorField`, `Fakes/VpnEngineStubs.RaiseDummy`).
+
+### Pass 3 Metrics (`VPNRouter.Tests/*.cs`)
+- `main` (`7fe456a8`): 474 `.cs` files | 3,743 test methods | 106,853 lines | 4.21 MB
+- Pass 3 HEAD: 342 `.cs` files | 2,969 test methods | 87,488 lines | 3.51 MB
+- Net reduction: -132 files (-27.8%), -774 test methods (-20.7%), -19,365 lines (-18.1%), -0.70 MB (-16.5%)

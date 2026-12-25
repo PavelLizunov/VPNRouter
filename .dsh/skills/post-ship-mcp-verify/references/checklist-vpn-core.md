@@ -6,7 +6,7 @@ Use for subscriptions, VLESS, sing-box, TUN, connect/disconnect, and failover ch
 confirm mode/layout/no-error state without loading the live subscription:
 
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests|FullyQualifiedName~VisualDiffTests"
+dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests"
 ```
 
 2. Resolve the RU Connect button Name from current XAML/resources. Inspect then invoke it through UIA. Do not guess it:

@@ -9,7 +9,7 @@ All interaction runs through `tools/brat-verify.ps1` on fixed WINBRAT. Set `$v` 
 1. Render **Tools > Telegram proxy** in the isolated screenshot suite:
 
 ```powershell
-dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests|FullyQualifiedName~VisualDiffTests"
+dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~PageScreenshotTests"
 ```
 
 The headless render uses in-memory settings and must cover the page/title/three
