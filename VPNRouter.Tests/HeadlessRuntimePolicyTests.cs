@@ -51,6 +51,7 @@ public class HeadlessRuntimePolicyTests : IDisposable
     {
         SingBoxFeatures.ResetForTests();
         SingBoxRuntimePolicy.GeteuidOverrideForTests = null;
+        SingBoxRuntimePolicy.HasNetAdminCapabilityOverrideForTests = null;
 
         ReleaseSingletonTunLockBestEffort();
 
@@ -748,6 +749,8 @@ public class HeadlessRuntimePolicyTests : IDisposable
             using var sha = SHA256.Create();
             var hash = Convert.ToHexString(sha.ComputeHash(bytes));
             var policy = SingBoxRuntimePolicy.ForTestFile(tempFile, hash);
+            SingBoxRuntimePolicy.HasNetAdminCapabilityOverrideForTests =
+                path => string.Equals(path, tempFile, StringComparison.Ordinal);
 
             var fakeRunner = new FakeProcessRunner();
             // Impossible PID (e.g. int.MaxValue) to prove fake handle with no actual process kill
@@ -789,6 +792,7 @@ public class HeadlessRuntimePolicyTests : IDisposable
         }
         finally
         {
+            SingBoxRuntimePolicy.HasNetAdminCapabilityOverrideForTests = null;
             ProcessOwnership.ConfiguredExePath = null;
             try { File.Delete(tempFile); } catch { }
         }
@@ -811,6 +815,8 @@ public class HeadlessRuntimePolicyTests : IDisposable
             using var sha = SHA256.Create();
             var hash = Convert.ToHexString(sha.ComputeHash(originalBytes));
             var policy = SingBoxRuntimePolicy.ForTestFile(tempFile, hash);
+            SingBoxRuntimePolicy.HasNetAdminCapabilityOverrideForTests =
+                path => string.Equals(path, tempFile, StringComparison.Ordinal);
 
             var fakeRunner = new FakeProcessRunner();
             var fakeHandle = new FakeProcessHandle(pid: int.MaxValue);
@@ -841,6 +847,7 @@ public class HeadlessRuntimePolicyTests : IDisposable
         }
         finally
         {
+            SingBoxRuntimePolicy.HasNetAdminCapabilityOverrideForTests = null;
             ProcessOwnership.ConfiguredExePath = null;
             try { File.Delete(tempFile); } catch { }
         }
@@ -858,6 +865,8 @@ public class HeadlessRuntimePolicyTests : IDisposable
             using var sha = SHA256.Create();
             var hash = Convert.ToHexString(sha.ComputeHash(bytes));
             var policy = SingBoxRuntimePolicy.ForTestFile(tempFile, hash);
+            SingBoxRuntimePolicy.HasNetAdminCapabilityOverrideForTests =
+                path => string.Equals(path, tempFile, StringComparison.Ordinal);
 
             var fakeRunner = new FakeProcessRunner();
             var sentinel = new InvalidOperationException("Sentinel: avoid ANY SOCKS probes or process execution");

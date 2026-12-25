@@ -173,6 +173,7 @@ internal sealed class SingBoxRuntimePolicy
     private bool _hasEverMatched;
 
     internal static Func<uint>? GeteuidOverrideForTests { get; set; }
+    internal static Func<string, bool>? HasNetAdminCapabilityOverrideForTests { get; set; }
 
     private SingBoxRuntimePolicy(
         bool isPackaged,
@@ -679,6 +680,9 @@ internal sealed class SingBoxRuntimePolicy
 
     internal static bool HasNetAdminCapability(string path)
     {
+        if (HasNetAdminCapabilityOverrideForTests is { } overrideFn)
+            return overrideFn(path);
+
         try
         {
             int fd = Open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC, 0);
