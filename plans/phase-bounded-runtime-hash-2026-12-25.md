@@ -17,12 +17,20 @@ Share just the stream checksum loop in SingBoxRuntimePolicy. Preserve the one-by
 
 1. Build - BLOCKED pending Release CI on the implementation.
 2. Tests - BLOCKED pending focused and full CI results. Compare both loops and callers and check empty, exact-limit, growth and mismatch handling with the existing runtime policy coverage.
-3. Documentation - BLOCKED pending outcome. No public contract change planned.
-4. Review - BLOCKED pending independent review of the implementation.
+3. Documentation - PASS. No public contract change.
+4. Review - PASS. Independent review of tree c9d4d2ed found no regressions in the loop, caller checks or interaction with #849.
 5. UI - N/A. No UI changes.
-6. Characterization - BLOCKED pending comparison against the base.
+6. Characterization - PASS. Both original loops match after moving failure classification to the callers and renaming the result.
 
 ## Outcome
 
-Planning only. Rechecked the duplication on the accepted main revision.
-Record the implementation and source comparison here and final checks on the PR.
+[PR #850](https://github.com/PavelLizunov/VPNRouter/pull/850) shares the bounded
+read loop. Each caller retains its own file handle, metadata checks and exception
+handling. The planning commit passed all seven checks.
+
+Compared both loop bodies, checked the combined diff with #849 and modeled
+18 read sequences with full and partial chunks. Cases included empty files,
+the 64 KiB boundary, the 256 MiB limit and input growing beyond it. The model
+stopped after at most one byte over the limit. This is a source and arithmetic
+check. The implementation CI runs the runtime policy cases, including oversized
+sparse files, hash mismatch and same-size replacement.

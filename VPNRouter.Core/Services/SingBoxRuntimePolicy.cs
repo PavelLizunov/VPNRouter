@@ -422,39 +422,14 @@ internal sealed class SingBoxRuntimePolicy
                 }
             }
 
-            // Compute hash with bounded read loop (max 256 MiB + 1 even if file grows)
-            long totalBytesRead = 0;
             string currentHash;
             using (var stream = new FileStream(safeHandle, FileAccess.Read))
             {
-                using var sha = SHA256.Create();
-                byte[] buffer = new byte[64 * 1024];
-
-                while (true)
+                if (!TryComputeBoundedHash(stream, out currentHash, out var totalBytesRead))
                 {
-                    int toRead = (int)Math.Min(buffer.Length, (MaxFileSizeBytes + 1) - totalBytesRead);
-                    if (toRead <= 0)
-                    {
-                        failure = SingBoxRuntimeFailure.Untrusted;
-                        return false;
-                    }
-
-                    int bytesRead = stream.Read(buffer, 0, toRead);
-                    if (bytesRead == 0)
-                        break;
-
-                    totalBytesRead += bytesRead;
-                    if (totalBytesRead > MaxFileSizeBytes)
-                    {
-                        failure = SingBoxRuntimeFailure.Untrusted;
-                        return false;
-                    }
-
-                    sha.TransformBlock(buffer, 0, bytesRead, null, 0);
+                    failure = SingBoxRuntimeFailure.Untrusted;
+                    return false;
                 }
-
-                sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-                currentHash = Convert.ToHexString(sha.Hash!).ToLowerInvariant();
 
                 // Before/after descriptor metadata verify while fd is still open
                 int afterRes = Statx(fd, "", AT_EMPTY_PATH, STATX_BASIC_STATS, out var afterStat);
@@ -522,6 +497,41 @@ internal sealed class SingBoxRuntimePolicy
         }
     }
 
+    // Read one byte past the limit to detect growth. The caller keeps the stream
+    // open for its platform-specific metadata checks.
+    private static bool TryComputeBoundedHash(Stream stream, out string hash, out long totalBytesRead)
+    {
+        hash = string.Empty;
+        totalBytesRead = 0;
+        using var sha = SHA256.Create();
+        byte[] buffer = new byte[64 * 1024];
+
+        while (true)
+        {
+            int toRead = (int)Math.Min(buffer.Length, (MaxFileSizeBytes + 1) - totalBytesRead);
+            if (toRead <= 0)
+            {
+                return false;
+            }
+
+            int bytesRead = stream.Read(buffer, 0, toRead);
+            if (bytesRead == 0)
+                break;
+
+            totalBytesRead += bytesRead;
+            if (totalBytesRead > MaxFileSizeBytes)
+            {
+                return false;
+            }
+
+            sha.TransformBlock(buffer, 0, bytesRead, null, 0);
+        }
+
+        sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        hash = Convert.ToHexString(sha.Hash!).ToLowerInvariant();
+        return true;
+    }
+
     private bool ValidateWindows(out SingBoxRuntimeFailure failure)
     {
         if (!File.Exists(_path!))
@@ -573,41 +583,17 @@ internal sealed class SingBoxRuntimePolicy
         }
 
         string currentHash;
-        long totalBytesRead = 0;
         try
         {
             var initialLength = fi.Length;
             var initialWriteTime = fi.LastWriteTimeUtc;
 
             using var stream = new FileStream(_path!, FileMode.Open, FileAccess.Read, FileShare.Read);
-            using var sha = SHA256.Create();
-            byte[] buffer = new byte[64 * 1024];
-
-            while (true)
+            if (!TryComputeBoundedHash(stream, out currentHash, out var totalBytesRead))
             {
-                int toRead = (int)Math.Min(buffer.Length, (MaxFileSizeBytes + 1) - totalBytesRead);
-                if (toRead <= 0)
-                {
-                    failure = SingBoxRuntimeFailure.Untrusted;
-                    return false;
-                }
-
-                int bytesRead = stream.Read(buffer, 0, toRead);
-                if (bytesRead == 0)
-                    break;
-
-                totalBytesRead += bytesRead;
-                if (totalBytesRead > MaxFileSizeBytes)
-                {
-                    failure = SingBoxRuntimeFailure.Untrusted;
-                    return false;
-                }
-
-                sha.TransformBlock(buffer, 0, bytesRead, null, 0);
+                failure = SingBoxRuntimeFailure.Untrusted;
+                return false;
             }
-
-            sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-            currentHash = Convert.ToHexString(sha.Hash!).ToLowerInvariant();
 
             fi.Refresh();
             if (fi.Length != initialLength || fi.LastWriteTimeUtc != initialWriteTime || totalBytesRead != initialLength)
