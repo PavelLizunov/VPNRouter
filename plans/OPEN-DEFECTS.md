@@ -16,6 +16,11 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - 2026-12-25. Both Zapret view models repeat the action loop, one-second timer and summary refresh. RESOLVED in #848.
+- [x] **P2** - 2026-12-25. LinuxTunOwnership and SingBoxRuntimePolicy duplicate the native statx buffer and entry point. RESOLVED in #849.
+- [x] **P2** - 2026-12-25. Both runtime verification paths in SingBoxRuntimePolicy repeat the same bounded file read and checksum logic. RESOLVED in #850.
+- [x] **P2** - 2026-12-25. ConfigStorage and CustomConfigStorage duplicate ancestor and link checks and private file creation settings. RESOLVED in #847.
+
 - [x] **P2** - 2026-12-25. BackgroundProbeConsent and ConnectionReportConsent duplicated every file operation at 3cf0ac03. Their round-trip tests did not pin the v1 filenames, so a rename could silently lose consent on upgrade. RESOLVED in #846 with shared file handling and v1 fixtures.
 - [x] **P3** - 2026-12-25. Release notes omitted v2.54.0-r2 and worker guidance used obsolete memory and SDK data. RESOLVED in dsh/docs-release-workers-20261225 using the release inventory and hypervisor configuration.
 - [x] **P1** - 2026-12-24. Android VpnRouterService.installJavaUncaughtHandler chains an anonymous handler capturing VpnRouterService.this on every onCreate, leaking stopped service instances and multiplying crash reports. Install once statically using only filesDir. RESOLVED in dsh/deep-optimization-audit-2026-12-24.
