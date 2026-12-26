@@ -1,8 +1,12 @@
 using System.Threading.Tasks;
 using Serilog;
 using Avalonia.Headless.XUnit;
-using VPNRouter.Core;
+using Avalonia.Threading;
+using VPNRouter.App.ViewModels;
 using VPNRouter.App.ViewModels.FreeConfigs;
+using VPNRouter.Core;
+using VPNRouter.Core.Models;
+using VPNRouter.Core.Services;
 using VPNRouter.Core.Services.FreeConfigs;
 using VPNRouter.Tests.Fakes;
 using Xunit;
@@ -89,6 +93,67 @@ public class FreeConfigsApplyGateTests
         {
             AppPaths.OverrideDataDir(original);
             dir.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    public async Task ChannelChangeDuringFreeConfigApplyKeepsBothChoices(bool prereleases, bool afterCommit, bool accepted)
+    {
+        var settings = new AppSettings();
+        settings.App.FreeConfigSecurityWarningAcked = true;
+        var manual = ServerUriParser.Parse("vless://fixture-user@192.0.2.40:443?security=none#manual");
+        settings.Vless.Servers = [manual];
+        settings.Vless.ActiveServer = manual.Name;
+        settings.Update.Channel = prereleases ? "stable" : "experimental";
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        var language = Core.Localization.Strings.Lang;
+        var probeLogger = TcpTlsProbe.Logger;
+        var warning = VPNRouter.App.Program.PendingUpdateWarning;
+        try
+        {
+            var source = new FakeUpdateSource();
+            using var logger = new LoggerConfiguration().CreateLogger();
+            using var vm = new MainWindowViewModel(store, logger, source);
+            var entry = new FreeConfigEntry
+            {
+                Status = FreeConfigStatus.Verified, Host = "192.0.2.41", Port = 443,
+                RawUri = "vless://fixture-user@192.0.2.41:443?security=none#verified",
+            };
+
+            AppSettings? published = null;
+            var applied = await vm.ApplyFreeConfigAsync(entry, async (_, commit, _, _) =>
+            {
+                if (afterCommit) commit();
+                await Dispatcher.UIThread.InvokeAsync(() => { vm.ReceivePrereleases = prereleases; });
+                if (accepted && !afterCommit) commit();
+                published = SettingsLoader.Copy(store.Load(AppPaths.ConfigYamlPath));
+                return accepted;
+            });
+
+            Assert.Equal(accepted, applied);
+            var saved = Assert.IsType<AppSettings>(published);
+            var expectedHost = accepted ? entry.Host : manual.Server;
+            Assert.Equal(prereleases, saved.Update.IsExperimental);
+            Assert.Equal(expectedHost, Assert.Single(saved.Vless.GetActiveServers()).Server);
+            Assert.Equal(expectedHost, vm.SelectedServer?.Server);
+            Assert.Equal(prereleases, vm.ReceivePrereleases);
+            await vm.UpdateVm.ToggleVersionHistoryCommand.ExecuteAsync(null);
+            Assert.Equal(prereleases, source.LastIncludePrereleases);
+            var reopened = SettingsLoader.Copy(store.Load(AppPaths.ConfigYamlPath));
+            Assert.Equal(prereleases, reopened.Update.IsExperimental);
+            Assert.Equal(expectedHost, Assert.Single(reopened.Vless.GetActiveServers()).Server);
+        }
+        finally
+        {
+            Core.Localization.Strings.Lang = language;
+            TcpTlsProbe.Logger = probeLogger;
+            VPNRouter.App.Program.PendingUpdateWarning = warning;
         }
     }
 

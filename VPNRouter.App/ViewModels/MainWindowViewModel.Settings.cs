@@ -1292,10 +1292,18 @@ public partial class MainWindowViewModel
 
     partial void OnReceivePrereleasesChanged(bool value)
     {
-        if (!_isLoadingUI)
-            _settings.Update.Channel = value ? "experimental" : "stable";
-        UpdateVm?.InvalidateChannel();
-        if (!_isLoadingUI)
-            _settingsStore.Save(_settings, AppPaths.ConfigYamlPath);
+        try
+        {
+            if (_isLoadingUI) return;
+            lock (SettingsLoader.FileWriteLock)
+            {
+                // A verified profile can already be on disk while its UI continuation is pending.
+                var current = _committedFreeConfig ?? _settings;
+                _settings.Update.Channel = value ? "experimental" : "stable";
+                current.Update.Channel = _settings.Update.Channel;
+                _settingsStore.Save(current, AppPaths.ConfigYamlPath);
+            }
+        }
+        finally { UpdateVm?.InvalidateChannel(); }
     }
 }

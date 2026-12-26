@@ -13,7 +13,14 @@ namespace VPNRouter.App.ViewModels;
 
 public partial class MainWindowViewModel
 {
-    private async Task<bool> ApplyFreeConfigAsync(FreeConfigEntry entry)
+    // The engine commits on a worker before the UI can adopt the new settings.
+    private AppSettings? _committedFreeConfig;
+
+    private Task<bool> ApplyFreeConfigAsync(FreeConfigEntry entry) =>
+        ApplyFreeConfigAsync(entry, _engine.ConnectVerifiedFreeConfigAsync);
+
+    internal async Task<bool> ApplyFreeConfigAsync(FreeConfigEntry entry,
+        Func<AppSettings, Action, bool, CancellationToken, Task<bool>> connect)
     {
         if (entry.Status != FreeConfigStatus.Verified || IsConnecting || _isReconnecting || IsServiceManagedVpn)
             return false;
@@ -35,8 +42,17 @@ public partial class MainWindowViewModel
 
             using var cts = new CancellationTokenSource(Internals.TwoPhaseStartCoordinator.DefaultPhaseABudget +
                 Internals.TwoPhaseStartCoordinator.DefaultPhaseBBudget);
-            var applied = await Task.Run(() => _engine.ConnectVerifiedFreeConfigAsync(candidate,
-                () => _settingsStore.Save(candidate, AppPaths.ConfigYamlPath), _skipVpnConflictThisSession, cts.Token));
+            void CommitSelection()
+            {
+                // The lifecycle gate is held here. Never wait for the UI to finish a channel change.
+                lock (SettingsLoader.FileWriteLock)
+                {
+                    candidate.Update.Channel = _settings.Update.Channel;
+                    _settingsStore.Save(candidate, AppPaths.ConfigYamlPath);
+                    _committedFreeConfig = candidate;
+                }
+            }
+            var applied = await Task.Run(() => connect(candidate, CommitSelection, _skipVpnConflictThisSession, cts.Token));
             if (!applied)
             {
                 StatusText = Strings.ApplyFailed;
@@ -72,6 +88,7 @@ public partial class MainWindowViewModel
         }
         finally
         {
+            lock (SettingsLoader.FileWriteLock) _committedFreeConfig = null;
             IsConnecting = false;
             var currentPid = _engine.SingBoxPid;
             IsConnected = currentPid.HasValue &&
