@@ -1101,7 +1101,8 @@ public partial class AndroidApp
             if (!AndroidStorage.SelectSubscriptionServer(source, srv, command, canCommitVerified, reconnect))
             {
                 if (verification == null && (command == null || AndroidStorage.IsCurrentUiCommand(command)))
-                    ShowMenuFeedback(Localization.TunnelError("config-invalid"));
+                    ShowMenuFeedback(command == null && AndroidStorage.HasConfirmedTunnel()
+                        ? Localization.SrvConnectedWhileSelecting : Localization.TunnelError("config-invalid"));
                 return false;
             }
         }

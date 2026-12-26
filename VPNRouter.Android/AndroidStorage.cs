@@ -534,7 +534,8 @@ public static class AndroidStorage
         }
         return AndroidSubscriptionRefresh.TrySaveFeedSelection(source, row, command, subscriptions,
             key => prefs.GetString(key, null), changes => TryCommitStrings(prefs, changes, true, canCommitVerified),
-            JsonOptions, requireVerifiedSource: canCommitVerified != null);
+            JsonOptions, requireVerifiedSource: canCommitVerified != null,
+            hasConfirmedTunnel: command == null && HasConfirmedTunnel());
     });
 
     internal static void ImportProfile(ConfigShareDocument doc) =>

@@ -41,6 +41,31 @@ public sealed class AndroidTunnelRestoreTests
         Assert.NotNull(prefs.Read(Subscriptions));
     }
 
+    [Theory]
+    [InlineData(VpnConnectionState.Connecting, false)]
+    [InlineData(VpnConnectionState.Connected, true)]
+    [InlineData(VpnConnectionState.Connected, false)]
+    public void ColdPinRespectsTheServiceStateAtCommit(VpnConnectionState state, bool live)
+    {
+        var a = Row("a.example.invalid");
+        var b = Row("b.example.invalid");
+        var feed = Feed("active", FeedUrl, a, b);
+        var prefs = new Preferences(feed);
+        prefs.SavePreparedRoute(feed, a);
+        prefs.Values[UiCommand] = "start-a";
+        // The picker saw Connecting. At monitor entry A may have finished, or its process may be gone.
+        var snapshot = new VpnStateSnapshot(state, null, 1, DateTimeOffset.UnixEpoch);
+        var saved = TrySaveFeedSelection(feed, b, null, [feed], prefs.Read,
+            changes => { prefs.Commit(changes); return true; }, Json,
+            hasConfirmedTunnel: TunnelStateResync.IsConfirmedConnected(snapshot, live));
+
+        Assert.Equal(!live, saved);
+        Assert.Equal(live ? 0 : 1, prefs.CommitCount);
+        Assert.Equal(RowIdentity(live ? a : b), prefs.Read(SelectedFeedRow));
+        Assert.Equal(live, prefs.Restorable);
+        Assert.Equal(live, IsCurrentSelection("start-a", prefs.Read));
+    }
+
     [Fact]
     public void SwitchingKeepsTheWorkingPinAndRestoreUntilTheCurrentReplacementIsAccepted()
     {

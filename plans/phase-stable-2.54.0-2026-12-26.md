@@ -229,3 +229,15 @@ try to disprove each scenario and check the failure branch as well as recovery.
 - The separately tracked native Android #689 owner-cache question remains
   open. Passing the tested Android flows does not exclude immediate cross-UID
   socket reuse. No such leak was observed in the covered cases.
+
+### Android selection and download page
+
+- #861, 937547c7, passed all seven jobs. The Android landing page kept
+  its download script byte for byte. Checked the actual labels, HTML and
+  linked privacy guide. Publication of this text follows stable deployment.
+- The unreserved selection path can wait behind the service commit. Recheck
+  confirmed ownership under the same command monitor. If A won that race,
+  reject the old tap, keep the picker open and ask the user to select again.
+  On retry, use the normal two-phase replacement. If no service is live the
+  choice can still supersede a pending start. Exercise the preference writes,
+  restore source, command identity and both service outcomes in CI.
