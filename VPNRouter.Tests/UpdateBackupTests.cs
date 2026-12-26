@@ -5,8 +5,20 @@ using VPNRouter.Core.Services;
 
 namespace VPNRouter.Tests;
 
-public sealed class UpdateBackupTests
+public sealed class UpdateBackupTests : IDisposable
 {
+    // RestoreSnapshot checks the active configuration even for a synthetic installation.
+    private readonly string _previousData = Core.AppPaths.DataDir;
+    private readonly string _data = Directory.CreateTempSubdirectory("vpnrouter-restore-").FullName;
+
+    public UpdateBackupTests() => Core.AppPaths.OverrideDataDir(_data);
+
+    public void Dispose()
+    {
+        Core.AppPaths.OverrideDataDir(_previousData);
+        CleanUp(_data);
+    }
+
     private static string CreateFakeInstall(int fileCount = 8)
     {
         var root = Path.Combine(Path.GetTempPath(),

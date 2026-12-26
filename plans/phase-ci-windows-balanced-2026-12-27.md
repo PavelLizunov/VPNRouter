@@ -59,6 +59,43 @@ regresses.
 
 ## Outcome
 
-The baseline commit changes only documentation. Record the implementation
-and measurements separately from estimates. A target of five to six
-minutes includes queue time and depends on hosted capacity.
+The unsplit [control](https://github.com/PavelLizunov/VPNRouter/actions/runs/52017784592)
+at `799571c7` passed all seven checks on the first attempt. The .NET
+workflow took 720 s from creation to completion and used 1,106 worker
+seconds. Windows waited 2 s, ran for 718 s and recorded 6,302 passes
+and 54 skips. The CLI and installer used 35 s together. Linux waited
+9 s, ran for 215 s and recorded 6,126 passes and 131 skips, plus the
+separate routing screenshot test. The HTTPS interruption check passed.
+
+The Windows matrix runs the CLI and installer once with the two report
+exports. A second group covers the other two archive exports and startup.
+A third covers hot reload, the post-ship verifier and rollback relaunch.
+All remaining cases, including new fixtures and the four required desktop
+screenshots, stay together. The combined Windows job retains its release
+check name and requires success from the whole matrix. Both rollback
+fixtures restore the previous data path after testing. Checks for pinned
+configurations are unchanged.
+
+The Windows log from `14adcdd9` has the same test tree as the control.
+Applying the prefixes to 6,356 recorded cases assigns 12, 71, 108 and
+6,111 passes respectively, with no overlap. All 54 skips land in the
+last group. Reported durations sum to about 126, 152, 146 and 156 s per
+group before setup and rounding. These are estimates.
+
+To check coverage across runs, compare each group's SHA-256 of sorted
+UTF-8 lines joined by LF without a trailing LF. Each line contains
+`Passed` or `NotExecuted`, a space and the fully qualified method name
+before the first opening parenthesis. Duplicate rows count. Arguments
+are omitted, so this checks outcomes and multiplicity by method only.
+Use the actual TRX result rows for skips. The SDK reported zero in the
+skip counter even with 131 skipped Linux cases. A report must account
+for every row and at least one pass. The job deletes stale results first.
+
+Independent inspection of the workflow and both rollback fixtures found
+no blocking change to the release job name, failure propagation, installer,
+screenshots or pin checks. The workflow and Python sources parsed cleanly.
+No local builds or project test runs were performed. No product UI change,
+live Windows installation or release is involved.
+
+See [#880](https://github.com/PavelLizunov/VPNRouter/pull/880) for hosted
+timings, worker use, test results and artifacts.
