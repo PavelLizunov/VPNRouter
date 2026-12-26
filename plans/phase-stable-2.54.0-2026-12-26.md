@@ -373,3 +373,16 @@ try to disprove each scenario and check the failure branch as well as recovery.
   occupied destinations. Additions use a non-replacing move. Confirmed
   recovery copies still support replacement. The regression reopens
   settings, switches, removes, reimports and simulates a competing writer.
+
+### Preserve settings during an unconfirmed connection
+
+- #868 passed all 12 checks including 6,122 Linux tests and the independent
+  headless test. The merged tree matches 9e39b399.
+- FREE-INTERMEDIATE. Keep pruning missing groups in the candidate. Only
+  publish the result through the verified selection callback. Recovery of
+  an earlier tunnel also must not change the saved selection. Abort after
+  filtering and compare the complete settings file with the last user save.
+- The same migration on an ordinary start reads the current app path and
+  previously wrote to the settings loader's cached default. Use one path,
+  serialize the read and write with channel changes, and skip a migration
+  when a newer selection has already replaced the original groups.
