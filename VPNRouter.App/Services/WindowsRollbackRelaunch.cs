@@ -1,7 +1,5 @@
 #if PLATFORM_WINDOWS
 using System.Diagnostics;
-using System.Reflection.Metadata;
-using System.Reflection.PortableExecutable;
 using System.Runtime.Versioning;
 using System.Text;
 using VPNRouter.Core.Services;
@@ -35,6 +33,7 @@ internal static class WindowsRollbackRelaunch
             using var parent = Process.GetCurrentProcess();
             var start = SystemShell(applicationDir);
             start.Environment["VPNROUTER_ROLLBACK_DEFERRED"] = "1";
+            start.Environment["VPNROUTER_ROLLBACK_CONFIG"] = Core.AppPaths.ConfigYamlPath;
             start.Environment["VPNROUTER_ROLLBACK_PID"] = parent.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
             start.Environment["VPNROUTER_ROLLBACK_TICKS"] = parent.StartTime.ToUniversalTime().Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
             start.Environment["VPNROUTER_ROLLBACK_IMAGE"] = Environment.ProcessPath!;
@@ -55,10 +54,13 @@ internal static class WindowsRollbackRelaunch
                 var backup = Path.Combine(install, "app.bak");
                 if (!Directory.Exists(backup)) return new(false, "No rollback snapshot.");
                 UpdateBackup.VerifyWindowsApplicationTree(install, backup);
+                UpdateBackup.VerifyWindowsApplicationTree(install, applicationDir);
+                // A missing or unrecognizable launcher must still allow compatible repair.
+                if (UpdateBackup.CheckSnapshotCompatibility(backup, Core.AppPaths.ConfigYamlPath, out var guardConfig) is { } incompatible)
+                    return incompatible;
                 if (!Directory.EnumerateFiles(backup, "*", SearchOption.AllDirectories).Skip(4).Any())
                     return new(false, "Rollback snapshot is truncated.");
-                UpdateBackup.VerifyWindowsApplicationTree(install, applicationDir);
-                worker.StandardInput.WriteLine("HISTORY");
+                worker.StandardInput.WriteLine(guardConfig ? "HISTORY-GUARD" : "HISTORY");
                 var history = ReadStatus()?.Split(' ');
                 if (history == null || history.Length != 3 || history[0] != "HISTORY" ||
                     !Guid.TryParseExact(history[1], "N", out var generation) ||
@@ -72,6 +74,9 @@ internal static class WindowsRollbackRelaunch
                     return new(false, reason) { SnapshotExhausted = true, RelaunchRejected = !scheduleRepair };
                 }
                 bool trampoline = RunHelper(backup, validateOnly: true);
+                // Settings may have changed during preflight. EOF cancels while the worker still holds the lock.
+                if (UpdateBackup.CheckSnapshotCompatibility(backup, Core.AppPaths.ConfigYamlPath, out _) is { } refusal)
+                    return refusal;
                 worker.StandardInput.WriteLine(trampoline ? "TRAMPOLINE" : "DIRECT");
                 if (ReadStatus() != "READY") throw new IOException("The rollback worker did not accept the handoff.");
                 handedOff = true;
@@ -90,7 +95,7 @@ internal static class WindowsRollbackRelaunch
     private static bool CheckLauncher(string app)
     {
         var gui = Path.Combine(app, "VPNRouter.GUI.exe");
-        bool trampoline = File.Exists(gui) && !IsStandaloneGui(app);
+        bool trampoline = File.Exists(gui) && !UpdateBackup.IsStandaloneGui(app);
         // The normal stub exits only after CreateProcess(App) succeeds. Its bootstrap
         // and integrity-repair branches can replace files or exit without that handoff.
         if (trampoline && (Directory.Exists(Path.Combine(app, "_bootstrap")) ||
@@ -143,35 +148,5 @@ internal static class WindowsRollbackRelaunch
 
     internal static string VerifyRestoredApplication(string installDir) =>
         UpdateBackup.VerifyWindowsApplicationTree(installDir, Path.Combine(installDir, "app"));
-
-    // The historical WinForms GUI was a managed apphost. A native trampoline can
-    // coexist with leftover GUI sidecars after an in-place update.
-    private static bool IsStandaloneGui(string app)
-    {
-        var gui = Path.Combine(app, "VPNRouter.GUI.exe");
-        var assembly = Path.Combine(app, "VPNRouter.GUI.dll");
-        if (!File.Exists(assembly) || !File.Exists(Path.Combine(app, "VPNRouter.GUI.runtimeconfig.json")) ||
-            !string.Equals(FileVersionInfo.GetVersionInfo(gui).OriginalFilename, "VPNRouter.GUI.dll",
-                StringComparison.OrdinalIgnoreCase)) return false;
-        // A single-file compatibility stub can have the same version resource as
-        // a WinForms apphost, but loads its embedded program instead of GUI.dll.
-        using var host = File.OpenRead(gui);
-        using var hostPe = new PEReader(host);
-        var headers = hostPe.PEHeaders;
-        long imageEnd = headers.SectionHeaders.Max(section => (long)section.PointerToRawData + section.SizeOfRawData);
-        if (host.Length != imageEnd)
-        {
-            var signature = headers.PEHeader!.CertificateTableDirectory;
-            if (signature.Size == 0 || signature.RelativeVirtualAddress < imageEnd ||
-                signature.RelativeVirtualAddress - imageEnd >= 8 ||
-                (long)signature.RelativeVirtualAddress + signature.Size != host.Length) return false;
-        }
-        using var stream = File.OpenRead(assembly);
-        using var pe = new PEReader(stream);
-        if (!pe.HasMetadata) return false;
-        var metadata = pe.GetMetadataReader();
-        return metadata.AssemblyReferences.Any(reference =>
-            metadata.StringComparer.Equals(metadata.GetAssemblyReference(reference).Name, "System.Windows.Forms"));
-    }
 }
 #endif

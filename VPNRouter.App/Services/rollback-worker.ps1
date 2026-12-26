@@ -25,7 +25,15 @@ function Get-RollbackGeneration([IO.DirectoryInfo]$root) {
     return $generation.ToLowerInvariant()
 }
 
-function Invoke-DeferredRollback([IO.DirectoryInfo]$application, [string]$mode) {
+function Assert-ConfigStillAbsent([string]$path) {
+    if (!$path) { return }
+    try { $null = [IO.File]::GetAttributes($path) }
+    catch [IO.FileNotFoundException] { return }
+    catch [IO.DirectoryNotFoundException] { return }
+    throw 'Settings appeared after validation. Retry recovery.'
+}
+
+function Invoke-DeferredRollback([IO.DirectoryInfo]$application, [string]$mode, [string]$absentConfig) {
     $root = $application.Parent
     $backup = [IO.DirectoryInfo]::new([IO.Path]::Combine($root.FullName, 'app.bak'))
     $displaced = [IO.DirectoryInfo]::new([IO.Path]::Combine($root.FullName, 'app.displaced-' + [Guid]::NewGuid().ToString('N')))
@@ -36,6 +44,7 @@ function Invoke-DeferredRollback([IO.DirectoryInfo]$application, [string]$mode) 
     Invoke-RollbackRelaunch $backup.FullName
     $env:VPNROUTER_ROLLBACK_PREFLIGHT = $null
 
+    Assert-ConfigStillAbsent $absentConfig
     $movedLive = $false
     $published = $false
     try {
@@ -47,6 +56,7 @@ function Invoke-DeferredRollback([IO.DirectoryInfo]$application, [string]$mode) 
         [IO.Directory]::Move($backup.FullName, $application.FullName)
         $published = $true
         Assert-RepairTree ([IO.DirectoryInfo]::new($application.FullName))
+        Assert-ConfigStillAbsent $absentConfig
         Invoke-RollbackRelaunch $application.FullName
     } catch {
         if ($published) { [IO.Directory]::Move($application.FullName, $backup.FullName) }
@@ -63,6 +73,8 @@ function Invoke-DeferredRollback([IO.DirectoryInfo]$application, [string]$mode) 
 $application = [IO.DirectoryInfo]::new($env:VPNROUTER_ROLLBACK_APP)
 $parent = $null
 $lock = $null
+$configHandle = $null
+$absentConfig = $null
 $ready = $false
 try {
     if ($application.Name -ne 'app' -or !$application.Parent) { throw 'Rollback requires a nested installation.' }
@@ -78,7 +90,14 @@ try {
     # The initiating App checks the candidate, its historical launcher ABI and the live
     # tree while this handle excludes publishers. EOF cancels without changing files.
     Write-RollbackStatus 'LOCKED'
-    if ([Console]::In.ReadLine() -cne 'HISTORY') { return }
+    $request = [Console]::In.ReadLine()
+    if ($request -ceq 'HISTORY-GUARD') {
+        # Prevent an atomic settings replacement between the parent's final check and launch.
+        $path = $env:VPNROUTER_ROLLBACK_CONFIG
+        try { $configHandle = [IO.File]::Open($path, 'Open', 'Read', 'Read') }
+        catch [IO.FileNotFoundException] { $absentConfig = $path }
+        catch [IO.DirectoryNotFoundException] { $absentConfig = $path }
+    } elseif ($request -cne 'HISTORY') { return }
     $generation = Get-RollbackGeneration $application.Parent
     $failed = 0
     do {
@@ -93,7 +112,7 @@ try {
     Write-RollbackStatus 'READY'
     $ready = $true
     if (!$parent.WaitForExit(45000)) { throw 'Timed out waiting for the initiating App.' }
-    Invoke-DeferredRollback $application $mode
+    Invoke-DeferredRollback $application $mode $absentConfig
 } catch {
     if ($ready) {
         $file = $receipt.Open('CreateNew', 'Write', 'Read')
@@ -104,6 +123,7 @@ try {
     } else { Write-RollbackStatus ("REFUSED " + $_.Exception.Message.Replace([char]13, ' ').Replace([char]10, ' ')) }
     exit 1
 } finally {
+    if ($configHandle) { $configHandle.Dispose() }
     if ($lock) { $lock.Dispose() }
     if ($parent) { $parent.Dispose() }
 }

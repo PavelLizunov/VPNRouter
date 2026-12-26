@@ -39,7 +39,27 @@ public static class RollbackConfigCompatibility
 
     internal static bool SupportsHysteriaPins(string? targetVersion) =>
         UpdateChecker.TryParseSemVer(targetVersion, out var target) &&
+        SupportsHysteriaPins(target);
+
+    private static bool SupportsHysteriaPins(UpdateChecker.SemVer target) =>
         target.CompareTo(new UpdateChecker.SemVer(new Version(2, 53, 3), 2)) >= 0;
+
+    // Recovery supplies the version to the installer as an exact public release tag.
+    internal static bool IsCompatibleRepairVersion(string? version) =>
+        UpdateChecker.TryParseSemVer(version, out var target) &&
+        target.Core.Build >= 0 && target.Core.Revision == -1 && target.Rc != 0 &&
+        target.ToString() == version && SupportsHysteriaPins(target);
+
+    // An unverified client cannot be trusted with pins. Reuse the downgrade check,
+    // including its distinction between a missing file and unreadable settings.
+    internal static bool RequiresHysteriaPinSupport(string configPath)
+    {
+        try { UpdateChecker.CheckSavedConfigForDowngrade(string.Empty, configPath); return false; }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
 
     internal static bool HasSavedHysteriaPins(AppSettings settings)
     {

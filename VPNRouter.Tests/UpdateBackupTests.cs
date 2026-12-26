@@ -30,6 +30,96 @@ public sealed class UpdateBackupTests
         try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
     }
 
+    internal static readonly string PinnedConfig = $"""
+        schema_version: 8
+        app:
+          subscriptions:
+            - enabled: false
+              servers:
+                - protocol: hysteria2
+                  server: edge.invalid
+                  port: 443
+                  hysteria_spki_sha256: "{new string('b', 64)}"
+        """;
+
+    private static string WriteStampedSnapshot(string root, string version)
+    {
+        var backup = Directory.CreateDirectory(Path.Combine(root, "app.bak")).FullName;
+        foreach (var file in new[] { "App.exe", "CLI.exe", "Service.exe", "App.dll", "Core.dll", "CLI.dll", "Service.dll" })
+            File.WriteAllText(Path.Combine(backup, "VPNRouter." + file), version + "+" + new string('a', 40));
+        return backup;
+    }
+
+    [Theory]
+    [InlineData("2.53.2", "pinned", false)]
+    [InlineData("2.53.3-r1", "pinned", false)]
+    [InlineData("2.53.3-r2", "pinned", true)]
+    [InlineData("2.54.0", "pinned", true)]
+    [InlineData("unknown", "pinned", false)]
+    [InlineData(null, "pinned", false)]
+    [InlineData(null, "broken", false)]
+    [InlineData("2.53.2", "unreadable", false)]
+    [InlineData("2.53.2", "clean", true)]
+    [InlineData(null, "absent", true)]
+    public void EmergencyRollbackChecksTheBackupAgainstSavedSettings(string? version, string profile, bool allowed)
+    {
+        var root = CreateFakeInstall();
+        try
+        {
+            var backup = WriteStampedSnapshot(root, version ?? "unknown");
+            var config = Path.Combine(root, "config.yaml");
+            if (profile == "unreadable") Directory.CreateDirectory(config);
+            else if (profile != "absent")
+                File.WriteAllText(config, profile switch
+                {
+                    "pinned" => PinnedConfig,
+                    "broken" => "vless: [invalid",
+                    _ => "schema_version: 8"
+                });
+
+            if (profile == "pinned")
+                Assert.True(RollbackConfigCompatibility.HasSavedHysteriaPins(SettingsLoader.ParseLiveCandidate(PinnedConfig)!));
+            var refusal = UpdateBackup.CheckSnapshotCompatibility(backup, config, out var guardConfig,
+                version == null ? null : File.ReadAllText);
+            if (profile is "clean" or "absent") Assert.True(guardConfig);
+            Assert.Equal(allowed, refusal == null);
+            if (!allowed) Assert.True(refusal!.NeedsCompatibleRepair);
+        }
+        finally { CleanUp(root); }
+    }
+
+    [Theory]
+    [InlineData("mixed")]
+    [InlineData("missing")]
+    [InlineData("empty")]
+    [InlineData("malformed")]
+    [InlineData("bootstrap")]
+    public void EmergencySnapshotRequiresUniformRelease(string damage)
+    {
+        var root = CreateFakeInstall();
+        try
+        {
+            var backup = WriteStampedSnapshot(root, "2.54.0-r5");
+            var config = Path.Combine(root, "config.yaml");
+            File.WriteAllText(config, PinnedConfig);
+            var host = Path.Combine(backup, "VPNRouter.Service.exe");
+            switch (damage)
+            {
+                case "mixed": File.WriteAllText(host, "2.54.0-r5+" + new string('b', 40)); break;
+                case "missing": File.Delete(host); break;
+                case "empty": File.WriteAllText(host, ""); break;
+                case "malformed":
+                    foreach (var file in Directory.GetFiles(backup))
+                        File.WriteAllText(file, "2.54.0-r5+" + new string('x', 40));
+                    break;
+                case "bootstrap": Directory.CreateDirectory(Path.Combine(backup, "_bootstrap")); break;
+            }
+            var refusal = UpdateBackup.CheckSnapshotCompatibility(backup, config, out _, File.ReadAllText);
+            Assert.True(refusal?.NeedsCompatibleRepair);
+        }
+        finally { CleanUp(root); }
+    }
+
     [Fact]
     public void CreateSnapshot_CopiesAppDirToBak()
     {

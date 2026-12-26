@@ -52,7 +52,7 @@ function Read-Status($p) {
 }
 try {
     $previousGeneration = $null
-    foreach ($case in 'success','failure','failure','failure','exhausted','replacement','wrong-parent','busy','cancel') {
+    foreach ($case in 'success','failure','failure','failure','exhausted','replacement','wrong-parent','busy','cancel','guard','appeared') {
         $name = if ($case -in 'failure','exhausted','replacement') { 'repeated' } else { $case }
         $install = [IO.Directory]::CreateDirectory([IO.Path]::Combine($testRoot,$name)).FullName
         $app = [IO.Directory]::CreateDirectory([IO.Path]::Combine($install,'app')).FullName
@@ -74,6 +74,9 @@ try {
             $info = New-FixtureShell $testRoot
             $info.EnvironmentVariables['VPNROUTER_ROLLBACK_DEFERRED'] = '1'
             $info.EnvironmentVariables['VPNROUTER_ROLLBACK_APP'] = $app
+            $config = [IO.Path]::Combine($install, 'config.yaml')
+            $info.EnvironmentVariables['VPNROUTER_ROLLBACK_CONFIG'] = $config
+            if ($case -eq 'guard') { [IO.File]::WriteAllText($config, 'checked') }
             $info.EnvironmentVariables['VPNROUTER_ROLLBACK_PID'] = [string]$parent.Id
             $ticks = if ($linuxTicks) { Get-FixtureStartTick $parent } else { $parent.StartTime.ToUniversalTime().Ticks }
             if ($case -eq 'wrong-parent') { $ticks -= 10000000 }
@@ -91,7 +94,8 @@ try {
             } else {
                 if ($status -ne 'LOCKED') { throw "Worker did not acquire lock: $status ($case)" }
                 if ($case -ne 'cancel') {
-                    $worker.StandardInput.WriteLine('HISTORY')
+                    $request = if ($case -in 'guard','appeared') { 'HISTORY-GUARD' } else { 'HISTORY' }
+                    $worker.StandardInput.WriteLine($request)
                     $worker.StandardInput.Flush()
                     $history = (Read-Status $worker) -split ' '
                     $expected = if ($case -eq 'replacement') { 0 } else { $prior }
@@ -109,17 +113,25 @@ try {
                     $probe = $null
                     try { $probe = [IO.File]::Open($lock,'Open','ReadWrite','None') } catch [IO.IOException] {}
                     if ($probe) { $probe.Dispose(); throw 'Worker released lock while waiting for initiator.' }
+                    if ($case -eq 'guard' -and [Environment]::OSVersion.Platform -eq 'Win32NT') {
+                        try { $probe = [IO.File]::Open($config,'Open','Write','ReadWrite') } catch [IO.IOException] {}
+                        if ($probe) { $probe.Dispose(); throw 'A second writer could change the validated settings.' }
+                    }
+                    if ($case -eq 'appeared') { [IO.File]::WriteAllText($config, 'new profile') }
                 }
             }
             $worker.StandardInput.Close()
             if (![IO.File]::Exists($old) -or ![IO.Directory]::Exists($backup)) { throw 'Worker mutated live files before initiator exit.' }
             $parent.StandardInput.Close()
             if (!$parent.WaitForExit(10000) -or !$worker.WaitForExit(10000)) { throw 'Worker or initiator failed to exit.' }
-            if ($case -in 'success','replacement') {
+            if ($case -in 'success','replacement','guard') {
                 if ($worker.ExitCode -ne 0 -or ![IO.File]::Exists([IO.Path]::Combine($app,'started.txt')) -or [IO.File]::Exists($old)) { throw 'Rollback handoff failed.' }
             } else {
                 if (![IO.File]::Exists($old) -or [IO.File]::ReadAllText([IO.Path]::Combine($backup,'.update-failed')) -ne 'candidate diagnostic') { throw 'Worker lost live tree or candidate diagnostics.' }
-                if ($case -ne 'failure' -and [IO.Directory]::GetFiles($install,'rollback-*.log').Count -ne $prior) { throw 'Unattempted rollback recorded a failure.' }
+                if ($case -eq 'appeared') {
+                    if ($worker.ExitCode -eq 0 -or [IO.File]::ReadAllText($config) -ne 'new profile' -or
+                        [IO.File]::Exists([IO.Path]::Combine($app,'started.txt'))) { throw 'The older client launched after settings appeared.' }
+                } elseif ($case -ne 'failure' -and [IO.Directory]::GetFiles($install,'rollback-*.log').Count -ne $prior) { throw 'Unattempted rollback recorded a failure.' }
                 if ($case -eq 'failure' -and ($worker.ExitCode -eq 0 -or [IO.Directory]::GetFiles($install,"rollback-$previousGeneration-*.log").Count -ne ($prior + 1))) { throw 'Worker did not report compensated launch failure.' }
             }
         } finally {

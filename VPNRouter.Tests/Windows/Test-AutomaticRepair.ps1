@@ -25,7 +25,8 @@ function Invoke-WebRequest {
 }
 function Invoke-FixtureInstaller {
     $expected = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$expectedInstaller,'-Repair','-RepairApplicationDir',$application)
-    if ($channel) { $expected += '-Prerelease' }
+    if ($protected) { $expected += @('-Version', '2.53.3-r2') }
+    elseif ($channel) { $expected += '-Prerelease' }
     if (($args -join [char]0) -cne ($expected -join [char]0) -or [IO.File]::ReadAllText($expectedInstaller) -ne 'fixture payload') {
         throw 'Wrong repair target, channel, mode or payload.'
     }
@@ -59,11 +60,20 @@ try {
     if ((Invoke-ElevatedRepair $expectedShell $expectedSystem $invocation) -ne 7 -or !$waitedForInstaller) { throw 'Lost elevation result.' }
     $installResult = 0
     $downloadFailure = $false
+    $protected = $false
     foreach ($channel in @($false, $true)) {
         $events.Clear()
-        Invoke-AutomaticRepair $application $channel $fixtureDirectory.FullName 'Invoke-FixtureInstaller'
+        Invoke-AutomaticRepair $application $channel $fixtureDirectory.FullName 'Invoke-FixtureInstaller' ''
         if (($events -join ',') -ne 'download,install') { throw 'Dispatch order differs.' }
     }
+    $protected = $true
+    Invoke-AutomaticRepair $application $true $fixtureDirectory.FullName 'Invoke-FixtureInstaller' '2.53.3-r2'
+    $events.Clear()
+    $failed = $false
+    try { Invoke-AutomaticRepair $application $true $fixtureDirectory.FullName 'Invoke-FixtureInstaller' '2.54.0 -Other' }
+    catch { $failed = $_.Exception.Message -eq 'Invalid repair version.' }
+    if (!$failed -or $events.Count) { throw 'Invalid version reached download.' }
+    $protected = $false
     $channel = $false
     $installResult = 12
     $failed = $false
@@ -76,7 +86,7 @@ try {
     try { Invoke-AutomaticRepair $application $channel $fixtureDirectory.FullName 'Invoke-FixtureInstaller' }
     catch { $failed = $_.Exception.Message -eq 'fixture download failure' }
     if (!$failed -or ($events -join ',') -ne 'download') { throw 'Installer was started after download failure.' }
-    'Automatic repair: known folders, elevation, stable, prerelease, failed installer and failed download passed.'
+    'Automatic repair: known folders, elevation, stable, prerelease, protected version, failed installer and failed download passed.'
 } finally {
     $env:TEMP = $oldTemp
     $env:TMP = $oldTmp
