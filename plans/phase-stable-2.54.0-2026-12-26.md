@@ -179,3 +179,53 @@ before stopping the tunnel.
   when the keyboard closes. Check both distribution variants, run Android
   compilation and routing CI, and exercise the report and update controls.
   The emulator's test input method did not show a real software keyboard.
+
+### Cross-check of the reviewed changes
+
+Four separate reviewers changed areas at e9ff7a1d. The privacy fixes passed
+review. Six important cases require further work before tagging. These are
+source traces, not reproductions on live accounts. Keep each change bounded,
+try to disprove each scenario and check the failure branch as well as recovery.
+
+- Android. Serialize the decision to stage or save a manual choice with the
+  service committing its first connection. A rejected, superseded or cancelled
+  command cannot replace the last connected server in storage.
+- Desktop recovery. On A+B to A+C, try C instead of a revoked B. If a newly
+  accepted B disappears before publication, keep recovery possible without
+  persisting B, replaying a removed route or overriding a manual selection.
+- Preserve a legacy custom JSON choice on import and keep a concurrent channel
+  change on successful and failed connections to a free profile.
+- Emergency Windows recovery. Reject incompatible or indeterminate backups
+  before handing off a restore when settings need a public key pin. Keep the
+  good install and snapshot intact. Verify safe recovery and no regression in
+  the ordinary updater, using disposable files for fault injection.
+- Correct both the Android download page and the bilingual overview. Explain
+  consent, the recipient, turning it off and Android install permissions.
+  Keep the download routine unchanged and check the public page after Pages
+  deploys the stable tag. Use the existing release and device gates above.
+
+### Privacy checks before the follow-up changes
+
+- #859, 36e4f812, all 11 CI checks passed. Windows ran 6,256 tests with
+  54 skips. Linux ran 6,085 with 128 skips plus the separate layout check.
+  #860, e9ff7a1d, also passed all 11 jobs. Both included the Android 9 and
+  Android 14 routing suites. Both resulting main trees matched the PR trees.
+- On Android 16, the isolated x86_64 #859 build started with reports off.
+  Enabling them exposed ninitux.com on Home and Advanced. Restarting retained
+  consent. Opening the indicator and turning it off worked in both modes.
+  A second restart preserved the off state. The #860 build kept the indicator
+  in both modes as well. Checked the keyboard-specific transition in source
+  only. The non-Play update container follows the input inset, independent of
+  its child offer. The Play build excludes that container.
+- On the #860 CI build, a Chrome-only profile made two HTTPS probes through
+  South. After stopping every relay, a new scan and Connect both reported no
+  responses. The state remained disconnected. Restoring only North led to two
+  HTTPS probes through North and a connected tunnel. The client was disconnected
+  and both relays stopped. These x86_64 CI installations use test signatures.
+- Checked both receiver routes on the ingress. Access logging was excluded
+  on both. No real reports or background checks in the current UTC day at
+  the time of inspection. We did not submit synthetic reports to production.
+  This is not evidence of a performance improvement from real-world hints.
+- The separately tracked native Android #689 owner-cache question remains
+  open. Passing the tested Android flows does not exclude immediate cross-UID
+  socket reuse. No such leak was observed in the covered cases.
