@@ -32,6 +32,9 @@ public static partial class Strings
         ? "Туннель запущен. В {0:T} не удалось подтвердить передачу трафика через VPN."
         : "The tunnel is running. The check at {0:T} could not confirm traffic through the VPN.";
     public static string ExitCheckRetry => Ru ? "Проверить снова" : "Check again";
+    public static string AutomaticRecoveryFailed => Ru
+        ? "Не удалось восстановить VPN. Подключитесь заново."
+        : "VPN recovery failed. Reconnect to try again.";
     public static string ExitChooseServer => Ru ? "Выбрать другой сервер" : "Choose another server";
     public static string TabApps => Ru ? "Приложения" : "Applications";
     public static string TabNetwork => Ru ? "Сеть" : "Network";

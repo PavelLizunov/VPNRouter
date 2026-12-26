@@ -45,6 +45,26 @@ public partial class MainWindowViewModel
     private void OnAutomaticExitChanged(AcceptedTunnelInfo tunnel, SubscriptionServerPreference previous) =>
         Dispatcher.UIThread.Post(() => PublishAutomaticExit(tunnel, previous));
 
+    private void OnAutomaticExitRejected(TunnelApplyOutcome outcome)
+    {
+        if (outcome != TunnelApplyOutcome.TunnelUnavailable || _disposed || _engine.HasActiveTunnel) return;
+        var generation = Volatile.Read(ref _connectionGeneration);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed || !IsConnected || generation != _connectionGeneration || _displayExternalTunnel ||
+                IsConnecting || IsSimpleConnectActive || IsApplying || _isReconnecting ||
+                SmpStopUnconfirmed || _engine.AcceptedTunnel != null) return;
+
+            // A poll started before the failed rollback may still report the old process.
+            Interlocked.Increment(ref _runtimePollVersion);
+            IsConnected = false;
+            VpnRuntimeStatus = ComponentRuntimeStatus.Failed;
+            ConnectButtonText = Strings.StartVPN;
+            StatusText = SmpErrorText = Strings.AutomaticRecoveryFailed;
+            StopSubRefreshTimer();
+        });
+    }
+
     internal void PublishAutomaticExit(AcceptedTunnelInfo tunnel, SubscriptionServerPreference previous)
     {
         if (_disposed || !IsConnected || !ReferenceEquals(tunnel, _engine.AcceptedTunnel)) return;
