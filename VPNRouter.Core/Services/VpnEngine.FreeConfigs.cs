@@ -52,8 +52,9 @@ public partial class VpnEngine
                 }
                 else
                 {
+                    // Only commitSelection may publish a verified candidate's settings.
                     await StartSessionGatedAsync(candidate, ct, skipVpnConflictCheck,
-                        deferActiveProfileSave: routeIntent != null).ConfigureAwait(false);
+                        deferActiveProfileSave: true).ConfigureAwait(false);
                 }
 
                 var handle = _singBox?.OwnedProcessHandle;
@@ -119,7 +120,7 @@ public partial class VpnEngine
                             _confirmingCandidate = false;
                             await StartSessionGatedAsync(previous!, CancellationToken.None, skipVpnConflictCheck,
                                 restoreAcceptedImport: true, sessionImportJson: previousImport,
-                                deferActiveProfileSave: routeIntent != null).ConfigureAwait(false);
+                                deferActiveProfileSave: true).ConfigureAwait(false);
                         }
                     }
                 }

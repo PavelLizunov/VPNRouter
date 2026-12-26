@@ -626,9 +626,14 @@ internal sealed class StartupPipeline
         if (deferSave) return;
         try
         {
-            var fresh = _store.Load(AppPaths.ConfigYamlPath);
-            fresh.ActiveProfile = sanitized;
-            _store.Save(fresh);
+            lock (SettingsLoader.FileWriteLock)
+            {
+                var path = AppPaths.ConfigYamlPath;
+                var fresh = _store.Load(path);
+                if (fresh.ActiveProfile != originalProfileName) return;
+                fresh.ActiveProfile = sanitized;
+                _store.Save(fresh, path);
+            }
             _host.Logger?.Information(
                 "[StartupPipeline] Removed {Count} unavailable profiles from selection", missing.Count);
         }

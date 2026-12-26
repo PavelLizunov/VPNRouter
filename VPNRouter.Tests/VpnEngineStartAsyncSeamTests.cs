@@ -8,6 +8,7 @@ using VPNRouter.Tests.Fakes;
 
 namespace VPNRouter.Tests;
 
+[Collection(SafeModeStateCollection.Name)]
 public sealed class VpnEngineStartAsyncSeamTests
 {
     private sealed class SlowOrThrowingScanner : IProcessScanner
@@ -132,6 +133,59 @@ public sealed class VpnEngineStartAsyncSeamTests
             Monitoring = new MonitoringSettings(),
             ActiveProfile = "TestProfile",
         };
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task ColdProfileCleanupKeepsNewerSettings(bool verifyFreeServer, bool changedSelection)
+    {
+        var previous = AppPaths.DataDir;
+        var safeMode = SafeMode.Enabled;
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            AppPaths.OverrideDataDir(folder.FullName);
+            SafeMode.Enabled = false;
+            var candidate = BuildSafePreStartSettings();
+            PopulateValidServer(candidate);
+            Assert.Single(candidate.Vless.Servers).UseAsSingleOutbound = true;
+            using var profile = new LocalProfileFixture(candidate, "Present", blockOnVpnFail: false);
+            candidate.ActiveProfile = "Present,Missing";
+            candidate.Update.Channel = "stable";
+            var latest = SettingsLoader.Copy(candidate).EnsureSane();
+            latest.Update.Channel = "experimental";
+            if (changedSelection) latest.ActiveProfile = "Newer";
+            var path = AppPaths.ConfigYamlPath;
+            SettingsLoader.Save(latest, path);
+            var before = File.ReadAllBytes(path);
+            bool committed = false, scanned = false;
+            using var engine = BuildEngine(scanner: new SlowOrThrowingScanner(() =>
+            {
+                scanned = true;
+                throw new OperationCanceledException();
+            }));
+
+            var token = TestContext.Current.CancellationToken;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => verifyFreeServer
+                ? engine.ConnectVerifiedFreeConfigAsync(candidate, () => committed = true, skipVpnConflictCheck: true, ct: token)
+                : engine.StartAsync(candidate, token, skipVpnConflictCheck: true));
+
+            Assert.True(scanned);
+            Assert.False(committed);
+            if (verifyFreeServer) Assert.Equal("Present", candidate.ActiveProfile);
+            if (verifyFreeServer || changedSelection) Assert.Equal(before, File.ReadAllBytes(path));
+            var saved = SettingsLoader.Load(path);
+            Assert.Equal("experimental", saved.Update.Channel);
+            Assert.Equal(verifyFreeServer || changedSelection ? latest.ActiveProfile : "Present", saved.ActiveProfile);
+        }
+        finally
+        {
+            SafeMode.Enabled = safeMode;
+            AppPaths.OverrideDataDir(previous);
+            folder.Delete(recursive: true);
+        }
+    }
 
     [Fact]
     public void EngineWithoutActiveTunnelHasNoVerifiedPath()
