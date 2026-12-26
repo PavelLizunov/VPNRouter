@@ -7,6 +7,36 @@ namespace VPNRouter.Tests;
 
 public sealed class AndroidPerAppPolicyTests
 {
+    [Fact]
+    public void Draft_DoesNotPublishMixedRulesDuringReloadModeChangesOrFailedSave()
+    {
+        var draft = new AndroidAppPickerDraft("include", "include", ["a", "b"]);
+        var writes = new List<string>();
+        bool Save(string mode, IEnumerable<string> packages)
+        {
+            writes.Add(mode + ":" + string.Join(",", packages.Order()));
+            return writes.Count > 1;
+        }
+        int stale = draft.BeginScan(), current = draft.BeginScan();
+        Assert.False(draft.CompleteScan(stale));
+        draft.Confirm(Save);
+        Assert.True(draft.CompleteScan(current));
+        draft.SelectMode("exclude");
+        draft.SetChecked("a", false, Save);
+        draft.SelectMode("include");
+        draft.SetChecked("c", true, Save);
+        Assert.Empty(writes);
+        draft.SelectMode("exclude");
+        draft.Confirm(Save);
+        Assert.True(draft.SaveFailed);
+        draft.SetChecked("c", false, Save);
+        Assert.Equal("exclude:b,c", Assert.Single(writes));
+        draft.Confirm(Save);
+        Assert.False(draft.SaveFailed);
+        draft.SetChecked("d", true, Save);
+        Assert.Equal(new[] { "exclude:b,c", "exclude:b", "exclude:b,d" }, writes);
+    }
+
     // Mirrors the service's connected record after one app was accepted by VpnService.Builder.
     private const string ConnectedInclude = """
         {"ActiveMode":"include","ActivePackages":["fixture.reader"],

@@ -16,7 +16,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
-- [ ] **P1** - 2026-12-26. WIN-REPORT-DIALOG at 2d164c57. Repeated UI Automation invocations of the reports and background probes menu items on WINBRAT can end the app with 0xC0000602 while opening either dialog. No consent changes or active tunnel in the reproducer. Cause and ordinary pointer behavior not established. See phase-stable-2.54.0-2026-12-26.
+- [x] **P1** - 2026-12-26. WIN-REPORT-DIALOG at 2d164c57. Repeated UI Automation invocations of the reports and background probes menu items on WINBRAT can end the app with 0xC0000602 while opening either dialog. No consent changes or active tunnel in the reproducer. Cause and ordinary pointer behavior not established. See phase-stable-2.54.0-2026-12-26. RESOLVED v2.54.0-r5. #854 selects the redirection surface on build 17763. Both dialogs survived 12 opens in one process on WINBRAT.
 - [ ] **P1** - 2026-12-26. AUTO-REFRESH at 2d164c57. An unchanged feed refresh can retain desktop rows whose old references AutoPickCache rejects, preventing publication and the next automatic recovery. See phase-stable-2.54.0-2026-12-26.
 - [ ] **P1** - 2026-12-26. AUTO-RETRY at 2d164c57. After all alternate rows fail, Super-strict repeatedly picks the same first rejected row. ResumeAfterApply also recreates the retry delay. See phase-stable-2.54.0-2026-12-26.
 - [ ] **P1** - 2026-12-26. AUTO-PIN at 2d164c57. Saving after browsing the desktop Servers tab can replace a subscription source and clear its pin on exit or background refresh. See phase-stable-2.54.0-2026-12-26.

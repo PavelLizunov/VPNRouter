@@ -50,12 +50,11 @@ internal static class AppListLoader
 
     private static List<AppEntry> Load(bool includeSystem, HashSet<string>? curatedHintAllowlist)
     {
-        var ctx = Application.Context;
-        if (ctx is null) return new List<AppEntry>();
-        var pm = ctx.PackageManager;
-        if (pm is null) return new List<AppEntry>();
+        var ctx = Application.Context ?? throw new InvalidOperationException("Android context unavailable.");
+        var pm = ctx.PackageManager ?? throw new InvalidOperationException("Package manager unavailable.");
 
         var merged = new Dictionary<string, ApplicationInfo>(StringComparer.OrdinalIgnoreCase);
+        bool queried = false;
         int matchAllCount = 0;
         int launcherCount = 0;
         int launcherUnique = 0;
@@ -72,6 +71,7 @@ internal static class AppListLoader
                     if (string.IsNullOrEmpty(pkg)) continue;
                     merged[pkg] = info;
                 }
+                queried = true;
             }
         }
         catch (Exception ex)
@@ -97,12 +97,16 @@ internal static class AppListLoader
                     merged[pkg] = info;
                     launcherUnique++;
                 }
+                queried = true;
             }
         }
         catch (Exception ex)
         {
             Log.Warn(LogTag, $"QueryIntentActivities failed: {ex.GetType().Name}: {ex.Message}");
         }
+
+        // A successful, empty scan is valid. Two failed queries must leave Done disabled.
+        if (!queried) throw new InvalidOperationException("Could not enumerate installed apps.");
 
         Log.Info(LogTag,
             $"AppListLoader.Load(includeSystem={includeSystem}): " +

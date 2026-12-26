@@ -34,18 +34,9 @@ public partial class AndroidApp
         OpenAdvancedShell(AdvancedTab.Applications);
     }
 
-    private async void ReseedAppPickerTabState()
+    private void ReseedAppPickerTabState()
     {
-        _appPickerSelected = new HashSet<string>(AndroidStorage.GetPerAppPackages(),
-                                                 System.StringComparer.OrdinalIgnoreCase);
-
-        var storedMode = AndroidStorage.GetPerAppMode();
-        _appPickerMode = storedMode switch
-        {
-            "include" => "include",
-            "exclude" => "exclude",
-            _ => AndroidStorage.GetPerAppLastMode(),
-        };
+        _appPickerDraft = AndroidStorage.ReadAppPickerDraft();
         ApplyPickerModeVisuals();
 
         if (_appPickerSearch is not null) _appPickerSearch.Text = string.Empty;
@@ -53,30 +44,13 @@ public partial class AndroidApp
             _appPickerSystemToggle.IsChecked = _appPickerSystemAppsVisible;
 
         UpdateAppPickerCount();
-        if (_appPickerList is not null)
-        {
-            _appPickerList.ItemsSource = new[] { Localization.PerAppLoading };
-        }
-
         _advAppsCustomCategories = AndroidStorage.GetCustomCategories();
         var savedActiveId = AndroidStorage.GetApplicationsActiveCategory();
         _advAppsActiveCategoryId = ResolveActiveCategoryId(savedActiveId)
             ?? AndroidCategoryDefaults.CustomCatchAllId;
         RebuildAppCategorySidebar();
 
-        try
-        {
-            _appPickerCache = await System.Threading.Tasks.Task.Run(() =>
-                _appPickerSystemAppsVisible
-                    ? AppListLoader.ListAllApps()
-                    : AppListLoader.ListUserApps());
-        }
-        catch
-        {
-            _appPickerCache = new List<AppListLoader.AppEntry>();
-        }
-        UpdateAllCategoryCounts();
-        ApplyAppPickerFilter();
+        _ = ReloadAppPickerCacheAsync();
     }
 
     private string? ResolveActiveCategoryId(string? id)
@@ -89,21 +63,24 @@ public partial class AndroidApp
 
     private void OnAppPickerSaveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        AndroidStorage.SavePerAppSelection(_appPickerMode, _appPickerSelected, rememberPickerMode: true);
+        _appPickerDraft.Confirm(SavePicker);
         UpdatePerAppSummary();
     }
+
+    private static bool SavePicker(string mode, IEnumerable<string> packages) =>
+        AndroidStorage.SavePerAppSelection(mode, packages, rememberPickerMode: true);
 
     private void OnAppPickerModeIncludeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_appPickerMode == "include") return;
-        _appPickerMode = "include";
+        _appPickerDraft.SelectMode("include");
         ApplyPickerModeVisuals();
     }
 
     private void OnAppPickerModeExcludeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_appPickerMode == "exclude") return;
-        _appPickerMode = "exclude";
+        _appPickerDraft.SelectMode("exclude");
         ApplyPickerModeVisuals();
     }
 
@@ -136,18 +113,26 @@ public partial class AndroidApp
     private async System.Threading.Tasks.Task ReloadAppPickerCacheAsync()
     {
         if (_appPickerList is null) return;
+        var draft = _appPickerDraft;
+        var scan = draft.BeginScan();
+        var showSystem = _appPickerSystemAppsVisible;
+        if (_appPickerSaveBtn != null) _appPickerSaveBtn.IsEnabled = false;
         _appPickerList.ItemsSource = new[] { Localization.PerAppLoading };
+        List<AppListLoader.AppEntry> apps;
         try
         {
-            _appPickerCache = await System.Threading.Tasks.Task.Run(() =>
-                _appPickerSystemAppsVisible
-                    ? AppListLoader.ListAllApps()
-                    : AppListLoader.ListUserApps());
+            apps = await Task.Run(() => showSystem ? AppListLoader.ListAllApps() : AppListLoader.ListUserApps());
         }
         catch
         {
-            _appPickerCache = new List<AppListLoader.AppEntry>();
+            if (draft == _appPickerDraft && scan == draft.Scan)
+                _appPickerList.ItemsSource = new[] { Localization.PerAppLoadFailed };
+            return;
         }
+        if (draft != _appPickerDraft || !draft.CompleteScan(scan)) return;
+        _appPickerCache = apps;
+        if (_appPickerSaveBtn != null) _appPickerSaveBtn.IsEnabled = true;
+        UpdateAllCategoryCounts();
         ApplyAppPickerFilter();
     }
 
@@ -176,7 +161,7 @@ public partial class AndroidApp
 
     private void ApplyAppPickerFilter()
     {
-        if (_appPickerList is null) return;
+        if (_appPickerList is null || !_appPickerDraft.Ready) return;
         var search = _appPickerSearch?.Text?.Trim() ?? string.Empty;
 
         var savedOutsideScan = _appPickerSelected
@@ -294,14 +279,12 @@ public partial class AndroidApp
             MinHeight = 0,
             Padding = new Thickness(0),
         };
+        var draft = _appPickerDraft;
+        var scan = draft.Scan;
         checkbox.IsCheckedChanged += (_, __) =>
         {
-            if (checkbox.IsChecked == true)
-                _appPickerSelected.Add(app.PackageName);
-            else
-                _appPickerSelected.Remove(app.PackageName);
-
-            AndroidStorage.SetPerAppPackages(_appPickerSelected);
+            if (draft != _appPickerDraft || scan != draft.Scan || !draft.Ready) return;
+            draft.SetChecked(app.PackageName, checkbox.IsChecked == true, SavePicker);
             UpdatePerAppSummary();
 
             if (!string.IsNullOrEmpty(_advAppsActiveCategoryId))
@@ -589,6 +572,7 @@ public partial class AndroidApp
         _appPickerSaveBtn = new Avalonia.Controls.Button
         {
             Content = Localization.PerAppSaveButton,
+            IsEnabled = false,
             FontSize = UiScale.Fs(12),
             FontWeight = FontWeight.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Stretch,

@@ -82,7 +82,7 @@ public sealed class VpnTileService : TileService
         var resolved = ResolveState();
         var permissionGranted = VpnService.Prepare(this) is null;
         var hasSavedConfig = resolved.State is not (VpnConnectionState.Connecting or VpnConnectionState.Connected) &&
-            AndroidStorage.HasRestorableTunnel();
+            (AndroidStorage.HasRestorableTunnel() || AndroidStorage.ReadSimpleHomeSources().AutoPickSelected);
         var action = TileClickPlanner.Plan(resolved.State, permissionGranted, hasSavedConfig);
         if (action is not (TileClickAction.StopVpn or TileClickAction.Ignore) && AndroidStorage.HasRetiredSelection())
             action = TileClickAction.OpenAppForSetup;
@@ -171,7 +171,7 @@ public sealed class VpnTileService : TileService
                 WriteState(VpnConnectionState.Error, TileAppearanceFactory.ReasonForegroundStartBlocked, command);
                 OpenApp(TileIntentContract.ReasonConnect, command);
             }
-        });
+        }, command => OpenApp(TileIntentContract.ReasonConnect, command));
         if (!allowed) OpenApp(TileIntentContract.ReasonSetup);
     }
 
@@ -196,7 +196,8 @@ public sealed class VpnTileService : TileService
 
         if (reason is TileIntentContract.ReasonPermission or TileIntentContract.ReasonConnect)
         {
-            command ??= AndroidStorage.BeginUiCommand();
+            if (reason == TileIntentContract.ReasonPermission) command = AndroidStorage.BeginTilePermissionCommand();
+            else command ??= AndroidStorage.BeginUiCommand();
             if (command == null) return;
             intent.PutExtra(AndroidStorage.UiCommandKey, command);
         }

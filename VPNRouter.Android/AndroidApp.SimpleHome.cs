@@ -192,10 +192,12 @@ public partial class AndroidApp
         var policy = Strings.PerAppPolicySummary(active, savedMode, packages);
         if (_appPickerModeHint is not null)
         {
-            var shared = AppListLoader.FindSharedUidPackages(_appPickerMode, packages);
-            _appPickerModeHint.Text = _appPickerMode == savedMode
-                ? Strings.PerAppPolicySummary(active, savedMode, packages, shared)
-                : policy + "\n" + Localization.PerAppSaveModeHint + Strings.PerAppSharedUidSummary(_appPickerMode, shared);
+            var pending = _appPickerDraft.NeedsConfirmation || _appPickerMode != savedMode;
+            var shared = AppListLoader.FindSharedUidPackages(_appPickerMode, pending ? _appPickerSelected : packages);
+            _appPickerModeHint.Text = pending
+                ? policy + "\n" + (_appPickerDraft.SaveFailed ? Localization.PerAppSaveFailed : Localization.PerAppSaveModeHint)
+                    + Strings.PerAppSharedUidSummary(_appPickerMode, shared)
+                : Strings.PerAppPolicySummary(active, savedMode, packages, shared);
         }
         if (_homeApps == null || _homeAll == null) return;
 

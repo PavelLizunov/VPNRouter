@@ -47,6 +47,18 @@ internal sealed record AndroidSimpleHomeSources(
             eligible.Length > 0, PickAssistantFeed(eligible, activeFeed?.Id));
     }
 
+    // Called under the service command monitor. An automatic choice is only a candidate
+    // until the app has verified it on the current network, even with a restorable cache.
+    internal bool TryStartFromTile(Func<bool> canRestore, Func<bool, string?> reserve,
+        Action<string> restore, Action<string> verify)
+    {
+        if (HasRetiredSelection || (!AutoPickSelected && !canRestore()) || reserve(AutoPickSelected) is not { } command)
+            return false;
+        if (AutoPickSelected) verify(command);
+        else restore(command);
+        return true;
+    }
+
     private static bool IsAssistantEligible(SubscriptionEntry feed) =>
         feed is { Enabled: true } && SubscriptionAssistantClient.IsEligible(feed.Url);
 

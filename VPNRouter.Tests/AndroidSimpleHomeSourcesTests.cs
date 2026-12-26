@@ -44,6 +44,34 @@ public sealed class AndroidSimpleHomeSourcesTests
         Assert.Equal(second.Server, home.Selected?.Row.Server);
     }
 
+    [Theory]
+    [InlineData(true, true, "verify")]
+    [InlineData(true, false, "verify")]
+    [InlineData(false, true, "restore")]
+    [InlineData(false, false, null)]
+    public void Tile_reserves_a_fresh_command_and_only_restores_manual_pins(bool auto, bool cached, string? path)
+    {
+        var feed = Feed("active", "https://example.org/feed", Server("VPN", "a.example"));
+        var prefs = new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "old" };
+        Assert.True(AndroidSubscriptionRefresh.SaveFeedSelection(feed, feed.Servers[0], null, [feed],
+            prefs.GetValueOrDefault, changes =>
+            {
+                foreach (var entry in changes) prefs[entry.Key] = entry.Value;
+            }, JsonSerializerOptions.Default, requireVerifiedSource: auto));
+        var home = AndroidSimpleHomeSources.Read([], [feed], prefs.GetValueOrDefault, JsonSerializerOptions.Default, legacyPin: true);
+        var calls = new List<string>();
+        int reservations = 0;
+        Assert.Equal(path != null, home.TryStartFromTile(() => cached, requireVerification =>
+        {
+            Assert.Equal(auto, requireVerification);
+            return $"fresh-{++reservations}";
+        }, command => calls.Add("restore-" + command), command => calls.Add("verify-" + command)));
+        if (path == null) Assert.Empty(calls);
+        else Assert.Equal(path + "-fresh-1", Assert.Single(calls));
+        Assert.Equal(path == null ? 0 : 1, reservations);
+        Assert.False(home.TryStartFromTile(() => true, _ => null, _ => Assert.Fail(), _ => Assert.Fail()));
+    }
+
     [Fact]
     public void Read_tracks_the_exact_selected_feed_row_across_a_storage_reload()
     {

@@ -524,6 +524,55 @@ internal static class AndroidSubscriptionRefresh
         return commit(changes);
     }
 
+    // Build a live replacement against a private projection. The saved choice and the
+    // last working configuration remain a pair until the service confirms the new TUN.
+    internal sealed class ServerSwitch
+    {
+        internal string Command { get; }
+        internal string Source { get; }
+        internal List<SubscriptionEntry> Feeds { get; }
+        internal IReadOnlyDictionary<string, string?> Changes { get; }
+        private readonly Dictionary<string, string?> _before;
+        private readonly bool _autoSelect;
+
+        private ServerSwitch(string command, string source, List<SubscriptionEntry> feeds,
+            IReadOnlyDictionary<string, string?> changes, Func<string, string?> read, bool autoSelect)
+        {
+            Command = command;
+            Source = source;
+            Feeds = feeds;
+            _autoSelect = autoSelect;
+            _before = changes.Keys.Concat(RestoreInputKeys).Append(ImportRevision).Distinct()
+                .ToDictionary(key => key, read);
+            // Usually the feed itself is unchanged. Avoid carrying its full JSON across JNI.
+            Changes = changes.Where(pair => pair.Value != _before[pair.Key])
+                .ToDictionary(pair => pair.Key, pair => pair.Value);
+        }
+
+        internal static ServerSwitch? Stage(string command, SubscriptionEntry feed, VlessServerEntry row,
+            List<SubscriptionEntry> feeds, Func<string, string?> read, bool autoSelect, JsonSerializerOptions options)
+        {
+            ServerSwitch? staged = null;
+            TrySaveFeedSelection(feed, row, command, feeds, read, changes =>
+            {
+                string? Project(string key) => changes.TryGetValue(key, out var value) ? value : read(key);
+                var source = CurrentRestoreSource(Project, false, options);
+                if (source == null) return false;
+                staged = new(command, source, feeds, changes, read, autoSelect);
+                return true;
+            }, options);
+            return staged;
+        }
+
+        internal string? Read(string key, Func<string, string?> read) =>
+            Changes.TryGetValue(key, out var value) ? value : read(key);
+
+        // Also reject a refresh, import or removal that arrived under the same UI command.
+        internal bool IsCurrent(Func<string, string?> read, bool autoSelect) =>
+            IsCurrentSelection(Command, read) && autoSelect == _autoSelect &&
+            _before.All(pair => read(pair.Key) == pair.Value);
+    }
+
     // Hold the same preference monitor as refresh and selection. A detached
     // screen cannot restore a deleted feed or replace another feed's new cache.
     internal static bool EditRegistrations(Func<List<SubscriptionEntry>, bool> edit, string? initialInputId,

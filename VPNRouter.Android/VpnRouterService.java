@@ -127,6 +127,8 @@ public final class VpnRouterService extends VpnService {
     // The managed application installs this when Android creates the process.
     @androidx.annotation.Keep
     private static volatile java.util.concurrent.Callable<?> restoreSourceCheck;
+    @androidx.annotation.Keep
+    private static volatile java.util.concurrent.Callable<?> serverSwitchCheck;
     private static final String UI_COMMAND = AndroidTunnelStart.COMMAND;
     private static final String STATE_EVENT = "vpn_state_event";
     private static final String STATE_COMMAND = "vpn_state_command";
@@ -518,6 +520,7 @@ public final class VpnRouterService extends VpnService {
             final String cfg = intent.getStringExtra(EXTRA_CONFIG_JSON);
             final String source = intent.getStringExtra(EXTRA_RESTORE_SOURCE);
             final boolean coldStartOnly = intent.getBooleanExtra(EXTRA_COLD_START_ONLY, false);
+            final boolean switching = intent.getBooleanExtra("server_switch", false);
             final boolean strictConfig = intent.getBooleanExtra(SUPER_STRICT, false);
             final boolean probeManagedDnstt = intent.getBooleanExtra(EXTRA_PROBE_MANAGED_DNSTT, false);
             final long verifiedNetwork = intent.getLongExtra(EXTRA_VERIFIED_NETWORK, 0L);
@@ -539,6 +542,13 @@ public final class VpnRouterService extends VpnService {
                     if (coldStartOnly && commandServer != null) {
                         reportFailure("config-invalid", true);
                         return;
+                    }
+                    if (switching) {
+                        if (source == null || source.isEmpty() || uiCommand == null) {
+                            reportFailure("config-invalid", commandServer != null);
+                            return;
+                        }
+                        start.bindSwitch(source);
                     }
                     String mode;
                     String[] packages;
@@ -656,6 +666,26 @@ public final class VpnRouterService extends VpnService {
             });
             return false;
         }
+    }
+
+    // Called inside the command monitor. An intent can name a proposal, never supply its settings.
+    private android.os.Bundle currentServerSwitch(AndroidTunnelStart start) {
+        try {
+            java.util.concurrent.Callable<?> check = serverSwitchCheck;
+            if (check == null) return null;
+            android.os.Bundle change = (android.os.Bundle) check.call();
+            if (change == null || !start.acceptsSwitch(change.getString(UI_COMMAND),
+                    change.getString(EXTRA_RESTORE_SOURCE))) return null;
+            return change.getBundle("selection");
+        } catch (Exception | LinkageError e) {
+            return null;
+        }
+    }
+
+    private boolean allowServerSwitch(AndroidTunnelStart start) {
+        if (!start.switching() || currentServerSwitch(start) != null) return true;
+        reportFailure("config-invalid", ownsLiveTunnel());
+        return false;
     }
 
     private boolean allowRestore() {
@@ -807,7 +837,7 @@ public final class VpnRouterService extends VpnService {
     private void startTunnel(AndroidTunnelStart.Preflight preflight, Runnable select, boolean tileStart,
                              boolean restore, long verifiedNetwork) {
         AndroidTunnelStart start = executingStart;
-        AndroidTunnelStart.Available permitted = () -> !restore || allowRestore();
+        AndroidTunnelStart.Available permitted = () -> restore ? allowRestore() : allowServerSwitch(start);
         if (!start.current(permitted)) {
             if (!start.current()) finishSupersededStart(executingStartId, start, tileStart);
             return;
@@ -1058,7 +1088,14 @@ public final class VpnRouterService extends VpnService {
         try {
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             SharedPreferences.Editor editor = prefs.edit();
-            if (!isSourceCurrent(pendingRestoreSource)) {
+            if (executingStart.switching()) {
+                android.os.Bundle selection = currentServerSwitch(executingStart);
+                if (selection == null || !executingStart.acceptsSwitch(executingUiCommand, pendingRestoreSource))
+                    throw new IllegalStateException("VPN switch superseded");
+                // Publish the pin and its recovery config in the same preferences transaction.
+                for (String key : selection.keySet()) editor.putString(key, selection.getString(key));
+                editor.putBoolean("auto_select_best_server", false);
+            } else if (!isSourceCurrent(pendingRestoreSource)) {
                 editor.remove(KEY_LAST_GOOD_CONFIG).remove(KEY_LAST_GOOD_SOURCE)
                         .remove(KEY_LAST_GOOD_SOURCES).remove(KEY_LAST_GOOD_REVISION)
                         .remove(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT).remove(KEY_LAST_GOOD_PER_APP_PREFS)
@@ -1096,13 +1133,16 @@ public final class VpnRouterService extends VpnService {
                     + pendingPerAppMode + ", packages="
                     + (pendingPerAppPackages == null ? 0 : pendingPerAppPackages.length) + ")");
         } catch (Exception e) {
+            if (executingStart.switching()) throw new IllegalStateException("VPN switch failed", e);
             Log.w(LOG_TAG, "AND-NETRES: persistLastGoodConfig threw: " + e.getMessage());
         }
     }
 
     private static AndroidTunnelPolicy.Preferences readAppPreferences(SharedPreferences prefs)
             throws org.json.JSONException {
-        return readAppPreferences(prefs.getAll());
+        synchronized (VpnRouterService.class) {
+            return readAppPreferences(prefs.getAll());
+        }
     }
 
     private static AndroidTunnelPolicy.Preferences readAppPreferences(java.util.Map<String, ?> values)
@@ -1650,6 +1690,8 @@ public final class VpnRouterService extends VpnService {
 
     private <T> T establishForStart(AndroidTunnelStart start, java.util.concurrent.Callable<T> establish) throws Exception {
         if (establishedStart == start) return establish.call();
+        if (start.switching())
+            return start.establishRestoredTun(() -> currentServerSwitch(start) != null, establish);
         return start.establishTun(establish);
     }
 

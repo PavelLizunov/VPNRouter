@@ -25,6 +25,7 @@ final class AndroidTunnelStart {
     private final boolean reserved;
     private boolean restoring;
     private String restoreRevision;
+    private volatile String switchSource;
 
     AndroidTunnelStart(Object monitor, Read read, Available available, String command, boolean reserved) {
         this.monitor = monitor;
@@ -53,6 +54,16 @@ final class AndroidTunnelStart {
             restoreRevision = revision;
             restoring = true;
         }
+    }
+
+    void bindSwitch(String source) {
+        switchSource = Objects.requireNonNull(source);
+    }
+
+    boolean switching() { return switchSource != null; }
+
+    boolean acceptsSwitch(String owner, String source) {
+        return switching() && command != null && command.equals(owner) && switchSource.equals(source) && current();
     }
 
     boolean commit(Runnable transition) {

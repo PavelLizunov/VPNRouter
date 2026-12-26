@@ -18,12 +18,13 @@ public static class AndroidConfigBuilder
         BuildConfigJson(entry, logOutputPath, onMissingRuleSet: null, out _);
 
     internal static string BuildConfigJson(VlessServerEntry entry, string? logOutputPath, Action<string>? onMissingRuleSet,
-        out string? restoreSource, Action<string>? captureSources = null, Action<ConnectionReportTarget?>? captureTarget = null)
+        out string? restoreSource, Action<string>? captureSources = null, Action<ConnectionReportTarget?>? captureTarget = null,
+        string? command = null)
     {
         if (AndroidSubscriptionRefresh.IsRetiredRow(entry))
             throw new AndroidSubscriptionRefresh.RetiredTransportException();
         var settings = CreateAndroidSettings("generated");
-        var pool = AndroidStorage.PrepareServerPool(settings.Vless, entry, captureTarget);
+        var pool = AndroidStorage.PrepareServerPool(settings.Vless, entry, captureTarget, command);
         restoreSource = pool.RestoreSource;
 
         var profile = new Profile
