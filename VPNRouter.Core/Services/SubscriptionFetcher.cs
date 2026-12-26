@@ -63,7 +63,7 @@ public static class SubscriptionFetcher
     }
 
     private static async Task<(List<VlessServerEntry> Entries, int DroppedPlaceholders, string? UserInfo,
-        bool SkippedChains, string? RejectedOption, string? AutoHints)>
+        bool SkippedChains, string? RejectedOption, string? AutoHints, bool OfficialOrigin)>
         FetchWithDiagnosticsAsync(string url, ILogger? logger = null, CancellationToken ct = default)
     {
         var result = new List<VlessServerEntry>();
@@ -72,15 +72,16 @@ public static class SubscriptionFetcher
         string? rejectedOption = null;
         string? userInfo = null;
         string? autoHints = null;
+        var officialOrigin = false;
 
         if (string.IsNullOrWhiteSpace(url))
-            return (result, 0, userInfo, false, null, null);
+            return (result, 0, userInfo, false, null, null, false);
 
         if (!Uri.TryCreate(url, UriKind.Absolute, out var parsedUri) ||
             (parsedUri.Scheme != Uri.UriSchemeHttp && parsedUri.Scheme != Uri.UriSchemeHttps))
         {
             logger?.Warning("[Subscription] Refusing non-http(s) subscription URL");
-            return (result, 0, userInfo, false, null, null);
+            return (result, 0, userInfo, false, null, null, false);
         }
 
         var secure = parsedUri.Scheme == Uri.UriSchemeHttps;
@@ -93,18 +94,19 @@ public static class SubscriptionFetcher
                 (http is IDirectHttpClient || ReferenceEquals(http, PolicyHttpClient.Shared) && ProviderAutoHints.Shared.MatchesUplink != null);
             var request = new HttpRequest(HttpMethod.Get, parsedUri, Headers: GetSubscriptionHeaders(secure, official),
                 Timeout: TimeSpan.FromSeconds(15));
-            var (httpResp, direct) = official
+            var (httpResp, direct, firstHop) = official
                 ? await SubscriptionHintRequest.SendAsync(http, request, GetSubscriptionHeaders(secure, false), ct)
-                : (await http.SendAsync(request, ct), false);
+                : (await http.SendAsync(request, ct), false, false);
             if (!httpResp.IsSuccess())
             {
                 logger?.Warning("[Subscription] Fetch returned HTTP {Status}", httpResp.StatusCode);
-                return (result, 0, userInfo, false, null, null);
+                return (result, 0, userInfo, false, null, null, false);
             }
+            officialOrigin = firstHop && httpResp.StatusCode == 200 &&
+                httpResp.FinalUri is { IsAbsoluteUri: true } final && final.AbsoluteUri == parsedUri.AbsoluteUri;
             if (httpResp.Headers != null)
             {
-                var acceptHints = direct && httpResp.StatusCode == 200 &&
-                    httpResp.FinalUri is { IsAbsoluteUri: true } final && final.AbsoluteUri == parsedUri.AbsoluteUri;
+                var acceptHints = direct && officialOrigin;
                 foreach (var kv in httpResp.Headers)
                 {
                     if (string.Equals(kv.Key, "subscription-userinfo", StringComparison.OrdinalIgnoreCase))
@@ -117,7 +119,7 @@ public static class SubscriptionFetcher
             if (string.IsNullOrWhiteSpace(response))
             {
                 logger?.Warning("[Subscription] Empty response");
-                return (result, 0, userInfo, false, null, null);
+                return (result, 0, userInfo, false, null, null, false);
             }
 
             var allowSecureTransports = secure && (httpResp.FinalUri ?? parsedUri).Scheme == Uri.UriSchemeHttps;
@@ -138,7 +140,7 @@ public static class SubscriptionFetcher
             logger?.Error("[Subscription] Fetch failed ({ExceptionType})", ex.GetType().Name);
         }
 
-        return (result, droppedPlaceholders, userInfo, skippedChains, rejectedOption, autoHints);
+        return (result, droppedPlaceholders, userInfo, skippedChains, rejectedOption, autoHints, officialOrigin);
     }
 
     internal static List<VlessServerEntry> ParseBody(string responseBody, ILogger? logger = null) =>
@@ -424,10 +426,11 @@ public static class SubscriptionFetcher
         if (entry == null || string.IsNullOrWhiteSpace(entry.Url)) return (0, null);
 
         var url = entry.Url;
+        var feedId = entry.Id;
         // A failed or delayed refresh can retire only its own old generation.
         ProviderAutoHints.Shared.Retire(url, entry.LastRefreshedAt);
         var network = ProviderAutoHints.Shared.Network;
-        var (servers, droppedPlaceholders, userInfo, skippedChains, rejectedOption, hints) =
+        var (servers, droppedPlaceholders, userInfo, skippedChains, rejectedOption, hints, officialOrigin) =
             await FetchWithDiagnosticsAsync(url, logger, ct);
         if (skippedChains) rejectedOption ??= UnsupportedChainOption;
         if (ct.IsCancellationRequested) return (0, rejectedOption);
@@ -445,10 +448,19 @@ public static class SubscriptionFetcher
         {
             // A parsed feed can supersede cached rows that older versions imported without their detours.
             // Preserve retired identities so a refresh cannot reinterpret an old pin by name.
-            entry.Servers = [.. (entry.Servers ?? []).Where(row => row?.IsRetiredDnsTunnel() == true), .. servers];
-            entry.LastServerCount = servers.Count;
-            entry.LastRefreshedAt = ProviderAutoHints.Shared.Refreshed(url, network,
+            List<VlessServerEntry> rows = [.. (entry.Servers ?? []).Where(row => row?.IsRetiredDnsTunnel() == true), .. servers];
+            var refreshed = ProviderAutoHints.Shared.Refreshed(url, network,
                 rejectedOption == null && url == entry.Url ? hints : null, deferHints);
+            // Bind the proof to this response before publishing any mutable
+            // state. A concurrent refresh must never attest another response.
+            if (officialOrigin && rejectedOption == null && url == entry.Url && feedId == entry.Id)
+                ReportSubscriptionOrigin.Shared.Remember(new SubscriptionEntry
+                {
+                    Id = feedId, Url = url, LastRefreshedAt = refreshed, Servers = rows
+                });
+            entry.Servers = rows;
+            entry.LastServerCount = servers.Count;
+            entry.LastRefreshedAt = refreshed;
             entry.CacheRejected = rejectedOption != null;
         }
         else

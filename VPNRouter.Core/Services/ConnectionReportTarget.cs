@@ -38,6 +38,11 @@ internal sealed record ConnectionReportTarget
         return new ConnectionReportTarget(NodeFor(address), MapProtocol(row), route);
     }
 
+    internal static ConnectionReportTarget? FromVerifiedFeed(
+        SubscriptionEntry feed, VlessServerEntry row, bool viaIpv6) =>
+        feed.Enabled && feed.Servers?.Contains(row) == true && ReportSubscriptionOrigin.Shared.IsVerified(feed)
+            ? TryCreate(feed.Url, row, viaIpv6) : null;
+
     internal static ConnectionReportTarget? FromSubscription(
         AppSettings settings, string? feedId, string? rowKey, bool viaIpv6)
     {
@@ -65,7 +70,7 @@ internal sealed record ConnectionReportTarget
             if (row is not null) return null;
             row = candidate;
         }
-        return row is null ? null : TryCreate(feed.Url, row, viaIpv6);
+        return row is null ? null : FromVerifiedFeed(feed, row, viaIpv6);
     }
 
     private static string MapProtocol(VlessServerEntry row)

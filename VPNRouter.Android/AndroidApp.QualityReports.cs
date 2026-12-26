@@ -30,6 +30,8 @@ public partial class AndroidApp
     private IconView? _advQualityReportsArrow;
 
     private Button? _menuQualityReportsItem;
+    private Button? _homeReportsHeader;
+    private Button? _advReportsHeader;
 
     private Grid? _qualityReportsOverlay;
     private Border? _qualityReportsSheet;
@@ -137,13 +139,35 @@ public partial class AndroidApp
         return banner;
     }
 
+    // While typing, the footer is hidden and the Home form needs the space.
+    // Keep the VPN badge and use the title's slot for the same consent dialog.
+    private Grid BuildReportsHeaderTitle(TextBlock title, bool advanced)
+    {
+        var label = HomeText(Localization.ReportsOn, 10, "SuccessFgBrush", strong: true);
+        var button = HomeButton(label, "SuccessBgBrush");
+        button.IsVisible = false;
+        button.MinHeight = 32;
+        button.Padding = new Thickness(6, 2);
+        button.HorizontalAlignment = HorizontalAlignment.Left;
+        AutomationProperties.SetAutomationId(button, advanced ? "Advanced.ReportsHeader" : "Simple.ReportsHeader");
+        button.Click += (_, _) => OpenQualityReportsSheet();
+        if (advanced) _advReportsHeader = button;
+        else _homeReportsHeader = button;
+        return new Grid { Children = { title, button } };
+    }
+
     private void UpdateQualityReportsBannerVisibility()
     {
         var show = ShouldShowQualityReportsBanner();
+        var compact = show && _imeVisible;
         if (_homeQualityReportsBanner is not null)
-            _homeQualityReportsBanner.IsVisible = show && !_imeVisible;
+            _homeQualityReportsBanner.IsVisible = show && !compact;
         if (_advQualityReportsBanner is not null)
-            _advQualityReportsBanner.IsVisible = show;
+            _advQualityReportsBanner.IsVisible = show && !compact;
+        if (_brandTitle is not null) _brandTitle.IsVisible = !compact;
+        if (_advBrandTitle is not null) _advBrandTitle.IsVisible = !compact;
+        if (_homeReportsHeader is not null) _homeReportsHeader.IsVisible = compact;
+        if (_advReportsHeader is not null) _advReportsHeader.IsVisible = compact;
     }
 
     private void ApplyQualityReportsBannerState(bool advanced)
@@ -168,7 +192,15 @@ public partial class AndroidApp
         arrow.BindToken(IconView.ForegroundProperty, fg);
         label.Text = text;
         AutomationProperties.SetName(button, text);
-        banner.IsVisible = ShouldShowQualityReportsBanner() && (advanced || !_imeVisible);
+        var header = advanced ? _advReportsHeader : _homeReportsHeader;
+        if (header?.Content is TextBlock compact)
+        {
+            compact.Text = enabled ? Localization.ReportsOn : text;
+            compact.BindToken(TextBlock.ForegroundProperty, fg);
+            header.BindToken(Button.BackgroundProperty, enabled ? "SuccessBgBrush" : "DangerBgBrush");
+            AutomationProperties.SetName(header, text);
+        }
+        UpdateQualityReportsBannerVisibility();
     }
 
     private Grid BuildQualityReportsOverlay()

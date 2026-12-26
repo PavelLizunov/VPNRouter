@@ -9,6 +9,7 @@ public static partial class Strings
     internal static string ReportsActiveBanner => Ru
         ? "Отчёты о подключении включены · ninitux.com"
         : "Connection reports on · ninitux.com";
+    internal static string AndroidReportsOn => Ru ? "Отчёты вкл. · ninitux.com" : "Reports on · ninitux.com";
     internal static string ReportsShowExample => Ru
         ? "Показать пример данных (JSON)"
         : "Show example data (JSON)";

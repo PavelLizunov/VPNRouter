@@ -320,6 +320,7 @@ public sealed class ConnectionReportAttemptTests : IDisposable
         var row = Assert.Single(rows);
         Assert.NotNull(DualStackRoutes.Alternate(row));
         settings.App.Subscriptions[0].Servers = rows;
+        ReportSubscriptionOrigin.Shared.Remember(settings.App.Subscriptions[0]);
         settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(row);
         settings.App.ActiveSubscriptionServer = settings.Vless.ActiveServer = row.Name;
         settings.Vless.Servers = rows;
@@ -361,6 +362,7 @@ public sealed class ConnectionReportAttemptTests : IDisposable
         var second = OfficialRow(SecondRowName, "8.8.4.4");
         feed.Servers = [first, second];
         feed.LastRefreshedAt = DateTimeOffset.UtcNow;
+        ReportSubscriptionOrigin.Shared.Remember(feed);
         settings.Vless.Servers = feed.Servers;
         settings.App.SubscriptionPreference = new()
         {
@@ -465,6 +467,7 @@ public sealed class ConnectionReportAttemptTests : IDisposable
         {
             Id = "feed-1",
             Name = "Synthetic official",
+            LastRefreshedAt = DateTimeOffset.UtcNow,
             Url = FeedUrl,
             Enabled = true,
             Servers = [row],
@@ -475,6 +478,7 @@ public sealed class ConnectionReportAttemptTests : IDisposable
         settings.App.BypassRussianTraffic = false;
         settings.App.RoutingMode = "full";
         settings.App.Subscriptions = [feed];
+        ReportSubscriptionOrigin.Shared.Remember(feed);
         settings.App.ActiveSubscriptionId = feed.Id;
         settings.App.ActiveSubscriptionRow = SubscriptionEntry.RowKey(row);
         settings.App.ActiveSubscriptionServer = row.Name;

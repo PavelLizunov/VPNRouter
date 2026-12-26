@@ -77,7 +77,7 @@ internal sealed record BackgroundProbeTarget
         foreach (var feed in feeds)
         {
             if (feed is not { Enabled: true, CacheRejected: false, Servers: not null }) continue;
-            if (!SubscriptionAssistantClient.IsEligible(feed.Url)) continue;
+            if (!ReportSubscriptionOrigin.Shared.IsVerified(feed)) continue;
             if (IsFeedRevoked(journal, feed)) continue;
 
             foreach (var row in feed.Servers)

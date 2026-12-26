@@ -43,6 +43,7 @@ internal sealed class BackgroundProbes : IDisposable
     private readonly Func<bool, bool> _writeConsent;
     private readonly Func<BackgroundProbeEnvironment?> _readEnvironment;
     private readonly Func<bool>? _stillAllowed;
+    private readonly Func<Guid?>? _readGrant;
     private readonly Func<NicSnapshot, CancellationToken, Task<bool>> _checkControl;
     private readonly Func<BackgroundProbeTarget, NicSnapshot, string?, CancellationToken, Task<BackgroundProbeOutcome>> _probeTarget;
     private readonly Func<NicSnapshot, byte[], CancellationToken, Task<bool>> _postReport;
@@ -91,7 +92,8 @@ internal sealed class BackgroundProbes : IDisposable
         TimeSpan? postTimeout = null,
         int maxNodesPerRound = DefaultMaxNodesPerRound,
         ILogger? logger = null,
-        TimeSpan? drainTimeout = null)
+        TimeSpan? drainTimeout = null,
+        Func<Guid?>? readGrant = null)
     {
         ArgumentNullException.ThrowIfNull(readConsent);
         _writeConsent = writeConsent ?? throw new ArgumentNullException(nameof(writeConsent));
@@ -121,6 +123,7 @@ internal sealed class BackgroundProbes : IDisposable
         if (_maxNodesPerRound < 1) throw new ArgumentOutOfRangeException(nameof(maxNodesPerRound));
 
         _stillAllowed = stillAllowed;
+        _readGrant = readGrant;
         _checkControl = checkControl ?? CheckDirectControlDefaultAsync;
         _probeTarget = probeTarget ?? ProbeTargetDefaultAsync;
         _postReport = postReport ?? PostReportDefaultAsync;
@@ -397,7 +400,7 @@ internal sealed class BackgroundProbes : IDisposable
 
         try
         {
-            if (!StillAllowedSafe())
+            if (!StillAllowedSafe() || ConnectionReports.ReadGrantSafe(_readGrant) is not { } grant)
                 return;
 
             var initial = ReadEnvironmentSafe();
@@ -407,19 +410,19 @@ internal sealed class BackgroundProbes : IDisposable
             roundCts.CancelAfter(_roundBudget);
             var roundToken = roundCts.Token;
 
-            if (!IsGenerationActive(generation, roundToken))
+            if (!IsGenerationActive(generation, roundToken) || !GrantStillActive(grant))
                 return;
 
             if (!await CheckControlSafeAsync(uplink, roundToken).ConfigureAwait(false))
                 return;
 
-            if (!IsGenerationActive(generation, roundToken) || !StillAllowedSafe() || !IsSamePhysicalRoute(initial))
+            if (!IsGenerationActive(generation, roundToken) || !IsSamePhysicalRoute(initial) || !GrantStillActive(grant))
                 return;
 
             var batch = SelectBoundedBatch(initial.Candidates);
             foreach (var target in batch)
             {
-                if (!IsGenerationActive(generation, roundToken) || !StillAllowedSafe() || !IsSamePhysicalRoute(initial))
+                if (!IsGenerationActive(generation, roundToken) || !IsSamePhysicalRoute(initial) || !GrantStillActive(grant))
                     return;
 
                 BackgroundProbeOutcome outcome;
@@ -446,7 +449,7 @@ internal sealed class BackgroundProbes : IDisposable
                 if (outcome == BackgroundProbeOutcome.Skipped)
                     continue;
 
-                if (!IsGenerationActive(generation, roundToken) || !StillAllowedSafe() || !IsSamePhysicalRoute(initial))
+                if (!IsGenerationActive(generation, roundToken) || !IsSamePhysicalRoute(initial) || !GrantStillActive(grant))
                     return;
 
                 ConnectionReportResult result;
@@ -464,7 +467,7 @@ internal sealed class BackgroundProbes : IDisposable
                     // internet and unchanged physical route after the failure.
                     if (!await CheckControlSafeAsync(uplink, roundToken).ConfigureAwait(false))
                         return;
-                    if (!IsGenerationActive(generation, roundToken) || !StillAllowedSafe() || !IsSamePhysicalRoute(initial))
+                    if (!IsGenerationActive(generation, roundToken) || !IsSamePhysicalRoute(initial) || !GrantStillActive(grant))
                         return;
                     result = ConnectionReportResult.Failed;
                 }
@@ -474,7 +477,7 @@ internal sealed class BackgroundProbes : IDisposable
 
                 try
                 {
-                    if (!IsGenerationActive(generation, roundToken) || !StillAllowedSafe() || !IsSamePhysicalRoute(initial))
+                    if (!IsGenerationActive(generation, roundToken) || !IsSamePhysicalRoute(initial) || !GrantStillActive(grant))
                         return;
 
                     using var postCts = CancellationTokenSource.CreateLinkedTokenSource(roundToken);
@@ -540,6 +543,9 @@ internal sealed class BackgroundProbes : IDisposable
         lock (_gate)
             return !_disposed && !_suspended && _platformSupported && _enabled && _consentGeneration == generation;
     }
+
+    private bool GrantStillActive(Guid grant) =>
+        StillAllowedSafe() && ConnectionReports.ReadGrantSafe(_readGrant) == grant;
 
     private bool StillAllowedSafe() => _stillAllowed == null || ReadConsentSafe(_stillAllowed);
 

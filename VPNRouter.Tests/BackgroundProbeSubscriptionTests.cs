@@ -29,6 +29,10 @@ public sealed class BackgroundProbeSubscriptionTests : IDisposable
     private static string DirectRealityUri(string ip, int port = 443) =>
         $"vless://11111111-2222-3333-4444-555555555555@{ip}:{port}?encryption=none&type=tcp&security=reality&sni=www.cloudflare.com&pbk={ValidRealityKey}&sid=a1b2c3d4#Node-{ip}";
 
+    private static HttpResponse DirectResponse(string url, string ip) =>
+        new(200, new Dictionary<string, string>(), System.Text.Encoding.UTF8.GetBytes(DirectRealityUri(ip)), TimeSpan.Zero)
+        { FinalUri = new Uri(url) };
+
     private static string[] Nodes(BackgroundProbeEnvironment environment) =>
         environment.Candidates.Select(candidate => candidate.Node).ToArray();
 
@@ -38,6 +42,7 @@ public sealed class BackgroundProbeSubscriptionTests : IDisposable
         settings.App.UiMode = "simple";
         settings.App.ConfigMode = "subscribe";
         settings.App.Subscriptions = [.. feeds];
+        foreach (var feed in feeds) ReportSubscriptionOrigin.Shared.Remember(feed);
         if (feeds.FirstOrDefault(feed => feed.Enabled && feed.Servers.Count > 0) is { } active)
         {
             var first = active.Servers[0];
@@ -125,6 +130,7 @@ public sealed class BackgroundProbeSubscriptionTests : IDisposable
                 BackgroundProbeTarget.CollectFromSettings(settings, journal).Select(target => target.Node).ToArray());
 
             feedA.LastRefreshedAt = DateTimeOffset.UnixEpoch.AddHours(1);
+            ReportSubscriptionOrigin.Shared.Remember(feedA);
 
             Assert.Equal(new[] { Node8888, Node1111 },
                 BackgroundProbeTarget.CollectFromSettings(settings, journal).Select(target => target.Node).ToArray());
@@ -149,6 +155,7 @@ public sealed class BackgroundProbeSubscriptionTests : IDisposable
             Assert.Empty(BackgroundProbeTarget.CollectFromSettings(settings, blockedJournal));
 
             feed.LastRefreshedAt = DateTimeOffset.UnixEpoch.AddHours(1);
+            ReportSubscriptionOrigin.Shared.Remember(feed);
             Assert.Equal(new[] { Node8888 },
                 BackgroundProbeTarget.CollectFromSettings(settings, blockedJournal).Select(target => target.Node).ToArray());
 
@@ -184,8 +191,8 @@ public sealed class BackgroundProbeSubscriptionTests : IDisposable
         Assert.Empty(harness.Vm.ReadBackgroundProbeEnvironment().Candidates);
 
         SubscriptionFetcher.Http = new FakeHttpClient()
-            .Setup(OfficialFeedA, DirectRealityUri("8.8.8.8"))
-            .Setup(OfficialFeedB, DirectRealityUri("1.1.1.1"));
+            .Setup(OfficialFeedA, DirectResponse(OfficialFeedA, "8.8.8.8"))
+            .Setup(OfficialFeedB, DirectResponse(OfficialFeedB, "1.1.1.1"));
 
         var refreshed = await harness.Vm.SaveSimpleLinkDetailedAsync(OfficialFeedA, () => true);
         Assert.Null(refreshed.Error);
@@ -221,7 +228,7 @@ public sealed class BackgroundProbeSubscriptionTests : IDisposable
         Assert.False(started);
         Assert.Empty(harness.Vm.ReadBackgroundProbeEnvironment().Candidates);
 
-        SubscriptionFetcher.Http = new FakeHttpClient().Setup(OfficialFeedB, DirectRealityUri("1.1.1.1"));
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(OfficialFeedB, DirectResponse(OfficialFeedB, "1.1.1.1"));
         harness.Vm.SimpleProbe = (rows, _) => Task.FromResult(
             rows.Select(row => new ServerLiveness(row, Alive: true, LatencyMs: 15)).ToList());
         harness.Vm.CategoryProbe = (_, _, _) => Task.FromResult(new DeepVerifyResult(true, 15, null, null));
@@ -275,7 +282,7 @@ public sealed class BackgroundProbeSubscriptionTests : IDisposable
         Assert.True(journal.IsCacheRevoked(OfficialFeedA, DateTimeOffset.UnixEpoch));
         Assert.Empty(harness.Vm.ReadBackgroundProbeEnvironment().Candidates);
 
-        SubscriptionFetcher.Http = new FakeHttpClient().Setup(OfficialFeedA, DirectRealityUri("1.1.1.1"));
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(OfficialFeedA, DirectResponse(OfficialFeedA, "1.1.1.1"));
         await harness.Vm.RefreshAllSubscriptionsCommand.ExecuteAsync(null);
 
         Assert.Equal(saves, harness.Store.SaveCount);
@@ -301,7 +308,7 @@ public sealed class BackgroundProbeSubscriptionTests : IDisposable
         harness.Vm.RefreshBackgroundProbeConfigSnapshot();
         Assert.Empty(harness.Vm.ReadBackgroundProbeEnvironment().Candidates);
 
-        SubscriptionFetcher.Http = new FakeHttpClient().Setup(OfficialFeedA, DirectRealityUri("1.1.1.1"));
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(OfficialFeedA, DirectResponse(OfficialFeedA, "1.1.1.1"));
         await harness.Vm.RefreshAllSubscriptionsCommand.ExecuteAsync(null);
 
         Assert.Equal(new[] { Node1111 }, Nodes(harness.Vm.ReadBackgroundProbeEnvironment()));

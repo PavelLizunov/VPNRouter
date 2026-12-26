@@ -43,12 +43,27 @@ public sealed class ConnectionReportConsentTests : IDisposable
     {
         var store = new ConnectionReportConsent(_directory);
         Assert.True(store.Write(true));
-        var file = Assert.Single(Directory.GetFiles(_directory));
+        var file = Path.Combine(_directory, "connection-reports.v1");
         File.WriteAllText(file, content);
         Assert.False(store.Read());
         Assert.True(store.Write(true));
         Assert.True(store.Read());
-        Assert.Single(Directory.GetFiles(_directory));
+        Assert.True(store.Write(false));
+        Assert.Empty(Directory.GetFiles(_directory));
+    }
+
+    [Fact]
+    public void FailedGrantRepairCannotLeaveAValidLegacyOptIn()
+    {
+        var path = Path.Combine(_directory, "connection-reports.v1");
+        File.WriteAllBytes(path, "opt-in-v1"u8);
+        Directory.CreateDirectory(path + ".grant");
+        var store = new ConnectionReportConsent(_directory);
+        Assert.False(store.Read());
+        Assert.False(store.Write(true));
+        Directory.Delete(path + ".grant");
+        Assert.False(store.Read());
+        Assert.Empty(Directory.GetFiles(_directory));
     }
 
     [Fact]

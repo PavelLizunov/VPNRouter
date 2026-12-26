@@ -1339,8 +1339,10 @@ public class AndroidSubscriptionRefreshTests
         sibling.Server = "1.1.1.1";
         var primary = new SubscriptionEntry
         {
-            Id = "primary", Url = "https://ninitux.com/sub/test-only", Servers = [row, sibling]
+            Id = "primary", Url = "https://ninitux.com/sub/test-only", Servers = [row, sibling],
+            LastRefreshedAt = DateTimeOffset.UtcNow
         };
+        ReportSubscriptionOrigin.Shared.Remember(primary);
         using var prefs = new PreferenceFile(new()
         {
             [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { primary })
@@ -1375,14 +1377,17 @@ public class AndroidSubscriptionRefreshTests
     [InlineData("rejected")]
     [InlineData("third-party")]
     [InlineData("unbound")]
+    [InlineData("unverified-cache")]
     public void ConnectionReportSkipsAmbiguousOrIneligibleOrigins(string reason)
     {
         var row = ServerUriParser.Parse(OldTargetUri);
         row.Server = "8.8.8.8";
         var feed = new SubscriptionEntry
         {
-            Id = "primary", Url = reason == "third-party" ? Feed : "https://ninitux.com/sub/test-only", Servers = [row]
+            Id = "primary", Url = reason == "third-party" ? Feed : "https://ninitux.com/sub/test-only", Servers = [row],
+            LastRefreshedAt = reason == "unverified-cache" ? DateTimeOffset.UnixEpoch : DateTimeOffset.UtcNow
         };
+        if (reason != "unverified-cache") ReportSubscriptionOrigin.Shared.Remember(feed);
         var feeds = new List<SubscriptionEntry> { feed };
         string? Read(string key) => key switch
         {

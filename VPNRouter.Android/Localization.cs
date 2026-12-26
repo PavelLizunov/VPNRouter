@@ -703,6 +703,7 @@ internal static class Localization
     public static string ReportsTitle => global::VPNRouter.Core.Localization.Strings.ReportsTitle;
     public static string ReportsStatus(bool enabled) => global::VPNRouter.Core.Localization.Strings.ReportsStatus(enabled);
     public static string ReportsActiveBanner => global::VPNRouter.Core.Localization.Strings.ReportsActiveBanner;
+    public static string ReportsOn => global::VPNRouter.Core.Localization.Strings.AndroidReportsOn;
     public static string ReportsShowExample => global::VPNRouter.Core.Localization.Strings.ReportsShowExample;
     public static string ReportsHideExample => global::VPNRouter.Core.Localization.Strings.ReportsHideExample;
     public static string ReportsAction(bool enabled) => global::VPNRouter.Core.Localization.Strings.ReportsAction(enabled);

@@ -211,7 +211,7 @@ public partial class AndroidApp
         {
             Spacing = 2,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _advBrandTitle, chipRow },
+            Children = { BuildReportsHeaderTitle(_advBrandTitle, advanced: true), chipRow },
         };
 
         _advSimpleToggleBtn = new Avalonia.Controls.Button

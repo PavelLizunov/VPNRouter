@@ -274,6 +274,7 @@ public sealed class ConnectionReportTargetTests
     {
         var (settings, row, key) = OfficialSettings();
         settings.App.Subscriptions[0].Servers.Add(Vless("1.1.1.1"));
+        ReportSubscriptionOrigin.Shared.Remember(settings.App.Subscriptions[0]);
 
         var target = Assert.IsType<ConnectionReportTarget>(
             ConnectionReportTarget.FromSubscription(settings, "feed-1", key, viaIpv6: false));
@@ -370,6 +371,7 @@ public sealed class ConnectionReportTargetTests
     {
         var (dual, dualRow, dualKey) = OfficialSettings();
         dualRow.DirectIpv6 = "2001:db8::11";
+        ReportSubscriptionOrigin.Shared.Remember(dual.App.Subscriptions[0]);
 
         var ipv4 = Assert.IsType<ConnectionReportTarget>(
             ConnectionReportTarget.FromSubscription(dual, "feed-1", dualKey, viaIpv6: false));
@@ -384,6 +386,7 @@ public sealed class ConnectionReportTargetTests
         relayRow.DetourVia = "entry-hop";
         Assert.Null(ConnectionReportTarget.FromSubscription(relay, "feed-1", relayKey, viaIpv6: false));
         relayKey = SubscriptionEntry.RowKey(relayRow);
+        ReportSubscriptionOrigin.Shared.Remember(relay.App.Subscriptions[0]);
         var chained = Assert.IsType<ConnectionReportTarget>(
             ConnectionReportTarget.FromSubscription(relay, "feed-1", relayKey, viaIpv6: false));
         Assert.Equal("relay", chained.Route);
@@ -395,6 +398,7 @@ public sealed class ConnectionReportTargetTests
         var (settings, row, key) = OfficialSettings();
         row.DirectIpv6 = "2001:db8::11";
         var before = SubscriptionEntry.RowKey(row);
+        ReportSubscriptionOrigin.Shared.Remember(settings.App.Subscriptions[0]);
 
         var target = Assert.IsType<ConnectionReportTarget>(
             ConnectionReportTarget.FromSubscription(settings, "feed-1", key, viaIpv6: true));
@@ -427,12 +431,14 @@ public sealed class ConnectionReportTargetTests
             {
                 Id = feedId,
                 Name = "Synthetic official",
+                LastRefreshedAt = DateTimeOffset.UtcNow,
                 Url = url,
                 Enabled = enabled,
                 CacheRejected = rejected,
                 Servers = [row],
             }
         ];
+        ReportSubscriptionOrigin.Shared.Remember(settings.App.Subscriptions[0]);
         return (settings, row, key);
     }
 

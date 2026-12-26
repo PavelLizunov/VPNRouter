@@ -187,6 +187,11 @@ public sealed class BackgroundProbeTargetTests
             ],
         });
 
+        foreach (var feed in settings.App.Subscriptions)
+        {
+            feed.LastRefreshedAt = DateTimeOffset.UtcNow;
+            ReportSubscriptionOrigin.Shared.Remember(feed);
+        }
         var collected = BackgroundProbeTarget.CollectFromSettings(settings);
         Assert.Equal(new[] { Node8888, Node1111 }, collected.Select(t => t.Node).ToArray());
     }

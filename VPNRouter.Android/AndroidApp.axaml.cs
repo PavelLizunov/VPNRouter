@@ -612,7 +612,7 @@ public partial class AndroidApp : Avalonia.Application
         {
             Spacing = 4,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _brandTitle, _homeVpnBadge },
+            Children = { BuildReportsHeaderTitle(_brandTitle, advanced: false), _homeVpnBadge },
         };
 
         _kebabMenuButton = new Avalonia.Controls.Button
