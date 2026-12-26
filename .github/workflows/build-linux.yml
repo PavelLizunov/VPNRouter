@@ -139,6 +139,7 @@ jobs:
         run: |
           set -euo pipefail
           VER="${{ steps.version.outputs.version }}"
+          DEB_VERSION=$(python3 -B .github/scripts/debian_version.py "$VER")
           PKG="vpnrouter_${VER}_amd64"
           mkdir -p "$PKG/DEBIAN"
           mkdir -p "$PKG/opt/vpnrouter"
@@ -180,7 +181,7 @@ jobs:
           SIZE_KB=$(du -sk "$PKG" | cut -f1)
           cat > "$PKG/DEBIAN/control" <<CTRL
           Package: vpnrouter
-          Version: ${VER}
+          Version: ${DEB_VERSION}
           Section: net
           Priority: optional
           Architecture: amd64
@@ -196,6 +197,7 @@ jobs:
           CTRL
 
           dpkg-deb --build --root-owner-group "$PKG"
+          test "$(dpkg-deb --field "${PKG}.deb" Version)" = "$DEB_VERSION"
           mv "${PKG}.deb" "VPNRouter-v${VER}-linux-amd64.deb"
           ls -lh "VPNRouter-v${VER}-linux-amd64.deb"
 

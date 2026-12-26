@@ -38,3 +38,12 @@ server identity check. APT must order the stable package after existing builds.
 Pending. The r4 baseline passed 644 focused Windows tests and the shipment
 verifier on WINBRAT. Real provider benefits cannot be inferred from empty
 daily aggregates. Preserve this distinction in the notes.
+
+### Debian package order
+
+The installed r4 outranks both a bare 2.54.0 and 2.54.0-1 in dpkg. Use one
+version mapper for packaging and APT validation. Only the Debian field gets
+the 2.54.0+1 transition. Check consecutive updates with real dpkg on Linux,
+including r4, r5, double-digit candidates, stable and the next patch.
+UPDATE-DEB remains open until the desktop updater checks package ownership
+before stopping the tunnel.

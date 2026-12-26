@@ -12,6 +12,12 @@ The experimental updater channel discovers prereleases; the stable channel
 ignores them. `UpdateChecker` orders `X.Y.Z-r1 < X.Y.Z-r2 < X.Y.Z`, so
 released binaries must embed the complete tag version in `AppVersion.Version`, including `-rN`.
 
+Only Debian package metadata uses `X.Y.Z~rN` so that APT ranks candidates
+below stable. The published `2.54.0-r1` through `2.54.0-r4` packages used a
+Debian revision that ranks above `2.54.0`. For this cycle, r5 and later use
+`2.54.0+1~rN` and stable uses `2.54.0+1`. The next patch returns to the usual
+numbering. Tags, download names and in-app versions are unchanged.
+
 - Iterate within the same logical release by incrementing `rN`.
 - After a stable release, a new fix starts a new patch cycle at `-r1`.
 - A stable cut tags the accepted commit of the verified candidate. GitHub-hosted

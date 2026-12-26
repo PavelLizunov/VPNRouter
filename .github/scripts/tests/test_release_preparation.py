@@ -1,6 +1,7 @@
 import hashlib
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -8,6 +9,7 @@ import unittest
 from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from debian_version import debian_version
 import prepare_release as release
 import stamp_release_version as version
 
@@ -21,6 +23,17 @@ RUN = {
 
 
 class ReleasePreparationTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("dpkg"), "Debian package ordering requires dpkg")
+    def test_apt_orders_installed_candidates_before_stable_and_next_patch(self):
+        versions = ["2.53.2", "2.53.3-r2", "2.54.0-r4", "2.54.0-r5", "2.54.0-r10", "2.54.0",
+                    "2.54.1-r1", "2.54.1-r2", "2.54.1"]
+        packages = [debian_version(v) for v in versions]
+        self.assertEqual(packages[:3], versions[:3])
+        self.assertEqual(packages[-1], versions[-1])
+        for installed, update in zip(packages, packages[1:]):
+            with self.subTest(installed=installed, update=update):
+                subprocess.run(["dpkg", "--compare-versions", installed, "lt", update], check=True)
+
     def test_stamp_verifies_tag_and_head_and_only_changes_the_version_line(self):
         with tempfile.TemporaryDirectory() as workspace:
             source = Path(workspace) / "AppVersion.cs"
