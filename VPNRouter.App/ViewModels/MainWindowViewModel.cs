@@ -566,11 +566,12 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         WireSimpleHomeNotifications();
 
         UpdateVm = new UpdateNotificationViewModel(_settings.Update, _logger, updateSource, exitApplication, _rollbackHistory);
+        UpdateVm.CurrentSettings = () => _settings.Update;
         UpdateVm.ReserveRestart = ReserveRestart;
         UpdateVm.RunLocalDiagnostics = ExportDiagnosticsAsync;
         UpdateVm.MatchesRollbackConfig = fingerprint => !IsConnected && !IsConnecting &&
             !_engine.HasActiveTunnel && ConnectionRollbackHistory.ComputeConfigFingerprint(_settings) == fingerprint;
-        UpdateVm.ActiveConfigIncompatibility = ActiveRollbackIncompatibility;
+        UpdateVm.ActiveConfigIncompatibility = version => RollbackConfigCompatibility.CheckActiveConfig(_settings, version);
         RefreshRollbackAssistance();
         ServiceVm = new ServiceViewModel(_logger);
         FreeConfigsVm = new FreeConfigsPageViewModel(_logger, ApplyFreeConfigAsync, () => _settings);

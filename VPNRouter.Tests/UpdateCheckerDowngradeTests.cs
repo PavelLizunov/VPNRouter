@@ -54,6 +54,70 @@ public sealed class UpdateCheckerDowngradeTests
     }
 
     [Fact]
+    public void BackupConfigForDowngrade_RechecksTheSavedPinBeforeWritingAnything()
+    {
+        var dir = Directory.CreateTempSubdirectory("vpnrouter-pinned-rollback-");
+        try
+        {
+            var config = Path.Combine(dir.FullName, "config.yaml");
+            File.WriteAllText(config, $"""
+                schema_version: 8
+                vless:
+                  servers:
+                    - name: pinned
+                      protocol: hysteria2
+                      server: edge.invalid
+                      port: 443
+                      hysteria_spki_sha256: "{new string('a', 64)}"
+                """, System.Text.Encoding.UTF8);
+            var original = File.ReadAllBytes(config);
+
+            var early = Assert.Throws<InvalidOperationException>(
+                () => UpdateChecker.CheckSavedConfigForDowngrade("2.53.2", config));
+            var error = Assert.Throws<InvalidOperationException>(
+                () => UpdateChecker.BackupConfigForDowngrade("2.53.2", config));
+            Assert.Equal(early.Message, error.Message);
+            Assert.Contains("Hysteria2", error.Message);
+            Assert.Single(dir.GetFiles());
+            Assert.Equal(original, File.ReadAllBytes(config));
+
+            UpdateChecker.CheckSavedConfigForDowngrade("2.53.3-r2", config);
+            var backup = UpdateChecker.BackupConfigForDowngrade("2.53.3-r2", config);
+            Assert.NotNull(backup);
+            Assert.Equal(original, File.ReadAllBytes(backup));
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Downgrade_OnlyAnAbsentConfigMaySkipThePinCheck()
+    {
+        var dir = Directory.CreateTempSubdirectory("vpnrouter-rollback-check-");
+        try
+        {
+            var config = Path.Combine(dir.FullName, "config.yaml");
+            UpdateChecker.CheckSavedConfigForDowngrade("2.53.2", config);
+            Assert.Null(UpdateChecker.BackupConfigForDowngrade("2.53.2", config));
+            const string broken = "vless: [invalid";
+            File.WriteAllText(config, broken);
+            var error = Assert.Throws<InvalidOperationException>(
+                () => UpdateChecker.CheckSavedConfigForDowngrade("2.53.2", config));
+            Assert.Equal(Strings.RollbackConfigUnreadable, error.Message);
+            Assert.Throws<InvalidOperationException>(
+                () => UpdateChecker.BackupConfigForDowngrade("2.53.2", config));
+            Assert.Single(dir.GetFiles());
+            Assert.Equal(broken, File.ReadAllText(config));
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void BackupConfigForDowngrade_InvalidVersion_FailsBeforeWriting()
     {
         var ex = Assert.Throws<InvalidOperationException>(

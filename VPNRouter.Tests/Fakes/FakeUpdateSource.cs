@@ -14,6 +14,7 @@ public sealed class FakeUpdateSource : IUpdateSource
     public string SourceId { get; init; } = "fake";
 
     public UpdateSourceInfo? CheckResult { get; init; }
+    public Task<UpdateSourceInfo?>? PendingCheck { get; init; }
 
     public Exception? CheckException { get; init; }
 
@@ -62,7 +63,7 @@ public sealed class FakeUpdateSource : IUpdateSource
         CheckCallCount++;
         if (CheckException is not null)
             return Task.FromException<UpdateSourceInfo?>(CheckException);
-        return Task.FromResult(CheckResult);
+        return PendingCheck ?? Task.FromResult(CheckResult);
     }
 
     public Task<IReadOnlyList<UpdateSourceInfo>> ListStableAsync(

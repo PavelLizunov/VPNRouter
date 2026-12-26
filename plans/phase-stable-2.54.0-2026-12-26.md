@@ -84,3 +84,25 @@ before stopping the tunnel.
 - Test the picker, tile planner, switch and supersession in .NET and Java.
   Run Android compilation and leak checks, then repeat both picker directions
   in the emulator. Recheck release binaries separately.
+
+### Android verification and update safety
+
+- #855 at ff195368 passed all eleven checks, including Android 9 and 14
+  routing tests. On the Android 16 emulator, the x86_64 CI build passed
+  four app-list restarts with Chrome and Calendar. Both unsaved changes
+  were discarded and both saved changes survived.
+- A synthetic subscription had one offline and two switchable relays
+  restricted to the HTTPS probes. The service rejected two switches with a
+  missing rule set, kept North and accepted South after disabling that rule
+  on the isolated device. Manual tile restore retained South. Auto tile
+  changed from South to North when only North replied and refused to connect
+  with all three offline. Both live relays counted the expected HTTPS probes.
+- Additional finding ANDROID-AUTO-STALE. After a successful Auto scan, stop
+  every relay and repeat the scan. It shows no responses. The ordinary
+  Connect button can still start a tunnel and show Connected. Recheck Auto
+  at connection time, repeat the failure, then restore only the other relay.
+- Update safety. Inspect every stored profile before offering rollback to
+  a version without certificate pins. Invalidate offers on channel changes
+  and settings reloads. Check dpkg ownership before downloading, stopping
+  the VPN or installing. Cover old, hidden, unreadable and unpinned profiles,
+  channel changes while waiting for a result and owned installations in CI.

@@ -55,6 +55,44 @@ public sealed class RollbackConfigCompatibilityTests
     }
 
     [Theory]
+    [InlineData("2.53.2", true)]
+    [InlineData("2.53.3-r1", true)]
+    [InlineData("2.53.3-r2", false)]
+    [InlineData("2.53.3", false)]
+    [InlineData("2.54.0-r4", false)]
+    [InlineData("2.54.0", false)]
+    public void HysteriaPin_RequiresAClientThatCanEnforceIt(string target, bool blocked)
+    {
+        var row = Server("edge", "edge.invalid", "hysteria2");
+        var settings = Generated(row);
+        Assert.Null(RollbackConfigCompatibility.CheckActiveConfig(settings, target));
+
+        row.HysteriaSpkiSha256 = new string('a', 64);
+        var reason = blocked ? RollbackConfigCompatibility.HysteriaServerPin : null;
+        Assert.Equal(reason, RollbackConfigCompatibility.CheckActiveConfig(settings, target));
+        var feed = new SubscriptionEntry { Id = "feed", Enabled = true, Servers = [row] };
+        Assert.Equal(reason, RollbackConfigCompatibility.CheckActiveConfig(Subscription(feed, row.Name), target));
+    }
+
+    [Fact]
+    public void HysteriaPin_OldClientWouldAlsoRewriteInactiveAndLegacyRows()
+    {
+        var row = Server("pinned", "edge.invalid", "hysteria2");
+        row.HysteriaSpkiSha256 = new string('a', 64);
+        var settings = Generated(Server("active", "other.invalid"), row);
+        const string expected = RollbackConfigCompatibility.HysteriaServerPin;
+        Assert.Equal(expected, RollbackConfigCompatibility.CheckActiveConfig(settings, "2.53.2"));
+
+        settings.Vless.Servers.Remove(row);
+        settings.App.Subscriptions.Add(new SubscriptionEntry { Enabled = false, Servers = [row] });
+        Assert.Equal(expected, RollbackConfigCompatibility.CheckActiveConfig(settings, "2.53.2"));
+
+        settings.App.Subscriptions.Clear();
+        settings.App.SubscriptionServers.Add(row);
+        Assert.Equal(expected, RollbackConfigCompatibility.CheckActiveConfig(settings, "2.53.2"));
+    }
+
+    [Theory]
     [InlineData(true, true, true)]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]

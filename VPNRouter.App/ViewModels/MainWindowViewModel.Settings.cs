@@ -1316,8 +1316,10 @@ public partial class MainWindowViewModel
 
     partial void OnReceivePrereleasesChanged(bool value)
     {
-        if (_isLoadingUI) return;
-        _settings.Update.Channel = value ? "experimental" : "stable";
-        _settingsStore.Save(_settings, AppPaths.ConfigYamlPath);
+        if (!_isLoadingUI)
+            _settings.Update.Channel = value ? "experimental" : "stable";
+        UpdateVm?.InvalidateChannel();
+        if (!_isLoadingUI)
+            _settingsStore.Save(_settings, AppPaths.ConfigYamlPath);
     }
 }

@@ -2,6 +2,26 @@ namespace VPNRouter.Core.Localization;
 
 public static partial class Strings
 {
+    public static string UpdateChannelChanged => Ru
+        ? "Канал обновлений изменился. Проверьте доступные версии ещё раз."
+        : "The update channel changed. Check for available versions again.";
+
+    public static string AppImageManualUpdate => Ru
+        ? "Скачайте новый AppImage со страницы выпусков и замените файл вручную."
+        : "Download the new AppImage from the releases page and replace the file manually.";
+
+    public static string DpkgManualUpdate => Ru
+        ? "VPNRouter установлен через dpkg. Для обновления через APT выполните sudo apt update, затем sudo apt install --only-upgrade vpnrouter."
+        : "This VPNRouter installation is managed by dpkg. Update it with APT (sudo apt update, then sudo apt install --only-upgrade vpnrouter).";
+
+    public static string DpkgOwnershipUnknown => Ru
+        ? "Не удалось проверить, управляет ли dpkg этой установкой VPNRouter. Обновление остановлено."
+        : "Could not check dpkg ownership of this VPNRouter installation. The update was stopped.";
+
+    public static string RollbackConfigUnreadable => Ru
+        ? "Не удалось проверить сохранённые настройки перед откатом. Проверьте файл настроек."
+        : "Could not verify the saved settings before rollback. Check the configuration file.";
+
     public static string RollbackAssistanceTitle => Ru
         ? "Возможно, предыдущая версия работала лучше"
         : "A previous version may work better";
@@ -40,6 +60,11 @@ public static partial class Strings
 
     public static string RollbackAssistanceIncompatibleBody(string detailCode)
     {
+        if (detailCode == "hysteria2-server-pin")
+            return Ru
+                ? "Откат невозможен. Эта версия не проверяет сохранённый ключ сервера Hysteria2. Выберите версию 2.53.3-r2 или новее."
+                : "Rollback blocked. This version cannot verify the saved Hysteria2 server key. Choose version 2.53.3-r2 or later.";
+
         var detail = Ru
             ? (detailCode switch
             {

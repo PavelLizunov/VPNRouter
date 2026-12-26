@@ -209,7 +209,7 @@ public sealed class UpdateNotificationViewModelRollbackAssistanceTests
         if (changedProfile)
             vm.MatchesRollbackConfig = _ => false;
         else
-            vm.ActiveConfigIncompatibility = () => RollbackConfigCompatibility.LegacyTelegramAutostart;
+            vm.ActiveConfigIncompatibility = _ => RollbackConfigCompatibility.LegacyTelegramAutostart;
         pending.SetResult(new[] { Listed() });
         await listing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
@@ -221,6 +221,29 @@ public sealed class UpdateNotificationViewModelRollbackAssistanceTests
         Assert.False(vm.IsRollbackAssistanceBusy);
         Assert.False(vm.IsRollbackConfirmationVisible);
         Assert.Null(vm.SelectedRollback);
+        Assert.Equal(0, source.DownloadCallCount);
+    }
+
+    [AvaloniaFact]
+    public async Task PendingListing_ChannelChanged_CannotReopenSignedRollbackConfirmation()
+    {
+        var history = History(HistoryPath());
+        var pending = new TaskCompletionSource<IReadOnlyList<UpdateSourceInfo>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new FakeUpdateSource { PendingStableReleases = pending.Task };
+        var vm = ViewModel(source, history, _ => { });
+        vm.ShowConnectionRollbackSuggestion(OfferedDecision(history));
+        var listing = vm.RunRollbackAssistancePrimaryCommand.ExecuteAsync(null);
+        Assert.True(vm.IsRollbackAssistanceBusy);
+        vm.CurrentSettings().Channel = "experimental";
+        vm.InvalidateChannel();
+        pending.SetResult([Listed()]);
+        await listing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.False(vm.IsRollbackAssistanceBusy);
+        Assert.False(vm.IsRollbackConfirmationVisible);
+        Assert.Null(vm.SelectedRollback);
+        await vm.ConfirmRollbackCommand.ExecuteAsync(null);
         Assert.Equal(0, source.DownloadCallCount);
     }
 
@@ -262,7 +285,7 @@ public sealed class UpdateNotificationViewModelRollbackAssistanceTests
         vm.ShowConnectionRollbackSuggestion(decision);
         await vm.RunRollbackAssistancePrimaryCommand.ExecuteAsync(null);
 
-        vm.ActiveConfigIncompatibility = () => RollbackConfigCompatibility.ActiveDnstt;
+        vm.ActiveConfigIncompatibility = _ => RollbackConfigCompatibility.ActiveDnstt;
         await vm.ConfirmRollbackCommand.ExecuteAsync(null);
 
         Assert.Equal(0, source.DownloadCallCount);

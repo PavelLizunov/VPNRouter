@@ -151,6 +151,43 @@ public sealed class IUpdateSourceContractTests
         Assert.Null(info);
     }
 
+    [Theory]
+    [InlineData("stable", "2.53.2", "2.53.3", "2.53.3")]
+    [InlineData("experimental", "2.53.2", "2.53.3", "2.54.0-r4")]
+    [InlineData("stable", "2.54.0-r4", "2.54.0", "2.54.0")]
+    [InlineData("experimental", "2.54.0-r4", "2.54.0", "2.54.0")]
+    [InlineData("stable", "2.54.0", "2.54.0", null)]
+    [InlineData("experimental", "2.54.0", "2.54.0", null)]
+    public async Task GitHubReleaseSource_CheckAsync_UsesTagAndChannelEvenWithoutThePrereleaseFlag(
+        string channel, string installed, string stable, string? expected)
+    {
+        var http = new FakeHttpClient();
+        var releases = new List<ReleaseStub>();
+        foreach (var version in new[] { "2.54.0-r4", stable })
+        {
+            var name = AssetNameForCurrentPlatform(version);
+            var url = $"https://example.invalid/{name}";
+            releases.Add(new ReleaseStub($"v{version}", false, version,
+                [new AssetStub(name, url, 1_000), new AssetStub(name + ".sha256", url + ".sha256", 64)]));
+            http.Setup(url + ".sha256", new string('a', 64));
+        }
+        http.Setup(ReleasesApi, BuildReleasesJson(releases));
+        var source = new GitHubReleaseSource(new UpdateSettings { GitHubRepo = TestRepo, Channel = channel },
+            installed, http, new FakeDesktopInstaller());
+
+        var info = await source.CheckAsync(TestContext.Current.CancellationToken);
+
+        if (expected == null)
+        {
+            Assert.Null(info);
+            return;
+        }
+        Assert.NotNull(info);
+        Assert.Equal(expected, info.Version);
+        Assert.Equal(expected == "2.54.0-r4", info.IsPrerelease);
+        if (!info.IsPrerelease) Assert.DoesNotContain("2.54.0-r4", info.ReleaseNotes);
+    }
+
     [Fact]
     public async Task GitHubReleaseSource_DownloadAsync_StreamsProgressFromInstaller()
     {
