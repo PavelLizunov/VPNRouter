@@ -99,11 +99,13 @@ public static partial class CustomConfigInjector
     public static string CopyToProgramData(string sourcePath, string configName = "custom")
     {
         var destination = GetProgramDataPath(configName);
-        WriteImportCopy(destination, ReadImport(sourcePath));
+        // A new registration must never replace another file, even if it appeared
+        // after the picker checked the destination.
+        WriteImportCopy(destination, ReadImport(sourcePath), overwrite: false);
         return destination;
     }
 
-    internal static void WriteImportCopy(string destination, string normalizedJson)
+    internal static void WriteImportCopy(string destination, string normalizedJson, bool overwrite = true)
     {
         Directory.CreateDirectory(AppPaths.ConfigDir);
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -116,7 +118,7 @@ public static partial class CustomConfigInjector
                 writer.Flush();
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(temporary, destination, overwrite: true);
+            File.Move(temporary, destination, overwrite);
         }
         finally
         {

@@ -349,3 +349,27 @@ try to disprove each scenario and check the failure branch as well as recovery.
   exit. Hold a read handle through publication for an older backup and
   check for a newly created file when none existed. Reproduce the gap
   with a controlled parent and inert child, retaining both trees on failure.
+
+### Independent review of the recovery changes
+
+- Four reviewers checked dfae1c98 through 9d793080. Android switching,
+  initial list downloads and emergency Windows recovery had no further
+  blocking findings. A source review found three more failure paths.
+- IMPORT-ALIAS. Keep any existing destination intact when the active
+  profile reaches it via another path. Reimporting a removed file must
+  still work. Exercise a symlink, direct duplicate and deliberate selection.
+- FREE-INTERMEDIATE. Defer writes while verifying a public profile and
+  while restoring a previous connection. Keep a concurrent channel choice
+  and previous group selection on disk if startup fails after filtering.
+- AUTO-RESTORE. Recheck live feed membership when a failed replacement
+  could relaunch an older server. A working next exit must remain eligible.
+  Preserve the protection rules if the previous exit is no longer valid.
+- Isolate each of these changes and check failure and recovery before
+  building the release. Revert any failed change through review.
+- #867 merged as 9a6f873d with the same tree as 9d793080 after 12 green
+  checks. Both published APT endpoints serve the signed 2.53.2 baseline.
+  Its DEB and Homebrew DMG references match the release hashes.
+- IMPORT-ALIAS now reserves the source, linked target, recovery name and
+  occupied destinations. Additions use a non-replacing move. Confirmed
+  recovery copies still support replacement. The regression reopens
+  settings, switches, removes, reimports and simulates a competing writer.
