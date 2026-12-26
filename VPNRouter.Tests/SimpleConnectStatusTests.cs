@@ -2997,6 +2997,46 @@ public sealed class SimpleConnectStatusTests
     }
 
     [AvaloniaFact]
+    public void FailedAutomaticRecoveryClearsOnlyTheLostConnectionBeforePolling()
+    {
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [new() { Servers = [Entry("primary", "primary.invalid")] }];
+        using var vm = CreateVm(settings, out var store);
+        using var view = new OpenPage(vm);
+        var engine = Engine(vm);
+        var reject = (Action<TunnelApplyOutcome>?)typeof(VpnEngine)
+            .GetField("AutomaticExitRejected", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(engine);
+        vm.IsConnected = true;
+        vm.HasPendingAppChanges = true;
+        reject?.Invoke(TunnelApplyOutcome.RolledBack);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(vm.SmpHeroIsOn);
+
+        var saves = store.SaveCount;
+        reject?.Invoke(TunnelApplyOutcome.TunnelUnavailable);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(vm.IsConnected);
+        Assert.False(vm.SmpHeroIsOn);
+        Assert.True(vm.SimpleCtaIsDisconnected);
+        Assert.True(vm.SmpHeroIsError);
+        Assert.Equal(Strings.AutomaticRecoveryFailed, BoundText(view.Page, "ConnectionDetails"));
+        Assert.True(vm.HasPendingAppChanges);
+        Assert.Equal(saves, store.SaveCount);
+
+        vm.IsConnected = true;
+        reject?.Invoke(TunnelApplyOutcome.TunnelUnavailable);
+        vm.IsConnected = false;
+        vm.IsConnected = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(vm.IsConnected);
+        reject?.Invoke(TunnelApplyOutcome.TunnelUnavailable);
+        engine.CommitTunnelInfo(new AcceptedTunnelInfo(settings, "{}", "", null, new Dictionary<string, VlessServerEntry>()));
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(vm.IsConnected);
+    }
+
+    [AvaloniaFact]
     public async Task DisposingTheWindowCancelsAnInFlightRetryIndependentlyOfTheTunnel()
     {
         using var vm = CreateVm(new InMemorySettingsStore());

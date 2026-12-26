@@ -402,3 +402,26 @@ try to disprove each scenario and check the failure branch as well as recovery.
   to the newly accepted route, retaining the prior check for rollback.
   The Windows fixture refuses an independent restart without stopping
   the current process, then simulates working and failed alternatives.
+
+### Desktop status after recovery fails
+
+- #875 merged as 3024d18e with the same tree as 28a8b37b. All 12 jobs
+  passed, including 6,301 Windows tests (54 skipped), 6,125 Linux tests
+  (131 skipped), the headless check and Android API 28 and 34 leak tests.
+- Reviewed the three fixes against the earlier findings. New imports
+  use a non-replacing move. Candidate settings stay private until
+  verification. Recovery checks the accepted route and allows a new
+  eligible exit. The extra independent review could not start because
+  its provider was unavailable.
+- AUTO-STATUS. The desktop can still show protection until its next poll
+  after the previous and replacement tunnels have both stopped. Use the
+  existing typed rejection event. Clear only the lost local connection,
+  preserving the settings, service state and block rules. Reject stale
+  callbacks, ignore successful rollback and test an intervening connection.
+  Revert this UI change independently if it affects a newer session.
+
+The desktop now listens for the terminal rejection and invalidates an
+in-flight poll before showing a retry. The regression opens the home page,
+checks the state and pending edits, and delivers a late notification across
+a disconnect and reconnect or a newly accepted tunnel. Validate the
+subscription to this event by removing it in the isolated negative test.

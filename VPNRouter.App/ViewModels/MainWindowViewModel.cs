@@ -550,6 +550,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         _engine.RefreshAutomaticExitFeeds = RefreshAutomaticExitFeedsAsync;
         _engine.AutomaticExitChanged += OnAutomaticExitChanged;
         _engine.AutomaticExitRestored += OnAutomaticExitRestored;
+        _engine.AutomaticExitRejected += OnAutomaticExitRejected;
         if (OperatingSystem.IsWindows()) _engine.ExitCheckUnverified += OnExitCheckUnverified;
         RetryExitCheckCommand.PropertyChanged += (_, args) =>
         {
@@ -977,6 +978,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             _engine.ExitCheckUnverified -= OnExitCheckUnverified;
             _engine.AutomaticExitChanged -= OnAutomaticExitChanged;
             _engine.AutomaticExitRestored -= OnAutomaticExitRestored;
+            _engine.AutomaticExitRejected -= OnAutomaticExitRejected;
             _engine.StillWantsAutomaticExit = _ => false;
             _engine.CanUseAutomaticExit = _ => false;
             _engine.RefreshAutomaticExitFeeds = null;
