@@ -16,6 +16,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P2** - 2026-12-26. REPORT-OVERLAY at 426f86f6. A pending Android update covers the title and VPN status on the Android 16 emulator. While typing, the reports indicator occupies that same title slot and the update stays on top. See phase-stable-2.54.0-2026-12-26.
 - [ ] **P2** - 2026-12-26. REPORT-IME at e0d3f932. Android hides the Home reports row and Advanced footer while the keyboard is visible. Neither header shows active consent during input. See phase-stable-2.54.0-2026-12-26.
 - [x] **P2** - 2026-12-26. DESKTOP-AUTO-STALE at 947b9403. An unsuccessful explicit Auto rescan leaves a previous positive measurement eligible to bypass the next pre-connect check for up to five minutes. The tunnel still has its own readiness check. See phase-stable-2.54.0-2026-12-26. RESOLVED v2.54.0-r5. #858 clears the old result at the start of the next scan. The regression confirms zero starts with all servers down and successful recovery.
 - [x] **P1** - 2026-12-26. ANDROID-AUTO-STALE at ff195368. The regular Connect button can reuse a previously verified Auto route after a second scan found every server offline. Reproduced on Android 16 with all relays stopped. See phase-stable-2.54.0-2026-12-26. RESOLVED v2.54.0-r5. #857 revalidates every Auto connect. The Android 16 outage now leaves the tunnel off. Restoring only the other relay succeeds.

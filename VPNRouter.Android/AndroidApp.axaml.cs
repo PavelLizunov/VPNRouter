@@ -364,6 +364,9 @@ public partial class AndroidApp : Avalonia.Application
 #if !VPNROUTER_PLAY
         if (_updateBannerFloating is not null)
         {
+            // While typing, both modes show active reports in the header under this layer.
+            // Hide the container so the offer and its download state survive the transition.
+            _updateBannerFloating.IsVisible = !_imeVisible;
             var top = Math.Max(16.0, insets.Top + 8.0);
             _updateBannerFloating.Margin = new Thickness(16, top, 16, 0);
         }

@@ -167,3 +167,15 @@ before stopping the tunnel.
   keyboard. Code inspection shows both normal indicators disappear during
   typing. Provide a compact control by the VPN badge in each mode without
   taking space from the editor or moving any consent action into the header.
+
+### Reports during input
+
+- The Android 16 emulator on the #859 CI build displayed an update over
+  the Advanced title and VPN badge. Dismissing the offer revealed both.
+  Both modes share this floating layer above the reports header. The
+  keyboard status changes the report location without moving the offer.
+- While typing, hide only the floating container. Keep the pending update,
+  progress, download and dismissal state intact. Restore the container
+  when the keyboard closes. Check both distribution variants, run Android
+  compilation and routing CI, and exercise the report and update controls.
+  The emulator's test input method did not show a real software keyboard.
