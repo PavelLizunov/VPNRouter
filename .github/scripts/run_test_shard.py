@@ -15,6 +15,9 @@ GROUPS = {
     "reports": (
         "DiagnosticsExporterTests.Export_Includes",
         "VpnEngineConnectedEventTests.",
+        "ReleaseToolingContractTests.",
+        "ReleaseSafetyBehaviorTests.",
+        "ReleaseDefectGateTests.",
     ),
     "archives": (
         "DiagnosticsExporterTests.Export_Produces",
@@ -22,6 +25,7 @@ GROUPS = {
         "StartupPipelineTests.",
         "ConfigSanityCheckTests.",
         "TgProxyManagerProcessRunnerTests.",
+        "ZapretUpdaterDownloadTests.",
     ),
     "reload": (
         "VpnEngineHotReloadLifecycleTests.",

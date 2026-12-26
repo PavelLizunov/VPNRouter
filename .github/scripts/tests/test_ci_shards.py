@@ -49,11 +49,12 @@ class TestPartitions(unittest.TestCase):
                 self.assertEqual(assigned(prefix + "Example"), [name])
                 self.assertEqual(assigned(prefix + "PageScreenshot"), [])
         for case in ("ANewFixture.Example", "BratVerifierContractTests.Example",
-                     "ReleaseToolingContractTests.Example", "MainWindowViewModelZapretProbeTests.Example",
+                     "MainWindowViewModelZapretProbeTests.Example",
                      "SimpleConnectStatusTests.Example", "AssistantRouteRecipeViewModelTests.Example",
                      "ProtocolGroupsTests.Example", "MyStartupPipelineTests.Example"):
             self.assertEqual(assigned(case), ["rest"])
         self.assertEqual(assigned("PageScreenshotTests.NetworkPage_SuperStrict_Russian"), [])
+        self.assertEqual(assigned("ReleaseToolingContractTests.Example"), ["reports"])
         self.assertEqual(assigned("PostShipVerifierContractTests.Example"), ["reload"])
         # Both namespace-qualified terms match. Only the earlier group should run.
         self.assertEqual(assigned("VpnEngineConnectedEventTests.VPNRouter.Tests.StartupPipelineTests.X"),

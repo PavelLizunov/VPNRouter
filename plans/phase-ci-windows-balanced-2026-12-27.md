@@ -77,7 +77,7 @@ fixtures restore the previous data path after testing. Checks for pinned
 configurations are unchanged.
 
 The Windows log from `14adcdd9` has the same test tree as the control.
-Applying the prefixes to 6,356 recorded cases assigns 12, 71, 108 and
+Applying the initial prefixes to 6,356 recorded cases assigns 12, 71, 108 and
 6,111 passes respectively, with no overlap. All 54 skips land in the
 last group. Reported durations sum to about 126, 152, 146 and 156 s per
 group before setup and rounding. These are estimates.
@@ -97,5 +97,28 @@ screenshots or pin checks. The workflow and Python sources parsed cleanly.
 No local builds or project test runs were performed. No product UI change,
 live Windows installation or release is involved.
 
-See [#880](https://github.com/PavelLizunov/VPNRouter/pull/880) for hosted
-timings, worker use, test results and artifacts.
+### First split and adjustment
+
+All 11 checks passed at `e94ead90` on the first attempt. The [first
+split](https://github.com/PavelLizunov/VPNRouter/actions/runs/52021119105)
+took 347 s including queue, down 373 s from the control. The sum of
+worker durations rose from 1,106 to 1,618 s. These figures describe the
+.NET workflow and exclude the independent fingerprint check. All four
+Windows jobs waited 2 s. In matrix order they took 265, 283, 307 and 335 s.
+The combined Windows check finished 9 s after the last group.
+
+All four method and outcome digests matched the reference. Windows kept
+6,302 passes and 54 skips. Linux kept 6,126 passes and 131 skips plus
+the separate routing screenshot test. The installer, HTTPS interruption
+and all seven screenshots passed. Independent review of the planner and
+its negative cases found no blocker. If a future SDK changes the result
+format, check the logged version and counts before changing validation.
+
+The default group finished 70 s after the first one. Move the release
+tooling, safety and defect-gate fixtures to the installer group and the
+updater download fixtures to the archive group. Their previous Windows
+durations add up to about 27 and 8 s respectively. This changes only
+placement. The same four machines, checks and default group remain.
+Compare the adjusted run and the control in
+[#880](https://github.com/PavelLizunov/VPNRouter/pull/880). Hosted
+capacity and build times can vary across runs.
