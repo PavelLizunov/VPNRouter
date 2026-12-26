@@ -150,3 +150,20 @@ before stopping the tunnel.
   is selected. Adding a file must keep the current connection and pin.
   Only the first profile on an empty setup can become the source by default.
   Confirming a highlighted profile must still switch to it.
+
+### Desktop verification and consent changes
+
+- #858 at 7a46c6fb passed all 13 checks. Windows had 6,241 passes with
+  54 skips, Linux 6,070 with 128 skips and a separate layout pass. Both
+  Android leak jobs and macOS helper checks passed.
+- Validate the signed-in Windows account and refuse inaccessible consent.
+  Bind each attempt to the active grant and each reportable row to this
+  session's first-hop official response. Keep normal VPN use independent
+  of consent, redirects and report delivery. Check legacy markers, cross-
+  process revocation, third-party and replaced lists, both platforms and
+  independent opt-ins. Correct both languages of the help and privacy text.
+- The Android 16 UI showed the banner and required a second tap to turn
+  reports off. The device agent's test input method did not show a soft
+  keyboard. Code inspection shows both normal indicators disappear during
+  typing. Provide a compact control by the VPN badge in each mode without
+  taking space from the editor or moving any consent action into the header.

@@ -54,6 +54,46 @@ public sealed class ConnectionReportsTests
         Assert.Equal(0, handler.Calls);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnotherDesktopInstanceCannotReauthorizeAnOlderAttempt(bool legacy)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var local = new ConnectionReportConsent(directory.FullName);
+            var other = new ConnectionReportConsent(directory.FullName);
+            var path = Path.Combine(directory.FullName, "connection-reports.v1");
+            if (legacy) File.WriteAllBytes(path, "opt-in-v1"u8);
+            else Assert.True(other.Write(true));
+
+            using var handler = ImmediateHandler();
+            using var reports = new ConnectionReports(local.Read, local.Write, handler, readGrant: local.ReadGrant);
+            var stale = reports.Begin();
+            Assert.NotNull(stale);
+            Assert.True(other.Write(false));
+            Assert.Null(reports.Begin());
+            Assert.True(other.Write(true));
+            Assert.Equal("opt-in-v1", File.ReadAllText(path));
+            reports.Complete(stale, Target(), ConnectionReportResult.Verified);
+            await WaitForSendAsync(reports);
+            Assert.Equal(0, handler.Calls);
+
+            var fresh = reports.Begin();
+            Assert.NotNull(fresh);
+            Assert.True(new BackgroundProbeConsent(directory.FullName).Write(true));
+            reports.Complete(fresh, Target(), ConnectionReportResult.Verified);
+            await WaitForSendAsync(reports);
+            Assert.Equal(1, handler.Calls);
+
+            File.WriteAllBytes(path + ".grant", new byte[16]);
+            Assert.Null(reports.Begin());
+            Assert.True(other.Write(false));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
     [Fact]
     public void UnreadableConsent_FailsClosed()
     {

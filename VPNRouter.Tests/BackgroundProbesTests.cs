@@ -250,6 +250,42 @@ public sealed class BackgroundProbesTests
     }
 
     [Fact]
+    public async Task ExternalReenableDuringProbeDropsResultAndAllowsOnlyAFreshRound()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var local = new BackgroundProbeConsent(directory.FullName);
+            var other = new BackgroundProbeConsent(directory.FullName);
+            Assert.True(other.Write(true));
+            var probes = 0;
+            var posts = 0;
+            var rotate = false;
+            using var sut = new BackgroundProbes(local.Read, local.Write,
+                () => new BackgroundProbeEnvironment(true, PhysicalNic(), 1, null, [Target("8.8.8.8")]),
+                checkControl: (_, _) => Task.FromResult(true),
+                probeTarget: (_, _, _, _) =>
+                {
+                    if (++probes == 1) rotate = other.Write(false) && other.Write(true);
+                    return Task.FromResult(BackgroundProbeOutcome.Verified);
+                },
+                postReport: (_, _, _) => { posts++; return Task.FromResult(true); },
+                platformSupported: true, autoStartLoop: false, readGrant: local.ReadGrant);
+
+            await sut.RunSingleRoundAsync();
+            Assert.True(rotate);
+            Assert.Equal(0, posts);
+            await sut.RunSingleRoundAsync();
+            Assert.Equal(2, probes);
+            Assert.Equal(1, posts);
+            Assert.True(other.Write(false));
+            await sut.RunSingleRoundAsync();
+            Assert.Equal(2, probes);
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
     public async Task ProbesRunSequentiallyAndRotateAcrossBoundedRounds()
     {
         var candidates = new[] { Target("8.8.8.8"), Target("1.1.1.1"), Target("9.9.9.9"), Target("4.2.2.1"), Target("4.2.2.2") };

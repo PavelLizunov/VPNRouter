@@ -44,7 +44,7 @@ public partial class MainWindowViewModel
         {
             var consent = ConnectionReportConsent.ForCurrentUser();
             return new ConnectionReports(consent.Read, consent.Write,
-                stillAllowed: () => !AppAutomationDriver.IsRunning && consent.Read());
+                stillAllowed: () => !AppAutomationDriver.IsRunning, readGrant: consent.ReadGrant);
         }
         catch { return null; } // Reporting must never prevent VPN startup.
     }

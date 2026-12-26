@@ -69,12 +69,13 @@ public sealed class BackgroundProbeConsentTests : IDisposable
     {
         var store = new BackgroundProbeConsent(_directory);
         Assert.True(store.Write(true));
-        var file = Assert.Single(Directory.GetFiles(_directory));
+        var file = Path.Combine(_directory, "background-probes.v1");
         File.WriteAllText(file, content);
         Assert.False(store.Read());
         Assert.True(store.Write(true));
         Assert.True(store.Read());
-        Assert.Single(Directory.GetFiles(_directory));
+        Assert.True(store.Write(false));
+        Assert.Empty(Directory.GetFiles(_directory));
     }
 
     [Fact]

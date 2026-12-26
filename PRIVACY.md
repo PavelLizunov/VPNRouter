@@ -5,15 +5,22 @@ You can use the VPN without sharing them. There are no automatic crash uploads.
 
 ## Optional connection reports
 
-Open **Connection reports** under the menu or **Diagnostics** (on desktop,
-also under **Settings -> Support**) to see the current choice, recipient
-and an expandable example. When enabled, a highlighted indicator stays visible
-on the main screen in both Simple and Advanced modes so you can always see
-that reports are active and turn them off in one click. Opening the page or
-expanding the example sends nothing. Enabling requires an explicit action on
-each device. Your choice is stored outside subscription and profile settings.
-On Windows it belongs to the signed-in user. Installing an update or importing
-a profile cannot turn reports on.
+Open the menu and choose **Diagnostics → Connection reports**. On desktop
+you can also use **Settings → Updates → Support**. The panel shows the
+current choice, recipient and a sample report. Viewing the sample sends
+nothing. To opt in, choose **Enable on this device**. To stop, select the
+highlighted indicator on the main screen and choose **Turn off reports**.
+This works in both Simple and Advanced modes. An update or profile import
+cannot turn on either reporting option.
+
+Both options wait for a successful refresh of an official ninitux.com
+subscription in the current app session. Only a list received without a
+redirect qualifies. A redirected list can still be used for the VPN. The
+app keeps up to 128 fingerprints of confirmed lists in memory and discards
+them on exit. After a restart it waits for the next qualifying refresh.
+On Windows both choices belong to the signed-in user. When running under
+another account or when the app cannot confirm who owns the session, it
+cannot use, change or reset these choices.
 
 When enabled, a manual connection using a recognized official subscription
 can produce one HTTPS POST to `https://ninitux.com/api/v1/vpnrouter/quality`.
@@ -30,10 +37,9 @@ that VPN route. **Failed** means the connection attempt ended after confirmed
 HTTPS timeouts on that route. **Unverified** means the tunnel connected
 without proof of data transfer. Background traffic alone proves no outcome.
 
-Android reports only **unverified** connections. Open **Connection reports**
-from the menu under **Diagnostics**; when enabled, a highlighted indicator
-stays visible next to the connection controls in both Simple and Advanced
-modes. Android skips automatic connections after a subscription import,
+Android reports only **unverified** connections. The active indicator sits
+beside the connection controls. While the keyboard is open, it moves to
+the header next to the VPN status. Android skips automatic connections after a subscription import,
 errors, and routes where a group or an IPv4/IPv6 pair could select a different
 path. It does not run extra tests to identify the active path.
 
@@ -51,7 +57,7 @@ a warning. Retry turning it off before restarting.
 
 ## Optional "Help the project" background probes (Windows desktop)
 
-Open **Help the project** under the menu (**Diagnostics**) or **Settings -> Support**
+Open **Help the project** under **Diagnostics** or **Settings → Updates → Support**
 to review the explanation, recipient and expandable JSON example before deciding.
 This consent is completely separate from **Connection reports** (#832): it starts
 off by default even if connection reports are enabled, and updates or profile
@@ -120,11 +126,13 @@ the device. Manual choices and mandatory relay routes keep their usual rules.
 ## Stored locally
 
 The optional consent markers `connection-reports.v1` and `background-probes.v1`
-live separately in `%LocalAppData%\VPNRouter` for the signed-in Windows user and
-the app data directory on Linux and macOS. Turning either feature off removes
-its marker; full settings reset clears both. Without its marker the desktop
-client starts with that feature off. Android uses a separate app-private
-preference for connection reports only.
+live separately in `%LocalAppData%\VPNRouter` for the signed-in Windows user
+and the app data directory on Linux and macOS. Each new opt-in also writes
+a random value in a local `.grant` file. It is never sent. This prevents a
+later opt-in from authorizing a result from an earlier attempt. Older markers
+remain valid until revoked. Turning an option off removes both of its files.
+A full settings reset clears both choices. Android stores only the connection
+report choice in a private app preference.
 
 Under `%ProgramData%\VPNRouter\` on Windows (or the platform equivalent —
 `~/.config/vpnrouter` on Linux, `~/Library/Application Support/VPNRouter` on

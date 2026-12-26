@@ -24,6 +24,7 @@ internal sealed class ConnectionReports : IDisposable
     private readonly object _gate = new();
     private readonly Func<bool, bool> _writeConsent;
     private readonly Func<bool>? _stillAllowed;
+    private readonly Func<Guid?>? _readGrant;
     private readonly HttpClient _http;
     private readonly TimeSpan _requestTimeout;
 
@@ -33,6 +34,7 @@ internal sealed class ConnectionReports : IDisposable
     private long _nextAttemptId;
     private long? _pendingAttemptId;
     private long _pendingGeneration;
+    private Guid _pendingGrant;
     private InFlight? _inFlight;
     private Task _lastSend = Task.CompletedTask;
 
@@ -41,7 +43,8 @@ internal sealed class ConnectionReports : IDisposable
         Func<bool, bool> writeConsent,
         HttpMessageHandler? handler = null,
         TimeSpan? requestTimeout = null,
-        Func<bool>? stillAllowed = null)
+        Func<bool>? stillAllowed = null,
+        Func<Guid?>? readGrant = null)
     {
         ArgumentNullException.ThrowIfNull(readConsent);
         _writeConsent = writeConsent ?? throw new ArgumentNullException(nameof(writeConsent));
@@ -50,6 +53,7 @@ internal sealed class ConnectionReports : IDisposable
             throw new ArgumentOutOfRangeException(nameof(requestTimeout));
 
         _stillAllowed = stillAllowed;
+        _readGrant = readGrant;
         _enabled = ReadConsentSafe(readConsent);
         _consentGeneration = _enabled ? 1 : 0;
 
@@ -124,7 +128,8 @@ internal sealed class ConnectionReports : IDisposable
         long attempt;
         lock (_gate)
         {
-            if (_disposed || !_enabled) return null;
+            if (_disposed || !_enabled || ReadGrantSafe(_readGrant) is not { } grant) return null;
+            _pendingGrant = grant;
             replaced = _inFlight;
             _inFlight = null;
             attempt = ++_nextAttemptId;
@@ -151,7 +156,7 @@ internal sealed class ConnectionReports : IDisposable
 
             // Begin superseded any prior request. Retain only the task for tests,
             // never a completed request's payload or cancellation source.
-            var work = new InFlight(_requestTimeout, payload, _consentGeneration);
+            var work = new InFlight(_requestTimeout, payload, _consentGeneration, _pendingGrant);
             _inFlight = work;
             _lastSend = Task.Run(() => SendCoreAsync(work));
         }
@@ -232,9 +237,9 @@ internal sealed class ConnectionReports : IDisposable
                     return;
             }
 
-            // Desktop --reset can run in a separate process. Recheck only
-            // on this background worker and fail closed on missing consent.
-            if (_stillAllowed != null && !ReadConsentSafe(_stillAllowed)) return;
+            // A reset or an off/on cycle in another process revokes this attempt.
+            if ((_stillAllowed != null && !ReadConsentSafe(_stillAllowed)) ||
+                ReadGrantSafe(_readGrant) != work.Grant) return;
             work.Cts.CancelAfter(work.Timeout);
             using var request = CreateRequest(work.Payload);
             using var response = await _http.SendAsync(
@@ -336,18 +341,27 @@ internal sealed class ConnectionReports : IDisposable
 
     private static bool IsRoute(string? value) => value is "direct" or "relay" or "ipv6";
 
+    // Android owns one sender per process and uses the in-memory generation.
+    internal static Guid? ReadGrantSafe(Func<Guid?>? readGrant)
+    {
+        try { return readGrant == null ? Guid.Empty : readGrant(); }
+        catch { return null; }
+    }
+
     private sealed class InFlight
     {
-        public InFlight(TimeSpan timeout, byte[] payload, long generation)
+        public InFlight(TimeSpan timeout, byte[] payload, long generation, Guid grant)
         {
             Timeout = timeout;
             Payload = payload;
             Generation = generation;
+            Grant = grant;
         }
 
         public TimeSpan Timeout { get; }
         public byte[] Payload { get; }
         public long Generation { get; }
+        public Guid Grant { get; }
         public CancellationTokenSource Cts { get; } = new();
 
         public void Cancel()

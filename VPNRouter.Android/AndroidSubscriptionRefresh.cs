@@ -1107,7 +1107,7 @@ internal static class AndroidSubscriptionRefresh
             feed.Url != origin.Url || !feed.Servers.Contains(selected)) return null;
         var identity = RowIdentity(selected);
         if (feed.Servers.Count(row => row != null && RowIdentity(row) == identity) != 1) return null;
-        return ConnectionReportTarget.TryCreate(feed.Url, selected, viaIpv6: false);
+        return ConnectionReportTarget.FromVerifiedFeed(feed, selected, viaIpv6: false);
     }
 
     internal static Func<SingBoxConfig, string> CaptureSources(VlessServerEntry selected,

@@ -7,7 +7,7 @@ namespace VPNRouter.Core.Services;
 // bypass a proxy, bind a socket to another network, or issue a second probe.
 internal static class SubscriptionHintRequest
 {
-    internal static async Task<(HttpResponse Response, bool Accept)> SendAsync(
+    internal static async Task<(HttpResponse Response, bool Accept, bool FirstHop)> SendAsync(
         IHttpClient http, HttpRequest request, IReadOnlyDictionary<string, string> ordinaryHeaders, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -22,9 +22,10 @@ internal static class SubscriptionHintRequest
             Uri.TryCreate(request.Uri, location, out var target) && target.Scheme == Uri.UriSchemeHttps)
         {
             var next = request with { Uri = target, Headers = ordinaryHeaders };
-            return (await http.SendAsync(next, timeout.Token).ConfigureAwait(false), false);
+            return (await http.SendAsync(next, timeout.Token).ConfigureAwait(false), false, false);
         }
-        return (response, direct);
+        // A missing hint or an unknown uplink does not invalidate HTTPS origin.
+        return (response, direct, true);
     }
 
     private static async Task<(HttpResponse, bool)> SendObservedAsync(HttpRequest request, CancellationToken ct)
