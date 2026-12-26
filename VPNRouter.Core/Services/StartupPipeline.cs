@@ -31,7 +31,7 @@ public sealed record StartupContext(
     internal string? SessionImportJson { get; init; }
     internal Func<bool>? MayLaunchTunnel { get; init; }
     internal SubscriptionRejectionJournal? LaunchJournal { get; init; }
-    internal Func<bool>? MayRestartAcceptedTunnel { get; init; }
+    internal Func<AcceptedTunnelInfo, Func<bool>?>? GetRestartAdmission { get; init; }
     internal bool ValidateRequiredRuleSets => Mode != StartupMode.ColdStart || RequireCompleteRuleSets;
 }
 
@@ -278,7 +278,8 @@ internal sealed class StartupPipeline
 
         ct.ThrowIfCancellationRequested();
 
-        var pid = await StartSingBoxPhaseAsync(context, configJson, monitorController, ct);
+        var restartAdmission = context.GetRestartAdmission?.Invoke(tunnelInfo);
+        var pid = await StartSingBoxPhaseAsync(context, configJson, monitorController, restartAdmission, ct);
 
         ct.ThrowIfCancellationRequested();
 
@@ -891,6 +892,7 @@ internal sealed class StartupPipeline
         StartupContext context,
         string configJson,
         (Uri Endpoint, string? Secret) controller,
+        Func<bool>? restartAdmission,
         CancellationToken ct)
     {
         _host.OnStatus("Starting sing-box...");
@@ -898,13 +900,16 @@ internal sealed class StartupPipeline
         var singBox = new SingBoxManager(context.Settings.SingBox, controller, _host.Logger)
         {
             LaunchJournal = context.LaunchJournal,
-            MayRestartAcceptedTunnel = context.MayRestartAcceptedTunnel,
+            MayRestartAcceptedTunnel = restartAdmission,
         };
         singBox.Started += pid => _host.OnSingBoxStarted(pid);
         _host.SetSingBoxManager(singBox);
-        if (context.MayLaunchTunnel?.Invoke() == false)
+        var mayLaunch = context.MayLaunchTunnel;
+        if (context.RestoreAcceptedImport && restartAdmission != null)
+            mayLaunch = () => context.MayLaunchTunnel?.Invoke() != false && restartAdmission();
+        if (mayLaunch?.Invoke() == false)
             throw new TunnelLaunchRejectedException();
-        singBox.StartWithJson(configJson, context.MayLaunchTunnel);
+        singBox.StartWithJson(configJson, mayLaunch);
 
         for (int i = 0; i < 10; i++)
         {

@@ -386,3 +386,19 @@ try to disprove each scenario and check the failure branch as well as recovery.
   previously wrote to the settings loader's cached default. Use one path,
   serialize the read and write with channel changes, and skip a migration
   when a newer selection has already replaced the original groups.
+
+### Automatic recovery after an ordinary removal
+
+- #869 passed all 12 checks including 6,125 Linux tests and the independent
+  headless test. Its merged tree matches fa786a3e.
+- AUTO-RESTORE. Store the accepted automatic route identity together with
+  its journal check before health monitoring starts or resumes. Recheck
+  the live feed on rollback and process restart. Do not use membership of
+  the previous exit to veto the switch to a new server.
+- Test removed and retained exits, a failed HTTPS check after replacing
+  the process, a successful replacement and retention of block rules.
+- The startup pipeline attaches the check to its own manager before
+  monitoring and reuses it for cold restoration. Apply binds the check
+  to the newly accepted route, retaining the prior check for rollback.
+  The Windows fixture refuses an independent restart without stopping
+  the current process, then simulates working and failed alternatives.

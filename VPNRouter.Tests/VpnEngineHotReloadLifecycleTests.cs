@@ -1005,13 +1005,15 @@ public sealed class VpnEngineHotReloadLifecycleTests
     [InlineData("rollback", 5)]
     [InlineData("route-changed", 4)]
     [InlineData("unpublished", 4)]
+    [InlineData("removed-rollback", 5)]
     [InlineData("old-revoked", 1)]
     [InlineData("pinned", 1)]
     [InlineData("busy", 3)]
     public async Task AutomaticExit_LiveProcessLosesTraffic_RequiresVerifiedReplacement(string scenario, int requests)
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "The fake process runner drives the Windows lifecycle.");
-        var (engine, _, handles, _, _, settings, cleanup) = await StartHappyPathAsync(isolatedProfile: true);
+        var (engine, _, handles, firewall, _, settings, cleanup) = await StartHappyPathAsync(
+            isolatedProfile: true, blockOnVpnFail: scenario == "removed-rollback");
         using var fixture = cleanup;
         var ct = TestContext.Current.CancellationToken;
         var runner = Assert.IsType<FakeProcessRunner>(SingBoxManager.Runner);
@@ -1038,13 +1040,18 @@ public sealed class VpnEngineHotReloadLifecycleTests
         };
         // Initial Apply, both destinations on the old exit, then the installed replacement.
         var confirmed = scenario is "confirmed" or "unpublished";
-        var routeCurrent = true;
-        engine.CanUseAutomaticExit = _ => routeCurrent;
+        var primaryCurrent = true;
+        var backupCurrent = true;
+        var primaryKey = SubscriptionEntry.RowKey(primary);
+        var backupKey = SubscriptionEntry.RowKey(backup);
+        engine.CanUseAutomaticExit = route => route.RowKey == primaryKey ? primaryCurrent :
+            route.RowKey == backupKey && backupCurrent;
+        engine.LaunchJournal = new SubscriptionRejectionJournal(Path.Combine(AppPaths.DataDir, "settings.yaml"));
         using var handler = new ConfigSanityCheckTests.MockHandler([
             () => Delay(true), () => Delay(false), () => Delay(false),
             () =>
             {
-                if (scenario == "route-changed") routeCurrent = false;
+                if (scenario == "route-changed") backupCurrent = false;
                 return Delay(confirmed || scenario == "route-changed");
             }, () => Delay(false)]);
         using var http = new HttpClient(handler);
@@ -1060,11 +1067,13 @@ public sealed class VpnEngineHotReloadLifecycleTests
         var health = ReadEngineField<HealthMonitor>(engine, "_healthMonitor");
         var captured = ReadEngineField<AppSettings>(engine, "_failoverSettingsContext");
         var live = handles[^1];
+        var beforeSwitch = handles.Count;
+        var releases = firewall.DisableBlockRulesCount;
+        var blocks = firewall.EnableBlockRulesCount;
         var expected = captured.App.SubscriptionPreference!;
-        if (scenario is "unpublished" or "old-revoked")
+        if (scenario is "unpublished" or "removed-rollback" or "old-revoked")
         {
             // Only one choice remains. The running exit is absent from the new cache.
-            engine.LaunchJournal = new SubscriptionRejectionJournal(Path.Combine(AppPaths.DataDir, "settings.yaml"));
             engine.RefreshAutomaticExitFeeds = (feeds, _) =>
             {
                 var fresh = Assert.Single(feeds);
@@ -1072,12 +1081,17 @@ public sealed class VpnEngineHotReloadLifecycleTests
                 fresh.LastRefreshedAt = DateTimeOffset.UnixEpoch.AddDays(1);
                 return Task.CompletedTask;
             };
-            if (scenario == "unpublished")
+            if (scenario is "unpublished" or "removed-rollback")
             {
                 var previous = primary.CopyRoute();
                 previous.Server = "10.0.0.3";
                 expected = expected with { RowKey = SubscriptionEntry.RowKey(previous) };
                 selected.UnpublishedAutomaticPreference = expected;
+                Assert.True(manager.MayRestartAcceptedTunnel!());
+                primaryCurrent = false;
+                Assert.False(manager.TryRestart());
+                Assert.Equal(beforeSwitch, handles.Count);
+                Assert.False(live.HasExited);
             }
         }
         var automatic = true;
@@ -1116,6 +1130,20 @@ public sealed class VpnEngineHotReloadLifecycleTests
             Assert.Equal("/proxies/proxy/delay", request.AbsolutePath);
             Assert.Contains("url=https://", Uri.UnescapeDataString(request.Query), StringComparison.Ordinal);
         });
+        if (scenario == "removed-rollback")
+        {
+            Assert.Equal(TunnelApplyOutcome.TunnelUnavailable, Assert.Single(rejected));
+            Assert.Empty(published);
+            Assert.Equal(beforeSwitch + 1, handles.Count);
+            Assert.True(live.HasExited);
+            Assert.True(handles[^1].HasExited);
+            Assert.Null(engine.AcceptedTunnel);
+            Assert.False(engine.HasActiveTunnel);
+            Assert.False(health.IsMonitoring(manager));
+            Assert.True(firewall.EnableBlockRulesCount > blocks);
+            Assert.Equal(releases, firewall.DisableBlockRulesCount);
+            return;
+        }
         Assert.True(health.IsMonitoring(manager));
         Assert.True(engine.HasActiveTunnel);
         Assert.Equal(confirmed || scenario is "rollback" or "route-changed", live.HasExited);
