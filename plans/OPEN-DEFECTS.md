@@ -84,6 +84,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 - [x] **P1** - 2026-12-23. In PR #835 a paired Android path could verify before the first physical interface was installed or during another update of the same handle. Start offline and invalidate before applying an interface. RESOLVED in PR #835.
 - [x] **P2** - 2026-12-23. Automatic confirmation in #835 skipped the production ownership probe and treated an unavailable result as success. Check the actual owner before retaining the new runtime. RESOLVED in PR #835.
 
+- [ ] **P2** - 2026-12-26. CI-RELEASE-DOWNLOADS at a7316a96. The draft helper verifies independent macOS, Linux and Android artifacts serially. Read-only download replay took 274 s in series versus 186 s concurrently. See [the task record](phase-ci-release-downloads-2026-12-26.md).
+
 - [x] **P1** - 2026-12-23. During #835 review a failed automatic apply could roll back to the original configuration with a new PID while Headless retained the retired PID. A simultaneous ordinary edit could also reapply the old route after a successful switch. Revalidate restored ownership and serialize publication with ordinary requests. RESOLVED in PR #835.
 
 - [x] **P2** - 2026-12-23. Headless review of PR #835 found a race between saving a verified replacement and subscription revocation, and a failed replacement guard could later show connected without a confirmed selection. Serialize publication and make failure observable and durable. RESOLVED in PR #835.
