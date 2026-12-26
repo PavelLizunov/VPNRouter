@@ -54,7 +54,8 @@ public sealed class AptReleaseWorkflowTests
         Assert.Contains("test \"$(wc -l < \"$DEB.sha256\")\" -eq 1", script);
         Assert.Contains("sha256sum --check --strict -", script);
         Assert.Contains("test \"$(dpkg-deb --field \"$DEB\" Package)\" = \"vpnrouter\"", script);
-        Assert.Contains("test \"$(dpkg-deb --field \"$DEB\" Version)\" = \"${TAG#v}\"", script);
+        Assert.Contains("DEB_VERSION=$(python3 -B .github/scripts/debian_version.py \"${TAG#v}\")", script);
+        Assert.Contains("test \"$(dpkg-deb --field \"$DEB\" Version)\" = \"$DEB_VERSION\"", script);
         Assert.Contains("test \"$(dpkg-deb --field \"$DEB\" Architecture)\" = \"amd64\"", script);
         Assert.DoesNotContain("||", script);
         Assert.DoesNotContain("exit 0", script);
@@ -117,7 +118,7 @@ public sealed class AptReleaseWorkflowTests
         Assert.Empty(Text(publish, "if"));
         Assert.Equal("${{ steps.deb.outputs.version }}", Text(Map(publish, "outputs"), "apt-version"));
         var download = Steps().Single(s => Text(s, "id") == "deb");
-        Assert.Contains("echo \"version=${TAG#v}\" >> \"$GITHUB_OUTPUT\"", Text(download, "run"));
+        Assert.Contains("echo \"version=$DEB_VERSION\" >> \"$GITHUB_OUTPUT\"", Text(download, "run"));
         var deploy = Steps(workflow, "deploy");
         var report = deploy.FindIndex(s => Text(s, "name") == "Report candidate validation without deployment");
         var deployment = deploy.FindIndex(s => Text(s, "id") == "deployment");
