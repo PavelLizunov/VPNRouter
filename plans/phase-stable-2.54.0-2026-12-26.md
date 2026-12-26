@@ -47,3 +47,21 @@ the 2.54.0+1 transition. Check consecutive updates with real dpkg on Linux,
 including r4, r5, double-digit candidates, stable and the next patch.
 UPDATE-DEB remains open until the desktop updater checks package ownership
 before stopping the tunnel.
+
+### Additional device checks on r4
+
+- Windows: both optional dialogs passed the isolated English/Russian layout,
+  scroll, preview and synthetic consent checks. Two live runs in opposite
+  orders opened both dialogs, dismissed them with opt-ins off, used Auto,
+  passed the HTTPS and UDP boundary probes and disconnected. Repeated
+  opens via Windows UI Automation also exposed intermittent process loss
+  (0xC0000602). Check the native exit path, distinguish a client problem
+  from interaction with the verifier, and repeat both orders before release.
+  The native exception and five frames were in dcomp.dll on Windows build
+  17763. A dump was not needed. Try Avalonia's redirection surface on this
+  build alone. Verify by alternating the two menus on the same VM, then
+  test both release packages. Leave other OS builds and UI Automation intact.
+- Android 16, x86_64 build at r4: save only Chrome, switch to Exclude and
+  add Calendar, restart before Done. Both apps appeared under Selected only.
+  The inverse edit also persisted the partial change. Repeat in both directions
+  with and without Done on the fix. These are settings tests, not packet traces.

@@ -526,9 +526,21 @@ sealed class Program
     }
 
     public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
-            .UsePlatformDetect()
+    {
+        var builder = AppBuilder.Configure<App>().UsePlatformDetect();
+#if PLATFORM_WINDOWS
+        // Windows 10 1809 / Server 2019 can fail fast inside dcomp.dll when a
+        // flyout gives way to a dialog. Keep ANGLE but avoid DirectComposition
+        // on that build. Newer Windows keeps Avalonia's default compositor.
+        if (OperatingSystem.IsWindows() && Environment.OSVersion.Version.Build == 17763)
+            builder.With(new Win32PlatformOptions
+            {
+                CompositionMode = [Win32CompositionMode.RedirectionSurface]
+            });
+#endif
+        return builder
             .WithInterFont()
             .AfterSetup(_ => VPNRouter.App.Services.UiExceptionGuard.Install())
             .LogToTrace();
+    }
 }
