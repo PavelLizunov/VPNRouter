@@ -282,3 +282,28 @@ try to disprove each scenario and check the failure branch as well as recovery.
   setting. Reject a superseded command and distinguish geo from other
   missing rules. Check the cache and failure paths, CI and the same fresh
   Android 16 manual switch without disabling the rule.
+
+### Import without route replacement
+
+- All eleven jobs passed on #864, head 3fb96e11, Android 16 x86_64. Checked the APK artifact hash.
+  With default routing, a fresh Chrome-only install established North after
+  two HTTPS checks. Live selection of South started the tunnel and saved
+  that route on two fresh installs. The first fixture accepted names only
+  and rejected the browser's IP destinations. Repeated with a local TLS
+  relay restricted to the same two named sites. An HTTPS document loaded
+  in Chrome via North and then South. The second request added one gstatic
+  connection on South and none on North. The choice survived Disconnect.
+  With both relays stopped, Chrome excluded via Done could load a new URL.
+  With Chrome included via Done the same test first worked through South,
+  failed when both relays stopped and succeeded when South returned. Used
+  distinct URLs and fresh Chrome processes for the outage checks. Stopped
+  the VPN and fixtures. This tests the observed Chrome paths, not every
+  app or the published ARM64 build.
+- LEGACY-IMPORT. Preserve a single-file registration, its original path and
+  its accepted copy when adding a second configuration. Make the old
+  choice a named row without letting it shadow a later explicit choice.
+  Block a colliding import before copying. Check restart, explicit switch,
+  missing files and removal. Do not delete the user's original file.
+- Related readers at 82167f91. The CLI dry run and doctor inspect only the
+  old path. Use the engine's effective registration for both so the preview
+  agrees with the connected route, even when an old copy is needed.

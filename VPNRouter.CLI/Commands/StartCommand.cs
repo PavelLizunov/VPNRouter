@@ -345,10 +345,10 @@ public class StartCommand : AsyncCommand<StartSettings>
             string configJson;
             if (isCustomMode)
             {
-                var customPath = Environment.ExpandEnvironmentVariables(settings.App.CustomConfig ?? "");
+                var customPath = VpnEngine.ResolveCustomConfigPath(settings);
                 if (string.IsNullOrEmpty(customPath) || !File.Exists(customPath))
                 {
-                    AnsiConsole.MarkupLine($"[red]✗ Custom config not found: {customPath}[/]");
+                    AnsiConsole.MarkupLine($"[red]✗ Custom config not found: {Markup.Escape(customPath)}[/]");
                     return 1;
                 }
 

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Avalonia.Headless.XUnit;
 using VPNRouter.App.ViewModels;
 using VPNRouter.Core;
 using VPNRouter.Core.Models;
@@ -11,6 +12,122 @@ namespace VPNRouter.Tests;
 [Collection(SafeModeStateCollection.Name)]
 public sealed class MainWindowViewModelConfigModeTests
 {
+    private const string Incoming = """{"outbounds":[{"type":"socks","tag":"proxy","server":"192.0.2.41","server_port":1080}]}""";
+    private static readonly string Original = Incoming.Replace("192.0.2.41", "192.0.2.40");
+
+    [AvaloniaTheory]
+    [InlineData("original.json")]
+    [InlineData("IMPORT.json")]
+    [InlineData("custom-vault.json")]
+    public void ImportPreservesLegacyRouteUntilExplicitSelection(string legacyFile)
+    {
+        var previous = AppPaths.DataDir;
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            AppPaths.OverrideDataDir(folder.FullName);
+            var legacy = Path.Combine(AppPaths.ConfigDir, legacyFile);
+            var source = Path.Combine(folder.FullName, "import.json");
+            CustomConfigInjector.WriteImportCopy(legacy, Original);
+            File.WriteAllText(source, Incoming);
+            var settings = new AppSettings();
+            settings.App.ConfigMode = "custom";
+            settings.App.CustomConfig = legacy;
+            var original = VpnEngine.ResolveCustomConfigFiles(settings);
+            var accepted = Assert.IsType<string>(original.AcceptedPath);
+            CustomConfigInjector.WriteImportCopy(accepted, Original);
+            var store = new InMemorySettingsStore();
+            store.Save(settings, AppPaths.ConfigYamlPath);
+            var imported = CustomConfigInjector.GetProgramDataPath("import");
+            using (var vm = new MainWindowViewModel(store))
+            {
+                vm.ImportValidatedCustomConfig(source);
+                Assert.Equal(legacy, Assert.Single(vm.CustomConfigs, row => row.IsActive).Path);
+                vm.SaveSettingsFromChild();
+            }
+
+            var saved = SettingsLoader.Copy(store.Load(AppPaths.ConfigYamlPath));
+            Assert.Equal("custom", saved.App.ConfigMode);
+            Assert.Empty(saved.App.CustomConfig);
+            Assert.Equal(original, VpnEngine.ResolveCustomConfigFiles(saved));
+            Assert.Equal(accepted, VpnEngine.ResolveCustomConfigFiles(saved, preferAccepted: true).SourcePath);
+            store.Save(saved, AppPaths.ConfigYamlPath);
+            using var reopened = new MainWindowViewModel(store);
+            // Re-import under the same name and under an alias of the registered file.
+            File.WriteAllText(source, Original);
+            reopened.ImportValidatedCustomConfig(source);
+            Assert.Equal(Incoming, File.ReadAllText(imported));
+            if (legacyFile == "custom-vault.json")
+            {
+                var alias = Path.Combine(folder.FullName, "vault.json");
+                File.WriteAllText(alias, Incoming);
+                reopened.ImportValidatedCustomConfig(alias);
+                Assert.Equal(Original, File.ReadAllText(legacy));
+            }
+            Assert.Equal(2, reopened.CustomConfigs.Count);
+            var choice = Assert.Single(reopened.CustomConfigs, row => row.Path == imported);
+            reopened.SelectedCustomConfig = choice;
+            reopened.SaveSettingsFromChild();
+            Assert.Equal(original, VpnEngine.ResolveCustomConfigFiles(store.Load(AppPaths.ConfigYamlPath)));
+            reopened.SetActiveCustomConfigCommand.Execute(choice);
+            Assert.Equal(imported, VpnEngine.ResolveCustomConfigPath(store.Load(AppPaths.ConfigYamlPath)));
+            File.Delete(imported);
+            Assert.False(File.Exists(VpnEngine.ResolveCustomConfigPath(store.Load(AppPaths.ConfigYamlPath))));
+            CustomConfigInjector.WriteImportCopy(imported, Incoming);
+
+            reopened.SelectedCustomConfig = Assert.Single(reopened.CustomConfigs, row => row.Path == legacy);
+            reopened.RemoveCustomConfigCommand.Execute(null);
+            Assert.Empty(store.Load(AppPaths.ConfigYamlPath).App.CustomConfig);
+            Assert.False(File.Exists(accepted));
+            Assert.Equal(Original, File.ReadAllText(legacy));
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previous);
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FirstImportActivatesOnlyWithoutALegacyFileAtTheDestination(bool occupied)
+    {
+        var previous = AppPaths.DataDir;
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            AppPaths.OverrideDataDir(folder.FullName);
+            var source = Path.Combine(folder.FullName, "first.json");
+            var destination = CustomConfigInjector.GetProgramDataPath("first");
+            File.WriteAllText(source, Incoming);
+            var settings = new AppSettings();
+            if (occupied)
+            {
+                settings.App.ConfigMode = "custom";
+                settings.App.CustomConfig = destination;
+                CustomConfigInjector.WriteImportCopy(destination, Original);
+            }
+            var store = new InMemorySettingsStore();
+            store.Save(settings, AppPaths.ConfigYamlPath);
+            using var vm = new MainWindowViewModel(store);
+
+            vm.ImportValidatedCustomConfig(source);
+
+            var saved = SettingsLoader.Copy(store.Load(AppPaths.ConfigYamlPath));
+            Assert.Equal("custom", saved.App.ConfigMode);
+            Assert.Equal(destination, VpnEngine.ResolveCustomConfigPath(saved));
+            Assert.Equal(occupied ? Original : Incoming, File.ReadAllText(destination));
+            if (occupied) Assert.Empty(saved.App.CustomConfigs);
+            else Assert.Equal("first", saved.App.ActiveCustomConfig);
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previous);
+            folder.Delete(recursive: true);
+        }
+    }
+
     private static InMemorySettingsStore StoreWithSubscriptionAndForgottenLink()
     {
         var settings = new AppSettings();

@@ -17,9 +17,9 @@ public partial class VpnEngine
         {
             var entry = string.IsNullOrEmpty(settings.App.ActiveCustomConfig) ? entries[0] :
                 entries.FirstOrDefault(c => c.Name == settings.App.ActiveCustomConfig) ?? entries[0];
-            var historicalCopy = CustomConfigInjector.GetProgramDataPath(entry.Name);
+            var historicalCopy = entry.LegacyImport ? null : CustomConfigInjector.GetProgramDataPath(entry.Name);
             var source = CustomConfigInjector.GetRegisteredImportPath(entry);
-            var named = ResolveImport(source, entry.Name, historicalCopy, preferAccepted);
+            var named = ResolveImport(source, entry.ImportName, historicalCopy, preferAccepted);
             if (File.Exists(named.SourcePath)) return named;
         }
 

@@ -90,9 +90,9 @@ public static class HealthCheck
                         break;
 
                     case "custom":
-                        var customPath = settings.App?.CustomConfig ?? string.Empty;
+                        var customPath = VpnEngine.ResolveCustomConfigPath(settings);
                         if (string.IsNullOrWhiteSpace(customPath))
-                            results.Add(new(Level.Err, "config_mode=custom but custom_config path is empty"));
+                            results.Add(new(Level.Err, "config_mode=custom but the selected file is unavailable"));
                         else if (!File.Exists(customPath))
                             results.Add(new(Level.Err, $"custom_config file not found: {customPath}"));
                         else

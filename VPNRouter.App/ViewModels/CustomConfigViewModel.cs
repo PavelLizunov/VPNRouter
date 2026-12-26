@@ -12,6 +12,7 @@ public partial class CustomConfigViewModel : ViewModelBase
     [ObservableProperty] private bool _isActive;
 
     public bool UsesDnstt { get; }
+    private readonly bool _legacyImport;
 
     public CustomConfigViewModel() { }
 
@@ -19,6 +20,7 @@ public partial class CustomConfigViewModel : ViewModelBase
     {
         Name = entry.Name;
         Path = entry.Path;
+        _legacyImport = entry.LegacyImport;
         IsActive = isActive;
 
         var resolvedPath = Environment.ExpandEnvironmentVariables(entry.Path);
@@ -39,6 +41,7 @@ public partial class CustomConfigViewModel : ViewModelBase
     public CustomConfigEntry ToEntry() => new()
     {
         Name = Name,
-        Path = Path
+        Path = Path,
+        LegacyImport = _legacyImport
     };
 }

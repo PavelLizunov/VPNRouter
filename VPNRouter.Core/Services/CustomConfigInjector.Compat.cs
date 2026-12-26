@@ -168,14 +168,14 @@ public static partial class CustomConfigInjector
 
     internal static void ForgetAcceptedImport(Models.CustomConfigEntry removed, IEnumerable<Models.CustomConfigEntry> remaining)
     {
-        var accepted = GetAcceptedImportPath(GetRegisteredImportPath(removed), removed.Name);
+        var accepted = GetAcceptedImportPath(GetRegisteredImportPath(removed), removed.ImportName);
         if (!File.Exists(accepted)) return;
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         foreach (var entry in remaining)
         {
             var registered = GetRegisteredImportPath(entry);
             var source = Path.GetFullPath(Environment.ExpandEnvironmentVariables(registered));
-            if (source.Equals(accepted, comparison) || GetAcceptedImportPath(registered, entry.Name) == accepted) return;
+            if (source.Equals(accepted, comparison) || GetAcceptedImportPath(registered, entry.ImportName) == accepted) return;
         }
         File.Delete(accepted);
     }
