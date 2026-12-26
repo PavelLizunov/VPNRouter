@@ -40,6 +40,14 @@ internal sealed partial class AcceptedTunnelInfo
 
     internal bool UsesAutoGroup { get; }
 
+    // The desktop may decline to publish a removed row after the runtime committed it.
+    // The old choice is a guard for this tunnel only. It never selects a route.
+    internal volatile SubscriptionServerPreference? UnpublishedAutomaticPreference;
+
+    internal SubscriptionServerPreference? AutomaticExitIntent(AppSettings settings) =>
+        MatchesSubscription(settings) && SubscriptionServerPreference.For(settings.App) is { } active && active.IsAutomatic()
+            ? UnpublishedAutomaticPreference ?? active : null;
+
     internal bool MatchesSubscription(AppSettings settings) =>
         !UsesAutoGroup && ConfigMode == "subscribe" &&
         settings.App.ActiveSubscriptionId is { Length: > 0 } feed && Server.FeedId == feed &&

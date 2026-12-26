@@ -50,11 +50,18 @@ public partial class MainWindowViewModel
         if (_disposed || !IsConnected || !ReferenceEquals(tunnel, _engine.AcceptedTunnel)) return;
         RestoreConnectedStatus();
         if (SimpleServerPreference != previous || !previous.IsAutomatic() ||
-            tunnel.AutomaticRoute is not { } accepted || !CanUseAutomaticExit(accepted)) return;
+            tunnel.AutomaticRoute is not { } accepted) return;
         var winners = SubscriptionServers.Where(row => row.SubscriptionId == accepted.FeedId &&
             row.Name == tunnel.Server.Name && SubscriptionEntry.RowKey(row.SourceEntry) == accepted.RowKey).Take(2).ToArray();
-        if (winners is not [var winner] || AutoPickCache(winner) is not { } cache ||
-            !IsAutoPickCacheAvailable(RejectionJournal, cache)) return;
+        if (!CanUseAutomaticExit(accepted) || winners is not [var winner] || AutoPickCache(winner) is not { } cache ||
+            !IsAutoPickCacheAvailable(RejectionJournal, cache))
+        {
+            // A refresh overtook this notification. Keep comparing against the user's
+            // unchanged Auto choice, without saving a row the feed no longer authorizes.
+            tunnel.UnpublishedAutomaticPreference = previous with { };
+            return;
+        }
+        tunnel.UnpublishedAutomaticPreference = null;
         try
         {
             ApplySmartConnectSelection(winner.SourceEntry, winner, previous with

@@ -818,6 +818,39 @@ public partial class MainWindowViewModel
         }
     }
 
+    // The engine owns a detached session. Refresh only newer cache contents from
+    // the same enabled registrations, never pending edits to the connection policy.
+    private async Task RefreshAutomaticExitFeedsAsync(List<SubscriptionEntry> session, CancellationToken ct)
+    {
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_disposed || !IsConnected || !AutoPickSelected || _deferSubscriptionRefreshApply) return;
+            var registered = _settings.App.Subscriptions.ToLookup(feed => feed.Id);
+            var updates = new List<(SubscriptionEntry Target, SubscriptionEntry Source)>();
+            foreach (var feed in session)
+            {
+                if (!feed.Enabled || feed.CacheRejected || string.IsNullOrWhiteSpace(feed.Url) ||
+                    registered[feed.Id].Take(2).ToArray() is not [var fresh] || !fresh.Enabled || fresh.CacheRejected ||
+                    fresh.Url != feed.Url || fresh.LastRefreshedAt is not { } at || feed.LastRefreshedAt >= at ||
+                    fresh.Servers.Count == 0) continue;
+                updates.Add((feed, fresh));
+            }
+            if (updates.Count == 0) return;
+
+            // Resolve and probe on private rows, including their own bound chain hops.
+            var copy = SettingsLoader.Copy(new AppSettings
+            {
+                App = new() { Subscriptions = updates.Select(update => update.Source).ToList() }
+            });
+            foreach (var (update, fresh) in updates.Zip(copy.App.Subscriptions))
+            {
+                update.Target.Servers = fresh.Servers;
+                update.Target.LastRefreshedAt = fresh.LastRefreshedAt;
+                update.Target.LastServerCount = fresh.LastServerCount;
+            }
+        }, DispatcherPriority.Normal, ct);
+    }
+
     internal async Task RefreshSubscriptionSilentAsync()
     {
         if (!IsConnected || _subRefreshCts != null || !SmpCanRefreshSubscriptions ||

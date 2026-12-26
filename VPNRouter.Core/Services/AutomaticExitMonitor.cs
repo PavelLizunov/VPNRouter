@@ -99,13 +99,17 @@ internal sealed class AutomaticExitMonitor(ILogger logger)
     internal static async Task<SubscriptionServerPreference?> FindAlternativeAsync(AppSettings settings,
         Func<VlessServerEntry, CancellationToken, Task<DeepVerifyResult>> verify, CancellationToken ct,
         IReadOnlyDictionary<(string Feed, string Row), long>? rejected = null,
-        Func<AutomaticExitRoutes.Route, bool>? available = null)
+        Func<AutomaticExitRoutes.Route, bool>? available = null,
+        IReadOnlyList<SubscriptionEntry>? candidateFeeds = null)
     {
         var preference = SubscriptionServerPreference.For(settings.App);
         if (preference?.IsAutomatic() != true || preference.Preferred(settings.App) is not { } active) return null;
         ct.ThrowIfCancellationRequested();
+        // The running exit may have disappeared. Never treat the first fresh
+        // candidate as the active exit just because the saved row is missing.
         var activeKey = SubscriptionEntry.AutoSelectOutboundKey(active.Server);
-        var routes = new AutomaticExitRoutes(settings.App.Subscriptions);
+        var feeds = candidateFeeds ?? settings.App.Subscriptions;
+        var routes = new AutomaticExitRoutes(feeds);
         bool IsCurrent(AutomaticExitRoutes.Route? route)
         {
             ct.ThrowIfCancellationRequested();
@@ -113,7 +117,7 @@ internal sealed class AutomaticExitMonitor(ILogger logger)
             ct.ThrowIfCancellationRequested();
             return usable;
         }
-        var batches = preference.Candidates(settings.App.Subscriptions)
+        var batches = preference.Candidates(feeds)
             .Where(row => SubscriptionEntry.AutoSelectOutboundKey(row.Server) != activeKey)
             .Select(row => (row.Feed, row.Server, Route: routes.Find(row.Feed.Id, SubscriptionEntry.RowKey(row.Server))))
             .Where(row => IsCurrent(row.Route))

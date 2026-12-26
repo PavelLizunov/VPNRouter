@@ -1004,6 +1004,8 @@ public sealed class VpnEngineHotReloadLifecycleTests
     [InlineData("confirmed", 4)]
     [InlineData("rollback", 5)]
     [InlineData("route-changed", 4)]
+    [InlineData("unpublished", 4)]
+    [InlineData("old-revoked", 1)]
     [InlineData("pinned", 1)]
     [InlineData("busy", 3)]
     public async Task AutomaticExit_LiveProcessLosesTraffic_RequiresVerifiedReplacement(string scenario, int requests)
@@ -1035,6 +1037,7 @@ public sealed class VpnEngineHotReloadLifecycleTests
             Content = new StringContent(ok ? """{"delay":24}""" : """{"delay":0}""")
         };
         // Initial Apply, both destinations on the old exit, then the installed replacement.
+        var confirmed = scenario is "confirmed" or "unpublished";
         var routeCurrent = true;
         engine.CanUseAutomaticExit = _ => routeCurrent;
         using var handler = new ConfigSanityCheckTests.MockHandler([
@@ -1042,7 +1045,7 @@ public sealed class VpnEngineHotReloadLifecycleTests
             () =>
             {
                 if (scenario == "route-changed") routeCurrent = false;
-                return Delay(scenario is "confirmed" or "route-changed");
+                return Delay(confirmed || scenario == "route-changed");
             }, () => Delay(false)]);
         using var http = new HttpClient(handler);
         var sanityField = typeof(VpnEngine).GetField("_sanityCheck",
@@ -1057,8 +1060,28 @@ public sealed class VpnEngineHotReloadLifecycleTests
         var health = ReadEngineField<HealthMonitor>(engine, "_healthMonitor");
         var captured = ReadEngineField<AppSettings>(engine, "_failoverSettingsContext");
         var live = handles[^1];
+        var expected = captured.App.SubscriptionPreference!;
+        if (scenario is "unpublished" or "old-revoked")
+        {
+            // Only one choice remains. The running exit is absent from the new cache.
+            engine.LaunchJournal = new SubscriptionRejectionJournal(Path.Combine(AppPaths.DataDir, "settings.yaml"));
+            engine.RefreshAutomaticExitFeeds = (feeds, _) =>
+            {
+                var fresh = Assert.Single(feeds);
+                fresh.Servers.RemoveAt(0);
+                fresh.LastRefreshedAt = DateTimeOffset.UnixEpoch.AddDays(1);
+                return Task.CompletedTask;
+            };
+            if (scenario == "unpublished")
+            {
+                var previous = primary.CopyRoute();
+                previous.Server = "10.0.0.3";
+                expected = expected with { RowKey = SubscriptionEntry.RowKey(previous) };
+                selected.UnpublishedAutomaticPreference = expected;
+            }
+        }
         var automatic = true;
-        engine.StillWantsAutomaticExit = _ => automatic;
+        engine.StillWantsAutomaticExit = intent => automatic && intent == expected;
         engine.AutomaticExitUplink = _ => new NicSnapshot("Ethernet", null,
             System.Net.NetworkInformation.NetworkInterfaceType.Ethernet, true, true, null, null);
         var probed = new List<(string, string?)>();
@@ -1066,11 +1089,13 @@ public sealed class VpnEngineHotReloadLifecycleTests
         {
             probed.Add((row.Server, nic));
             if (scenario == "pinned") automatic = false;
+            if (scenario == "old-revoked")
+                engine.LaunchJournal!.RecordEvictions(feed.Url, [feed.LastRefreshedAt], "Hysteria2 pinSHA256");
             return Task.FromResult(new DeepVerifyResult(true, 24, null, null));
         };
         var published = new List<AcceptedTunnelInfo>();
         var rejected = new List<TunnelApplyOutcome>();
-        engine.AutomaticExitChanged += (tunnel, _) => published.Add(tunnel);
+        engine.AutomaticExitChanged += (tunnel, intent) => { Assert.Equal(expected, intent); published.Add(tunnel); };
         engine.AutomaticExitRejected += rejected.Add;
         using var operation = new System.IO.MemoryStream();
         engine.TryBeginAutomaticExitApply = () => scenario == "busy" ? null : operation;
@@ -1084,6 +1109,7 @@ public sealed class VpnEngineHotReloadLifecycleTests
         await health.AutomaticExitChecked!(captured, manager.CaptureRuntimeIdentity(), false, ct);
 
         Assert.Equal((backup.Server, "Ethernet"), Assert.Single(probed));
+        if (scenario == "old-revoked") Assert.True(engine.LaunchJournal!.HasRevokedCache(captured));
         Assert.Equal(requests, handler.Calls);
         Assert.All(handler.Requests, request =>
         {
@@ -1092,8 +1118,8 @@ public sealed class VpnEngineHotReloadLifecycleTests
         });
         Assert.True(health.IsMonitoring(manager));
         Assert.True(engine.HasActiveTunnel);
-        Assert.Equal(scenario is "confirmed" or "rollback" or "route-changed", live.HasExited);
-        Assert.Equal(scenario is "pinned" or "busy", operation.CanRead);
+        Assert.Equal(confirmed || scenario is "rollback" or "route-changed", live.HasExited);
+        Assert.Equal(scenario is "pinned" or "busy" or "old-revoked", operation.CanRead);
         if (scenario is "rollback" or "route-changed")
         {
             Assert.Equal(TunnelApplyOutcome.RolledBack, Assert.Single(rejected));
@@ -1105,7 +1131,7 @@ public sealed class VpnEngineHotReloadLifecycleTests
         }
         else
             Assert.Empty(rejected);
-        if (scenario == "confirmed")
+        if (confirmed)
         {
             var replacement = CurrentMonitor();
             Assert.False(replacement.Record(false, false, 6000));
