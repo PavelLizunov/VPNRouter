@@ -16,6 +16,20 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P1** - 2026-12-26. AUTO-REFRESH at 2d164c57. An unchanged feed refresh can retain desktop rows whose old references AutoPickCache rejects, preventing publication and the next automatic recovery. See phase-stable-2.54.0-2026-12-26.
+- [ ] **P1** - 2026-12-26. AUTO-RETRY at 2d164c57. After all alternate rows fail, Super-strict repeatedly picks the same first rejected row. ResumeAfterApply also recreates the retry delay. See phase-stable-2.54.0-2026-12-26.
+- [ ] **P1** - 2026-12-26. AUTO-PIN at 2d164c57. Saving after browsing the desktop Servers tab can replace a subscription source and clear its pin on exit or background refresh. See phase-stable-2.54.0-2026-12-26.
+- [ ] **P1** - 2026-12-26. ANDROID-PICKER at 2d164c57. A checkbox writes packages before Done commits the new picker mode. A tile restart can use a different routing policy from either complete choice. See phase-stable-2.54.0-2026-12-26.
+- [ ] **P1** - 2026-12-26. ANDROID-TILE at 2d164c57. A tile start restores a saved subscription Auto tunnel without verifying that its chosen server works on the current network. See phase-stable-2.54.0-2026-12-26.
+- [ ] **P1** - 2026-12-26. ANDROID-SWITCH at 2d164c57. The Android picker saves a new server before the service accepts a replacement. A rejected switch can display the wrong live route. See phase-stable-2.54.0-2026-12-26.
+- [ ] **P1** - 2026-12-26. REPORT-USER at 2d164c57. Elevating with a different Windows account can read its consent markers for the interactive user. See phase-stable-2.54.0-2026-12-26.
+- [ ] **P1** - 2026-12-26. REPORT-LIFETIME at 2d164c57. An extra macOS instance can begin a report with stale in-memory consent and submit after a different instance re-enables it. See phase-stable-2.54.0-2026-12-26.
+- [ ] **P1** - 2026-12-26. REPORT-ORIGIN at 2d164c57. A redirected subscription retains its official source URL. Both voluntary features can trust third-party rows. See phase-stable-2.54.0-2026-12-26.
+- [ ] **P1** - 2026-12-26. UPDATE-PIN at 2d164c57. A desktop rollback can discard Hysteria2 server pins on clients older than 2.53.3-r2, including 2.53.2. See phase-stable-2.54.0-2026-12-26.
+- [ ] **P1** - 2026-12-26. UPDATE-CHANNEL at 2d164c57. After a settings reload the desktop updater can retain the previous channel and offer the wrong release. See phase-stable-2.54.0-2026-12-26.
+- [ ] **P1** - 2026-12-26. UPDATE-DEB at 2d164c57. Debian orders the published 2.54.0-r4 package after a bare 2.54.0. The self-updater can also stop VPN before detecting package ownership. See phase-stable-2.54.0-2026-12-26.
+- [ ] **P2** - 2026-12-26. REPORT-INSTRUCTIONS at 2d164c57. PRIVACY.md describes one-click report revocation. The indicator opens a dialog with the off action on desktop and Android. See phase-stable-2.54.0-2026-12-26.
+
 - [x] **P2** - 2026-12-26. Review of #851 v2 found that reranking beyond the eight-probe failover limit changes unverified fallback. A saved paired route can also lose its prior first attempt to an IPv4-only hint. RESOLVED in #851.
 - [x] **P2** - 2026-12-26. In #851 v2 a queued Android refresh captures the old generation before waiting. A failure can leave the preceding request's hint in use. RESOLVED in #851.
 - [x] **P2** - 2026-12-26. In #851 v2 a redirected official request can lose its cookie or stall on the redirect body. A refresh over IPv6 cannot establish the IPv4 provider. RESOLVED in #851.

@@ -1,0 +1,40 @@
+# VPNRouter 2.54.0 release review
+
+Base `2d164c577344a010fd344809ad6b2b9cb4f3d1fe` (r4). The owner requested four
+independent checks and a verified stable release. The previous stable is 2.53.2.
+
+## Why
+
+A green package build cannot establish which subscription or Android policy
+a reconnect will use, whose consent is active or whether a rollback preserves
+server identity. The release must keep those decisions consistent on failures.
+
+## What and how
+
+Use separate changes for desktop Auto and selection, Android routing and
+restoration, voluntary reporting, and safe updates. Track the review in
+[the ledger](OPEN-DEFECTS.md). Preserve manual pins, cancellation, network
+isolation, existing settings and both off-by-default choices. Correct the
+description of disabling reports. No change to the backend or existing tags.
+
+Risk is high for routing and privacy. Keep the previous stable available and
+stop promotion on failure. Revert an offending change through review and issue
+a new candidate. Do not recommend downgrading a profile that needs a newer
+server identity check. APT must order the stable package after existing builds.
+
+## Verification
+
+1. Build pending on the exact accepted revision, including Android.
+2. Run focused behavioral regressions, full suites and platform packaging.
+3. Check version descriptions, consent instructions and release evidence.
+4. Four independent reviews compared 2.53.2 with r4. Recheck the fixes.
+5. Exercise the public builds and updater on WINBRAT, including two cold
+   connection cycles per gate, isolated layouts and HTTPS and UDP probes.
+   Check Android app routing and installation compatibility separately.
+6. No mechanical split. Verify upgrade ordering, rollback and feed behavior.
+
+## Outcome
+
+Pending. The r4 baseline passed 644 focused Windows tests and the shipment
+verifier on WINBRAT. Real provider benefits cannot be inferred from empty
+daily aggregates. Preserve this distinction in the notes.
