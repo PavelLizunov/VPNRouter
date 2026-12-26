@@ -37,6 +37,13 @@ its matrix position and size and rejects an empty or skipped-only run. The
 unnamed remainder runs all new cases by default. The unpinned rollback fixture
 now owns an empty data directory and restores the previous one on every exit.
 
+In the second attempt of 51987784767, four UpdateBackupTests cases also
+stopped at the same protection before reaching the intended move or
+compensation. Run 51993278523 reproduced those four failures and rejected
+the Windows shard. Give each test a separate empty data directory, restore
+the previous path on teardown and preserve the explicit config fixtures for
+the pinned, unreadable, malformed and missing config scenarios.
+
 The control passed 6,297 of 6,351 Windows cases and 6,122 of 6,252 Linux cases.
 The remaining cases were existing skips. Compare the exact per-OS case and
 outcome lists against a control with the same main test tree if main advances.
