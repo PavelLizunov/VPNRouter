@@ -91,6 +91,67 @@ public sealed class MainWindowViewModelConfigModeTests
     [AvaloniaTheory]
     [InlineData(false)]
     [InlineData(true)]
+    public void ImportKeepsOccupiedCopiesAndCanReimportAfterRemoval(bool missingTarget)
+    {
+        var previous = AppPaths.DataDir;
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            AppPaths.OverrideDataDir(folder.FullName);
+            var target = CustomConfigInjector.GetProgramDataPath("vault");
+            var original = Path.Combine(folder.FullName, "active.json");
+            var source = Path.Combine(folder.FullName, "vault.json");
+            var next = CustomConfigInjector.GetProgramDataPath("vault (1)");
+            CustomConfigInjector.WriteImportCopy(next, Original);
+            if (!missingTarget) File.WriteAllText(target, Original);
+            if (!OperatingSystem.IsWindows()) File.CreateSymbolicLink(original, target);
+            else if (missingTarget)
+                CustomConfigInjector.WriteImportCopy(CustomConfigInjector.GetAcceptedImportPath(target, "vault"), Original);
+            else File.WriteAllText(original, Original);
+            File.WriteAllText(source, Incoming);
+            var settings = new AppSettings();
+            settings.App.ConfigMode = "custom";
+            settings.App.CustomConfigs = [new() { Name = "active", Path = original }];
+            var accepted = CustomConfigInjector.GetAcceptedImportPath(original, "active");
+            CustomConfigInjector.WriteImportCopy(accepted, Original);
+            var store = new InMemorySettingsStore();
+            store.Save(settings, AppPaths.ConfigYamlPath);
+            using (var vm = new MainWindowViewModel(store))
+                vm.ImportValidatedCustomConfig(source);
+
+            Assert.Equal(!missingTarget, File.Exists(target));
+            var saved = SettingsLoader.Copy(store.Load(AppPaths.ConfigYamlPath));
+            Assert.Equal("active", saved.App.ActiveCustomConfig);
+            Assert.Equal(Original, File.ReadAllText(VpnEngine.ResolveCustomConfigFiles(saved, preferAccepted: missingTarget).SourcePath));
+            Assert.Equal(Original, File.ReadAllText(accepted));
+            Assert.Equal(Original, File.ReadAllText(next));
+            store.Save(saved, AppPaths.ConfigYamlPath);
+            using var reopened = new MainWindowViewModel(store);
+            var added = Assert.Single(reopened.CustomConfigs, row => !row.IsActive);
+            Assert.Equal("vault (2)", added.Name);
+            reopened.SetActiveCustomConfigCommand.Execute(added);
+            Assert.Equal(Incoming, File.ReadAllText(VpnEngine.ResolveCustomConfigPath(store.Load(AppPaths.ConfigYamlPath))));
+            reopened.SelectedCustomConfig = added;
+            reopened.RemoveCustomConfigCommand.Execute(null);
+            reopened.ImportValidatedCustomConfig(source);
+            Assert.Equal("active", store.Load(AppPaths.ConfigYamlPath).App.ActiveCustomConfig);
+            Assert.Equal(Original, File.ReadAllText(accepted));
+            Assert.Equal("vault (3)", Assert.Single(reopened.CustomConfigs, row => !row.IsActive).Name);
+
+            // A second writer can win the race after the name was chosen.
+            Assert.ThrowsAny<IOException>(() => CustomConfigInjector.CopyToProgramData(source, "vault (1)"));
+            Assert.Equal(Original, File.ReadAllText(next));
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previous);
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void FirstImportActivatesOnlyWithoutALegacyFileAtTheDestination(bool occupied)
     {
         var previous = AppPaths.DataDir;

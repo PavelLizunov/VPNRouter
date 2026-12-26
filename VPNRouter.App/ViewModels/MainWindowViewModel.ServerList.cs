@@ -211,19 +211,42 @@ public partial class MainWindowViewModel
 
     internal void ImportValidatedCustomConfig(string sourcePath)
     {
-        var configName = Path.GetFileNameWithoutExtension(sourcePath);
-        var destination = Path.GetFullPath(CustomConfigInjector.GetProgramDataPath(configName));
-        bool OwnsDestination(string? path) => !string.IsNullOrWhiteSpace(path) &&
-            destination.Equals(Path.GetFullPath(Environment.ExpandEnvironmentVariables(path)), StringComparison.OrdinalIgnoreCase);
-
-        // A display name need not match a registered file or its historical copy.
-        if (OwnsDestination(_settings.App.CustomConfig) ||
-            CustomConfigs.Any(c => string.Equals(c.Name, configName, StringComparison.OrdinalIgnoreCase) ||
-                OwnsDestination(c.Path) ||
-                (!string.IsNullOrEmpty(c.Name) && OwnsDestination(CustomConfigInjector.GetProgramDataPath(c.Name)))))
+        var originalName = Path.GetFileNameWithoutExtension(sourcePath);
+        var names = CustomConfigs.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var registered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Reserve(string? path)
         {
-            StatusText = Strings.ConfigExists(configName);
-            return;
+            if (string.IsNullOrWhiteSpace(path)) return;
+            var file = new FileInfo(Environment.ExpandEnvironmentVariables(path));
+            registered.Add(file.FullName);
+            // A missing target can still belong to a registered link.
+            if (file.LinkTarget != null && file.ResolveLinkTarget(returnFinalTarget: true) is { } target)
+                targets.Add(target.FullName);
+        }
+
+        Reserve(_settings.App.CustomConfig);
+        foreach (var row in CustomConfigs)
+        {
+            Reserve(row.Path);
+            if (!string.IsNullOrEmpty(row.Name)) Reserve(CustomConfigInjector.GetProgramDataPath(row.Name));
+        }
+
+        // Keep a profile's name and its historical recovery path together. A file
+        // left by a removed registration may still be used by another profile.
+        string configName;
+        for (var suffix = 0; ; suffix++)
+        {
+            configName = suffix == 0 ? originalName : $"{originalName} ({suffix})";
+            var destination = Path.GetFullPath(CustomConfigInjector.GetProgramDataPath(configName));
+            if (names.Contains(configName) || registered.Contains(destination))
+            {
+                if (suffix != 0) continue;
+                StatusText = Strings.ConfigExists(configName);
+                return;
+            }
+            if (!targets.Contains(destination) && !Path.Exists(destination) &&
+                !Path.Exists(CustomConfigInjector.GetAcceptedImportPath(destination, configName))) break;
         }
 
         var destPath = CustomConfigInjector.CopyToProgramData(sourcePath, configName);
