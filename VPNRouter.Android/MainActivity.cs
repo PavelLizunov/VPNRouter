@@ -54,6 +54,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     private const string ActionStop = "com.ninitux.vpnrouter.STOP";
     private const string ExtraConfigJson = "config_json";
     private const string ExtraColdStartOnly = "cold_start_only";
+    private const string ExtraMissingGeo = "missing_geo";
     private const string ExtraProbeManagedDnstt = "probe_managed_dnstt";
     private const string ExtraVerifiedNetwork = "verified_network";
     private const string ReasonVerifiedNetworkChanged = "verified-network-changed";
@@ -757,6 +758,10 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
                     if (state != VPNRouter.Core.Services.VpnConnectionState.Connecting)
                         SetIntent(AndroidStorage.HasConfirmedTunnel(), owner, refresh: action != ActionTunnelUp);
                     AndroidApp.RefreshPerAppSelection();
+                    if (action == ActionTunnelUp && context != null && intent?.GetBooleanExtra(ExtraMissingGeo, false) == true &&
+                        state == VpnConnectionState.Connected && ReadTunnelEvent() == owner)
+                        global::Android.Widget.Toast.MakeText(context, Localization.GeoBypassUnavailableWarning,
+                            global::Android.Widget.ToastLength.Long)?.Show();
                     break;
                 case ActionTunnelError:
                     var reason = intent?.GetStringExtra(ExtraErrorMessage);
@@ -1190,8 +1195,12 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             $"AND-CC: ConfigMode={configMode}");
 
         // The service knows whether this queued request will replace an active tunnel.
-        bool coldStartOnly = false;
-        void OnMissingRuleSet(string _) => coldStartOnly = true;
+        var rules = new AndroidGeoDataPreparation();
+        Task PrepareGeoDataAsync() => System.Threading.Tasks.Task.Run(() =>
+            AndroidStorage.IsCurrentUiCommand(command)
+                ? AndroidGeoDataPreparation.PrepareAsync(AndroidStorage.GetBypassRussianTraffic(),
+                    AndroidStorage.GetSuperStrictMode(), ct => new GeoDataDownloader().EnsureGeoFilesAsync(ct))
+                : Task.CompletedTask);
 
         string configJson;
         if (configMode == "custom")
@@ -1207,8 +1216,10 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
 
             try
             {
+                await PrepareGeoDataAsync();
+                if (!AndroidStorage.IsCurrentUiCommand(command)) return;
                 configJson = await System.Threading.Tasks.Task.Run(
-                    () => AndroidConfigBuilder.BuildConfigJsonFromCustom(rawJson, singboxLogPath, OnMissingRuleSet));
+                    () => AndroidConfigBuilder.BuildConfigJsonFromCustom(rawJson, singboxLogPath, rules.OnMissingRuleSet));
                 if (!AndroidStorage.IsCurrentUiCommand(command)) return;
                 global::Android.Util.Log.Info("VpnRouter",
                     $"AND-CC: custom JSON injected ({rawJson.Length} → {configJson.Length} chars)");
@@ -1239,7 +1250,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             }
 
             var customSource = AndroidSubscriptionRefresh.CustomRestoreSource(rawJson);
-            origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, customSource));
+            origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, rules, customSource));
             return;
         }
 
@@ -1321,9 +1332,11 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         string? restoreSource;
         try
         {
+            await PrepareGeoDataAsync();
+            if (!AndroidStorage.IsCurrentUiCommand(command)) return;
             (configJson, restoreSource) = await System.Threading.Tasks.Task.Run(() =>
             {
-                var json = AndroidConfigBuilder.BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet, out var source,
+                var json = AndroidConfigBuilder.BuildConfigJson(entry, singboxLogPath, rules.OnMissingRuleSet, out var source,
                     sources => configSources = sources, captureTarget, command);
                 return (json, source);
             });
@@ -1355,7 +1368,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             return;
         }
 
-        origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly,
+        origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, rules,
             restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources, reportTarget));
     }
 
@@ -1375,7 +1388,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         StartTunnelService(command);
     }
 
-    private void DispatchTunnelStart(string command, string configJson, bool coldStartOnly, string? restoreSource,
+    private void DispatchTunnelStart(string command, string configJson, AndroidGeoDataPreparation rules, string? restoreSource,
         bool probeManagedDnstt = false, AndroidVerifiedNetwork? verifiedNetwork = null, string configSources = "",
         ConnectionReportTarget? reportTarget = null)
     {
@@ -1392,7 +1405,8 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             .SetAction(ActionStart)
             .PutExtra(ExtraConfigJson, configJson)
             .PutExtra(AndroidSubscriptionRefresh.RestoreSourceExtra, restoreSource)
-            .PutExtra(ExtraColdStartOnly, coldStartOnly)
+            .PutExtra(ExtraColdStartOnly, rules.ColdStartOnly)
+            .PutExtra(ExtraMissingGeo, rules.MissingGeo)
             .PutExtra("server_switch", AndroidStorage.IsServerSwitch(command))
             .PutExtra(AndroidStorage.KeySuperStrictMode, AndroidStorage.GetSuperStrictMode())
             .PutExtra(ExtraProbeManagedDnstt, probeManagedDnstt)

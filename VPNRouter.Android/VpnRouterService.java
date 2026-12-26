@@ -78,6 +78,7 @@ public final class VpnRouterService extends VpnService {
     public static final String ACTION_RESTART = "com.ninitux.vpnrouter.RESTART";
     public static final String EXTRA_CONFIG_JSON = "config_json";
     public static final String EXTRA_COLD_START_ONLY = "cold_start_only";
+    private static final String EXTRA_MISSING_GEO = "missing_geo";
     private static final String EXTRA_PROBE_MANAGED_DNSTT = "probe_managed_dnstt";
     private static final String EXTRA_VERIFIED_NETWORK = "verified_network";
     private static final String REASON_VERIFIED_NETWORK_CHANGED = "verified-network-changed";
@@ -115,6 +116,7 @@ public final class VpnRouterService extends VpnService {
     private static final String KEY_LAST_GOOD_SOURCE = "last_good_config_source";
     private static final String EXTRA_RESTORE_SOURCE = "restore_source";
     private static final String KEY_LAST_GOOD_PROBE_MANAGED_DNSTT = "last_good_probe_managed_dnstt";
+    private static final String KEY_LAST_GOOD_MISSING_GEO = "last_good_missing_geo";
     private static final String KEY_LAST_GOOD_PER_APP_MODE = "last_good_per_app_mode";
     private static final String KEY_LAST_GOOD_PER_APP_PACKAGES = "last_good_per_app_packages_lines";
     private static final String KEY_LAST_GOOD_PER_APP_PREFS = "last_good_per_app_source_prefs";
@@ -167,6 +169,7 @@ public final class VpnRouterService extends VpnService {
     private String pendingConfigSources;
     private String pendingRestoreSource;
     private boolean pendingProbeManagedDnstt;
+    private boolean pendingMissingGeo;
     private String pendingPerAppMode;
     private String[] pendingPerAppPackages;
     private String pendingPerAppPrefs;
@@ -520,6 +523,7 @@ public final class VpnRouterService extends VpnService {
             final String cfg = intent.getStringExtra(EXTRA_CONFIG_JSON);
             final String source = intent.getStringExtra(EXTRA_RESTORE_SOURCE);
             final boolean coldStartOnly = intent.getBooleanExtra(EXTRA_COLD_START_ONLY, false);
+            final boolean missingGeo = intent.getBooleanExtra(EXTRA_MISSING_GEO, false);
             final boolean switching = intent.getBooleanExtra("server_switch", false);
             final boolean strictConfig = intent.getBooleanExtra(SUPER_STRICT, false);
             final boolean probeManagedDnstt = intent.getBooleanExtra(EXTRA_PROBE_MANAGED_DNSTT, false);
@@ -540,7 +544,7 @@ public final class VpnRouterService extends VpnService {
                         return;
                     }
                     if (coldStartOnly && commandServer != null) {
-                        reportFailure("config-invalid", true);
+                        reportFailure(missingGeo ? "geo-unavailable" : "config-invalid", true);
                         return;
                     }
                     if (switching) {
@@ -579,6 +583,7 @@ public final class VpnRouterService extends VpnService {
                                 ? prefs.getString(KEY_PREPARED_SOURCES, null) : null;
                         pendingRestoreSource = source;
                         pendingProbeManagedDnstt = probeManagedDnstt;
+                        pendingMissingGeo = missingGeo;
                         pendingPerAppMode = mode;
                         pendingPerAppPackages = packages;
                         pendingPerAppPrefs = sourcePrefs;
@@ -914,7 +919,7 @@ public final class VpnRouterService extends VpnService {
                 liveService = this;
                 writeVpnState(STATE_CONNECTED, null);
                 setTunnelLive(true);
-                broadcastTunnelEvent(new Intent(ACTION_TUNNEL_UP));
+                broadcastTunnelEvent(new Intent(ACTION_TUNNEL_UP).putExtra(EXTRA_MISSING_GEO, pendingMissingGeo));
             })) startStatsPoller();
         } catch (Exception | LinkageError e) {
             retireTunnel();
@@ -1097,6 +1102,7 @@ public final class VpnRouterService extends VpnService {
                 editor.putBoolean("auto_select_best_server", false);
             } else if (!isSourceCurrent(pendingRestoreSource)) {
                 editor.remove(KEY_LAST_GOOD_CONFIG).remove(KEY_LAST_GOOD_SOURCE)
+                        .remove(KEY_LAST_GOOD_MISSING_GEO)
                         .remove(KEY_LAST_GOOD_SOURCES).remove(KEY_LAST_GOOD_REVISION)
                         .remove(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT).remove(KEY_LAST_GOOD_PER_APP_PREFS)
                         .remove(KEY_LAST_GOOD_PER_APP_MODE).remove(KEY_LAST_GOOD_PER_APP_PACKAGES).apply();
@@ -1108,6 +1114,7 @@ public final class VpnRouterService extends VpnService {
             editor.putString(KEY_LAST_GOOD_REVISION, java.util.UUID.randomUUID().toString());
             editor.putString(KEY_LAST_GOOD_SOURCE, pendingRestoreSource);
             editor.putBoolean(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT, pendingProbeManagedDnstt);
+            editor.putBoolean(KEY_LAST_GOOD_MISSING_GEO, pendingMissingGeo);
             editor.putString(KEY_LAST_GOOD_PER_APP_PREFS, pendingPerAppPrefs);
             editor.putString(KEY_LAST_GOOD_PER_APP_MODE,
                     pendingPerAppMode != null ? pendingPerAppMode : "off");
@@ -1171,6 +1178,7 @@ public final class VpnRouterService extends VpnService {
             pendingConfigSources = (String) snapshot.get(KEY_LAST_GOOD_SOURCES);
             Boolean probe = (Boolean) snapshot.get(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT);
             pendingProbeManagedDnstt = probe != null && probe;
+            pendingMissingGeo = Boolean.TRUE.equals(snapshot.get(KEY_LAST_GOOD_MISSING_GEO));
             String savedMode = (String) snapshot.get(KEY_LAST_GOOD_PER_APP_MODE);
             pendingPerAppMode = savedMode == null ? "off" : savedMode;
             String packed = (String) snapshot.get(KEY_LAST_GOOD_PER_APP_PACKAGES);

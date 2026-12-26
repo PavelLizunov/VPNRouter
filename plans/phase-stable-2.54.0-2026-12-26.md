@@ -261,3 +261,24 @@ try to disprove each scenario and check the failure branch as well as recovery.
   Serialize both writes and keep the new row during the wait for the UI.
   Test both channel directions on either side of the commit, the saved
   server, a rejected connection, and the next version list.
+
+### Provision the Android routing lists
+
+- #863 at 0d0407a7 passed all seven jobs, including both test platforms.
+- WINBRAT at merge cf77b24b, isolated negative controls. Preflight 0% CPU,
+  8 cores, 3014 MB free, 379 MB swap, 79 GB disk, no competing tasks or
+  locks, interactive desktop, SDK 10.0.404, Git 2.55.0.windows.3. Eight
+  deliberately disabled guards caused all ten expected assertion failures
+  among 21 cases. The guards cover both Auto pickers, Android command
+  ownership, both reporting consents, redirect trust, Hysteria2 rollback
+  and channel changes. Checked the test report and removed the scratch copy.
+- ANDROID-GEO. Reuse the two existing SagerNet downloads and the native
+  file validation used on desktop. Prepare both files off the UI thread
+  within one time budget on an actual connect. Skip for Super-strict or
+  a disabled rule. Do not send a server, app list or subscription to the
+  download host. Disclose the request and its timing.
+- On network failure allow the existing first connection with a clear
+  warning. Keep a live route intact if the new one cannot honor this
+  setting. Reject a superseded command and distinguish geo from other
+  missing rules. Check the cache and failure paths, CI and the same fresh
+  Android 16 manual switch without disabling the rule.

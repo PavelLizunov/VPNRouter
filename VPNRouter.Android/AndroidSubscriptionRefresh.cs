@@ -54,7 +54,7 @@ internal static class AndroidSubscriptionRefresh
     private static readonly string[] RestoreCacheKeys =
     [
         LastGoodConfig, LastGoodSource, LastGoodSources, LastGoodRevision,
-        "last_good_probe_managed_dnstt", "last_good_per_app_mode",
+        "last_good_probe_managed_dnstt", "last_good_missing_geo", "last_good_per_app_mode",
         "last_good_per_app_packages_lines", "last_good_per_app_source_prefs",
         "last_good_dns_tunnel_domain", "last_good_dns_tunnel_resolvers_lines", "last_good_dns_tunnel_cert",
         "last_good_dns_tunnel_port", "last_good_dns_tunnel_use_system_resolver",

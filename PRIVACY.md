@@ -160,6 +160,13 @@ for each feature.
   is sent beyond a normal HTTPS request.
 - **Subscriptions** — if you add a subscription URL, the server list is fetched
   from that URL (the provider you chose).
+- **Russian traffic bypass** — when this routing option is on, VPNRouter can
+  fetch SagerNet's public lists of Russian domains and IP ranges from
+  `raw.githubusercontent.com` during connection setup. Android enables this
+  option by default and checks for fresh lists after seven days. Super-strict
+  mode skips this download. GitHub sees the request's source IP, which can
+  be your public IP before the VPN connects. These requests contain no
+  subscription link or browsing history.
 - **DeepSeek setup assistant** — when you submit a request, VPNRouter
   authenticates to the official vpnctl endpoint with your saved subscription.
   vpnctl forwards the request text, interface language, connection state and
