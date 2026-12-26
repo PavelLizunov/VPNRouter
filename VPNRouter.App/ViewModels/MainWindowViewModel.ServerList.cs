@@ -190,14 +190,6 @@ public partial class MainWindowViewModel
             var sourcePath = file.TryGetLocalPath();
             if (string.IsNullOrEmpty(sourcePath)) return;
 
-            var configName = Path.GetFileNameWithoutExtension(sourcePath);
-
-            if (CustomConfigs.Any(c => c.Name.Equals(configName, StringComparison.OrdinalIgnoreCase)))
-            {
-                StatusText = Strings.ConfigExists(configName);
-                return;
-            }
-
             var json = await File.ReadAllTextAsync(sourcePath);
             var (isValid, errors) = CustomConfigInjector.Validate(json);
             if (!isValid)
@@ -206,13 +198,7 @@ public partial class MainWindowViewModel
                 return;
             }
 
-            var destPath = CustomConfigInjector.CopyToProgramData(sourcePath, configName);
-            var entry = new CustomConfigEntry { Name = configName, Path = destPath };
-
-            var activated = AddImportedCustomConfig(entry);
-            StatusText = IsRussian
-                ? $"Конфиг \"{configName}\" добавлен" + (activated ? " и активирован" : "")
-                : $"Config \"{configName}\" added" + (activated ? " and activated" : "");
+            ImportValidatedCustomConfig(sourcePath);
         }
         catch (Exception ex)
         {
@@ -223,12 +209,51 @@ public partial class MainWindowViewModel
         }
     }
 
+    internal void ImportValidatedCustomConfig(string sourcePath)
+    {
+        var configName = Path.GetFileNameWithoutExtension(sourcePath);
+        var destination = Path.GetFullPath(CustomConfigInjector.GetProgramDataPath(configName));
+        bool OwnsDestination(string? path) => !string.IsNullOrWhiteSpace(path) &&
+            destination.Equals(Path.GetFullPath(Environment.ExpandEnvironmentVariables(path)), StringComparison.OrdinalIgnoreCase);
+
+        // A display name need not match a registered file or its historical copy.
+        if (OwnsDestination(_settings.App.CustomConfig) ||
+            CustomConfigs.Any(c => string.Equals(c.Name, configName, StringComparison.OrdinalIgnoreCase) ||
+                OwnsDestination(c.Path) ||
+                (!string.IsNullOrEmpty(c.Name) && OwnsDestination(CustomConfigInjector.GetProgramDataPath(c.Name)))))
+        {
+            StatusText = Strings.ConfigExists(configName);
+            return;
+        }
+
+        var destPath = CustomConfigInjector.CopyToProgramData(sourcePath, configName);
+        var activated = AddImportedCustomConfig(new() { Name = configName, Path = destPath });
+        StatusText = IsRussian
+            ? $"Конфиг \"{configName}\" добавлен" + (activated ? " и активирован" : "")
+            : $"Config \"{configName}\" added" + (activated ? " and activated" : "");
+    }
+
     internal bool AddImportedCustomConfig(CustomConfigEntry entry)
     {
         // Importing another file is not permission to replace a configured or live route.
         var activate = !HasCustomProfile && !CanPickSimpleSubscriptionServer && Subscriptions.Count == 0 &&
             Servers.Count == 0 && string.IsNullOrWhiteSpace(_settings.Vless.Server) &&
             !IsConnected && !IsConnecting && !IsApplying && !_isReconnecting;
+
+        // The engine prefers the first named row over custom_config, even with no active name.
+        var legacy = _settings.App.CustomConfig;
+        if (CustomConfigs.Count == 0 && !string.IsNullOrWhiteSpace(legacy))
+        {
+            var name = Path.GetFileNameWithoutExtension(legacy);
+            if (string.IsNullOrWhiteSpace(name)) name = "custom";
+            if (name.Equals(entry.Name, StringComparison.OrdinalIgnoreCase)) name += " (1)";
+            var current = new CustomConfigEntry { Name = name, Path = legacy, LegacyImport = true };
+            CustomConfigs.Add(new CustomConfigViewModel(current, isActive: true));
+            // The path now belongs to this row only. A missing later selection
+            // must not silently fall back to a different route.
+            _settings.App.CustomConfig = string.Empty;
+        }
+
         var vm = new CustomConfigViewModel(entry, CustomConfigs.Count == 0);
         CustomConfigs.Add(vm);
         SelectedCustomConfig = vm;

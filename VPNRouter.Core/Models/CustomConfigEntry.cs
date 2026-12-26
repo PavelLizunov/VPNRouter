@@ -10,4 +10,12 @@ public class CustomConfigEntry
 
     [YamlMember(Alias = "path")]
     public string Path { get; set; } = string.Empty;
+
+    // A display name added to a legacy path must not re-key its accepted copy.
+    [YamlMember(Alias = "legacy_import", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LegacyImport { get; set; }
+
+    [YamlIgnore, JsonIgnore]
+    internal string? ImportName => LegacyImport ? null : Name;
 }
