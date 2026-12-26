@@ -40,7 +40,23 @@ public sealed class SelfRepairTests
         Assert.DoesNotContain(fixture, source);
         Assert.Contains(Convert.ToBase64String(Encoding.UTF8.GetBytes(fixture)), source);
         Assert.DoesNotContain("__APPLICATION_DIR__", source);
+        Assert.DoesNotContain("__REPAIR_VERSION__", source);
+        Assert.Contains("FromBase64String('')", source);
         Assert.Contains(prerelease ? "$prerelease = $true" : "$prerelease = $false", source);
+    }
+
+    [Fact]
+    public void ProtectedRepairBindsTheExactCompatibleReleaseOrRefusesDispatch()
+    {
+        var app = Path.GetFullPath("fixture");
+        var system = Path.GetFullPath("system");
+        var start = SelfRepair.BuildProcessStartInfo(app, true, system, "2.53.3-r2");
+        var source = Encoding.Unicode.GetString(Convert.FromBase64String(start.ArgumentList[5]));
+        Assert.Contains(Convert.ToBase64String(Encoding.UTF8.GetBytes("2.53.3-r2")), source);
+        Assert.DoesNotContain("__REPAIR_VERSION__", source);
+        Assert.Throws<InvalidOperationException>(() => SelfRepair.BuildProcessStartInfo(app, false, system, "2.53.2"));
+        Assert.Throws<InvalidOperationException>(() => SelfRepair.BuildProcessStartInfo(app, false, system, "unknown"));
+        Assert.Throws<InvalidOperationException>(() => SelfRepair.BuildProcessStartInfo(app, false, system, "2.54.0-r0"));
     }
 
     [Theory]

@@ -99,6 +99,66 @@ public sealed class WindowsRollbackRelaunchTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PinnedEmergencyRollbackPreservesBothTreesAndReleasesTheLockForRepair(bool hasLauncher)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && ZapretAutoStrategy.IsRunningAsAdmin(), "Windows administrator rollback fixture");
+        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Rollback pins " + Guid.NewGuid().ToString("N"));
+        var previousData = Core.AppPaths.DataDir;
+        var previousExit = Environment.ExitCode;
+        try
+        {
+            ZapretRuntimeDirectory.PrepareWindowsRoot(root);
+            Core.AppPaths.OverrideDataDir(Directory.CreateDirectory(Path.Combine(root, "data")).FullName);
+            File.WriteAllText(Core.AppPaths.ConfigYamlPath, UpdateBackupTests.PinnedConfig);
+            var live = Directory.CreateDirectory(Path.Combine(root, "app")).FullName;
+            for (var i = 0; i < 5; i++) File.WriteAllText(Path.Combine(live, $"fixture-{i}"), "snapshot");
+            if (hasLauncher) File.Copy(Path.Combine(Environment.SystemDirectory, "where.exe"), Path.Combine(live, "VPNRouter.App.exe"));
+            var snapshot = UpdateBackup.CreateSnapshot(root);
+            Assert.True(snapshot.Success, snapshot.Diagnostic);
+            var generation = UpdateBackup.GetSnapshotGeneration(root);
+            Assert.NotNull(generation);
+            File.WriteAllText(Path.Combine(live, UpdateBackup.FailureMarkerName), "original");
+
+            Assert.False(UpdateBackup.RestoreSnapshot(root).Restored);
+            Assert.False(WindowsRollbackRelaunch.RestoreAndStart(live).Restored);
+            var repairs = 0;
+            Environment.ExitCode = 0;
+            Assert.False(VPNRouter.App.Program.RunInstallHealthCheck(live, () =>
+            {
+                using var held = TryOpenFixtureLock(root);
+                if (held != null) repairs++;
+                throw new IOException("offline");
+            }));
+#if VPNROUTER_BUSINESS
+            Assert.Equal(0, repairs);
+#else
+            Assert.Equal(1, repairs);
+#endif
+            Assert.Equal(1, Environment.ExitCode);
+            File.WriteAllText(Path.Combine(Core.AppPaths.DataDir, "self-repair-marker"), "recent");
+            Environment.ExitCode = 0;
+            var retried = false;
+            Assert.False(VPNRouter.App.Program.RunInstallHealthCheck(live, () => retried = true));
+            Assert.False(retried);
+            Assert.Equal(1, Environment.ExitCode);
+            Assert.False(UpdateBackup.DeleteSnapshot(root, generation!));
+            Assert.Equal(generation, UpdateBackup.GetSnapshotGeneration(root));
+            Assert.Equal("original", UpdateBackup.ReadApplicationFailureMarker(live));
+            Assert.True(File.Exists(Path.Combine(snapshot.SnapshotPath, "fixture-0")));
+            Assert.Equal(UpdateBackupTests.PinnedConfig, File.ReadAllText(Core.AppPaths.ConfigYamlPath));
+            Assert.Empty(Directory.GetFiles(root, "rollback-*.log"));
+        }
+        finally
+        {
+            Environment.ExitCode = previousExit;
+            Core.AppPaths.OverrideDataDir(previousData);
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
     [Fact]
     public void InstalledAppRollsBackAfterItReleasesItsWorkingDirectoryAndImages()
     {
@@ -131,7 +191,8 @@ public sealed class WindowsRollbackRelaunchTests
             File.Copy(Path.Combine(Environment.SystemDirectory, "where.exe"), Path.Combine(backup, "VPNRouter.App.exe"));
             using var app = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(live, "VPNRouter.App.exe"))
             {
-                WorkingDirectory = live, UseShellExecute = false, CreateNoWindow = true
+                WorkingDirectory = live, UseShellExecute = false, CreateNoWindow = true,
+                Environment = { ["ProgramData"] = Path.Combine(root, "fixture-data") }
             });
             Assert.NotNull(app);
             Assert.True(app.WaitForExit(90_000), "Initiating installed App did not exit after handoff.");

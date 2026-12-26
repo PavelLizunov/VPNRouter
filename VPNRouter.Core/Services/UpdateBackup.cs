@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Runtime.Versioning;
 
 namespace VPNRouter.Core.Services;
@@ -62,6 +65,7 @@ public static class UpdateBackup
         public bool OperationInProgress { get; init; }
         public bool RelaunchRejected { get; init; }
         public bool SnapshotExhausted { get; init; }
+        internal bool NeedsCompatibleRepair { get; init; }
     }
 
     public static string? GetSnapshotGeneration(string installDir)
@@ -201,6 +205,79 @@ public static class UpdateBackup
         new(false, busy ? "another snapshot operation is in progress" : $"snapshot operation lock unavailable: {error}")
         { OperationInProgress = busy, RelaunchRejected = !busy };
 
+    // The historical WinForms GUI was a managed apphost. A native trampoline can
+    // coexist with leftover GUI sidecars after an in-place update.
+    internal static bool IsStandaloneGui(string app)
+    {
+        var gui = Path.Combine(app, "VPNRouter.GUI.exe");
+        var assembly = Path.Combine(app, "VPNRouter.GUI.dll");
+        if (!File.Exists(assembly) || !File.Exists(Path.Combine(app, "VPNRouter.GUI.runtimeconfig.json")) ||
+            !string.Equals(FileVersionInfo.GetVersionInfo(gui).OriginalFilename, "VPNRouter.GUI.dll",
+                StringComparison.OrdinalIgnoreCase)) return false;
+        // A single-file compatibility stub can have the same version resource as
+        // a WinForms apphost, but loads its embedded program instead of GUI.dll.
+        using var host = File.OpenRead(gui);
+        using var hostPe = new PEReader(host);
+        var headers = hostPe.PEHeaders;
+        long imageEnd = headers.SectionHeaders.Max(section => (long)section.PointerToRawData + section.SizeOfRawData);
+        if (host.Length != imageEnd)
+        {
+            var signature = headers.PEHeader!.CertificateTableDirectory;
+            if (signature.Size == 0 || signature.RelativeVirtualAddress < imageEnd ||
+                signature.RelativeVirtualAddress - imageEnd >= 8 ||
+                (long)signature.RelativeVirtualAddress + signature.Size != host.Length) return false;
+        }
+        using var stream = File.OpenRead(assembly);
+        using var pe = new PEReader(stream);
+        if (!pe.HasMetadata) return false;
+        var metadata = pe.GetMetadataReader();
+        return metadata.AssemblyReferences.Any(reference =>
+            metadata.StringComparer.Equals(metadata.GetAssemblyReference(reference).Name, "System.Windows.Forms"));
+    }
+
+    // Keep this list in sync with the Windows integrity check in VPNRouter.GUI.
+    // ProductVersion retains the candidate suffix, unlike FileVersion.
+    private static readonly string[] ReleasePayload =
+    [
+        "VPNRouter.App.dll", "VPNRouter.Core.dll", "VPNRouter.CLI.dll", "VPNRouter.Service.dll",
+        "VPNRouter.App.exe", "VPNRouter.CLI.exe", "VPNRouter.Service.exe"
+    ];
+
+    private static string? ReadSnapshotVersion(string directory, Func<string, string?> readProductVersion)
+    {
+        try
+        {
+            if (Directory.Exists(Path.Combine(directory, "_bootstrap")) ||
+                (File.Exists(Path.Combine(directory, "VPNRouter.GUI.exe")) && IsStandaloneGui(directory)))
+                return null;
+
+            string? stamp = null;
+            foreach (var name in ReleasePayload)
+            {
+                var current = readProductVersion(Path.Combine(directory, name));
+                if (string.IsNullOrEmpty(current) || (stamp != null && stamp != current)) return null;
+                stamp = current;
+            }
+
+            if (stamp == null) return null;
+            var plus = stamp.IndexOf('+');
+            if (plus <= 0 || stamp.Length - plus != 41 || !stamp[(plus + 1)..].All(char.IsAsciiHexDigitLower))
+                return null;
+            return stamp[..plus];
+        }
+        catch (Exception) { return null; } // Missing or damaged payload. Never execute it to discover its version.
+    }
+
+    internal static RestoreResult? CheckSnapshotCompatibility(string backup, string configPath,
+        out bool guardConfig, Func<string, string?>? readProductVersion = null)
+    {
+        readProductVersion ??= path => FileVersionInfo.GetVersionInfo(path).ProductVersion;
+        guardConfig = !RollbackConfigCompatibility.IsCompatibleRepairVersion(ReadSnapshotVersion(backup, readProductVersion));
+        if (!guardConfig || !RollbackConfigCompatibility.RequiresHysteriaPinSupport(configPath)) return null;
+        return new(false, "Cannot verify Hysteria2 pin support in the snapshot. Both application trees are retained.")
+            { NeedsCompatibleRepair = true };
+    }
+
     public static RestoreResult RestoreSnapshot(string installDir)
     {
         if (!OperatingSystem.IsWindows()) return RestoreSnapshot(installDir, Directory.Move);
@@ -281,6 +358,10 @@ public static class UpdateBackup
             return new RestoreResult(false,
                 $"snapshot integrity check failed: {ex.Message}");
         }
+
+        // Covers both the direct restore and the synchronous Windows relaunch.
+        if (OperatingSystem.IsWindows() && CheckSnapshotCompatibility(bak, AppPaths.ConfigYamlPath, out _) is { } refusal)
+            return refusal with { RelaunchRejected = true };
 
         var appMovedToStage = false;
         try
@@ -385,7 +466,8 @@ public static class UpdateBackup
             return false;
         }
 
-        if (!Directory.Exists(app)) return false;
+        // A delayed cleanup from a healthy launch must not consume a pending recovery.
+        if (!Directory.Exists(app) || (expectedGeneration != null && HasApplicationFailureMarker(app))) return false;
 
         var ok = true;
         try { if (Directory.Exists(bak)) Directory.Delete(bak, recursive: true); }

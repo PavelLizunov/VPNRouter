@@ -327,3 +327,25 @@ try to disprove each scenario and check the failure branch as well as recovery.
   Limit the lifetime of obsolete rejection records. Check both orderings,
   revocation, cancellation, cache identity, and privacy of the detached
   probes and the saved settings.
+
+### Emergency Windows recovery
+
+- #866, 8de55405, all eleven jobs passed. The merged tree matched the
+  checked revision. Covered replacement of B with C, removal of the former
+  winner and removal after the switch but before publication.
+- EMERGENCY-PIN. Verify saved settings under the update lock before
+  handoff, again after preflight and for direct rollback. If settings are
+  unreadable or include any saved Hysteria2 public key pin, require a
+  consistent release at least 2.53.3-r2. Check all seven managed payload
+  stamps without running the backup. Verified the complete ProductVersion
+  format with the published Windows ZIPs for 2.53.2, 2.53.3-r2 and 2.54.0-r4.
+- Keep both application trees on refusal. Bound repair attempts, carry the
+  exact compatible version through Windows elevation in the encoded
+  command, and pin the native launcher's own release when managed code
+  is unavailable. Preserve normal channel selection for readable unpinned
+  profiles. Test mixed, unknown, legacy, compatible and broken snapshots,
+  repair dispatch, loop suppression, delayed cleanup and lock release.
+- A second instance can still save a profile during the wait for parent
+  exit. Hold a read handle through publication for an older backup and
+  check for a newly created file when none existed. Reproduce the gap
+  with a controlled parent and inert child, retaining both trees on failure.

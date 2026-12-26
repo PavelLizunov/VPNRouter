@@ -19,13 +19,15 @@ function Set-RepairKnownFolders {
 Set-RepairKnownFolders
 Set-Location -LiteralPath $system
 
-function Invoke-AutomaticRepair([string]$applicationDir, [bool]$prerelease, [string]$work, [string]$shell) {
+function Invoke-AutomaticRepair([string]$applicationDir, [bool]$prerelease, [string]$work, [string]$shell, [string]$version = '') {
+    if ($version -and $version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+(?:-r[1-9][0-9]*)?\z') { throw 'Invalid repair version.' }
     $env:TEMP = $env:TMP = $work
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $installer = Join-Path $work 'install.ps1'
     Invoke-WebRequest -Uri 'https://vpn.ninitux.com/install.ps1' -MaximumRedirection 0 -UseBasicParsing -OutFile $installer
     $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $installer, '-Repair', '-RepairApplicationDir', $applicationDir)
-    if ($prerelease) { $arguments += '-Prerelease' }
+    if ($version) { $arguments += @('-Version', $version) }
+    elseif ($prerelease) { $arguments += '-Prerelease' }
     & $shell @arguments
     if ($LASTEXITCODE -ne 0) { throw "The repair installer exited with code $LASTEXITCODE." }
 }
@@ -48,6 +50,8 @@ if (!([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Princip
     exit (Invoke-ElevatedRepair $systemShell $system ([Environment]::GetCommandLineArgs()))
 }
 $appDir = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__APPLICATION_DIR__')).TrimEnd('\')
+# RunAs forwards the encoded command, not the caller's environment.
+$repairVersion = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__REPAIR_VERSION__'))
 $prerelease = __PRERELEASE__
 $programFiles = [IO.DirectoryInfo]::new([Environment]::GetFolderPath('ProgramFiles'))
 if ($programFiles.FullName -notmatch '^[A-Za-z]:\\') { throw 'Cannot resolve protected Program Files.' }
@@ -84,7 +88,7 @@ if (($stage.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !$actual.Are
     throw 'Cannot verify protected repair staging.'
 }
 try {
-    Invoke-AutomaticRepair $appDir $prerelease $work $systemShell
+    Invoke-AutomaticRepair $appDir $prerelease $work $systemShell $repairVersion
 } finally {
     [IO.Directory]::Delete($work, $true)
 }

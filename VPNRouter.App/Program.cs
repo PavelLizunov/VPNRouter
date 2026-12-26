@@ -327,6 +327,9 @@ sealed class Program
                 }
 
                 AppendLaunchDiagnostic("health", $"rollback declined: {rollback.Reason} -- falling back to SelfRepair");
+                // A flat install or a missing snapshot can also need protected repair.
+                var mustRepair = rollback.SnapshotExhausted || rollback.NeedsCompatibleRepair ||
+                    RollbackConfigCompatibility.RequiresHysteriaPinSupport(Core.AppPaths.ConfigYamlPath);
                 var plan = VPNRouter.App.Services.SelfRepair.Plan();
                 if (plan.ShouldRun)
                 {
@@ -336,15 +339,15 @@ sealed class Program
                         startRepair();
                         return false;
                     }
-                    catch (Exception ex) when (rollback.SnapshotExhausted)
+                    catch (Exception ex) when (mustRepair)
                     {
-                        AppendLaunchDiagnostic("health", $"could not start repair after snapshot exhaustion: {ex.Message}");
+                        AppendLaunchDiagnostic("health", $"could not start required repair: {ex.Message}");
                         Environment.ExitCode = 1;
                         return false;
                     }
                 }
                 AppendLaunchDiagnostic("health", $"self-repair declined: {plan.Reason}");
-                if (rollback.SnapshotExhausted)
+                if (mustRepair)
                 {
                     Environment.ExitCode = 1;
                     return false;

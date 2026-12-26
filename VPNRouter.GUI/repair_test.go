@@ -12,8 +12,9 @@ import (
 
 func TestRepairLaunchKeepsDirectoryAsDataAndChannel(t *testing.T) {
 	const dir = "D:\\Apps\\O'Brien & Co % 目标"
-	for _, prerelease := range []bool{false, true} {
-		args := repairArgs(dir, prerelease)
+	for _, version := range []string{"", "2.54.0-r5", "2.54.0"} {
+		prerelease := strings.Contains(version, "-r")
+		args := repairArgs(dir, prerelease, version)
 		if len(args) != 6 || args[4] != "-EncodedCommand" {
 			t.Fatal("unexpected repair arguments")
 		}
@@ -26,6 +27,10 @@ func TestRepairLaunchKeepsDirectoryAsDataAndChannel(t *testing.T) {
 			chars[i] = binary.LittleEndian.Uint16(b[2*i:])
 		}
 		source := string(utf16.Decode(chars))
+		if strings.Contains(source, "__REPAIR_VERSION__") ||
+			!strings.Contains(source, "FromBase64String('"+base64.StdEncoding.EncodeToString([]byte(version))+"')") {
+			t.Fatal("repair version missing from elevation command")
+		}
 		if strings.Contains(source, dir) || !strings.Contains(source, base64.StdEncoding.EncodeToString([]byte(dir))) ||
 			strings.Contains(source, "__APPLICATION_DIR__") || strings.Contains(source, "$prerelease = $true") != prerelease {
 			t.Fatal("repair directory or channel was not bound as data")
