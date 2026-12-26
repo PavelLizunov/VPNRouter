@@ -106,3 +106,26 @@ before stopping the tunnel.
   and settings reloads. Check dpkg ownership before downloading, stopping
   the VPN or installing. Cover old, hidden, unreadable and unpinned profiles,
   channel changes while waiting for a result and owned installations in CI.
+
+### Update verification and Android Auto follow-up
+
+- #856 at 1ccb3f0b passed twelve checks, including the Windows upgrade and
+  full Windows characterization jobs. Linux ran 6,049 passing tests with
+  127 skips and one separate layout check. Leak checks passed on API 28
+  and API 34. Check the actual Debian metadata, APT digest and live Windows
+  upgrade paths again on the tagged builds.
+- On ff195368, choose North from the Auto row, then leave only South up.
+  Connect opened North with no new requests to either relay. Keep the last
+  selected row as a preference, clear its display measurement when scanning
+  and require an independent positive result on every new Auto command.
+  Manual selection, automatic recovery within a command and full service
+  restoration use their existing paths. Repeat the same-network relay tests.
+- Desktop also retains its measurement after a new unsuccessful verification.
+  Its start checks the tunnel separately. Test that the stale first candidate
+  is discarded after a failed scan while preserving reuse of a successful
+  measurement and retry within one click.
+- Reproduced on the Android 16 emulator using the r4 x86_64 CI build as well.
+  One feed fetch, four successful verification requests, then zero live relays.
+  A new scan reported no response from all three, yet Connect displayed
+  Connected with no additional probe. Exercise success, outage and recovery
+  on the same network with a saved Auto choice and a manual pin in tests.

@@ -16,6 +16,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P2** - 2026-12-26. DESKTOP-AUTO-STALE at 947b9403. An unsuccessful explicit Auto rescan leaves a previous positive measurement eligible to bypass the next pre-connect check for up to five minutes. The tunnel still has its own readiness check. See phase-stable-2.54.0-2026-12-26.
 - [ ] **P1** - 2026-12-26. ANDROID-AUTO-STALE at ff195368. The regular Connect button can reuse a previously verified Auto route after a second scan found every server offline. Reproduced on Android 16 with all relays stopped. See phase-stable-2.54.0-2026-12-26.
 - [x] **P1** - 2026-12-26. WIN-REPORT-DIALOG at 2d164c57. Repeated UI Automation invocations of the reports and background probes menu items on WINBRAT can end the app with 0xC0000602 while opening either dialog. No consent changes or active tunnel in the reproducer. Cause and ordinary pointer behavior not established. See phase-stable-2.54.0-2026-12-26. RESOLVED v2.54.0-r5. #854 selects the redirection surface on build 17763. Both dialogs survived 12 opens in one process on WINBRAT.
 - [ ] **P1** - 2026-12-26. AUTO-REFRESH at 2d164c57. An unchanged feed refresh can retain desktop rows whose old references AutoPickCache rejects, preventing publication and the next automatic recovery. See phase-stable-2.54.0-2026-12-26.
@@ -27,9 +28,9 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 - [ ] **P1** - 2026-12-26. REPORT-USER at 2d164c57. Elevating with a different Windows account can read its consent markers for the interactive user. See phase-stable-2.54.0-2026-12-26.
 - [ ] **P1** - 2026-12-26. REPORT-LIFETIME at 2d164c57. An extra macOS instance can begin a report with stale in-memory consent and submit after a different instance re-enables it. See phase-stable-2.54.0-2026-12-26.
 - [ ] **P1** - 2026-12-26. REPORT-ORIGIN at 2d164c57. A redirected subscription retains its official source URL. Both voluntary features can trust third-party rows. See phase-stable-2.54.0-2026-12-26.
-- [ ] **P1** - 2026-12-26. UPDATE-PIN at 2d164c57. A desktop rollback can discard Hysteria2 server pins on clients older than 2.53.3-r2, including 2.53.2. See phase-stable-2.54.0-2026-12-26.
-- [ ] **P1** - 2026-12-26. UPDATE-CHANNEL at 2d164c57. After a settings reload the desktop updater can retain the previous channel and offer the wrong release. See phase-stable-2.54.0-2026-12-26.
-- [ ] **P1** - 2026-12-26. UPDATE-DEB at 2d164c57. Debian orders the published 2.54.0-r4 package after a bare 2.54.0. The self-updater can also stop VPN before detecting package ownership. See phase-stable-2.54.0-2026-12-26.
+- [x] **P1** - 2026-12-26. UPDATE-PIN at 2d164c57. A desktop rollback can discard Hysteria2 server pins on clients older than 2.53.3-r2, including 2.53.2. See phase-stable-2.54.0-2026-12-26. RESOLVED v2.54.0-r5. #856 checks the requested version against saved pins and unreadable settings before handoff.
+- [x] **P1** - 2026-12-26. UPDATE-CHANNEL at 2d164c57. After a settings reload the desktop updater can retain the previous channel and offer the wrong release. See phase-stable-2.54.0-2026-12-26. RESOLVED v2.54.0-r5. #856 uses the current settings and cancels superseded requests even on a round trip between channels.
+- [x] **P1** - 2026-12-26. UPDATE-DEB at 2d164c57. Debian orders the published 2.54.0-r4 package after a bare 2.54.0. The self-updater can also stop VPN before detecting package ownership. See phase-stable-2.54.0-2026-12-26. RESOLVED v2.54.0-r5. #853 fixes dpkg order and #856 checks ownership before download and again before a restart.
 - [ ] **P2** - 2026-12-26. REPORT-INSTRUCTIONS at 2d164c57. PRIVACY.md describes one-click report revocation. The indicator opens a dialog with the off action on desktop and Android. See phase-stable-2.54.0-2026-12-26.
 
 - [x] **P2** - 2026-12-26. Review of #851 v2 found that reranking beyond the eight-probe failover limit changes unverified fallback. A saved paired route can also lose its prior first attempt to an IPv4-only hint. RESOLVED in #851.

@@ -2,6 +2,7 @@ using System.Text.Json;
 using VPNRouter.Android;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
+using VPNRouter.Core.Services;
 
 namespace VPNRouter.Tests;
 
@@ -44,12 +45,7 @@ public sealed class AndroidSimpleHomeSourcesTests
         Assert.Equal(second.Server, home.Selected?.Row.Server);
     }
 
-    [Theory]
-    [InlineData(true, true, "verify")]
-    [InlineData(true, false, "verify")]
-    [InlineData(false, true, "restore")]
-    [InlineData(false, false, null)]
-    public void Tile_reserves_a_fresh_command_and_only_restores_manual_pins(bool auto, bool cached, string? path)
+    private static AndroidSimpleHomeSources SavedChoice(bool auto)
     {
         var feed = Feed("active", "https://example.org/feed", Server("VPN", "a.example"));
         var prefs = new Dictionary<string, string?> { [AndroidSubscriptionRefresh.UiCommand] = "old" };
@@ -58,7 +54,40 @@ public sealed class AndroidSimpleHomeSourcesTests
             {
                 foreach (var entry in changes) prefs[entry.Key] = entry.Value;
             }, JsonSerializerOptions.Default, requireVerifiedSource: auto));
-        var home = AndroidSimpleHomeSources.Read([], [feed], prefs.GetValueOrDefault, JsonSerializerOptions.Default, legacyPin: true);
+        return AndroidSimpleHomeSources.Read([], [feed], prefs.GetValueOrDefault, JsonSerializerOptions.Default, legacyPin: true);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Connect_rechecks_a_saved_auto_winner_after_an_outage_but_preserves_manual_pins(bool auto)
+    {
+        var home = SavedChoice(auto);
+        var uplink = new AndroidVerifiedNetwork(12, 3);
+        int calls = 0;
+        Task<AndroidVerifiedNetwork?> Probe() =>
+            Task.FromResult<AndroidVerifiedNetwork?>(++calls == 2 ? null : uplink);
+
+        var first = await home.VerifyForConnectAsync(Probe);
+        var down = await home.VerifyForConnectAsync(Probe);
+        var recovered = await home.VerifyForConnectAsync(Probe);
+
+        Assert.True(first.Proceed && recovered.Proceed);
+        Assert.Equal(!auto, down.Proceed);
+        Assert.Null(down.Network);
+        Assert.Equal(auto ? uplink : (AndroidVerifiedNetwork?)null, first.Network);
+        Assert.Equal(first.Network, recovered.Network);
+        Assert.Equal(auto ? 3 : 0, calls);
+    }
+
+    [Theory]
+    [InlineData(true, true, "verify")]
+    [InlineData(true, false, "verify")]
+    [InlineData(false, true, "restore")]
+    [InlineData(false, false, null)]
+    public void Tile_reserves_a_fresh_command_and_only_restores_manual_pins(bool auto, bool cached, string? path)
+    {
+        var home = SavedChoice(auto);
         var calls = new List<string>();
         int reservations = 0;
         Assert.Equal(path != null, home.TryStartFromTile(() => cached, requireVerification =>
