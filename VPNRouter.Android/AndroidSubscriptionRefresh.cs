@@ -507,9 +507,13 @@ internal static class AndroidSubscriptionRefresh
 
     internal static bool TrySaveFeedSelection(SubscriptionEntry source, VlessServerEntry row, string? command,
         List<SubscriptionEntry> subscriptions, Func<string, string?> read,
-        Func<IReadOnlyDictionary<string, string?>, bool> commit, JsonSerializerOptions options, bool requireVerifiedSource = false)
+        Func<IReadOnlyDictionary<string, string?>, bool> commit, JsonSerializerOptions options, bool requireVerifiedSource = false,
+        bool hasConfirmedTunnel = false)
     {
         if (command != null && !IsCurrentSelection(command, read)) return false;
+        // The service may have accepted a tunnel while an unreserved picker tap waited for its monitor.
+        // Recheck under that monitor before superseding the start or invalidating its restore config.
+        if (command == null && hasConfirmedTunnel) return false;
         if (IsRetiredRow(row)) throw new RetiredTransportException();
         var feed = subscriptions.FirstOrDefault(s => s != null && s.Id == source.Id && s.Url == source.Url);
         var identity = RowIdentity(row);
