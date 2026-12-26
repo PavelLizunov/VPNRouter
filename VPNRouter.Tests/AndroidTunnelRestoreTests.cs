@@ -42,6 +42,62 @@ public sealed class AndroidTunnelRestoreTests
     }
 
     [Fact]
+    public void SwitchingKeepsTheWorkingPinAndRestoreUntilTheCurrentReplacementIsAccepted()
+    {
+        var a = Row("a.example.invalid");
+        var b = Row("b.example.invalid");
+        var c = Row("c.example.invalid");
+        var feed = Feed("active", FeedUrl, a, b, c);
+        var prefs = new Preferences(feed);
+        prefs.SavePreparedRoute(feed, a);
+        prefs.Values[FeedSelection] = "auto";
+        prefs.Values[UiCommand] = "switch-b";
+        var first = ServerSwitch.Stage("switch-b", feed, b, [feed], prefs.Read, false, Json);
+        Assert.NotNull(first);
+        string? Project(string key) => first.Read(key, prefs.Read);
+        var candidate = ResolveForConnect(first.Command, [], first.Feeds, ReadMode(Project), Project, prefs.Commit, Json);
+        Assert.NotNull(candidate);
+        Assert.Equal(b.Server, candidate.Server);
+        Assert.Equal(first.Source, PreparePool(new VlessConfig(), candidate, [], first.Feeds, ReadMode(Project), Project, Json, false));
+        Assert.True(first.IsCurrent(prefs.Read, false));
+
+        // A refusal before activation has no saved selection or cache to roll back.
+        Assert.Equal(RowIdentity(a), prefs.Read(SelectedFeedRow));
+        Assert.True(HasAutoPickedRow(prefs.Read));
+        Assert.True(prefs.Restorable);
+        prefs.Values[UiCommand] = "switch-c";
+        var next = ServerSwitch.Stage("switch-c", feed, c, [feed], prefs.Read, false, Json);
+        Assert.NotNull(next);
+        Assert.False(first.IsCurrent(prefs.Read, false));
+        Assert.True(next.IsCurrent(prefs.Read, false));
+        prefs.Commit(new Dictionary<string, string?>(next.Changes)
+        {
+            [LastGoodConfig] = "accepted", [LastGoodSource] = next.Source,
+        });
+        Assert.Equal(RowIdentity(c), prefs.Read(SelectedFeedRow));
+        Assert.False(HasAutoPickedRow(prefs.Read));
+        Assert.True(prefs.Restorable);
+        Assert.False(first.IsCurrent(prefs.Read, false));
+    }
+
+    [Theory]
+    [InlineData(ImportRevision)]
+    [InlineData(SupersededSelection)]
+    [InlineData(Subscriptions)]
+    public void SwitchCannotPublishOverAConcurrentSelectionOrRefresh(string key)
+    {
+        var feed = Feed("active", FeedUrl, Row("a.example.invalid"), Row("b.example.invalid"));
+        var prefs = new Preferences(feed);
+        prefs.SavePreparedRoute(feed, feed.Servers[0]);
+        prefs.Values[UiCommand] = "switch";
+        var next = ServerSwitch.Stage("switch", feed, feed.Servers[1], [feed], prefs.Read, false, Json);
+        Assert.NotNull(next);
+        prefs.Values[key] = key == Subscriptions ? "[]" : "switch";
+        Assert.False(next.IsCurrent(prefs.Read, false));
+        Assert.Equal(RowIdentity(feed.Servers[0]), prefs.Read(SelectedFeedRow));
+    }
+
+    [Fact]
     public void SavedFeedRoute_RejectsChangedDetourEvenWhenTheSelectedRowStaysTheSame()
     {
         var row = Row("exit.example.invalid");

@@ -1496,8 +1496,8 @@ public static partial class Strings
     }
 
     public static string PerAppSaveModeHint => Ru
-        ? "Нажмите «Готово», чтобы сохранить режим для следующего подключения."
-        : "Tap Done to save this mode for the next connection.";
+        ? "Нажмите «Готово», чтобы сохранить режим и список приложений для следующего подключения."
+        : "Tap Done to save the mode and app list for the next connection.";
 
     public static string PerAppPickButton => Ru ? "Выбрать приложения…" : "Choose apps…";
 

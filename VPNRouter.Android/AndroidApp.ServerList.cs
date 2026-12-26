@@ -1092,13 +1092,13 @@ public partial class AndroidApp
 
         if (verification == null) CancelAutoPick();
         var activity = MainActivity.Instance;
-        bool reconnect = activity != null && MainActivity.IntendedConnected;
+        bool reconnect = activity != null && (MainActivity.IntendedConnected || AndroidStorage.HasConfirmedTunnel());
         if (reconnect && verification != null) return false;
         var command = reconnect ? ReserveConnectCommand() : connectCommand;
         if (reconnect && command == null) return false;
         try
         {
-            if (!AndroidStorage.SelectSubscriptionServer(source, srv, command, canCommitVerified))
+            if (!AndroidStorage.SelectSubscriptionServer(source, srv, command, canCommitVerified, reconnect))
             {
                 if (verification == null && (command == null || AndroidStorage.IsCurrentUiCommand(command)))
                     ShowMenuFeedback(Localization.TunnelError("config-invalid"));

@@ -50,7 +50,9 @@ public partial class AndroidApp
             var sources = AndroidStorage.ReadSimpleHomeSources();
             if (!sources.AutoPickSelected || currentFeed.Servers?.Any(SubscriptionServerPreference.CanAutoSelect) != true)
                 return default;
-            if (CurrentAutoPickResult() is { } cached) return (null, cached.Network);
+            // A tile tap has no visible, freshly tested selection to confirm.
+            if (!AndroidStorage.RequiresTileVerification(command) && CurrentAutoPickResult() is { } cached)
+                return (null, cached.Network);
             if (!CanRunAutoPick()) return (Strings.SmpAutoPickInterrupted, null);
 
             if (await PickVerifiedServerAsync(home: true, connectCommand: command, feed: currentFeed) is { } verified)
@@ -301,6 +303,12 @@ public partial class AndroidApp
         }
         UpdateZapretChipFromState();
         UpdateConfigSummary();
+        if (connected && owner == MainActivity.ReadServiceEvent() && AndroidStorage.FinishServerSwitch(owner.Command))
+        {
+            RefreshConfigModeUiFromStorage(preserveInputEdit: true);
+            ReloadServerListFromStorage();
+            ScheduleAggregatedServerListRebuild();
+        }
 
         ApplyAdvancedFooterConnectionState(connected);
     }

@@ -189,13 +189,14 @@ public partial class AndroidApp : Avalonia.Application
     private TextBlock? _autostartCardTitleText;
     private TextBlock? _autostartCardSubText;
     private List<AppListLoader.AppEntry> _appPickerCache = new();
-    private HashSet<string> _appPickerSelected = new(System.StringComparer.OrdinalIgnoreCase);
+    private AndroidAppPickerDraft _appPickerDraft = new("off", "include", []);
+    private HashSet<string> _appPickerSelected => _appPickerDraft.Packages;
     private bool _appPickerSystemAppsVisible = false;
     private Avalonia.Controls.Button? _appPickerModeIncludeBtn;
     private Avalonia.Controls.Button? _appPickerModeExcludeBtn;
     private TextBlock? _appPickerModeLabel;
     private TextBlock? _appPickerModeHint;
-    private string _appPickerMode = "include";
+    private string _appPickerMode => _appPickerDraft.Mode;
 
     private string? _advAppsActiveCategoryId;
     private WrapPanel? _advAppsCategoryWrapHost;

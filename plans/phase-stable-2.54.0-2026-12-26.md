@@ -65,3 +65,22 @@ before stopping the tunnel.
   add Calendar, restart before Done. Both apps appeared under Selected only.
   The inverse edit also persisted the partial change. Repeat in both directions
   with and without Done on the fix. These are settings tests, not packet traces.
+
+### Windows dialog verification and Android changes
+
+- #854 at 09026d5c passed seven checks. WINBRAT had 8 CPUs at 4%, 3189 MB
+  free, 705 MB swap in use, 77 GB free disk, SDK 10.0.404 and no competing
+  jobs before publishing the test app, service and CLI. The first mixed
+  trial was rejected and r4 restored. The consistent trial used the same
+  verified r4 launcher and core. At 1% CPU and 3304 MB free it survived 12
+  alternating dialog opens and closes in one process, both JSON previews,
+  Auto, tunnel-only HTTPS and UDP (20/64/512/1200/1392), disconnect and
+  cleanup. All 81 events were clean. Restored public r4 and released the VM.
+- Stage mode changes together with the Android app list until Done. Keep
+  same-mode edits immediate and surface load or write failure. Ignore stale
+  scans. Auto tile requests need a fresh verified network. A switch from a
+  running tunnel keeps the previous selection until the service accepts the
+  proposed replacement. Recheck the command, settings and source on commit.
+- Test the picker, tile planner, switch and supersession in .NET and Java.
+  Run Android compilation and leak checks, then repeat both picker directions
+  in the emulator. Recheck release binaries separately.

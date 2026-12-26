@@ -792,6 +792,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     {
         if (owner.SelectionSuperseded || ReadTunnelEvent() != owner) return;
         AndroidApp.OnManualConnectInterrupted(owner.Command);
+        AndroidStorage.FinishServerSwitch(owner.Command);
         if (AndroidStorage.HasConfirmedTunnel() || (previousActive && owner.Session != null &&
             VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel()))
         {
@@ -852,7 +853,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             return;
         }
         if (ReadTunnelEvent() is not { } requested || !requested.OwnsCommand(command)) return;
-        if (AndroidStorage.HasRetiredSelection())
+        if (AndroidStorage.HasRetiredSelection() && !AndroidStorage.IsServerSwitch(command))
         {
             PresentStartError(Localization.RetiredTransport, command);
             return;
@@ -1178,8 +1179,9 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
                 $"Bug-AND-011: FilesDir failed — {ex.GetType().Name}: {ex.Message}");
         }
 
-        var configMode = AndroidStorage.GetConfigMode();
-        if (AndroidStorage.HasRetiredSelection())
+        var switching = AndroidStorage.IsServerSwitch(command);
+        var configMode = switching ? "subscribe" : AndroidStorage.GetConfigMode();
+        if (AndroidStorage.HasRetiredSelection() && !switching)
         {
             ShowPreparationError(Localization.RetiredTransport);
             return;
@@ -1279,7 +1281,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             {
                 async Task<string?> PrepareSubscriptionAsync()
                 {
-                    if (!IntendedConnected && !VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel() &&
+                    if (!switching && !IntendedConnected && !VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel() &&
                         Avalonia.Application.Current is AndroidApp app)
                     {
                         var (error, network) = await app.PrepareSubscriptionConnectAsync(command);
@@ -1322,7 +1324,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             (configJson, restoreSource) = await System.Threading.Tasks.Task.Run(() =>
             {
                 var json = AndroidConfigBuilder.BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet, out var source,
-                    sources => configSources = sources, captureTarget);
+                    sources => configSources = sources, captureTarget, command);
                 return (json, source);
             });
             if (!AndroidStorage.IsCurrentUiCommand(command)) return;
@@ -1379,12 +1381,19 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     {
         if (!AndroidStorage.IsCurrentUiCommand(command)) return;
 
+        if (AndroidStorage.RequiresTileVerification(command) && verifiedNetwork is not { Handle: > 0 })
+        {
+            PresentStartError(Localization.TunnelError(ReasonVerifiedNetworkChanged), command);
+            return;
+        }
+
         var intent = new Intent()
             .SetClassName(PackageName!, "com.ninitux.vpnrouter.VpnRouterService")
             .SetAction(ActionStart)
             .PutExtra(ExtraConfigJson, configJson)
             .PutExtra(AndroidSubscriptionRefresh.RestoreSourceExtra, restoreSource)
             .PutExtra(ExtraColdStartOnly, coldStartOnly)
+            .PutExtra("server_switch", AndroidStorage.IsServerSwitch(command))
             .PutExtra(AndroidStorage.KeySuperStrictMode, AndroidStorage.GetSuperStrictMode())
             .PutExtra(ExtraProbeManagedDnstt, probeManagedDnstt)
             .PutExtra(AndroidStorage.UiCommandKey, command)

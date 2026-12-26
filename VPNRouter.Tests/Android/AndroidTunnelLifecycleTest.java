@@ -27,6 +27,7 @@ public final class AndroidTunnelLifecycleTest {
         revokedSourceCannotEstablishOrPublish(false);
         revokedSourceCannotEstablishOrPublish(true);
         lateActivationCannotSaveOrPublish();
+        switchMustMatchTheOwnerAndPreparedRoute();
         managedDnsttReadinessWaitsForTheNativeResult();
         onlyTheSessionWithAnOpenDescriptorIsReady();
         lateTunWaitsForMainClose();
@@ -138,8 +139,6 @@ public final class AndroidTunnelLifecycleTest {
         String appPicker = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.PerAppFilter.cs"));
         requireOrdered(appPicker, "var savedOutsideScan = _appPickerSelected", ".Except(_appPickerCache.Select",
                 ".Concat(savedOutsideScan)", "selectedRows.Add(app)", "BuildAppRow(app)");
-        requireOrdered(appPicker, "private Control BuildAppRow(", "_appPickerSelected.Remove(app.PackageName);",
-                "AndroidStorage.SetPerAppPackages(_appPickerSelected);");
         requireOrdered(activity, "() => AndroidStorage.GetActiveServer(command)",
                 "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet,", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;");
         String builder = Files.readString(root.resolve("VPNRouter.Android/AndroidConfigBuilder.cs"));
@@ -436,8 +435,8 @@ public final class AndroidTunnelLifecycleTest {
                 "opening setup must not request consent or connect");
         String storage = Files.readString(android.resolve("AndroidStorage.cs"));
         requireOrdered(storage, "AndroidSubscriptionRefresh.HasRetiredSelection(GetServers(), GetSubscriptions(),",
-                "TryDispatchTileStart(Action<string> dispatch)", "WithCommandPreferences(prefs =>",
-                "if (!CanRestore(prefs)) return false;", "if (BeginUiCommand() is { } command) dispatch(command);");
+                "TryDispatchTileStart(", "WithCommandPreferences(prefs =>", "ReadSimpleHomeSources().TryStartFromTile(",
+                "() => CanRestore(prefs), ReserveUiCommand, dispatch, verify");
         requireOrdered(storage, "RegisterRestoreSourceCheck()", "\"restoreSourceCheck\", \"Ljava/util/concurrent/Callable;\"",
                 "SetStaticObjectField(service, field, RestoreSourceCheck.PeerReference)", "CurrentRestoreSource(");
         requireOrdered(storage, "TryDispatchPreparedConnect(string command, string sources, Action dispatch)",
@@ -491,7 +490,7 @@ public final class AndroidTunnelLifecycleTest {
                 home.indexOf("private void UpdateConfigSummary("));
         requireOrdered(summary, "AndroidStorage.GetPerAppMode()", "AndroidStorage.GetActivePerAppPolicy()",
                 "AndroidStorage.GetPerAppPackages()", "Strings.PerAppPolicySummary(active, savedMode, packages)",
-                "AppListLoader.FindSharedUidPackages(_appPickerMode, packages)",
+                "AppListLoader.FindSharedUidPackages(_appPickerMode,",
                 "_appPickerModeHint.Text =", "PerAppFilterMode.IsSplit(savedMode)",
                 "_homeRoutingSummary!.Text = policy;", "_homeRoutingSummary.IsVisible = active is not null;");
         require(!summary.contains("AndroidStorage.SetPerApp"), "rendering Home must not change the saved app filter");
@@ -705,6 +704,23 @@ public final class AndroidTunnelLifecycleTest {
         release.countDown();
         require(result.get(3, TimeUnit.SECONDS) && calls.get() == 0, "revocation reached TUN establishment");
         require(!start.commit(calls::incrementAndGet) && calls.get() == 0, "revocation reached last-good commit");
+    }
+
+    private static void switchMustMatchTheOwnerAndPreparedRoute() {
+        java.util.Map<String, String> prefs = new java.util.HashMap<>();
+        prefs.put(AndroidTunnelStart.COMMAND, "new");
+        AndroidTunnelStart start = new AndroidTunnelStart(new Object(), prefs::get, () -> true, "new", true);
+        start.bindSwitch("route-b");
+        AtomicInteger changes = new AtomicInteger();
+        require(start.prepareAndClaim(() -> "config", () -> start.acceptsSwitch("old", "route-b"),
+                changes::incrementAndGet) == null, "a stale switch displaced the live session");
+        require(!start.commit(() -> start.acceptsSwitch("new", "route-c"), changes::incrementAndGet),
+                "a different route acquired the prepared selection");
+        require(start.commit(() -> start.acceptsSwitch("new", "route-b"), changes::incrementAndGet),
+                "current switch could not publish");
+        prefs.put(AndroidTunnelStart.COMMAND, "later");
+        require(!start.acceptsSwitch("new", "route-b") && changes.get() == 1,
+                "late switch still owned the selection");
     }
 
     private static void lateActivationCannotSaveOrPublish() throws Exception {

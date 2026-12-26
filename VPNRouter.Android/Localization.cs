@@ -790,6 +790,12 @@ internal static class Localization
     public static string PerAppModeInclude => global::VPNRouter.Core.Localization.Strings.PerAppModeInclude;
     public static string PerAppModeExclude => global::VPNRouter.Core.Localization.Strings.PerAppModeExclude;
     public static string PerAppSaveModeHint => global::VPNRouter.Core.Localization.Strings.PerAppSaveModeHint;
+    public static string PerAppSaveFailed => Ru
+        ? "Не удалось сохранить правила. Нажмите «Готово», чтобы повторить."
+        : "Could not save the app rules. Tap Done to retry.";
+    public static string PerAppLoadFailed => Ru
+        ? "Не удалось загрузить приложения. Откройте вкладку ещё раз."
+        : "Could not load apps. Reopen the tab to retry.";
     public static string PerAppPickButton => global::VPNRouter.Core.Localization.Strings.PerAppPickButton;
     public static string PerAppCount => global::VPNRouter.Core.Localization.Strings.PerAppCount;
     public static string PerAppShowingCount => global::VPNRouter.Core.Localization.Strings.PerAppShowingCount;

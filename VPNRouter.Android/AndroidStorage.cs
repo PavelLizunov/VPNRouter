@@ -79,7 +79,16 @@ public static class AndroidStorage
     internal const string UiCommandKey = AndroidSubscriptionRefresh.UiCommand;
     internal const string StateEventKey = "vpn_state_event";
 
-    internal static string? BeginUiCommand()
+    private const string AutoTileCommand = "vpn_auto_tile_command";
+
+    internal static string? BeginUiCommand() => ReserveUiCommand(false);
+
+    internal static string? BeginTilePermissionCommand() => WithCommandPreferences(_ =>
+        ReserveUiCommand(ReadSimpleHomeSources().AutoPickSelected));
+
+    internal static bool RequiresTileVerification(string command) => GetString(AutoTileCommand) == command;
+
+    private static string? ReserveUiCommand(bool autoTile)
     {
         try
         {
@@ -88,7 +97,11 @@ public static class AndroidStorage
                 string id = Guid.NewGuid().ToString("N");
                 using var editor = prefs.Edit() ?? throw new InvalidOperationException("Preferences unavailable.");
                 editor.PutString(UiCommandKey, id);
+                // The verification requirement must survive activity recreation or VPN consent.
+                if (autoTile) editor.PutString(AutoTileCommand, id);
+                else editor.Remove(AutoTileCommand);
                 editor.Apply();
+                _serverSwitch = null;
                 return id;
             });
         }
@@ -493,10 +506,32 @@ public static class AndroidStorage
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.SaveServerLinks(entries, targetUri, command,
             key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
 
+    // Accessed only under VpnRouterService.class. Never expose an unconfirmed row to Home or restore.
+    private static AndroidSubscriptionRefresh.ServerSwitch? _serverSwitch;
+
+    internal static bool IsServerSwitch(string? command) => WithCommandPreferences(_ =>
+        command != null && _serverSwitch?.Command == command);
+
+    internal static bool FinishServerSwitch(string? command) => WithCommandPreferences(_ =>
+    {
+        if (command == null || _serverSwitch?.Command != command) return false;
+        _serverSwitch = null;
+        return true;
+    });
+
     internal static bool SelectSubscriptionServer(SubscriptionEntry source, VlessServerEntry row, string? command,
-        Func<bool>? canCommitVerified = null) => WithCommandPreferences(prefs =>
+        Func<bool>? canCommitVerified = null, bool reconnect = false) => WithCommandPreferences(prefs =>
     {
         var subscriptions = GetSubscriptions();
+        if (reconnect)
+        {
+            if (command == null || canCommitVerified != null) return false;
+            var staged = AndroidSubscriptionRefresh.ServerSwitch.Stage(command, source, row, subscriptions,
+                key => prefs.GetString(key, null), GetAutoSelectBestServer(), JsonOptions);
+            if (staged == null) return false;
+            _serverSwitch = staged;
+            return true;
+        }
         return AndroidSubscriptionRefresh.TrySaveFeedSelection(source, row, command, subscriptions,
             key => prefs.GetString(key, null), changes => TryCommitStrings(prefs, changes, true, canCommitVerified),
             JsonOptions, requireVerifiedSource: canCommitVerified != null);
@@ -554,21 +589,46 @@ public static class AndroidStorage
         AndroidSubscriptionRefresh.CanRestore(key => prefs.GetString(key, null),
             GetAutoSelectBestServer(), JsonOptions);
 
-    internal static bool TryDispatchTileStart(Action<string> dispatch) =>
-        WithCommandPreferences(prefs =>
-        {
-            if (!CanRestore(prefs)) return false;
-            if (BeginUiCommand() is { } command) dispatch(command);
-            return true;
-        });
+    internal static bool TryDispatchTileStart(Action<string> dispatch, Action<string> verify) =>
+        WithCommandPreferences(prefs => ReadSimpleHomeSources().TryStartFromTile(
+            () => CanRestore(prefs), ReserveUiCommand, dispatch, verify));
 
     private static readonly RestoreCheck RestoreSourceCheck = new();
+    private static readonly SwitchCheck ServerSwitchCheck = new();
 
     internal static void RegisterRestoreSourceCheck()
     {
         var service = AndroidSingBoxRuntime.ServiceClassReference;
         var field = JniEnvironment.StaticFields.GetStaticFieldID(service, "restoreSourceCheck", "Ljava/util/concurrent/Callable;");
         JniEnvironment.StaticFields.SetStaticObjectField(service, field, RestoreSourceCheck.PeerReference);
+        var check = JniEnvironment.StaticFields.GetStaticFieldID(service, "serverSwitchCheck", "Ljava/util/concurrent/Callable;");
+        JniEnvironment.StaticFields.SetStaticObjectField(service, check, ServerSwitchCheck.PeerReference);
+    }
+
+    // The service asks under the same monitor before teardown and at publication. Keep
+    // the selection values inside this process, out of intents and persisted staging keys.
+    private sealed class SwitchCheck : Java.Lang.Object, Java.Util.Concurrent.ICallable
+    {
+        public Java.Lang.Object? Call()
+        {
+            try
+            {
+                return WithCommandPreferences<Java.Lang.Object?>(prefs =>
+                {
+                    var staged = _serverSwitch;
+                    if (staged == null || !staged.IsCurrent(key => prefs.GetString(key, null), GetAutoSelectBestServer()))
+                        return null;
+                    var result = new global::Android.OS.Bundle();
+                    result.PutString(UiCommandKey, staged.Command);
+                    result.PutString(AndroidSubscriptionRefresh.RestoreSourceExtra, staged.Source);
+                    var values = new global::Android.OS.Bundle();
+                    foreach (var (key, value) in staged.Changes) values.PutString(key, value);
+                    result.PutBundle("selection", values);
+                    return result;
+                });
+            }
+            catch (Exception) { return null; }
+        }
     }
 
     private sealed class RestoreCheck : Java.Lang.Object, Java.Util.Concurrent.ICallable
@@ -590,8 +650,15 @@ public static class AndroidStorage
     }
 
     internal static VlessServerEntry? GetActiveServer(string command) =>
-        WithCommandPreferences(prefs => AndroidSubscriptionRefresh.ResolveForConnect(command, GetServers(), GetSubscriptions(),
-            GetConfigMode(), key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
+        WithCommandPreferences(prefs =>
+        {
+            var staged = _serverSwitch?.Command == command ? _serverSwitch : null;
+            string? Stored(string key) => prefs.GetString(key, null);
+            string? Read(string key) => staged == null ? Stored(key) : staged.Read(key, Stored);
+            if (staged != null && !staged.IsCurrent(Stored, GetAutoSelectBestServer())) return null;
+            return AndroidSubscriptionRefresh.ResolveForConnect(command, GetServers(), staged?.Feeds ?? GetSubscriptions(),
+                staged == null ? GetConfigMode() : "subscribe", Read, changes => CommitStrings(prefs, changes), JsonOptions);
+        });
 
     internal static AndroidSubscriptionRefresh.FeedRow? SelectedSubscriptionRow() =>
         WithCommandPreferences(prefs =>
@@ -606,13 +673,18 @@ public static class AndroidStorage
             key => prefs.GetString(key, null), GetSubscriptions, GetDpiBypassMode()));
 
     internal static (string? RestoreSource, Func<SingBoxConfig, string> DescribeSources) PrepareServerPool(
-        VlessConfig config, VlessServerEntry selected, Action<ConnectionReportTarget?>? captureTarget = null) =>
+        VlessConfig config, VlessServerEntry selected, Action<ConnectionReportTarget?>? captureTarget = null,
+        string? command = null) =>
         WithCommandPreferences(prefs =>
         {
-            string? Read(string key) => prefs.GetString(key, null);
-            var subscriptions = GetSubscriptions();
+            var staged = _serverSwitch?.Command == command ? _serverSwitch : null;
+            string? Stored(string key) => prefs.GetString(key, null);
+            string? Read(string key) => staged == null ? Stored(key) : staged.Read(key, Stored);
+            var subscriptions = staged?.Feeds ?? GetSubscriptions();
             var source = AndroidSubscriptionRefresh.PreparePool(config, selected, GetServers(), subscriptions,
-                GetConfigMode(), Read, JsonOptions, GetAutoSelectBestServer());
+                staged == null ? GetConfigMode() : "subscribe", Read, JsonOptions, staged == null && GetAutoSelectBestServer());
+            if (staged != null && (source != staged.Source || !staged.IsCurrent(Stored, GetAutoSelectBestServer())))
+                throw new InvalidOperationException("The selected VPN route changed.");
             return (source, AndroidSubscriptionRefresh.CaptureSources(config.Servers[0], subscriptions, Read, captureTarget));
         });
 
@@ -676,31 +748,35 @@ public static class AndroidStorage
         return new List<string>();
     }
 
-    public static bool SavePerAppSelection(string mode, IEnumerable<string> packages, bool rememberPickerMode = false)
-    {
-        var prefs = Application.Context.GetSharedPreferences(PrefsName, FileCreationMode.Private);
-        using var editor = prefs?.Edit();
-        if (editor is null) return false;
-        editor.PutString(KeyPerAppPackages, JsonSerializer.Serialize(new List<string>(packages), JsonOptions));
-        editor.PutString(KeyPerAppMode, mode);
-        if (rememberPickerMode) editor.PutString(KeyPerAppLastMode, mode);
-        editor.Apply();
-        return true;
-    }
+    internal static AndroidAppPickerDraft ReadAppPickerDraft() => WithCommandPreferences(_ =>
+        new AndroidAppPickerDraft(GetPerAppMode(), GetPerAppLastMode(), GetPerAppPackages()));
 
-    public static bool SetPerAppPackages(IEnumerable<string>? packages)
+    public static bool SavePerAppSelection(string mode, IEnumerable<string> packages, bool rememberPickerMode = false)
     {
         try
         {
-            if (packages is null) return SetString(KeyPerAppPackages, null);
-            var list = new List<string>(packages);
-            var json = JsonSerializer.Serialize(list, JsonOptions);
-            return SetString(KeyPerAppPackages, json);
+            var json = JsonSerializer.Serialize(new List<string>(packages), JsonOptions);
+            return WithCommandPreferences(prefs =>
+            {
+                using var editor = prefs.Edit();
+                using var revert = prefs.Edit();
+                if (editor == null || revert == null) return false;
+                void Set(string key, string value)
+                {
+                    revert.PutString(key, prefs.GetString(key, null));
+                    editor.PutString(key, value);
+                }
+                Set(KeyPerAppPackages, json);
+                Set(KeyPerAppMode, mode);
+                if (rememberPickerMode) Set(KeyPerAppLastMode, mode);
+                // Android changes the in-memory map even when the disk write fails.
+                // Restore it before a service start or a tile can observe a failed save.
+                bool saved = false;
+                try { return saved = editor.Commit(); }
+                finally { if (!saved) revert.Apply(); }
+            });
         }
-        catch
-        {
-            return false;
-        }
+        catch { return false; }
     }
 
     private const string KeyRoutingMode = "routing_mode";
