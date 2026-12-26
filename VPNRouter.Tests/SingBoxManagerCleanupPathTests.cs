@@ -3,7 +3,6 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
@@ -24,24 +23,9 @@ public sealed class SingBoxManagerCleanupPathTests
     [Fact]
     public async Task ConcurrentDispose_ManyThreads_NoExceptionThrown()
     {
-        var mgr = new SingBoxManager(BuildIdleSettings());
+        using var mgr = new SingBoxManager(BuildIdleSettings());
 
-        const int threadCount = 50;
-        using var barrier = new Barrier(threadCount);
-        var tasks = new Task[threadCount];
-
-        for (int i = 0; i < threadCount; i++)
-        {
-            tasks[i] = Task.Run(() =>
-            {
-                barrier.SignalAndWait();
-                mgr.Dispose();
-            }, TestContext.Current.CancellationToken);
-        }
-
-        await Task.WhenAll(tasks);
-
-        mgr.Dispose();
+        await SingBoxManagerConcurrency.RunTogetherAsync(50, mgr.Dispose, TestContext.Current.CancellationToken);
     }
 
     [Fact]

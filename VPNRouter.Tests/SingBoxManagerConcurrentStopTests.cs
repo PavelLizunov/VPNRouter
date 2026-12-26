@@ -1,6 +1,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -28,20 +29,7 @@ public sealed class SingBoxManagerConcurrentStopTests
     {
         using var mgr = new SingBoxManager(BuildIdleSettings());
 
-        const int threadCount = 100;
-        using var barrier = new Barrier(threadCount);
-        var tasks = new Task[threadCount];
-
-        for (int i = 0; i < threadCount; i++)
-        {
-            tasks[i] = Task.Run(() =>
-            {
-                barrier.SignalAndWait();
-                mgr.Stop();
-            }, TestContext.Current.CancellationToken);
-        }
-
-        await Task.WhenAll(tasks);
+        await SingBoxManagerConcurrency.RunTogetherAsync(100, mgr.Stop, TestContext.Current.CancellationToken);
 
         Assert.Equal(SingBoxState.Stopped, mgr.State);
     }
@@ -71,5 +59,36 @@ public sealed class SingBoxManagerConcurrentStopTests
             dir = dir.Parent;
         }
         return Path.Combine((new[] { Environment.CurrentDirectory }).Concat(segments).ToArray());
+    }
+}
+
+internal static class SingBoxManagerConcurrency
+{
+    internal static async Task RunTogetherAsync(int count, Action action, CancellationToken cancellationToken)
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var token = cancellation.Token;
+        using var barrier = new Barrier(count);
+        var tasks = new List<Task>(count);
+        try
+        {
+            // Blocking at the barrier must leave the thread pool free to run other work.
+            for (int i = 0; i < count; i++)
+            {
+                tasks.Add(Task.Factory.StartNew(() =>
+                {
+                    barrier.SignalAndWait(token);
+                    action();
+                }, token, TaskCreationOptions.LongRunning, TaskScheduler.Default));
+            }
+        }
+        catch (Exception ex)
+        {
+            // A failed thread start leaves the barrier short. Unblock and join all earlier workers.
+            cancellation.Cancel();
+            tasks.Add(Task.FromException(ex));
+        }
+
+        await Task.WhenAll(tasks);
     }
 }
