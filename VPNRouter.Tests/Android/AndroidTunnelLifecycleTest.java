@@ -140,17 +140,19 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(appPicker, "var savedOutsideScan = _appPickerSelected", ".Except(_appPickerCache.Select",
                 ".Concat(savedOutsideScan)", "selectedRows.Add(app)", "BuildAppRow(app)");
         requireOrdered(activity, "() => AndroidStorage.GetActiveServer(command)",
-                "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet,", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;");
+                "BuildConfigJson(entry, singboxLogPath, rules.OnMissingRuleSet,", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;");
         String builder = Files.readString(root.resolve("VPNRouter.Android/AndroidConfigBuilder.cs"));
         require(activity.contains("ExtraColdStartOnly = \"cold_start_only\"")
                 && source.contains("EXTRA_COLD_START_ONLY = \"cold_start_only\""), "cold start marker keys differ");
-        requireOrdered(activity, "void OnMissingRuleSet(string _) => coldStartOnly = true;",
-                "BuildConfigJsonFromCustom(rawJson, singboxLogPath, OnMissingRuleSet)",
-                "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly, customSource))",
-                "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet, out var source,",
-                "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, coldStartOnly,",
+        requireOrdered(activity, "var rules = new AndroidGeoDataPreparation();",
+                "await PrepareGeoDataAsync();", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;",
+                "BuildConfigJsonFromCustom(rawJson, singboxLogPath, rules.OnMissingRuleSet)",
+                "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, rules, customSource))",
+                "await PrepareGeoDataAsync();", "if (!AndroidStorage.IsCurrentUiCommand(command)) return;",
+                "BuildConfigJson(entry, singboxLogPath, rules.OnMissingRuleSet, out var source,",
+                "origin.CompletePreparation(ReadTunnelEvent, _ => DispatchTunnelStart(command, configJson, rules,",
                 "restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources, reportTarget)",
-                ".PutExtra(ExtraColdStartOnly, coldStartOnly)");
+                ".PutExtra(ExtraColdStartOnly, rules.ColdStartOnly)", ".PutExtra(ExtraMissingGeo, rules.MissingGeo)");
         String imported = builder.substring(builder.indexOf("internal static string BuildConfigJsonFromCustom("));
         requireOrdered(imported, "CreateAndroidSettings(\"custom\")",
                 "CustomConfigInjector.Inject(rawJson, processNames, settings, onMissingRuleSet)");
@@ -160,7 +162,7 @@ public final class AndroidTunnelLifecycleTest {
                 && builder.contains("CustomConfigInjector.Inject(rawJson, processNames, settings, onMissingRuleSet)"),
                 "Android builder did not propagate rule-set availability");
         requireOrdered(dispatch, "getBooleanExtra(EXTRA_COLD_START_ONLY, false)", "submitCommand(startId,",
-                "if (coldStartOnly && commandServer != null)", "reportFailure(\"config-invalid\", true);",
+                "if (coldStartOnly && commandServer != null)", "reportFailure(missingGeo ? \"geo-unavailable\" : \"config-invalid\", true);",
                 "return;", "startTunnel(() -> prepareTunnelConfig(cfg,", "pendingConfigJson = cfg;");
         require(!dispatch.contains("retireTunnel()"), "service retired the old tunnel during preflight");
         requireOrdered(dispatch, "prefs.contains(KEY_LAST_GOOD_DNS_TUNNEL_DOMAIN)",
@@ -202,7 +204,7 @@ public final class AndroidTunnelLifecycleTest {
                 "if (session != attempt)", "attempt.requireEstablishedTun();",
                 "if (pathMonitor != null && !pathMonitor.verified())", "verifiedNetworkRejected.set(true);",
                 "persistLastGoodConfig();", "liveService = this;",
-                "writeVpnState(STATE_CONNECTED,", "setTunnelLive(true);", "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_UP))");
+                "writeVpnState(STATE_CONNECTED,", "setTunnelLive(true);", "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_UP).putExtra(EXTRA_MISSING_GEO, pendingMissingGeo))");
         requireOrdered(source, "public void onLost(Network network)", "if (this != defaultCallback) return;",
                 "service.session != session", "!last.equals(network)", "monitor.networkChanged(0);",
                 "l.updateDefaultInterface(\"\", -1, false, false)");
@@ -243,7 +245,7 @@ public final class AndroidTunnelLifecycleTest {
         String libbox = Files.readString(root.resolve("VPNRouter.Android/LibboxRuntime.java"));
         require(libbox.contains("options.setCommandServerListenPort(0);"), "Native status socket must remain private");
 
-        requireOrdered(activity, "if (configMode == \"custom\")", "DispatchTunnelStart(command, configJson, coldStartOnly, customSource)",
+        requireOrdered(activity, "if (configMode == \"custom\")", "DispatchTunnelStart(command, configJson, rules, customSource)",
                 "restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources, reportTarget)",
                 ".PutExtra(ExtraProbeManagedDnstt, probeManagedDnstt)");
         requireOrdered(source, "intent.getBooleanExtra(EXTRA_PROBE_MANAGED_DNSTT, false)",
@@ -377,7 +379,7 @@ public final class AndroidTunnelLifecycleTest {
                 "verifiedNetwork = network;", "return error;",
                 "await AndroidSubscriptionRefresh.PrepareAndResolveAsync(PrepareSubscriptionAsync,",
                 "() => AndroidStorage.IsCurrentUiCommand(command)", "() => AndroidStorage.GetActiveServer(command)",
-                "if (resolved is null) return;", "BuildConfigJson(entry, singboxLogPath, OnMissingRuleSet,",
+                "if (resolved is null) return;", "BuildConfigJson(entry, singboxLogPath, rules.OnMissingRuleSet,",
                 "restoreSource, entry.Dnstt is not null, verifiedNetwork, configSources, reportTarget)");
         String refresh = Files.readString(root.resolve("VPNRouter.Android/AndroidSubscriptionRefresh.cs"));
         requireOrdered(refresh, "Task<VlessServerEntry?> PrepareAndResolveAsync(", "var error = await prepare();",
