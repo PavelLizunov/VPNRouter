@@ -1120,6 +1120,115 @@ public sealed class SimpleConnectStatusTests
             button.Classes.Contains("category") && button.Classes.Contains("disclosure") == disclosure &&
             button.DataContext is SimpleServerGroup group && group.Category == category);
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BrowsingServersKeepsThePinnedSourceAcrossSaveQuitAndNextConnect(bool refresh)
+    {
+        var body = $"vless://{Guid.NewGuid():D}@pinned.invalid:443?security=none#Pinned";
+        var feed = new SubscriptionEntry { Url = "https://feed.invalid/pinned", Servers = SubscriptionFetcher.ParseBody(body) };
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.Vless.Servers = [Entry("Separate", "manual.invalid")];
+        using var vm = CreateVm(settings, out var store);
+        vm.ConfirmSimpleServer(Assert.Single(vm.SubscriptionServers));
+        var pin = Assert.IsType<SubscriptionServerPreference>(vm.SimpleServerPreference);
+        vm.ToggleUiModeCommand.Execute(null);
+        vm.SelectedTabIndex = 0;
+        Assert.True(vm.IsVlessMode);
+        if (refresh)
+        {
+            var original = SubscriptionFetcher.Http;
+            var http = new FakeHttpClient().Setup(feed.Url, body);
+            try
+            {
+                vm.IsConnected = true;
+                SubscriptionFetcher.Http = http;
+                await vm.RefreshSubscriptionSilentAsync();
+                Assert.Single(http.SentRequests);
+                Assert.Equal(pin, store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference);
+                vm.IsConnected = false;
+            }
+            finally { SubscriptionFetcher.Http = original; }
+        }
+        Assert.True(vm.TryPrepareQuit());
+        var saved = SettingsLoader.Copy(store.Load(AppPaths.ConfigYamlPath));
+        Assert.Equal("subscribe", saved.App.ConfigMode);
+        Assert.Equal(pin, saved.App.SubscriptionPreference);
+        Assert.Equal("manual.invalid", Assert.Single(saved.Vless.Servers).Server);
+
+        using var reopened = CreateVm(saved, out _);
+        reopened.ToggleUiModeCommand.Execute(null);
+        reopened.SelectedTabIndex = 0;
+        AppSettings? started = null;
+        reopened.SimpleTunnelStart = (snapshot, _, _) =>
+        {
+            started = snapshot;
+            return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+        };
+        await reopened.ToggleConnectionCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("pinned.invalid", Generate(Assert.IsType<AppSettings>(started)).Server.Address);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExplicitConfirmationOfAPreselectedLocalProfileReplacesThePin(bool custom)
+    {
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [new() { Url = "https://feed.invalid/pick", Servers = [Entry("Pinned", "pinned.invalid")] }];
+        settings.Vless.Servers = custom ? [] : [Entry("Local", "manual.invalid")];
+        using var vm = CreateVm(settings, out var store);
+        vm.ConfirmSimpleServer(Assert.Single(vm.SubscriptionServers));
+        vm.ToggleUiModeCommand.Execute(null);
+        vm.SelectedTabIndex = 0;
+        vm.SelectedServerModeIndex = custom ? 1 : 0;
+        Assert.False(vm.AddImportedCustomConfig(new() { Name = "Import", Path = "fixture-import.json" }));
+        Assert.True(store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference?.IsManualPin());
+
+        var page = new ServersPage { DataContext = vm };
+        var window = new Window { Content = page, Width = 520, Height = 800 };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var picker = page.FindControl<ServerPickerListBox>(custom ? "CustomConfigList" : "ServerList")!;
+            var item = Assert.IsType<ListBoxItem>(picker.ContainerFromIndex(0));
+            item.Focus();
+            vm.SaveSettingsFromChild();
+            Assert.True(store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference?.IsManualPin());
+            PressPickerKey(item, Key.Enter);
+            Assert.Null(vm.SimpleServerPreference);
+            Assert.Empty(vm.SmpInput);
+            vm.SelectedTabIndex = 1;
+            vm.SaveSettingsFromChild();
+            var saved = SettingsLoader.Copy(store.Load(AppPaths.ConfigYamlPath));
+            Assert.Null(saved.App.SubscriptionPreference);
+            Assert.Equal(custom ? "custom" : "generated", saved.App.ConfigMode);
+            if (custom) Assert.Equal("Import", saved.App.ActiveCustomConfig);
+            else Assert.Equal("manual.invalid", Generate(saved).Server.Address);
+
+            // A custom profile must still connect on Home after removing the old feed.
+            if (custom) vm.RemoveSubscriptionCommand.Execute(Assert.Single(vm.Subscriptions));
+            vm.ToggleUiModeCommand.Execute(null);
+            AppSettings? started = null;
+            vm.SimpleTunnelStart = (snapshot, _, _) =>
+            {
+                started = snapshot;
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+            };
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
+            var submitted = Assert.IsType<AppSettings>(started);
+            Assert.Equal(saved.App.ConfigMode, submitted.App.ConfigMode);
+            Assert.Null(submitted.App.SubscriptionPreference);
+            if (custom) Assert.Equal("Import", submitted.App.ActiveCustomConfig);
+            else Assert.Equal("manual.invalid", Generate(submitted).Server.Address);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public void ManualServerPickerDisablesTheCrossHostAutoGroup()
     {
@@ -1729,13 +1838,23 @@ public sealed class SimpleConnectStatusTests
         try
         {
             SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, "", statusCode: 503);
+            vm.CategoryProbe = (_, _, _) => Task.FromResult(new DeepVerifyResult(true, 23, null, null));
+            Assert.NotNull(await vm.ConfirmVerifiedServerAsync(ct));
             vm.CategoryProbe = (_, _, _) => Task.FromResult(DeepVerifyResult.Failed("fixture unreachable"));
-            vm.SimpleTunnelStart = (_, _, _) => Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+            Assert.Null(await vm.ConfirmVerifiedServerAsync(ct));
+            Assert.Null(vm.AutoPickResult);
+            var starts = 0;
+            vm.SimpleTunnelStart = (_, _, _) =>
+            {
+                starts++;
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+            };
 
             // 1. Advanced Connect failure updates StatusText instead of sticking on "Finding a working server...".
             vm.ToggleUiModeCommand.Execute(null);
             Assert.False(vm.IsSimpleMode);
             await vm.ToggleConnectionCommand.ExecuteAsync(null).WaitAsync(ct);
+            Assert.Equal(0, starts);
             Assert.False(vm.IsConnected);
             Assert.Equal(Strings.SmpAutoPickFailed, vm.StatusText);
             Assert.Equal(Strings.SmpAutoPickFailed, vm.SmpErrorText);
@@ -1756,6 +1875,7 @@ public sealed class SimpleConnectStatusTests
             await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(ct);
             Dispatcher.UIThread.RunJobs();
             Assert.True(vm.IsConnected);
+            Assert.Equal(1, starts);
             Assert.Equal(Strings.SmpAutoPickWinner(second.Name), detail.Text);
 
             // 3. Removing the previously auto-picked row on reload still resolves an eligible server on Home.
@@ -1809,6 +1929,134 @@ public sealed class SimpleConnectStatusTests
         Assert.False(vm.AutoPickSelected);
         Assert.Equal(first.Server, vm.SelectedSubscriptionServer?.SourceEntry.Server);
         Assert.True(store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference?.IsManualPin());
+    }
+
+    [AvaloniaFact]
+    public async Task UnchangedBackgroundRefreshStillPublishesTwoConsecutiveAutomaticReplacements()
+    {
+        var body = string.Join('\n', new[] { "one", "two", "three" }.Select(host =>
+            $"vless://{Guid.NewGuid():D}@{host}.invalid:443?security=none#Same"));
+        var feed = new SubscriptionEntry
+        {
+            Url = "https://feed.invalid/unchanged", Servers = SubscriptionFetcher.ParseBody(body),
+            LastRefreshedAt = DateTimeOffset.UtcNow.AddDays(-1)
+        };
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = new()
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(feed.Servers[0])
+        };
+        using var vm = CreateVm(settings, out var store);
+        var engine = Engine(vm);
+        var running = vm.CaptureConnectionSettings();
+        VlessServersResolver.Resolve(running);
+        engine.CommitTunnelInfo(Generate(running));
+        vm.IsConnected = true;
+        var before = feed.Servers;
+        var generation = feed.LastRefreshedAt;
+        Assert.Equal(3, running.App.Subscriptions[0].Servers.Count);
+        var originalHttp = SubscriptionFetcher.Http;
+        try
+        {
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, body);
+            await vm.RefreshSubscriptionSilentAsync();
+        }
+        finally { SubscriptionFetcher.Http = originalHttp; }
+
+        Assert.NotSame(before, feed.Servers);
+        Assert.True(feed.LastRefreshedAt > generation);
+        Assert.Equal(before.Select(SubscriptionEntry.RowKey), feed.Servers.Select(SubscriptionEntry.RowKey));
+        foreach (var backup in running.App.Subscriptions[0].Servers.Skip(1))
+        {
+            var previous = running.App.SubscriptionPreference!;
+            Assert.True(engine.StillWantsAutomaticExit!(previous));
+            running.App.SubscriptionPreference = previous with { RowKey = SubscriptionEntry.RowKey(backup) };
+            VlessServersResolver.Resolve(running);
+            var next = Generate(running);
+            Assert.True(engine.CanUseAutomaticExit!(next.AutomaticRoute!));
+            engine.CommitTunnelInfo(next);
+            vm.PublishAutomaticExit(next, previous);
+            Assert.Equal(backup.Server, vm.SelectedSubscriptionServer?.Server);
+            Assert.Equal(running.App.SubscriptionPreference, store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference);
+            Assert.True(engine.StillWantsAutomaticExit!(running.App.SubscriptionPreference));
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("removed")]
+    [InlineData("duplicate")]
+    [InlineData("duplicate-id")]
+    [InlineData("disabled")]
+    [InlineData("rejected")]
+    [InlineData("url")]
+    [InlineData("older")]
+    [InlineData("alternate")]
+    [InlineData("revoked-before-refresh")]
+    [InlineData("revoked-after-refresh")]
+    public void AutomaticReplacementRequiresOneCurrentUnrevokedRoute(string change)
+    {
+        var first = Entry("first", "first.invalid");
+        var backup = ServerUriParser.Parse($"vless://{Guid.NewGuid():D}@second.invalid:443?" +
+            "security=tls&type=grpc&serviceName=mobile&alpn=h2&sni=gw.example#Mobile%20gRPC%20~test");
+        var generation = DateTimeOffset.UtcNow.AddHours(-2);
+        var feed = new SubscriptionEntry
+        {
+            Url = "https://feed.invalid/route", Servers = [first, backup], LastRefreshedAt = generation
+        };
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        var previous = new SubscriptionServerPreference
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(first)
+        };
+        settings.App.SubscriptionPreference = previous;
+        var running = VpnEngine.CopySessionSettings(settings);
+        running.App.SubscriptionPreference = previous with { RowKey = SubscriptionEntry.RowKey(backup) };
+        VlessServersResolver.Resolve(running);
+        var accepted = Generate(running);
+        var route = Assert.IsType<AutomaticExitRoutes.Route>(accepted.AutomaticRoute);
+        feed.LastRefreshedAt = generation.AddHours(1);
+        switch (change)
+        {
+            case "removed": feed.Servers.Remove(backup); break;
+            case "duplicate": feed.Servers.Add(backup.CopyRoute()); break;
+            case "duplicate-id": settings.App.Subscriptions.Add(new() { Id = feed.Id, Url = feed.Url + "/other" }); break;
+            case "disabled": feed.Enabled = false; break;
+            case "rejected": feed.CacheRejected = true; break;
+            case "url": feed.Url += "/other"; break;
+            case "older": feed.LastRefreshedAt = generation.AddMinutes(-1); break;
+            case "alternate":
+                backup.DirectIpv6 = "2001:db8::11";
+                Assert.Equal(route.RowKey, SubscriptionEntry.RowKey(backup));
+                break;
+        }
+
+        using var vm = CreateVm(settings, out var store);
+        var engine = Engine(vm);
+        var temporary = Directory.CreateTempSubdirectory("vpnrouter-replacement-");
+        try
+        {
+            if (change.StartsWith("revoked-", StringComparison.Ordinal))
+            {
+                var journal = new SubscriptionRejectionJournal(Path.Combine(temporary.FullName, "config.yaml"));
+                vm.OverrideRejectionJournal = journal;
+                journal.RecordEvictions(feed.Url, [change == "revoked-before-refresh" ? generation : feed.LastRefreshedAt],
+                    "Hysteria2 pinSHA256");
+            }
+            engine.CommitTunnelInfo(accepted);
+            vm.IsConnected = true;
+            var selected = vm.SelectedSubscriptionServer;
+            var saves = store.SaveCount;
+            Assert.False(engine.CanUseAutomaticExit!(route));
+            vm.PublishAutomaticExit(accepted, previous);
+            Assert.Equal(saves, store.SaveCount);
+            Assert.Equal(previous, vm.SimpleServerPreference);
+            Assert.Same(selected, vm.SelectedSubscriptionServer);
+        }
+        finally { temporary.Delete(recursive: true); }
     }
 
     [AvaloniaFact]

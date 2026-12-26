@@ -129,3 +129,24 @@ before stopping the tunnel.
   A new scan reported no response from all three, yet Connect displayed
   Connected with no additional probe. Exercise success, outage and recovery
   on the same network with a saved Auto choice and a manual pin in tests.
+
+### Android outage evidence and desktop changes
+
+- #857 at c2e892b0 passed all eleven checks. The Windows run had 6,221
+  passes with 54 skips, Linux 6,051 passes with 127 skips before its layout
+  check. The x86_64 Android 16 app checked all three offline candidates
+  after the rescan, showed the failure and never started a tunnel. Restoring
+  only South produced two HTTPS probes to South and a connected tunnel.
+  Switching availability from South to North between scan and Connect led
+  to two probes through North and the correct selection. The feed did not
+  refresh in between. A manual North pin bypassed Auto. A delayed request
+  cancelled during the first probe left the tunnel stopped after the timeout.
+- Desktop changes should compare an immutable route, feed registration and
+  hop against current settings on refresh. Preserve retry timing on rollback,
+  prioritize new alternatives before rejected ones and check cancellation
+  before publication. Separate browsing from explicitly confirming a source.
+  Include the failed rescan case alongside the positive-reuse coverage.
+- AUTO-PIN also covers importing a JSON profile while a different source
+  is selected. Adding a file must keep the current connection and pin.
+  Only the first profile on an empty setup can become the source by default.
+  Confirming a highlighted profile must still switch to it.

@@ -174,7 +174,7 @@
           RowDefinitions="*,Auto"
           Margin="10,8,10,4">
       <Grid Grid.Row="0">
-        <ListBox ItemsSource="{Binding CustomConfigs}"
+        <icons:ServerPickerListBox x:Name="CustomConfigList" ItemsSource="{Binding CustomConfigs}"
                  SelectedItem="{Binding SelectedCustomConfig}"
                  BorderBrush="{DynamicResource BorderSubtleBrush}"
                  BorderThickness="1"
@@ -182,12 +182,12 @@
                  Background="{DynamicResource SurfaceBaseBrush}"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  ScrollViewer.VerticalScrollBarVisibility="Auto">
-          <ListBox.ItemsPanel>
+          <icons:ServerPickerListBox.ItemsPanel>
             <ItemsPanelTemplate>
               <VirtualizingStackPanel/>
             </ItemsPanelTemplate>
-          </ListBox.ItemsPanel>
-          <ListBox.ItemTemplate>
+          </icons:ServerPickerListBox.ItemsPanel>
+          <icons:ServerPickerListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:CustomConfigViewModel">
               <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
                 <TextBlock Grid.Column="0" icons:PictogramText.Icons="status" icons:PictogramText.Text="●" Foreground="{DynamicResource SuccessSolidBrush}"
@@ -207,8 +207,8 @@
                            Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
               </Grid>
             </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
+          </icons:ServerPickerListBox.ItemTemplate>
+        </icons:ServerPickerListBox>
 
         <StackPanel HorizontalAlignment="Center"
                     VerticalAlignment="Center"

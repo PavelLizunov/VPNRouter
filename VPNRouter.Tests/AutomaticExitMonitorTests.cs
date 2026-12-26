@@ -85,6 +85,84 @@ public sealed class AutomaticExitMonitorTests
     }
 
     [Fact]
+    public void AutomaticRouteRequiresTheSameUniqueHopEvenWhenTheExitKeyIsUnchanged()
+    {
+        var key = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var exit = VlessUriParser.Parse($"vless://{Guid.NewGuid():D}@192.0.2.1:443?security=reality&type=tcp&pbk={key}" +
+            "&sid=1234&sni=edge.example&detour=hop&outbound=exit#North%20VLESS%20~test");
+        exit.DirectIpv6 = "2001:db8::11";
+        var hop = VlessUriParser.Parse($"vless://{Guid.NewGuid():D}@192.0.2.2:443?security=none&outbound=hop#Entry");
+        var settings = new AppSettings();
+        var feed = new SubscriptionEntry { Servers = [exit, hop] };
+        settings.App.Subscriptions = [feed];
+        DualStackRoutes.BindHops(feed.Servers);
+        Assert.Same(hop, exit.PairHop);
+        var rowKey = SubscriptionEntry.RowKey(exit);
+        AutomaticExitRoutes.Route? Find(AppSettings current) =>
+            new AutomaticExitRoutes(current.App.Subscriptions).Find(feed.Id, rowKey);
+        var accepted = Assert.IsType<AutomaticExitRoutes.Route>(Find(settings));
+        var copy = SettingsLoader.Copy(settings);
+        Assert.True(accepted.Matches(Assert.IsType<AutomaticExitRoutes.Route>(Find(copy))));
+        var rows = copy.App.Subscriptions[0].Servers;
+        rows[1].Server = "192.0.2.3";
+        Assert.Equal(rowKey, SubscriptionEntry.RowKey(rows[0]));
+        Assert.False(accepted.Matches(Assert.IsType<AutomaticExitRoutes.Route>(Find(copy))));
+        rows.Add(rows[1].CopyRoute());
+        Assert.Null(Find(copy));
+    }
+
+    [Fact]
+    public async Task SuccessfulProbeCannotReturnARouteRemovedWhileCheckingIt()
+    {
+        var settings = Fixture();
+        var feed = settings.App.Subscriptions[^1];
+        feed.Servers = [feed.Servers[0], feed.Servers[^1]];
+        var current = true;
+        var choice = await AutomaticExitMonitor.FindAlternativeAsync(settings, (_, _) =>
+        {
+            current = false;
+            return Task.FromResult(new DeepVerifyResult(true, 25, null, null));
+        }, TestContext.Current.CancellationToken, available: _ => current);
+        Assert.False(current);
+        Assert.Null(choice);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetriesEveryExitInOrderAfterTheWholePoolWasRejected(bool superStrict)
+    {
+        var settings = Fixture();
+        settings.App.SuperStrictMode = superStrict;
+        var feed = settings.App.Subscriptions[^1];
+        feed.Servers = [feed.Servers[0], feed.Servers[2], feed.Servers[^1]];
+        var rejected = new Dictionary<(string Feed, string Row), long>();
+        long order = 0;
+        var probed = new ConcurrentBag<VlessServerEntry>();
+        Task<SubscriptionServerPreference?> Next(CancellationToken ct) =>
+            AutomaticExitMonitor.FindAlternativeAsync(settings, (server, _) =>
+            {
+                probed.Add(server);
+                return Task.FromResult(new DeepVerifyResult(true, 25, null, null));
+            }, ct, rejected);
+
+        // The first two probes can race. Seed the first rejected replacement.
+        rejected[(feed.Id, SubscriptionEntry.RowKey(feed.Servers[1]))] = ++order;
+        foreach (var index in new[] { 2, 1, 2 })
+        {
+            var choice = Assert.IsType<SubscriptionServerPreference>(await Next(TestContext.Current.CancellationToken));
+            Assert.Same(feed.Servers[index], choice.Preferred(settings.App)?.Server);
+            if (superStrict) Assert.Empty(probed);
+            else Assert.Same(feed.Servers[index], Assert.Single(probed));
+            probed.Clear();
+            rejected[(choice.FeedId!, choice.RowKey!)] = ++order;
+        }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Next(new CancellationToken(canceled: true)));
+        Assert.Same(feed.Servers[0], settings.App.SubscriptionPreference!.Preferred(settings.App)?.Server);
+    }
+
+    [Fact]
     public async Task StopDiscardsLateSuccessAndAllDeadNeverPicksBlindly()
     {
         var settings = Fixture();

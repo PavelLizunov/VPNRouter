@@ -531,17 +531,13 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
         var saved = SettingsLoader.Copy(store.Load(AppPaths.ConfigYamlPath));
         Assert.Equal(new[] { submittedFeed.Id, editedFeed.Id }, saved.App.Subscriptions.Select(feed => feed.Id));
         Assert.All(saved.App.Subscriptions, feed => Assert.True(feed.Enabled));
-        Assert.Equal(leaveManualEditorOpen ? "generated" : "subscribe", saved.App.ConfigMode);
+        // Looking at the manual editor never confirmed a replacement for the selected detour.
+        Assert.Equal("subscribe", saved.App.ConfigMode);
         Assert.Equal(editedFeed.Id, saved.App.ActiveSubscriptionId);
         Assert.Equal(SubscriptionEntry.RowKey(chained), saved.App.ActiveSubscriptionRow);
         store.Save(saved, AppPaths.ConfigYamlPath);
         using var reopened = CreateVm(store);
-        if (leaveManualEditorOpen)
-        {
-            Assert.Empty(reopened.SmpInput);
-            reopened.SmpInput = NextFeed;
-        }
-        else Assert.Equal(NextFeed, reopened.SmpInput);
+        Assert.Equal(NextFeed, reopened.SmpInput);
         Assert.Equal(editedFeed.Id, reopened.SelectedSubscriptionServer?.SubscriptionId);
         Assert.Equal("fixture-hop", reopened.SelectedSubscriptionServer?.SourceEntry.DetourVia);
         reopened.SimpleProbe = (rows, _) => Task.FromResult(rows.Select(row => new ServerLiveness(row, true, 1)).ToList());

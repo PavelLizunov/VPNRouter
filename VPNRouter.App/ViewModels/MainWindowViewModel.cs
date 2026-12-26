@@ -208,11 +208,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             value, IsVlessMode, IsSubscribeMode, SelectedServerModeIndex);
         if (value == 0)
         {
-            IsVlessMode = true;
             IsSubscribeMode = false;
-            var hasManual = Servers.Count > 0;
-            var hasCustom = CustomConfigs.Count > 0;
-            var desiredSubTab = (hasManual || !hasCustom) ? 0 : 1;
+            var desiredSubTab = PreferredServerTab();
+            IsVlessMode = desiredSubTab == 0;
             if (SelectedServerModeIndex != desiredSubTab)
             {
                 _logger.Information(
@@ -409,7 +407,6 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             "[VM] OnSelectedServerModeIndexChanged value={V} (was IsVlessMode={IV}, IsSubscribeMode={IS})",
             value, IsVlessMode, IsSubscribeMode);
         IsVlessMode = value == 0;
-        SaveSettings();
     }
 
     [ObservableProperty] private string _readModeDirectHeader = string.Empty;
@@ -549,6 +546,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         _engine.SuperStrictStateChanged += OnEngineSuperStrictStateChanged;
         _engine.Connected += OnEngineConnected;
         _engine.StillWantsAutomaticExit = preference => !_disposed && SimpleServerPreference == preference;
+        _engine.CanUseAutomaticExit = CanUseAutomaticExit;
         _engine.AutomaticExitChanged += OnAutomaticExitChanged;
         _engine.AutomaticExitRestored += OnAutomaticExitRestored;
         if (OperatingSystem.IsWindows()) _engine.ExitCheckUnverified += OnExitCheckUnverified;
@@ -979,6 +977,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             _engine.AutomaticExitChanged -= OnAutomaticExitChanged;
             _engine.AutomaticExitRestored -= OnAutomaticExitRestored;
             _engine.StillWantsAutomaticExit = _ => false;
+            _engine.CanUseAutomaticExit = _ => false;
             _engine.AutoFailoverTriggered -= OnAutoFailoverMessage;
             _engine.TrueSplitEngagedChanged -= OnTrueSplitEngagedChanged;
             _engine.TrueSplitStateChanged -= OnTrueSplitStateChanged;

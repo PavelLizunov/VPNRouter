@@ -45,6 +45,7 @@ public partial class MainWindowViewModel
             var id = previous?.SubscriptionId ?? _settings.App.ActiveSubscriptionId;
             var name = previous?.Name ?? _settings.App.ActiveSubscriptionServer;
             var key = previous == null ? _settings.App.ActiveSubscriptionRow : SubscriptionEntry.RowKey(previous.SourceEntry);
+            RefreshAutomaticExitRoutes();
             var enabled = Subscriptions.Where(s => s.Enabled).ToList();
             var source = enabled.FirstOrDefault(s => s.Id == id);
             var entries = enabled.SelectMany(s => s.UnderlyingEntry.Servers).Where(row => !row.IsRetiredDnsTunnel());
@@ -127,6 +128,7 @@ public partial class MainWindowViewModel
         NewSubName = string.Empty;
         NewSubUrl = string.Empty;
 
+        _settings.App.ConfigMode = "subscribe";
         if (!IsSubscribeMode)
         {
             IsSubscribeMode = true;
@@ -326,11 +328,15 @@ public partial class MainWindowViewModel
         }
 
         var sameSelection = ReferenceEquals(previous, SelectedSubscriptionServer);
-        var shown = SubscriptionServers.Select(row => (row.SubscriptionId, SubscriptionEntry.RowKey(row.SourceEntry)));
+        // RowKey intentionally omits the direct IPv6 alternative. Rebuild if it changed,
+        // otherwise an old view would still describe the previous route.
+        var shown = SubscriptionServers.Select(row =>
+            (row.SubscriptionId, SubscriptionEntry.RowKey(row.SourceEntry), row.SourceEntry.DirectIpv6));
         var refreshed = Subscriptions.Where(s => s.Enabled).SelectMany(s =>
             s.UnderlyingEntry.Servers.Where(row => !row.IsRetiredDnsTunnel())
-                .Select(row => ((string?)s.Id, SubscriptionEntry.RowKey(row))));
+                .Select(row => ((string?)s.Id, SubscriptionEntry.RowKey(row), row.DirectIpv6)));
         if (!shown.SequenceEqual(refreshed)) RebuildSubscriptionPool();
+        else RefreshAutomaticExitRoutes();
         if (!_deferSubscriptionRefreshApply) SaveSettings();
         else RefreshBackgroundProbeConfigSnapshot();
         if (generatedGrant != null)
@@ -343,7 +349,7 @@ public partial class MainWindowViewModel
         var selectableAfter = SmpSelectableServerCount;
         var routeChanged = sameSelection && previousRoute != null && previousRoute != SelectedSubscriptionRoute();
         var willReconnect = routeChanged && !_deferSubscriptionRefreshApply &&
-            generation == _connectionGeneration && IsConnected && IsSubscribeMode &&
+            generation == _connectionGeneration && IsConnected && IsSubscribeConfig(_settings.App.ConfigMode) &&
             !IsConnecting && !IsApplying && !_isReconnecting;
 
         SubscriptionRefreshFeedbackKind resultKind;
@@ -351,7 +357,7 @@ public partial class MainWindowViewModel
             resultKind = selectableAfter > 0 ? SubscriptionRefreshFeedbackKind.FailedCached : SubscriptionRefreshFeedbackKind.FailedEmpty;
         else if (succeededCount < targets.Count)
             resultKind = SubscriptionRefreshFeedbackKind.PartialFailure;
-        else if (IsConnected && IsSubscribeMode)
+        else if (IsConnected && IsSubscribeConfig(_settings.App.ConfigMode))
             resultKind = !willReconnect
                 ? SubscriptionRefreshFeedbackKind.UpdatedConnectedUnchanged
                 : IsServiceManagedVpn
@@ -374,7 +380,7 @@ public partial class MainWindowViewModel
 
         var name = SelectedSubscriptionServer?.Name ?? "subscription";
         if (SubscriptionRefreshReconnect is { } reconnect) await reconnect(name);
-        else await ReconnectAsync(name, ReconnectIntent.Subscription);
+        else await ReconnectAsync(name, ReconnectIntent.Follow);
     }
 
     private Task<SubscriptionCacheUpdate[]> FetchSubscriptionRowsAsync(List<SubscriptionViewModel> rows, CancellationToken ct,
