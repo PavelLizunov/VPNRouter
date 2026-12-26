@@ -18,6 +18,15 @@ public partial class VpnEngine
     private readonly Dictionary<(string Feed, string Row), long> _rejectedAutomaticRows = new();
     private long _automaticRejectionOrder;
 
+    private Func<bool>? RestartAdmission(Func<bool>? journal, AcceptedTunnelInfo tunnel, AppSettings settings)
+    {
+        if (CanUseAutomaticExit == null || tunnel.AutomaticExitIntent(settings) == null) return journal;
+        // A normal refresh can withdraw this exact route without revoking the
+        // entire cache. Recheck the accepted route, not the last UI selection.
+        var route = tunnel.AutomaticRoute;
+        return CombineAdmission(journal, () => route != null && CanUseAutomaticExit?.Invoke(route) == true);
+    }
+
     private async Task OnAutomaticExitCheckedAsync(AppSettings settings, SingBoxManager.RuntimeIdentity runtime,
         bool working, CancellationToken round)
     {
