@@ -5,6 +5,7 @@ namespace VPNRouter.Core.Services;
 
 public class GeoDataDownloader
 {
+    internal const string MissingRuleSet = "The enabled RU bypass requires readable geoip and geosite rule-sets.";
     private const string GeoIpUrl = "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs";
     private const string GeoSiteUrl = "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-tld-ru.srs";
 
@@ -60,7 +61,7 @@ public class GeoDataDownloader
     {
         if (!enabled) return false;
         if (AreGeoFilesAvailable(checkContents ?? RuleSetFile.CheckContentsAsync)) return true;
-        onMissingRuleSet?.Invoke("The enabled RU bypass requires readable geoip and geosite rule-sets.");
+        onMissingRuleSet?.Invoke(MissingRuleSet);
         return false;
     }
 

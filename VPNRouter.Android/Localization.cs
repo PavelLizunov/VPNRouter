@@ -142,6 +142,7 @@ internal static class Localization
         "dns-invalid" => Ru ? "Проверьте режим DNS и адрес DNS-сервера в профиле VPN." : "Check the DNS mode and DNS server address in the VPN profile.",
         "proxy-unreachable" => Ru ? "Не удалось подключиться через выбранный сервер." : "Could not connect through the selected server.",
         "config-invalid" => Ru ? "Проверьте профиль VPN и настройки выбора приложений." : "Check the VPN profile and app selection settings.",
+        "geo-unavailable" => Ru ? "Не удалось загрузить списки российских сайтов и IP-адресов." : "Could not load the lists of Russian sites and IP addresses.",
         "verified-network-changed" => global::VPNRouter.Core.Localization.Strings.SmpAutoPickInterrupted,
         "command-unavailable" => Ru ? "Не удалось отправить команду подключения. Попробуйте ещё раз." : "Could not submit the connection request. Try again.",
         "tunnel-closing" => Ru ? "Прежний туннель ещё закрывается. Попробуйте подключиться позже." : "The previous tunnel is still closing. Try connecting again shortly.",
@@ -176,6 +177,9 @@ internal static class Localization
     public static string TcpUdpHint => global::VPNRouter.Core.Localization.Strings.TcpUdpHint;
     public static string BypassRussianTrafficLabel => global::VPNRouter.Core.Localization.Strings.BypassRussianTrafficLabel;
     public static string BypassRussianTrafficHint => global::VPNRouter.Core.Localization.Strings.BypassRussianTrafficHint;
+    public static string GeoBypassUnavailableWarning => Ru
+        ? "VPN подключён. Без списков российских сайтов правило обхода VPN не работает."
+        : "VPN connected. The Russian traffic bypass is inactive because its lists are unavailable.";
     public static string CheckLeaks => global::VPNRouter.Core.Localization.Strings.CheckLeaks;
     public static string ShowLogs => global::VPNRouter.Core.Localization.Strings.ShowLogs;
     public static string StrictModeLabel => global::VPNRouter.Core.Localization.Strings.StrictModeLabel;
