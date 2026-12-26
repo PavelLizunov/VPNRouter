@@ -93,7 +93,9 @@ The guide pages are in English; Russian versions are in [docs/guide/ru](docs/gui
 
 **Auto** can use recent results from your network to decide which servers to check first. It still verifies connectivity on your device. Receiving hints does not require sending reports.
 
-**Connection reports and “Help the project” (Windows only) are off by default.** Open **Diagnostics** in the menu or **Settings → Updates → Support** on desktop to preview the data sent to ninitux.com. Each option requires separate consent and a fresh official subscription without redirects. To stop reports, select the highlighted indicator and choose **Turn off reports**. Background checks have their own **Turn off** button. [Privacy details](PRIVACY.md#optional-connection-reports).
+**Connection reports are off by default on desktop and Android.** Windows also offers optional background checks under **Help the project**. These are off by default too.
+
+Open **Diagnostics** in the menu or **Settings → Updates → Support** on desktop to preview the data sent to ninitux.com. Each option requires separate consent and a fresh official subscription without redirects. To stop reports, select the highlighted indicator and choose **Turn off reports**. Background checks have their own **Turn off** button. [Privacy details](PRIVACY.md#optional-connection-reports).
 
 This is a VPN client, so verify the code before trusting it. Crash reports stay on your machine and are never uploaded automatically. Settings and generated configurations contain connection credentials: do not publish them or raw logs. SHA256 files prove that a download matches its hash, not who published it. Report security problems privately: see [SECURITY.md](SECURITY.md).
 
