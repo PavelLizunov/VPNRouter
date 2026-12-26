@@ -9,8 +9,18 @@ on:
   workflow_dispatch:
 
 jobs:
-  test:
+  linux-tests:
+    name: Linux tests (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [stop, lifecycle, rest]
     runs-on: ubuntu-latest
+    env:
+      SHARD: ${{ matrix.shard }}
+      SHARD_INDEX: ${{ strategy.job-index }}
+      SHARD_TOTAL: ${{ strategy.job-total }}
+      BUILD_TARGET: ${{ matrix.shard == 'rest' && 'VPNRouter.sln' || 'VPNRouter.Tests/VPNRouter.Tests.csproj' }}
     timeout-minutes: 15
 
     steps:
@@ -25,12 +35,13 @@ jobs:
       - name: Record selected SDK and bundled VSTest
         run: python .github/scripts/report-test-sdk.py
       - name: Release preparation unit tests
+        if: matrix.shard == 'rest'
         run: python3 -B -m unittest discover -s .github/scripts/tests
       - name: Restore
-        run: dotnet restore VPNRouter.sln
+        run: dotnet restore "$BUILD_TARGET"
 
       - name: Build
-        run: dotnet build VPNRouter.sln -c Release --no-restore
+        run: dotnet build "$BUILD_TARGET" -c Release --no-restore
 
       - name: Provision the pinned core for loopback verification
         working-directory: packaging/arch
@@ -53,9 +64,10 @@ jobs:
       - name: Test
         env:
           VPNROUTER_STRICT_FIXTURE: ${{ runner.temp }}/strict-generated.json
-        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName!~PageScreenshot" --logger "trx;LogFileName=test-results.trx" --logger "console;verbosity=normal"
+        run: python3 -B .github/scripts/run_test_shard.py --filter "FullyQualifiedName!~PageScreenshot"
 
       - name: Verify HTTPS across a Super-strict tunnel interruption
+        if: matrix.shard == 'rest'
         run: |
           if ! command -v nft; then
             sudo apt-get update -qq
@@ -65,11 +77,18 @@ jobs:
             "$VPNROUTER_TEST_VERIFIER_RUNTIME" "$RUNNER_TEMP/strict-generated.json"
 
       - name: Capture the Russian routing settings with isolated data
-        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~PageScreenshotTests.NetworkPage_SuperStrict_Russian"
+        if: matrix.shard == 'rest'
+        run: |
+          dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~PageScreenshotTests.NetworkPage_SuperStrict_Russian"
+          for view in restored 529 720; do
+            test -s "VPNRouter.Tests/screenshots/network-super-strict-ru-$view.png"
+          done
       - name: Upload routing settings screenshots
+        if: matrix.shard == 'rest'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: routing-settings-${{ github.sha }}
+          overwrite: true
           path: VPNRouter.Tests/screenshots/network-super-strict-ru-*.png
           if-no-files-found: error
           retention-days: 14
@@ -78,9 +97,40 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: test-results-${{ github.sha }}
-          path: VPNRouter.Tests/TestResults/*.trx
+          name: linux-trx-${{ matrix.shard }}
+          path: VPNRouter.Tests/TestResults/${{ matrix.shard }}.trx
+          if-no-files-found: error
+          overwrite: true
           retention-days: 30
+
+  test:
+    if: always()
+    needs: linux-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Collect the Linux reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: linux-trx-*
+          merge-multiple: true
+          path: reports
+      - name: Upload test results
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: test-results-${{ github.sha }}
+          path: reports/*.trx
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+      - name: Require every Linux shard and report
+        if: always()
+        run: |
+          test "${{ needs.linux-tests.result }}" = success
+          for shard in stop lifecycle rest; do
+            test -s "reports/$shard.trx"
+          done
 
   headless-publish:
     runs-on: ubuntu-latest
@@ -145,9 +195,9 @@ jobs:
         working-directory: VPNRouter.GUI
         run: go test ./...
 
-  characterization-windows:
+  windows-installer:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -176,14 +226,56 @@ jobs:
             [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors)
             if ($errors) { throw ($errors -join [Environment]::NewLine) }
           }
-      - name: Characterization and release-gate contracts (Windows)
-        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName!~PageScreenshot" --logger "console;verbosity=normal" --blame-hang-timeout 4m --blame-hang-dump-type none
 
+  characterization-windows:
+    name: Windows tests (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [reports, archives, reload, shutdown, startup, release, rest]
+    env:
+      SHARD: ${{ matrix.shard }}
+      SHARD_INDEX: ${{ strategy.job-index }}
+      SHARD_TOTAL: ${{ strategy.job-total }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Record selected SDK and bundled VSTest
+        run: python .github/scripts/report-test-sdk.py
+      - name: Characterization and release-gate contracts (Windows)
+        run: python -B .github/scripts/run_test_shard.py --filter "FullyQualifiedName!~PageScreenshot"
+      - name: Check the complete Simple desktop screenshot set
+        if: matrix.shard == 'rest'
+        shell: bash
+        run: |
+          for view in connect-checking-360 autopick-no-alternative-ru-360 assistant-{games,russia}-preview-ru-380; do
+            test -s "VPNRouter.Tests/screenshots/simple-home-$view.png"
+          done
       - name: Retain Simple desktop screenshots
+        if: matrix.shard == 'rest'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: simple-desktop-windows
+          overwrite: true
           path: |
             VPNRouter.Tests/screenshots/simple-home-*.png
           if-no-files-found: error
           retention-days: 14
+
+  windows-result:
+    name: characterization-windows
+    if: always()
+    needs: [characterization-windows, windows-installer]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every Windows shard and the installer
+        run: |
+          test "${{ needs.characterization-windows.result }}" = success
+          test "${{ needs.windows-installer.result }}" = success
