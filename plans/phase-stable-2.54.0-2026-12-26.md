@@ -373,3 +373,55 @@ try to disprove each scenario and check the failure branch as well as recovery.
   occupied destinations. Additions use a non-replacing move. Confirmed
   recovery copies still support replacement. The regression reopens
   settings, switches, removes, reimports and simulates a competing writer.
+
+### Preserve settings during an unconfirmed connection
+
+- #868 passed all 12 checks including 6,122 Linux tests and the independent
+  headless test. The merged tree matches 9e39b399.
+- FREE-INTERMEDIATE. Keep pruning missing groups in the candidate. Only
+  publish the result through the verified selection callback. Recovery of
+  an earlier tunnel also must not change the saved selection. Abort after
+  filtering and compare the complete settings file with the last user save.
+- The same migration on an ordinary start reads the current app path and
+  previously wrote to the settings loader's cached default. Use one path,
+  serialize the read and write with channel changes, and skip a migration
+  when a newer selection has already replaced the original groups.
+
+### Automatic recovery after an ordinary removal
+
+- #869 passed all 12 checks including 6,125 Linux tests and the independent
+  headless test. Its merged tree matches fa786a3e.
+- AUTO-RESTORE. Store the accepted automatic route identity together with
+  its journal check before health monitoring starts or resumes. Recheck
+  the live feed on rollback and process restart. Do not use membership of
+  the previous exit to veto the switch to a new server.
+- Test removed and retained exits, a failed HTTPS check after replacing
+  the process, a successful replacement and retention of block rules.
+- The startup pipeline attaches the check to its own manager before
+  monitoring and reuses it for cold restoration. Apply binds the check
+  to the newly accepted route, retaining the prior check for rollback.
+  The Windows fixture refuses an independent restart without stopping
+  the current process, then simulates working and failed alternatives.
+
+### Desktop status after recovery fails
+
+- #875 merged as 3024d18e with the same tree as 28a8b37b. All 12 jobs
+  passed, including 6,301 Windows tests (54 skipped), 6,125 Linux tests
+  (131 skipped), the headless check and Android API 28 and 34 leak tests.
+- Reviewed the three fixes against the earlier findings. New imports
+  use a non-replacing move. Candidate settings stay private until
+  verification. Recovery checks the accepted route and allows a new
+  eligible exit. The extra independent review could not start because
+  its provider was unavailable.
+- AUTO-STATUS. The desktop can still show protection until its next poll
+  after the previous and replacement tunnels have both stopped. Use the
+  existing typed rejection event. Clear only the lost local connection,
+  preserving the settings, service state and block rules. Reject stale
+  callbacks, ignore successful rollback and test an intervening connection.
+  Revert this UI change independently if it affects a newer session.
+
+The desktop now listens for the terminal rejection and invalidates an
+in-flight poll before showing a retry. The regression opens the home page,
+checks the state and pending edits, and delivers a late notification across
+a disconnect and reconnect or a newly accepted tunnel. Validate the
+subscription to this event by removing it in the isolated negative test.

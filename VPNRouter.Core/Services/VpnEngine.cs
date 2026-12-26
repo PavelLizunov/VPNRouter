@@ -442,7 +442,7 @@ public partial class VpnEngine : IDisposable
                     SessionImportJson = sessionImportJson,
                     MayLaunchTunnel = startupAdmission,
                     LaunchJournal = journal,
-                    MayRestartAcceptedTunnel = restartAdmission
+                    GetRestartAdmission = tunnel => RestartAdmission(restartAdmission, tunnel, settings)
                 }, ct,
                 retireAfterValidation: mode == StartupMode.AutoFailover ? PrepareRuntimeAsync : null);
 
@@ -951,7 +951,7 @@ public partial class VpnEngine : IDisposable
                     throw;
                 }
                 if (_healthMonitor != null) _healthMonitor.AcceptedImportJson = result.ImportedJson;
-                _singBox.MayRestartAcceptedTunnel = acceptedAdmission;
+                _singBox.MayRestartAcceptedTunnel = RestartAdmission(acceptedAdmission, tunnelInfo, settings);
                 ResetFailoverContext(settings);
                 configCommitted = true;
                 ReleaseApplyProtectionOrRetry("after the accepted replacement");
