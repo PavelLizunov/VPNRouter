@@ -241,3 +241,23 @@ try to disprove each scenario and check the failure branch as well as recovery.
   On retry, use the normal two-phase replacement. If no service is live the
   choice can still supersede a pending start. Exercise the preference writes,
   restore source, command identity and both service outcomes in CI.
+
+### Verified public profiles and channel changes
+
+- #862, 34d7d3ab, passed eleven checks. Android 16 x86_64 on a fresh
+  installation with the synthetic feed selected North after two HTTPS
+  requests. Two refused switches kept North. Changing the RU bypass setting
+  on this isolated device then allowed a switch to South and persisted the
+  new route. This checks the refusal and acceptance branches, not a timed
+  reproduction of concurrent service publication.
+- New release blocker ANDROID-GEO. Enabled by default, the RU bypass needs
+  two validated files. The Android path checks them without ever acquiring
+  them. A fresh device may connect with that rule omitted and reject every
+  live change, even to a working server. Repeated on #855 and #862. Restore
+  rule availability on Android, preserve the protection for a live session
+  and state clearly what happens if verification fails. Exercise a fresh
+  installation without changing routing options before promotion.
+- FREE-CHANNEL. Merge the latest update channel at verified profile commit.
+  Serialize both writes and keep the new row during the wait for the UI.
+  Test both channel directions on either side of the commit, the saved
+  server, a rejected connection, and the next version list.

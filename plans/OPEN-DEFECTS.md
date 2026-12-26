@@ -16,7 +16,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
-- [ ] **P1** - 2026-12-26. SWITCH-COMMIT at e9ff7a1d. Android can choose a disconnected save while A starts, then acquire the preference monitor after A commits, saving B without switching the tunnel. See phase-stable-2.54.0-2026-12-26.
+- [ ] **P1** - 2026-12-26. ANDROID-GEO at 34d7d3ab. On clean Android 16 the default RU direct rule has no local files. Initial startup omits it and a switch to another available server is rejected until the option is disabled. Android never provisions the files. See phase-stable-2.54.0-2026-12-26.
+- [x] **P1** - 2026-12-26. SWITCH-COMMIT at e9ff7a1d. Android can choose a disconnected save while A starts, then acquire the preference monitor after A commits, saving B without switching the tunnel. See phase-stable-2.54.0-2026-12-26. RESOLVED v2.54.0-r5. #862 checks actual ownership in the service monitor. The command, saved row and recovery source stay with A if A finished first.
 - [ ] **P1** - 2026-12-26. AUTO-NEW-EXIT at e9ff7a1d. Replacing B with C in a feed while A is connected removes B from the live filter but leaves C out of the recovery snapshot. See phase-stable-2.54.0-2026-12-26.
 - [ ] **P1** - 2026-12-26. AUTO-PUBLISH at e9ff7a1d. A refresh removing B after the engine accepts B but before UI publication can strand the UI preference on A and veto future recovery. See phase-stable-2.54.0-2026-12-26.
 - [ ] **P1** - 2026-12-26. LEGACY-IMPORT at e9ff7a1d. With an active legacy custom file and an empty named list, importing B adds the first named entry and silently takes precedence over A. See phase-stable-2.54.0-2026-12-26.
