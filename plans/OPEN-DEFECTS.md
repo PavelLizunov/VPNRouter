@@ -55,6 +55,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 - [x] **P2** - 2026-12-26. In #851 a detached refresh consumes a cache slot before publication and a session can keep its older hint after its feed refreshes or fails. RESOLVED in #851.
 - [x] **P2** - 2026-12-26. In #851 automatic redirects carry the optional capability to another origin. A proxied subscription or an IPv6-first exit can also apply evidence from a different route. RESOLVED in #851.
 
+- [ ] **P2** - 2026-12-26. CI-STRESS-BARRIERS at a7316a96. Two tests block the thread pool at barriers requiring 100 and 50 participants. Their Windows median totals 83 s in three main runs. Tracked in [CI-STRESS-BARRIERS](phase-ci-stress-barriers-2026-12-26.md).
 - [x] **P2** - 2026-12-25. Both Zapret view models repeat the action loop, one-second timer and summary refresh. RESOLVED in #848.
 - [x] **P2** - 2026-12-25. LinuxTunOwnership and SingBoxRuntimePolicy duplicate the native statx buffer and entry point. RESOLVED in #849.
 - [x] **P2** - 2026-12-25. Both runtime verification paths in SingBoxRuntimePolicy repeat the same bounded file read and checksum logic. RESOLVED in #850.
