@@ -25,9 +25,11 @@ public sealed class WindowsRollbackRelaunchTests
         Assert.SkipUnless(OperatingSystem.IsWindows() && ZapretAutoStrategy.IsRunningAsAdmin(), "Windows administrator ACL fixture");
         string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
             "Rollback publication " + Guid.NewGuid().ToString("N"));
+        var previousData = Core.AppPaths.DataDir;
         try
         {
             ZapretRuntimeDirectory.PrepareWindowsRoot(root);
+            Core.AppPaths.OverrideDataDir(Directory.CreateDirectory(Path.Combine(root, "data")).FullName);
             var live = Directory.CreateDirectory(Path.Combine(root, "app")).FullName;
             var backup = Directory.CreateDirectory(Path.Combine(root, "app.bak")).FullName;
             File.WriteAllText(Path.Combine(live, "version.txt"), "current");
@@ -89,6 +91,7 @@ public sealed class WindowsRollbackRelaunchTests
         }
         finally
         {
+            Core.AppPaths.OverrideDataDir(previousData);
             // A just-launched benign fixture may still have its image mapped.
             Assert.True(SpinWait.SpinUntil(() =>
             {

@@ -146,6 +146,15 @@ jobs:
         run: go test ./...
 
   characterization-windows:
+    name: Windows tests (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [reports, archives, reload, rest]
+    env:
+      SHARD: ${{ matrix.shard }}
+      SHARD_INDEX: ${{ strategy.job-index }}
+      SHARD_TOTAL: ${{ strategy.job-total }}
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -158,8 +167,10 @@ jobs:
       - name: Record selected SDK and bundled VSTest
         run: python .github/scripts/report-test-sdk.py
       - name: Publish CLI (Windows)
+        if: matrix.shard == 'reports'
         run: dotnet publish VPNRouter.CLI/VPNRouter.CLI.csproj -c Release -r win-x64 --self-contained false -o "$env:RUNNER_TEMP\vpnrouter-cli"
       - name: Compile Windows installer scripts with a test payload
+        if: matrix.shard == 'reports'
         shell: pwsh
         run: |
           $compiler = & ./.github/scripts/setup-inno.ps1
@@ -177,13 +188,32 @@ jobs:
             if ($errors) { throw ($errors -join [Environment]::NewLine) }
           }
       - name: Characterization and release-gate contracts (Windows)
-        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName!~PageScreenshot" --logger "console;verbosity=normal" --blame-hang-timeout 4m --blame-hang-dump-type none
+        run: python -B .github/scripts/run_test_shard.py --filter "FullyQualifiedName!~PageScreenshot"
 
+      - name: Check the complete Simple desktop screenshot set
+        if: matrix.shard == 'rest'
+        shell: bash
+        run: |
+          for view in connect-checking-360 autopick-no-alternative-ru-360 assistant-{games,russia}-preview-ru-380; do
+            test -s "VPNRouter.Tests/screenshots/simple-home-$view.png"
+          done
       - name: Retain Simple desktop screenshots
+        if: matrix.shard == 'rest'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: simple-desktop-windows
+          overwrite: true
           path: |
             VPNRouter.Tests/screenshots/simple-home-*.png
           if-no-files-found: error
           retention-days: 14
+
+  windows-result:
+    name: characterization-windows
+    if: always()
+    needs: characterization-windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every Windows group, including the installer and screenshots
+        run: test "${{ needs.characterization-windows.result }}" = success
