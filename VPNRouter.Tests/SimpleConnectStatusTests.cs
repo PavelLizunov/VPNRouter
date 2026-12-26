@@ -1985,6 +1985,88 @@ public sealed class SimpleConnectStatusTests
     }
 
     [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AutoRecoveryUsesRefreshedRowsWithoutPublishingARemovedWinner(bool committedBeforeRefresh)
+    {
+        static string Link(string host) => $"vless://{Entry(host, host).Uuid}@{host}.invalid:443?security=none#{host}";
+        var (a, b, c) = (Link("a"), Link("b"), Link("c"));
+        var feed = new SubscriptionEntry
+        {
+            Url = "https://feed.invalid/rotation", LastRefreshedAt = DateTimeOffset.UnixEpoch.AddDays(1),
+            Servers = SubscriptionFetcher.ParseBody(committedBeforeRefresh ? $"{a}\n{b}\n{c}" : $"{a}\n{b}")
+        };
+        var previous = new SubscriptionServerPreference
+        {
+            Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(feed.Servers[0])
+        };
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [feed];
+        settings.App.SubscriptionPreference = previous;
+        using var vm = CreateVm(settings, out var store);
+        var engine = Engine(vm);
+        var running = vm.CaptureConnectionSettings();
+        if (committedBeforeRefresh)
+            running.App.SubscriptionPreference = previous with { RowKey = SubscriptionEntry.RowKey(feed.Servers[1]) };
+        VlessServersResolver.Resolve(running);
+        var active = Generate(running);
+        engine.CommitTunnelInfo(active);
+        vm.IsConnected = true;
+        vm.TunMtu = 1380;
+        var reconnects = 0;
+        vm.SubscriptionRefreshReconnect = _ => { reconnects++; return Task.CompletedTask; };
+        var http = SubscriptionFetcher.Http;
+        try
+        {
+            // C is first so a fallback lookup for the missing B must not exclude C.
+            SubscriptionFetcher.Http = new FakeHttpClient().Setup(feed.Url, $"{c}\n{a}");
+            await vm.RefreshSubscriptionSilentAsync();
+        }
+        finally { SubscriptionFetcher.Http = http; }
+
+        Assert.Equal(0, reconnects);
+        Assert.Equal(new[] { "c.invalid", "a.invalid" }, feed.Servers.Select(row => row.Server));
+        if (committedBeforeRefresh)
+        {
+            var saves = store.SaveCount;
+            Assert.Equal("b.invalid", active.Server.Address);
+            Assert.False(engine.CanUseAutomaticExit!(active.AutomaticRoute!));
+            vm.PublishAutomaticExit(active, previous);
+            Assert.Equal(saves, store.SaveCount);
+        }
+        Assert.Equal("a.invalid", vm.SelectedSubscriptionServer?.Server);
+        var intent = Assert.IsType<SubscriptionServerPreference>(active.AutomaticExitIntent(running));
+        Assert.Equal(previous, intent);
+        bool Current() => ReferenceEquals(active, engine.AcceptedTunnel) && engine.StillWantsAutomaticExit!(intent);
+        Assert.True(Current());
+        var seen = new ConcurrentBag<string>();
+        engine.AutomaticExitProbe = (row, _, _, _) =>
+        {
+            seen.Add(row.Server);
+            return Task.FromResult(row.Server == "c.invalid" ? new DeepVerifyResult(true, 19, null, null)
+                : DeepVerifyResult.Failed("offline"));
+        };
+        var next = Assert.IsType<AppSettings>(await engine.FindAutomaticExitAsync(running, "fixture", Current,
+            TestContext.Current.CancellationToken));
+        Assert.Contains("c.invalid", seen);
+        Assert.DoesNotContain("b.invalid", seen);
+        Assert.Equal("b.invalid", running.App.Subscriptions[0].Servers[1].Server);
+        Assert.Equal(running.Tun.Mtu, next.Tun.Mtu);
+        Assert.NotSame(feed.Servers[0], next.App.Subscriptions[0].Servers[0]);
+        var winner = Generate(next);
+        Assert.Equal("c.invalid", winner.Server.Address);
+        engine.CommitTunnelInfo(winner);
+        vm.PublishAutomaticExit(winner, intent);
+        vm.PublishAutomaticExit(active, previous);
+        Assert.Equal("c.invalid", vm.SelectedSubscriptionServer?.Server);
+        Assert.Equal(next.App.SubscriptionPreference, store.Load(AppPaths.ConfigYamlPath).App.SubscriptionPreference);
+        Assert.True(engine.StillWantsAutomaticExit!(next.App.SubscriptionPreference!));
+        Assert.Equal(1380, store.Load(AppPaths.ConfigYamlPath).Tun.Mtu);
+        Assert.True(vm.HasPendingAppChanges);
+    }
+
+    [AvaloniaTheory]
     [InlineData("removed")]
     [InlineData("duplicate")]
     [InlineData("duplicate-id")]

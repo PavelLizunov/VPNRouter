@@ -307,3 +307,23 @@ try to disprove each scenario and check the failure branch as well as recovery.
 - Related readers at 82167f91. The CLI dry run and doctor inspect only the
   old path. Use the engine's effective registration for both so the preview
   agrees with the connected route, even when an old copy is needed.
+
+### Keep Auto working across feed updates
+
+- #865, 9fe5e6f3, passed all 12 jobs including macOS privileged system
+  acceptance on retry. The merged tree matched the tested head.
+- On mac-worker at 9fe5e6f3 the native contract suite passed with address
+  and undefined-behavior sanitizers plus all eight simulated installation
+  cases. macOS 26.5.2 arm64, 10 CPUs, one-minute load 1.62, 47618 free
+  and 356418 inactive 16 KiB pages, 1632 MiB swap used, 4.7 GiB free,
+  no build jobs, Git 2.50.1, clang 21.0.0, SDK 26.5. Only the small
+  native suite used this machine. Installed .NET SDK 8.0.125 is too old
+  for the solution. The system TUN fixture requires a fresh hosted runner.
+  Two hosted jobs were cancelled before starting due to ARM64 capacity.
+- AUTO-NEW-EXIT and AUTO-PUBLISH. When a connected feed rotates from A+B
+  to A+C, verify the new C without retrying B or applying any pending edits.
+  If the engine accepted B just before it was removed, keep recovery
+  possible without publishing B or overwriting an explicit user choice.
+  Limit the lifetime of obsolete rejection records. Check both orderings,
+  revocation, cancellation, cache identity, and privacy of the detached
+  probes and the saved settings.

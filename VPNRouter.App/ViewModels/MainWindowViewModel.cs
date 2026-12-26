@@ -547,6 +547,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         _engine.Connected += OnEngineConnected;
         _engine.StillWantsAutomaticExit = preference => !_disposed && SimpleServerPreference == preference;
         _engine.CanUseAutomaticExit = CanUseAutomaticExit;
+        _engine.RefreshAutomaticExitFeeds = RefreshAutomaticExitFeedsAsync;
         _engine.AutomaticExitChanged += OnAutomaticExitChanged;
         _engine.AutomaticExitRestored += OnAutomaticExitRestored;
         if (OperatingSystem.IsWindows()) _engine.ExitCheckUnverified += OnExitCheckUnverified;
@@ -978,6 +979,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             _engine.AutomaticExitRestored -= OnAutomaticExitRestored;
             _engine.StillWantsAutomaticExit = _ => false;
             _engine.CanUseAutomaticExit = _ => false;
+            _engine.RefreshAutomaticExitFeeds = null;
             _engine.AutoFailoverTriggered -= OnAutoFailoverMessage;
             _engine.TrueSplitEngagedChanged -= OnTrueSplitEngagedChanged;
             _engine.TrueSplitStateChanged -= OnTrueSplitStateChanged;
