@@ -200,14 +200,21 @@ public sealed class ProviderAutoHintsTests
             Automatic = true, FeedId = feed.Id, RowKey = SubscriptionEntry.RowKey(feed.Servers[0])
         };
         var probes = 0;
-        Task<SubscriptionServerPreference?> Pick(params string[] rejected) =>
+        var rejected = new Dictionary<(string Feed, string Row), long>();
+        Task<SubscriptionServerPreference?> Pick() =>
             AutomaticExitMonitor.FindAlternativeAsync(settings, (_, _) =>
             {
                 Interlocked.Increment(ref probes);
                 throw new InvalidOperationException();
             }, TestContext.Current.CancellationToken, rejected);
         Assert.Equal("8.8.8.8", (await Pick())?.Preferred(settings.App)?.Server.Server);
-        Assert.Equal("1.1.1.1", (await Pick(SubscriptionEntry.RowKey(feed.Servers[2])))?.Preferred(settings.App)?.Server.Server);
+        var hinted = (feed.Id, SubscriptionEntry.RowKey(feed.Servers[2]));
+        rejected[hinted] = 1;
+        Assert.Equal("1.1.1.1", (await Pick())?.Preferred(settings.App)?.Server.Server);
+        rejected[(feed.Id, SubscriptionEntry.RowKey(feed.Servers[1]))] = 2;
+        Assert.Equal("8.8.8.8", (await Pick())?.Preferred(settings.App)?.Server.Server);
+        rejected[hinted] = 3;
+        Assert.Equal("1.1.1.1", (await Pick())?.Preferred(settings.App)?.Server.Server);
         settings.App.SubscriptionPreference.Automatic = false;
         Assert.Null(await Pick());
         Assert.Equal(0, probes);

@@ -9,11 +9,13 @@ public partial class VpnEngine
         tun => NetworkInterfaceDetector.GetUnambiguousProbeInterface(tun);
     internal Func<VlessServerEntry, string?, string?, CancellationToken, Task<DeepVerifyResult>>? AutomaticExitProbe { get; set; }
     internal Func<SubscriptionServerPreference, bool>? StillWantsAutomaticExit { get; set; }
+    internal Func<AutomaticExitRoutes.Route, bool>? CanUseAutomaticExit { get; set; }
     internal event Action<AcceptedTunnelInfo, SubscriptionServerPreference>? AutomaticExitChanged;
     internal event Action<AcceptedTunnelInfo>? AutomaticExitRestored;
     internal event Action<TunnelApplyOutcome>? AutomaticExitRejected;
     internal Func<IDisposable?>? TryBeginAutomaticExitApply { get; set; }
-    private readonly HashSet<string> _rejectedAutomaticRows = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Feed, string Row), long> _rejectedAutomaticRows = new();
+    private long _automaticRejectionOrder;
 
     private async Task OnAutomaticExitCheckedAsync(AppSettings settings, SingBoxManager.RuntimeIdentity runtime,
         bool working, CancellationToken round)
@@ -55,11 +57,11 @@ public partial class VpnEngine
         VlessServersResolver.Resolve(snapshot);
         var verify = AutomaticExitProbe ??
             new VlessDeepVerifier(_logger ?? Log.Logger) { MaxConcurrency = 2 }.VerifyForSelectionAsync;
-        string[] rejected;
-        lock (_rejectedAutomaticRows) rejected = _rejectedAutomaticRows.ToArray();
+        Dictionary<(string Feed, string Row), long> rejected;
+        lock (_rejectedAutomaticRows) rejected = new(_rejectedAutomaticRows);
         var choice = await AutomaticExitMonitor.FindAlternativeAsync(snapshot,
             (server, token) => verify(server, snapshot.Dns.LocalDns, name, token),
-            round, rejected).ConfigureAwait(false);
+            round, rejected, CanUseAutomaticExit).ConfigureAwait(false);
         if (choice == null || !Current() || !SameNetwork()) return;
 
         // The old route may have recovered while alternatives were being checked.
@@ -88,9 +90,15 @@ public partial class VpnEngine
                 manager.HasDualStackRoutes && !manager.BothPathsDown) return;
             // PauseForApply cancels the probe round. From here the session and user
             // intent own admission, including the final check after proxy verification.
+            AutomaticExitRoutes.Route? candidate = null;
+            bool Available() => candidate != null && CanUseAutomaticExit?.Invoke(candidate) != false;
             var outcome = await ApplyGatedAsync(snapshot, lifetime, forceRestart: true, verifySelection: true,
-                verifyRoute: next => next.MatchesSubscription(snapshot),
-                mayReplaceTunnel: () => StillWanted() && SameNetwork(), verifyProxy: true).ConfigureAwait(false);
+                verifyRoute: next =>
+                {
+                    candidate = next.AutomaticRoute;
+                    return next.MatchesSubscription(snapshot) && Available();
+                },
+                mayReplaceTunnel: () => StillWanted() && SameNetwork() && Available(), verifyProxy: true).ConfigureAwait(false);
             if (outcome == TunnelApplyOutcome.Applied && AcceptedTunnel is { } accepted)
             {
                 _warmupConfirmed = true;
@@ -106,9 +114,9 @@ public partial class VpnEngine
             }
             else
             {
-                if (choice.RowKey != null && StillWanted())
+                if (choice is { FeedId: { } feedId, RowKey: { } rowKey } && StillWanted())
                 {
-                    lock (_rejectedAutomaticRows) _rejectedAutomaticRows.Add(choice.RowKey);
+                    lock (_rejectedAutomaticRows) _rejectedAutomaticRows[(feedId, rowKey)] = ++_automaticRejectionOrder;
                 }
                 // Restoring the previous document can replace its process. Never
                 // publish a different selected row for an unsuccessful attempt.

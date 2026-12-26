@@ -49,10 +49,11 @@ public partial class MainWindowViewModel
     {
         if (_disposed || !IsConnected || !ReferenceEquals(tunnel, _engine.AcceptedTunnel)) return;
         RestoreConnectedStatus();
-        if (SimpleServerPreference != previous || !previous.IsAutomatic()) return;
-        var winner = SubscriptionServers.FirstOrDefault(row => row.SubscriptionId == tunnel.Server.FeedId &&
-            SubscriptionEntry.RowKey(row.SourceEntry) == tunnel.Server.RowKey);
-        if (winner == null || AutoPickCache(winner) is not { } cache ||
+        if (SimpleServerPreference != previous || !previous.IsAutomatic() ||
+            tunnel.AutomaticRoute is not { } accepted || !CanUseAutomaticExit(accepted)) return;
+        var winners = SubscriptionServers.Where(row => row.SubscriptionId == accepted.FeedId &&
+            row.Name == tunnel.Server.Name && SubscriptionEntry.RowKey(row.SourceEntry) == accepted.RowKey).Take(2).ToArray();
+        if (winners is not [var winner] || AutoPickCache(winner) is not { } cache ||
             !IsAutoPickCacheAvailable(RejectionJournal, cache)) return;
         try
         {

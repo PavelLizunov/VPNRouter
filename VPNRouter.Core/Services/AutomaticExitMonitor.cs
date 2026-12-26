@@ -9,8 +9,16 @@ internal sealed class AutomaticExitMonitor(ILogger logger)
 {
     private CancellationTokenSource? _round;
     private SingBoxManager.RuntimeIdentity _runtime;
-    private int _misses;
-    private long _nextSearch;
+    // Carry only the retry budget across a rollback, never the old request or its token.
+    internal sealed record RetryState(int Misses, long NextSearch);
+    private volatile RetryState? _retry;
+    internal RetryState? Retry => _retry;
+
+    internal void RestoreRetry(RetryState retry, SingBoxManager.RuntimeIdentity runtime)
+    {
+        _runtime = runtime;
+        _retry = retry;
+    }
 
     internal void Stop()
     {
@@ -26,8 +34,7 @@ internal sealed class AutomaticExitMonitor(ILogger logger)
         if (_runtime != identity)
         {
             _runtime = identity;
-            _misses = 0;
-            _nextSearch = 0;
+            _retry = null;
         }
         var paired = SubscriptionServerPreference.For(settings.App)?.Preferred(settings.App)?.Server.DirectIpv6 != null;
         var round = new CancellationTokenSource();
@@ -57,16 +64,18 @@ internal sealed class AutomaticExitMonitor(ILogger logger)
 
     internal bool Record(bool working, bool waitingForPair, long now)
     {
+        var previous = _retry;
         if (working)
         {
-            bool recovered = _misses > 0;
-            _misses = 0;
-            _nextSearch = 0;
-            return recovered;
+            _retry = null;
+            return previous != null;
         }
-        if (++_misses < 2 || waitingForPair || now < _nextSearch) return false;
-        _nextSearch = now + Math.Min(120_000, 15_000L << Math.Min(3, _misses - 2));
-        return true;
+        var misses = Math.Min(5, (previous?.Misses ?? 0) + 1);
+        var nextSearch = previous?.NextSearch ?? 0;
+        var search = misses >= 2 && !waitingForPair && now >= nextSearch;
+        if (search) nextSearch = now + (15_000L << (misses - 2));
+        _retry = new(misses, nextSearch);
+        return search;
     }
 
     internal static async Task<bool> ProbeAsync(ISingBoxApi api, CancellationToken ct)
@@ -89,52 +98,77 @@ internal sealed class AutomaticExitMonitor(ILogger logger)
 
     internal static async Task<SubscriptionServerPreference?> FindAlternativeAsync(AppSettings settings,
         Func<VlessServerEntry, CancellationToken, Task<DeepVerifyResult>> verify, CancellationToken ct,
-        IReadOnlyCollection<string>? rejected = null)
+        IReadOnlyDictionary<(string Feed, string Row), long>? rejected = null,
+        Func<AutomaticExitRoutes.Route, bool>? available = null)
     {
         var preference = SubscriptionServerPreference.For(settings.App);
         if (preference?.IsAutomatic() != true || preference.Preferred(settings.App) is not { } active) return null;
+        ct.ThrowIfCancellationRequested();
         var activeKey = SubscriptionEntry.AutoSelectOutboundKey(active.Server);
-        var pool = preference.Candidates(settings.App.Subscriptions)
-            .Where(row => !row.Feed.CacheRejected && SubscriptionEntry.AutoSelectOutboundKey(row.Server) != activeKey)
-            .DistinctBy(row => SubscriptionEntry.AutoSelectOutboundKey(row.Server))
-            .OrderBy(row => rejected?.Contains(SubscriptionEntry.RowKey(row.Server)) == true)
-            .ThenByDescending(row => ProviderAutoHints.Shared.Priority(row.Feed, row.Server)).ToArray();
-        if (pool.Length == 0) return null;
-
-        SubscriptionServerPreference Choice(int index) => new()
+        var routes = new AutomaticExitRoutes(settings.App.Subscriptions);
+        bool IsCurrent(AutomaticExitRoutes.Route? route)
         {
-            Automatic = true, FeedId = pool[index].Feed.Id, RowKey = SubscriptionEntry.RowKey(pool[index].Server)
-        };
-        ct.ThrowIfCancellationRequested();
-        // Super-strict permits only the protected replacement's own proxy check.
-        if (settings.App.SuperStrictMode) return Choice(0);
-
-        using var search = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        int winner = -1;
-        try
-        {
-            await Parallel.ForEachAsync(Enumerable.Range(0, pool.Length),
-                new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = search.Token },
-                async (index, token) =>
-                {
-                    using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    attempt.CancelAfter(TimeSpan.FromSeconds(6));
-                    try
-                    {
-                        var result = await verify(pool[index].Server, attempt.Token).ConfigureAwait(false);
-                        if (result is { Ok: true, HttpLatencyMs: > 0 } && !attempt.IsCancellationRequested &&
-                            Interlocked.CompareExchange(ref winner, index, -1) == -1)
-                            await search.CancelAsync().ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) when (attempt.IsCancellationRequested) { }
-                    catch (Exception ex)
-                    {
-                        Log.Debug("[Auto] Candidate check failed ({Type})", ex.GetType().Name);
-                    }
-                }).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            var usable = route != null && available?.Invoke(route) != false;
+            ct.ThrowIfCancellationRequested();
+            return usable;
         }
-        catch (OperationCanceledException) when (search.IsCancellationRequested) { }
+        var batches = preference.Candidates(settings.App.Subscriptions)
+            .Where(row => SubscriptionEntry.AutoSelectOutboundKey(row.Server) != activeKey)
+            .Select(row => (row.Feed, row.Server, Route: routes.Find(row.Feed.Id, SubscriptionEntry.RowKey(row.Server))))
+            .Where(row => IsCurrent(row.Route))
+            .DistinctBy(row => SubscriptionEntry.AutoSelectOutboundKey(row.Server))
+            // Probe new exits together. A previously rejected fast responder must
+            // not race ahead of an untried exit or a less recently rejected one.
+            .GroupBy(row => rejected?.GetValueOrDefault((row.Feed.Id, row.Route!.RowKey)) ?? 0)
+            .OrderBy(batch => batch.Key).ToArray();
         ct.ThrowIfCancellationRequested();
-        return winner < 0 ? null : Choice(winner);
+        foreach (var batch in batches)
+        {
+            var pool = batch.OrderByDescending(row => ProviderAutoHints.Shared.Priority(row.Feed, row.Server)).ToArray();
+            bool Available(int index) => IsCurrent(pool[index].Route);
+            SubscriptionServerPreference Choice(int index) => new()
+            {
+                Automatic = true, FeedId = pool[index].Feed.Id, RowKey = pool[index].Route!.RowKey
+            };
+            ct.ThrowIfCancellationRequested();
+            // Super-strict permits only the protected replacement's own proxy check.
+            if (settings.App.SuperStrictMode)
+            {
+                for (var i = 0; i < pool.Length; ++i)
+                    if (Available(i)) return Choice(i);
+                continue;
+            }
+
+            using var search = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            int winner = -1;
+            try
+            {
+                await Parallel.ForEachAsync(Enumerable.Range(0, pool.Length),
+                    new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = search.Token },
+                    async (index, token) =>
+                    {
+                        if (token.IsCancellationRequested || !Available(index)) return;
+                        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        attempt.CancelAfter(TimeSpan.FromSeconds(6));
+                        try
+                        {
+                            var result = await verify(pool[index].Server, attempt.Token).ConfigureAwait(false);
+                            if (result is { Ok: true, HttpLatencyMs: > 0 } && !attempt.IsCancellationRequested &&
+                                Available(index) && Interlocked.CompareExchange(ref winner, index, -1) == -1)
+                                await search.CancelAsync().ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (attempt.IsCancellationRequested) { }
+                        catch (Exception ex)
+                        {
+                            Log.Debug("[Auto] Candidate check failed ({Type})", ex.GetType().Name);
+                        }
+                    }).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (search.IsCancellationRequested) { }
+            ct.ThrowIfCancellationRequested();
+            if (winner >= 0 && Available(winner)) return Choice(winner);
+        }
+        return null;
     }
 }

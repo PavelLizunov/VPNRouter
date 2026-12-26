@@ -209,15 +209,10 @@ public partial class MainWindowViewModel
             var destPath = CustomConfigInjector.CopyToProgramData(sourcePath, configName);
             var entry = new CustomConfigEntry { Name = configName, Path = destPath };
 
-            var isFirst = CustomConfigs.Count == 0;
-            var vm = new CustomConfigViewModel(entry, isFirst);
-            CustomConfigs.Add(vm);
-
-            SelectedCustomConfig = vm;
-            SaveSettings();
+            var activated = AddImportedCustomConfig(entry);
             StatusText = IsRussian
-                ? $"Конфиг \"{configName}\" добавлен" + (isFirst ? " и активирован" : "")
-                : $"Config \"{configName}\" added" + (isFirst ? " and activated" : "");
+                ? $"Конфиг \"{configName}\" добавлен" + (activated ? " и активирован" : "")
+                : $"Config \"{configName}\" added" + (activated ? " and activated" : "");
         }
         catch (Exception ex)
         {
@@ -226,6 +221,25 @@ public partial class MainWindowViewModel
                 ? $"Ошибка добавления конфига: {ex.Message}"
                 : $"Failed to add config: {ex.Message}";
         }
+    }
+
+    internal bool AddImportedCustomConfig(CustomConfigEntry entry)
+    {
+        // Importing another file is not permission to replace a configured or live route.
+        var activate = !HasCustomProfile && !CanPickSimpleSubscriptionServer && Subscriptions.Count == 0 &&
+            Servers.Count == 0 && string.IsNullOrWhiteSpace(_settings.Vless.Server) &&
+            !IsConnected && !IsConnecting && !IsApplying && !_isReconnecting;
+        var vm = new CustomConfigViewModel(entry, CustomConfigs.Count == 0);
+        CustomConfigs.Add(vm);
+        SelectedCustomConfig = vm;
+        if (activate)
+        {
+            SelectLocalProfile(custom: true);
+            MarkRoutingSettingsChanged();
+            RaiseSimpleHomeProps();
+        }
+        SaveSettings();
+        return activate;
     }
 
     [RelayCommand]
@@ -255,21 +269,50 @@ public partial class MainWindowViewModel
         StatusText = IsRussian ? $"Конфиг \"{name}\" удалён" : $"Config \"{name}\" removed";
     }
 
+    private bool UsesCustomProfile =>
+        string.Equals(_settings.App.ConfigMode?.Trim(), "custom", StringComparison.OrdinalIgnoreCase);
+
+    private bool HasCustomProfile => CustomConfigs.Count > 0 || !string.IsNullOrWhiteSpace(_settings.App.CustomConfig);
+
+    private void SelectLocalProfile(bool custom)
+    {
+        CancelCategoryVerification();
+        _settings.App.SubscriptionPreference = null;
+        _settings.App.ConfigMode = custom ? "custom" : "generated";
+        _autoPickResult = null;
+        // A previous subscription URL would switch Home straight back on Connect.
+        SmpInput = string.Empty;
+        IsSubscribeMode = false;
+        IsVlessMode = !custom;
+    }
+
     [RelayCommand]
     private void SetActiveCustomConfig(CustomConfigViewModel? config)
     {
-        if (config == null) return;
+        if (_isLoadingUI || config == null || !CustomConfigs.Contains(config) ||
+            (config.IsActive && UsesCustomProfile && _settings.App.ActiveCustomConfig == config.Name)) return;
         foreach (var c in CustomConfigs)
-            c.IsActive = false;
-        config.IsActive = true;
-        SaveSettings();
+            c.IsActive = ReferenceEquals(c, config);
+        SelectLocalProfile(custom: true);
+        RaiseSimpleHomeProps();
+        if (IsConnected && !IsConnecting && !IsApplying && !_isReconnecting)
+        {
+            if (IsServiceManagedVpn) { WarnServiceManagedReconnect(config.Name); return; }
+            _ = ReconnectAsync(config.Name, ReconnectIntent.CustomConfig);
+        }
+        else
+        {
+            MarkRoutingSettingsChanged();
+            SaveSettings();
+        }
     }
 
     private bool _updatingServerPickerSelection;
 
     internal bool SelectServerFromPicker(Func<bool> select, Func<ServerViewModel?> getSelection)
     {
-        if (_isLoadingUI || (!AutoSelectBestServer && SimpleServerPreference == null)) return select();
+        if (_isLoadingUI || (!AutoSelectBestServer && !CanPickSimpleSubscriptionServer && !UsesCustomProfile))
+            return select();
 
         // Let the picker update its binding before reconnect captures the choice.
         ServerViewModel server;
@@ -282,11 +325,13 @@ public partial class MainWindowViewModel
             server = selected;
             subscription = SubscriptionServers.Contains(server);
             if (subscription) SelectedSubscriptionServer = server;
-            else SelectedServer = server;
+            else if (Servers.Contains(server)) SelectedServer = server;
+            else return false;
         }
         finally { _updatingServerPickerSelection = false; }
 
-        _settings.App.SubscriptionPreference = null;
+        if (subscription) _settings.App.SubscriptionPreference = null;
+        else SelectLocalProfile(custom: false);
         HandleServerSelection(server, subscription, disableAutoSelect: true);
         RaiseSimpleHomeProps();
         return true;
@@ -314,6 +359,8 @@ public partial class MainWindowViewModel
         if (_isLoadingUI || _updatingServerPickerSelection || value == null ||
             (_isReconnecting && !disableAutoSelect)) return;
 
+        // Keyboard navigation and list maintenance can change the highlighted row.
+        if (!subscription && (CanPickSimpleSubscriptionServer || UsesCustomProfile)) return;
         if (subscription && value.SubscriptionId is { } id &&
             (IsSubscribeMode || _settings.App.ConfigMode == "subscribe") &&
             Subscriptions.FirstOrDefault(s => s.Id == id) is { } source)
@@ -345,21 +392,6 @@ public partial class MainWindowViewModel
                 _logger.Warning("[VM] Manual server selection save failed ({ErrorType})", ex.GetType().Name);
                 StatusText = Strings.ApplyFailed;
             }
-        }
-    }
-
-    partial void OnSelectedCustomConfigChanged(CustomConfigViewModel? value)
-    {
-        if (_isLoadingUI || value == null) return;
-        if (value.IsActive) return;
-        if (_isReconnecting) return;
-
-        SetActiveCustomConfig(value);
-
-        if (IsConnected && !IsVlessMode && !IsConnecting)
-        {
-            if (IsServiceManagedVpn) { WarnServiceManagedReconnect(value.Name); return; }
-            _ = ReconnectAsync(value.Name, ReconnectIntent.CustomConfig);
         }
     }
 }

@@ -26,9 +26,17 @@ public sealed class ServerPickerListBox : ListBox
     private bool SelectFromInput(Func<bool> select)
     {
         if (ConfirmSelection is not { } confirm)
-            return DataContext is MainWindowViewModel vm
-                ? vm.SelectServerFromPicker(select, () => SelectedItem as ServerViewModel)
-                : select();
+        {
+            if (DataContext is not MainWindowViewModel vm) return select();
+            if (!ReferenceEquals(ItemsSource, vm.CustomConfigs))
+                return vm.SelectServerFromPicker(select, () => SelectedItem as ServerViewModel);
+
+            // Confirm even a preselected single profile. Highlighting it alone is navigation.
+            var selected = select();
+            if (selected && SelectedItem is CustomConfigViewModel config)
+                vm.SetActiveCustomConfigCommand.Execute(config);
+            return selected;
+        }
 
         var accepted = select();
         if (accepted && SelectedItem is ServerViewModel row)

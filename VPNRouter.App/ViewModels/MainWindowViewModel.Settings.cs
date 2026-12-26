@@ -881,6 +881,8 @@ public partial class MainWindowViewModel
             SmpInput = retired.Feed?.Url ?? _settings.App.SubscriptionUrl ?? string.Empty;
     }
 
+    private int PreferredServerTab() => CustomConfigs.Count > 0 && (Servers.Count == 0 || UsesCustomProfile) ? 1 : 0;
+
     private void LoadCustomConfigsIntoUI()
     {
         CustomConfigs.Clear();
@@ -900,9 +902,7 @@ public partial class MainWindowViewModel
         }
         SelectedCustomConfig = activeConfig;
 
-        var subTabHasManual = Servers.Count > 0;
-        var subTabHasCustom = CustomConfigs.Count > 0;
-        var subTabIndex = (subTabHasManual || !subTabHasCustom) ? 0 : 1;
+        var subTabIndex = PreferredServerTab();
         SelectedServerModeIndex = subTabIndex;
         _logger.Information(
             "[VM] Sub-tab init: ServerModeIndex={Idx} (manual={M}, custom={C}, configMode={CM})",
@@ -1086,37 +1086,13 @@ public partial class MainWindowViewModel
 
     private void ApplyConfigModeToSettings()
     {
-        // On the home screen IsVlessMode/IsSubscribeMode are leftovers of the last Advanced tab, not a choice: saving a routing change
-        // from there turned a subscription into "server link" (tester log 01:03:31). The home screen changes the mode only by
-        // setting it itself (TryApplyVless / ApplySimpleSubscriptionInput).
-        if ((IsSimpleMode || (SimpleServerPreference != null && SelectedTabIndex is not (0 or 1))) &&
-            !string.IsNullOrWhiteSpace(_settings.App.ConfigMode))
-            return;
+        // Tabs only browse profiles. A confirmed pick or import owns the connection source.
+        if (!string.IsNullOrWhiteSpace(_settings.App.ConfigMode) &&
+            (!UsesCustomProfile || HasCustomProfile)) return;
 
-        var wantsCustomMode = !IsSubscribeMode && !IsVlessMode;
-        var hasCustomConfig = !string.IsNullOrWhiteSpace(_settings.App.ActiveCustomConfig)
-                              || !string.IsNullOrWhiteSpace(_settings.App.CustomConfig)
-                              || (_settings.App.CustomConfigs?.Count ?? 0) > 0;
-        var hasActiveSubscription = (_settings.App.Subscriptions?.Any(s => s != null && s.Enabled) ?? false)
-                                    || !string.IsNullOrWhiteSpace(_settings.App.SubscriptionUrl);
-
-        if (wantsCustomMode && hasActiveSubscription)
-        {
-            _settings.App.ConfigMode = "subscribe";
-            _logger.Information(
-                "[Settings] Subscription is active — keeping ConfigMode=subscribe " +
-                "even though Custom sub-tab is selected (user is peeking, not switching)");
-        }
-        else if (wantsCustomMode && !hasCustomConfig)
-        {
-            _settings.App.ConfigMode = "generated";
-            _logger.Information(
-                "[Settings] User clicked Custom sub-tab but no custom config is configured — keeping ConfigMode=generated instead of 'custom'");
-        }
-        else
-        {
-            _settings.App.ConfigMode = IsSubscribeMode ? "subscribe" : IsVlessMode ? "generated" : "custom";
-        }
+        // The last custom profile was removed, or this is an uninitialized editor.
+        _settings.App.ConfigMode = Subscriptions.Any(feed => feed.Enabled) ||
+            !string.IsNullOrWhiteSpace(_settings.App.SubscriptionUrl) ? "subscribe" : "generated";
     }
 
     private void ApplySubscriptionsToSettings()

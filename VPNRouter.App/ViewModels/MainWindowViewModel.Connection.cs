@@ -208,8 +208,8 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private async Task ToggleConnectionAsync()
     {
-        if (!IsConnected && ((SimpleServerPreference != null && (IsSubscribeMode || SelectedTabIndex is not (0 or 1))) ||
-            (IsSubscribeMode && AutoSelectBestServer && CanPickSimpleSubscriptionServer)))
+        if (!IsConnected && (SimpleServerPreference != null ||
+            (AutoSelectBestServer && CanPickSimpleSubscriptionServer)))
         {
             await PrepareSubscriptionConnectionAsync(useSimpleInput: false);
             return;
@@ -365,7 +365,7 @@ public partial class MainWindowViewModel
                     .Where(s => s.Enabled)
                     .SelectMany(s => s.Servers)
                     .ToList();
-                if (IsSubscribeMode && aggregatedServers.Count > 0)
+                if (IsSubscribeConfig(_settings.App.ConfigMode) && aggregatedServers.Count > 0)
                 {
                     _settings.Vless.Servers = aggregatedServers;
                     _settings.Vless.ActiveServer = _settings.App.ActiveSubscriptionServer;
@@ -901,7 +901,8 @@ public partial class MainWindowViewModel
                 _logger.Information(
                     "[VM] Reconnecting with {Count} manual servers", _settings.Vless.Servers.Count);
             }
-            else if ((intent == ReconnectIntent.Subscription || (intent == ReconnectIntent.Follow && IsSubscribeMode))
+            else if ((intent == ReconnectIntent.Subscription ||
+                      (intent == ReconnectIntent.Follow && IsSubscribeConfig(_settings.App.ConfigMode)))
                      && aggregated.Count > 0)
             {
                 _settings.Vless.Servers = aggregated;

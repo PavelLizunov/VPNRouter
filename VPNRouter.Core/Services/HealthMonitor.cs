@@ -174,7 +174,7 @@ public class HealthMonitor : IDisposable
 
     internal void ResumeAfterApply(Profile profile, AppSettings settings, ScanResult? scan,
         (Uri Endpoint, string? Secret)? controller = null, Action? commit = null,
-        bool strictDnsFailedOver = false)
+        bool strictDnsFailedOver = false, AutomaticExitMonitor.RetryState? automaticRetry = null)
     {
         lock (_settingsWork)
         {
@@ -186,6 +186,8 @@ public class HealthMonitor : IDisposable
             {
                 _settings = settings.Monitoring;
                 Start(profile, settings, scan);
+                if (automaticRetry != null)
+                    _automaticExit?.RestoreRetry(automaticRetry, _singBox.CaptureRuntimeIdentity());
                 commit?.Invoke();
             }
             catch
@@ -219,13 +221,14 @@ public class HealthMonitor : IDisposable
                 !_isStopping && _shouldBeRunning;
     }
 
-    internal bool PauseForApply()
+    internal (bool StrictDnsFailedOver, AutomaticExitMonitor.RetryState? AutomaticRetry) PauseForApply()
     {
         lock (_settingsWork)
         {
             var strictDnsFailedOver = _pendingStrictDnsFailOpen ?? _strictDnsFailedOver;
+            var retry = _automaticExit?.Retry;
             StopCore(preserveFirewallRelease: true);
-            return strictDnsFailedOver;
+            return (strictDnsFailedOver, retry);
         }
     }
 

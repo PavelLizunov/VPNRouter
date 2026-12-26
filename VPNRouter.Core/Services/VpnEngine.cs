@@ -588,6 +588,7 @@ public partial class VpnEngine : IDisposable
             routeAdmission?.Invoke() != false;
         bool pausedHealth = false;
         bool pausedStrictDnsFailedOver = false;
+        AutomaticExitMonitor.RetryState? pausedAutomaticRetry = null;
         bool pausedTelemetry = false;
         string? lastGoodJson = null;
         SingBoxManager.RuntimeIdentity? replacementRuntimeIdentity = null;
@@ -699,7 +700,7 @@ public partial class VpnEngine : IDisposable
             {
                 pausedHealth = false;
                 _healthMonitor?.ResumeAfterApply(oldProfile, previousSettings, oldScanResult,
-                    strictDnsFailedOver: pausedStrictDnsFailedOver);
+                    strictDnsFailedOver: pausedStrictDnsFailedOver, automaticRetry: pausedAutomaticRetry);
             }
         }
 
@@ -799,7 +800,7 @@ public partial class VpnEngine : IDisposable
             // replace the runtime between the snapshot and the pause.
             if (_healthMonitor != null)
             {
-                pausedStrictDnsFailedOver = _healthMonitor.PauseForApply();
+                (pausedStrictDnsFailedOver, pausedAutomaticRetry) = _healthMonitor.PauseForApply();
                 pausedHealth = true;
             }
             replacementRuntimeIdentity = _singBox.CaptureRuntimeIdentity();

@@ -528,10 +528,35 @@ public partial class MainWindowViewModel
             if (!_disposed) RaiseSimpleHomeProps();
         });
 
-    private (string Url, DateTimeOffset? Generation)? AutoPickCache(ServerViewModel row) =>
-        _settings.App.Subscriptions.FirstOrDefault(feed => feed.Id == row.SubscriptionId && feed.Enabled &&
-            feed.Servers.Contains(row.SourceEntry))
-            is { } feed ? (feed.Url, feed.LastRefreshedAt) : null;
+    // The worker may check admission while the editor is replacing its collections.
+    // Publish only immutable route identities, never the UI rows or their mutable feeds.
+    private volatile AutomaticExitRoutes _automaticExitRoutes = new([]);
+
+    private void RefreshAutomaticExitRoutes() =>
+        _automaticExitRoutes = new(Subscriptions.Select(view => view.ToEntry()));
+
+    private bool CanUseAutomaticExit(AutomaticExitRoutes.Route candidate)
+    {
+        if (_disposed || _automaticExitRoutes.Find(candidate.FeedId, candidate.RowKey) is not { } current ||
+            !candidate.Matches(current)) return false;
+        var journal = RejectionJournal;
+        return IsAutoPickCacheAvailable(journal, candidate.Cache) &&
+            (candidate.Cache == current.Cache || IsAutoPickCacheAvailable(journal, current.Cache));
+    }
+
+    private (string Url, DateTimeOffset? Generation)? AutoPickCache(ServerViewModel row, AutomaticExitRoutes? saved = null)
+    {
+        if (row.SubscriptionId is not { } id) return null;
+        var key = SubscriptionEntry.RowKey(row.SourceEntry);
+        var shown = _automaticExitRoutes.Find(id, key);
+        saved ??= new AutomaticExitRoutes(_settings.App.Subscriptions, row.SourceEntry.Name);
+        var current = saved.Find(id, key);
+        if (shown == null || current == null || !shown.Matches(current) || !current.Matches(row.SourceEntry) ||
+            shown.Cache != current.Cache || Subscriptions.Where(view => view.Id == id).Take(2).ToArray() is not [var owner] ||
+            !owner.Enabled || owner.UnderlyingEntry.CacheRejected || (owner.Url, owner.LastRefreshedAt) != current.Cache)
+            return null;
+        return current.Cache;
+    }
 
     private static bool IsAutoPickCacheAvailable(SubscriptionRejectionJournal? journal,
         (string Url, DateTimeOffset? Generation) cache)
@@ -572,6 +597,8 @@ public partial class MainWindowViewModel
     internal async Task<(ServerViewModel Row, int LatencyMs)?> ConfirmVerifiedServerAsync(CancellationToken cancellation)
     {
         if (!CanConfirmSimplePreference() || _categoryProbeCts != null) return null;
+        // A new scan supersedes the previous measurement even when no server replies.
+        _autoPickResult = null;
         WatchAutoPickNetwork();
         var network = Interlocked.Read(ref _autoPickNetworkGeneration);
         var requiresUplink = OperatingSystem.IsWindows() && (IsConnected || _engine.HasActiveTunnel) && CategoryProbe == null;
@@ -579,8 +606,9 @@ public partial class MainWindowViewModel
         if (requiresUplink && uplink == null) return null;
         var journal = RejectionJournal;
         var caches = new Dictionary<VlessServerEntry, (string Url, DateTimeOffset? Generation)>(ReferenceEqualityComparer.Instance);
+        var saved = new AutomaticExitRoutes(_settings.App.Subscriptions);
         var rows = SubscriptionServers.Where(row => SubscriptionServerPreference.CanAutoSelect(row.SourceEntry) &&
-            AutoPickCache(row) is { } cache && IsAutoPickCacheAvailable(journal, cache) &&
+            AutoPickCache(row, saved) is { } cache && IsAutoPickCacheAvailable(journal, cache) &&
             caches.TryAdd(row.SourceEntry, cache)).ToList();
         if (rows.Count == 0) return null;
 
@@ -936,7 +964,8 @@ public partial class MainWindowViewModel
             }
             if (RejectRetiredDesktopSelection(_settings)) return null;
 
-            if (kind == SmpInputKind.Invalid && _settings.Vless.Servers is not { Count: > 0 } &&
+            if (kind == SmpInputKind.Invalid && !(UsesCustomProfile && HasCustomProfile) &&
+                _settings.Vless.Servers is not { Count: > 0 } &&
                 _settings.App.Subscriptions?.Any(s => s.Enabled && s.Servers.Count > 0) != true)
             {
                 if (SimpleServerPreference != null)

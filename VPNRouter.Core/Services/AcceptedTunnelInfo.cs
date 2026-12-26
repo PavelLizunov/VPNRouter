@@ -12,6 +12,7 @@ internal sealed partial class AcceptedTunnelInfo
     internal string RoutingMode { get; }
     internal bool AllowsDirectBackgroundProbes { get; }
     internal TunnelServerLabel Server { get; }
+    internal AutomaticExitRoutes.Route? AutomaticRoute { get; }
     internal int SubscriptionServerCount { get; }
     private int _exactProxyHttpsWarmup;
     internal bool? ExactProxyHttpsWarmupSucceeded => Volatile.Read(ref _exactProxyHttpsWarmup) switch
@@ -82,6 +83,8 @@ internal sealed partial class AcceptedTunnelInfo
             proxySources.Values.Any(row => row.DirectIpv6 != null);
         SubscriptionServerCount = ConfigMode == "subscribe" ? settings.Vless.GetEffectiveServers().Count : 0;
         Server = proxySources.TryGetValue("proxy", out var direct) ? Label(direct) : new("", serverAddress, 0);
+        if (direct != null && SubscriptionServerPreference.For(settings.App)?.IsAutomatic() == true)
+            AutomaticRoute = new AutomaticExitRoutes(settings.App.Subscriptions, direct.Name).Find(Server.FeedId, Server.RowKey);
 
         using var document = JsonDocument.Parse(configJson);
         if (document.RootElement.TryGetProperty("route", out var route))
