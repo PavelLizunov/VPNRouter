@@ -6,20 +6,20 @@ When release or platform facts change, update this file.
 
 ## Releases
 
-- **Latest candidate:** [v2.54.0-r2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0-r2)
-  shipped on 2026-12-24 from `7fe456a8` with 18 assets. It includes memory
-  and responsiveness fixes and dependency updates. The test cleanup (#843)
-  and the Zapret and Android diagnostics fixes (#844) landed after this tag.
-- **Current stable:** [v2.53.2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.53.2)
-  became Latest on 2026-12-21 at 15:07:51 UTC. The verified v2.53.2-r1
-  candidate and stable share commit `acc8084165184d013bbde536d0fb2b051b031ce3`.
-  Desktop subscription connections now check the
-  selected VPN route before accepting startup or a replacement. Eligible
-  older Auto profiles retry verified servers. Explicit pins stay fixed.
-  All 18 assets, APT, Homebrew, Windows update from 2.53.1 to the candidate,
-  and six Windows connection cycles passed.
+- **Current stable** [v2.54.0](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0)
+  became Latest on 2026-12-26 at 21:45:56 UTC. Stable and the verified
+  [r5 candidate](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0-r5)
+  share `e1de67e7ae0302d0da71f795f9c159c62cdf4f54`. No candidate is in flight.
+  Auto checks fresh routes, handles removed servers and can use short-lived
+  provider hints. Reports and Windows background checks are off by default.
+  Both releases passed verification of all 18 files, including True Split.
+  The Windows upgrades from 2.53.2 to r5 and from r5 to stable passed.
+  APT serves 2.54.0+1 and Homebrew serves 2.54.0.
+  [Release verification](plans/phase-stable-2.54.0-2026-12-26.md).
+- **Previous stable** [v2.53.2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.53.2)
+  shipped from `acc80841` on 2026-12-21.
   [Release verification](plans/phase-verify-subscription-2026-12-21.md).
-- **Previous stable:** [v2.53.1](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.53.1)
+- **Earlier stable** [v2.53.1](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.53.1)
   shipped from `a1034c8a` on 2026-12-21.
 - **Earlier stable:** v2.52.0 (2026-12-09), published as Latest at 19:36:19 UTC
   from `7e1407e29b6b2a7b49df13cbfb0970a3c2893733` (release ID `475703818`, 18
