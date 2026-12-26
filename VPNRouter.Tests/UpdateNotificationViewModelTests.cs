@@ -7,7 +7,9 @@ using System.Threading.Tasks;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Serilog;
+using VPNRouter.Core;
 using VPNRouter.Core.Models;
+using VPNRouter.Core.Services;
 using VPNRouter.Core.Services.UpdateSources;
 using VPNRouter.App.ViewModels;
 using VPNRouter.Tests.Fakes;
@@ -110,6 +112,118 @@ public sealed class UpdateNotificationViewModelTests
         Assert.Equal(1, fake.CheckCallCount);
         Assert.Equal(UpdateNotificationViewModel.UpdateCheckState.UpToDate, vm.CheckState);
         Assert.False(vm.IsVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task ChannelChange_AfterReplacingSettings_ClearsOldBannerHistoryAndConfirmation()
+    {
+        var initial = new AppSettings { Update = DefaultSettings() };
+        initial.App.UiMode = "simple";
+        initial.Update.Channel = "experimental";
+        var store = new InMemorySettingsStore();
+        store.Save(initial, AppPaths.ConfigYamlPath);
+        var source = new FakeUpdateSource
+        {
+            CheckResult = SampleInfo("2.54.0-r4") with { IsPrerelease = true },
+            CandidateReleases = [SampleInfo("2.54.0-r3") with { IsPrerelease = true }],
+            StableReleases = [SampleInfo("2.53.2")],
+        };
+        var language = Core.Localization.Strings.Lang;
+        var probeLogger = TcpTlsProbe.Logger;
+        var warning = VPNRouter.App.Program.PendingUpdateWarning;
+        try
+        {
+            using var main = new MainWindowViewModel(store, DefaultLogger(), source, _ => { });
+            const string link = "vless://00000000-0000-4000-8000-000000000001@edge.invalid:443?security=none#edge";
+            Assert.Null(await main.SaveSimpleLinkAsync(link, () => true));
+            Assert.NotSame(initial.Update, store.Load(AppPaths.ConfigYamlPath).Update);
+            var vm = main.UpdateVm;
+            await vm.CheckManuallyCommand.ExecuteAsync(null);
+            await vm.ToggleVersionHistoryCommand.ExecuteAsync(null);
+            var staleRow = vm.StableVersions[1];
+            staleRow.SelectCommand.Execute(null);
+            Assert.True(vm.IsVisible);
+            Assert.True(vm.IsRollbackConfirmationVisible);
+
+            main.ReceivePrereleases = false;
+
+            Assert.True(initial.Update.IsExperimental);
+            Assert.False(store.Load(AppPaths.ConfigYamlPath).Update.IsExperimental);
+            Assert.False(vm.IsVisible);
+            Assert.Empty(vm.StableVersions);
+            Assert.False(vm.IsVersionHistoryVisible);
+            Assert.Equal(UpdateNotificationViewModel.UpdateCheckState.Default, vm.CheckState);
+            staleRow.SelectCommand.Execute(null);
+            Assert.Null(vm.SelectedRollback);
+            Assert.False(vm.IsRollbackConfirmationVisible);
+            await vm.ConfirmRollbackCommand.ExecuteAsync(null);
+            await vm.DownloadAndApplyCommand.ExecuteAsync(null);
+            Assert.Equal(0, source.DownloadCallCount);
+
+            await vm.ToggleVersionHistoryCommand.ExecuteAsync(null);
+            Assert.False(source.LastIncludePrereleases);
+            Assert.Equal("2.53.2", vm.StableVersions[1].Version);
+            await vm.CheckManuallyCommand.ExecuteAsync(null);
+            Assert.False(vm.IsVisible);
+        }
+        finally
+        {
+            Core.Localization.Strings.Lang = language;
+            TcpTlsProbe.Logger = probeLogger;
+            VPNRouter.App.Program.PendingUpdateWarning = warning;
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChannelChange_AwayAndBack_DropsLateCheckResults(bool startup)
+    {
+        var pending = new TaskCompletionSource<UpdateSourceInfo?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new FakeUpdateSource { PendingCheck = pending.Task };
+        var settings = DefaultSettings();
+        var vm = new UpdateNotificationViewModel(settings, DefaultLogger(), source, _ => { });
+        var check = startup ? vm.CheckOnStartupAsync() : vm.CheckManuallyCommand.ExecuteAsync(null);
+        Assert.Equal(1, source.CheckCallCount);
+        settings.Channel = "experimental";
+        vm.InvalidateChannel();
+        settings.Channel = "stable";
+        vm.InvalidateChannel();
+        pending.SetResult(SampleInfo("2.54.0"));
+        await check.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await Dispatcher.UIThread.InvokeAsync(() => { });
+
+        Assert.False(vm.IsChecking);
+        Assert.False(vm.IsVisible);
+        Assert.Equal(UpdateNotificationViewModel.UpdateCheckState.Default, vm.CheckState);
+        await vm.DownloadAndApplyCommand.ExecuteAsync(null);
+        Assert.Equal(0, source.DownloadCallCount);
+    }
+
+    [AvaloniaFact]
+    public async Task ChannelChange_DropsLateHistoryAndAllowsReload()
+    {
+        var pending = new TaskCompletionSource<IReadOnlyList<UpdateSourceInfo>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new FakeUpdateSource
+        {
+            PendingStableReleases = pending.Task,
+            CandidateReleases = [SampleInfo("2.54.0-r3") with { IsPrerelease = true }],
+        };
+        var settings = DefaultSettings();
+        var vm = new UpdateNotificationViewModel(settings, DefaultLogger(), source);
+        var listing = vm.ToggleVersionHistoryCommand.ExecuteAsync(null);
+        settings.Channel = "experimental";
+        vm.InvalidateChannel();
+        pending.SetResult([SampleInfo("2.53.2")]);
+        await listing.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Empty(vm.StableVersions);
+        Assert.False(vm.IsLoadingVersionHistory);
+        Assert.False(vm.IsVersionHistoryVisible);
+        await vm.ToggleVersionHistoryCommand.ExecuteAsync(null);
+        Assert.True(source.LastIncludePrereleases);
+        Assert.Equal("2.54.0-r3", vm.StableVersions[1].Version);
     }
 
     [AvaloniaFact]
@@ -229,6 +343,180 @@ public sealed class UpdateNotificationViewModelTests
         Assert.Contains(sink.Messages, m => m.Contains("[UpdateVm] Starting", StringComparison.Ordinal) && m.Contains("2.49.2", StringComparison.Ordinal));
         Assert.Contains(sink.Messages, m => m.Contains("[UpdateVm] Update package downloaded and staged", StringComparison.Ordinal));
         Assert.Contains(sink.Messages, m => m.Contains("[UpdateVm] Update helper started", StringComparison.Ordinal));
+    }
+
+    [AvaloniaTheory]
+    [InlineData("2.53.2", true, 0, 0)]
+    [InlineData("2.53.2", false, 1, 0)]
+    [InlineData("2.53.3-r2", true, 1, 1)]
+    public async Task HistoryRollback_ChecksTheSelectedVersionAndRechecksPinsBeforeRestart(
+        string version, bool pinnedInitially, int downloads, int installs)
+    {
+        var row = new VlessServerEntry { Protocol = "hysteria2", Server = "edge.invalid" };
+        var pin = new string('a', 64);
+        if (pinnedInitially) row.HysteriaSpkiSha256 = pin;
+        var live = new AppSettings();
+        live.Vless.Servers.Add(row);
+        live.Update.Channel = "experimental";
+        var source = new FakeUpdateSource
+        {
+            CandidateReleases = [SampleInfo(version) with { IsPrerelease = version.Contains('-') }],
+            DownloadHandler = _ =>
+            {
+                row.HysteriaSpkiSha256 = pin;
+                return Task.FromResult("staged");
+            },
+        };
+        var restarts = 0;
+        var exits = 0;
+        var vm = new UpdateNotificationViewModel(live.Update, DefaultLogger(), source, _ => exits++)
+        {
+            ActiveConfigIncompatibility = target => RollbackConfigCompatibility.CheckActiveConfig(live, target),
+            ReserveRestart = () => { restarts++; return _ => { }; },
+        };
+        await vm.ToggleVersionHistoryCommand.ExecuteAsync(null);
+        vm.StableVersions[1].SelectCommand.Execute(null);
+        await vm.ConfirmRollbackCommand.ExecuteAsync(null);
+        if (installs == 0)
+        {
+            Assert.Contains("Hysteria2", vm.Message);
+            Assert.False(vm.IsDownloading);
+            await vm.DownloadAndApplyCommand.ExecuteAsync(null);
+        }
+
+        Assert.Equal(downloads, source.DownloadCallCount);
+        Assert.Equal(installs, restarts);
+        Assert.Equal(installs, source.ApplyCallCount);
+        Assert.Equal(installs, exits);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0, 0, false)]
+    [InlineData(0, 0, true)]
+    [InlineData(-1, -1, false)]
+    [InlineData(2, 2, false)]
+    [InlineData(1, 0, false)]
+    [InlineData(1, 1, false)]
+    public async Task DpkgOwnership_IsCheckedBeforeDownloadAndBeforeStoppingVpn(
+        int firstExit, int finalExit, bool rollback)
+    {
+        var source = new FakeUpdateSource
+        {
+            CheckResult = SampleInfo("2.54.0"),
+            StableReleases = [SampleInfo("2.53.2")],
+        };
+        var queries = new List<string>();
+        var restarts = 0;
+        var exits = 0;
+        var vm = new UpdateNotificationViewModel(DefaultSettings(), DefaultLogger(), source, _ => exits++)
+        {
+            CheckInstallationAsync = _ =>
+            {
+                UpdateChecker.EnsureLinuxSelfUpdateAllowed("/opt/vpnrouter", path =>
+                {
+                    queries.Add(path);
+                    return queries.Count == 1 ? firstExit : finalExit;
+                });
+                return Task.CompletedTask;
+            },
+            ReserveRestart = () => { restarts++; return _ => { }; },
+        };
+        if (rollback)
+        {
+            await vm.ToggleVersionHistoryCommand.ExecuteAsync(null);
+            vm.StableVersions[1].SelectCommand.Execute(null);
+            await vm.ConfirmRollbackCommand.ExecuteAsync(null);
+        }
+        else
+        {
+            await vm.CheckManuallyCommand.ExecuteAsync(null);
+            await vm.DownloadAndApplyCommand.ExecuteAsync(null);
+        }
+
+        var allowed = firstExit == 1 && finalExit == 1;
+        Assert.Equal(firstExit == 1 ? 2 : 1, queries.Count);
+        Assert.All(queries, path => Assert.Equal(Path.Combine("/opt/vpnrouter", "VPNRouter.App"), path));
+        Assert.Equal(firstExit == 1 ? 1 : 0, source.DownloadCallCount);
+        Assert.Equal(allowed ? 1 : 0, restarts);
+        Assert.Equal(allowed ? 1 : 0, source.ApplyCallCount);
+        Assert.Equal(allowed ? 1 : 0, exits);
+        if (!allowed)
+        {
+            Assert.True(vm.IsVisible);
+            Assert.False(vm.IsDownloading);
+            Assert.Contains("dpkg", vm.Message);
+            if (finalExit == 0) Assert.Contains("apt install --only-upgrade vpnrouter", vm.Message);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChannelChange_DuringDownload_StopsBeforeRestartEvenIfTheChannelChangesBack(bool switchBack)
+    {
+        var settings = DefaultSettings();
+        settings.Channel = "experimental";
+        var download = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new FakeUpdateSource
+        {
+            CheckResult = SampleInfo("2.54.0-r4") with { IsPrerelease = true },
+            DownloadHandler = _ => download.Task,
+        };
+        var restarts = 0;
+        var exits = 0;
+        var vm = new UpdateNotificationViewModel(settings, DefaultLogger(), source, _ => exits++)
+        {
+            ReserveRestart = () => { restarts++; return _ => { }; },
+        };
+        await vm.CheckManuallyCommand.ExecuteAsync(null);
+        var apply = vm.DownloadAndApplyCommand.ExecuteAsync(null);
+        Assert.Equal(1, source.DownloadCallCount);
+        settings.Channel = "stable";
+        vm.InvalidateChannel();
+        if (switchBack)
+        {
+            settings.Channel = "experimental";
+            vm.InvalidateChannel();
+        }
+        download.SetResult("staged");
+        await apply.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await vm.DownloadAndApplyCommand.ExecuteAsync(null);
+
+        Assert.False(vm.IsDownloading);
+        Assert.False(vm.IsVisible);
+        Assert.Equal(UpdateNotificationViewModel.UpdateCheckState.Default, vm.CheckState);
+        Assert.Equal(1, source.DownloadCallCount);
+        Assert.Equal(0, restarts);
+        Assert.Equal(0, source.ApplyCallCount);
+        Assert.Equal(0, exits);
+    }
+
+    [AvaloniaFact]
+    public async Task SettingsReload_DuringFinalInstallationCheck_RechecksTheLiveChannelBeforeRestart()
+    {
+        var live = new UpdateSettings { Channel = "experimental" };
+        var source = new FakeUpdateSource { CheckResult = SampleInfo("2.54.0-r4") with { IsPrerelease = true } };
+        var preflight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checks = 0;
+        var restarts = 0;
+        var vm = new UpdateNotificationViewModel(live, DefaultLogger(), source, _ => { })
+        {
+            CurrentSettings = () => live,
+            CheckInstallationAsync = _ => ++checks == 1 ? Task.CompletedTask : preflight.Task,
+            ReserveRestart = () => { restarts++; return _ => { }; },
+        };
+        await vm.CheckManuallyCommand.ExecuteAsync(null);
+        var apply = vm.DownloadAndApplyCommand.ExecuteAsync(null);
+        Assert.Equal(2, checks);
+        live = DefaultSettings();
+        preflight.SetResult();
+        await apply.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.False(vm.IsDownloading);
+        Assert.False(vm.IsVisible);
+        Assert.Empty(vm.Message);
+        Assert.Equal(0, restarts);
+        Assert.Equal(0, source.ApplyCallCount);
     }
 
     [AvaloniaFact]

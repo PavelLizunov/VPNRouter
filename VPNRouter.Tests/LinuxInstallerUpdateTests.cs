@@ -11,7 +11,8 @@ public sealed class LinuxInstallerUpdateTests
     public void LinuxUpdate_RejectsDpkgOwnershipWithAptInstructions()
     {
         var error = Assert.Throws<InvalidOperationException>(() => UpdateChecker.EnsureDpkgAllowsSelfUpdate(0));
-        Assert.Contains("managed by dpkg", error.Message);
+        Assert.Equal(VPNRouter.Core.Localization.Strings.DpkgManualUpdate, error.Message);
+        Assert.Contains("dpkg", error.Message);
         Assert.Contains("sudo apt install --only-upgrade vpnrouter", error.Message);
     }
 

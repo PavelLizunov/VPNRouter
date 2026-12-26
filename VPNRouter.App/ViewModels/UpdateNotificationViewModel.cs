@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.ObjectModel;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -22,10 +23,16 @@ public partial class UpdateNotificationViewModel : ObservableObject
     private const int StableHistoryLimit = 3;
     private const int CandidateHistoryLimit = 8;
 
-    private readonly UpdateSettings _settings;
+    internal Func<UpdateSettings> CurrentSettings { get; set; }
+    internal Func<string, Task> CheckInstallationAsync { get; set; }
+    private CancellationTokenSource _channelRequests = new();
+    private (CancellationToken Token, bool IncludePrereleases) CurrentChannel =>
+        (_channelRequests.Token, CurrentSettings().IsExperimental);
     private readonly ILogger _logger;
     private readonly UpdateChecker _updateChecker;
-    private readonly IUpdateSource _updateSource;
+    private readonly IUpdateSource? _sourceOverride;
+    private IUpdateSource UpdateSource => _sourceOverride ?? PlatformServices.CreateUpdateSource(
+        CurrentSettings(), AppVersion.Version, PolicyHttpClient.Shared, desktopInstaller: _updateChecker);
     private readonly Action<int> _exitApplication;
     private readonly ConnectionRollbackHistory? _rollbackHistory;
     internal Func<Action<bool>>? ReserveRestart { get; set; }
@@ -85,7 +92,7 @@ public partial class UpdateNotificationViewModel : ObservableObject
     public string VersionHistoryMessage => _versionHistoryState switch
     {
         VersionHistoryState.Loading => Strings.LoadingVersions,
-        VersionHistoryState.Ready => _settings.IsExperimental ? Strings.RollbackSafetyHintCandidates : Strings.RollbackSafetyHint,
+        VersionHistoryState.Ready => CurrentChannel.IncludePrereleases ? Strings.RollbackSafetyHintCandidates : Strings.RollbackSafetyHint,
         VersionHistoryState.Empty => Strings.NoOlderVersions,
         VersionHistoryState.Failed => Strings.VersionHistoryFailed,
         _ => string.Empty,
@@ -129,15 +136,14 @@ public partial class UpdateNotificationViewModel : ObservableObject
         Action<int>? exitApplication = null,
         ConnectionRollbackHistory? rollbackHistory = null)
     {
-        _settings = settings;
+        CurrentSettings = () => settings;
         _logger = logger;
         _rollbackHistory = rollbackHistory;
         _updateChecker = new UpdateChecker(settings, AppVersion.Version);
-        _updateSource = updateSource ?? PlatformServices.CreateUpdateSource(
-            settings,
-            AppVersion.Version,
-            PolicyHttpClient.Shared,
-            desktopInstaller: _updateChecker);
+        _sourceOverride = updateSource;
+        CheckInstallationAsync = updateSource is null or GitHubReleaseSource
+            ? UpdateChecker.CheckSelfUpdateSupportAsync
+            : static _ => Task.CompletedTask;
         _exitApplication = exitApplication ?? Environment.Exit;
 
         _updateChecker.DownloadProgress += progress =>
@@ -150,6 +156,39 @@ public partial class UpdateNotificationViewModel : ObservableObject
         };
     }
 
+    internal void InvalidateChannel()
+    {
+        // A switch away and back must also invalidate results still in flight.
+        using var previous = _channelRequests;
+        _channelRequests = new();
+        _errorLocked = true;
+        _pendingUpdate = null;
+        IsVisible = false;
+        Message = string.Empty;
+        DownloadProgress = 0;
+        CheckState = UpdateCheckState.Default;
+        CancelRollback();
+        RollbackAssistanceError = string.Empty;
+        StableVersions.Clear();
+        IsVersionHistoryVisible = false;
+        SetVersionHistoryState(VersionHistoryState.None);
+        try { previous.Cancel(); }
+        catch (AggregateException ex) { _logger.Debug(ex, "[UpdateVm] Old channel cancellation failed"); }
+    }
+
+    private bool IsCurrentChannel((CancellationToken Token, bool IncludePrereleases) channel)
+    {
+        if (channel.Token != _channelRequests.Token) return false;
+        if (channel.IncludePrereleases == CurrentSettings().IsExperimental) return true;
+        // Reloading settings can replace the channel without a toggle event.
+        InvalidateChannel();
+        return false;
+    }
+
+    private static bool AllowedOnChannel(UpdateSourceInfo info, bool includePrereleases) =>
+        UpdateChecker.TryParseSemVer(info.Version, out var version) &&
+        (includePrereleases || (!info.IsPrerelease && version.Rc == null));
+
     public async Task CheckOnStartupAsync()
     {
         try
@@ -161,16 +200,20 @@ public partial class UpdateNotificationViewModel : ObservableObject
                 _logger.Information("[UpdateVm] Automatic update check skipped after a deliberate rollback");
                 return;
             }
-            var info = await _updateSource.CheckAsync().ConfigureAwait(false);
+            var channel = CurrentChannel;
+            var info = await UpdateSource.CheckAsync(channel.Token).ConfigureAwait(false);
             if (info != null)
             {
-                _logger.Information(
-                    "[UpdateVm] Update available on startup: {Version} (asset={AssetName}, size={AssetSize})",
-                    info.Version,
-                    info.AssetName,
-                    info.AssetSize);
-                _pendingUpdate = info;
-                Dispatcher.UIThread.Post(ShowUpdateNotification);
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (!IsCurrentChannel(channel) || IsDownloading || !AllowedOnChannel(info, channel.IncludePrereleases))
+                        return;
+                    _logger.Information(
+                        "[UpdateVm] Update available on startup: {Version} (asset={AssetName}, size={AssetSize})",
+                        info.Version, info.AssetName, info.AssetSize);
+                    _pendingUpdate = info;
+                    ShowUpdateNotification();
+                });
             }
         }
         catch (Exception ex)
@@ -187,10 +230,17 @@ public partial class UpdateNotificationViewModel : ObservableObject
 
         IsChecking = true;
         CheckState = UpdateCheckState.Checking;
+        var channel = CurrentChannel;
         try
         {
-            var info = await _updateSource.CheckAsync().ConfigureAwait(false);
-            if (info != null)
+            var info = await UpdateSource.CheckAsync(channel.Token);
+            if (!IsCurrentChannel(channel)) return;
+            if (IsDownloading)
+            {
+                CheckState = UpdateCheckState.Default;
+                return;
+            }
+            if (info != null && AllowedOnChannel(info, channel.IncludePrereleases))
             {
                 _logger.Information(
                     "[UpdateVm] Manual check found update: {Version} (asset={AssetName}, size={AssetSize})",
@@ -203,11 +253,14 @@ public partial class UpdateNotificationViewModel : ObservableObject
             }
             else
             {
+                _pendingUpdate = null;
+                IsVisible = false;
                 CheckState = UpdateCheckState.UpToDate;
             }
         }
         catch (Exception ex)
         {
+            if (!IsCurrentChannel(channel)) return;
             _logger.Warning(ex, "[UpdateVm] Manual check failed");
             CheckState = UpdateCheckState.Failed;
         }
@@ -248,26 +301,30 @@ public partial class UpdateNotificationViewModel : ObservableObject
             AppVersion.Version, isInstalled: true, info: null, onSelect: null,
             isPrerelease: AppVersion.Version.Contains('-')));
 
+        var channel = CurrentChannel;
         try
         {
-            var includeCandidates = _settings.IsExperimental;
-            var releases = await _updateSource.ListOlderAsync(
-                includeCandidates ? CandidateHistoryLimit : StableHistoryLimit, includeCandidates);
+            var includeCandidates = channel.IncludePrereleases;
+            var releases = await UpdateSource.ListOlderAsync(
+                includeCandidates ? CandidateHistoryLimit : StableHistoryLimit, includeCandidates, channel.Token);
+            if (!IsCurrentChannel(channel)) return;
             foreach (var release in releases)
             {
+                if (!AllowedOnChannel(release, includeCandidates)) continue;
                 StableVersions.Add(new RollbackReleaseItemViewModel(
                     release.Version,
                     isInstalled: false,
                     release,
-                    SelectRollback,
+                    info => { if (IsCurrentChannel(channel)) SelectRollback(info); },
                     release.IsPrerelease));
             }
-            SetVersionHistoryState(releases.Count == 0
+            SetVersionHistoryState(StableVersions.Count == 1
                 ? VersionHistoryState.Empty
                 : VersionHistoryState.Ready);
         }
         catch (Exception ex)
         {
+            if (!IsCurrentChannel(channel)) return;
             _logger.Warning(ex, "[UpdateVm] Version history load failed");
             SetVersionHistoryState(VersionHistoryState.Failed);
         }
@@ -316,7 +373,7 @@ public partial class UpdateNotificationViewModel : ObservableObject
                 RollbackAssistanceError = CoreStrings.RollbackAssistanceUnavailable;
                 return;
             }
-            var incompatibility = ActiveConfigIncompatibility();
+            var incompatibility = ActiveConfigIncompatibility(target.Version);
             if (!string.IsNullOrWhiteSpace(incompatibility))
             {
                 RollbackAssistanceError = CoreStrings.RollbackAssistanceIncompatibleBody(incompatibility);
@@ -324,7 +381,7 @@ public partial class UpdateNotificationViewModel : ObservableObject
             }
             var verdict = RollbackArtifactPolicy.CreateSignedRecoveryArtifact(
                 AppVersion.Version,
-                _settings.IsExperimental,
+                CurrentChannel.IncludePrereleases,
                 listedRelease: _assistedListedRelease,
                 isWindows: true);
             if (!verdict.Eligible || verdict.Artifact is not { } artifact ||
@@ -362,6 +419,15 @@ public partial class UpdateNotificationViewModel : ObservableObject
 
     private async Task ApplyUpdateAsync(UpdateSourceInfo target, RollbackAssistDecision? approved)
     {
+        var channel = CurrentChannel;
+        void VerifyTarget()
+        {
+            if (!IsCurrentChannel(channel) || !AllowedOnChannel(target, channel.IncludePrereleases))
+                throw new InvalidOperationException(CoreStrings.UpdateChannelChanged);
+            if (ActiveConfigIncompatibility(target.Version) is { Length: > 0 } reason)
+                throw new InvalidOperationException(CoreStrings.RollbackAssistanceIncompatibleBody(reason));
+        }
+
         _errorLocked = false;
         IsDownloading = true;
         DownloadProgress = 0;
@@ -370,6 +436,9 @@ public partial class UpdateNotificationViewModel : ObservableObject
         var handoffStarted = false;
         try
         {
+            await CheckInstallationAsync(target.Version);
+            VerifyTarget();
+            var source = UpdateSource;
             _logger.Information(
                 "[UpdateVm] Starting {Kind} from {CurrentVersion} to {TargetVersion} (asset={AssetName}, size={AssetSize})",
                 approved != null ? "assisted rollback" : "update",
@@ -377,22 +446,21 @@ public partial class UpdateNotificationViewModel : ObservableObject
                 target.Version,
                 target.AssetName,
                 target.AssetSize);
-            var extractedDir = await _updateSource.DownloadAsync(target, progress: null).ConfigureAwait(false);
+            var extractedDir = await source.DownloadAsync(target, progress: null, ct: channel.Token).ConfigureAwait(false);
+            channel.Token.ThrowIfCancellationRequested();
             _logger.Information(
                 "[UpdateVm] Update package downloaded and staged for {TargetVersion}",
                 target.Version);
             if (approved != null && (SignedRecoveryManifestTrust.Manifest is not { } manifest ||
                 manifest.Version != target.Version || !VerifyStagedManifest(extractedDir, manifest)))
                 throw new InvalidOperationException(CoreStrings.RollbackAssistanceManifestUnavailable);
+            // Ownership and user choices can change while downloading. Check both before stopping the tunnel.
+            await CheckInstallationAsync(target.Version).ConfigureAwait(false);
             var finish = await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (approved != null)
-                {
-                    if (!IsCurrentRecoveryDecision(approved))
-                        throw new InvalidOperationException(CoreStrings.RollbackAssistanceExpired);
-                    if (ActiveConfigIncompatibility() is { } reason)
-                        throw new InvalidOperationException(CoreStrings.RollbackAssistanceIncompatibleBody(reason));
-                }
+                if (approved != null && !IsCurrentRecoveryDecision(approved))
+                    throw new InvalidOperationException(CoreStrings.RollbackAssistanceExpired);
+                VerifyTarget();
                 Message = Strings.UpdateApplying;
                 return ReserveRestart?.Invoke();
             });
@@ -405,7 +473,7 @@ public partial class UpdateNotificationViewModel : ObservableObject
                     handoffStarted = true;
                 }
 
-                applied = await _updateSource.ApplyAsync(target, extractedDir).ConfigureAwait(false);
+                applied = await source.ApplyAsync(target, extractedDir).ConfigureAwait(false);
                 if (!applied) throw new InvalidOperationException(Core.Localization.Strings.UpdateInstallNotStarted);
                 _logger.Information(
                     "[UpdateVm] Update helper started for {TargetVersion}; exiting current instance",
@@ -425,7 +493,6 @@ public partial class UpdateNotificationViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            _logger.Error(ex, "[UpdateVm] Update failed");
             _errorLocked = true;
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -434,9 +501,14 @@ public partial class UpdateNotificationViewModel : ObservableObject
                     if (handoffStarted)
                         _rollbackHistory?.FailRollbackHandoff(target.Version);
                     IsRollbackAssistanceBusy = false;
-                    RollbackAssistanceError = CoreStrings.RollbackAssistanceFailed(ex.Message);
                 }
-                Message = string.Format(Strings.UpdateFailed, ex.Message);
+                if (IsCurrentChannel(channel))
+                {
+                    _logger.Error(ex, "[UpdateVm] Update failed");
+                    if (approved != null)
+                        RollbackAssistanceError = CoreStrings.RollbackAssistanceFailed(ex.Message);
+                    Message = string.Format(Strings.UpdateFailed, ex.Message);
+                }
                 IsDownloading = false;
                 DownloadProgress = 0;
             });

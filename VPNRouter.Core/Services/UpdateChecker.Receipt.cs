@@ -39,17 +39,49 @@ public partial class UpdateChecker
             throw new InvalidOperationException(Strings.DowngradeInvalidVersion);
 
         configPath ??= AppPaths.ConfigYamlPath;
-        if (!File.Exists(configPath))
+        using var source = OpenDowngradeConfig(configPath);
+        if (source == null)
             return null;
 
+        CheckSavedConfigForDowngrade(targetVersion, source);
         var backupPath =
             $"{configPath}.before-downgrade-to-{targetVersion}-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}";
-        using var source = new FileStream(
-            configPath, FileMode.Open, FileAccess.Read, FileShare.Read);
         using var destination = AppPaths.CreatePrivateFile(backupPath);
         source.CopyTo(destination);
         destination.Flush(flushToDisk: true);
         return backupPath;
+    }
+
+    private static FileStream? OpenDowngradeConfig(string path)
+    {
+        // Only a missing file means there is no saved profile to protect.
+        try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InvalidOperationException(Strings.RollbackConfigUnreadable);
+        }
+    }
+
+    internal static void CheckSavedConfigForDowngrade(string targetVersion, string configPath)
+    {
+        if (RollbackConfigCompatibility.SupportsHysteriaPins(targetVersion)) return;
+        using var source = OpenDowngradeConfig(configPath);
+        if (source != null) CheckSavedConfigForDowngrade(targetVersion, source);
+    }
+
+    private static void CheckSavedConfigForDowngrade(string targetVersion, FileStream source)
+    {
+        if (RollbackConfigCompatibility.SupportsHysteriaPins(targetVersion)) return;
+        // Recheck the same stream that will be backed up. Never migrate or rewrite it on refusal.
+        using var reader = new StreamReader(source, leaveOpen: true);
+        var saved = SettingsLoader.ParseLiveCandidate(reader.ReadToEnd())
+            ?? throw new InvalidOperationException(Strings.RollbackConfigUnreadable);
+        if (RollbackConfigCompatibility.HasSavedHysteriaPins(saved))
+            throw new InvalidOperationException(Strings.RollbackAssistanceIncompatibleBody(
+                RollbackConfigCompatibility.HysteriaServerPin));
+        source.Position = 0;
     }
 
     private static bool UseProtectedWindowsReceipt => OperatingSystem.IsWindows() && ZapretRuntimeDirectory.TestRoot is null;

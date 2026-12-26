@@ -22,7 +22,7 @@ public partial class UpdateNotificationViewModel
     internal Func<Task>? RunLocalDiagnostics { get; set; }
     internal Func<string, bool> MatchesRollbackConfig { get; set; } = _ => false;
     internal Func<bool> IsRollbackHostSupported { get; set; } = () => RollbackArtifactPolicy.IsSupportedHost();
-    internal Func<string?> ActiveConfigIncompatibility { get; set; } = () => null;
+    internal Func<string?, string?> ActiveConfigIncompatibility { get; set; } = _ => null;
     internal Func<string, SignedRecoveryManifest, bool> VerifyStagedManifest { get; set; } =
         RollbackArtifactPolicy.StagedTreeMatchesManifest;
 
@@ -151,11 +151,12 @@ public partial class UpdateNotificationViewModel
             decision.ConfigFingerprint,
             worked);
 
+        var recoveryVersion = TrustedRecoveryVersion();
         var refreshed = _rollbackHistory?.Evaluate(
             decision.ConfigFingerprint,
             knownRegression: null,
-            signedRecoveryVersion: TrustedRecoveryVersion(),
-            activeConfigIncompatibility: ActiveConfigIncompatibility());
+            signedRecoveryVersion: recoveryVersion,
+            activeConfigIncompatibility: ActiveConfigIncompatibility(recoveryVersion));
         if (refreshed != null)
             ShowConnectionRollbackSuggestion(refreshed);
     }
@@ -191,13 +192,6 @@ public partial class UpdateNotificationViewModel
             return;
         }
 
-        var incompatibility = ActiveConfigIncompatibility();
-        if (!string.IsNullOrWhiteSpace(incompatibility))
-        {
-            RollbackAssistanceError = CoreStrings.RollbackAssistanceIncompatibleBody(incompatibility);
-            return;
-        }
-
         var verification = SignedRecoveryManifestTrust.Verification;
         if (!verification.IsValid || verification.Manifest is not { } manifest)
         {
@@ -205,21 +199,28 @@ public partial class UpdateNotificationViewModel
             return;
         }
 
+        var incompatibility = ActiveConfigIncompatibility(manifest.Version);
+        if (!string.IsNullOrWhiteSpace(incompatibility))
+        {
+            RollbackAssistanceError = CoreStrings.RollbackAssistanceIncompatibleBody(incompatibility);
+            return;
+        }
+
         SelectedRollback = null;
         IsRollbackConfirmationVisible = false;
         IsRollbackAssistanceBusy = true;
         RollbackAssistanceError = string.Empty;
+        var channel = CurrentChannel;
         try
         {
-            var includeCandidates = _settings.IsExperimental;
-            var releases = await _updateSource.ListStableAsync(StableHistoryLimit);
-            if (!ReferenceEquals(decision, _rollbackDecision)) return;
+            var releases = await UpdateSource.ListStableAsync(StableHistoryLimit, channel.Token);
+            if (!IsCurrentChannel(channel) || !ReferenceEquals(decision, _rollbackDecision)) return;
             if (!MatchesRollbackConfig(decision.ConfigFingerprint))
             {
                 RollbackAssistanceError = CoreStrings.RollbackAssistanceExpired;
                 return;
             }
-            incompatibility = ActiveConfigIncompatibility();
+            incompatibility = ActiveConfigIncompatibility(manifest.Version);
             if (!string.IsNullOrWhiteSpace(incompatibility))
             {
                 RollbackAssistanceError = CoreStrings.RollbackAssistanceIncompatibleBody(incompatibility);
@@ -230,7 +231,7 @@ public partial class UpdateNotificationViewModel
 
             var verdict = RollbackArtifactPolicy.CreateSignedRecoveryArtifact(
                 AppVersion.Version,
-                includeCandidates,
+                channel.IncludePrereleases,
                 listed,
                 isWindows: true);
             if (!verdict.Eligible || verdict.Artifact is not { } artifact)
@@ -248,9 +249,9 @@ public partial class UpdateNotificationViewModel
         }
         catch (Exception ex)
         {
+            if (!IsCurrentChannel(channel) || !ReferenceEquals(decision, _rollbackDecision)) return;
             _logger.Warning(ex, "[UpdateVm] Assisted rollback history load failed");
-            if (ReferenceEquals(decision, _rollbackDecision))
-                RollbackAssistanceError = CoreStrings.RollbackAssistanceNoCompatible;
+            RollbackAssistanceError = CoreStrings.RollbackAssistanceNoCompatible;
         }
         finally
         {

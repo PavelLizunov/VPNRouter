@@ -51,12 +51,16 @@ public sealed class GitHubReleaseSource : IUpdateSource
         if (!UpdateChecker.TryParseSemVer(_currentVersion, out var current))
             return null;
 
+        var includePrereleases = _settings.IsExperimental;
         var releases = await FetchReleasesAsync(ct).ConfigureAwait(false);
 
         if (releases == null || releases.Length == 0)
             return null;
 
-        var newer = ReleaseCandidates.NewerThan(releases, _settings.IsExperimental, current);
+        var newer = ReleaseCandidates.NewerThan(releases, includePrereleases, current);
+        // A rolling tag remains a candidate even if its GitHub flag is missing.
+        if (!includePrereleases)
+            newer.RemoveAll(r => r.Parsed?.Rc != null);
 
         if (newer.Count == 0)
             return null;
@@ -85,7 +89,7 @@ public sealed class GitHubReleaseSource : IUpdateSource
                 DownloadUrl: asset.BrowserDownloadUrl,
                 AssetSize: asset.Size,
                 AssetSha256: sha,
-                IsPrerelease: candidate.Release.Prerelease,
+                IsPrerelease: candidate.Release.Prerelease || candidate.Parsed?.Rc != null,
                 ReleaseNotes: string.Join("\n\n", notes));
         }
 

@@ -11,8 +11,8 @@ using VPNRouter.Core.Models;
 namespace VPNRouter.Core.Services;
 
 /// <summary>
-/// Checks the active routing configuration against the capabilities of a legacy
-/// rollback target. Inactive subscriptions and rows are deliberately not inspected.
+/// Checks active routes against the target and protects saved public key pins.
+/// Older clients rewrite the entire settings file, including inactive rows.
 /// </summary>
 public static class RollbackConfigCompatibility
 {
@@ -20,6 +20,7 @@ public static class RollbackConfigCompatibility
     public const string ActiveConfigMissing = "active-config-missing";
     public const string ActiveDnstt = "active-dnstt";
     public const string ActiveTurnRelay = "active-turnrelay";
+    internal const string HysteriaServerPin = "hysteria2-server-pin";
     public const string ActiveVmess = "active-vmess";
     internal const string ActiveNativeTransport = "active-native-transport";
     public const string ActiveSingleOutbound = "active-single-outbound";
@@ -36,8 +37,23 @@ public static class RollbackConfigCompatibility
     public static string? CheckActiveConfig(AppSettings? settings, string? targetVersion) =>
         CheckActiveConfig(settings, targetVersion, () => TgProxyUpdater.HasRuntimeFiles() && !TgProxyUpdater.IsInstalled());
 
+    internal static bool SupportsHysteriaPins(string? targetVersion) =>
+        UpdateChecker.TryParseSemVer(targetVersion, out var target) &&
+        target.CompareTo(new UpdateChecker.SemVer(new Version(2, 53, 3), 2)) >= 0;
+
+    internal static bool HasSavedHysteriaPins(AppSettings settings)
+    {
+        static bool Pinned(VlessServerEntry? row) => row?.HysteriaSpkiSha256 != null;
+        return settings.Vless?.Servers?.Any(Pinned) == true ||
+            settings.App?.SubscriptionServers?.Any(Pinned) == true ||
+            settings.App?.Subscriptions?.Any(feed => feed?.Servers?.Any(Pinned) == true) == true;
+    }
+
     internal static string? CheckActiveConfig(AppSettings? settings, string? targetVersion, Func<bool> hasOutdatedTelegramRuntime)
     {
+        if (settings != null && !SupportsHysteriaPins(targetVersion) && HasSavedHysteriaPins(settings))
+            return HysteriaServerPin;
+
         if (!IsLegacyTarget(targetVersion))
         {
             if (settings?.App == null || !UpdateChecker.TryParseSemVer(targetVersion, out var target) ||

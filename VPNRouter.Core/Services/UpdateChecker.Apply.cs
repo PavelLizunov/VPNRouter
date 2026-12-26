@@ -147,6 +147,33 @@ public partial class UpdateChecker
             """;
     }
 
+    internal static Task CheckSelfUpdateSupportAsync(string targetVersion) =>
+        Task.Run(() =>
+        {
+            if (OperatingSystem.IsLinux())
+                EnsureLinuxSelfUpdateAllowed(AppContext.BaseDirectory.TrimEnd('/'));
+            CheckSavedConfigForDowngrade(targetVersion, AppPaths.ConfigYamlPath);
+        });
+
+    internal static void EnsureLinuxSelfUpdateAllowed(string installDir, Func<string, int?>? queryOwnership = null)
+    {
+        if (installDir.Contains("/.mount_", StringComparison.OrdinalIgnoreCase) ||
+            installDir.StartsWith("/tmp/", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(Localization.Strings.AppImageManualUpdate);
+
+        queryOwnership ??= QueryDpkgOwnership;
+        if (queryOwnership(Path.Combine(installDir, "VPNRouter.App")) is int exit)
+            EnsureDpkgAllowsSelfUpdate(exit);
+    }
+
+    private static int? QueryDpkgOwnership(string executable)
+    {
+        const string dpkgQuery = "/usr/bin/dpkg-query";
+        if (!File.Exists(dpkgQuery)) return null;
+        var (exit, _, _) = RunWithCapture(dpkgQuery, new[] { "--search", "--", executable }, timeoutMs: 5_000);
+        return exit;
+    }
+
     private void ApplyUpdateLinux(string extractedDir, bool writeInstallReceipt)
     {
         var logPath = Path.Combine(AppPaths.LogsDir, "update.log");
@@ -168,23 +195,8 @@ public partial class UpdateChecker
         var installDir = AppContext.BaseDirectory.TrimEnd('/');
         Log($"Install dir: {installDir}");
 
-        if (installDir.Contains("/.mount_", StringComparison.OrdinalIgnoreCase) ||
-            installDir.StartsWith("/tmp/", StringComparison.OrdinalIgnoreCase))
-        {
-            Log("ABORT: install dir is an AppImage mount — auto-update not supported");
-            throw new InvalidOperationException(
-                "AppImage auto-update is not yet supported. " +
-                "Please download the new VPNRouter-linux-x86_64.AppImage " +
-                "manually from the Releases page.");
-        }
-
-        const string dpkgQuery = "/usr/bin/dpkg-query";
-        if (File.Exists(dpkgQuery))
-        {
-            var (exit, _, _) = RunWithCapture(dpkgQuery,
-                new[] { "--search", "--", Path.Combine(installDir, "VPNRouter.App") }, timeoutMs: 5_000);
-            EnsureDpkgAllowsSelfUpdate(exit);
-        }
+        // Keep the publication guard even when the desktop already checked before disconnect.
+        EnsureLinuxSelfUpdateAllowed(installDir);
 
         var ownedTarget = ProcessOwnership.FindOwnedSingBox(ProcessOwnership.ConfiguredExePath);
         Log(ownedTarget is { } target
@@ -318,11 +330,9 @@ public partial class UpdateChecker
     internal static void EnsureDpkgAllowsSelfUpdate(int queryExitCode)
     {
         if (queryExitCode == 0)
-            throw new InvalidOperationException(
-                "This VPNRouter installation is managed by dpkg. Update it with APT " +
-                "(sudo apt update, then sudo apt install --only-upgrade vpnrouter).");
+            throw new InvalidOperationException(Localization.Strings.DpkgManualUpdate);
         if (queryExitCode != 1)
-            throw new InvalidOperationException("Could not check dpkg ownership of the current VPNRouter installation.");
+            throw new InvalidOperationException(Localization.Strings.DpkgOwnershipUnknown);
     }
 
     private void RunLegacyPrivilegedSteps(string sourceDir, string installDir,
