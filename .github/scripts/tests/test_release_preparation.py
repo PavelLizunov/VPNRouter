@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Barrier
 import unittest
 from unittest.mock import call, patch
 
@@ -241,6 +242,45 @@ class ReleasePreparationTests(unittest.TestCase):
             assets.pop(binary)
             with self.assertRaisesRegex(release.PreparationError, "differs from the verified workflow artifact"):
                 release.verify_platform_assets({workflow: run}, TAG, assets)
+
+    def test_platform_assets_download_concurrently_and_clean_up_even_on_partial_failure(self):
+        runs = {release.UPDATE: RUN}
+        downloads, assets = {}, {}
+        for attempt, (workflow, (prefix, suffixes)) in enumerate(release.PLATFORM_BUILDS.items(), start=2):
+            run_id = 70 + attempt
+            runs[workflow] = dict(RUN, id=run_id, run_attempt=attempt, path=f".github/workflows/{workflow}")
+            artifact = f"{prefix}-{TAG}-{attempt}"
+            files = {}
+            for suffix in suffixes:
+                name = f"VPNRouter-{TAG}{suffix}"
+                files[name] = name.encode()
+                files[name + ".sha256"] = f"{hashlib.sha256(files[name]).hexdigest()}  {name}".encode()
+            downloads["run", "download", str(run_id), "--name", artifact, "--dir"] = files
+            for name, data in files.items():
+                assets[name] = {"digest": "sha256:" + hashlib.sha256(data).hexdigest()}
+
+        def download(*args, timeout):
+            self.assertEqual(timeout, release.TRANSFER_TIMEOUT)
+            request, directory = args[:-1], Path(args[-1])
+            ready.wait()
+            for name, data in downloads[request].items():
+                (directory / name).write_bytes(data)
+                if request == interrupted:
+                    raise subprocess.TimeoutExpired(request, timeout)
+
+        for interrupted in (None, *downloads):
+            ready = Barrier(3, timeout=5)
+            with self.subTest(interrupted=interrupted), patch.object(release, "gh", side_effect=download) as gh:
+                if interrupted:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        release.verify_platform_assets(runs, TAG, assets)
+                else:
+                    release.verify_platform_assets(runs, TAG, assets)
+                self.assertCountEqual([c.args[:-1] for c in gh.call_args_list], downloads.keys())
+                directories = {Path(c.args[-1]) for c in gh.call_args_list}
+                self.assertEqual(len(directories), 3)
+                for directory in directories:
+                    self.assertFalse(directory.exists())
 
     def test_inventory_comparison_ignores_download_counts_but_detects_replacement(self):
         asset = {"id": 1, "state": "uploaded", "size": 100, "digest": "sha256:one",

@@ -84,7 +84,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 - [x] **P1** - 2026-12-23. In PR #835 a paired Android path could verify before the first physical interface was installed or during another update of the same handle. Start offline and invalidate before applying an interface. RESOLVED in PR #835.
 - [x] **P2** - 2026-12-23. Automatic confirmation in #835 skipped the production ownership probe and treated an unavailable result as success. Check the actual owner before retaining the new runtime. RESOLVED in PR #835.
 
-- [ ] **P2** - 2026-12-26. CI-RELEASE-DOWNLOADS at a7316a96. The draft helper verifies independent macOS, Linux and Android artifacts serially. Read-only download replay took 274 s in series versus 186 s concurrently. See [the task record](phase-ci-release-downloads-2026-12-26.md).
+- [ ] **P2** - 2026-12-26. CI-DOWNLOAD-INTERRUPT. With threaded verification in #874, SIGINT to Python alone can wait for running reads up to the existing 1 h timeout. Group Ctrl+C stops the children and the draft does not advance. See [the task record](phase-ci-release-downloads-2026-12-26.md).
+- [x] **P2** - 2026-12-26. CI-RELEASE-DOWNLOADS at a7316a96. The draft helper verifies independent macOS, Linux and Android artifacts serially. Read-only download replay took 274 s in series versus 186 s concurrently. See [the task record](phase-ci-release-downloads-2026-12-26.md). Resolved in #874.
 
 - [x] **P1** - 2026-12-23. During #835 review a failed automatic apply could roll back to the original configuration with a new PID while Headless retained the retired PID. A simultaneous ordinary edit could also reapply the old route after a successful switch. Revalidate restored ownership and serialize publication with ordinary requests. RESOLVED in PR #835.
 

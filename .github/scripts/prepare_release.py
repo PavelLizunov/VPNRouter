@@ -1,6 +1,7 @@
 """Prepare a Standard GitHub release draft from an accepted source commit."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
@@ -277,7 +278,8 @@ def stage_windows(run, tag, sha, release_id):
 
 
 def verify_platform_assets(runs, tag, assets):
-    for workflow, (prefix, suffixes) in PLATFORM_BUILDS.items():
+    def verify_platform(workflow):
+        prefix, suffixes = PLATFORM_BUILDS[workflow]
         run = runs[workflow]
         artifact = f"{prefix}-{tag}-{run['run_attempt']}"
         binaries = tuple(f"VPNRouter-{tag}{suffix}" for suffix in suffixes)
@@ -286,6 +288,11 @@ def verify_platform_assets(runs, tag, assets):
                timeout=TRANSFER_TIMEOUT)
             digests = verify_artifact_files(Path(working), binaries, artifact)
             require_matching_assets(digests, assets)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        checks = [pool.submit(verify_platform, workflow) for workflow in PLATFORM_BUILDS]
+    for check in checks:
+        check.result()
 
 
 def validate_tag(tag):

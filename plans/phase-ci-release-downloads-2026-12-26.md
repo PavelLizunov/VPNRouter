@@ -36,4 +36,26 @@ to prove concurrent progress and check cleanup for success and partial failure.
 
 ## Outcome
 
-Control run pending. This branch only measures and verifies existing artifacts.
+The three platform checks now run in a bounded pool. The enclosing function
+joins them before returning and raises on any failure. The existing GitHub
+command, timeout, run identity, attempt, per-file verification and draft
+comparison are unchanged. No release writes run in the pool.
+
+A read-only replay used the same published v2.54.0-r4 workflows (51868250703,
+51868255604, 51868260403) and all twelve published digests. The old function
+took 303.46 s and the new one 162.32 s, including download, extraction,
+sidecars, per-file verification and cleanup. This is one paired measurement
+on this connection, independent of the earlier transfer-only measurement.
+It excludes staging, signing and the final release workflow.
+
+The new overlap test failed on the serial loop. The platform tests passed,
+including interruption of each individual transfer, separate directories,
+and rejection of missing or substituted assets. Independent review tested
+each of the twelve digest mismatches and ordinary process-group Ctrl+C with
+stubs. A signal directed at Python alone can still wait for a worker up to
+the existing timeout. The CLI is normally interrupted as a process group.
+Keep the established download command and cleanup behavior in this change.
+
+See [PR #874](https://github.com/PavelLizunov/VPNRouter/pull/874) for the
+hosted checks, final revision, timings and 30-day projection. No production
+deployment or release is part of this comparison.
