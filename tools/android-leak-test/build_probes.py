@@ -25,11 +25,16 @@ def run(cmd, *, cwd=None):
     subprocess.run([str(c) for c in cmd], cwd=cwd, check=True)
 
 
-def find_sdk_tools():
-    sdk = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or "")
-    if not sdk.is_dir():
+def sdk_root():
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    if not sdk or not Path(sdk).is_dir():
         raise RuntimeError("ANDROID_HOME / ANDROID_SDK_ROOT is not set")
 
+    return Path(sdk)
+
+
+def find_sdk_tools():
+    sdk = sdk_root()
     build_tools_root = sdk / "build-tools"
     build_tools = sorted((p for p in build_tools_root.iterdir() if p.is_dir()), reverse=True)
     if not build_tools:
@@ -46,6 +51,13 @@ def find_sdk_tools():
         raise RuntimeError(f"No Android platforms with android.jar found under {platforms_root}")
     android_jar = platforms[0] / "android.jar"
 
+    clang = find_ndk_clang(sdk)
+    if clang is None:
+        raise RuntimeError("No executable x86_64-linux-android23-clang found in the Android NDK")
+    return bt, android_jar, clang
+
+
+def find_ndk_clang(sdk: Path) -> Path | None:
     ndk_candidates = []
     for env_name in ("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "ANDROID_NDK"):
         val = os.environ.get(env_name)
@@ -58,16 +70,18 @@ def find_sdk_tools():
     if ndk_bundle.is_dir():
         ndk_candidates.append(ndk_bundle)
 
-    clang = None
-    for cand in ndk_candidates:
+    for cand in dict.fromkeys(ndk_candidates):
         c = cand / "toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android23-clang"
-        if c.is_file():
-            clang = c
-            break
-    if clang is None:
-        raise RuntimeError(f"x86_64-linux-android23-clang not found in NDK candidates: {ndk_candidates}")
-
-    return bt, android_jar, clang
+        if not c.is_file() or not os.access(c, os.X_OK):
+            continue
+        # The NDK wrapper can outlive the compiler it launches on a partial install.
+        try:
+            subprocess.run([c, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=10, check=True)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        return c
+    return None
 
 
 def build_shared_payload(work: Path, bt: Path, android_jar: Path, clang: Path):
@@ -207,8 +221,17 @@ def build_probe_apk(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out-dir", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--out-dir", type=Path)
+    mode.add_argument("--check-ndk", action="store_true", help="Print the probe compiler path if available")
     args = parser.parse_args()
+    if args.check_ndk:
+        compiler = find_ndk_clang(sdk_root())
+        if compiler is None:
+            return 1
+        print(compiler)
+        return 0
+
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     bt, android_jar, clang = find_sdk_tools()
