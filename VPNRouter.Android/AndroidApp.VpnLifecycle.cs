@@ -48,16 +48,11 @@ public partial class AndroidApp
             if (currentFeed == null || currentFeed.Id != feed.Id || currentFeed.Url != feed.Url || currentRevision != revision)
                 return (Localization.TunnelError("config-invalid"), null);
             var sources = AndroidStorage.ReadSimpleHomeSources();
-            if (!sources.AutoPickSelected || currentFeed.Servers?.Any(SubscriptionServerPreference.CanAutoSelect) != true)
-                return default;
-            // A tile tap has no visible, freshly tested selection to confirm.
-            if (!AndroidStorage.RequiresTileVerification(command) && CurrentAutoPickResult() is { } cached)
-                return (null, cached.Network);
-            if (!CanRunAutoPick()) return (Strings.SmpAutoPickInterrupted, null);
-
-            if (await PickVerifiedServerAsync(home: true, connectCommand: command, feed: currentFeed) is { } verified)
-                return (null, verified);
-            return (_homeAutoPickStatus == AutoPickStatus.Interrupted ? Strings.SmpAutoPickInterrupted : Strings.SmpAutoPickFailed, null);
+            var (proceed, network) = await sources.VerifyForConnectAsync(
+                () => PickVerifiedServerAsync(home: true, connectCommand: command, feed: currentFeed));
+            if (proceed) return (null, network);
+            return (_homeAutoPickStatus is AutoPickStatus.Interrupted or AutoPickStatus.VpnActive
+                ? Strings.SmpAutoPickInterrupted : Strings.SmpAutoPickFailed, null);
         }
         catch (Exception ex) when (ex is UnsupportedSubscriptionChainException or UnsupportedServerOptionException)
         {

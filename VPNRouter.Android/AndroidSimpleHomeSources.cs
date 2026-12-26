@@ -47,6 +47,16 @@ internal sealed record AndroidSimpleHomeSources(
             eligible.Length > 0, PickAssistantFeed(eligible, activeFeed?.Id));
     }
 
+    // A saved Auto winner orders the next search. It cannot authorize a new tunnel,
+    // even on the same network or when a refresh leaves no eligible candidates.
+    internal async Task<(bool Proceed, AndroidVerifiedNetwork? Network)> VerifyForConnectAsync(
+        Func<Task<AndroidVerifiedNetwork?>> verify)
+    {
+        if (!AutoPickSelected) return (true, null);
+        var network = await verify();
+        return network is { Handle: > 0 } ? (true, network) : (false, null);
+    }
+
     // Called under the service command monitor. An automatic choice is only a candidate
     // until the app has verified it on the current network, even with a restorable cache.
     internal bool TryStartFromTile(Func<bool> canRestore, Func<bool, string?> reserve,

@@ -149,6 +149,8 @@ public partial class AndroidApp
             RefreshAutoPickProgress(home);
             return null;
         }
+        // The last latency is for display only. A failed or cancelled scan supersedes it.
+        _autoPickResult = null;
         if (!CanRunAutoPick())
         {
             SetAutoPickStatus(home, AutoPickStatus.VpnActive);
@@ -164,7 +166,11 @@ public partial class AndroidApp
             return null;
         }
         var candidates = AndroidSubscriptionRefresh.AutoCandidates(feeds, forConnect ? source : null);
-        if (candidates.Length == 0) return null;
+        if (candidates.Length == 0)
+        {
+            SetAutoPickStatus(home, AutoPickStatus.Failed);
+            return null;
+        }
         using var request = new CancellationTokenSource();
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _autoPickFinished = finished;
