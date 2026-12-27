@@ -14,6 +14,8 @@ deferred, reached v2.44.0/.1 stable and bit a user (auto-failover teardown, diag
 Place unchecked P0/P1 entries under `## Open`. A misplaced blocker invalidates
 the ledger even when the cut has a waiver. Keep entries to one line.
 
+- 2026-12-27. **AUDIT-9D793080 - pending triage.** [Audit results and evidence](audit-2026-12-26/README.md) in [PR #878](https://github.com/PavelLizunov/VPNRouter/pull/878) cover [2,526 decisions](audit-2026-12-26/final/ledger.csv), including [711 observations across source revisions](audit-2026-12-26/final/bugs-all.csv) and [1,102 cleanup estimates](audit-2026-12-26/final/savings.csv). Check the cited scenario, impact and current source against existing entries before assigning release priority or acting on an ID. [Plan and acceptance checks](phase-audit-materials-2026-12-26.md). No existing disposition or release decision changes here.
+
 ## Open
 
 - [x] **P2** - 2026-12-27. MAC-UPLOAD-CONTRACT. At 5cff7c94, the Linux results for run 52160114536 show PlatformWorkflow_UploadRequiresUnchangedTagAndExistingDraft cannot find the renamed hosted upload. Restore the shared step name and explicit guards, and require that the hosted upload excludes the mini path. RESOLVED in PR #884.
