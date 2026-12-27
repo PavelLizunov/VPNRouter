@@ -43,6 +43,6 @@ Use authorized, preflighted workers for builds and tests; never provision the co
 - Changed files and delta: <observed result>
 - Checks: <commands, snapshot, exit status and evidence>
 - Review: <confirmed/rejected findings, fixes, remaining limitations>
-- Git: <commits, task branch to origin, PR URL, exact-head check status>
+- Git: <task branch, known commits and PR link if available. Record the final revision and its check results in the PR description.>
 - Follow-ups: <ledger references, remaining work and next step>
 - Cleanup: <task-owned artifacts removed or intentionally retained>
