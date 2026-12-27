@@ -5,8 +5,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
-from unittest.mock import call, patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from debian_version import debian_version
@@ -177,30 +178,25 @@ class ReleasePreparationTests(unittest.TestCase):
                 release.dispatch(release.UPDATE, TAG, {})
 
     def test_windows_resume_uploads_only_missing_assets(self):
+        check_downloads = unittest.mock.Mock()
         existing = {"id": 1, "name": "present", "state": "uploaded", "size": 1, "digest": "sha256:same"}
         draft = {"tag_name": TAG, "draft": True, "prerelease": True, "assets": [existing]}
+        digests = {"present": "sha256:same", "missing": "sha256:other"}
         with patch.object(release, "gh") as gh, \
-                patch.object(release, "verify_artifact_files", return_value={"present": "sha256:same",
-                                                                             "missing": "sha256:other"}), \
                 patch.object(release, "signing_configured", return_value=False), \
-                patch.object(release, "tag_commit", return_value=SHA), patch.object(release, "api", return_value=draft):
-            release.stage_windows(RUN, TAG, SHA, 1)
-        self.assertEqual(gh.call_count, 2)
-        working = gh.call_args_list[0].args[-1]
-        self.assertEqual(gh.call_args_list, [
-            call("run", "download", "42", "--name", f"windows-release-{TAG}-2", "--dir", working,
-                 timeout=release.TRANSFER_TIMEOUT),
-            call("release", "upload", TAG, str(Path(working) / "missing"), timeout=release.TRANSFER_TIMEOUT),
-        ])
+                patch.object(release, "tag_commit", return_value=SHA), \
+                patch.object(release, "api", side_effect=[RUN, draft]):
+            release.stage_windows(RUN, TAG, SHA, 1, "work", digests, check_downloads)
+        check_downloads.assert_called_once_with()
+        gh.assert_called_once_with("release", "upload", TAG, str(Path("work") / "missing"),
+                                   timeout=release.TRANSFER_TIMEOUT)
 
     def test_enabling_signing_during_build_blocks_unsigned_upload(self):
         with patch.object(release, "gh") as gh, \
-                patch.object(release, "verify_artifact_files", return_value={}), \
                 patch.object(release, "signing_configured", return_value=True):
             with self.assertRaisesRegex(release.PreparationError, "Signing policy"):
-                release.stage_windows(RUN, TAG, SHA, 1)
-        self.assertEqual(gh.call_count, 1)
-        self.assertEqual(gh.call_args.args[:2], ("run", "download"))
+                release.stage_windows(RUN, TAG, SHA, 1, "work", {}, lambda: None)
+        gh.assert_not_called()
 
     def test_windows_artifact_must_match_the_exact_inventory_and_sidecar(self):
         with tempfile.TemporaryDirectory() as workspace:
@@ -226,21 +222,23 @@ class ReleasePreparationTests(unittest.TestCase):
         run = dict(RUN, id=71, run_attempt=4)
         digests = {binary: "sha256:apk", binary + ".sha256": "sha256:sidecar"}
         assets = {name: {"digest": value} for name, value in digests.items()}
-        with patch.dict(release.PLATFORM_BUILDS, {workflow: (prefix, suffixes)}, clear=True), \
-                patch.object(release, "gh") as gh, \
+        with patch.object(subprocess, "Popen") as start, \
                 patch.object(release, "verify_artifact_files", return_value=digests) as verify:
-            release.verify_platform_assets({workflow: run}, TAG, assets)
-            directory = gh.call_args.args[-1]
-            gh.assert_called_once_with("run", "download", "71", "--name", f"{prefix}-{TAG}-4", "--dir", directory,
-                                       timeout=release.TRANSFER_TIMEOUT)
+            start.return_value.__enter__.return_value.wait.return_value = 0
+            verified = release.platform_digests(workflow, run, TAG, lambda: None)
+            release.require_matching_assets(verified, assets)
+            directory = start.call_args.args[0][7]
+            self.assertEqual(start.call_count, 1)
+            self.assertEqual(start.call_args.args[0], ("gh", "run", "download", "71", "--name", f"{prefix}-{TAG}-4",
+                                                      "--dir", directory, "--repo", release.REPO))
             verify.assert_called_once_with(Path(directory), (binary,), f"{prefix}-{TAG}-4")
             # Another internally consistent APK and sidecar cannot replace the bytes from this run.
             assets[binary]["digest"] = "sha256:substitute"
             with self.assertRaisesRegex(release.PreparationError, "differs from the verified workflow artifact"):
-                release.verify_platform_assets({workflow: run}, TAG, assets)
+                release.require_matching_assets(verified, assets)
             assets.pop(binary)
             with self.assertRaisesRegex(release.PreparationError, "differs from the verified workflow artifact"):
-                release.verify_platform_assets({workflow: run}, TAG, assets)
+                release.require_matching_assets(verified, assets)
 
     def test_inventory_comparison_ignores_download_counts_but_detects_replacement(self):
         asset = {"id": 1, "state": "uploaded", "size": 100, "digest": "sha256:one",
@@ -284,6 +282,224 @@ class ReleasePreparationTests(unittest.TestCase):
         self.assertIn("api-level: 28", leak_workflow)
         self.assertIn("api-level: 34", leak_workflow)
         self.assertIn("run_leak_test.py", leak_workflow)
+
+
+class DraftPreparationTests(unittest.TestCase):
+    """Exercise preparation with real temporary files and no remote writes."""
+
+    def setUp(self):
+        workflows = (*release.PLATFORM_BUILDS, "test.yml", release.ANDROID_LEAK,
+                     release.UPDATE, release.SIGN, release.INTEGRITY)
+        self.runs = {name: dict(RUN, id=i, path=f".github/workflows/{name}")
+                     for i, name in enumerate(workflows, 1)}
+        self.binaries = {f"{prefix}-{TAG}-2": [f"VPNRouter-{TAG}{suffix}" for suffix in suffixes]
+                         for prefix, suffixes in release.PLATFORM_BUILDS.values()}
+        self.binaries[f"windows-release-{TAG}-2"] = release.windows_binaries(TAG)
+        self.files = {}
+        for group in self.binaries.values():
+            for name in group:
+                self.files[name] = name.encode()
+                self.files[name + ".sha256"] = hashlib.sha256(self.files[name]).hexdigest().encode()
+        self.assets = {name: dict(name=name, id=i, size=len(data), state="uploaded", updated_at="now",
+                                  digest="sha256:" + hashlib.sha256(data).hexdigest())
+                       for i, (name, data) in enumerate(self.files.items(), 1)}
+        self.draft = dict(id=1, tag_name=TAG, draft=True, prerelease=True, assets=[])
+        self.windows = release.with_sidecars(release.windows_binaries(TAG))
+        self.staged = self.assets.keys() - self.windows
+        remote = f"https://github.com/{release.REPO}"
+        self.enterContext(patch.object(release, "command", side_effect=[remote, remote, "", SHA]))
+        self.enterContext(patch.object(release, "tag_commit", return_value=SHA))
+        self.enterContext(patch.object(release, "check_source"))
+        self.enterContext(patch.object(release, "find_release", return_value=self.draft))
+        self.signing = self.enterContext(patch.object(release, "signing_configured", return_value=False))
+        self.enterContext(patch.object(release, "launch_or_resume",
+                                       side_effect=lambda name, *a, **kw: self.runs[name]["id"]))
+        self.dispatch = self.enterContext(patch.object(release, "dispatch",
+                                                       return_value=self.runs[release.INTEGRITY]["id"]))
+        self.api = self.enterContext(patch.object(release, "api", side_effect=self.get))
+        self.gh = self.enterContext(patch.object(release, "gh", side_effect=self.upload))
+        self.start = self.enterContext(patch.object(subprocess, "Popen", side_effect=self.download))
+        self.sleep = self.enterContext(patch.object(release, "sleep", side_effect=AssertionError("unexpected wait")))
+        self.addCleanup(self.check_cleanup)
+
+    def get(self, path):
+        self.assertIs(threading.current_thread(), threading.main_thread())
+        if path == "releases/1":
+            return dict(self.draft, assets=[dict(self.assets[name]) for name in self.staged])
+        return next(dict(run) for run in self.runs.values() if path == f"actions/runs/{run['id']}")
+
+    def upload(self, *args, timeout):
+        self.assertEqual(args[:3], ("release", "upload", TAG))
+        self.assertIs(threading.current_thread(), threading.main_thread())
+        self.assertEqual({Path(file).name for file in args[3:]}, self.windows - self.staged)
+        self.staged.update(self.windows)
+
+    def download(self, args, **kwargs):
+        self.assertEqual(args[:3], ("gh", "run", "download"))
+        for name in release.with_sidecars(self.binaries[args[5]]):
+            (Path(args[7]) / name).write_bytes(self.files[name])
+        child = MagicMock()
+        child.__enter__.return_value = child
+        child.wait.return_value = child.poll.return_value = 0
+        return child
+
+    def check_cleanup(self):
+        dirs = [c.args[0][7] for c in self.start.call_args_list]
+        self.assertEqual(len(set(dirs)), len(dirs))
+        self.assertFalse(any(Path(directory).exists() for directory in dirs))
+
+    def test_platform_reads_overlap_while_tests_are_pending_and_integrity_waits_for_every_file(self):
+        barrier = threading.Barrier(3, timeout=5)
+        pending = [self.runs[name] for name in ("test.yml", release.UPDATE, "build-android.yml")]
+        for run in pending:
+            run["status"] = "in_progress"
+
+        def transfer(args, **kwargs):
+            if args[5].startswith(("macos-", "linux-")):
+                barrier.wait()
+            return self.download(args, **kwargs)
+
+        def finish_tests(_):
+            self.gh.assert_not_called()
+            self.dispatch.assert_not_called()
+            barrier.wait()
+            for run in pending:
+                run["status"] = "completed"
+
+        self.start.side_effect = transfer
+        self.sleep.side_effect = finish_tests
+        release.prepare(TAG, None, None)
+        self.assertCountEqual([c.args[0][5] for c in self.start.call_args_list], self.binaries)
+        self.assertEqual(len(self.staged), 18)
+        self.dispatch.assert_called_once_with(release.INTEGRITY, TAG, {"tag": TAG, "auto_draft_on_failure": "false"})
+
+    def test_invalid_background_checksum_stops_before_integrity(self):
+        self.files[f"VPNRouter-{TAG}-mac.zip"] = b"corrupt"
+        with self.assertRaisesRegex(release.PreparationError, "checksum"):
+            release.prepare(TAG, None, None)
+        self.dispatch.assert_not_called()
+
+    def test_failed_download_blocks_integrity_even_if_all_files_were_extracted(self):
+        def fail_download(args, **kwargs):
+            child = self.download(args, **kwargs)
+            if args[5].startswith("android-build-"):
+                child.wait.return_value = child.poll.return_value = 1
+            return child
+
+        self.start.side_effect = fail_download
+        with self.assertRaises(subprocess.CalledProcessError):
+            release.prepare(TAG, None, None)
+        self.dispatch.assert_not_called()
+
+    def test_late_platform_replacement_blocks_integrity(self):
+        def replace_after_upload(*args, **kwargs):
+            self.upload(*args, **kwargs)
+            self.assets[f"VPNRouter-{TAG}-mac.zip"]["digest"] = "sha256:substitute"
+
+        self.gh.side_effect = replace_after_upload
+        with self.assertRaisesRegex(release.PreparationError, "differs from the verified workflow artifact"):
+            release.prepare(TAG, None, None)
+        self.dispatch.assert_not_called()
+
+    def test_another_attempt_of_an_early_success_blocks_integrity(self):
+        run = self.runs["build-android.yml"]
+
+        def rerun(path):
+            response = self.get(path)
+            if path == f"actions/runs/{run['id']}":
+                run["run_attempt"] += 1
+            return response
+
+        self.api.side_effect = rerun
+        with self.assertRaisesRegex(release.PreparationError, "attempt changed"):
+            release.prepare(TAG, None, None)
+        self.dispatch.assert_not_called()
+
+    def test_failed_retry_during_integrity_prevents_reporting_a_ready_draft(self):
+        def retry(path):
+            if path == f"actions/runs/{self.runs[release.INTEGRITY]['id']}":
+                self.runs["test.yml"].update(run_attempt=3, conclusion="failure")
+            return self.get(path)
+
+        self.api.side_effect = retry
+        with self.assertRaisesRegex(release.PreparationError, "test.yml .*failure"):
+            release.prepare(TAG, None, None)
+        self.dispatch.assert_called_once()
+
+    def test_windows_rerun_during_download_prevents_stale_upload(self):
+        def retry(args, **kwargs):
+            if args[5].startswith("windows-release-"):
+                self.runs[release.UPDATE]["run_attempt"] += 1
+            return self.download(args, **kwargs)
+
+        self.start.side_effect = retry
+        with self.assertRaisesRegex(release.PreparationError, "attempt changed"):
+            release.prepare(TAG, None, None)
+        self.gh.assert_not_called()
+        self.dispatch.assert_not_called()
+
+    def test_failed_workflow_stops_windows_and_platform_downloads_before_upload(self):
+        started = threading.Barrier(3, timeout=5)
+        cancelled = threading.Event()
+        self.enterContext(patch.object(release, "Event", return_value=cancelled))
+        for name, run in self.runs.items():
+            if name not in ("build-mac.yml", release.UPDATE):
+                run["status"] = "in_progress"
+        children = []
+
+        def stall(args, **kwargs):
+            child = MagicMock()
+            children.append(child)
+            child.__enter__.return_value = child
+            child.poll.return_value = None
+
+            def downloading(timeout=None):
+                if timeout is None:
+                    return -1
+                started.wait()
+                if not cancelled.wait(5):
+                    child.poll.return_value = 1
+                    return 1
+                raise subprocess.TimeoutExpired("gh", timeout)
+
+            child.wait.side_effect = downloading
+            return child
+
+        def fail_test(_):
+            started.wait()
+            self.runs["test.yml"].update(status="completed", conclusion="failure")
+
+        self.start.side_effect = stall
+        self.sleep.side_effect = fail_test
+        with self.assertRaisesRegex(release.PreparationError, "test.yml .*failure"):
+            release.prepare(TAG, None, None)
+        for start in self.start.call_args_list:
+            for key in ("TMPDIR", "TMP", "TEMP"):
+                self.assertEqual(start.kwargs["env"].get(key), start.args[0][7])
+        self.assertEqual(len(children), 2)
+        for child in children:
+            child.kill.assert_called_once_with()
+            child.wait.assert_called_with()
+            child.__exit__.assert_called_once()
+        self.gh.assert_not_called()
+        self.dispatch.assert_not_called()
+
+    def test_failed_test_in_same_poll_prevents_transfers(self):
+        self.runs[release.ANDROID_LEAK]["conclusion"] = "failure"
+        with self.assertRaisesRegex(release.PreparationError, "failure"):
+            release.prepare(TAG, None, None)
+        self.gh.assert_not_called()
+        self.assertFalse(self.start.called)
+        self.dispatch.assert_not_called()
+
+    def test_signed_preparation_never_stages_unsigned_windows_or_dispatches_integrity(self):
+        self.signing.return_value = True
+        with self.assertRaisesRegex(release.PreparationError, "installer requires"):
+            release.prepare(TAG, None, None)
+        self.gh.assert_not_called()
+        self.assertEqual(self.start.call_count, 3)
+        self.assertFalse(self.staged & self.windows)
+        self.dispatch.assert_not_called()
 
 
 if __name__ == "__main__":

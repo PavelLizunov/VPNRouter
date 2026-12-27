@@ -24,7 +24,7 @@ server identity check. APT must order the stable package after existing builds.
 
 ## Verification
 
-1. Build pending on the exact accepted revision, including Android.
+1. Build the exact accepted revision, including Android.
 2. Run focused behavioral regressions, full suites and platform packaging.
 3. Check version descriptions, consent instructions and release evidence.
 4. Four independent reviews compared 2.53.2 with r4. Recheck the fixes.
@@ -35,7 +35,11 @@ server identity check. APT must order the stable package after existing builds.
 
 ## Outcome
 
-Pending. The r4 baseline passed 644 focused Windows tests and the shipment
+Published v2.54.0 on 2026-12-26 after verifying v2.54.0-r5. Both use
+`e1de67e7`. See [final tests](#final-source-and-tests),
+[Windows checks](#windows-release-checks) and [channels](#public-channels).
+
+The r4 baseline passed 644 focused Windows tests and the shipment
 verifier on WINBRAT. Real provider benefits cannot be inferred from empty
 daily aggregates. Preserve this distinction in the notes.
 
@@ -45,8 +49,8 @@ The installed r4 outranks both a bare 2.54.0 and 2.54.0-1 in dpkg. Use one
 version mapper for packaging and APT validation. Only the Debian field gets
 the 2.54.0+1 transition. Check consecutive updates with real dpkg on Linux,
 including r4, r5, double-digit candidates, stable and the next patch.
-UPDATE-DEB remains open until the desktop updater checks package ownership
-before stopping the tunnel.
+Resolved in #853 and #856. The updater checks package ownership before
+stopping the tunnel.
 
 ### Additional device checks on r4
 
@@ -425,3 +429,150 @@ in-flight poll before showing a retry. The regression opens the home page,
 checks the state and pending edits, and delivers a late notification across
 a disconnect and reconnect or a newly accepted tunnel. Validate the
 subscription to this event by removing it in the isolated negative test.
+
+### Final source and tests
+
+- #876 passed all eleven checks. The tree of `38625ca4` matches
+  `e1de67e7ae0302d0da71f795f9c159c62cdf4f54` on main. On WINBRAT,
+  disabling guards in 16 isolated groups caused the 25 expected failures,
+  including the lost-tunnel notification. The original code passed 48
+  focused checks. There were no open P0 or P1 entries at promotion.
+- On this main commit, all nine CI checks passed. The Linux suite in
+  [51997676826](https://github.com/PavelLizunov/VPNRouter/actions/runs/51997676826)
+  passed 6,126 cases with 131 skips, plus a separate layout check. Reviewed
+  the seven isolated screenshots. On WINBRAT a clean Release build had
+  505 warnings and zero errors. The unfiltered suite passed 6,303 cases
+  with 54 skips. Six isolated UI cases passed, generating 38 frames.
+- WINBRAT preflights used eight cores, SDK 10.0.404, Git 2.55.0.windows.3,
+  an interactive desktop owned by the test account and no other jobs or
+  locks. Before the final build, suite and isolated UI checks, respectively,
+  CPU was 0, 1 and 1 percent, free memory 3346, 3326 and 3714 MB, swap
+  used 685, 695 and 730 MB and free disk 75 GB.
+- On the ARM64 Mac mini the native helper passed with address and undefined
+  behavior sanitizers and all eight installation cases passed. Preflight
+  on macOS 26.5.2 showed ten CPUs, load 1.44, 3993 free and 330219 inactive
+  16 KiB pages, 1632 MiB swap used, 22 GiB free disk, no build jobs,
+  clang 21.0.0, Apple SDK 26.5 and Git 2.50.1. The installed .NET 8.0.125
+  SDK cannot build this app. Both macOS app builds ran on GitHub instead.
+
+### Published builds
+
+Both tags resolve to the full main commit above. Both have 18 files with
+unchanged identities from draft to public release, nine matching SHA-256
+files and working public downloads. Compared each upload with its exact
+workflow artifact and verified each tag's description and channel.
+
+| GitHub Actions run | v2.54.0-r5 | v2.54.0 |
+| --- | --- | --- |
+| Tests | [51999820080 attempt 2](https://github.com/PavelLizunov/VPNRouter/actions/runs/51999820080) | [52009429639 attempt 2](https://github.com/PavelLizunov/VPNRouter/actions/runs/52009429639) |
+| Windows packages and update | [51999830255](https://github.com/PavelLizunov/VPNRouter/actions/runs/51999830255) | [52009439094](https://github.com/PavelLizunov/VPNRouter/actions/runs/52009439094) |
+| Android app routing | [51999824966](https://github.com/PavelLizunov/VPNRouter/actions/runs/51999824966) | [52009434559](https://github.com/PavelLizunov/VPNRouter/actions/runs/52009434559) |
+| macOS | [51999806053 attempt 2](https://github.com/PavelLizunov/VPNRouter/actions/runs/51999806053) | [52009416278](https://github.com/PavelLizunov/VPNRouter/actions/runs/52009416278) |
+| Linux | [51999810547](https://github.com/PavelLizunov/VPNRouter/actions/runs/51999810547) | [52009421321](https://github.com/PavelLizunov/VPNRouter/actions/runs/52009421321) |
+| Android | [51999815492](https://github.com/PavelLizunov/VPNRouter/actions/runs/51999815492) | [52009425395](https://github.com/PavelLizunov/VPNRouter/actions/runs/52009425395) |
+| Draft integrity | [52005161447](https://github.com/PavelLizunov/VPNRouter/actions/runs/52005161447) | [52013123172](https://github.com/PavelLizunov/VPNRouter/actions/runs/52013123172) |
+| APT and Pages | [52005372359](https://github.com/PavelLizunov/VPNRouter/actions/runs/52005372359) | [52013288862](https://github.com/PavelLizunov/VPNRouter/actions/runs/52013288862) |
+| Public integrity | [52005372330](https://github.com/PavelLizunov/VPNRouter/actions/runs/52005372330) | [52013288838](https://github.com/PavelLizunov/VPNRouter/actions/runs/52013288838) |
+
+The r5 Windows job initially failed four backup cases that depend on shared
+settings. On the same commit all 24 backup cases and 17 relaunch cases
+passed in isolation on WINBRAT. The first stable Windows run stopped
+four synthetic relaunch cases at the same Hysteria2 guard before their
+expected paths. Isolation of both fixtures is tracked in #870. On both
+tags the second attempt passed all 41 relevant cases in the Windows job
+(6,302 passes, 54 skips). The checks and product code were unchanged.
+The first macOS attempt lacked ARM64 capacity. The retry built r5.
+Both release preparations resumed after the empty GitHub drafts became
+visible. No tag or release file was replaced.
+
+- Both Windows archives contain all seven matching product versions and
+  the same three verified True Split driver files, checksums and license.
+  The installer has no Authenticode signature.
+- The signed Android ARM64 packages have version codes 205400005 and
+  205400099. Checked the production certificate, native library and
+  manifest. Android 9 and 14 passed both app routing modes on both tags.
+  The relays saw HTTP and DNS for the included app and neither for the
+  excluded app.
+- On an isolated Android 16 x86_64 emulator using the final commit, Auto
+  selected North and a manual switch reached South. Chrome loaded a page
+  through each. With both endpoints stopped the page failed inside the VPN,
+  then loaded with Chrome excluded. A fresh Auto attempt refused the
+  unreachable saved choice and later used South when it alone returned.
+  Stopped both relays, disconnected and removed the temporary device.
+  This used the CI emulator APK. A physical ARM64 installation, immediate
+  cross-UID port reuse and a long memory soak remain unverified.
+- All three Linux formats contained identical app and core payloads within
+  each release. Checked launchers, helper and permissions. Debian versions
+  were `2.54.0+1~r5` and `2.54.0+1`. Checked the macOS version metadata
+  and verified both DMG hashes and disk images on the Mac mini. No Linux
+  or macOS desktop installation was performed.
+
+Strict verification passed 11 checks before and 13 after publication on
+both tags. No checks were excused. The two DMG checks had load 1.53 and
+1.41, free plus inactive memory above 5 GiB, 1632 MiB swap used, 22 and
+24 GiB free disk respectively, with no conflicting job.
+
+### Windows release checks
+
+The fixed WINBRAT identity passed. Each post-ship verifier checked the
+exact published revision, UI screenshots, public files and both True Split
+archives. The VM used a read-only public GitHub adapter because it had no
+authenticated GitHub CLI. Each real update completed the helper copy,
+launched the exact target and consumed the receipt. Both verified baseline
+downloads were removed. The event counts cover each run including cycles.
+
+| Run | Cold cycles | Events, no errors | Local evidence under `artifacts/brat-stability/` |
+| --- | ---: | ---: | --- |
+| 2.54.0-r5 post-ship | 2 | 154 | `20261226-204154-ColdCycles.jsonl` |
+| 2.53.2 to 2.54.0-r5 | 2 | 165 | `20261226-204539-ColdCycles.jsonl` |
+| 2.54.0 post-ship | 2 | 155 | `20261226-214844-ColdCycles.jsonl` |
+| 2.54.0-r5 to 2.54.0 | 2 | 165 | `20261226-215210-ColdCycles.jsonl` |
+
+Each cycle held a working tunnel, proved HTTPS and UDP at 20, 64, 512,
+1200 and 1392 bytes through the proxy and disconnected. No unexpected
+error, restart or fatal event occurred. Each package also passed one
+Auto connection from Home with the same probes after 12 alternating
+dialog opens and closes. The deployed process survived. The separate
+dialog runs each recorded 80 clean events. Both examples
+opened and both opt-ins stayed off.
+
+Checked the profile tabs and subscription, changed and restored the
+update channel, viewed version history, opened both dialogs from
+Settings and returned to Home. The first UI Automation selection only
+changed the radio state. Using Toggle opened Advanced. Both strategy
+cache buttons and IPSet were accessible. No strategy or cache was changed.
+
+Preflight measurements on the same eight-core VM with the pinned SDK,
+no competing jobs, no locks and the verified desktop identity follow.
+For repeat navigation attempts the same checks ran again. The table
+shows the first attempt for each package.
+
+| Operation | CPU % | Free RAM MB | Swap used MB | Free disk GB |
+| --- | ---: | ---: | ---: | ---: |
+| verify-r5 | 0 | 3616 | 704 | 75 |
+| upgrade-r5 | 0 | 3372 | 704 | 74 |
+| dialogs-r5 | 1 | 3343 | 703 | 74 |
+| navigation-r5 | 1 | 3415 | 722 | 74 |
+| verify-stable | 1 | 3562 | 759 | 74 |
+| upgrade-stable | 0 | 3331 | 725 | 73 |
+| dialogs-stable | 0 | 3328 | 725 | 73 |
+| navigation-stable | 0 | 3379 | 724 | 73 |
+
+Both runs ended with one UI process, no active core and no TUN device.
+Recorded the sanitized counts and evidence filenames before removing
+the isolated working directory and releasing WINBRAT.
+
+### Public channels
+
+- [r5](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0-r5)
+  became available at 20:37:56 UTC on 2026-12-26. APT and Homebrew stayed
+  at 2.53.2 until stable publication.
+- [2.54.0](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0)
+  became Latest at 21:45:56 UTC on 2026-12-26. Public release APIs selected
+  stable. The Android page, Linux installers and Windows install and
+  uninstall scripts matched the tag. Checked both APT endpoints, the
+  pinned key, signed indexes and the served DEB against the release.
+- Homebrew [notification](https://github.com/PavelLizunov/VPNRouter/actions/runs/52013288748)
+  and [cask update](https://github.com/PavelLizunov/homebrew-vpnrouter/actions/runs/52013312299)
+  passed. Cask revision `24f61524` matched the final DMG URL and SHA-256.
+  No mirror synchronization or tag retirement was requested or attempted.

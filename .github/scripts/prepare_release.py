@@ -1,13 +1,16 @@
 """Prepare a Standard GitHub release draft from an accepted source commit."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event
 from time import monotonic, sleep
 
 # Importing the version validator must preserve a clean release checkout.
@@ -204,22 +207,39 @@ def launch_or_resume(workflow, tag, sha, inputs, *, staged=None, expected=None):
     return dispatch(workflow, tag, inputs)
 
 
-def wait_for_runs(runs, tag, sha, *, deadline):
+def completed_run(workflow, run_id, tag, sha):
+    run = api(f"actions/runs/{run_id}")
+    verify_run(run, workflow, tag, sha)
+    attempt = run.get("run_attempt")
+    if run.get("id") != run_id or type(attempt) is not int or attempt <= 0:
+        raise PreparationError(f"{workflow}: invalid workflow run or attempt identity.")
+    if run["status"] != "completed":
+        return None
+    if run["conclusion"] != "success":
+        raise PreparationError(f"{workflow} {run_id}: {run['conclusion']}. Inspect before retrying.")
+    return run
+
+
+def require_same_attempt(workflow, run, tag, sha):
+    # A rerun keeps its run ID, even when the previous attempt succeeded.
+    latest = completed_run(workflow, run["id"], tag, sha)
+    if latest is None or latest["run_attempt"] != run["run_attempt"]:
+        raise PreparationError(f"{workflow}: workflow attempt changed during preparation.")
+
+
+def wait_for_runs(runs, tag, sha, *, deadline, on_poll=None):
     pending = dict(runs)
     succeeded = {}
     while pending and monotonic() < deadline:
+        finished = {}
         for workflow, run_id in list(pending.items()):
-            run = api(f"actions/runs/{run_id}")
-            verify_run(run, workflow, tag, sha)
-            attempt = run.get("run_attempt")
-            if run.get("id") != run_id or type(attempt) is not int or attempt <= 0:
-                raise PreparationError(f"{workflow}: invalid workflow run or attempt identity.")
-            if run["status"] != "completed":
-                continue
-            if run["conclusion"] != "success":
-                raise PreparationError(f"{workflow} {run_id}: {run['conclusion']}. Inspect before retrying.")
-            succeeded[workflow] = run
-            del pending[workflow]
+            run = completed_run(workflow, run_id, tag, sha)
+            if run is not None:
+                finished[workflow] = run
+                del pending[workflow]
+        succeeded.update(finished)
+        if on_poll is not None:
+            on_poll(finished)
         if pending:
             sleep(max(0, min(10, deadline - monotonic())))
     if pending:
@@ -258,34 +278,117 @@ def require_matching_assets(digests, assets, *, allow_missing=False):
             raise PreparationError(f"{name}: draft asset differs from the verified workflow artifact.")
 
 
-def stage_windows(run, tag, sha, release_id):
-    with TemporaryDirectory(prefix="vpnrouter-release-") as working:
-        artifact = f"windows-release-{tag}-{run['run_attempt']}"
-        gh("run", "download", str(run["id"]), "--name", artifact, "--dir", working,
+def download_artifact(run, artifact, working, check_active):
+    # Stop only our read-only child. Reap it before removing its private directory.
+    args = ("gh", "run", "download", str(run["id"]), "--name", artifact, "--dir", working, "--repo", REPO)
+    check_active()
+    deadline = monotonic() + TRANSFER_TIMEOUT
+    # gh also creates a temporary ZIP. Keep it in scope if gh is interrupted.
+    env = dict(os.environ, TMPDIR=working, TMP=working, TEMP=working)
+    with subprocess.Popen(args, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, env=env) as process:
+        try:
+            while True:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(args, TRANSFER_TIMEOUT)
+                try:
+                    code = process.wait(timeout=min(1, remaining))
+                    break
+                except subprocess.TimeoutExpired:
+                    check_active()
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+        if code:
+            raise subprocess.CalledProcessError(code, args)
+
+
+def windows_digests(run, tag, working, check_active):
+    artifact = f"windows-release-{tag}-{run['run_attempt']}"
+    download_artifact(run, artifact, working, check_active)
+    return verify_artifact_files(Path(working), windows_binaries(tag), artifact)
+
+
+def stage_windows(run, tag, sha, release_id, working, digests, check_downloads):
+    if signing_configured() or tag_commit(tag) != sha:
+        raise PreparationError("Signing policy or tag changed while the Windows packages built.")
+    require_same_attempt(UPDATE, run, tag, sha)
+    assets = asset_records(check_draft(api(f"releases/{release_id}"), tag))
+    require_matching_assets(digests, assets, allow_missing=True)
+    missing = sorted(digests.keys() - assets.keys())
+    if missing:
+        check_downloads()
+        gh("release", "upload", tag, *(str(Path(working) / name) for name in missing),
            timeout=TRANSFER_TIMEOUT)
-        directory = Path(working)
-        digests = verify_artifact_files(directory, windows_binaries(tag), artifact)
-        if signing_configured() or tag_commit(tag) != sha:
-            raise PreparationError("Signing policy or tag changed while the Windows packages built.")
-        assets = asset_records(check_draft(api(f"releases/{release_id}"), tag))
-        require_matching_assets(digests, assets, allow_missing=True)
-        missing = sorted(digests.keys() - assets.keys())
-        if missing:
-            gh("release", "upload", tag, *(str(directory / name) for name in missing),
-               timeout=TRANSFER_TIMEOUT)
-        return digests
 
 
-def verify_platform_assets(runs, tag, assets):
-    for workflow, (prefix, suffixes) in PLATFORM_BUILDS.items():
-        run = runs[workflow]
-        artifact = f"{prefix}-{tag}-{run['run_attempt']}"
-        binaries = tuple(f"VPNRouter-{tag}{suffix}" for suffix in suffixes)
-        with TemporaryDirectory(prefix="vpnrouter-release-") as working:
-            gh("run", "download", str(run["id"]), "--name", artifact, "--dir", working,
-               timeout=TRANSFER_TIMEOUT)
-            digests = verify_artifact_files(Path(working), binaries, artifact)
-            require_matching_assets(digests, assets)
+def platform_digests(workflow, run, tag, check_active):
+    prefix, suffixes = PLATFORM_BUILDS[workflow]
+    artifact = f"{prefix}-{tag}-{run['run_attempt']}"
+    binaries = tuple(f"VPNRouter-{tag}{suffix}" for suffix in suffixes)
+    with TemporaryDirectory(prefix="vpnrouter-release-") as working:
+        download_artifact(run, artifact, working, check_active)
+        return verify_artifact_files(Path(working), binaries, artifact)
+
+
+def collect_build_digests(runs, tag, sha, release_id, signed, *, deadline):
+    # Background transfers only read successful build artifacts. Keep the
+    # Windows upload and every read of the shared draft on the main thread.
+    downloads = {}
+    digests = {}
+    cancelled = Event()
+
+    def check_active():
+        if cancelled.is_set():
+            raise PreparationError("Draft preparation cancelled.")
+
+    def check_downloads():
+        for task in downloads:
+            if task.done():
+                task.result()  # Surface errors even while tests are still queued.
+
+    # Reserve a transfer slot for Windows. Its files must stay available
+    # until the foreground upload finishes, including on a resumed draft.
+    with (TemporaryDirectory(prefix="vpnrouter-release-") as working,
+          ThreadPoolExecutor(max_workers=2) as platforms,
+          ThreadPoolExecutor(max_workers=1) as windows):
+        def collect(task):
+            workflow, run = downloads.pop(task)
+            verified = task.result()
+            if workflow == UPDATE:
+                stage_windows(run, tag, sha, release_id, working, verified, check_downloads)
+            digests.update(verified)
+
+        def on_poll(finished):
+            # Queue newly available reads before a possible foreground upload.
+            check_downloads()
+            ready = [task for task in downloads if task.done()]
+            for workflow, run in finished.items():
+                if workflow in PLATFORM_BUILDS:
+                    task = platforms.submit(platform_digests, workflow, run, tag, check_active)
+                elif workflow == UPDATE and not signed:
+                    task = windows.submit(windows_digests, run, tag, working, check_active)
+                else:
+                    continue
+                downloads[task] = (workflow, run)
+            for task in ready:
+                collect(task)
+
+        try:
+            completed = wait_for_runs(runs, tag, sha, deadline=deadline, on_poll=on_poll)
+            for task in as_completed(tuple(downloads)):
+                collect(task)
+        finally:
+            cancelled.set()
+            for task in downloads:
+                task.cancel()
+    return digests, completed
+
+
+def require_same_attempts(completed, tag, sha):
+    for workflow, run in completed.items():
+        require_same_attempt(workflow, run, tag, sha)
 
 
 def validate_tag(tag):
@@ -343,24 +446,24 @@ def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES):
         signed_zip_assets = with_sidecars(windows_binaries(tag)[:2])
         runs[SIGN] = launch_or_resume(SIGN, tag, sha, {"version": version},
                                       staged=assets.keys() & signed_zip_assets, expected=signed_zip_assets)
-    if not signed:
-        windows_run = wait_for_runs({UPDATE: runs.pop(UPDATE)}, tag, sha, deadline=deadline)[UPDATE]
-        windows_digests = stage_windows(windows_run, tag, sha, release_id)
-    completed = wait_for_runs(runs, tag, sha, deadline=deadline)
+    digests, completed = collect_build_digests(runs, tag, sha, release_id, signed, deadline=deadline)
+    require_same_attempts(completed, tag, sha)
     current = asset_records(check_draft(api(f"releases/{release_id}"), tag))
     if not signed and current.keys() != inventory:
         missing = ", ".join(sorted(inventory - current.keys())) or "none"
         unexpected = ", ".join(sorted(current.keys() - inventory)) or "none"
         raise PreparationError(f"Draft asset inventory differs. Missing: {missing}. Unexpected: {unexpected}.")
-    verify_platform_assets(completed, tag, current)
+    require_matching_assets(digests, current)
     if signed:
         raise PreparationError("Signed ZIPs staged. The installer requires an approved signing and provenance gate.")
 
-    require_matching_assets(windows_digests, current)
+    if digests.keys() != inventory:
+        raise PreparationError("Verified artifact inventory differs from the expected release files.")
     if signing_configured() != signed or tag_commit(tag) != sha:
         raise PreparationError("Signing policy or tag changed during draft preparation.")
     integrity = dispatch(INTEGRITY, tag, {"tag": tag, "auto_draft_on_failure": "false"})
-    wait_for_runs({INTEGRITY: integrity}, tag, sha, deadline=monotonic() + wait_minutes * 60)
+    verified = wait_for_runs({INTEGRITY: integrity}, tag, sha, deadline=monotonic() + wait_minutes * 60)
+    require_same_attempts(completed | verified, tag, sha)
     after = asset_records(check_draft(api(f"releases/{release_id}"), tag))
     if inventory_identity(current) != inventory_identity(after) or tag_commit(tag) != sha:
         raise PreparationError("The tag or draft assets changed during integrity verification.")

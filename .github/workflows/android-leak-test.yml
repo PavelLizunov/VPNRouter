@@ -22,6 +22,8 @@ concurrency:
 
 jobs:
   build-apks:
+    outputs:
+      build-attempt: ${{ github.run_attempt }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -57,8 +59,9 @@ jobs:
           set -euo pipefail
           SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           "$SDKMGR" --install "platforms;android-36" "build-tools;36.0.0"
-          if ! find "$ANDROID_HOME" -maxdepth 6 -name 'x86_64-linux-android23-clang' 2>/dev/null | grep -q .; then
+          if ! python3 -B tools/android-leak-test/build_probes.py --check-ndk; then
             "$SDKMGR" --install "ndk;27.2.12479018"
+            python3 -B tools/android-leak-test/build_probes.py --check-ndk
           fi
 
       - name: Install .NET Android workload
@@ -139,7 +142,8 @@ jobs:
       - name: Download leak-test APKs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
-          name: android-leak-test-apks-${{ github.sha }}-${{ github.run_attempt }}
+          # A retried emulator still consumes the successful producer's APKs.
+          name: android-leak-test-apks-${{ github.sha }}-${{ needs.build-apks.outputs.build-attempt }}
           path: ${{ runner.temp }}/leak-apks
 
       - name: Provision pinned host sing-box relay
