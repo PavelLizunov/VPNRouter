@@ -53,6 +53,13 @@ Android builds and both test workflows against the exact tag. The build
 workflows stamp the full tag version in their temporary checkouts before
 compilation. Ordinary development builds read the checked-in version.
 
+As each macOS, Linux or Android build succeeds, the command downloads its
+exact attempt's artifact and verifies the files and sidecars in a private
+temporary directory. Up to two of these reads run alongside the remaining
+jobs. A separate slot for the unsigned Windows download keeps workflow
+monitoring active. Only the foreground command stages Windows files. It
+checks the Windows attempt again before uploading any missing files.
+
 Without SignPath configuration, the Windows update integration job builds the
 installer and both True Split ZIPs. The command stages the six files from that
 job's successful run and attempt after checking their hashes. When signing is
@@ -61,9 +68,12 @@ workflow stages the signed ZIPs and their sidecars. Signed preparation stops
 there until an approved installer signing path can prove the installer
 provenance. Partial signing enrollment blocks staging.
 
-After the platform and test runs pass and all 18 assets exist, the command
-dispatches the read-only integrity check. Its success verifies the checksums,
-Windows embedded version and both True Split bundles. Keep the exact
+After the downloads finish, the command confirms that every build and test
+still has the same successful attempt. It reads the draft again and matches
+all 18 files against the verified artifacts before dispatching the read-only
+integrity check. Its success verifies the checksums, Windows embedded
+version and both True Split bundles. The command rechecks all attempts,
+the tag and the draft inventory before reporting success. Keep the exact
 tag/SHA/run evidence and apply the strict checks in the release skills before
 publication.
 
@@ -101,7 +111,9 @@ publication.
 
 Use one preparation command at a time per tag. To resume after interruption,
 rerun it with the same tag, accepted SHA and candidate input. It reuses
-successful runs when the expected staged assets are present. Use
+successful runs when the expected staged assets are present. Local downloads
+are temporary and are verified again on resume. If a run changes during
+preparation, inspect that attempt and its staged files before retrying. Use
 `--wait-minutes` to allow more time for queued or approval-bound workflows.
 For hosted Windows
 it reuses the exact retained artifact, compares existing bytes using GitHub
