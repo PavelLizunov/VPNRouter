@@ -53,13 +53,13 @@ class TestPartitions(unittest.TestCase):
                 self.assertEqual(assigned(prefix + "Example"), [name])
                 self.assertEqual(assigned(prefix + "PageScreenshot"), [])
         for case in ("ANewFixture.Example", "BratVerifierContractTests.Example",
+                     "MainWindowViewModelZapretProbeTests.Example",
                      "SimpleConnectStatusTests.Example", "AssistantRouteRecipeViewModelTests.Example",
                      "ProtocolGroupsTests.Example", "MyStartupPipelineTests.Example"):
             self.assertEqual(assigned(case), ["rest"])
         self.assertEqual(assigned("PageScreenshotTests.NetworkPage_SuperStrict_Russian"), [])
         self.assertEqual(assigned("ReleaseToolingContractTests.Example"), ["reports"])
         self.assertEqual(assigned("PostShipVerifierContractTests.Example"), ["reports"])
-        self.assertEqual(assigned("MainWindowViewModelZapretProbeTests.Example"), ["reports"])
         self.assertEqual(assigned("WindowsRollbackRelaunchTests.Example"), ["archives"])
         for method in ("IncludesCrashReports", "IncludesInstallUpdateLog"):
             self.assertEqual(assigned("DiagnosticsExporterTests.Export_" + method), ["reports"])

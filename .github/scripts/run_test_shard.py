@@ -17,7 +17,6 @@ BASE_FILTER = "FullyQualifiedName!~PageScreenshot"
 GROUPS = {
     "reports": (
         "DiagnosticsExporterTests.Export_Includes",
-        "MainWindowViewModelZapretProbeTests.",
         "PostShipVerifierContractTests.",
         "VpnEngineConnectedEventTests.",
         "ReleaseToolingContractTests.",

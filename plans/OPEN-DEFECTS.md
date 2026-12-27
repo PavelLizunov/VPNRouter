@@ -16,6 +16,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - 2026-12-27. CI-REPORTS-BALANCE at fbfbec2a. In run 52111266807 the reports job took 263 s and the default job took 206 s. RESOLVED in #881. Keep the 39 probe cases on their original worker. See the PR for the full comparison.
 - [x] **P2** - 2026-12-27. CI-PORT-RACE. In #881 the second Linux host could bind the port released by NetPortUtil before VerificationProxyLoopbackTests starts its child. Keep loopback fixtures in the same serial host. RESOLVED in #881. Only six Linux cases with simulated requests or probes run on the second host.
 - [x] **P2** - 2026-12-27. CI-PARTIAL-REPORT. In #881 a successful report for only one of two diagnostics checks would pass if its counters were consistent. Require the intended cases in every isolated group and verify their placement. RESOLVED in #881. Validate method, pass status and multiplicity. Include consistent but partial reports in the failure cases.
 - [x] **P2** - 2026-12-27. CI-GENERATED-REPORT. Reusing the subscription archive in #881 would drop the generated-mode input from the summary test. HealthCheck treats these modes separately. Retain both original inputs. RESOLVED in #881. Kept all four independent exports and their original inputs.

@@ -87,12 +87,33 @@ existing job names, release gates, hang checks and screenshot filters.
 Check the exit code and a fresh, complete report from each host. A
 consistent report could still omit one of the selected cases, so also
 require the exact methods, pass status and invocation counts in the
-isolated host. Reject overlapping methods. The reference inventory
-places 180, 159, 51 and 5,966 Windows cases in the four groups once
+isolated host. Reject overlapping methods. The first split of the
+reference put 180, 159, 51 and 5,966 Windows cases in the four groups once
 each. Static checks verified both scripts parse, the workflow matrix
 matches the planner, and all isolated cases exist in the reference runs.
 Compare the resulting digests and timing after the push. Record the
 final evidence in the PR without triggering another run for that text.
+
+### First measurement and adjustment
+
+The [first implementation](https://github.com/PavelLizunov/VPNRouter/actions/runs/52111266807)
+at `fbfbec2a` passed 11 checks on the first attempt. Required checks took
+214 s and the full run took 276 s. Both workflows together used 1,335
+worker seconds. The four Windows jobs queued for 3, 2, 2 and 2 s and ran
+for 263, 242, 224 and 206 s. Hosted build and queue times vary. The
+52 s difference between runs includes that variation.
+
+The Windows logs reproduced all eight group digests across both runs.
+The combined 6,356 results matched by method, outcome and repetition.
+Both Linux reports together matched the 6,257 control results, including
+display names. The installer, HTTPS check and separate screenshot test
+passed. All seven PNG names and dimensions matched the control.
+
+The installer group finished last. Its 39 MainWindowViewModelZapretProbeTests
+cases took about 15.5 s, compared with 13.8 s in the control. Keep them
+on their original worker, which had 57 s to spare in this run. Expect
+141, 159, 51 and 6,005 Windows cases. Compare all results again after
+the move. The final PR description records the measured effect.
 
 The failed scheduled pool run
 [52063811679](https://github.com/PavelLizunov/VPNRouter/actions/runs/52063811679)
