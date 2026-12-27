@@ -16,6 +16,9 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P2** - 2026-12-27. CI-MERGE-LATENCY at db90d041. The task launcher requires a full PR run for a plan before the first implementation. Four diagnostics fixtures repeat Windows inventory (about 182 s total in run 52007508771). Track the two sources of repeated CI work in [the merge timing record](phase-ci-merge-latency-2026-12-27.md).
+- [ ] **P2** - 2026-12-27. CI-POOL-DOWNLOAD at db90d041. Scheduled run 52063811679 accepted a 470-byte GeoIP download, then the database reader rejected it before upload. The source returned 3,417,708 bytes on recheck. Deferred to the scheduled pool workflow, outside the PR suite. See [the investigation](phase-ci-merge-latency-2026-12-27.md).
+
 - [x] **P2** - 2026-12-27. CI-WINDOWS-BALANCE at 5b069b57. After #871 the old split would dedicate a runner to two near-instant cases. RESOLVED in #880. Run 52021119105 at e94ead90 took 347 s against 720 s for the control, with matching outcomes for 6,356 Windows cases. The new checks reject stale or incomplete results and propagate failed commands. The slowest group took 70 s longer than the fastest, so move four fixtures to the two lighter groups. See [CI timing](phase-ci-windows-balanced-2026-12-27.md).
 - [x] **P2** - 2026-12-27. CI-RESTORE-ISOLATION at 5b069b57. Unpinned Windows backup and relaunch fixtures read unrelated settings. Runs 51999820080 and 52009429639 each failed four different cases on the first attempt. All 41 passed in isolation. RESOLVED in #880. Both fixtures use private data directories as in #870 and restore the previous setting. See [the Windows CI experiment](phase-ci-windows-balanced-2026-12-27.md).
 
