@@ -113,3 +113,16 @@ Workflow and shell syntax, documentation links, skill metadata and the
 open-defect gate passed. The methodology scan still reports the same 16
 Android category omissions recorded on the base. No Android test was
 changed. Exact revision CI, publication and VM results belong in the PR.
+
+CI on 5cff7c94 failed two release contracts in run 52160114536. The Linux
+test result names the same stamp and macOS upload contracts as the two
+Windows groups. The combined Windows job reports their failure. Restore
+the explicit guards, distinguish the hosted upload from a mini import
+and verify that a mismatched checkout cannot reach the version file.
+
+PR #884 now checks the receipt exclusion on the hosted upload and the
+paired checkout and tag on GitHub. The orchestration suite passed 83 cases
+with only the dpkg skip. Three isolated changes removing the tag or either
+checkout check failed the intended assertion. A shell fixture exercised
+the actual upload step. Only the matching draft accepted all four files.
+Failed fetch, moved tag, published release and absent draft all stopped.

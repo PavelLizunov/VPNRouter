@@ -83,9 +83,26 @@ class ReleasePreparationTests(unittest.TestCase):
     def test_stamp_refuses_moved_remote_tag_before_touching_version(self):
         with patch.object(version.subprocess, "check_output", side_effect=[SHA, "b" * 40]), \
                 patch.object(version.subprocess, "run"), patch.object(version, "VERSION_SOURCE") as source:
+            source.read_bytes.return_value = b'public static readonly string Version = "2.50.0";'
             with self.assertRaisesRegex(ValueError, "exact workflow commit"):
                 version.stamp(TAG[1:], f"refs/tags/{TAG}", SHA)
         source.read_bytes.assert_not_called()
+
+    def test_wrong_checkout_cannot_be_stamped_by_either_builder(self):
+        for hosted in (True, False):
+            with self.subTest(hosted=hosted), patch.object(version.subprocess, "run") as fetch, \
+                    patch.object(version.subprocess, "check_output", side_effect=["b" * 40, SHA]), \
+                    patch.object(version, "VERSION_SOURCE") as source:
+                source.read_bytes.return_value = b'public static readonly string Version = "2.50.0";'
+                with self.assertRaisesRegex(ValueError, "exact workflow commit"):
+                    if hosted:
+                        version.stamp(TAG[1:], f"refs/tags/{TAG}", SHA)
+                    else:
+                        version.stamp_checkout(TAG[1:], SHA)
+                if not hosted:
+                    fetch.assert_not_called()
+                source.read_bytes.assert_not_called()
+                source.write_bytes.assert_not_called()
 
     def test_incomplete_signing_configuration_stops_before_dispatch(self):
         with patch.object(release, "api", side_effect=[

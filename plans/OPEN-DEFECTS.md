@@ -16,6 +16,9 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - 2026-12-27. MAC-UPLOAD-CONTRACT. At 5cff7c94, the Linux results for run 52160114536 show PlatformWorkflow_UploadRequiresUnchangedTagAndExistingDraft cannot find the renamed hosted upload. Restore the shared step name and explicit guards, and require that the hosted upload excludes the mini path. RESOLVED in PR #884.
+- [x] **P2** - 2026-12-27. MAC-STAMP-CONTRACT. At 5cff7c94, WindowsSigner_FailsFastUnlessAllSignPathSecretsExist detects a split check of the release tag and checkout. Restore the paired comparison on GitHub and exercise a mismatched checkout for both paths. RESOLVED in PR #884.
+
 - [x] **P3** - 2026-12-27. MAC-ROUTING-DOC. Review of 2c755687 found the candidate skill always required queueing even where the prepared Mac has a hosted fallback. RESOLVED in dsh/mac-mini-release. Refer to the worker and release policy before starting a build.
 
 - [x] **P2** - 2026-12-27. MAC-DRAFT-IDENTITY. At 6db10979 the upload resolved a draft by tag after checking its ID. Target the original draft by ID and compare all four assets before dispatch. RESOLVED in dsh/mac-mini-release. Use the exact release asset endpoint and re-read the four digests.

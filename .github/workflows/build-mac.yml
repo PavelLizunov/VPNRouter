@@ -110,7 +110,7 @@ jobs:
           compression-level: 0
           retention-days: 30
 
-      - name: Upload hosted packages to GitHub Release
+      - name: Upload to GitHub Release
         if: inputs.upload_to_release && inputs.mini_receipt == ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -118,7 +118,14 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin "refs/tags/$TAG"
-          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$GITHUB_SHA"
-          test "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = true
+          if [ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$GITHUB_SHA" ]; then
+            echo "::error::Remote tag changed since this workflow started."
+            exit 1
+          fi
+          IS_DRAFT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')
+          if [ "$IS_DRAFT" != "true" ]; then
+            echo "::error::Release must already exist and remain a draft. Refusing upload."
+            exit 1
+          fi
           cd "$RUNNER_TEMP/mac-release"
           gh release upload "$TAG" "VPNRouter-$TAG-mac."{dmg,zip}{,.sha256} --repo "$GITHUB_REPOSITORY"
