@@ -18,6 +18,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [x] **P2** - 2026-12-27. MAC-DMG-VOLUME-PREFIX. At b4a3a348, integrity run 52181863516 rejected the private Mac image. 7-Zip returned zero bytes for the bare bundle path and 3372544 bytes identical to the paired ZIP under the versioned HFS+ volume. RESOLVED in dsh/mac-dmg-integrity. Require one exact bundle path with or without the expected volume name and compare it to the ZIP before checking the embedded version.
+
 - [x] **P2** - 2026-12-27. MAC-UPLOAD-CONTRACT. At 5cff7c94, the Linux results for run 52160114536 show PlatformWorkflow_UploadRequiresUnchangedTagAndExistingDraft cannot find the renamed hosted upload. Restore the shared step name and explicit guards, and require that the hosted upload excludes the mini path. RESOLVED in PR #884.
 - [x] **P2** - 2026-12-27. MAC-STAMP-CONTRACT. At 5cff7c94, WindowsSigner_FailsFastUnlessAllSignPathSecretsExist detects a split check of the release tag and checkout. Restore the paired comparison on GitHub and exercise a mismatched checkout for both paths. RESOLVED in PR #884.
 

@@ -219,6 +219,30 @@ public sealed class ReleaseIntegrityWorkflowTests
                     z.writestr('app\\VPNRouter.Core.dll', '3.0.0'.encode('utf-16-le'))
                 assert scope['inspect_zip'](archive_win) == ['3.0.0'.encode('utf-16-le')]
                 assert sorted(p.name for p in root.iterdir()) == ['safe.zip', 'win.zip']
+                core = 'VPNRouter.app/Contents/MacOS/VPNRouter.Core.dll'
+                volume = 'VPNRouter 3.0.0-r1/' + core
+                dmg = root / 'mac.dmg'
+                dll = '3.0.0-r1'.encode('utf-16-le')
+                with zipfile.ZipFile(dmg.with_suffix('.zip'), 'w') as z:
+                    z.writestr(core, dll)
+                for entries, data, valid in [([core], dll, True), ([volume], dll, True),
+                                              ([], dll, False), ([core, volume], dll, False),
+                                              ([core, core], dll, False), (['other/' + core], dll, False),
+                                              (['VPNRouter 3.0.0/' + core], dll, False),
+                                              ([volume], b'', False), ([volume], dll + b'x', False)]:
+                    def reader(args, **kwargs):
+                        if args[1] == 'l':
+                            assert args == ['7zz', 'l', '-slt', '-ba', str(dmg), core, volume]
+                            return ''.join(f'Path = {entry}\nSize = 16\n' for entry in entries)
+                        assert args == ['7zz', 'x', '-so', str(dmg), entries[0]]
+                        return data
+                    with patch('subprocess.check_output', side_effect=reader):
+                        try:
+                            actual = scope['inspect_dmg'](dmg, '3.0.0-r1')
+                        except ValueError:
+                            assert not valid, entries
+                        else:
+                            assert valid and actual == dll, entries
                 stream = io.BytesIO()
                 with tarfile.open(fileobj=stream, mode='w') as t:
                     link = tarfile.TarInfo('VPNRouter.Core.dll')
