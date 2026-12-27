@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 
 installer="$(cd "$(dirname "$0")/.." && pwd)/install-privileged.sh"
-fixture_dir="$(mktemp -d /tmp/vpnrouter-installer-tests.XXXXXX)"
+fixture_dir="$(mktemp -d "${TMPDIR:-/tmp}"/vpnrouter-installer-tests.XXXXXX)"
 trap 'rm -rf "$fixture_dir"' EXIT
 
 awk '/^file_sha256\(\)/ {emit=1} /^check_source "\$helper_source"/ {emit=0} emit' \

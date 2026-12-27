@@ -1,6 +1,7 @@
 """Prepare a Standard GitHub release draft from an accepted source commit."""
 
 import argparse
+from contextlib import ExitStack
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
@@ -15,6 +16,7 @@ from time import monotonic, sleep
 
 # Importing the version validator must preserve a clean release checkout.
 sys.dont_write_bytecode = True
+import mac_builder
 from stamp_release_version import validate_version
 
 REPO = "PavelLizunov/VPNRouter"
@@ -149,7 +151,15 @@ def create_draft(tag, sha, notes, existing_tag, release):
     if "-r" in tag:
         arguments.append("--prerelease")
     gh(*arguments)
-    return check_draft(find_release(tag), tag)
+    # GitHub can acknowledge creation before listing the new draft. Retry
+    # absence only. A conflicting response or API failure stops immediately.
+    for delay in (0, 1, 2, 4, 8):
+        if delay:
+            sleep(delay)
+        created = find_release(tag)
+        if created is not None:
+            return check_draft(created, tag)
+    raise PreparationError(f"{tag}: draft creation returned success but is still not visible. Inspect before retrying.")
 
 
 def windows_binaries(tag):
@@ -189,13 +199,20 @@ def verify_run(run, workflow, tag, sha):
         raise PreparationError(f"{workflow}: workflow run does not match the exact tag and source.")
 
 
-def launch_or_resume(workflow, tag, sha, inputs, *, staged=None, expected=None):
+def latest_run(workflow, tag, sha):
     response = api(f"actions/workflows/{workflow}/runs?branch={tag}&head_sha={sha}"
                    "&event=workflow_dispatch&per_page=1")
     runs = response["workflow_runs"]
     if runs:
         run = runs[0]
         verify_run(run, workflow, tag, sha)
+        return run
+    return None
+
+
+def launch_or_resume(workflow, tag, sha, inputs, *, staged=None, expected=None, start_mini=None):
+    run = latest_run(workflow, tag, sha)
+    if run:
         artifact_build = inputs.get("release_artifacts") == "true"
         if artifact_build and run["display_title"] != f"Windows release packages {tag}":
             return dispatch(workflow, tag, inputs)
@@ -204,7 +221,70 @@ def launch_or_resume(workflow, tag, sha, inputs, *, staged=None, expected=None):
             return run["id"]
     if staged:
         raise PreparationError(f"{workflow}: inspect existing assets and exact-run provenance before retrying.")
+    if workflow == mac_builder.WORKFLOW and run and run.get("display_title", "").startswith("Mac mini "):
+        raise PreparationError("Inspect the previous Mac mini run before dispatching another build.")
+    if start_mini and not run:
+        return start_mini()
     return dispatch(workflow, tag, inputs)
+
+
+def upload_mac_files(directory, tag, sha, release_id, proof, check_downloads):
+    """Also usable after inspecting an interrupted upload. Never replace an asset."""
+    digests = verify_artifact_files(directory, mac_builder.binaries(tag), "Mac mini")
+    if mac_builder.receipt(tag, sha, release_id, digests) != proof:
+        raise PreparationError("Local Mac recovery files differ from the controller receipt.")
+
+    def existing():
+        if tag_commit(tag) != sha or latest_run(mac_builder.WORKFLOW, tag, sha):
+            raise PreparationError("Mac tag changed or another workflow started during staging.")
+        draft = check_draft(api(f"releases/{release_id}"), tag)
+        if draft["id"] != release_id:
+            raise PreparationError("Mac draft ID changed.")
+        # Other platforms may still have uploads in progress.
+        return asset_records({"assets": [a for a in draft["assets"] if a["name"] in digests]})
+
+    assets = existing()
+    require_matching_assets(digests, assets, allow_missing=True)
+    for name in sorted(digests.keys() - assets.keys()):
+        check_downloads()
+        command("gh", "api", "--hostname", "github.com", "--method", "POST",
+                f"https://uploads.github.com/repos/{REPO}/releases/{release_id}/assets?name={name}",
+                "--input", str(directory / name), "-H", "Content-Type: application/octet-stream",
+                "--silent", timeout=TRANSFER_TIMEOUT)
+    require_matching_assets(digests, existing())
+    check_downloads()
+
+
+def start_mini_build(stack, tag, sha, release_id, expected):
+    actor = command("gh", "api", "--hostname", "github.com", "user", "--jq", ".login")
+    if actor != REPO.split("/")[0]:
+        raise PreparationError("Only the repository owner may dispatch a private Mac build.")
+    poll = stack.enter_context(mac_builder.build(tag, sha))
+
+    def stage_when_ready(check_downloads):
+        directory = poll()
+        if directory is None:
+            return None
+        workflow = mac_builder.WORKFLOW
+        if tag_commit(tag) != sha or latest_run(workflow, tag, sha):
+            raise PreparationError("Mac tag changed or another workflow started. Inspect the draft.")
+        draft = check_draft(api(f"releases/{release_id}"), tag)
+        if draft["id"] != release_id or any(a["name"] in expected for a in draft["assets"]):
+            raise PreparationError("Draft changed or Mac assets already exist.")
+        check_downloads()
+        if directory is False:
+            print("Mac mini unavailable before build. Using hosted macOS.", flush=True)
+            return dispatch(workflow, tag, {"version": tag[1:], "upload_to_release": "true"})
+
+        digests = verify_artifact_files(directory, mac_builder.binaries(tag), "Mac mini")
+        receipt = mac_builder.receipt(tag, sha, release_id, digests)
+        print(f"Mac mini receipt for {tag} at {sha}: {receipt}", flush=True)
+        with mac_builder.recovery_copy(directory, tag, sha, receipt) as saved:
+            upload_mac_files(saved, tag, sha, release_id, receipt, check_downloads)
+            return dispatch(workflow, tag, {"version": tag[1:], "upload_to_release": "false",
+                                            "mini_receipt": receipt})
+
+    return stage_when_ready
 
 
 def completed_run(workflow, run_id, tag, sha):
@@ -227,12 +307,19 @@ def require_same_attempt(workflow, run, tag, sha):
         raise PreparationError(f"{workflow}: workflow attempt changed during preparation.")
 
 
-def wait_for_runs(runs, tag, sha, *, deadline, on_poll=None):
+def wait_for_runs(runs, tag, sha, *, deadline, on_poll=None, check_downloads=None):
     pending = dict(runs)
     succeeded = {}
     while pending and monotonic() < deadline:
         finished = {}
-        for workflow, run_id in list(pending.items()):
+        for workflow, run_id in sorted(pending.items(), key=lambda pair: callable(pair[1])):
+            # The private Mac runs alongside the hosted jobs. Only the
+            # foreground controller may stage files or dispatch verification.
+            if callable(run_id):
+                run_id = run_id(check_downloads)
+                if run_id is None:
+                    continue
+                pending[workflow] = run_id
             run = completed_run(workflow, run_id, tag, sha)
             if run is not None:
                 finished[workflow] = run
@@ -376,7 +463,8 @@ def collect_build_digests(runs, tag, sha, release_id, signed, *, deadline):
                 collect(task)
 
         try:
-            completed = wait_for_runs(runs, tag, sha, deadline=deadline, on_poll=on_poll)
+            completed = wait_for_runs(runs, tag, sha, deadline=deadline, on_poll=on_poll,
+                                      check_downloads=check_downloads)
             for task in as_completed(tuple(downloads)):
                 collect(task)
         finally:
@@ -400,7 +488,7 @@ def validate_tag(tag):
         raise PreparationError(f"{tag}: {error}") from error
 
 
-def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES):
+def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES, *, mac="github"):
     validate_tag(tag)
     if ("-r" in tag) == bool(candidate):
         raise PreparationError("Supply --from-candidate for stable tags only.")
@@ -433,20 +521,29 @@ def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES):
 
     version = tag[1:]
     deadline = monotonic() + wait_minutes * 60
-    runs = {}
-    for workflow, expected in groups.items():
-        runs[workflow] = launch_or_resume(
-            workflow, tag, sha, {"version": version, "upload_to_release": "true"},
-            staged=assets.keys() & expected, expected=expected,
-        )
-    runs["test.yml"] = launch_or_resume("test.yml", tag, sha, {})
-    runs[ANDROID_LEAK] = launch_or_resume(ANDROID_LEAK, tag, sha, {})
-    runs[UPDATE] = launch_or_resume(UPDATE, tag, sha, {"release_artifacts": str(not signed).lower()})
-    if signed:
-        signed_zip_assets = with_sidecars(windows_binaries(tag)[:2])
-        runs[SIGN] = launch_or_resume(SIGN, tag, sha, {"version": version},
-                                      staged=assets.keys() & signed_zip_assets, expected=signed_zip_assets)
-    digests, completed = collect_build_digests(runs, tag, sha, release_id, signed, deadline=deadline)
+    with ExitStack() as stack:
+        def start_mini():
+            return start_mini_build(stack, tag, sha, release_id, groups[mac_builder.WORKFLOW])
+
+        runs = {}
+        for workflow, expected in groups.items():
+            runs[workflow] = launch_or_resume(
+                workflow, tag, sha, {"version": version, "upload_to_release": "true"},
+                staged=assets.keys() & expected, expected=expected,
+                start_mini=start_mini if workflow == mac_builder.WORKFLOW and mac == "mini" else None,
+            )
+        runs["test.yml"] = launch_or_resume("test.yml", tag, sha, {})
+        runs[ANDROID_LEAK] = launch_or_resume(ANDROID_LEAK, tag, sha, {})
+        runs[UPDATE] = launch_or_resume(UPDATE, tag, sha, {"release_artifacts": str(not signed).lower()})
+        if signed:
+            signed_zip_assets = with_sidecars(windows_binaries(tag)[:2])
+            runs[SIGN] = launch_or_resume(SIGN, tag, sha, {"version": version},
+                                          staged=assets.keys() & signed_zip_assets, expected=signed_zip_assets)
+        digests, completed = collect_build_digests(runs, tag, sha, release_id, signed, deadline=deadline)
+    mac_run = completed[mac_builder.WORKFLOW]
+    proof = mac_builder.receipt(tag, sha, release_id, digests)
+    if mac_run.get("display_title") not in (f"Hosted macOS {tag}", f"Mac mini {tag} {proof}"):
+        raise PreparationError("Mac build receipt differs from the exact release and workflow artifact.")
     require_same_attempts(completed, tag, sha)
     current = asset_records(check_draft(api(f"releases/{release_id}"), tag))
     if not signed and current.keys() != inventory:
@@ -464,6 +561,9 @@ def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES):
     integrity = dispatch(INTEGRITY, tag, {"tag": tag, "auto_draft_on_failure": "false"})
     verified = wait_for_runs({INTEGRITY: integrity}, tag, sha, deadline=monotonic() + wait_minutes * 60)
     require_same_attempts(completed | verified, tag, sha)
+    latest = latest_run(mac_builder.WORKFLOW, tag, sha)
+    if not latest or (latest["id"], latest["run_attempt"]) != (mac_run["id"], mac_run["run_attempt"]):
+        raise PreparationError("A different macOS workflow or attempt is now current.")
     after = asset_records(check_draft(api(f"releases/{release_id}"), tag))
     if inventory_identity(current) != inventory_identity(after) or tag_commit(tag) != sha:
         raise PreparationError("The tag or draft assets changed during integrity verification.")
@@ -474,6 +574,8 @@ def prepare(tag, notes, candidate, wait_minutes=DEFAULT_WAIT_MINUTES):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag", help="vX.Y.Z-rN candidate or vX.Y.Z stable")
+    parser.add_argument("--mac-builder", choices=("github", "mini"),
+                        help="macOS builder (default: local vpnrouter.macBuilder or github)")
     parser.add_argument("--notes", type=Path, help="release notes file for a new draft")
     parser.add_argument("--from-candidate", help="verified candidate tag for an authorized stable cut")
     parser.add_argument("--wait-minutes", type=int, default=DEFAULT_WAIT_MINUTES,
@@ -483,8 +585,11 @@ def main():
         parser.error("--wait-minutes must be positive")
     notes = args.notes.resolve() if args.notes else None
     try:
-        prepare(args.tag, notes, args.from_candidate, args.wait_minutes)
-    except (PreparationError, OSError, subprocess.SubprocessError) as error:
+        mac = args.mac_builder or command("git", "config", "--local", "--default", "github", "vpnrouter.macBuilder")
+        if mac not in ("github", "mini"):
+            raise PreparationError("Unknown vpnrouter.macBuilder. Expected github or mini.")
+        prepare(args.tag, notes, args.from_candidate, args.wait_minutes, mac=mac)
+    except (PreparationError, OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"Preparation stopped: {error}", file=sys.stderr)
         return 1
     return 0

@@ -40,6 +40,25 @@ Read the relevant zone document before changing that area:
 | Project DSH skills | `.dsh/AGENTS.md` |
 | Documentation and contracts | `docs/AGENTS.md` |
 
+## Requested outcome
+
+- The owner's instruction covers the routine steps required to deliver that
+  outcome. Carry it across turns, reviews, retries and CI notifications.
+  Check what already succeeded before resuming. Do not ask again for the
+  same authority.
+- A request to ship a candidate includes the scoped PRs, merge of their
+  reviewed heads after green checks, the immutable tag, draft, publication
+  to the requested channel and verification. A deployment request likewise
+  covers the necessary checked merges, rollout and verification on the
+  intended target. A request to merge ends at the checked merge.
+- Respect narrower instructions such as discussion only, prepare a PR,
+  draft only or stop before publication. Green checks alone grant no new
+  scope. An implementation request without delivery ends at a green PR.
+- Stable promotion requires a request for stable. A candidate request never
+  covers it. Do not infer unrelated changes, destructive cleanup or waived
+  gates. Ask only when a material decision or new authority is actually
+  missing, and explain what remains undecided.
+
 ## Working model
 
 - Record intent, scope, invariants, verification and material unknowns under `plans/`
@@ -50,11 +69,8 @@ Read the relevant zone document before changing that area:
 - Treat architecture maps and dated plans as snapshot-bound navigation. Verify
   claims against current source and the defect ledger; do not import another
   branch's components or resolved findings into the current contract.
-- Work autonomously inside a task branch through a green pull request. Normal
-  code edits, tests, commits, branch pushes and PR updates need no intermediate
-  approval.
-- Tags, releases, deployments, merges and stable cuts require an explicit owner
-  command. Verification readiness never grants release authority by itself.
+- Work autonomously on a task branch through a green pull request and
+  continue to the [requested outcome](#requested-outcome).
 - Default flow: branch -> implementation -> build/tests -> commit -> immediate
   `git push -u origin HEAD` -> PR -> actual green checks. Target `main` for
   Standard and `business` for the Corp client and its support receiver. The
@@ -63,8 +79,8 @@ Read the relevant zone document before changing that area:
   semantic choice, new authority or a destructive action whose target cannot be
   proven.
 - For changes over 30 lines, use `phase-task-launcher`. User-reported
-  release hotfixes use `ship-rolling-candidate` only after explicit ship
-  authorization. Run `bug-hunt` after non-trivial features and before stable.
+  release hotfixes use `ship-rolling-candidate` when delivery is requested.
+  Run `bug-hunt` after non-trivial features and before stable.
 
 ## Safety and Git
 
@@ -153,10 +169,10 @@ powershell -ExecutionPolicy Bypass -File tools/verify-last-commit-ci.ps1
 
 Use the release skills; do not reproduce their commands from memory.
 
-- `ship-rolling-candidate`: only after explicit owner authorization. The
+- `ship-rolling-candidate`: for a requested candidate release. The
   candidate version and tag must match. Wait for all platform workflows and the
   exact expected asset set.
-- `cut-stable`: only after an explicit `cut`, `ok` or `promote` command. Readiness
+- `cut-stable`: only when the owner requests a stable release. Readiness
   requires a clean Release build, full green tests, exact-SHA CI, macOS/Linux/
   Android/Windows-update gates, 18 expected assets, remote verification and the
   previous-stable -> candidate live-update test.

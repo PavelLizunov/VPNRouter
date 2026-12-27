@@ -162,7 +162,7 @@ When release or platform facts change, update this file.
   draft (`--verify-tag --latest=false`, also `--prerelease` for candidates) ->
   all platform staging and tag tests/update -> exact 18 assets/all hashes ->
   explicit tag-ref integrity dispatch with `auto_draft_on_failure=false` ->
-  separately authorized publication. APT and full fixed-WINBRAT verification
+  publication in the requested channel. APT and full fixed-WINBRAT verification
   follow publication; dispatch missing integrity/APT runs at the release tag.
   Stable Homebrew notification is explicit after publication because draft
   staging suppresses it. Published corrections require a new version/tag.
@@ -172,7 +172,7 @@ When release or platform facts change, update this file.
 | Platform | Built by | Notes |
 |---|---|---|
 | Windows (x64 ZIPs and installer) | `test-windows-update.yml` builds unsigned packages from the tag | [Release preparation](docs/release-strategy.md) verifies the artifacts and stages them in the draft. SignPath configuration disables the unsigned fallback. |
-| macOS (DMG / ZIP) | GitHub Actions `build-mac.yml` on a `v*` tag | Apple Silicon; not Developer ID signed or notarized yet |
+| macOS (DMG / ZIP) | [Private Mac mini or hosted macOS](docs/release-strategy.md#macos-on-the-private-worker), checked by `build-mac.yml` at the exact tag | Apple Silicon; not Developer ID signed or notarized yet |
 | Linux (.deb / AppImage / tar.gz) | GitHub Actions `build-linux.yml` on a `v*` tag | `.deb` postinst applies `setcap` for passwordless TUN |
 | Android (ARM64 APK) | GitHub Actions `build-android.yml` on a `v*` tag | built and signed in CI; shipped to Releases and `vpn.ninitux.com/android` |
 

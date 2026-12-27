@@ -11,6 +11,7 @@
 
 - A complete release requires 18 total assets: 6 Windows (zip, update zip, installer), 4 macOS, 6 Linux, and 2 Android files.
 - Every binary release artifact must be accompanied by its `.sha256` sidecar.
+- The [macOS release path](../../docs/release-strategy.md#macos-on-the-private-worker) keeps one canonical build job. Verify owner-staged packages on hosted Linux or build on hosted macOS. Never run public PRs on the private Mac.
 
 ## Safety and guidelines
 

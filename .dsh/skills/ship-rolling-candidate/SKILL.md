@@ -1,14 +1,14 @@
 ---
 name: ship-rolling-candidate
 description: Ship a rolling vX.Y.Z-rN candidate through branch/PR/CI, all platform assets and fixed-WINBRAT verification.
-whenToUse: The user explicitly authorizes a rolling candidate release. Never tag, release, deploy, merge or cut stable autonomously.
+whenToUse: The owner requests a prerelease or rolling candidate, including as part of a larger task.
 ---
 
 # Ship a rolling release candidate
 
-Read `docs/agent-contract.md` first. This skill grants no release authority: an
-explicit owner command is required for every candidate, and stable cut is never
-autonomous. Use `cut-stable` only after a separate explicit stable command.
+Read the [requested outcome](../../../docs/agent-contract.md#requested-outcome)
+first. One candidate request covers the entire procedure. Honor any earlier
+stop point the owner names. Use `cut-stable` only for a requested stable cut.
 Read [tag and release retention](../../../docs/tag-retention-policy.md) before
 creating tags or proposing cleanup; release approval is not deletion approval.
 
@@ -19,8 +19,10 @@ creating tags or proposing cleanup; release approval is not deletion approval.
 2. `harness-test` is control plane only. Before any build, test, or package job,
    select an authorized build worker, verify the exact repository SHA, and run
    the read-only identity/active-job/CPU/RAM/disk/SDK preflight from
-   `docs/test-workers.md`. Queue on conflict, allow one mutable scenario per
-   worker, and STOP on a missing SDK; do not provision or clean shared caches.
+   `docs/test-workers.md`. Allow one mutable scenario per worker. Before
+   starting, use the [available fallback](../../../docs/release-strategy.md#macos-on-the-private-worker)
+   or queue on conflict. Report missing dependencies when no approved
+   route works. Never clean shared caches or substitute for WINBRAT.
 3. Run `tools/verify-last-commit-ci.ps1`; any red or in-progress result is STOP.
 4. Run the Release solution build, full tests, relevant visual tests and an
    independent review. Record every surviving finding in `plans/OPEN-DEFECTS.md`.
@@ -33,14 +35,14 @@ creating tags or proposing cleanup; release approval is not deletion approval.
 Commit without bypassing hooks, push only the task branch with
 `git push -u origin HEAD`, open/update its PR to `main`, and wait for all checks.
 Do not push `HEAD:main`, do not use a `github` remote and do not treat `origin`
-as Forgejo. Merge requires explicit owner authorization. After merge, continue
+as Forgejo. Merge the checked changes for this candidate. Continue
 only from a clean checkout whose `HEAD` equals accepted `origin/main`; use
 repo-relative scripts from that checkout.
 
 ## Prepare the draft
 
-After explicit release authorization, set `$sha` to accepted `main` and use its
-clean checkout. Prepare the exact tag, draft and parallel hosted builds.
+Set `$sha` to accepted `main` and use its clean checkout. Prepare the exact tag,
+draft and parallel builds.
 
 ```powershell
 python .github/scripts/prepare_release.py vX.Y.Z-rN --notes <notes-file>
@@ -67,7 +69,7 @@ powershell -ExecutionPolicy Bypass -File tools/verify-last-commit-ci.ps1 `
 Require canonical platform/test/update/integrity runs and jobs, not unrelated
 same-SHA checks. Inspect the exact-tag Sign Windows run separately when signing
 is configured. Do not require APT or post-ship verification before publication.
-After inspecting the successful integrity run and reconfirming owner authority:
+Inspect the successful integrity run, then publish the requested candidate.
 
 ```powershell
 gh release edit $tag --draft=false --prerelease --latest=false

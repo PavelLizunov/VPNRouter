@@ -30,7 +30,7 @@ powershell -ExecutionPolicy Bypass -File build.ps1 -Version "{version}"
 # локально: dotnet publish -c Release -r linux-x64 --self-contained -o out/
 ```
 
-[Команда подготовки релиза](../../release-strategy.md) создаёт черновик и параллельно запускает сборки Windows, macOS, Linux и Android в GitHub Actions по точному тегу. Задание Windows собирает неподписанный установщик и проверяет ZIP обновления. Для подписи Windows используется [SignPath](../../code-signing-signpath-runbook.md). Владелец разрешает публикацию после сборок, тестов и проверки всех 18 файлов. Кандидаты остаются prerelease, а стабильные релизы обновляют APT и Homebrew. См. [актуальную матрицу платформ](../../../CURRENT_STATE.md).
+[Команда подготовки релиза](../../release-strategy.md) создаёт черновик и параллельно запускает сборки Windows, macOS, Linux и Android по точному тегу. Версию для macOS можно собрать на своём Mac mini или на GitHub. Задание Windows собирает неподписанный установщик и проверяет ZIP обновления. Для подписи Windows используется [SignPath](../../code-signing-signpath-runbook.md). По команде на выпуск версия выходит после сборок, тестов и проверки всех 18 файлов. Кандидаты остаются prerelease, а стабильные релизы обновляют APT и Homebrew. См. [актуальную матрицу платформ](../../../CURRENT_STATE.md).
 
 ## Каналы распространения Android
 
