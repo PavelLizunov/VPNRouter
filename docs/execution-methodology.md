@@ -14,12 +14,12 @@ Every v3.0 task and every approved change over 30 lines uses the `phase-task-lau
 
 1. Start from current `origin/main` unless the owner names another accepted base.
 2. Create a `dsh/<short-task-name>` branch before writing or committing the brief.
-3. Add `plans/phase-<slug>-YYYY-MM-DD.md` with Why, What, How, risk, rollback, tests, and six tailored gates.
-4. Commit and push the brief on the task branch, then wait for its actual PR checks before the implementation block.
+3. Before editing, write `plans/phase-<slug>-YYYY-MM-DD.md` with Why, What, How, risk, rollback, tests, and six tailored gates.
+4. Include the brief and ledger entries in the first implementation commit. If the owner requests a separate plan or a comparison needs a fresh pre-change CI run, push the brief first and wait for green before implementing. A plan-only assignment ends with the plan.
 5. Implement the smallest complete change. Behavior changes require regression tests; mechanical splits require a pre-change characterization baseline.
 6. Run focused checks while iterating, then all applicable gates in section 4.
 7. Perform independent review for non-trivial work and source-verify every finding before accepting it.
-8. Fill the brief Outcome with observed evidence, commit, PR, test deltas, surprises, follow-ups, and rollback.
+8. Fill the brief Outcome with observed evidence, test deltas, surprises, follow-ups and rollback. Record the final commit and its CI results in the PR description after the push so the evidence refers to the tested revision.
 9. Commit without bypassing hooks, push only the task branch, update/open the PR to protected `main`, and wait for green checks.
 10. Stop at review readiness. Merge, release, tag, deployment, and stable-cut authority require an explicit owner command.
 

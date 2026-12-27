@@ -48,18 +48,53 @@ Android and other platform gates keep their existing triggers.
 
 ## Verification
 
-1. Build: pending hosted Release build on the PR revision.
-2. Tests: pending complete Windows and Linux runs, shard planner negative
-   cases, diagnostic export assertions, installer and HTTPS checks.
-3. Documentation: pending matching task rules, reference checks and outcome.
-4. Review: pending independent correctness, privacy and coverage review.
+1. Build: hosted Release build on each revision. Record the final SHA and
+   results in [#881](https://github.com/PavelLizunov/VPNRouter/pull/881).
+2. Tests: compare Windows and Linux outcomes, planner failure cases,
+   all four diagnostic exports, installer and HTTPS checks on GitHub.
+3. Documentation: aligned the method, task launcher and brief template.
+4. Review: checked isolation, privacy, release coverage and failure
+   reporting independently. Findings and changes appear below.
 5. UI: no UI change or installation. Preserve existing screenshot gates.
 6. Characterization: compare method names, outcomes and repetitions,
    screenshot set and job results. Include queues in elapsed time.
 
 ## Outcome
 
-Pending control and implementation. The failed scheduled pool run
+The [control](https://github.com/PavelLizunov/VPNRouter/actions/runs/52108442718)
+at `31319abd` passed 11 checks on the first attempt. The two required jobs
+finished in 248 s. All checks took 328 s, including 58 s in the queue
+for the last Windows group. The .NET workflow used 1,574 worker seconds,
+plus 6 s for the fingerprint check. The four Windows exports took 45, 45,
+46 and 46 seconds. The Windows reference matched 6,302 passes and 54 skips
+by method and outcome. Linux recorded 6,126 passes and 131 skips, plus
+the separate screenshot case. All seven screenshot files were uploaded.
+
+The required Linux test step took 148 s. A second host running real
+startup probes could take a port between its selection and the launch of
+the verification child. Keep those tests and the HTTPS fixture on the
+main host. Overlap only six calls using fake HTTP responses or simulated
+failover probes. They accounted for 22 s in run 52007508771.
+
+Review of the initial archive-sharing approach found two counterexamples:
+a nested summary could pass a check for a root file and the subscription
+sample could hide a regression in the generated-mode report. Keep the
+four original Windows exports and assertions unchanged. Instead overlap
+the two pairs of inventory checks with other tests on their respective
+workers, using isolated test processes. Build once per job. Preserve the
+existing job names, release gates, hang checks and screenshot filters.
+
+Check the exit code and a fresh, complete report from each host. A
+consistent report could still omit one of the selected cases, so also
+require the exact methods, pass status and invocation counts in the
+isolated host. Reject overlapping methods. The reference inventory
+places 180, 159, 51 and 5,966 Windows cases in the four groups once
+each. Static checks verified both scripts parse, the workflow matrix
+matches the planner, and all isolated cases exist in the reference runs.
+Compare the resulting digests and timing after the push. Record the
+final evidence in the PR without triggering another run for that text.
+
+The failed scheduled pool run
 [52063811679](https://github.com/PavelLizunov/VPNRouter/actions/runs/52063811679)
 was a separate event on the main SHA, over six hours after the push.
 It read a 470-byte invalid database and stopped before publication.

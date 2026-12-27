@@ -1,10 +1,13 @@
-"""Run one cost-balanced shard of the Windows VSTest suite."""
+"""Run the Linux suite or one Windows shard from a completed Release build."""
 
 import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 
 BASE_FILTER = "FullyQualifiedName!~PageScreenshot"
@@ -14,6 +17,8 @@ BASE_FILTER = "FullyQualifiedName!~PageScreenshot"
 GROUPS = {
     "reports": (
         "DiagnosticsExporterTests.Export_Includes",
+        "MainWindowViewModelZapretProbeTests.",
+        "PostShipVerifierContractTests.",
         "VpnEngineConnectedEventTests.",
         "ReleaseToolingContractTests.",
         "ReleaseSafetyBehaviorTests.",
@@ -25,13 +30,34 @@ GROUPS = {
         "StartupPipelineTests.",
         "ConfigSanityCheckTests.",
         "TgProxyManagerProcessRunnerTests.",
+        "VlessDeepVerifierProcessRunnerTests.",
+        "WindowsRollbackRelaunchTests.",
         "ZapretUpdaterDownloadTests.",
     ),
     "reload": (
         "VpnEngineHotReloadLifecycleTests.",
-        "PostShipVerifierContractTests.",
-        "WindowsRollbackRelaunchTests.",
     ),
+}
+
+# Overlap only these cases and require every invocation to pass. Windows
+# exports use private data directories. Linux waits use fake HTTP or probes.
+# Keep all real loopback users in the same serial host.
+ISOLATED = {
+    "reports": {
+        "DiagnosticsExporterTests.Export_IncludesCrashReportsAndAnIndexOfShutdownMarkers_WithoutSecrets": 1,
+        "DiagnosticsExporterTests.Export_IncludesInstallUpdateLogBootstrapLaunchErrorAndUpdateState_WithoutSecrets": 1,
+    },
+    "archives": {
+        "DiagnosticsExporterTests.Export_ProducesZip_WithNoSecretsAndExpectedEntries": 1,
+        "DiagnosticsExporterTests.Export_SummaryIncludesMemoryTelemetry_WithoutSecrets": 1,
+    },
+    "test-results": {
+        "ConfigSanityCheckTests.Probe_BothAttemptsHttp504_ReturnsDead": 2,
+        "ConfigSanityCheckTests.LocalControllerErrorAndOneTimeoutDoNotProveADeadRoute": 1,
+        "ConfigSanityCheckTests.Probe_DelayZero_TreatedAsDead": 1,
+        "ZapretUpdaterDownloadTests.Download_GitHubRateLimit_IsRetriedTwiceThenReportedAsRateLimit": 1,
+        "AutoFailoverCandidateProbeTests.ASlowProbe_IsCutOffByTheBudget_AndFailoverStillSwitches": 1,
+    },
 }
 
 PROJECT = Path("VPNRouter.Tests/VPNRouter.Tests.csproj")
@@ -56,6 +82,17 @@ def test_filter(name, index, total, base):
             break
         terms.extend(f"FullyQualifiedName!~VPNRouter.Tests.{prefix}" for prefix in prefixes)
     return "&".join(terms)
+
+
+def host_filters(name, expression):
+    methods = ISOLATED.get(name)
+    if not methods:
+        return {name: expression}
+    paths = ["VPNRouter.Tests." + method for method in methods]
+    # Partition the entire incoming expression, including earlier Windows exclusions.
+    main = expression + "".join("&FullyQualifiedName!=" + path for path in paths)
+    isolated = expression + "&(" + "|".join("FullyQualifiedName=" + path for path in paths) + ")"
+    return {name: main, name + "-isolated": isolated}
 
 
 def validate_report(report, name):
@@ -88,32 +125,73 @@ def validate_report(report, name):
     if any(row.get("outcome") not in ("Passed", "NotExecuted") for row in results):
         raise SystemExit(f"Unexpected test result in {name}")
 
-    # Compare runs without publishing test arguments. Preserve repeated cases.
-    methods = sorted(row.attrib["outcome"] + " " + row.attrib["testName"].partition("(")[0] for row in results)
-    digest = hashlib.sha256("\n".join(methods).encode()).hexdigest()
-    print(f"{name}: {passed} passed, {len(results) - passed} skipped, method/outcome SHA256 {digest}")
+    return [(row.attrib["outcome"], row.attrib["testName"].partition("(")[0]) for row in results]
+
+
+def run_host(label, expression, isolated):
+    results = (PROJECT.parent / "TestResults" / label).resolve()
+    report = results / f"{label}.trx"
+    report.unlink(missing_ok=True)
+    command = ["dotnet", "test", str(PROJECT), "-c", "Release", "--no-build"]
+    if os.environ["RUNNER_OS"] == "Windows":
+        command.extend(["--blame-hang-timeout", "4m", "--blame-hang-dump-type", "none"])
+    command.extend([
+        "--filter", expression, "--results-directory", str(results),
+        "--logger", "console;verbosity=normal",
+        "--logger", f"trx;LogFileName={report.name}",
+        "--", "RunConfiguration.TreatNoTestsAsError=true",
+    ])
+    if isolated:
+        with tempfile.TemporaryDirectory(prefix="vpn-ci-") as temp:
+            env = dict(os.environ, TMP=temp, TEMP=temp, TMPDIR=temp, XDG_CONFIG_HOME=temp,
+                       MSBUILDDISABLENODEREUSE="1")
+            env.pop("VPNROUTER_STRICT_FIXTURE", None)
+            subprocess.run(command, check=True, env=env)
+    else:
+        subprocess.run(command, check=True)
+    return validate_report(report, label)
+
+
+def run_tests(name, expression):
+    filters = host_filters(name, expression)
+    with ThreadPoolExecutor(max_workers=len(filters)) as pool:
+        hosts = [pool.submit(run_host, label, pattern, label != name) for label, pattern in filters.items()]
+        # Join every host, even when another command or report fails.
+        groups = [host.result() for host in hosts]
+
+    if name in ISOLATED:
+        expected = {("Passed", "VPNRouter.Tests." + method): count for method, count in ISOLATED[name].items()}
+        if len(groups) != 2 or Counter(groups[1]) != expected:
+            raise SystemExit(f"Missing, skipped or unexpected isolated tests in {name}")
+
+    # Keep repeated theory cases within one host, but reject overlapping filters.
+    seen = set()
+    for group in groups:
+        methods = {method for _, method in group}
+        if seen.intersection(methods):
+            raise SystemExit(f"Overlapping test hosts in {name}")
+        seen.update(methods)
+    rows = sorted(outcome + " " + method for group in groups for outcome, method in group)
+    passed = sum(row.startswith("Passed ") for row in rows)
+    digest = hashlib.sha256("\n".join(rows).encode()).hexdigest()
+    print(f"{name}: {passed} passed, {len(rows) - passed} skipped, method/outcome SHA256 {digest}")
 
 
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--linux", action="store_true")
     parser.add_argument("--filter", required=True)
     args = parser.parse_args()
+    if args.linux:
+        if os.environ.get("RUNNER_OS") != "Linux" or args.filter != BASE_FILTER:
+            raise SystemExit("Expected the complete Linux test suite on a Linux runner")
+        run_tests("test-results", BASE_FILTER)
+        return
     if os.environ.get("RUNNER_OS") != "Windows":
         raise SystemExit("This Windows shard runner requires RUNNER_OS=Windows")
     name = os.environ["SHARD"]
     expression = test_filter(name, int(os.environ["SHARD_INDEX"]), int(os.environ["SHARD_TOTAL"]), args.filter)
-
-    report = PROJECT.parent / "TestResults" / f"{name}.trx"
-    report.unlink(missing_ok=True)
-    subprocess.run([
-        "dotnet", "test", str(PROJECT), "-c", "Release",
-        "--blame-hang-timeout", "4m", "--blame-hang-dump-type", "none",
-        "--filter", expression,
-        "--logger", "console;verbosity=normal",
-        "--logger", f"trx;LogFileName={report.name}",
-        "--", "RunConfiguration.TreatNoTestsAsError=true",
-    ], check=True)
-    validate_report(report, name)
+    run_tests(name, expression)
 
 
 if __name__ == "__main__":

@@ -53,7 +53,7 @@ jobs:
       - name: Test
         env:
           VPNROUTER_STRICT_FIXTURE: ${{ runner.temp }}/strict-generated.json
-        run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName!~PageScreenshot" --logger "trx;LogFileName=test-results.trx" --logger "console;verbosity=normal"
+        run: python3 -B .github/scripts/run_test_shard.py --linux --filter "FullyQualifiedName!~PageScreenshot"
 
       - name: Verify HTTPS across a Super-strict tunnel interruption
         run: |
@@ -79,7 +79,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: test-results-${{ github.sha }}
-          path: VPNRouter.Tests/TestResults/*.trx
+          path: |
+            VPNRouter.Tests/TestResults/test-results/test-results.trx
+            VPNRouter.Tests/TestResults/test-results-isolated/test-results-isolated.trx
+          if-no-files-found: error
           retention-days: 30
 
   headless-publish:
@@ -187,6 +190,8 @@ jobs:
             [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$errors)
             if ($errors) { throw ($errors -join [Environment]::NewLine) }
           }
+      - name: Build the Windows tests before starting test hosts
+        run: dotnet build VPNRouter.Tests/VPNRouter.Tests.csproj -c Release
       - name: Characterization and release-gate contracts (Windows)
         run: python -B .github/scripts/run_test_shard.py --filter "FullyQualifiedName!~PageScreenshot"
 
