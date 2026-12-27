@@ -102,3 +102,30 @@ and process exit before cleanup. The interruption checks used Linux.
 Windows and macOS were not used as hosts for the preparation command.
 See the RELEASE-PREP entries in the [ledger](OPEN-DEFECTS.md).
 Record the final SHA and full hosted results in the pull request.
+
+## Live measurement on 2026-12-27
+
+Measure the first preparation command through GitHub publication of
+[v2.54.1-r1](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.1-r1)
+at `fdb852da981810648a6f62d7dcd968e136a0fd92`. Include retries, keep the tag
+and all uploaded files, and count concurrent work once. Times below use UTC.
+
+Preparation started at 16:47:25.514. The first draft lookup failed. The
+command resumed against the same draft 59 s after the initial launch.
+Windows, Linux and Android had all 14 files uploaded by 16:57:01.
+GitHub cancelled the first [macOS job](https://github.com/PavelLizunov/VPNRouter/actions/runs/52140189882/attempts/1)
+after 15 min without a runner. Only macOS needed a second attempt. Its
+first step started at 17:04:16, 7 min 15 s after the other files were ready.
+The workflow finished at 17:06:38. [Draft integrity](https://github.com/PavelLizunov/VPNRouter/actions/runs/52142668059)
+started at 17:08:36. The gap was 118 s, down from 266 s on v2.54.0.
+These two observations include network and operator delays.
+
+GitHub published at 17:10:07, about 22 min 42 s after launch. All 18 public
+files matched. Strict checks passed before (15) and after (17) publication
+without waivers. [Integrity](https://github.com/PavelLizunov/VPNRouter/actions/runs/52142860848)
+and [APT validation](https://github.com/PavelLizunov/VPNRouter/actions/runs/52142860782)
+finished by 17:11:06. Latest and both signed APT indexes stayed on 2.54.0.
+
+The separate WINBRAT check took 6 min after worker setup. The screenshot
+test, all hashes, both True Split bundles, two HTTPS and UDP connection
+cycles and cleanup passed. No errors in 155 entries. Released the worker.
