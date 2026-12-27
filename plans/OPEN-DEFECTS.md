@@ -14,6 +14,8 @@ deferred, reached v2.44.0/.1 stable and bit a user (auto-failover teardown, diag
 Place unchecked P0/P1 entries under `## Open`. A misplaced blocker invalidates
 the ledger even when the cut has a waiver. Keep entries to one line.
 
+- 2026-12-27. **AUDIT-9D793080 - pending triage.** [Audit results and evidence](audit-2026-12-26/README.md) in [PR #878](https://github.com/PavelLizunov/VPNRouter/pull/878) cover [2,526 decisions](audit-2026-12-26/final/ledger.csv), including [711 observations across source revisions](audit-2026-12-26/final/bugs-all.csv) and [1,102 cleanup estimates](audit-2026-12-26/final/savings.csv). Check the cited scenario, impact and current source against existing entries before assigning release priority or acting on an ID. [Plan and acceptance checks](phase-audit-materials-2026-12-26.md). No existing disposition or release decision changes here.
+
 ## Open
 
 - [ ] **P3** - 2026-12-27. ANDROID-TEST-CATEGORIES. The methodology check reports 16 Android test files without category markers. The same 16 of 20 files lack markers on v2.54.0 and v2.54.1-r1. Track categorization separately from the passing Android 9 and 14 routing tests.
