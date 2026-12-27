@@ -114,7 +114,7 @@ static void test_stop_request_identity(void)
 
 static void test_legacy_policy_state(void)
 {
-    char template[] = "/tmp/vpnrouter-legacy-XXXXXX";
+    char template[] = "vpnrouter-legacy-XXXXXX";
     char *directory = mkdtemp(template);
     expect(directory != NULL, "legacy fixture directory is available");
     if (directory == NULL)
@@ -180,7 +180,7 @@ static void test_session_locks(void)
                strcmp(path, ROOT_RUN "/501/state.lock") == 0,
            "state lock path is per-uid");
 
-    char template[] = "/tmp/vpnrouter-lock-XXXXXX";
+    char template[] = "vpnrouter-lock-XXXXXX";
     int first = mkstemp(template);
     expect(first >= 0, "synthetic lock file is available");
     if (first < 0)

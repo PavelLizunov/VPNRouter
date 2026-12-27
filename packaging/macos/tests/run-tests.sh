@@ -6,7 +6,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TMP="$(mktemp -d /tmp/vpnrouter-helper-tests.XXXXXX)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}"/vpnrouter-helper-tests.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
 clang -std=c11 -O1 -g -Wall -Wextra -Werror -Wno-unused-function \
@@ -15,5 +15,5 @@ clang -std=c11 -O1 -g -Wall -Wextra -Werror -Wno-unused-function \
     -o "$TMP/contract-tests" \
     "$ROOT/tests/contract-tests.c"
 
-ASAN_OPTIONS=detect_leaks=0 "$TMP/contract-tests"
+(cd "$TMP" && ASAN_OPTIONS=detect_leaks=0 ./contract-tests)
 bash "$ROOT/tests/installer-transaction.sh"

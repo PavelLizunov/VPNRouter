@@ -32,6 +32,18 @@ def stamp(version, ref, sha):
     if head != sha or commit != sha:
         raise ValueError("Requested tag does not point to the exact workflow commit.")
 
+    _write_version(version)
+
+
+def stamp_checkout(version, sha):
+    """The caller checks the remote tag before supplying the exact Git snapshot."""
+    validate_version(version)
+    if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != sha:
+        raise ValueError("Checkout does not match the exact workflow commit.")
+    _write_version(version)
+
+
+def _write_version(version):
     source = VERSION_SOURCE.read_bytes()
     stamped, count = VERSION_FIELD.subn(
         lambda match: match[1] + version.encode("ascii") + match[2], source

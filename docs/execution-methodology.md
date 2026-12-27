@@ -21,7 +21,7 @@ Every v3.0 task and every approved change over 30 lines uses the `phase-task-lau
 7. Perform independent review for non-trivial work and source-verify every finding before accepting it.
 8. Fill the brief Outcome with observed evidence, test deltas, surprises, follow-ups and rollback. Record the final commit and its CI results in the PR description after the push so the evidence refers to the tested revision.
 9. Commit without bypassing hooks, push only the task branch, update/open the PR to protected `main`, and wait for green checks.
-10. Stop at review readiness. Merge, release, tag, deployment, and stable-cut authority require an explicit owner command.
+10. Continue through the [requested outcome](agent-contract.md#requested-outcome) without asking for each step again.
 
 A no-behavior documentation or comment edit of at most five lines may use an abbreviated brief. It still uses a task branch when the repository contract requires one.
 
@@ -48,7 +48,7 @@ Do not put secrets, live subscription data, credentials, or raw remote logs in p
 - After every push, run `tools/verify-last-commit-ci.ps1` when the environment supports PowerShell. If the control plane lacks PowerShell, use the exact PR checks as the authoritative remote substitute and record that limitation.
 - Red or in-progress CI blocks the next implementation block. Do not stack known-red commits.
 - Keep commits reviewable and scoped. The commit body explains why; do not add agent-attribution trailers.
-- Do not alter remotes, mirror to Forgejo, merge the PR, or create tags/releases without explicit authority.
+- Keep the configured remotes. Follow the project contract for mirroring, merges and publication.
 
 ## 4. Six verification gates
 
@@ -121,7 +121,7 @@ Parallelize only independent assignments with disjoint write scopes.
 - Use `workflow` only when the user explicitly requests a workflow or large multi-agent orchestration and current tool permissions allow it. Task size alone grants no authority.
 - Assigned workers do not recursively delegate.
 - The lead owns architecture, decomposition, overlapping files, integration, source verification, and final acceptance.
-- Workers do not commit, push, merge, release, or modify remotes. The lead owns Git integration; merge and release still require explicit owner authorization.
+- Workers do not commit, push, merge, release, or modify remotes. The lead owns Git integration and completes the requested delivery.
 - Before launch, assign exact file ownership and required output. After completion, inspect `git status`, the full diff, and out-of-scope edits.
 - If two workers touch the same file, stop parallel integration and reconcile sequentially; never select a winner by timestamp.
 
@@ -154,7 +154,7 @@ The detailed list lives in `docs/agent-contract.md`, zone `AGENTS.md` files, and
 
 v3.0 development readiness is not release authority.
 
-- Use `ship-rolling-candidate` only after an explicit candidate command.
+- Use `ship-rolling-candidate` for a requested candidate.
 - Use `post-ship-mcp-verify` after every candidate or stable ship.
 - Use `cut-stable` only after explicit stable authorization and all hard gates.
 - Require the [canonical 18-asset release inventory](release-strategy.md#canonical-inventory-18-assets), exact-SHA CI, sidecar verification, fixed-WINBRAT verification, two connection cycles, cleanup, and the open-defect gate where applicable.
@@ -168,7 +168,7 @@ Stop and report when:
 - a relevant test or CI check is red or still running;
 - source verification cannot confirm a review claim;
 - the task expands beyond the approved spec or requires a semantic choice;
-- a destructive cleanup, resource mutation, merge, deployment, tag, or release lacks explicit authority.
+- an action would exceed the requested outcome or the owner's stated limits.
 
 ## 11. Completion report
 

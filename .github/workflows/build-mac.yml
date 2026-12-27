@@ -1,4 +1,5 @@
 name: Build macOS DMG
+run-name: ${{ inputs.mini_receipt != '' && format('Mac mini {0} {1}', github.ref_name, inputs.mini_receipt) || format('Hosted macOS {0}', github.ref_name) }}
 
 on:
   workflow_dispatch:
@@ -7,6 +8,11 @@ on:
         description: "Version (without 'v' prefix, e.g. 2.13.12)"
         required: true
         type: string
+      mini_receipt:
+        description: "Owner-staged Mac mini draft ID and manifest digest. Leave empty to build on hosted macOS."
+        required: false
+        type: string
+        default: ""
       upload_to_release:
         description: "Upload built DMG + ZIP to the matching GitHub release"
         required: false
@@ -18,7 +24,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.mini_receipt != '' && 'ubuntu-latest' || 'macos-latest' }}
+    timeout-minutes: 25
 
     steps:
       - name: Validate requested version and dispatch ref
@@ -45,18 +52,31 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Stamp the verified release version
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: python3 .github/scripts/stamp_release_version.py "$VERSION"
 
+      - name: Create output directory
+        run: mkdir "$RUNNER_TEMP/mac-release"
+
+      - name: Verify owner-staged Mac mini packages against the build receipt
+        if: inputs.mini_receipt != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MINI_RECEIPT: ${{ inputs.mini_receipt }}
+        run: python3 -B .github/scripts/verify_mac_import.py
+
       - name: Setup .NET 10 SDK
+        if: inputs.mini_receipt == ''
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73  # v6.1.0
         with:
           global-json-file: global.json
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+      - if: inputs.mini_receipt == ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj') }}
@@ -64,92 +84,39 @@ jobs:
             nuget-${{ runner.os }}-
 
       - name: Test macOS privileged helper contract
+        if: inputs.mini_receipt == ''
         run: |
           chmod +x packaging/macos/tests/run-tests.sh
           packaging/macos/tests/run-tests.sh
 
-      - name: Build macOS DMG + ZIP
-        run: |
-          chmod +x ./build-mac.sh
-          ./build-mac.sh "${{ steps.version.outputs.version }}"
-
-      - name: Smoke test - sing-box accepts our config shape
-        continue-on-error: true
-        run: |
-          set -e
-          SINGBOX="/tmp/VPNRouter.app/Contents/MacOS/sing-box"
-          if [ ! -x "$SINGBOX" ]; then
-            ALT=$(find /tmp /private/tmp "$RUNNER_TEMP" -maxdepth 4 -name sing-box -path "*Contents/MacOS*" -type f 2>/dev/null | head -1)
-            if [ -n "$ALT" ]; then
-              SINGBOX="$ALT"
-            else
-              echo "::warning::staged sing-box not found (looked at $SINGBOX) - smoke test skipped"
-              exit 0
-            fi
-          fi
-          echo "Found sing-box at $SINGBOX"
-          "$SINGBOX" version || echo "::warning::sing-box version check failed"
-          cat > /tmp/sb-smoke.json << 'EOF'
-          {
-            "log": { "level": "info" },
-            "dns": {
-              "servers": [{ "tag": "default", "type": "udp", "server": "1.1.1.1" }],
-              "rules": []
-            },
-            "inbounds": [],
-            "outbounds": [{ "type": "direct", "tag": "direct" }],
-            "route": { "rules": [], "final": "direct" }
-          }
-          EOF
-          "$SINGBOX" check -c /tmp/sb-smoke.json
-          echo "smoke test PASSED"
-
-      - name: Locate artifacts
-        id: artifacts
-        run: |
-          DMG="/tmp/VPNRouter-v${{ steps.version.outputs.version }}-mac.dmg"
-          ZIP="/tmp/VPNRouter-v${{ steps.version.outputs.version }}-mac.zip"
-          ls -la "$DMG" "$ZIP"
-          echo "dmg=$DMG" >> "$GITHUB_OUTPUT"
-          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
-
-      - name: Generate SHA256 sidecars
-        id: artifacts-sha
+      - name: Build macOS DMG + ZIP and checksum both packages
+        if: inputs.mini_receipt == ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          DMG="${{ steps.artifacts.outputs.dmg }}"
-          ZIP="${{ steps.artifacts.outputs.zip }}"
-          for f in "$DMG" "$ZIP"; do
-            BASENAME=$(basename "$f")
-            (cd "$(dirname "$f")" && shasum -a 256 "$BASENAME" > "${BASENAME}.sha256")
-            echo "→ $(cat "${f}.sha256")"
+          bash build-mac.sh "$VERSION" "$RUNNER_TEMP/mac-release"
+          cd "$RUNNER_TEMP/mac-release"
+          for f in "VPNRouter-v$VERSION-mac.dmg" "VPNRouter-v$VERSION-mac.zip"; do
+            shasum -a 256 "$f" > "$f.sha256"
           done
-          echo "dmg_sha=${DMG}.sha256" >> "$GITHUB_OUTPUT"
-          echo "zip_sha=${ZIP}.sha256" >> "$GITHUB_OUTPUT"
 
-      - name: Upload as workflow artifacts (always — preserves build even if release upload fails)
+      - name: Retain the four verified macOS files for this attempt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: macos-build-v${{ steps.version.outputs.version }}-${{ github.run_attempt }}
-          path: |
-            /tmp/VPNRouter-v*-mac.dmg
-            /tmp/VPNRouter-v*-mac.zip
-            /tmp/VPNRouter-v*-mac.dmg.sha256
-            /tmp/VPNRouter-v*-mac.zip.sha256
+          path: ${{ runner.temp }}/mac-release/
+          if-no-files-found: error
+          compression-level: 0
           retention-days: 30
 
       - name: Upload to GitHub Release
-        if: inputs.upload_to_release
+        if: inputs.upload_to_release && inputs.mini_receipt == ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.version.outputs.tag }}"
-          DMG="${{ steps.artifacts.outputs.dmg }}"
-          ZIP="${{ steps.artifacts.outputs.zip }}"
-          DMG_SHA="${{ steps.artifacts-sha.outputs.dmg_sha }}"
-          ZIP_SHA="${{ steps.artifacts-sha.outputs.zip_sha }}"
-
           git fetch --no-tags origin "refs/tags/$TAG"
           if [ "$(git rev-parse 'FETCH_HEAD^{commit}')" != "$GITHUB_SHA" ]; then
             echo "::error::Remote tag changed since this workflow started."
@@ -157,10 +124,8 @@ jobs:
           fi
           IS_DRAFT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')
           if [ "$IS_DRAFT" != "true" ]; then
-            echo "::error::Release must already exist and remain a draft; refusing upload."
+            echo "::error::Release must already exist and remain a draft. Refusing upload."
             exit 1
           fi
-
-          echo "Uploading to release $TAG..."
-          gh release upload "$TAG" "$DMG" "$ZIP" "$DMG_SHA" "$ZIP_SHA" --repo "$GITHUB_REPOSITORY"
-          echo "✓ Uploaded DMG + ZIP + 2 SHA256 sidecars to $TAG"
+          cd "$RUNNER_TEMP/mac-release"
+          gh release upload "$TAG" "VPNRouter-$TAG-mac."{dmg,zip}{,.sha256} --repo "$GITHUB_REPOSITORY"

@@ -83,9 +83,26 @@ class ReleasePreparationTests(unittest.TestCase):
     def test_stamp_refuses_moved_remote_tag_before_touching_version(self):
         with patch.object(version.subprocess, "check_output", side_effect=[SHA, "b" * 40]), \
                 patch.object(version.subprocess, "run"), patch.object(version, "VERSION_SOURCE") as source:
+            source.read_bytes.return_value = b'public static readonly string Version = "2.50.0";'
             with self.assertRaisesRegex(ValueError, "exact workflow commit"):
                 version.stamp(TAG[1:], f"refs/tags/{TAG}", SHA)
         source.read_bytes.assert_not_called()
+
+    def test_wrong_checkout_cannot_be_stamped_by_either_builder(self):
+        for hosted in (True, False):
+            with self.subTest(hosted=hosted), patch.object(version.subprocess, "run") as fetch, \
+                    patch.object(version.subprocess, "check_output", side_effect=["b" * 40, SHA]), \
+                    patch.object(version, "VERSION_SOURCE") as source:
+                source.read_bytes.return_value = b'public static readonly string Version = "2.50.0";'
+                with self.assertRaisesRegex(ValueError, "exact workflow commit"):
+                    if hosted:
+                        version.stamp(TAG[1:], f"refs/tags/{TAG}", SHA)
+                    else:
+                        version.stamp_checkout(TAG[1:], SHA)
+                if not hosted:
+                    fetch.assert_not_called()
+                source.read_bytes.assert_not_called()
+                source.write_bytes.assert_not_called()
 
     def test_incomplete_signing_configuration_stops_before_dispatch(self):
         with patch.object(release, "api", side_effect=[
@@ -292,6 +309,8 @@ class DraftPreparationTests(unittest.TestCase):
                      release.UPDATE, release.SIGN, release.INTEGRITY)
         self.runs = {name: dict(RUN, id=i, path=f".github/workflows/{name}")
                      for i, name in enumerate(workflows, 1)}
+        self.runs["build-mac.yml"]["display_title"] = f"Hosted macOS {TAG}"
+        self.latest = self.enterContext(patch.object(release, "latest_run", return_value=self.runs["build-mac.yml"]))
         self.binaries = {f"{prefix}-{TAG}-2": [f"VPNRouter-{TAG}{suffix}" for suffix in suffixes]
                          for prefix, suffixes in release.PLATFORM_BUILDS.values()}
         self.binaries[f"windows-release-{TAG}-2"] = release.windows_binaries(TAG)
@@ -372,6 +391,21 @@ class DraftPreparationTests(unittest.TestCase):
         self.assertCountEqual([c.args[0][5] for c in self.start.call_args_list], self.binaries)
         self.assertEqual(len(self.staged), 18)
         self.dispatch.assert_called_once_with(release.INTEGRITY, TAG, {"tag": TAG, "auto_draft_on_failure": "false"})
+
+    def test_resumed_private_mac_artifact_must_still_match_its_original_draft_receipt(self):
+        mac = release.mac_builder
+        hashes = {name: asset["digest"] for name, asset in self.assets.items()}
+        other = mac.receipt(TAG, SHA, self.draft["id"] + 1, hashes)
+        self.runs[mac.WORKFLOW]["display_title"] = f"Mac mini {TAG} {other}"
+        with self.assertRaisesRegex(release.PreparationError, "Mac build receipt"):
+            release.prepare(TAG, None, None)
+        self.dispatch.assert_not_called()
+
+    def test_later_mac_dispatch_with_a_different_id_invalidates_success(self):
+        self.latest.return_value = dict(self.runs["build-mac.yml"], id=1100)
+        with self.assertRaisesRegex(release.PreparationError, "different macOS workflow"):
+            release.prepare(TAG, None, None)
+        self.dispatch.assert_called_once()
 
     def test_invalid_background_checksum_stops_before_integrity(self):
         self.files[f"VPNRouter-{TAG}-mac.zip"] = b"corrupt"

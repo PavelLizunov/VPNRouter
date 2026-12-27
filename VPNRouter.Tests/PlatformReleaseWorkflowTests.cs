@@ -50,8 +50,11 @@ public sealed class PlatformReleaseWorkflowTests
     {
         var steps = Steps(platform);
         var upload = steps.Single(step => Text(step, "name") == "Upload to GitHub Release");
-        Assert.Equal("inputs.upload_to_release",
-            Text(upload, "if").Trim());
+        // A mini import already has all four packages in the draft.
+        var condition = platform == "mac"
+            ? "inputs.upload_to_release && inputs.mini_receipt == ''"
+            : "inputs.upload_to_release";
+        Assert.Equal(condition, Text(upload, "if").Trim());
         var script = Text(upload, "run");
         Assert.Contains("set -euo pipefail", script);
         var fetch = script.IndexOf("git fetch --no-tags origin \"refs/tags/$TAG\"", StringComparison.Ordinal);

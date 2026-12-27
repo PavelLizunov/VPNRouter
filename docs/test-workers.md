@@ -20,9 +20,29 @@ free resources and the SDK selected by [global.json](../global.json) before each
 |---|---|---|---|
 | `windows-worker` | WINBRAT, VM 100, Windows UI and traffic checks | 8 vCPUs, 6 GiB RAM | Git 2.55.0 and a private .NET SDK 10.0.404 worked on 2026-12-23. Check the SDK path in the job session. |
 | `linux-worker` | VM 101, Debian build and test worker | 4 vCPUs, 6 GiB RAM | Guest tools were not rechecked on 2026-12-25. Confirm the required SDK before use. |
-| `mac-worker` | Apple Silicon Mac mini, macOS 26.5.2 and ARM64 Android emulator | 10 CPUs, 16 GiB RAM | macOS SDK 26.5 and Homebrew .NET SDK 8.0.125 observed on 2026-12-25. That .NET SDK cannot build the current solution. |
+| `mac-worker` | Apple Silicon Mac mini, macOS 26.5.2 and ARM64 Android emulator | 10 CPUs, 16 GiB RAM | Private .NET 10.0.404 and macOS SDK 26.5 verified on 2026-12-27. The default .NET 8.0.125 is unchanged. |
 
 The fixed post-ship verifier may pin WINBRAT's canonical address and MachineName as a fail-closed identity check. Other worker access details come from the homelab runtime, not this repository.
+
+## macOS release worker
+
+Only the enrolled controller uses the [private release path](release-strategy.md#macos-on-the-private-worker).
+Both SSH hops need trusted host keys. The Mac needs an ARM64 private SDK
+matching `global.json` under `~/.local/share/vpnrouter-mac/dotnet`,
+Apple command line tools and `sandbox-exec`. The worker root must be
+owned by the operator with mode 0700. For worker setup, verify Microsoft's
+SDK archive against its official SHA-512 before extracting. No service,
+administrator access, GitHub credentials or changes to the default SDK
+are needed. Keep optional NuGet packages in `feed/` and the pinned core
+archive in `runtime/` under that root. Use only trusted sources during
+setup. Each job reads those inputs and writes to fresh temporary storage.
+The core hash is checked even when the archive is local.
+
+The release preflight logs CPU, memory pressure, swap, disk, build jobs
+and SDKs. It reserves a single build lock and declines a competing job,
+one-minute load at or above 80% of logical CPUs, less than 25% free by
+memory pressure or under 6 GiB free on the build volume. These are
+worker scheduling thresholds. Recheck them when the toolchain changes.
 
 ## Mandatory preflight
 

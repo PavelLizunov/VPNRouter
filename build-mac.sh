@@ -10,21 +10,29 @@ fi
 
 VERSION="$1"
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
-PUBLISH_DIR=/tmp/vpn-mac-publish
-APP=/tmp/VPNRouter.app
-STAGE=/tmp/vpn-stage-dmg
-DMG=/tmp/VPNRouter-v${VERSION}-mac.dmg
-ZIP=/tmp/VPNRouter-v${VERSION}-mac.zip
+[[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+(-r[1-9][0-9]*)?$ ]] || exit 2
+OUT="$(cd "${2:-/tmp}" && pwd -P)"
+WORK="$(mktemp -d "$OUT/vpnrouter-build.XXXXXX")"
+trap 'rm -rf -- "$WORK"' EXIT
+PUBLISH_DIR="$WORK/publish"
+APP="$WORK/VPNRouter.app"
+STAGE="$WORK/stage"
+DMG="$WORK/VPNRouter-v${VERSION}-mac.dmg"
+ZIP="$WORK/VPNRouter-v${VERSION}-mac.zip"
 
-export PATH="/opt/homebrew/bin:$PATH"
-
-echo "[1/5] Cleaning previous build..."
-rm -rf "$PUBLISH_DIR" "$APP" "$STAGE" "$DMG" "$ZIP"
+echo "[1/5] Preparing private workspace..."
+for file in "$DMG" "$ZIP"; do
+    dest="$OUT/${file##*/}"
+    if [[ -e "$dest" || -L "$dest" ]]; then
+        echo "Refusing to replace $dest. Select an empty output directory." >&2
+        exit 1
+    fi
+done
 
 echo "[2/5] dotnet publish (osx-arm64, self-contained)..."
 dotnet publish "$REPO_DIR/VPNRouter.App/VPNRouter.App.csproj" \
-    -c Release -r osx-arm64 --self-contained \
-    -o "$PUBLISH_DIR" 2>&1 | tail -3
+    -c Release -r osx-arm64 --self-contained -p:RuntimeIdentifiers=osx-arm64 \
+    --disable-build-servers -o "$PUBLISH_DIR" 2>&1 | tail -10
 
 echo "[3/5] Building .app bundle..."
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -35,20 +43,35 @@ cp "$REPO_DIR/VPNRouter.App/Assets/AppIcon.icns" "$APP/Contents/Resources/AppIco
 echo "    sing-box-vpnctl: downloading darwin-universal release..."
 SB_DARWIN_VER="1.14.10-vpnctl.2"
 SB_DARWIN_SHA256="3135aa8bd57b1460aa05fcb3ca0871ae9781291bba374d7e16df3c51f09c2040"
-SB_DARWIN_ZIP="/tmp/sing-box-${SB_DARWIN_VER}-darwin-universal.zip"
-curl -sSL -o "$SB_DARWIN_ZIP" \
-  "https://github.com/PavelLizunov/sing-box-vpnctl/releases/download/v${SB_DARWIN_VER}/sing-box-${SB_DARWIN_VER}-darwin-universal.zip"
+SB_DARWIN_ZIP="$WORK/sing-box-${SB_DARWIN_VER}-darwin-universal.zip"
+if [[ -n "${VPNROUTER_MAC_CACHE:-}" && -f "$VPNROUTER_MAC_CACHE/${SB_DARWIN_ZIP##*/}" ]]; then
+  cp "$VPNROUTER_MAC_CACHE/${SB_DARWIN_ZIP##*/}" "$SB_DARWIN_ZIP"
+else
+  curl -qfsSL --retry 2 --connect-timeout 15 --max-time 180 -o "$SB_DARWIN_ZIP" \
+    "https://github.com/PavelLizunov/sing-box-vpnctl/releases/download/v${SB_DARWIN_VER}/sing-box-${SB_DARWIN_VER}-darwin-universal.zip"
+fi
 if command -v sha256sum >/dev/null 2>&1; then
   echo "${SB_DARWIN_SHA256}  ${SB_DARWIN_ZIP}" | sha256sum -c -
-elif command -v shasum >/dev/null 2>&1; then
+else
   echo "${SB_DARWIN_SHA256}  ${SB_DARWIN_ZIP}" | shasum -a 256 -c -
 fi
-unzip -q -o "$SB_DARWIN_ZIP" -d /tmp/
-cp "/tmp/sing-box-${SB_DARWIN_VER}-darwin-universal/sing-box" "$APP/Contents/MacOS/sing-box"
+unzip -q -o "$SB_DARWIN_ZIP" -d "$WORK"
+cp "$WORK/sing-box-${SB_DARWIN_VER}-darwin-universal/sing-box" "$APP/Contents/MacOS/sing-box"
 rm -f "$SB_DARWIN_ZIP"
 chmod +x "$APP/Contents/MacOS/sing-box"
 xattr -d com.apple.quarantine "$APP/Contents/MacOS/sing-box" 2>/dev/null || true
 echo "    sing-box-vpnctl bundled ($(stat -f%z "$APP/Contents/MacOS/sing-box" 2>/dev/null || stat -c%s "$APP/Contents/MacOS/sing-box") bytes)"
+
+cat > "$WORK/smoke.json" <<'JSON'
+{
+  "log": { "level": "info" },
+  "dns": { "servers": [{ "tag": "default", "type": "udp", "server": "1.1.1.1" }], "rules": [] },
+  "inbounds": [],
+  "outbounds": [{ "type": "direct", "tag": "direct" }],
+  "route": { "rules": [], "final": "direct" }
+}
+JSON
+"$APP/Contents/MacOS/sing-box" check -c "$WORK/smoke.json"
 
 echo "    vpnrouter-privileged: compiling managed helper..."
 clang -std=c11 -O2 -Wall -Wextra -Werror \
@@ -95,24 +118,16 @@ echo "    Contents:"
 ls -la "$STAGE"
 
 echo "[5/5] Creating DMG + zip..."
-HDIUTIL_OK=0
-for attempt in 1 2 3; do
-    if hdiutil create -volname "VPNRouter ${VERSION}" -srcfolder "$STAGE" \
-        -ov -format UDZO "$DMG" 2>&1 | tail -2; then
-        HDIUTIL_OK=1
-        break
-    fi
-    echo "hdiutil attempt ${attempt} failed; retrying after sync..."
-    sync
-    sleep 3
-    hdiutil detach "/Volumes/VPNRouter ${VERSION}" 2>/dev/null || true
-done
-if [ "$HDIUTIL_OK" != "1" ]; then
-    echo "ERROR: hdiutil create failed after 3 attempts"
-    exit 1
-fi
+# Build HFS+ directly. create -srcfolder mounts an intermediate volume
+# under /Volumes, which is unavailable to the private worker.
+hdiutil makehybrid -hfs -hfs-volume-name "VPNRouter ${VERSION}" -o "$WORK/source.dmg" "$STAGE"
+hdiutil convert "$WORK/source.dmg" -format UDZO -o "$DMG"
 ditto -c -k --keepParent "$APP" "$ZIP"
 
-echo
-echo "Done:"
-ls -la "$DMG" "$ZIP"
+hdiutil verify "$DMG"
+unzip -tq "$ZIP"
+for file in "$DMG" "$ZIP"; do
+    # Atomic no-replace publication on the same volume.
+    ln "$file" "$OUT/"
+    ls -la "$OUT/${file##*/}"
+done

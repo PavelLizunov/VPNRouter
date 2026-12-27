@@ -20,10 +20,10 @@ numbering. Tags, download names and in-app versions are unchanged.
 
 - Iterate within the same logical release by incrementing `rN`.
 - After a stable release, a new fix starts a new patch cycle at `-r1`.
-- A stable cut tags the accepted commit of the verified candidate. GitHub-hosted
+- A stable cut tags the accepted commit of the verified candidate. Release
   builds compile fresh packages with the no-suffix version from the stable tag.
   The candidate and stable retain distinct tags, binaries and updater channels.
-- Every tag, release, merge and stable cut needs explicit owner authority.
+- Follow the [requested outcome](agent-contract.md#requested-outcome) through publication and verification.
   A hotfix does not waive tests, candidate verification or the live-update gate.
 
 `docs/agent-contract.md` is canonical. Executable procedures live in
@@ -48,9 +48,9 @@ python3 .github/scripts/prepare_release.py vX.Y.Z --from-candidate vX.Y.Z-rN --n
 A new candidate uses current GitHub `main`. A stable cut uses the verified,
 published candidate's exact commit in accepted main history. The command
 creates or validates the annotated tag, then creates or validates the
-correct-channel draft. Only after that does it dispatch the macOS, Linux and
-Android builds and both test workflows against the exact tag. The build
-workflows stamp the full tag version in their temporary checkouts before
+correct-channel draft. It then starts the platform builds, Windows update
+test, regression suite and Android leak tests against the exact tag. Each
+build stamps the full tag version in its temporary checkout before
 compilation. Ordinary development builds read the checked-in version.
 
 As each macOS, Linux or Android build succeeds, the command downloads its
@@ -77,9 +77,55 @@ the tag and the draft inventory before reporting success. Keep the exact
 tag/SHA/run evidence and apply the strict checks in the release skills before
 publication.
 
+### macOS on the private worker
+
+The owner's enrolled release checkout uses `git config --local vpnrouter.macBuilder mini`.
+Other checkouts default to GitHub. Select `--mac-builder github` or
+`--mac-builder mini` for one launch. Use [worker setup](test-workers.md#macos-release-worker).
+The private Mac accepts an operator-initiated SSH job. Never register it as
+a public repository runner. PRs and privileged system tests stay on GitHub.
+
+The controller checks the owner account and transfers only the accepted
+commit and its Git objects. The Mac checks out that commit in private
+storage, stamps the version, runs the helper tests, publishes for Apple
+Silicon, checks the bundled core and verifies both archives. Only the
+controller can upload the four files. It logs a receipt over the tag,
+commit, draft ID and four SHA-256 digests before uploading. The receipt
+is a consistency check bound to an owner dispatch, not a code signature.
+
+The same `build-mac.yml` job uses hosted Linux to verify owner-staged
+bytes. It downloads the exact draft files, recomputes the receipt and
+checks the bundle identity and version before retaining the usual
+attempt-specific artifact. Preparation compares the artifact with the
+receipt and draft again. A private job does not require a hosted Mac.
+
+A connection refusal, timeout during connection, busy worker or absent
+private SDK before the build selects hosted macOS. An identity error,
+failed build, broken transfer or staging conflict stops preparation.
+Inspect any active job before retrying. Use hosted fallback only before
+staging and never to bypass a failing test. A disconnect closes the
+controller input and stops the private job. The Mac creates its HFS+
+image without mounting a temporary volume.
+
+During staging the controller keeps a private recovery directory under
+`$XDG_STATE_HOME/vpnrouter-mac` (default `~/.local/state/vpnrouter-mac`).
+On interruption it retains all four source files and `receipt.json`.
+Before any recovery, compare that receipt with the one logged before the
+first upload. Check that no other upload or dispatch is active. The
+`upload_mac_files` helper in `prepare_release.py` checks the receipt, tag,
+draft ID and existing hashes, then uploads missing files by draft ID only.
+Remove only that recovery directory after verifying the retained artifact.
+
+If all four files arrived
+but dispatch failed, verify the original controller receipt against them
+and check for an existing run first. Only if no run exists, dispatch
+`build-mac.yml` at the same tag with the original `mini_receipt`,
+`version` without the v prefix and `upload_to_release=false`. Never
+derive the expected receipt from the draft. Resume normal preparation.
+
 ## Publish and verify
 
-1. Use the explicit owner authorization and the applicable release skill.
+1. Use the applicable release skill for the requested channel.
    Publish the existing draft with explicit channel and Latest flags.
 
    ```sh

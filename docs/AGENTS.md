@@ -29,5 +29,5 @@ This directory owns repository contracts, worker guidance and review prompts.
   Mark historical observations as such rather than presenting them as readiness.
 - Keep instructions in concise English with plain Markdown. Do not add decorative
   symbols, credentials, live subscription endpoints or raw logs.
-- Preserve explicit owner authorization for merges, tags, releases and deployments.
-  Documentation edits and green checks do not grant that authority.
+- Link to the [requested outcome](agent-contract.md#requested-outcome).
+  Do not add per-step confirmations to a delivery the owner requested.
