@@ -126,3 +126,28 @@ with only the dpkg skip. Three isolated changes removing the tag or either
 checkout check failed the intended assertion. A shell fixture exercised
 the actual upload step. Only the matching draft accepted all four files.
 Failed fetch, moved tag, published release and absent draft all stopped.
+
+## Follow-up on the first private image
+
+PR #884 passed 14 checks. On b4a3a348 the accepted main passed 13 checks.
+The first preparation started at 22:25:21 UTC on 2026-12-27. The private
+Mac built and transferred the packages in 100.3 s. Hosted integrity run
+52181863516 stopped the draft of v2.54.1-r2. The image contains the correct
+library, but 7-Zip exposes the versioned HFS+ volume in its member path.
+
+In dsh/mac-dmg-integrity change the reader and its regression fixture only.
+Check both real layouts, ambiguity, wrong paths, different bytes and missing
+or wrong versions. Keep inventory and hash checks first. Do not mount, write
+archive members or bypass verification. Leave the failed draft and tag intact.
+Use v2.54.1-r3 for the corrected workflow. Report that candidate's elapsed
+time and the total from the first attempt separately. Verify the published
+files, Latest stable, APT and WINBRAT after publication.
+
+The original reader accepted r1 and reproduced the r2 failure. The updated
+workflow read both real DMG/ZIP pairs with 7-Zip 26.06. A rehashed ZIP with
+different bytes and a wrong version were rejected. The embedded fixture
+caught four deliberate changes to the path and equality checks. Independent
+review reproduced both layouts and checked missing and duplicate entries.
+The preparation suite passed 83 tests with one Debian-only skip. Workflow
+syntax, diff and open P0/P1 checks passed. CI and release results will be
+recorded on the PR. No app code, screens or public API changed.

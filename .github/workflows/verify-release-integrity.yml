@@ -213,6 +213,21 @@ jobs:
                              and pathlib.PurePosixPath(m.filename.replace('\\', '/')).name == 'VPNRouter.Core.dll']
                   return [archive.read(m) for m in members]
 
+          def inspect_dmg(path, version):
+              # 7-Zip may expose the HFS+ volume name above the app bundle.
+              core = 'VPNRouter.app/Contents/MacOS/VPNRouter.Core.dll'
+              allowed = (core, f'VPNRouter {version}/{core}')
+              listing = subprocess.check_output(['7zz', 'l', '-slt', '-ba', str(path), *allowed],
+                                                text=True, stderr=subprocess.PIPE)
+              paths = [line[7:] for line in listing.splitlines() if line.startswith('Path = ')]
+              if len(paths) != 1 or paths[0] not in allowed:
+                  raise ValueError('Expected exactly one macOS bundle library')
+              data = subprocess.check_output(['7zz', 'x', '-so', str(path), paths[0]], stderr=subprocess.PIPE)
+              with zipfile.ZipFile(path.with_suffix('.zip')) as archive:
+                  if not data or archive.namelist().count(core) != 1 or archive.read(core) != data:
+                      raise ValueError('DMG and ZIP bundle libraries must match')
+              return data
+
           def inspect_tar(stream):
               with tarfile.open(fileobj=stream, mode='r|*') as archive:
                   return [archive.extractfile(m).read() for m in archive
@@ -302,10 +317,7 @@ jobs:
                       data = subprocess.check_output(['dpkg-deb', '--fsys-tarfile', str(path)])
                       blobs = inspect_tar(io.BytesIO(data))
                   elif name.endswith('.dmg'):
-                      # Stream matching members to stdout: no symlink/path writes or mounts.
-                      data = subprocess.check_output(['7zz', 'x', '-so', str(path),
-                                                      'VPNRouter.app/Contents/MacOS/VPNRouter.Core.dll'], stderr=subprocess.PIPE)
-                      blobs = [data] if data else []
+                      blobs = [inspect_dmg(path, version)]
                   else:
                       raise ValueError('Unsupported asset type')
                   if not blobs:
