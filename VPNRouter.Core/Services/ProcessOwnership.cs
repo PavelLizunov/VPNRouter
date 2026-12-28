@@ -1,6 +1,8 @@
 #nullable enable
+using System.Buffers;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 #if PLATFORM_WINDOWS
 using System.Management;
 #endif
@@ -264,6 +266,11 @@ internal static class ProcessOwnership
         }
     }
 
+    // The fallback runs on each status poll when the platform has no named semaphore.
+    // Keep just the literal path, never a settings tree, a process identity or a live status.
+    private sealed record ExecutableSetting(byte[] Digest, string? Literal);
+    private static ExecutableSetting? _lastExecutableSetting;
+
     internal static string? ReadConfiguredExecutablePath(string configPath)
     {
         try
@@ -275,21 +282,53 @@ internal static class ProcessOwnership
                 FileMode.Open,
                 FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete);
-            using var reader = new StreamReader(stream);
-            var yaml = new YamlStream();
-            yaml.Load(reader);
-            if (yaml.Documents.Count != 1 || yaml.Documents[0].RootNode is not YamlMappingNode root)
-                return null;
-            if (!TryGetMapping(root, "singbox", out var singBox)) return null;
-            if (!TryGetScalar(singBox, "executable_path", out var path)) return null;
-            if (string.IsNullOrWhiteSpace(path)) return null;
-
-            return Environment.ExpandEnvironmentVariables(path);
+            var literal = ReadExecutableSetting(stream);
+            return string.IsNullOrWhiteSpace(literal) ? null : Environment.ExpandEnvironmentVariables(literal);
         }
         catch
         {
             return null;
         }
+    }
+
+    private static string? ReadExecutableSetting(FileStream stream)
+    {
+        // Hash and parse the same bytes, including in-place rewrites with equal size and mtime.
+        // Bound the scratch space. Larger documents retain the streaming reader.
+        var length = stream.Length;
+        if (length > 4 * 1024 * 1024) return ParseExecutableSetting(stream);
+        var buffer = ArrayPool<byte>.Shared.Rent((int)length);
+        try
+        {
+            var bytes = buffer.AsSpan(0, (int)length);
+            stream.ReadExactly(bytes);
+            if (stream.ReadByte() != -1)
+            {
+                stream.Position = 0;
+                return ParseExecutableSetting(stream);
+            }
+
+            var digest = SHA256.HashData(bytes);
+            var cached = Volatile.Read(ref _lastExecutableSetting);
+            if (cached != null && digest.AsSpan().SequenceEqual(cached.Digest)) return cached.Literal;
+
+            using var copy = new MemoryStream(buffer, 0, bytes.Length, writable: false);
+            var literal = ParseExecutableSetting(copy);
+            Volatile.Write(ref _lastExecutableSetting, new ExecutableSetting(digest, literal));
+            return literal;
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+
+    private static string? ParseExecutableSetting(Stream stream)
+    {
+        using var reader = new StreamReader(stream, leaveOpen: true);
+        var yaml = new YamlStream();
+        yaml.Load(reader);
+        if (yaml.Documents.Count != 1 || yaml.Documents[0].RootNode is not YamlMappingNode root)
+            return null;
+        if (!TryGetMapping(root, "singbox", out var singBox)) return null;
+        return TryGetScalar(singBox, "executable_path", out var path) ? path : null;
     }
 
     internal static RuntimeOwnerRecordRead ReadRuntimeOwnerRecord(string path)

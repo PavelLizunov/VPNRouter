@@ -154,11 +154,22 @@ public partial class SubscriptionServerPicker : UserControl
         _serverGroups.IsVisible = IsManualListOpen && !filtering;
         _serverResults.IsVisible = _serverCount.IsVisible = filtering;
         var emptyState = this.FindControl<TextBlock>("SimplePickerEmptyState")!;
+        if (!IsManualListOpen)
+        {
+            // The automatic action stays on Home. Build manual groups from current
+            // subscription rows only when opened, and release stale rows on close.
+            _sourceRows = [];
+            _language = null;
+            _serverGroups.ItemsSource = null;
+            _serverResults.ItemsSource = null;
+            emptyState.IsVisible = false;
+            return;
+        }
         if (!filtering)
         {
             _serverResults.ItemsSource = null;
             RefreshGroups(vm, rows, selected, current);
-            emptyState.IsVisible = IsManualListOpen && _sourceRows.Length == 0 && vm.SmpHasOnlyTurnRelayHops;
+            emptyState.IsVisible = _sourceRows.Length == 0 && vm.SmpHasOnlyTurnRelayHops;
             emptyState.Text = emptyState.IsVisible ? Strings.SmpTurnRelayOnlyHops : string.Empty;
             return;
         }

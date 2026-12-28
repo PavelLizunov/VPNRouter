@@ -2092,7 +2092,11 @@ public partial class MainWindowViewModel
             }
         };
         Servers.CollectionChanged += (_, _) => RaiseSimpleHomeProps();
-        SubscriptionServers.CollectionChanged += (_, _) => RaiseSimpleHomeProps();
+        SubscriptionServers.CollectionChanged += (_, _) =>
+        {
+            // RebuildSubscriptionPool publishes once after restoring the selection.
+            if (!_isLoadingUI) RaiseSimpleHomeProps();
+        };
         Subscriptions.CollectionChanged += (_, _) => RaiseSimpleHomeProps();
         CustomConfigs.CollectionChanged += (_, _) => RaiseSimpleHomeProps();
     }

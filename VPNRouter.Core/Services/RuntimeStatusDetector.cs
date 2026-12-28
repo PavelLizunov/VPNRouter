@@ -20,16 +20,24 @@ public static class RuntimeStatusDetector
 
     public static VpnRuntimeProcess? GetVpnRuntime()
     {
-        var child = ProcessOwnership.FindOwnedSingBox(null);
-        if (child is null && System.IO.File.Exists(AppPaths.ConfigYamlPath))
-        {
-            var configuredCandidate = ProcessOwnership.ReadConfiguredExecutablePath(
-                AppPaths.ConfigYamlPath);
-            child = ProcessOwnership.FindOwnedSingBox(configuredCandidate);
-        }
+        // No process can count as a tunnel while the reservation is free.
+        // An unavailable lock (notably on macOS) still requires the identity checks.
+        if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) &&
+            TunOwnershipLock.ProbeOwnership() == TunOwnershipStatus.Free)
+            return null;
 
-        var ownership = TunOwnershipLock.ProbeOwnership();
-        if (!IsTunnelPresent(child is not null, ownership) || child is not { } live)
+        var child = ProcessOwnership.FindOwnedSingBox(null);
+        // The default process name was already searched, even for a different directory.
+        if (child is null &&
+            ProcessOwnership.ReadConfiguredExecutablePath(AppPaths.ConfigYamlPath) is { } configuredCandidate &&
+            !string.Equals(Path.GetFileNameWithoutExtension(configuredCandidate),
+                Path.GetFileNameWithoutExtension(AppPaths.SingBoxExePath),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            child = ProcessOwnership.FindOwnedSingBox(configuredCandidate);
+
+        // Recheck after looking up the process. It may have lost ownership meanwhile.
+        if (child is not { } live ||
+            !IsTunnelPresent(liveTunnelChild: true, ownership: TunOwnershipLock.ProbeOwnership()))
             return null;
 
         return new VpnRuntimeProcess(

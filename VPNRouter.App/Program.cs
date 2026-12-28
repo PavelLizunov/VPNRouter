@@ -99,7 +99,7 @@ sealed class Program
             })) return;
 #endif
 
-        InitializeLogging();
+        var directoriesReady = InitializeLogging();
         if (OperatingSystem.IsLinux() && !Services.SingleInstance.TryAcquireOrSignal(Log.Logger))
             return;
 
@@ -114,11 +114,14 @@ sealed class Program
 
         if (!VPNRouter.App.Services.SingleInstance.TryAcquireOrSignal(Serilog.Log.Logger))
             return;
-
-        CleanUpOrphansAndHookProcessExit();
 #endif
 
+        // No settings writes or migrations until the normal load in the main window.
+        if (directoriesReady && !SafeMode)
+            RealSettingsStore.Instance.PrepareDesktopRead();
+
 #if PLATFORM_WINDOWS
+        CleanUpOrphansAndHookProcessExit();
         try
         {
             if (VPNRouter.App.Services.ShortcutSelfHeal.EnsureTrampolineTarget())
@@ -182,7 +185,7 @@ sealed class Program
         Environment.Exit(0);
     }
 
-    private static void InitializeLogging()
+    private static bool InitializeLogging()
     {
         try
         {
@@ -196,10 +199,12 @@ sealed class Program
                     retainedFileCountLimit: 7)
                 .WriteTo.Console()
                 .CreateLogger();
+            return true;
         }
         catch (Exception ex)
         {
             try { Console.Error.WriteLine($"[serilog] init failed: {ex.Message}"); } catch { }
+            return false;
         }
     }
 

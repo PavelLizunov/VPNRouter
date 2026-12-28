@@ -70,16 +70,101 @@ public partial class UpdateChecker
         using (var destination = new FileStream(verified, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             source.CopyTo(destination);
         var directory = Path.Combine(attempt.FullName, "extracted");
-        ExtractVerifiedWindowsArchive(verified, sha256, directory);
+        using var input = File.OpenRead(verified);
+        VerifyWindowsArchive(input, sha256);
+        PrepareWindowsPreview(input, directory);
         _windowsStages[directory] = new(verified, sha256, version, LocalFixture: true);
         return directory;
     }
 
-    internal static string ExtractVerifiedWindowsArchive(string archivePath, string sha256, string directory)
+    // Only the launcher and the executable checked by signed recovery need to
+    // exist on disk before the desktop stops the tunnel.
+    internal static void PrepareWindowsPreview(Stream archive, string directory, CancellationToken ct = default,
+        Func<long>? availableSpace = null)
     {
-        using var archive = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        archive.Position = 0;
+        using var zip = new ZipArchive(archive, ZipArchiveMode.Read, leaveOpen: true);
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var hasLauncher = false;
+        long extractionBytes = 0;
+        long launcherBytes = 0;
+        foreach (var entry in zip.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            var name = entry.FullName.Replace('\\', '/');
+            var folder = name.EndsWith('/');
+            var relative = folder ? name[..^1] : name;
+            if (relative.Split('/').Any(InvalidWindowsPathPart))
+                throw new InvalidDataException("Invalid Windows update path.");
+            // Implicit directories also conflict with files, in either entry order.
+            for (int i = relative.IndexOf('/'); i >= 0; i = relative.IndexOf('/', i + 1))
+            {
+                var parent = relative[..i];
+                if (files.Contains(parent)) throw new InvalidDataException("Windows update path conflict.");
+                folders.Add(parent);
+            }
+            if (folder)
+            {
+                if (entry.Length != 0 || files.Contains(relative))
+                    throw new InvalidDataException("Invalid Windows update directory.");
+                folders.Add(relative);
+                continue;
+            }
+            if (folders.Contains(relative) || !files.Add(relative))
+                throw new InvalidDataException("Duplicate or conflicting Windows update file.");
+            extractionBytes = checked(extractionBytes + entry.Length + 4096);
+
+            var launcher = name.Equals("VPNRouter.GUI.exe", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("VPNRouter.GUI.dll", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("app/VPNRouter.GUI.exe", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("app/VPNRouter.GUI.dll", StringComparison.OrdinalIgnoreCase);
+            if (launcher || name.Equals("_bootstrap/VPNRouter.App.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                var path = Path.Combine(directory, name);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                entry.ExtractToFile(path);
+                hasLauncher |= launcher;
+                if (launcher) launcherBytes = Math.Max(launcherBytes, entry.Length);
+            }
+            else
+            {
+                // Still reject unreadable compressed data before restart, without
+                // writing a second complete installation to the staging drive.
+                using var content = entry.Open();
+                content.CopyTo(Stream.Null);
+            }
+        }
+        ct.ThrowIfCancellationRequested();
+        if (!hasLauncher) throw new InvalidDataException("Windows update has no GUI launcher.");
+
+        // Check after the preview has taken its space, before ReserveRestart stops
+        // a live tunnel. Include the optional bootstrap copy and file allocation.
+        if (folders.Contains("_bootstrap") || folders.Contains("app/_bootstrap"))
+            extractionBytes = checked(extractionBytes + launcherBytes);
+        var free = availableSpace?.Invoke() ?? new DriveInfo(Path.GetPathRoot(Path.GetFullPath(directory))!).AvailableFreeSpace;
+        if (free < extractionBytes) throw new IOException(Localization.Strings.UpdateSpaceRequired);
+    }
+
+    private static bool InvalidWindowsPathPart(string part)
+    {
+        if (part.Length is 0 or > 255 || part.EndsWith('.') || part.EndsWith(' ') ||
+            part.Any(c => c < ' ' || "<>:\"|?*".Contains(c))) return true;
+        var stem = part.Split('.', 2)[0].TrimEnd(' ').ToUpperInvariant();
+        return stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$" ||
+               (stem.Length == 4 && (stem[..3] is "COM" or "LPT") && "123456789¹²³".Contains(stem[3]));
+    }
+
+    private static void VerifyWindowsArchive(Stream archive, string sha256)
+    {
         if (!Convert.ToHexString(SHA256.HashData(archive)).Equals(sha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Windows update archive checksum mismatch.");
+    }
+
+    internal static string ExtractVerifiedWindowsArchive(string archivePath, string sha256, string directory)
+    {
+        using var archive = File.OpenRead(archivePath);
+        VerifyWindowsArchive(archive, sha256);
         archive.Position = 0;
         using var zip = new ZipArchive(archive, ZipArchiveMode.Read);
         zip.ExtractToDirectory(directory);
@@ -176,5 +261,31 @@ public partial class UpdateChecker
         if (helper.HasExited) throw new IOException("The Windows update publisher stopped during handoff.");
         if (writeInstallReceipt) TryWriteInstallReceipt();
         File.WriteAllText(Path.Combine(work, "publisher.accepted"), "");
+
+        // The helper uses its own verified tree. Never delete a path supplied by
+        // the caller or a sibling update, and leave failures to the stale sweep.
+        DiscardWindowsStage(Path.GetFullPath(extractedDir));
+    }
+
+    internal void DiscardWindowsStage(string? extractedDir)
+    {
+        if (extractedDir != null && _windowsStages.TryRemove(extractedDir, out var accepted))
+            TryDeleteWindowsAttempt(_stagingDir, Path.GetDirectoryName(accepted.Archive)!);
+    }
+
+    internal static void TryDeleteWindowsAttempt(string stagingRoot, string attemptPath)
+    {
+        try
+        {
+            var attempt = new DirectoryInfo(attemptPath);
+            if (attempt.Parent is { } root && root.FullName.Equals(stagingRoot,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
+                Guid.TryParseExact(attempt.Name, "N", out _) &&
+                !root.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+                !attempt.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                attempt.Delete(recursive: true);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 }

@@ -84,7 +84,7 @@ public sealed class UpdateNotificationViewModelRollbackAssistanceTests
     {
         var vm = new UpdateNotificationViewModel(Settings(), Logger(), source, exit, history)
         {
-            IsRollbackHostSupported = () => true,
+            RollbackHost = (true, System.Runtime.InteropServices.Architecture.X64),
             MatchesRollbackConfig = fingerprint => fingerprint == "config-a",
             VerifyStagedManifest = (_, _) => true,
         };

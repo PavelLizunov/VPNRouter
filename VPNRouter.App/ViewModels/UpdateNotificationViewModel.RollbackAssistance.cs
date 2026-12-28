@@ -2,6 +2,7 @@
 
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -21,7 +22,9 @@ public partial class UpdateNotificationViewModel
 
     internal Func<Task>? RunLocalDiagnostics { get; set; }
     internal Func<string, bool> MatchesRollbackConfig { get; set; } = _ => false;
-    internal Func<bool> IsRollbackHostSupported { get; set; } = () => RollbackArtifactPolicy.IsSupportedHost();
+    internal (bool Windows, Architecture Cpu) RollbackHost { get; init; } =
+        (OperatingSystem.IsWindows(), RuntimeInformation.ProcessArchitecture);
+    private bool IsRollbackHostSupported() => RollbackArtifactPolicy.IsSupportedHost(RollbackHost.Windows, RollbackHost.Cpu);
     internal Func<string?, string?> ActiveConfigIncompatibility { get; set; } = _ => null;
     internal Func<string, SignedRecoveryManifest, bool> VerifyStagedManifest { get; set; } =
         RollbackArtifactPolicy.StagedTreeMatchesManifest;
@@ -233,7 +236,7 @@ public partial class UpdateNotificationViewModel
                 AppVersion.Version,
                 channel.IncludePrereleases,
                 listed,
-                isWindows: true);
+                isWindows: RollbackHost.Windows, architecture: RollbackHost.Cpu);
             if (!verdict.Eligible || verdict.Artifact is not { } artifact)
             {
                 RollbackAssistanceError = RollbackArtifactErrorText(verdict);

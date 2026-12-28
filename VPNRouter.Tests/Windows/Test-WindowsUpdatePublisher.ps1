@@ -5,7 +5,7 @@ $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'packaging/windows/installer/publish-windows-update.ps1'), [ref]$null, [ref]$errors)
 if ($errors.Count) { throw ($errors.Message -join [Environment]::NewLine) }
 . (Join-Path $repo 'packaging/windows/installer/repair-environment.ps1')
-foreach ($name in 'Write-UpdateLog','Invoke-LoggedShell','Invoke-WindowsPublication','Restart-PublishedService') {
+foreach ($name in 'Write-UpdateLog','Invoke-LoggedShell','Invoke-WindowsPublication','Restart-PublishedService','Remove-PublishedRelease') {
     $entry = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if (!$entry) { throw "Cannot find $name." }
     . ([scriptblock]::Create($entry.Extent.Text))
@@ -83,6 +83,18 @@ function Start-Process {
 }
 try {
     $null = [IO.Directory]::CreateDirectory($Source)
+    $work = Join-Path $InstallDir ([Guid]::NewGuid().ToString('N'))
+    $privateRelease = Join-Path $work 'release'
+    $payload = Join-Path $privateRelease '_bootstrap'
+    $null = [IO.Directory]::CreateDirectory($payload)
+    [IO.File]::WriteAllText((Join-Path $payload 'app.dll'), 'fixture')
+    Remove-PublishedRelease $InstallDir $work $Source
+    Remove-PublishedRelease $Source $work $payload
+    if (![IO.Directory]::Exists($payload)) { throw 'Removed an unverified attempt.' }
+    Remove-PublishedRelease $InstallDir $work $payload
+    if ([IO.Directory]::Exists($privateRelease) -or ![IO.Directory]::Exists($Source) -or ![IO.Directory]::Exists($work)) {
+        throw 'The publisher must remove only its private release tree.'
+    }
     $null = [IO.Directory]::CreateDirectory($destination)
     [IO.File]::WriteAllText((Join-Path $Source 'payload.dll'), 'release')
     [IO.File]::WriteAllText((Join-Path $Source 'zapret-maintenance.ps1'), '')
