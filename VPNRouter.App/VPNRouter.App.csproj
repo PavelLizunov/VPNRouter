@@ -29,7 +29,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <AvaloniaResource Include="Assets\**" />
+    <!-- The Mac installer reads its inputs directly. The window and about dialog share one bitmap. -->
+    <AvaloniaResource Include="Assets\**"
+                      Exclude="Assets\AppIcon.icns;Assets\InstallGuide.html;Assets\penguin_mascot_white.png;Assets\penguin_mascot_tile.png" />
     <EmbeddedResource Include="../packaging/windows/installer/repair-environment.ps1" LogicalName="VPNRouter.Windows.RollbackEnvironment" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
     <EmbeddedResource Include="Services/rollback-worker.ps1" LogicalName="VPNRouter.Windows.RollbackWorker" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
     <EmbeddedResource Include="../packaging/windows/installer/repair-target.ps1" LogicalName="VPNRouter.Windows.RepairTarget" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />

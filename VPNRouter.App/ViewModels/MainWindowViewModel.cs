@@ -563,7 +563,6 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         _settings = _settingsStore.Load(AppPaths.ConfigYamlPath);
 
         WireServersOrphanTracking();
-        WireSimpleHomeNotifications();
 
         UpdateVm = new UpdateNotificationViewModel(_settings.Update, _logger, updateSource, exitApplication, _rollbackHistory);
         UpdateVm.CurrentSettings = () => _settings.Update;
@@ -603,6 +602,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
         LoadSettingsIntoUI();
 
+        // No bindings exist during the first load. Observe subsequent changes only.
+        WireSimpleHomeNotifications();
         WireOsThemeFollow();
 
         if (startBackgroundServices)

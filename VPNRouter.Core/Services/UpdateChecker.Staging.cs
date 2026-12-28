@@ -119,7 +119,26 @@ public partial class UpdateChecker
         var stagingDir = Path.Combine(
             _stagingDir, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stagingDir);
+        try
+        {
+            return await DownloadIntoAttemptAsync(info, downloadUri, checksumUri, expectedSize, stagingDir, ct)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                _windowsStages.TryRemove(Path.Combine(stagingDir, "extracted"), out _);
+                TryDeleteWindowsAttempt(_stagingDir, stagingDir);
+            }
+            throw;
+        }
+    }
 
+    private async Task<string> DownloadIntoAttemptAsync(UpdateInfo info, Uri downloadUri, Uri? checksumUri,
+        long expectedSize, string stagingDir, CancellationToken ct)
+    {
+        var downloadUrl = downloadUri.OriginalString;
         string downloadExt =
             downloadUrl.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase) ? ".tar.gz"
             : downloadUrl.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase)  ? ".tgz"
@@ -195,29 +214,32 @@ public partial class UpdateChecker
             throw new InvalidOperationException(
                 $"Checksum is not a valid SHA256 (got {expectedSha.Length} hex chars, expected 64).");
 
-        string actualSha;
+        var extractDir = Path.Combine(stagingDir, "extracted");
         await using (var fs = File.OpenRead(zipPath))
         {
             var hashBytes = await System.Security.Cryptography.SHA256.HashDataAsync(fs, ct);
-            actualSha = Convert.ToHexStringLower(hashBytes);
+            var actualSha = Convert.ToHexStringLower(hashBytes);
+            if (!string.Equals(actualSha, expectedSha, StringComparison.Ordinal))
+            {
+                fs.Close();
+                try { File.Delete(zipPath); } catch { }
+                throw new InvalidOperationException(
+                    $"Checksum mismatch — download is corrupted.\r\n" +
+                    $"Expected: {expectedSha}\r\n" +
+                    $"Got:      {actualSha}\r\n" +
+                    $"File has been deleted. Click 'Update' again to retry.");
+            }
+            if (OperatingSystem.IsWindows())
+            {
+                StatusChanged?.Invoke(Strings.CheckingUpdatePackage);
+                PrepareWindowsPreview(fs, extractDir, ct);
+            }
         }
 
-        if (!string.Equals(actualSha, expectedSha, StringComparison.Ordinal))
-        {
-            try { File.Delete(zipPath); } catch { }
-            throw new InvalidOperationException(
-                $"Checksum mismatch — download is corrupted.\r\n" +
-                $"Expected: {expectedSha}\r\n" +
-                $"Got:      {actualSha}\r\n" +
-                $"File has been deleted. Click 'Update' again to retry.");
-        }
-
-        StatusChanged?.Invoke("Extracting update...");
-
-        var extractDir = Path.Combine(stagingDir, "extracted");
         if (zipPath.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase) ||
             zipPath.EndsWith(".tgz",    StringComparison.OrdinalIgnoreCase))
         {
+            StatusChanged?.Invoke("Extracting update...");
             Directory.CreateDirectory(extractDir);
             var tarArgs = new[] { "-xzf", zipPath, "-C", extractDir };
             var (tarExit, tarOut, tarErr) = RunWithCapture("tar", tarArgs, 120_000);
@@ -231,8 +253,9 @@ public partial class UpdateChecker
                     $"tar extraction failed (exit {tarExit}): {Truncate(tarErr, 200)}".Trim());
             }
         }
-        else
+        else if (!OperatingSystem.IsWindows())
         {
+            StatusChanged?.Invoke("Extracting update...");
             ZipFile.ExtractToDirectory(zipPath, extractDir);
         }
 

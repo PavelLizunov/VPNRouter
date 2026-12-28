@@ -95,6 +95,7 @@ public partial class MainWindowViewModel
         finally
         {
             _isLoadingUI = prevLoading;
+            RaiseSimpleHomeProps();
         }
     }
 

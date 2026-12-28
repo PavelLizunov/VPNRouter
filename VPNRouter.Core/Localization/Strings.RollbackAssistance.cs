@@ -2,6 +2,14 @@ namespace VPNRouter.Core.Localization;
 
 public static partial class Strings
 {
+    internal static string UpdateSpaceRequired => Ru
+        ? "Для распаковки обновления не хватает места. Освободите место на диске и повторите попытку."
+        : "There is not enough disk space to unpack the update. Free up space and try again.";
+
+    internal static string CheckingUpdatePackage => Ru
+        ? "Проверяю файлы обновления…"
+        : "Checking update files…";
+
     public static string UpdateChannelChanged => Ru
         ? "Канал обновлений изменился. Проверьте доступные версии ещё раз."
         : "The update channel changed. Check for available versions again.";

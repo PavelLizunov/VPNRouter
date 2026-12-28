@@ -84,7 +84,8 @@ public class UpdateCheckerChecksumTests
         var newDirs = Directory.Exists(stagingBase)
             ? Directory.GetDirectories(stagingBase).Where(d => !dirsBefore.Contains(d)).ToArray()
             : Array.Empty<string>();
-        Assert.NotEmpty(newDirs);
+        if (OperatingSystem.IsWindows()) Assert.Empty(newDirs);
+        else Assert.NotEmpty(newDirs);
         foreach (var d in newDirs)
         {
             Assert.False(File.Exists(Path.Combine(d, "VPNRouter-v8.8.8.zip")),

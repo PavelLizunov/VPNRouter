@@ -39,7 +39,8 @@ public static class TunAdapterDiagnostics
     [SupportedOSPlatform("windows")]
     public static void LogAdapterState(ILogger? logger, string context)
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows() || logger == null || !logger.IsEnabled(Serilog.Events.LogEventLevel.Information))
+            return;
 
         try
         {
@@ -60,21 +61,21 @@ public static class TunAdapterDiagnostics
 
             if (hits.Count == 0)
             {
-                logger?.Information("[TunDiag] {Ctx}: no VPNRouter-TUN or sing-box-tun adapters found", context);
+                logger.Information("[TunDiag] {Ctx}: no VPNRouter-TUN or sing-box-tun adapters found", context);
                 return;
             }
 
-            logger?.Information(
+            logger.Information(
                 "[TunDiag] {Ctx}: found {Count} TUN adapter row(s) in netsh:",
                 context, hits.Count);
             foreach (var line in hits)
             {
-                logger?.Information("[TunDiag]   {Line}", line.Trim());
+                logger.Information("[TunDiag]   {Line}", line.Trim());
             }
         }
         catch (Exception ex)
         {
-            logger?.Debug(ex, "[TunDiag] {Ctx}: inventory query failed (non-fatal)", context);
+            logger.Debug(ex, "[TunDiag] {Ctx}: inventory query failed (non-fatal)", context);
         }
     }
 

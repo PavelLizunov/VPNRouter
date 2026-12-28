@@ -250,6 +250,25 @@ public sealed class RuntimeStatusAdoptionTests
     }
 
     [Fact]
+    public void ConfigReader_UnchangedBytesStillRespectCurrentEnvironmentAndDeletion()
+    {
+        using var temp = new TempDirectory();
+        var config = Path.Combine(temp.Path, "config.yaml");
+        var key = "VPNROUTER_TEST_EXE_" + Guid.NewGuid().ToString("N");
+        File.WriteAllText(config, $"singbox:\n  executable_path: '%{key}%'\n");
+        try
+        {
+            Environment.SetEnvironmentVariable(key, "first.exe");
+            Assert.Equal("first.exe", ProcessOwnership.ReadConfiguredExecutablePath(config));
+            Environment.SetEnvironmentVariable(key, "second.exe");
+            Assert.Equal("second.exe", ProcessOwnership.ReadConfiguredExecutablePath(config));
+            File.Delete(config);
+            Assert.Null(ProcessOwnership.ReadConfiguredExecutablePath(config));
+        }
+        finally { Environment.SetEnvironmentVariable(key, null); }
+    }
+
+    [Fact]
     public void ConfigReader_EqualLengthSameTimestampRewrite_IsReadFreshEveryCall()
     {
         using var temp = new TempDirectory();

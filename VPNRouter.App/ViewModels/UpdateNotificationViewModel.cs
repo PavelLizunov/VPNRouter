@@ -30,6 +30,7 @@ public partial class UpdateNotificationViewModel : ObservableObject
         (_channelRequests.Token, CurrentSettings().IsExperimental);
     private readonly ILogger _logger;
     private readonly UpdateChecker _updateChecker;
+    private Task _startupCleanup = Task.CompletedTask;
     private readonly IUpdateSource? _sourceOverride;
     private IUpdateSource UpdateSource => _sourceOverride ?? PlatformServices.CreateUpdateSource(
         CurrentSettings(), AppVersion.Version, PolicyHttpClient.Shared, desktopInstaller: _updateChecker);
@@ -194,14 +195,18 @@ public partial class UpdateNotificationViewModel : ObservableObject
         try
         {
             CompleteRollbackHandoff();
-            _updateChecker.CleanupStagingDir();
+            // Sweeping an expired update can delete hundreds of MB. Overlap it
+            // with the release query, but finish before staging another update.
+            _startupCleanup = Task.Run(_updateChecker.CleanupStagingDir);
             if (_rollbackHistory?.ShouldSuppressAutomaticUpdates() == true)
             {
                 _logger.Information("[UpdateVm] Automatic update check skipped after a deliberate rollback");
+                await _startupCleanup.ConfigureAwait(false);
                 return;
             }
             var channel = CurrentChannel;
             var info = await UpdateSource.CheckAsync(channel.Token).ConfigureAwait(false);
+            await _startupCleanup.ConfigureAwait(false);
             if (info != null)
             {
                 await Dispatcher.UIThread.InvokeAsync(() =>
@@ -383,7 +388,7 @@ public partial class UpdateNotificationViewModel : ObservableObject
                 AppVersion.Version,
                 CurrentChannel.IncludePrereleases,
                 listedRelease: _assistedListedRelease,
-                isWindows: true);
+                isWindows: RollbackHost.Windows, architecture: RollbackHost.Cpu);
             if (!verdict.Eligible || verdict.Artifact is not { } artifact ||
                 !Equals(artifact, target))
             {
@@ -434,8 +439,10 @@ public partial class UpdateNotificationViewModel : ObservableObject
         Message = Strings.UpdateDownloading;
 
         var handoffStarted = false;
+        string? extractedDir = null;
         try
         {
+            await _startupCleanup;
             await CheckInstallationAsync(target.Version);
             VerifyTarget();
             var source = UpdateSource;
@@ -446,7 +453,7 @@ public partial class UpdateNotificationViewModel : ObservableObject
                 target.Version,
                 target.AssetName,
                 target.AssetSize);
-            var extractedDir = await source.DownloadAsync(target, progress: null, ct: channel.Token).ConfigureAwait(false);
+            extractedDir = await source.DownloadAsync(target, progress: null, ct: channel.Token).ConfigureAwait(false);
             channel.Token.ThrowIfCancellationRequested();
             _logger.Information(
                 "[UpdateVm] Update package downloaded and staged for {TargetVersion}",
@@ -494,6 +501,7 @@ public partial class UpdateNotificationViewModel : ObservableObject
         catch (Exception ex)
         {
             _errorLocked = true;
+            _updateChecker.DiscardWindowsStage(extractedDir);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (approved != null)

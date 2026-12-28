@@ -1,3 +1,5 @@
+using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -19,11 +21,27 @@ public static class SettingsLoader
         return notice;
     }
 
-    internal static AppSettings Load(string? path = null)
+    internal sealed class StartupRead(string yaml, AppSettings settings)
+    {
+        internal AppSettings? ForText(string current) => current == yaml ? settings : null;
+    }
+
+    internal static StartupRead? ReadForStartup(string path)
+    {
+        if (SafeMode.Enabled || !File.Exists(path)) return null;
+        try
+        {
+            var yaml = ReadSettingsText(path);
+            return new StartupRead(yaml, ReadValidatedSettings(yaml));
+        }
+        catch (Exception) { return null; } // Only the foreground load can report or recover a bad file.
+    }
+
+    internal static AppSettings Load(string? path = null, StartupRead? startup = null)
     {
         try
         {
-            return LoadCore(path);
+            return LoadCore(path, startup);
         }
         catch (Exception ex)
         {
@@ -36,7 +54,7 @@ public static class SettingsLoader
         }
     }
 
-    private static AppSettings LoadCore(string? path)
+    private static AppSettings LoadCore(string? path, StartupRead? startup)
     {
         var configPath = path ?? DefaultConfigPath;
 
@@ -52,7 +70,8 @@ public static class SettingsLoader
         AppSettings parsed;
         try
         {
-            parsed = Parse(yaml);
+            // A concurrent writer may have replaced the file, even keeping its size and timestamp.
+            parsed = Normalize(startup?.ForText(yaml) ?? ReadValidatedSettings(yaml), persistMigrations: true);
         }
         catch (Exception parseEx)
         {
@@ -87,11 +106,19 @@ public static class SettingsLoader
         return defaults;
     }
 
+    private static string ReadSettingsText(string path)
+    {
+        // The service publishes by atomic replacement during auto-failover.
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        using var reader = new StreamReader(file);
+        return reader.ReadToEnd();
+    }
+
     private static bool TryReadConfig(string configPath, out string yaml)
     {
         try
         {
-            yaml = File.ReadAllText(configPath);
+            yaml = ReadSettingsText(configPath);
         }
         catch (Exception readEx)
         {
@@ -245,39 +272,75 @@ public static class SettingsLoader
 
     public static AppSettings Parse(string yaml) => Parse(yaml, persistMigrations: true);
 
-    private static AppSettings Parse(string yaml, bool persistMigrations)
+    // Validate the entire document as before, then feed those same tokens to
+    // the typed deserializer. Never keep the tokens beyond this one load.
+    private sealed class SettingsParser(IParser source) : IParser
     {
-        if (!string.IsNullOrWhiteSpace(yaml))
-        {
-            try
-            {
-                var yamlStream = new YamlStream();
-                yamlStream.Load(new StringReader(yaml));
-                if (yamlStream.Documents.Count > 0)
-                {
-                    var root = yamlStream.Documents[0].RootNode;
-                    if (root is not YamlMappingNode map)
-                        throw new InvalidDataException(
-                            $"config.yaml root must be a YAML mapping (key: value pairs), got {root.NodeType}. Check indentation / syntax.");
+        private List<ParsingEvent>? _events = [];
+        private int _position;
+        private bool _replaying;
+        public ParsingEvent? Current { get; private set; }
 
-                    var hasKnownKey = map.Children.Keys
-                        .OfType<YamlScalarNode>()
-                        .Any(k => k.Value != null && KnownRootKeys.Contains(k.Value));
-                    if (!hasKnownKey)
-                        throw new InvalidDataException(
-                            "config.yaml does not contain any recognized VPNRouter settings keys " +
-                            $"(expected at least one of: {string.Join(", ", KnownRootKeys.Take(5))}, ...). " +
-                            "The file may be corrupted or from a different application.");
-                }
-            }
-            catch (InvalidDataException) { throw; }
-            catch (Exception ex)
+        public bool MoveNext()
+        {
+            if (_replaying)
+                Current = _position < _events!.Count ? _events[_position++] : null;
+            else
             {
-                throw new InvalidDataException($"config.yaml is not valid YAML: {ex.Message}", ex);
+                Current = source.MoveNext() ? source.Current : null;
+                // Bound retained references. Oversized documents take the original two-pass path.
+                if (_events?.Count == 65536) _events = null;
+                if (Current != null) _events?.Add(Current);
             }
+            return Current != null;
         }
 
-        var settings = Deserialize(yaml);
+        public bool TryRewind()
+        {
+            Current = null;
+            return _replaying = _events != null;
+        }
+    }
+
+    private static AppSettings ReadValidatedSettings(string yaml)
+    {
+        if (string.IsNullOrWhiteSpace(yaml)) return Deserialize(yaml);
+        using var reader = new StringReader(yaml);
+        var parser = new SettingsParser(new Parser(reader));
+        try
+        {
+            var yamlStream = new YamlStream();
+            yamlStream.Load(parser);
+            if (yamlStream.Documents.Count > 0)
+            {
+                var root = yamlStream.Documents[0].RootNode;
+                if (root is not YamlMappingNode map)
+                    throw new InvalidDataException(
+                        $"config.yaml root must be a YAML mapping (key: value pairs), got {root.NodeType}. Check indentation / syntax.");
+
+                var hasKnownKey = map.Children.Keys
+                    .OfType<YamlScalarNode>()
+                    .Any(k => k.Value != null && KnownRootKeys.Contains(k.Value));
+                if (!hasKnownKey)
+                    throw new InvalidDataException(
+                        "config.yaml does not contain any recognized VPNRouter settings keys " +
+                        $"(expected at least one of: {string.Join(", ", KnownRootKeys.Take(5))}, ...). " +
+                        "The file may be corrupted or from a different application.");
+            }
+        }
+        catch (InvalidDataException) { throw; }
+        catch (Exception ex)
+        {
+            throw new InvalidDataException($"config.yaml is not valid YAML: {ex.Message}", ex);
+        }
+        return parser.TryRewind() ? YamlDeserializer.Deserialize<AppSettings>(parser) : Deserialize(yaml);
+    }
+
+    private static AppSettings Parse(string yaml, bool persistMigrations) =>
+        Normalize(ReadValidatedSettings(yaml), persistMigrations);
+
+    private static AppSettings Normalize(AppSettings settings, bool persistMigrations)
+    {
         settings = settings.EnsureSane();
 
         if (string.Equals(settings.Vless.Server, "your.server.com", StringComparison.OrdinalIgnoreCase))

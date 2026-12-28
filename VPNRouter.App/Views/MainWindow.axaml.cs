@@ -62,7 +62,7 @@ public partial class MainWindow : Window
             try
             {
                 using var stream = AssetLoader.Open(
-                    new System.Uri("avares://VPNRouter.App/Assets/penguin_mascot_tile.png"));
+                    new System.Uri("avares://VPNRouter.App/Assets/penguin_logo.png"));
                 this.Icon = new WindowIcon(stream);
             }
             catch { }

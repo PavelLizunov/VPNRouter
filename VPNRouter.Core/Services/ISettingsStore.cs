@@ -34,9 +34,15 @@ public sealed class RealSettingsStore : ISettingsStore
 
     private RealSettingsStore() { }
 
+    private Task<SettingsLoader.StartupRead?>? _startupRead;
+
+    internal void PrepareDesktopRead() =>
+        _startupRead = Task.Run(() => SettingsLoader.ReadForStartup(AppPaths.ConfigYamlPath));
+
     public AppSettings Load(string? path = null)
     {
-        var settings = SettingsLoader.Load(path);
+        var startup = Interlocked.Exchange(ref _startupRead, null);
+        var settings = SettingsLoader.Load(path, startup?.GetAwaiter().GetResult());
         new SubscriptionRejectionJournal(path ?? AppPaths.ConfigYamlPath).RetireRevokedCaches(settings);
         return settings;
     }

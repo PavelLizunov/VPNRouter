@@ -112,6 +112,32 @@ public class SettingsLoaderRobustnessTests : IDisposable
     }
 
     [Fact]
+    public void StartupRead_RejectsStaleTextAndNeverRepairsTheFile()
+    {
+        var path = PathFor("startup.yaml");
+        var settings = new AppSettings();
+        settings.App.Language = "en";
+        SettingsLoader.Save(settings, path);
+        var original = File.ReadAllText(path);
+        var timestamp = File.GetLastWriteTimeUtc(path);
+        var startup = SettingsLoader.ReadForStartup(path);
+        Assert.NotNull(startup);
+        Assert.Equal(original, File.ReadAllText(path));
+
+        var replacement = original.Replace("language: en", "language: ru");
+        Assert.NotEqual(original, replacement);
+        File.WriteAllText(path, replacement);
+        File.SetLastWriteTimeUtc(path, timestamp);
+        Assert.Equal("ru", SettingsLoader.Load(path, startup).App.Language);
+
+        const string invalid = "app: [";
+        File.WriteAllText(path, invalid);
+        Assert.Null(SettingsLoader.ReadForStartup(path));
+        Assert.Equal(invalid, File.ReadAllText(path));
+        Assert.Empty(Directory.GetFiles(_tempDir, "*.unloadable-*"));
+    }
+
+    [Fact]
     public void Load_MissingFile_ReturnsDefaults()
     {
         var path = PathFor("missing.yaml");

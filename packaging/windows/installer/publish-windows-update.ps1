@@ -47,6 +47,19 @@ function Invoke-LoggedShell([string[]]$Arguments) {
     return $exitCode
 }
 
+# Only the private publisher's own release tree is disposable. Never delete
+# a caller-provided source, installation, backup or another update attempt.
+function Remove-PublishedRelease([string]$StagingRoot, [string]$Work, [string]$Payload) {
+    $attempt = [IO.DirectoryInfo]::new($Work)
+    if ($attempt.Name -cnotmatch '^[0-9a-f]{32}$' -or $attempt.Parent.FullName -ine $StagingRoot) { return }
+    $release = Join-Path $attempt.FullName 'release'
+    if ($Payload -notin @($release, (Join-Path $release 'app'), (Join-Path $release '_bootstrap'), (Join-Path $release 'app\_bootstrap'))) { return }
+    foreach ($path in $StagingRoot, $attempt.FullName, $release) {
+        if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { return }
+    }
+    [IO.Directory]::Delete($release, $true)
+}
+
 function Invoke-WindowsPublication {
     $restart = $false
     if (!$Fixture) {
@@ -138,6 +151,7 @@ function Restart-PublishedService {
 }
 
 try {
+    $published = $false
     $lock = $null
     $parentStillRunning = [bool]$RequireHandoff
     $lockPath = Join-Path $InstallDir '.update-backup.lock'
@@ -170,6 +184,7 @@ try {
     }
     if ($parentStillRunning) { throw 'Could not confirm the updating parent process.' }
     Invoke-WindowsPublication
+    $published = $true
     Write-UpdateLog 'helper done'
 } catch {
     if ($lock) {
@@ -192,4 +207,13 @@ try {
     exit 1
 } finally {
     if ($lock) { $lock.Dispose() }
+    if ($published -and $RequireHandoff) {
+        try {
+            $staging = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'VPNRouter Update Staging'
+            Remove-PublishedRelease $staging $PSScriptRoot $Source
+        } catch {
+            # The desktop's stale sweep can retry. Publication has already succeeded.
+            [Console]::Error.WriteLine('Update staging cleanup deferred.')
+        }
+    }
 }
