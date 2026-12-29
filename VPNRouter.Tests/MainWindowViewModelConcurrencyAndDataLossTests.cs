@@ -82,6 +82,493 @@ public sealed class MainWindowViewModelConcurrencyAndDataLossTests
         Assert.Contains("special_browser.exe", saved.CustomGroupApps["Browsers"]);
     }
 
+    [AvaloniaTheory]
+    [InlineData("null")]
+    [InlineData("""{"name":"Other"}""")]
+    [InlineData("""{"name":"Other","processes":[]}""")]
+    public void IncompleteCatalog_DoesNotCommitAnEmptyOrPartialMigration(string broken)
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(store);
+        settings.ActiveProfile = "Browsers";
+        settings.ExcludedApps = ["Skip"];
+        settings.CustomGroupApps["Browsers"] = ["Extra"];
+        settings.App.RoutingAppsInclude = [];
+        settings.App.RoutingAppsIncludeInitialized = false;
+        var path = Path.GetTempFileName();
+        var language = VPNRouter.App.Localization.Strings.Lang;
+        try
+        {
+            const string group = """{"name":"Browsers","processes":[{"name":"Keep"},{"name":"Skip"}]}""";
+            File.WriteAllText(path, "{\"profiles\":[" + group + "," + broken + "]}");
+            vm.LoadAppGroups(path, path);
+            var saves = store.SaveCount;
+            vm.ToggleLanguageCommand.Execute(null);
+            Assert.True(store.SaveCount > saves);
+            var saved = store.Load(AppPaths.ConfigYamlPath);
+            Assert.Equal("Browsers", saved.ActiveProfile);
+            Assert.Equal("Skip", Assert.Single(saved.ExcludedApps));
+            Assert.Equal("Extra", Assert.Single(saved.CustomGroupApps["Browsers"]));
+            Assert.False(saved.App.RoutingAppsIncludeInitialized);
+            Assert.Empty(saved.App.RoutingAppsInclude);
+
+            File.WriteAllText(path, "{\"profiles\":[" + group + "]}");
+            vm.LoadAppGroups(path, null);
+            Assert.True(saved.App.RoutingAppsIncludeInitialized);
+            Assert.Equal(new[] { "Keep", "Extra" }, saved.App.RoutingAppsInclude);
+            saved.App.RoutingAppsInclude.Clear();
+            vm.LoadAppGroups(path, null);
+            Assert.Empty(saved.App.RoutingAppsInclude);
+        }
+        finally
+        {
+            VPNRouter.App.Localization.Strings.Lang = language;
+            File.Delete(path);
+        }
+    }
+
+    [AvaloniaFact]
+    public void IncompleteCatalog_IncludeEditsKeepTheActiveProfileUntilRecovery()
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(store);
+        settings.ActiveProfile = "Browsers";
+        settings.ExcludedApps = ["Skip"];
+        settings.CustomGroupApps["Browsers"] = ["Extra"];
+        settings.App.RoutingAppsInclude = [];
+        settings.App.RoutingAppsIncludeInitialized = false;
+        var added = OperatingSystem.IsWindows() ? "New.exe" : "New";
+        var path = Path.GetTempFileName();
+        try
+        {
+            const string group = """{"name":"Browsers","processes":[{"name":"Keep"},{"name":"Skip"}]}""";
+            File.WriteAllText(path, "{\"profiles\":[" + group + ",{\"name\":\"Broken\"}]}");
+            vm.LoadAppGroups(path, null);
+            vm.SelectedAppGroup = vm.AppGroups.Single(g => g.IsCustomGroup);
+            vm.AddCustomAppCommand.Execute("New.exe");
+            var saved = store.Load(AppPaths.ConfigYamlPath);
+            Assert.Equal(new[] { "Keep", "Extra", added },
+                Core.Services.ConfigGenerator.ResolveEffectiveAppProcesses(["Keep", "Extra", added], saved));
+            Assert.Equal(added, Assert.Single(saved.CustomApps));
+            Assert.False(saved.App.RoutingAppsIncludeInitialized);
+
+            vm.LoadAppGroups(path, null);
+            var item = Assert.Single(vm.AppGroups.Single(g => g.IsCustomGroup).Apps);
+            Assert.True(item.IsChecked);
+            item.IsChecked = false;
+            vm.LoadAppGroups(path, null);
+            Assert.False(Assert.Single(vm.AppGroups.Single(g => g.IsCustomGroup).Apps).IsChecked);
+            vm.AddCustomAppCommand.Execute("New.exe");
+            File.WriteAllText(path, "{\"profiles\":[" + group + "]}");
+            vm.LoadAppGroups(path, null);
+            Assert.Equal(new[] { "Keep", "Extra", added }, saved.App.RoutingAppsInclude);
+            Assert.Equal("Skip", Assert.Single(saved.ExcludedApps));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public void IncompleteCatalog_UndoingBypassKeepsTheOriginalVpnSelection(
+        bool category, bool reload, bool removeFromVpn)
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(store);
+        var discord = OperatingSystem.IsWindows() ? "Discord.exe" : "Discord";
+        var telegram = OperatingSystem.IsWindows() ? "Telegram.exe" : "Telegram";
+        settings.ActiveProfile = "Discord_Privacy,Messengers";
+        settings.App.RoutingAppsInclude = [discord, telegram];
+        settings.App.RoutingAppsIncludeInitialized = true;
+        settings.App.RoutingAppsExclude = ["Other"];
+        var path = Path.GetTempFileName();
+        try
+        {
+            const string groups = """
+                {"name":"Discord_Privacy","processes":[{"name":"Discord.exe"}]},
+                {"name":"Messengers","processes":[{"name":"Telegram.exe"}]}
+                """;
+            File.WriteAllText(path, "{\"profiles\":[" + groups + ",{\"name\":\"Broken\",\"processes\":[]}]}");
+            vm.LoadAppGroups(path, null);
+            vm.RoutingAppsMode = "exclude";
+            vm.SelectedBypassAppGroup = vm.BypassAppGroups.Single(g => g.IsCustomGroup);
+            if (category)
+            {
+                vm.NewCategoryName = "Temporary";
+                vm.AddCategoryCommand.Execute(null);
+            }
+            vm.AddCustomAppCommand.Execute("Discord.exe");
+            Assert.Contains(discord, settings.App.RoutingAppsExclude);
+            if (reload) vm.LoadAppGroups(path, null);
+            if (removeFromVpn) vm.RoutingAppsMode = "include";
+            if (category)
+                vm.RemoveCategoryCommand.Execute(vm.ActiveAppGroups.Single(g => g.Name == "Temporary"));
+            else
+                vm.RemoveCustomAppCommand.Execute(vm.BypassAppGroups.SelectMany(g => g.Apps).Single(a => a.ProcessName == discord));
+            vm.RoutingAppsMode = "include";
+            var saved = store.Load(AppPaths.ConfigYamlPath);
+            Assert.Equal(new[] { discord, telegram }, Core.Services.ConfigGenerator.ResolveEffectiveAppProcesses([], saved));
+            Assert.Equal("Other", Assert.Single(saved.App.RoutingAppsExclude));
+            Assert.Empty(saved.CustomApps);
+            Assert.Empty(saved.CustomCategories);
+            Assert.DoesNotContain(discord, saved.ExcludedApps);
+            Assert.Contains(vm.AppGroups.SelectMany(g => g.Apps), a => a.ProcessName == discord && a.IsChecked);
+            File.WriteAllText(path, "{\"profiles\":[" + groups + "]}");
+            vm.LoadAppGroups(path, null);
+            Assert.Equal(new[] { discord, telegram }, saved.App.RoutingAppsInclude);
+            var original = vm.AppGroups.Single(g => g.Name == "Discord_Privacy").Apps.Single();
+            Assert.True(original.IsChecked);
+            original.IsChecked = false;
+            Assert.Equal(telegram, Assert.Single(saved.App.RoutingAppsInclude));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void IncompleteCatalog_NewSelectionReachesScannerWithoutLosingUnknownGroups(
+        bool initialized, bool wholeGroup)
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(store);
+        settings.ActiveProfile = "Browsers,Missing";
+        settings.App.RoutingAppsIncludeInitialized = initialized;
+        settings.App.RoutingAppsInclude = initialized ? ["Keep", "Hidden"] : [];
+        settings.CustomGroupApps["Missing"] = ["Extension"];
+        var path = Path.GetTempFileName();
+        try
+        {
+            const string groups = """
+                {"name":"Browsers","processes":[{"name":"Keep"}]},
+                {"name":"Tools","processes":[{"name":"Wanted"},{"name":"Sibling"}]}
+                """;
+            File.WriteAllText(path, "{\"profiles\":[" + groups + ",{\"name\":\"Missing\"}]}");
+            vm.LoadAppGroups(path, null);
+            var group = vm.AppGroups.Single(g => g.Name == "Tools");
+            if (wholeGroup) group.SelectAllCommand.Execute(null);
+            else group.Apps.Single(a => a.ProcessName == "Wanted").IsChecked = true;
+            var saved = store.Load(AppPaths.ConfigYamlPath);
+            var active = saved.ActiveProfile.Split(',');
+            Assert.Contains("Browsers", active);
+            Assert.Contains("Missing", active);
+            Assert.Equal("Extension", Assert.Single(saved.CustomGroupApps["Missing"]));
+            Assert.True(active.Contains("Tools") || saved.CustomApps.Contains("Wanted"));
+            if (wholeGroup) Assert.Contains("Tools", active);
+            else Assert.DoesNotContain("Sibling", saved.CustomApps);
+            Assert.Equal(initialized, saved.App.RoutingAppsIncludeInitialized);
+
+            File.WriteAllText(path, "{\"profiles\":[" + groups + ",{\"name\":\"Missing\",\"processes\":[{\"name\":\"Hidden\"}]}]}");
+            vm.LoadAppGroups(path, null);
+            var routes = Core.Services.ConfigGenerator.ResolveEffectiveAppProcesses([], saved);
+            Assert.Contains("Wanted", routes);
+            Assert.Contains("Keep", routes);
+            Assert.Contains("Hidden", routes);
+            Assert.Equal(wholeGroup, routes.Contains("Sibling"));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IncompleteCatalog_DeletingACustomVpnRowKeepsAnIndependentBypass(bool reload)
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(store);
+        var remote = OperatingSystem.IsWindows() ? "mstsc.exe" : "mstsc";
+        var steam = OperatingSystem.IsWindows() ? "steam.exe" : "steam";
+        settings.App.RoutingAppsInclude = [];
+        settings.App.RoutingAppsIncludeInitialized = true;
+        settings.App.RoutingAppsExclude = [remote, steam];
+        var path = Path.GetTempFileName();
+        try
+        {
+            const string groups = """
+                {"name":"Games","processes":[{"name":"steam.exe"}]},
+                {"name":"Remote_LAN","processes":[{"name":"mstsc.exe"}]}
+                """;
+            File.WriteAllText(path, "{\"profiles\":[{\"name\":\"Broken\",\"processes\":[]}," + groups + "]}");
+            vm.LoadAppGroups(null, path);
+            vm.AddCustomAppCommand.Execute("mstsc.exe");
+            if (reload) vm.LoadAppGroups(null, path);
+            var row = vm.AppGroups.Single(g => g.IsCustomGroup).Apps.Single(a => a.ProcessName == remote);
+            Assert.True(row.IsChecked);
+            vm.RemoveCustomAppCommand.Execute(row);
+            vm.RoutingAppsMode = "exclude";
+            var saved = store.Load(AppPaths.ConfigYamlPath);
+            Assert.Equal(new[] { remote, steam }, Core.Services.ConfigGenerator.ResolveEffectiveAppProcesses([], saved));
+            Assert.Empty(saved.App.RoutingAppsInclude);
+            File.WriteAllText(path, "{\"profiles\":[" + groups + "]}");
+            vm.LoadAppGroups(null, path);
+            Assert.True(vm.BypassAppGroups.Single(g => g.Name == "Remote_LAN").Apps.Single().IsChecked);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaFact]
+    public void IncompleteCatalog_DeletingTheLastSharedCustomRowLeavesNoHiddenRoute()
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(store);
+        var extra = OperatingSystem.IsWindows() ? "Extra.exe" : "Extra";
+        settings.ActiveProfile = "Browsers";
+        settings.App.RoutingAppsIncludeInitialized = true;
+        settings.App.RoutingAppsInclude = [];
+        var path = Path.GetTempFileName();
+        try
+        {
+            const string group = """{"name":"Browsers","processes":[{"name":"Browser.exe"}]}""";
+            File.WriteAllText(path, "{\"profiles\":[" + group + ",{\"name\":\"Broken\"}]}");
+            vm.LoadAppGroups(path, null);
+            vm.AddCustomAppCommand.Execute("Extra.exe");
+            Assert.Contains(extra, settings.App.RoutingAppsInclude);
+            vm.RoutingAppsMode = "exclude";
+            var row = vm.BypassAppGroups.Single(g => g.IsCustomGroup).Apps.Single(a => a.ProcessName == extra);
+            row.IsChecked = true;
+            vm.RemoveCustomAppCommand.Execute(row);
+            vm.RoutingAppsMode = "include";
+            File.WriteAllText(path, "{\"profiles\":[" + group + "]}");
+            vm.LoadAppGroups(path, null);
+            var saved = store.Load(AppPaths.ConfigYamlPath);
+            Assert.Empty(Core.Services.ConfigGenerator.ResolveEffectiveAppProcesses([], saved));
+            Assert.Empty(saved.App.RoutingAppsExclude);
+            Assert.Empty(saved.CustomApps);
+            Assert.DoesNotContain(vm.AppGroups.SelectMany(g => g.Apps), a => a.ProcessName == extra);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void IncompleteCatalog_RemovingBypassCategoryClearsItsDirectRules(bool reload, bool fromVpn)
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(store);
+        settings.ActiveProfile = "Discord_Privacy,Messengers";
+        settings.App.RoutingAppsInclude = [];
+        settings.App.RoutingAppsIncludeInitialized = false;
+        settings.App.RoutingAppsExclude = ["Other"];
+        var path = Path.GetTempFileName();
+        try
+        {
+            const string groups = """
+                {"name":"Discord_Privacy","processes":[{"name":"Discord.exe"}]},
+                {"name":"Messengers","processes":[{"name":"Telegram.exe"}]}
+                """;
+            File.WriteAllText(path, "{\"profiles\":[" + groups + ",{\"name\":\"Broken\"}]}");
+            vm.LoadAppGroups(path, null);
+            vm.RoutingAppsMode = "exclude";
+            vm.NewCategoryName = "Temporary";
+            vm.AddCategoryCommand.Execute(null);
+            vm.AddCustomAppCommand.Execute("Discord.exe");
+            vm.AddCustomAppCommand.Execute("OnlyBypass.exe");
+            Assert.Equal(3, settings.App.RoutingAppsExclude.Count);
+            if (reload) vm.LoadAppGroups(path, null);
+            if (fromVpn) vm.RoutingAppsMode = "include";
+            vm.RemoveCategoryCommand.Execute(vm.ActiveAppGroups.Single(g => g.Name == "Temporary"));
+            vm.RoutingAppsMode = "exclude";
+            var saved = store.Load(AppPaths.ConfigYamlPath);
+            Assert.Equal("Other", Assert.Single(Core.Services.ConfigGenerator.ResolveEffectiveAppProcesses([], saved)));
+            Assert.Empty(saved.CustomCategories);
+            vm.RoutingAppsMode = "include";
+            File.WriteAllText(path, "{\"profiles\":[" + groups + "]}");
+            vm.LoadAppGroups(path, null);
+            var expected = OperatingSystem.IsWindows()
+                ? new[] { "Discord.exe", "Telegram.exe" } : new[] { "Discord", "Telegram" };
+            Assert.Equal(expected, Core.Services.ConfigGenerator.ResolveEffectiveAppProcesses([], saved));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void IncompleteCatalog_RemovingVpnCategoryAfterReloadKeepsOnlyIndependentRows(
+        bool standalone, bool individual)
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(store);
+        settings.ActiveProfile = "Discord_Privacy";
+        settings.App.RoutingAppsInclude = [];
+        settings.App.RoutingAppsIncludeInitialized = true;
+        var path = Path.GetTempFileName();
+        try
+        {
+            const string group = """{"name":"Discord_Privacy","processes":[{"name":"Discord.exe"}]}""";
+            File.WriteAllText(path, "{\"profiles\":[" + group + ",{\"name\":\"Broken\"}]}");
+            vm.LoadAppGroups(path, null);
+            if (standalone) vm.AddCustomAppCommand.Execute("Extra.exe");
+            if (individual) vm.RoutingAppsMode = "exclude";
+            vm.NewCategoryName = "Temporary";
+            vm.AddCategoryCommand.Execute(null);
+            vm.AddCustomAppCommand.Execute("Extra.exe");
+            var extra = OperatingSystem.IsWindows() ? "Extra.exe" : "Extra";
+            if (individual)
+            {
+                vm.AddCustomAppCommand.Execute("Sibling.exe");
+                vm.RoutingAppsMode = "include";
+                vm.AppGroups.Single(g => g.Name == "Temporary").Apps.Single(a => a.ProcessName == extra).IsChecked = true;
+            }
+            Assert.Equal(extra, Assert.Single(settings.App.RoutingAppsInclude));
+            vm.LoadAppGroups(path, null);
+            vm.RemoveCategoryCommand.Execute(vm.AppGroups.Single(g => g.Name == "Temporary"));
+            File.WriteAllText(path, "{\"profiles\":[" + group + "]}");
+            vm.LoadAppGroups(path, null);
+            var saved = store.Load(AppPaths.ConfigYamlPath);
+            Assert.Empty(saved.CustomCategories);
+            Assert.Equal(standalone, Core.Services.ConfigGenerator.ResolveEffectiveAppProcesses([], saved).Contains(extra));
+            Assert.Equal(standalone, saved.CustomApps.Contains(extra));
+            Assert.DoesNotContain("Temporary", saved.ActiveProfile.Split(','));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IncompleteCatalog_BypassOnlyCategoryEntryDoesNotJoinVpnScan(bool initialized)
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(store);
+        settings.ActiveProfile = "Discord_Privacy";
+        settings.App.RoutingAppsInclude = [];
+        settings.App.RoutingAppsIncludeInitialized = initialized;
+        var path = Path.GetTempFileName();
+        try
+        {
+            const string group = """{"name":"Discord_Privacy","processes":[{"name":"Discord.exe"}]}""";
+            File.WriteAllText(path, "{\"profiles\":[" + group + ",{\"name\":\"Broken\"}]}");
+            vm.LoadAppGroups(path, null);
+            vm.NewCategoryName = "Work";
+            vm.AddCategoryCommand.Execute(null);
+            vm.AddCustomAppCommand.Execute("Required.exe");
+            vm.RoutingAppsMode = "exclude";
+            vm.SelectedBypassAppGroup = vm.BypassAppGroups.Single(g => g.Name == "Work");
+            vm.AddCustomAppCommand.Execute("Direct.exe");
+            vm.LoadAppGroups(path, null);
+            vm.RoutingAppsMode = "include";
+            var saved = Core.Services.SettingsLoader.Copy(store.Load(AppPaths.ConfigYamlPath));
+            var manager = new Core.Services.ProfileManager([new Core.Services.LocalProfileSource(path)]);
+            var profiles = await manager.LoadAsync(TestContext.Current.CancellationToken);
+            Core.Services.VpnEngine.MergeUserCustomization(profiles, saved);
+            var merged = manager.MergeProfilesTolerant(saved.ActiveProfile.Split(','), out _);
+            Assert.NotNull(merged);
+            Core.Services.VpnEngine.RemoveExcludedApps(merged, saved.ExcludedApps);
+            Assert.Contains(merged.Processes, p => p.Name == "Required.exe");
+            Assert.DoesNotContain(merged.Processes, p => p.Name == "Direct.exe");
+            Assert.Equal(OperatingSystem.IsWindows() ? "Direct.exe" : "Direct", Assert.Single(saved.App.RoutingAppsExclude));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IncompleteCatalog_ClearingLastGroupIsNotFirstUse(bool keepCustom)
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(store);
+        settings.ActiveProfile = "Discord_Privacy";
+        settings.App.RoutingAppsInclude = [];
+        settings.App.RoutingAppsIncludeInitialized = false;
+        settings.App.RoutingAppsExclude = ["Direct"];
+        settings.CustomApps = keepCustom ? ["Keep"] : [];
+        var path = Path.GetTempFileName();
+        try
+        {
+            const string groups = """
+                {"name":"Discord_Privacy","processes":[{"name":"Discord.exe"}]},
+                {"name":"Messengers","processes":[{"name":"Telegram.exe"}]}
+                """;
+            File.WriteAllText(path, "{\"profiles\":[" + groups + ",{\"name\":\"AI_Tools\",\"processes\":[]}]}");
+            vm.LoadAppGroups(path, null);
+            vm.AppGroups.Single(g => g.Name == "Discord_Privacy").ClearAllCommand.Execute(null);
+            vm.LoadAppGroups(path, null);
+            Assert.False(vm.AppGroups.Single(g => g.Name == "Messengers").Apps[0].IsChecked);
+            File.WriteAllText(path, "{\"profiles\":[" + groups + "]}");
+            vm.LoadAppGroups(path, null);
+            var saved = Core.Services.SettingsLoader.Copy(store.Load(AppPaths.ConfigYamlPath));
+            Assert.True(saved.App.RoutingAppsIncludeInitialized);
+            Assert.Equal(keepCustom ? new[] { "Keep" } : Array.Empty<string>(), saved.App.RoutingAppsInclude);
+            Assert.Equal("Direct", Assert.Single(saved.App.RoutingAppsExclude));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MissingCatalog_PreservesEditsWhenProfilesReturn(bool removeLast)
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(store);
+        settings.App.RoutingAppsIncludeInitialized = false;
+        settings.App.RoutingAppsInclude = removeLast ? ["Last"] : [];
+        settings.CustomApps = removeLast ? ["Last"] : [];
+        settings.ActiveProfile = "Browsers";
+        vm.LoadAppGroups(null, null);
+
+        if (removeLast)
+            vm.RemoveCustomAppCommand.Execute(Assert.Single(vm.AppGroups.Single(g => g.IsCustomGroup).Apps));
+        else
+        {
+            vm.AppsListEditorMode = "exclude";
+            vm.SelectedBypassAppGroup = vm.BypassAppGroups.Single(g => g.IsCustomGroup);
+            vm.AddCustomAppCommand.Execute("OnlyBypass.exe");
+            Assert.DoesNotContain(settings.CustomApps, name => name.StartsWith("OnlyBypass", StringComparison.Ordinal));
+        }
+
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """{"profiles":[{"name":"Browsers","processes":[{"name":"Keep"}]}]}""");
+            vm.LoadAppGroups(path, null);
+            Assert.True(settings.App.RoutingAppsIncludeInitialized);
+            if (removeLast)
+                Assert.Empty(settings.App.RoutingAppsInclude);
+            else
+            {
+                Assert.Equal("Keep", Assert.Single(settings.App.RoutingAppsInclude));
+                Assert.Equal(OperatingSystem.IsWindows() ? "OnlyBypass.exe" : "OnlyBypass",
+                    Assert.Single(settings.App.RoutingAppsExclude));
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
     [AvaloniaFact]
     public void InvalidCustomEditsAndNativeImportPreserveSavedProtection()
     {

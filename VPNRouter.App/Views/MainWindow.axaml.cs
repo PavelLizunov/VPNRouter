@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
@@ -107,6 +108,13 @@ public partial class MainWindow : Window
 
     private void OnResetWindowSizeClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => ResetWindowSize();
 
+    private void OnOverflowMenuOpening(object? sender, EventArgs e)
+    {
+        // Keep the same controls and scroll position on subsequent openings.
+        if (sender is Flyout { Content: Border { Child: null } host })
+            host.Child = ((IDataTemplate)host.Resources["OverflowMenuContent"]!).Build(DataContext);
+    }
+
     private void OnOpenVersionHistoryClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (this.FindControl<Button>("OverflowMenuButton")?.Flyout is { } flyout)
@@ -117,11 +125,6 @@ public partial class MainWindow : Window
 
     private void RefreshMenuLabels()
     {
-        if (MenuAppSectionLabel != null)
-            MenuAppSectionLabel.Text = VPNRouter.Core.Localization.Strings.SmpMenuAppSection;
-        if (MenuVersionHistoryButton != null)
-            MenuVersionHistoryButton.Content = VPNRouter.Core.Localization.Strings.SmpMenuVersionHistory;
-
         var russian = (DataContext as MainWindowViewModel)?.IsRussian ?? VPNRouter.Core.Localization.Strings.Lang == "ru";
         var addTitle = russian ? "Добавить подписку или сервер" : "Add subscription or server";
         if (QuickAddButton != null)

@@ -579,13 +579,13 @@ public partial class ServerViewModel : ViewModelBase
 
     public static void RefreshUdpSiblingFlags(System.Collections.Generic.IEnumerable<ServerViewModel> vms)
     {
-        var list = new System.Collections.Generic.List<ServerViewModel>(vms);
-        var pool = new System.Collections.Generic.List<VlessServerEntry>(list.Count);
-        foreach (var v in list)
-            if (v._originalEntry != null) pool.Add(v._originalEntry);
-        foreach (var v in list)
-            if (VPNRouter.Core.Services.NaivePairing.IsNaive(v._originalEntry))
-                v.HasUdpSibling = VPNRouter.Core.Services.NaivePairing.FindUdpSibling(v._originalEntry!, pool) != null;
+        var rows = vms as IReadOnlyList<ServerViewModel> ?? vms.ToList();
+        var naive = rows.Where(static row => NaivePairing.IsNaive(row.SourceEntry)).ToArray();
+        if (naive.Length == 0) return;
+
+        var index = new NaivePairing.UnprobedUdpIndex(rows.Select(static row => row.SourceEntry));
+        foreach (var row in naive)
+            row.HasUdpSibling = index.HasSibling(row.SourceEntry);
     }
 
     public static void RefreshChainFlags(System.Collections.Generic.IEnumerable<ServerViewModel> vms)

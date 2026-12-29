@@ -20,8 +20,40 @@ public class ProcessScanner : IProcessScanner
 
     public ScanResult ScanForProfile(Profile profile)
     {
-        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var runningNow = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var found = NewScan(profile);
+        if (SeedScan(profile, found, NormalizeName))
+            ScanRunningProcesses(profile, found);
+        var result = FinishScan(profile, found);
+
+        _logger.Information("[ProcessScanner] Resolved {Count} process names for profile '{Profile}'",
+            result.ProcessNames.Count, profile.Name);
+
+        foreach (var name in result.ProcessNames)
+            _logger.Debug("[ProcessScanner]   → {Name}", name);
+
+        return result;
+    }
+
+    // Keep case variants distinct until exact bypass routes have been removed.
+    internal static HashSet<string> NewScan(Profile profile) =>
+        new(profile.DirectProcessNames is { Count: > 0 } ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
+
+    // Configured names take precedence over matches with different casing.
+    // Without patterns or children, the process table cannot add a result.
+    internal static bool SeedScan(Profile profile, HashSet<string> found, Func<string, string> normalize)
+    {
+        var needsSnapshot = false;
+        foreach (var rule in profile.Processes)
+        {
+            found.Add(normalize(rule.Name));
+            needsSnapshot |= rule.IncludeChildren || rule.ScanPatterns.Length > 0;
+        }
+        return needsSnapshot;
+    }
+
+    private void ScanRunningProcesses(Profile profile, HashSet<string> found)
+    {
+        var runningNow = new HashSet<string>(found.Comparer);
         var pidsByName = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
 
         var allProcesses = Process.GetProcesses();
@@ -46,13 +78,9 @@ public class ProcessScanner : IProcessScanner
 
             foreach (var rule in profile.Processes)
             {
-                found.Add(NormalizeName(rule.Name));
-
                 foreach (var pattern in rule.ScanPatterns)
                 {
-                    found.Add(NormalizeName(pattern.Contains('*') || pattern.Contains('?')
-                        ? pattern
-                        : pattern));
+                    found.Add(NormalizeName(pattern));
 
                     var regex = BuildPatternRegex(pattern);
                     try
@@ -79,7 +107,7 @@ public class ProcessScanner : IProcessScanner
                 var rootPids = new HashSet<int>();
                 foreach (var rule in childRules)
                 {
-                    if (pidsByName.TryGetValue(rule.Name, out var pids))
+                    if (pidsByName.TryGetValue(NormalizeName(rule.Name), out var pids))
                     {
                         foreach (var pid in pids)
                             rootPids.Add(pid);
@@ -99,20 +127,34 @@ public class ProcessScanner : IProcessScanner
                 try { p.Dispose(); } catch { }
             }
         }
+    }
 
-        var result = new ScanResult
-        {
-            ProcessNames = found.ToList(),
-            ScannedAt = DateTime.Now
-        };
+    internal static ScanResult FinishScan(Profile profile, HashSet<string> found)
+    {
+        // A legacy opt-out removes a profile entry. In bypass mode a
+        // different rule may still discover that process on the VPN.
+        if (profile.DirectProcessNames == null && profile.ExcludedProcessNames is { Count: > 0 } excluded)
+            found.RemoveWhere(name => excluded.Contains(VpnEngine.StripExeSuffix(name)));
+        var names = profile.DirectProcessNames is { Count: > 0 } direct
+            ? found.Where(name => !direct.Contains(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            : found.ToList();
+        return new ScanResult { ProcessNames = names, ScannedAt = DateTime.Now };
+    }
 
-        _logger.Information("[ProcessScanner] Resolved {Count} process names for profile '{Profile}'",
-            result.ProcessNames.Count, profile.Name);
+    internal static string PlatformName(string name) =>
+        OperatingSystem.IsWindows() ? NormalizeName(name) : VpnEngine.StripExeSuffix(name);
 
-        foreach (var name in result.ProcessNames)
-            _logger.Debug("[ProcessScanner]   → {Name}", name);
-
-        return result;
+    internal static ScanResult ConfiguredNames(Profile profile)
+    {
+        // A failed scan cannot discover running children or wildcard matches.
+        // Exact pattern entries can still name protected peers in bypass mode.
+        var found = NewScan(profile);
+        IEnumerable<string> names = profile.Processes.Select(rule => rule.Name);
+        if (profile.DirectProcessNames != null)
+            names = names.Concat(profile.Processes.SelectMany(rule => rule.ScanPatterns));
+        foreach (var name in names)
+            if (!name.Contains('*') && !name.Contains('?')) found.Add(PlatformName(name));
+        return FinishScan(profile, found);
     }
 
     public static bool MatchesPattern(string processName, string pattern)
@@ -199,7 +241,7 @@ public class ProcessScanner : IProcessScanner
     private static Regex BuildPatternRegex(string pattern) =>
         ProcessPatternRegexCache.Get(pattern);
 
-    private static string NormalizeName(string name)
+    internal static string NormalizeName(string name)
     {
         name = name.Trim();
         if (!name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)

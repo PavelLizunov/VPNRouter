@@ -11,14 +11,23 @@ namespace VPNRouter.App.ViewModels;
 
 public partial class MainWindowViewModel
 {
+    private bool _profileCatalogComplete;
+
     private void LoadApps()
+    {
+        LoadAppGroups(ResolveBundledProfilePath(ProfileManager.DesktopFileName, fallbackToDefault: true),
+            OperatingSystem.IsWindows() ? ResolveBundledProfilePath("bypass-windows.json", fallbackToDefault: false) : null);
+    }
+
+    internal void LoadAppGroups(string? profilePath, string? bypassProfilePath)
     {
         UnwireAllAppGroups();
         AppGroups.Clear();
         BypassAppGroups.Clear();
 
         var activeProfileStr = _settings.ActiveProfile ?? "";
-        var isFirstLaunch = string.IsNullOrWhiteSpace(activeProfileStr);
+        var isFirstLaunch = string.IsNullOrWhiteSpace(activeProfileStr) &&
+            !_settings.App.RoutingAppsIncludeInitialized && _settings.App.RoutingAppsInclude is not { Count: > 0 };
 
         var activeProfiles = activeProfileStr
             .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
@@ -34,87 +43,77 @@ public partial class MainWindowViewModel
             ? "exclude"
             : "include";
 
-        var legacyIncludeNames = ComputeLegacyEffectiveIncludeNames(
-            activeProfiles, excludedSet, isFirstLaunch);
-
-        if (!_settings.App.RoutingAppsIncludeInitialized
-            && _settings.App.RoutingAppsInclude.Count == 0
-            && legacyIncludeNames.Count > 0)
+        var profiles = LoadProfileCollection(profilePath, out _profileCatalogComplete, includeGroupAdditions: true);
+        // The engine may prefer another local or remote source. While
+        // migration is pending, keep the known built-in names by group so
+        // later group edits and exclusions still govern the scanner.
+        _settings.CatalogFallback = _profileCatalogComplete ? null : profiles.Select(p => new CatalogGroupFallback
         {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var n in legacyIncludeNames)
+            Name = p.Name,
+            Processes = p.Processes.Select(rule => rule.Name).ToList(),
+            BlockOnVpnFail = p.BlockOnVpnFail
+        }).ToList();
+
+        // A missing or unreadable catalog is not an explicit empty selection.
+        if (!_settings.App.RoutingAppsIncludeInitialized &&
+            (_profileCatalogComplete || _settings.App.RoutingAppsInclude.Count > 0))
+        {
+            if (_settings.App.RoutingAppsInclude.Count == 0)
             {
-                if (string.IsNullOrWhiteSpace(n)) continue;
-                if (seen.Add(n))
-                    _settings.App.RoutingAppsInclude.Add(n);
+                var legacy = ComputeLegacyEffectiveIncludeNames(profiles, activeProfiles, excludedSet, isFirstLaunch);
+                _settings.App.RoutingAppsInclude.AddRange(legacy);
+                if (legacy.Count > 0)
+                    _logger.Information(
+                        "[VM] AM-3: seeded RoutingAppsInclude with {Count} entries " +
+                        "from legacy profile/custom state on first load", legacy.Count);
             }
-            _logger.Information(
-                "[VM] AM-3: seeded RoutingAppsInclude with {Count} entries " +
-                "from legacy profile/custom state on first load",
-                _settings.App.RoutingAppsInclude.Count);
-        }
-        if (!_settings.App.RoutingAppsIncludeInitialized)
             _settings.App.RoutingAppsIncludeInitialized = true;
+        }
+        // The editor can show known custom choices while the runtime still
+        // resolves the missing profile. A partial explicit list would override it.
+        _pendingInclude = _settings.App.RoutingAppsIncludeInitialized ? null
+            : ComputeLegacyEffectiveIncludeNames(profiles, activeProfiles, excludedSet, isFirstLaunch);
+        _addedDuringRecovery = null;
 
-        var profileFile = OperatingSystem.IsMacOS() ? "default-macos.json"
-                        : OperatingSystem.IsLinux() ? "default-linux.json"
-                        : "default.json";
-        var profilePath = Path.Combine(AppContext.BaseDirectory, "profiles", profileFile);
-        if (!File.Exists(profilePath))
-            profilePath = Path.Combine(AppPaths.ProfilesDir, profileFile);
-        if (!File.Exists(profilePath))
-            profilePath = Path.Combine(AppPaths.ProfilesDir, "default.json");
-
-        if (File.Exists(profilePath))
+        try
         {
-            try
+            foreach (var profile in profiles)
             {
-                var json = File.ReadAllText(profilePath);
-                var collection = JsonSerializer.Deserialize<ProfileCollection>(json, ProfileManager.SafeJsonOptions);
-                if (collection?.Profiles != null)
+                var isActive = isFirstLaunch || activeProfiles.Any(p =>
+                    p.Equals(profile.Name, StringComparison.OrdinalIgnoreCase));
+
+                var includeGroup = new AppGroupViewModel(profile.Name, profile.Description, isActive);
+
+                foreach (var proc in profile.Processes)
                 {
-                    foreach (var profile in collection.Profiles)
+                    var name = StripExe(proc.Name);
+                    var appChecked = isActive && !excludedSet.Contains(name);
+                    includeGroup.Apps.Add(CreateIncludeAppItem(name, appChecked));
+                }
+
+                if (_settings.CustomGroupApps != null
+                    && _settings.CustomGroupApps.TryGetValue(profile.Name, out var extras))
+                {
+                    foreach (var extra in extras)
                     {
-                        var isActive = isFirstLaunch || activeProfiles.Any(p =>
-                            p.Equals(profile.Name, StringComparison.OrdinalIgnoreCase));
-
-                        var includeGroup = new AppGroupViewModel(profile.Name, profile.Description, isActive);
-
-                        foreach (var proc in profile.Processes)
-                        {
-                            var name = StripExe(proc.Name);
-                            var appChecked = isActive && !excludedSet.Contains(name);
-                            includeGroup.Apps.Add(CreateIncludeAppItem(name, appChecked));
-                        }
-
-                        if (_settings.CustomGroupApps != null
-                            && _settings.CustomGroupApps.TryGetValue(profile.Name, out var extras))
-                        {
-                            foreach (var extra in extras)
-                            {
-                                if (string.IsNullOrWhiteSpace(extra)) continue;
-                                var extraName = StripExe(extra);
-                                if (includeGroup.Apps.Any(a => a.ProcessName.Equals(extraName, StringComparison.OrdinalIgnoreCase)))
-                                    continue;
-                                var appChecked = isActive && !excludedSet.Contains(extraName);
-                                includeGroup.Apps.Add(CreateIncludeAppItem(extraName, appChecked, isCustom: true));
-                            }
-                        }
-
-                        AppGroups.Add(includeGroup);
+                        if (string.IsNullOrWhiteSpace(extra)) continue;
+                        var extraName = StripExe(extra);
+                        if (includeGroup.Apps.Any(a => a.ProcessName.Equals(extraName, StringComparison.OrdinalIgnoreCase)))
+                            continue;
+                        var appChecked = isActive && !excludedSet.Contains(extraName);
+                        includeGroup.Apps.Add(CreateIncludeAppItem(extraName, appChecked, isCustom: true));
                     }
                 }
-            }
-            catch (Exception ex)
-            {
-                _logger.Warning(ex, "Failed to load profiles");
+
+                AppGroups.Add(includeGroup);
             }
         }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "Failed to load profiles");
+        }
 
-        var bypassProfilePath = OperatingSystem.IsWindows()
-            ? ResolveBundledProfilePath("bypass-windows.json", fallbackToDefault: false)
-            : null;
-        foreach (var profile in LoadProfileCollection(bypassProfilePath))
+        foreach (var profile in LoadProfileCollection(bypassProfilePath, out _))
         {
             var excludeGroup = new AppGroupViewModel(profile.Name, profile.Description, false);
             foreach (var proc in profile.Processes)
@@ -132,6 +131,7 @@ public partial class MainWindowViewModel
         }
 
         var customApps = _settings.CustomApps ?? new();
+        var scannerCopies = _settings.CurrentCategoryScannerCopies();
         var customGroup = new AppGroupViewModel("Custom Apps", "Your custom applications", true) { IsCustomGroup = true, IsExpanded = true };
         var bypassCustomGroup = new AppGroupViewModel("Custom Apps", "Your custom applications", false) { IsCustomGroup = true, IsExpanded = true };
         foreach (var app in customApps)
@@ -139,6 +139,11 @@ public partial class MainWindowViewModel
             if (!string.IsNullOrEmpty(app))
             {
                 var name = CustomRowName(app);
+                if (scannerCopies?.Contains(app) == true)
+                {
+                    (_addedDuringRecovery ??= new(StringComparer.OrdinalIgnoreCase)).Add(name);
+                    continue;
+                }
                 customGroup.Apps.Add(CreateIncludeAppItem(name, true, isCustom: true));
                 bypassCustomGroup.Apps.Add(CreateExcludeAppItem(name, false, isCustom: true));
             }
@@ -162,16 +167,37 @@ public partial class MainWindowViewModel
             BypassAppGroups.Add(bypassGroup);
         }
 
+        // First use checks all available groups. The simple preset only
+        // covers a subset, so it cannot stand in for these visible choices.
+        if (isFirstLaunch && !_profileCatalogComplete && HasDefaultAppGroups)
+            _settings.ActiveProfile = CheckedProfileNames();
+
+        ShowUnlistedIncludes();
         var listedExclusions = BypassAppGroups.SelectMany(group => group.Apps)
             .Select(app => app.ProcessName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var name in _settings.App.RoutingAppsExclude)
             if (!string.IsNullOrWhiteSpace(name) && listedExclusions.Add(name))
                 bypassCustomGroup.Apps.Add(CreateExcludeAppItem(name, false, savedExclusionOnly: true));
 
-        SelectedAppGroup ??= AppGroups.FirstOrDefault();
-        SelectedBypassAppGroup ??= BypassAppGroups.FirstOrDefault();
+        SelectedAppGroup = AppGroups.FirstOrDefault(g => g.Name == SelectedAppGroup?.Name) ?? AppGroups.FirstOrDefault();
+        SelectedBypassAppGroup = BypassAppGroups.FirstOrDefault(g => g.Name == SelectedBypassAppGroup?.Name) ?? BypassAppGroups.FirstOrDefault();
         _appsLoaded = true;
         WireAppChangeTracking();
+    }
+
+    private void ShowUnlistedIncludes()
+    {
+        // A missing catalog can hide the only built-in row for a saved route.
+        // Keep those choices editable without turning them into custom apps.
+        if (_profileCatalogComplete || !_settings.App.RoutingAppsIncludeInitialized ||
+            _settings.App.RoutingAppsInclude is not { Count: > 0 } saved ||
+            AppGroups.FirstOrDefault(g => g.IsCustomGroup) is not { } target) return;
+
+        var listed = AppGroups.SelectMany(g => g.Apps).Select(a => a.ProcessName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in saved)
+            if (!string.IsNullOrWhiteSpace(name) && listed.Add(name))
+                target.Apps.Add(CreateIncludeAppItem(name, true));
     }
 
     internal static string? ResolveBundledProfilePath(string profileFile, bool fallbackToDefault)
@@ -187,25 +213,36 @@ public partial class MainWindowViewModel
         return File.Exists(fallback) ? fallback : null;
     }
 
-    private IEnumerable<Profile> LoadProfileCollection(string? profilePath)
+    private IReadOnlyList<Profile> LoadProfileCollection(
+        string? profilePath, out bool complete, bool includeGroupAdditions = false)
     {
-        if (string.IsNullOrWhiteSpace(profilePath) || !File.Exists(profilePath))
-            yield break;
-
-        ProfileCollection? collection;
+        complete = false;
+        if (profilePath == null) return [];
         try
         {
             var json = File.ReadAllText(profilePath);
-            collection = JsonSerializer.Deserialize<ProfileCollection>(json, ProfileManager.SafeJsonOptions);
+            var profiles = JsonSerializer.Deserialize<ProfileCollection>(json, ProfileManager.SafeJsonOptions)?.Profiles;
+            if (profiles is not { Count: > 0 }) return [];
+
+            // Only a complete catalog can seed the explicit list. Keep valid
+            // rows for editing and for ownership checks when deleting a copy.
+            complete = ProfileManager.NormalizeProcessRules(profiles);
+            if (!complete)
+            {
+                // A named group can still own editable user entries. Do not
+                // copy them into the catalog or the independent bypass list.
+                profiles.RemoveAll(p => p.Processes.Count == 0 &&
+                    !(includeGroupAdditions && _settings.CustomGroupApps?.GetValueOrDefault(p.Name)
+                        ?.Exists(name => !string.IsNullOrWhiteSpace(name)) == true));
+                _logger.Warning("Incomplete application profile catalog at {Path}", profilePath);
+            }
+            return profiles;
         }
         catch (Exception ex)
         {
             _logger.Warning(ex, "Failed to load profiles from {Path}", profilePath);
-            yield break;
+            return [];
         }
-
-        foreach (var profile in collection?.Profiles ?? new())
-            yield return profile;
     }
 
     private AppItemViewModel CreateBridgedAppItem(
@@ -239,7 +276,7 @@ public partial class MainWindowViewModel
     }
 
     private List<string> ComputeLegacyEffectiveIncludeNames(
-        string[] activeProfiles, HashSet<string> excludedSet, bool isFirstLaunch)
+        IReadOnlyList<Profile> profiles, string[] activeProfiles, HashSet<string> excludedSet, bool isFirstLaunch)
     {
         var result = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -252,44 +289,27 @@ public partial class MainWindowViewModel
                 result.Add(name);
         }
 
-        var profileFile = OperatingSystem.IsMacOS() ? "default-macos.json"
-                        : OperatingSystem.IsLinux() ? "default-linux.json"
-                        : "default.json";
-        var profilePath = Path.Combine(AppContext.BaseDirectory, "profiles", profileFile);
-        if (!File.Exists(profilePath))
-            profilePath = Path.Combine(AppPaths.ProfilesDir, profileFile);
-        if (!File.Exists(profilePath))
-            profilePath = Path.Combine(AppPaths.ProfilesDir, "default.json");
-
-        if (File.Exists(profilePath))
+        try
         {
-            try
+            foreach (var profile in profiles)
             {
-                var json = File.ReadAllText(profilePath);
-                var collection = JsonSerializer.Deserialize<ProfileCollection>(json, ProfileManager.SafeJsonOptions);
-                if (collection?.Profiles != null)
-                {
-                    foreach (var profile in collection.Profiles)
-                    {
-                        var isActive = isFirstLaunch || activeProfiles.Any(p =>
-                            p.Equals(profile.Name, StringComparison.OrdinalIgnoreCase));
-                        if (!isActive) continue;
-                        foreach (var proc in profile.Processes)
-                            TryAdd(StripExe(proc.Name));
+                var isActive = isFirstLaunch || activeProfiles.Any(p =>
+                    p.Equals(profile.Name, StringComparison.OrdinalIgnoreCase));
+                if (!isActive) continue;
+                foreach (var proc in profile.Processes)
+                    TryAdd(StripExe(proc.Name));
 
-                        if (_settings.CustomGroupApps != null
-                            && _settings.CustomGroupApps.TryGetValue(profile.Name, out var extras))
-                        {
-                            foreach (var extra in extras)
-                                TryAdd(StripExe(extra ?? string.Empty));
-                        }
-                    }
+                if (_settings.CustomGroupApps != null
+                    && _settings.CustomGroupApps.TryGetValue(profile.Name, out var extras))
+                {
+                    foreach (var extra in extras)
+                        TryAdd(StripExe(extra ?? string.Empty));
                 }
             }
-            catch (Exception ex)
-            {
-                _logger.Warning(ex, "[VM] AM-3 legacy seed: failed to read profiles");
-            }
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "[VM] AM-3 legacy seed: failed to read profiles");
         }
 
         foreach (var a in _settings.CustomApps ?? new())
@@ -358,10 +378,36 @@ public partial class MainWindowViewModel
         if (_isLoadingUI || IsBatchUpdating) return;
         if (e.PropertyName == nameof(AppGroupViewModel.IsChecked))
         {
+            if (sender is AppGroupViewModel { IsCustomGroup: false } group && AppGroups.Contains(group))
+                UpdateRecoveryProfile(group.Name, group.IsChecked);
             MarkRoutingSettingsChanged();
             try { SaveSettings(); }
             catch (Exception ex) { _logger.Warning(ex, "[VM] Auto-save on AppGroup change failed"); }
         }
+    }
+
+    private void UpdateRecoveryProfile(string name, bool enabled)
+    {
+        // A partial catalog cannot replace the whole saved profile. Only
+        // change the group the user edited, keeping unreadable ones.
+        if (_profileCatalogComplete) return;
+        var active = (_settings.ActiveProfile ?? "").Split(',',
+            StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
+        if (!enabled)
+        {
+            var removed = active.RemoveAll(entry => entry.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (removed > 0 && active.Count == 0 && PendingInclude is { } remaining)
+            {
+                // There is no unresolved active group left. Keep any
+                // individual choices, including an intentional empty list.
+                _settings.App.RoutingAppsInclude = remaining;
+                _settings.App.RoutingAppsIncludeInitialized = true;
+                _pendingInclude = null;
+            }
+        }
+        else if (!active.Contains(name, StringComparer.OrdinalIgnoreCase))
+            active.Add(name);
+        _settings.ActiveProfile = string.Join(",", active);
     }
 
     private void UnwireAllAppGroups()
@@ -422,10 +468,12 @@ public partial class MainWindowViewModel
         if (string.IsNullOrWhiteSpace(name)) return;
         if (AllAppGroups().Any(g => g.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return;
 
-        var group = new AppGroupViewModel(name!, "", isChecked: true) { IsCustomCategory = true };
+        var enableVpn = _profileCatalogComplete || !IsAppsListEditorExclude;
+        var group = new AppGroupViewModel(name!, "", isChecked: enableVpn) { IsCustomCategory = true };
         var bypassGroup = new AppGroupViewModel(name!, "", isChecked: false) { IsCustomCategory = true };
         AppGroups.Add(group);
         BypassAppGroups.Add(bypassGroup);
+        if (enableVpn) UpdateRecoveryProfile(name, true);
         SelectedActiveAppGroup = IsAppsListEditorExclude ? bypassGroup : group;
         NewCategoryName = string.Empty;
         SaveSettings();
@@ -435,17 +483,18 @@ public partial class MainWindowViewModel
     private void RemoveCategory(AppGroupViewModel? group)
     {
         if (group == null || !group.IsCustomCategory) return;
-        var removedNames = group.Apps.Select(a => a.ProcessName).ToList();
         var peerGroups = AllAppGroups()
             .Where(g => g.IsCustomCategory && g.Name.Equals(group.Name, StringComparison.OrdinalIgnoreCase))
             .ToList();
         foreach (var peer in peerGroups)
             (AppGroups.Contains(peer) ? AppGroups : BypassAppGroups).Remove(peer);
-        foreach (var name in removedNames)
+        foreach (var name in peerGroups.SelectMany(g => g.Apps).Select(a => a.ProcessName)
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
             ScrubRoutingForProcess(name);
-        if (SelectedAppGroup == group)
+        UpdateRecoveryProfile(group.Name, false);
+        if (SelectedAppGroup != null && peerGroups.Contains(SelectedAppGroup))
             SelectedAppGroup = AppGroups.FirstOrDefault();
-        if (SelectedBypassAppGroup == group)
+        if (SelectedBypassAppGroup != null && peerGroups.Contains(SelectedBypassAppGroup))
             SelectedBypassAppGroup = BypassAppGroups.FirstOrDefault();
         SaveSettings();
     }
@@ -464,7 +513,11 @@ public partial class MainWindowViewModel
             .Any(a => a.IsChecked && Match(a.ProcessName));
 
         if (!includeSurvives)
-            _settings.App.RoutingAppsInclude?.RemoveAll(Match);
+        {
+            if (IncludeEditorList.RemoveAll(Match) > 0)
+                UpdateUnavailableProfileExclusion(name, include: false);
+            _addedDuringRecovery?.RemoveWhere(Match);
+        }
         if (!excludeSurvives)
             _settings.App.RoutingAppsExclude?.RemoveAll(Match);
     }
@@ -503,6 +556,14 @@ public partial class MainWindowViewModel
         target.Apps.Add(newItem);
         newItem.IsChecked = true;
 
+        // Standalone bypass entries live in the bypass list. Named categories
+        // are shared and need their membership saved even before migration.
+        if (IsAppsListEditorExclude && PendingInclude != null && !target.IsCustomCategory)
+        {
+            SaveSettings();
+            return;
+        }
+
         var mirrorGroups = IsAppsListEditorExclude ? AppGroups : BypassAppGroups;
         var mirror = mirrorGroups.FirstOrDefault(g => g.Name.Equals(target.Name, StringComparison.OrdinalIgnoreCase));
         if (mirror == null)
@@ -517,6 +578,9 @@ public partial class MainWindowViewModel
         }
         if (!mirror.Apps.Any(a => a.ProcessName.Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
+            if (IsAppsListEditorExclude && !_profileCatalogComplete && mirror.IsCustomCategory && mirror.IsChecked &&
+                !IsAppCheckedInIncludeList(name))
+                UpdateUnavailableProfileExclusion(name, include: false, newBypassMember: true);
             mirror.Apps.Add(IsAppsListEditorExclude
                 ? CreateIncludeAppItem(name, legacyChecked: false, isCustom: true)
                 : CreateExcludeAppItem(name, legacyChecked: false, isCustom: true));
@@ -565,7 +629,8 @@ public partial class MainWindowViewModel
         if (includeCustom == null || bypassCustom == null) return false;
 
         var added = false;
-        if (!includeCustom.Apps.Any(a => a.ProcessName.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        if (_settings.App.RoutingAppsIncludeInitialized &&
+            !includeCustom.Apps.Any(a => a.ProcessName.Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
             includeCustom.Apps.Add(CreateIncludeAppItem(name, false, isCustom: true));
             added = true;
@@ -606,8 +671,7 @@ public partial class MainWindowViewModel
             return;
         }
 
-        var routed = _settings.App.RoutingAppsInclude ?? new List<string>();
-        if (routed.Any(e => string.Equals(e, exeName, StringComparison.OrdinalIgnoreCase)))
+        if (IsAppCheckedInIncludeList(exeName))
         {
             _logger.Information("[ShellAdd] {Exe} already routed — no-op", exeName);
             ShowRulesToast(IsRussian ? $"{exeName} уже в списке VPN" : $"{exeName} already routed");
@@ -639,9 +703,7 @@ public partial class MainWindowViewModel
             AppsListEditorMode = prevEditorMode;
         }
 
-        bool nowRouted = (_settings.App.RoutingAppsInclude ?? new List<string>())
-            .Any(e => string.Equals(e, exeName, StringComparison.OrdinalIgnoreCase));
-        if (!nowRouted)
+        if (!IsAppCheckedInIncludeList(exeName))
         {
             _logger.Warning("[ShellAdd] {Exe} did not end up routed (unexpected) — reporting failure", exeName);
             ShowRulesToast(IsRussian ? $"Не удалось добавить {exeName}" : $"Couldn't add {exeName}");
@@ -671,8 +733,7 @@ public partial class MainWindowViewModel
             return;
         }
 
-        var routed = _settings.App.RoutingAppsInclude ?? new List<string>();
-        bool wasRouted = routed.Any(e => string.Equals(e, exeName, StringComparison.OrdinalIgnoreCase));
+        bool wasRouted = IsAppCheckedInIncludeList(exeName);
 
         var matches = new List<(AppGroupViewModel Group, AppItemViewModel Item)>();
         foreach (var group in AppGroups)
@@ -687,7 +748,8 @@ public partial class MainWindowViewModel
         }
         bool removedItem = matches.Count > 0;
 
-        VPNRouter.Core.Services.RoutingAppListEditor.TryRemoveProcessName(_settings, exeName);
+        if (VPNRouter.Core.Services.RoutingAppListEditor.TryRemoveProcessName(_settings, exeName).Removed)
+            UpdateUnavailableProfileExclusion(exeName, include: false);
 
         SaveSettings();
 
@@ -710,7 +772,7 @@ public partial class MainWindowViewModel
         var customGroup = ActiveAppGroups.FirstOrDefault(g => g.Name == "Custom Apps");
         if (customGroup == null) return;
 
-        var toRemove = customGroup.Apps.Where(a => a.IsChecked).ToList();
+        var toRemove = customGroup.Apps.Where(a => a.IsCustom && a.IsChecked).ToList();
         foreach (var app in toRemove)
             RemoveCustomApp(app);
     }

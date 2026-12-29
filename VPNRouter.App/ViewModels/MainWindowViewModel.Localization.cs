@@ -204,6 +204,8 @@ public partial class MainWindowViewModel
     public string L_CustomConfigsEmptyTitle => Strings.CustomConfigsEmptyTitle;
     public string L_CustomConfigsEmptyHint => Strings.CustomConfigsEmptyHint;
     public string L_SmpMenuDiagnosticsSection => Strings.SmpMenuDiagnosticsSection;
+    public string L_SmpMenuAppSection => Strings.SmpMenuAppSection;
+    public string L_SmpMenuVersionHistory => Strings.SmpMenuVersionHistory;
     public string L_SmpMenuHealthCheck => Strings.SmpMenuHealthCheck;
     public string L_SmpMenuSetupWizard => Strings.SmpMenuSetupWizard;
     public string L_SmpHomeButton => Strings.SmpHomeButton;

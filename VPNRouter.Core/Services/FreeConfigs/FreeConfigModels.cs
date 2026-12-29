@@ -65,6 +65,10 @@ public sealed class FreeConfigEntry
 
     public DateTime? LastDeepVerifyAt { get; set; }
 
+    // All fields are values or immutable strings. A probe may change its
+    // measurements without changing the saved row while it awaits the network.
+    internal FreeConfigEntry CopyForRecheck() => (FreeConfigEntry)MemberwiseClone();
+
     internal void BeginDeepRecheck()
     {
         LastTestedAt = DateTime.UtcNow;

@@ -7,6 +7,9 @@ https://creativecommons.org/licenses/by/4.0/
 
 Decompressed CSV SHA-1: e2061015c43ec91c94a12191a6a613279eb94c0c
 Compressed CSV SHA-256: e5c8459d638a272ece7f4d7cfa49dce18d91b4f403f6940ba9249bf0db3781fd
-VPNRouter splits the sorted CSV by address family, omits unknown ZZ ranges,
-and packs each first address, last address and two ASCII country-code bytes
-in network byte order. Rebuild with tools/icons/pack-country-ranges.py.
+VPNRouter reformats the ranges as country transitions. Gaps and unknown
+ranges have code ZZ. IP2 tables have a header (IP2, address width in bytes,
+little-endian uint32 count), 65537 little-endian uint32 offsets indexed by
+the first two octets, then one column per remaining address octet in network
+order and a final column of paired ASCII country codes. Each gzip file covers
+one address family. Rebuild with tools/icons/pack-country-ranges.py.

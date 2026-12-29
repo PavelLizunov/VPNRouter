@@ -800,11 +800,12 @@ public partial class MainWindowViewModel
             catch (Exception ex) { _logger.Warning(ex, "[VM] Discord/Flowseal hosts reconcile failed (non-fatal)"); }
         }
 
-        GameFilterModeIndex = (int?)VPNRouter.Core.Services.ZapretActions.GetConfiguredGameFilterMode() ?? -1;
-        if (VPNRouter.Core.Services.ZapretUpdater.IsInstalled())
+        var filters = ZapretActions.ReadFilterSettings(ZapretEdition.V1);
+        GameFilterModeIndex = (int?)filters.Game ?? -1;
+        if (filters.Installed)
         {
-            IpSetModeIndex = (int)VPNRouter.Core.Services.ZapretActions.GetIpSetMode();
-            ZapretAutoUpdateCheck = VPNRouter.Core.Services.ZapretActions.IsAutoUpdateCheckEnabled();
+            IpSetModeIndex = (int)filters.IpSet;
+            ZapretAutoUpdateCheck = filters.AutoUpdate;
         }
         Zapret2Vm.LoadWindowsFilters();
 
@@ -1227,8 +1228,13 @@ public partial class MainWindowViewModel
         _settings.App.ActiveCustomConfig = active?.Name ?? "";
     }
 
-    private string EditorActiveProfile() => _appsLoaded
-        ? string.Join(",", AppGroups.Where(g => g.IsChecked && g.Name != "Custom Apps").Select(g => g.Name))
+    private bool HasDefaultAppGroups => AppGroups.Any(g => !g.IsCustomGroup && !g.IsCustomCategory);
+
+    private string CheckedProfileNames() =>
+        string.Join(",", AppGroups.Where(g => g.IsChecked && g.Name != "Custom Apps").Select(g => g.Name));
+
+    private string EditorActiveProfile() => _appsLoaded && _profileCatalogComplete && HasDefaultAppGroups
+        ? CheckedProfileNames()
         : _settings.ActiveProfile;
 
     private void ApplyAppSelectionToSettings()
@@ -1239,19 +1245,47 @@ public partial class MainWindowViewModel
 
             var customGroup = AppGroups.FirstOrDefault(g => g.Name == "Custom Apps");
             _settings.CustomApps = customGroup?.Apps
+                .Where(a => a.IsCustom)
                 .Select(a => a.ProcessName)
                 .ToList() ?? new();
 
-            var defaultGroupsCount = AppGroups.Count(g => g.Name != "Custom Apps" && !g.IsCustomCategory);
-            if (defaultGroupsCount > 0)
+            _settings.CategoryScannerCopies = null;
+            if (_addedDuringRecovery is { Count: > 0 })
             {
-                var customGroupApps = new Dictionary<string, List<string>>();
+                // The disconnect guard also reads active groups and CustomApps
+                // after migration. Keep a single choice from an inactive group
+                // visible to the scanner without enabling its siblings.
+                var active = (_settings.ActiveProfile ?? "").Split(',',
+                    StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                var known = _settings.CustomApps.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var group in AppGroups.Where(g => !g.IsCustomGroup))
+                {
+                    if (group.IsChecked && active.Contains(group.Name, StringComparer.OrdinalIgnoreCase)) continue;
+                    foreach (var app in group.Apps)
+                    {
+                        if (!_addedDuringRecovery.Contains(app.ProcessName) || !known.Add(app.ProcessName)) continue;
+                        _settings.CustomApps.Add(app.ProcessName);
+                        if (group.IsCustomCategory)
+                            (_settings.CategoryScannerCopies ??= []).Add(app.ProcessName);
+                    }
+                }
+            }
+
+            if (HasDefaultAppGroups)
+            {
+                // A missing group can still own custom additions. Replace
+                // only the groups visible in the editor until it recovers.
+                var customGroupApps = _profileCatalogComplete
+                    ? new Dictionary<string, List<string>>()
+                    : new Dictionary<string, List<string>>(_settings.CustomGroupApps);
                 foreach (var group in AppGroups)
                 {
                     if (group.Name == "Custom Apps" || group.IsCustomCategory) continue;
                     var extras = group.Apps.Where(a => a.IsCustom).Select(a => a.ProcessName).ToList();
                     if (extras.Count > 0)
                         customGroupApps[group.Name] = extras;
+                    else
+                        customGroupApps.Remove(group.Name);
                 }
                 _settings.CustomGroupApps = customGroupApps;
             }
@@ -1269,7 +1303,7 @@ public partial class MainWindowViewModel
             var sweepIsIncludeMode = !string.Equals(
                 _settings.App.RoutingAppsMode, "exclude",
                 StringComparison.OrdinalIgnoreCase);
-            if (sweepIsIncludeMode)
+            if (sweepIsIncludeMode && _profileCatalogComplete && HasDefaultAppGroups)
             {
                 var excluded = new List<string>();
                 var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

@@ -13,6 +13,11 @@ public class Profile
     [JsonPropertyName("processes")]
     public List<ProcessRule> Processes { get; set; } = new();
 
+    // Session only. A pattern or child can match a removed rule again on any scan.
+    internal HashSet<string>? ExcludedProcessNames { get; set; }
+    // Direct routes match exact process names, unlike legacy profile exclusions.
+    internal HashSet<string>? DirectProcessNames { get; set; }
+
     [JsonPropertyName("dns_mode")]
     public string DnsMode { get; set; } = "vpn_only";
 
@@ -28,4 +33,7 @@ public class ProfileCollection
 {
     [JsonPropertyName("profiles")]
     public List<Profile> Profiles { get; set; } = new();
+
+    // Session only. Restoring the original guard must not activate any group.
+    internal HashSet<string>? GuardedManualNames { get; set; }
 }

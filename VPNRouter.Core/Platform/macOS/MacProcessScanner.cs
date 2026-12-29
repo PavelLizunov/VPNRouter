@@ -19,17 +19,25 @@ public class MacProcessScanner : IProcessScanner
 
     public ScanResult ScanForProfile(Profile profile)
     {
-        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var found = ProcessScanner.NewScan(profile);
+        if (ProcessScanner.SeedScan(profile, found, StripExe))
+            ScanRunningProcesses(profile, found);
+        var result = ProcessScanner.FinishScan(profile, found);
 
+        _logger.Information("[MacProcessScanner] Resolved {Count} process names for profile '{Profile}'",
+            result.ProcessNames.Count, profile.Name);
+
+        return result;
+    }
+
+    private void ScanRunningProcesses(Profile profile, HashSet<string> found)
+    {
         var tree = BuildProcessTree();
 
-        var runningNames = new HashSet<string>(
-            tree.Names.Values, StringComparer.OrdinalIgnoreCase);
+        var runningNames = new HashSet<string>(tree.Names.Values, found.Comparer);
 
         foreach (var rule in profile.Processes)
         {
-            found.Add(StripExe(rule.Name));
-
             foreach (var pattern in rule.ScanPatterns)
             {
                 var strippedPattern = StripExe(pattern);
@@ -63,17 +71,6 @@ public class MacProcessScanner : IProcessScanner
                 }
             }
         }
-
-        var result = new ScanResult
-        {
-            ProcessNames = found.ToList(),
-            ScannedAt = DateTime.Now
-        };
-
-        _logger.Information("[MacProcessScanner] Resolved {Count} process names for profile '{Profile}'",
-            result.ProcessNames.Count, profile.Name);
-
-        return result;
     }
 
     private ProcessTree BuildProcessTree()

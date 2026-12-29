@@ -528,12 +528,13 @@ public partial class MainWindowViewModel
         var names = new List<string>();
 
 #if PLATFORM_WINDOWS
-        var zapretActuallyInstalled = ZapretUpdater.IsInstalled();
-        if (zapretActuallyInstalled)
+        var catalog = ZapretUpdater.ReadInstalledCatalog(ZapretEdition.V1);
+        var zapretActuallyInstalled = catalog != null;
+        if (catalog != null)
         {
-            _parsedStrategies = VPNRouter.Core.Services.ZapretUpdater.ParseStrategies();
+            _parsedStrategies = catalog.Strategies;
             names.AddRange(_parsedStrategies.Select(s => s.Name));
-            ZapretVersionText = VPNRouter.Core.Services.ZapretUpdater.GetLocalVersion() ?? "?";
+            ZapretVersionText = catalog.Version ?? "?";
         }
         else
         {

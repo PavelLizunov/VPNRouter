@@ -5,7 +5,8 @@ namespace VPNRouter.App.ViewModels.FreeConfigs;
 
 public partial class FreeConfigsPageViewModel
 {
-    private void TrimAndReclaim()
+    // Return true only if the trimmed list was successfully persisted.
+    private bool TrimAndReclaim()
     {
         try
         {
@@ -19,18 +20,19 @@ public partial class FreeConfigsPageViewModel
             if (freed <= 0)
             {
                 _logger.Debug("[FreeConfigs] TrimAndReclaim: nothing to trim ({n} entries kept)", afterCount);
-                return;
+                return false;
             }
 
             _logger.Information("[FreeConfigs] TrimAndReclaim: {before} → {after} entries ({freed} dropped)",
                 beforeCount, afterCount, freed);
 
+            var saved = false;
             try
             {
                 var file = _aggregator.Cache.Load();
                 file.Configs = _allConfigs;
                 file.LastAggregatedAt = DateTime.UtcNow;
-                _aggregator.Cache.Save(file);
+                saved = _aggregator.Cache.TrySave(file);
             }
             catch (Exception ex)
             {
@@ -38,10 +40,12 @@ public partial class FreeConfigsPageViewModel
             }
 
             ReclaimPostSearchMemory();
+            return saved;
         }
         catch (Exception ex)
         {
             _logger.Warning(ex, "[FreeConfigs] TrimAndReclaim threw — skipping");
+            return false;
         }
     }
 
@@ -55,8 +59,8 @@ public partial class FreeConfigsPageViewModel
 
         try
         {
-            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
-            GC.WaitForPendingFinalizers();
+            // Search completion runs on the UI thread. Reclaim the pool without
+            // waiting for unrelated finalizers or blocking on a second pass.
             GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
         }
         catch { }

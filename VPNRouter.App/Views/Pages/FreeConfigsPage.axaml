@@ -59,7 +59,16 @@
             <Setter Property="Foreground" Value="{DynamicResource PillNeutralFgBrush}"/>
         </Style>
 
-        <Style Selector="UserControl.narrow TextBlock.col-aux">
+        <Style Selector="ListBox#ConfigsList ListBoxItem, ListBox#SavedConfigsList ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="0,5"/>
+        </Style>
+        <Style Selector="TextBlock.col-aux">
+            <Setter Property="Width" Value="68"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+        </Style>
+        <Style Selector=":is(UserControl).narrow TextBlock.col-aux">
             <Setter Property="IsVisible" Value="False"/>
         </Style>
     </UserControl.Styles>
@@ -213,7 +222,7 @@
                         <Grid IsVisible="{Binding FreeConfigsVm.IsListVisible}"
                               RowDefinitions="Auto,*">
                             <Grid Grid.Row="0" Background="{DynamicResource SurfaceSunkenBrush}"
-                                  ColumnDefinitions="44,*,80,80,72" Height="22">
+                                  ColumnDefinitions="44,*,80,Auto,Auto" Height="22">
                                 <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Column="0" Text="{Binding L_FcColCountry}"
                                            FontWeight="SemiBold" FontSize="9"
                                            VerticalAlignment="Center" HorizontalAlignment="Center"/>
@@ -223,7 +232,7 @@
                                 <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Column="2" Text="{Binding L_FcColLatency}"
                                            FontWeight="SemiBold" FontSize="9"
                                            VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,4,0"/>
-                                <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Column="3" Classes="col-aux" Text="{Binding L_FcColBandwidth}"
+                                <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Column="3" Classes="col-aux" TextAlignment="Right" Text="{Binding L_FcColBandwidth}"
                                            FontWeight="SemiBold" FontSize="9"
                                            VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,4,0"/>
                                 <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Column="4" Classes="col-aux" Text="{Binding L_FcColTransport}"
@@ -233,7 +242,7 @@
                             <ListBox Grid.Row="1"
                                      x:Name="ConfigsList"
                                      ItemsSource="{Binding FreeConfigsVm.DisplayedConfigs}"
-                                     SelectedItem="{Binding FreeConfigsVm.SelectedItem}"
+                                     SelectedItem="{Binding FreeConfigsVm.SelectedSearchItem, Mode=TwoWay}"
                                      DoubleTapped="ConfigsList_DoubleTapped"
                                      BorderThickness="0"
                                      Background="Transparent"
@@ -246,12 +255,17 @@
                                 </ListBox.ItemsPanel>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate DataType="fcvm:FreeConfigItemViewModel">
-                                        <Grid ColumnDefinitions="44,*,80,80,72" Height="22">
-                                            <TextBlock Grid.Column="0" icons:PictogramText.Icons="globe" icons:PictogramText.Text="{Binding CountryDisplay}"
-                                                       FontFamily="{DynamicResource EmojiFlagFont}, $Default"
-                                                       FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        <Grid ColumnDefinitions="44,*,80,Auto,Auto" Height="22">
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="3"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Image Source="{Binding CountryFlag}" Width="16" Height="12" Stretch="Uniform"
+                                                       IsVisible="{Binding $self.Source, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                       AutomationProperties.Name="{Binding CountryCode}"/>
+                                                <TextBlock Text="{Binding CountryCode}" FontSize="10" VerticalAlignment="Center"
+                                                           MaxWidth="24" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
                                             <TextBlock Grid.Column="1" Text="{Binding Endpoint}"
-                                                       MinWidth="110"
+                                                       ToolTip.Tip="{Binding Endpoint}"
                                                        FontSize="10" VerticalAlignment="Center" Margin="8,0,0,0"
                                                        TextTrimming="CharacterEllipsis"/>
                                             <Border Grid.Column="2" Classes="latency-badge"
@@ -262,7 +276,7 @@
                                                     Classes.badge-neutral="{Binding IsNeutral}">
                                                 <TextBlock icons:PictogramText.Icons="verified,check" icons:PictogramText.Text="{Binding LatencyDisplay}"/>
                                             </Border>
-                                            <TextBlock Grid.Column="3" Classes="col-aux" Text="{Binding BandwidthDisplay}"
+                                            <TextBlock Grid.Column="3" Classes="col-aux" TextAlignment="Right" Text="{Binding BandwidthDisplay}"
                                                        icons:PictogramText.Tip="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_FcSpeedColumnTooltip}"
                                                        FontSize="9" Opacity="0.75" FontWeight="SemiBold"
                                                        VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,4,0"/>
@@ -319,7 +333,7 @@
                             Foreground="{DynamicResource DangerSolidBrush}"/>
                 </Grid>
 
-                <Grid Grid.Row="1" ColumnDefinitions="44,*,72,72,68,52" Height="22"
+                <Grid Grid.Row="1" ColumnDefinitions="44,*,72,Auto,Auto,52" Height="22"
                       Background="{DynamicResource SurfaceSunkenBrush}"
                       IsVisible="{Binding !FreeConfigsVm.IsSavedEmpty}">
                     <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Column="0" Text="{Binding L_FcColCountry}"
@@ -331,7 +345,7 @@
                     <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Column="2" Text="{Binding L_FcColLatency}"
                                FontWeight="SemiBold" FontSize="9"
                                VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,4,0"/>
-                    <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Column="3" Classes="col-aux" Text="{Binding L_FcColBandwidth}"
+                    <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Column="3" Classes="col-aux" TextAlignment="Right" Text="{Binding L_FcColBandwidth}"
                                FontWeight="SemiBold" FontSize="9"
                                VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,4,0"/>
                     <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Column="4" Classes="col-aux" Text="{Binding L_FcSavedColStatus}"
@@ -348,7 +362,7 @@
                         <ListBox x:Name="SavedConfigsList"
                                  IsVisible="{Binding !FreeConfigsVm.IsSavedEmpty}"
                                  ItemsSource="{Binding FreeConfigsVm.DisplayedSavedConfigs}"
-                                 SelectedItem="{Binding FreeConfigsVm.SelectedItem}"
+                                 SelectedItem="{Binding FreeConfigsVm.SelectedSavedItem, Mode=TwoWay}"
                                  DoubleTapped="ConfigsList_DoubleTapped"
                                  BorderThickness="0"
                                  Background="Transparent"
@@ -361,12 +375,17 @@
                             </ListBox.ItemsPanel>
                             <ListBox.ItemTemplate>
                                 <DataTemplate DataType="fcvm:FreeConfigItemViewModel">
-                                    <Grid ColumnDefinitions="44,*,72,72,68,52" Height="22">
-                                        <TextBlock Grid.Column="0" icons:PictogramText.Icons="globe" icons:PictogramText.Text="{Binding CountryDisplay}"
-                                                   FontFamily="{DynamicResource EmojiFlagFont}, $Default"
-                                                   FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                    <Grid ColumnDefinitions="44,*,72,Auto,Auto,52" Height="22">
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="3"
+                                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Image Source="{Binding CountryFlag}" Width="16" Height="12" Stretch="Uniform"
+                                                   IsVisible="{Binding $self.Source, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                   AutomationProperties.Name="{Binding CountryCode}"/>
+                                            <TextBlock Text="{Binding CountryCode}" FontSize="10" VerticalAlignment="Center"
+                                                       MaxWidth="24" TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
                                         <TextBlock Grid.Column="1" Text="{Binding Endpoint}"
-                                                   MinWidth="110"
+                                                   ToolTip.Tip="{Binding Endpoint}"
                                                    Opacity="{Binding OpacityValue}"
                                                    FontSize="10" VerticalAlignment="Center" Margin="8,0,0,0"
                                                    TextTrimming="CharacterEllipsis"/>
@@ -378,7 +397,7 @@
                                                 Classes.badge-neutral="{Binding IsNeutral}">
                                             <TextBlock icons:PictogramText.Icons="verified,check" icons:PictogramText.Text="{Binding LatencyDisplay}"/>
                                         </Border>
-                                        <TextBlock Grid.Column="3" Classes="col-aux" Text="{Binding BandwidthDisplay}"
+                                        <TextBlock Grid.Column="3" Classes="col-aux" TextAlignment="Right" Text="{Binding BandwidthDisplay}"
                                                    icons:PictogramText.Tip="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_FcSpeedColumnTooltip}"
                                                    FontSize="9" Opacity="0.85" FontWeight="SemiBold"
                                                    VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,4,0"/>

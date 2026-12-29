@@ -40,6 +40,27 @@ public class AppSettings
     [YamlMember(Alias = "custom_apps")]
     public List<string> CustomApps { get; set; } = new();
 
+    // Entries copied from inactive categories into CustomApps for the
+    // legacy scanner. They do not represent a second, independent choice.
+    [YamlMember(Alias = "category_scanner_copies", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? CategoryScannerCopies { get; set; }
+
+    // An older editor may have removed a category without clearing its marker.
+    internal HashSet<string>? CurrentCategoryScannerCopies()
+    {
+        if (CategoryScannerCopies is not { Count: > 0 } copies) return null;
+        var members = (CustomCategories ?? []).Where(c => !string.IsNullOrWhiteSpace(c?.Name))
+            .SelectMany(c => c.Apps ?? []).Where(n => !string.IsNullOrWhiteSpace(n));
+        return copies.Intersect(members, StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    // Only while the desktop catalog is incomplete. A service may read a
+    // different source, so the surviving rules must cross the YAML boundary.
+    [YamlMember(Alias = "catalog_fallback", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<CatalogGroupFallback>? CatalogFallback { get; set; }
+
     [YamlMember(Alias = "custom_group_apps")]
     public Dictionary<string, List<string>> CustomGroupApps { get; set; } = new();
 
@@ -52,4 +73,11 @@ public class AppSettings
     [YamlMember(Alias = "update")]
     public UpdateSettings Update { get; set; } = new();
 
+}
+
+public sealed class CatalogGroupFallback
+{
+    public string Name { get; set; } = string.Empty;
+    public List<string> Processes { get; set; } = [];
+    public bool BlockOnVpnFail { get; set; }
 }

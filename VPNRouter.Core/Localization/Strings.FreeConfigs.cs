@@ -237,6 +237,12 @@ public static partial class Strings
         : "Public VLESS configs. Tests: TCP + TLS handshake with cert validation. ✓ = server alive and TLS-valid.";
     public static string FcStatusEmpty        => Ru ? "Конфигов пока нет." : "No configs yet.";
     public static string FcStatusCancelled    => Ru ? "Отменено" : "Cancelled";
+    public static string FcSavedReadFailed => Ru
+        ? "Не удалось открыть сохранённые серверы. Повторите поиск."
+        : "Could not open the saved servers. Try searching again.";
+    public static string FcSavedWriteFailed => Ru
+        ? "Не удалось сохранить список серверов. Изменения видны только в этом окне."
+        : "Could not save the server list. Changes are visible only in this window.";
     public static string FcStatusApplyFailed  => Ru ? "Не удалось подключиться" : "Apply failed";
     public static string FcStatusCacheAge(string age) => Ru
         ? $"Обновлено {age}"
