@@ -386,8 +386,10 @@ public partial class MainWindowViewModel
     private void ToggleLanguage()
     {
         _logger.Information("[VM] ToggleLanguage → {Lang}", IsRussian ? "en" : "ru");
+        var selectionUnavailable = SmpErrorText == Core.Localization.Strings.SmpSelectionUnavailable;
         IsRussian = !IsRussian;
         Strings.Lang = IsRussian ? "ru" : "en";
+        if (selectionUnavailable) SmpErrorText = Core.Localization.Strings.SmpSelectionUnavailable;
         SaveSettings();
         RefreshLocalization();
         RefreshL10nProxies();
@@ -869,6 +871,7 @@ public partial class MainWindowViewModel
             _logger.Information("[VM] Migrated legacy subscription_url → Subscriptions[0]");
         }
 
+        SubscriptionServerPreference.PreserveManualAwg(_settings);
         Subscriptions.Clear();
         foreach (var entry in _settings.App.Subscriptions)
             Subscriptions.Add(CreateSubscriptionView(entry));
@@ -1108,6 +1111,7 @@ public partial class MainWindowViewModel
         // so a saved link cannot be interpreted as an explicit source switch on Connect.
         if (activeSub != null || (SimpleServerPreference == null && !preserveRetired))
         {
+            _settings.App.ActiveSubscriptionSuggested = SimpleServerPreference == null && activeSub?.SourceEntry.Awg != null;
             _settings.App.ActiveSubscriptionServer = activeSub?.Name ?? "";
             _settings.App.ActiveSubscriptionId = activeSub?.SubscriptionId;
             _settings.App.ActiveSubscriptionRow = activeSub?.SubscriptionId != null ? SubscriptionEntry.RowKey(activeSub.SourceEntry) : null;

@@ -32,6 +32,44 @@ public sealed record SubscriptionServerPreference
             ? app.SubscriptionPreference
             : null;
 
+    // Resolve old manual selections against the cache that the user saw, before replacing it.
+    // A name alone cannot disambiguate AWG peers, even across protocols or subscriptions.
+    internal static void PreserveManualAwg(AppSettings settings)
+    {
+        var app = settings.App;
+        if (app.SubscriptionPreference != null || app.ActiveSubscriptionSuggested || settings.Vless.AutoSelectBestServer ||
+            !string.Equals(app.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase) ||
+            (string.IsNullOrEmpty(app.ActiveSubscriptionServer) && app.ActiveSubscriptionRow == null) ||
+            VlessServersResolver.HasRetiredSubscriptionSelection(app, settings.Vless.ActiveServer)) return;
+
+        var pool = app.Subscriptions
+            .Where(feed => string.IsNullOrEmpty(app.ActiveSubscriptionId) ? feed.Enabled : feed.Id == app.ActiveSubscriptionId)
+            .SelectMany(feed => feed.Servers, (feed, row) => (Feed: feed, Row: row));
+        var matches = pool.Where(item =>
+            string.Equals(item.Row.Name, app.ActiveSubscriptionServer, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (app.ActiveSubscriptionRow is { } key)
+        {
+            // Row keys already include the name. Older clients can leave its separate copy stale.
+            var exact = pool.Where(item => item.Row.Awg != null && SubscriptionEntry.RowKey(item.Row) == key).ToList();
+            if (exact.Count == 0)
+            {
+                if (!matches.Any(item => item.Row.Awg != null) ||
+                    matches.Any(item => SubscriptionEntry.RowKey(item.Row) == key)) return;
+            }
+            matches = exact;
+        }
+        else if (!matches.Any(item => item.Row.Awg != null)) return;
+
+        // Retain the source even for a name-only tie. Reopening the same link must not reset it.
+        var source = matches.Count > 0 && matches.All(item => item.Feed == matches[0].Feed)
+            ? matches[0].Feed.Id : app.ActiveSubscriptionId;
+        app.SubscriptionPreference = new()
+        {
+            FeedId = source,
+            RowKey = matches.Count == 1 ? SubscriptionEntry.RowKey(matches[0].Row) : app.ActiveSubscriptionRow
+        };
+    }
+
     internal IEnumerable<(SubscriptionEntry Feed, VlessServerEntry Server)> Candidates(IEnumerable<SubscriptionEntry> subscriptions)
     {
         var category = GetCategory();

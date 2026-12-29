@@ -254,6 +254,30 @@ public class AwgConfig
     [YamlMember(Alias = "random_trailers")] public bool RandomTrailers { get; set; }
     [YamlMember(Alias = "disable_cookies")] public bool DisableCookies { get; set; }
 
+    // Older settings always wrote both flags, even when the source omitted them.
+    // Keep their serialized defaults (and pinned row keys) and mark only explicit negatives.
+    [YamlMember(Alias = "random_trailers_explicit_false", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RandomTrailersExplicitFalse { get; set; }
+
+    [YamlMember(Alias = "disable_cookies_explicit_false", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DisableCookiesExplicitFalse { get; set; }
+
+    [YamlIgnore, JsonIgnore]
+    internal bool? RandomTrailersOption
+    {
+        get => RandomTrailers ? true : RandomTrailersExplicitFalse ? false : null;
+        set { RandomTrailers = value is true; RandomTrailersExplicitFalse = value is false; }
+    }
+
+    [YamlIgnore, JsonIgnore]
+    internal bool? DisableCookiesOption
+    {
+        get => DisableCookies ? true : DisableCookiesExplicitFalse ? false : null;
+        set { DisableCookies = value is true; DisableCookiesExplicitFalse = value is false; }
+    }
+
     internal const int MaxJunkPacketCount = 128;
     internal const int MaxJunkPacketSize = 65507;
 

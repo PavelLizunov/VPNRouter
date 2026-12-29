@@ -78,7 +78,11 @@ public static class ServerHealthStore
     private static string StorePath => Path.Combine(AppPaths.CacheDir, "server_health.json");
 
     public static string KeyFor(VlessServerEntry entry)
-        => $"{entry.Server}:{entry.Port}:{(entry.Protocol ?? "vless").Trim().ToLowerInvariant()}";
+    {
+        var endpoint = $"{entry.Server}:{entry.Port}:{(entry.Protocol ?? "vless").Trim().ToLowerInvariant()}";
+        // One socket can serve multiple AWG profiles. A verdict only covers the tested profile.
+        return entry.Awg == null ? endpoint : $"{endpoint}:{SubscriptionEntry.OutboundKey(entry)}";
+    }
 
     public static void Record(VlessServerEntry entry, ServerHealthVerdict verdict,
         DateTimeOffset? now = null, string? providerKey = null)

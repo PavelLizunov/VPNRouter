@@ -51,8 +51,9 @@ public partial class MainWindowViewModel
             var entries = enabled.SelectMany(s => s.UnderlyingEntry.Servers).Where(row => !row.IsRetiredDnsTunnel());
             var preserveRetired = previous == null &&
                 VlessServersResolver.HasRetiredSubscriptionSelection(_settings.App, _settings.Vless.ActiveServer);
-            var selected = SubscriptionRefreshDiff.FindRegisteredServer(source?.UnderlyingEntry, entries, name, key,
-                previous?.SourceEntry, SelectedSubscriptionRoute()?.Route);
+            var selected = SimpleServerPreference != null ? null :
+                SubscriptionRefreshDiff.FindRegisteredServer(source?.UnderlyingEntry, entries, name, key,
+                    previous?.SourceEntry, SelectedSubscriptionRoute()?.Route);
             if (SimpleServerPreference == null && selected == null && IsSubscribeConfig(_settings.App.ConfigMode) && source != null &&
                 SubscriptionChainSelection.RequiresMatchingSuccessor(previous?.SourceEntry))
             {
@@ -349,7 +350,7 @@ public partial class MainWindowViewModel
 
         var selectableAfter = SmpSelectableServerCount;
         var routeChanged = sameSelection && previousRoute != null && previousRoute != SelectedSubscriptionRoute();
-        var willReconnect = routeChanged && !_deferSubscriptionRefreshApply &&
+        var willReconnect = routeChanged && !MissingManualSubscriptionServer && !_deferSubscriptionRefreshApply &&
             generation == _connectionGeneration && IsConnected && IsSubscribeConfig(_settings.App.ConfigMode) &&
             !IsConnecting && !IsApplying && !_isReconnecting;
 

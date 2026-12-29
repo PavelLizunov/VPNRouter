@@ -325,6 +325,9 @@ public partial class MainWindowViewModel
     internal SubscriptionServerPreference? SimpleServerPreference =>
         SubscriptionServerPreference.For(_settings.App);
 
+    private bool MissingManualSubscriptionServer =>
+        SelectedSubscriptionServer == null && SimpleServerPreference?.IsManualPin() == true;
+
     internal bool AutoPickSelected => SimpleServerPreference?.IsAutomatic() == true;
 
     private readonly record struct VerifiedHomePick(
@@ -1286,6 +1289,7 @@ public partial class MainWindowViewModel
                 var rowKey = SubscriptionEntry.RowKey(chosen);
                 submitted.App.ActiveSubscriptionId = source.Id;
                 submitted.App.ActiveSubscriptionRow = rowKey;
+                submitted.App.ActiveSubscriptionSuggested = preference == null && !automatic && chosen.Awg != null;
                 submitted.App.ActiveSubscriptionServer = submitted.Vless.ActiveServer = chosen.Name;
                 var automaticPreference = automatic
                     ? new SubscriptionServerPreference { Automatic = true, FeedId = source.Id, RowKey = rowKey }
@@ -1933,6 +1937,7 @@ public partial class MainWindowViewModel
                 : Strings.SmpStatusConnectingHint;
             if (IsApplying) return Strings.SmpStatusApplyingHint;
             if (HasConnectionAlert) return _lastConnectionAlert!.TrimStart('\u26A0', '\uFE0F', ' ').Trim();
+            if (MissingManualSubscriptionServer) return Core.Localization.Strings.SmpSelectionUnavailable;
             if (SmpNeedsConfig) return Strings.SmpHeroAddConfigHint;
             return SimpleStatusDescription;
         }

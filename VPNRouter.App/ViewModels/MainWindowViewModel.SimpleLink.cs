@@ -203,6 +203,7 @@ public partial class MainWindowViewModel
 
         app.ConfigMode = "subscribe";
         app.ActiveSubscriptionId = feed.Id;
+        app.ActiveSubscriptionSuggested = app.SubscriptionPreference == null && selected?.Awg != null;
         app.ActiveSubscriptionServer = selected?.Name ?? string.Empty;
         app.ActiveSubscriptionRow = selected == null ? (keepSelection ? preference?.RowKey : null) : SubscriptionEntry.RowKey(selected);
     }

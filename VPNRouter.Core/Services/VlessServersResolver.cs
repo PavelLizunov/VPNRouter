@@ -22,6 +22,7 @@ public static class VlessServersResolver
         var isGenerated = configMode.Equals("generated", StringComparison.OrdinalIgnoreCase);
 
         DualStackRoutes.Normalize(settings);
+        SubscriptionServerPreference.PreserveManualAwg(settings);
         var subscriptionAggregated = (settings.App.Subscriptions ?? new())
             .Where(s => s != null && s.Enabled && s.Servers != null)
             .SelectMany(s => s.Servers)
