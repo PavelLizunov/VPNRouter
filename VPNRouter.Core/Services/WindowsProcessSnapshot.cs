@@ -1,6 +1,8 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -9,11 +11,19 @@ namespace VPNRouter.Core.Services;
 /// <summary>
 /// Lightweight Windows process snapshot backed by <c>CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)</c>.
 /// Avoids <c>Process.GetProcesses*</c> thread enumeration (<c>NtQuerySystemInformation</c>) and WMI RPC
-/// overhead while preserving exact executable names, PIDs and parent-PID relationships.
+/// overhead while preserving exact executable names, PIDs, live-process identity verification, and
+/// parent-PID relationships.
 /// </summary>
 internal static class WindowsProcessSnapshot
 {
     internal readonly record struct Entry(int Pid, int ParentPid, string ExeFile);
+
+    internal enum ProcessIdentityCheck
+    {
+        MatchedAlive,
+        NotMatchingOrGone,
+        AccessDeniedUnverified,
+    }
 
     private const uint Th32csSnapProcess = 0x00000002;
     private static readonly IntPtr InvalidHandleValue = new(-1);
@@ -49,20 +59,115 @@ internal static class WindowsProcessSnapshot
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseHandle(IntPtr hObject);
 
-    internal static bool MatchesName(string exeFile, string processName)
+    /// <summary>
+    /// Matches a Toolhelp32 executable name against a .NET <see cref="Process.ProcessName"/> target
+    /// (stripping one trailing <c>.exe</c> from <paramref name="exeFile"/> only, matching
+    /// <see cref="Process.GetProcessesByName(string)"/> semantics for names both with and without <c>.exe</c>).
+    /// </summary>
+    internal static bool MatchesProcessName(string exeFile, string processName)
     {
         if (string.IsNullOrEmpty(exeFile) || string.IsNullOrEmpty(processName))
             return false;
 
-        var exeSpan = StripExeSuffix(exeFile.AsSpan());
-        var targetSpan = StripExeSuffix(processName.AsSpan());
-        return exeSpan.Equals(targetSpan, StringComparison.OrdinalIgnoreCase);
+        var exeSpan = StripSingleExeSuffix(exeFile.AsSpan());
+        return exeSpan.Equals(processName.AsSpan(), StringComparison.OrdinalIgnoreCase);
     }
 
-    private static ReadOnlySpan<char> StripExeSuffix(ReadOnlySpan<char> name) =>
+    /// <summary>
+    /// Normalizes a Toolhelp32 executable name to match .NET's <c>Process.ProcessName + ".exe"</c>
+    /// (stripping any trailing <c>.exe</c>/<c>.EXE</c> and appending lowercase <c>.exe</c>).
+    /// </summary>
+    internal static string NormalizeToExeName(string exeFile)
+    {
+        var stem = StripSingleExeSuffix(exeFile.AsSpan());
+        if (exeFile.EndsWith(".exe", StringComparison.Ordinal))
+            return exeFile;
+        return string.Concat(stem, ".exe");
+    }
+
+    private static ReadOnlySpan<char> StripSingleExeSuffix(ReadOnlySpan<char> name) =>
         name.EndsWith(".exe".AsSpan(), StringComparison.OrdinalIgnoreCase)
             ? name[..^4]
             : name;
+
+    /// <summary>
+    /// Verifies that an opened <see cref="Process"/> is still alive and still matches
+    /// <paramref name="expectedProcessName"/>, pinning the OS process handle before reading the
+    /// name so Windows cannot reuse the PID between checks.
+    /// </summary>
+    internal static ProcessIdentityCheck VerifyProcessIdentity(Process process, string expectedProcessName) =>
+        VerifyProcessIdentity(() => process.HasExited, () => process.ProcessName, expectedProcessName);
+
+    internal static ProcessIdentityCheck VerifyPidIdentity(int pid, string expectedProcessName)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return VerifyProcessIdentity(p, expectedProcessName);
+        }
+        catch (ArgumentException) { return ProcessIdentityCheck.NotMatchingOrGone; }
+        catch (InvalidOperationException) { return ProcessIdentityCheck.NotMatchingOrGone; }
+        catch (Win32Exception) { return ProcessIdentityCheck.AccessDeniedUnverified; }
+    }
+
+    internal static ProcessIdentityCheck VerifyProcessIdentity(
+        Func<bool> checkHasExited,
+        Func<string> readProcessName,
+        string expectedProcessName)
+    {
+        bool accessDeniedOnExit = false;
+        try
+        {
+            if (checkHasExited())
+                return ProcessIdentityCheck.NotMatchingOrGone;
+        }
+        catch (InvalidOperationException)
+        {
+            return ProcessIdentityCheck.NotMatchingOrGone;
+        }
+        catch (Win32Exception)
+        {
+            // Windows may deny PROCESS_QUERY_LIMITED_INFORMATION for a live protected process.
+            // Still verify ProcessName below before treating it as a match.
+            accessDeniedOnExit = true;
+        }
+
+        string actualName;
+        try
+        {
+            actualName = readProcessName();
+        }
+        catch (InvalidOperationException)
+        {
+            return ProcessIdentityCheck.NotMatchingOrGone;
+        }
+        catch (Win32Exception)
+        {
+            return ProcessIdentityCheck.AccessDeniedUnverified;
+        }
+
+        if (!string.Equals(actualName, expectedProcessName, StringComparison.OrdinalIgnoreCase))
+            return ProcessIdentityCheck.NotMatchingOrGone;
+
+        if (!accessDeniedOnExit)
+        {
+            try
+            {
+                if (checkHasExited())
+                    return ProcessIdentityCheck.NotMatchingOrGone;
+            }
+            catch (InvalidOperationException)
+            {
+                return ProcessIdentityCheck.NotMatchingOrGone;
+            }
+            catch (Win32Exception)
+            {
+                // Name already matched a live process; status access denied preserves live status.
+            }
+        }
+
+        return ProcessIdentityCheck.MatchedAlive;
+    }
 
     internal static IEnumerable<string> CollectDescendantNames(
         HashSet<int> rootPids,
@@ -89,7 +194,7 @@ internal static class WindowsProcessSnapshot
         var visited = new HashSet<int>();
         var queue = new Queue<int>();
         foreach (var root in rootPids)
-            if (visited.Add(root))
+            if (root > 0 && visited.Add(root))
                 queue.Enqueue(root);
 
         while (queue.Count > 0)

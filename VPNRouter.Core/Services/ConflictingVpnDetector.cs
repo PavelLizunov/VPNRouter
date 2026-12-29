@@ -95,9 +95,11 @@ public static class ConflictingVpnDetector
         var matchedEntries = new List<(string TargetName, int Pid)>();
         if (WindowsProcessSnapshot.TryEnumerate(entry =>
             {
+                if (entry.Pid <= 0)
+                    return true;
                 foreach (var name in names)
                 {
-                    if (WindowsProcessSnapshot.MatchesName(entry.ExeFile, name))
+                    if (WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, name))
                     {
                         matchedEntries.Add((name, entry.Pid));
                         break;
@@ -106,15 +108,27 @@ public static class ConflictingVpnDetector
                 return true;
             }))
         {
+            HashSet<string>? unverifiedNames = null;
+            HashSet<int>? seenPids = null;
             foreach (var (name, pid) in matchedEntries)
             {
                 try
                 {
                     using var p = Process.GetProcessById(pid);
+                    var identity = WindowsProcessSnapshot.VerifyProcessIdentity(p, name);
+                    if (identity == WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone)
+                        continue;
+                    if (identity == WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified)
+                    {
+                        (unverifiedNames ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(name);
+                        continue;
+                    }
+
                     string fullPath = "";
                     try { fullPath = p.MainModule?.FileName ?? ""; }
                     catch { }
 
+                    (seenPids ??= new HashSet<int>()).Add(pid);
                     matches.Add(new ConflictingProcessInfo(
                         ProcessName: name,
                         Pid: pid,
@@ -134,9 +148,24 @@ public static class ConflictingVpnDetector
                         "[{LogTag}] Probe failed for {Name} (PID {Pid}) — skipping", logTag, name, pid);
                 }
             }
+
+            if (unverifiedNames != null)
+                DetectByNamesManaged(unverifiedNames, logTag, logger, matches, seenPids);
+
             return matches;
         }
 
+        DetectByNamesManaged(names, logTag, logger, matches, seenPids: null);
+        return matches;
+    }
+
+    private static void DetectByNamesManaged(
+        IEnumerable<string> names,
+        string logTag,
+        ILogger? logger,
+        List<ConflictingProcessInfo> matches,
+        HashSet<int>? seenPids)
+    {
         foreach (var name in names)
         {
             Process[]? procs = null;
@@ -145,6 +174,9 @@ public static class ConflictingVpnDetector
                 procs = Process.GetProcessesByName(name);
                 foreach (var p in procs)
                 {
+                    if (seenPids != null && !seenPids.Add(p.Id))
+                        continue;
+
                     string fullPath = "";
                     try { fullPath = p.MainModule?.FileName ?? ""; }
                     catch { }
@@ -170,8 +202,6 @@ public static class ConflictingVpnDetector
                     foreach (var p in procs) p.Dispose();
             }
         }
-
-        return matches;
     }
 }
 

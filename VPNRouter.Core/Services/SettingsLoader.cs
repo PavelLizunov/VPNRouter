@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
+using YamlDotNet.RepresentationModel;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 using VPNRouter.Core.Models;
@@ -294,6 +295,8 @@ public static class SettingsLoader
 
         public ParsingEvent? Current { get; private set; }
         public InvalidDataException? ValidationFailure { get; private set; }
+        public bool RequiresCompatibilityFallback { get; private set; }
+        public bool ReachedStreamEnd { get; private set; }
 
         public bool MoveNext()
         {
@@ -363,8 +366,11 @@ public static class SettingsLoader
             switch (ev)
             {
                 case StreamStart:
-                case StreamEnd:
                 case Comment:
+                    return;
+
+                case StreamEnd:
+                    ReachedStreamEnd = true;
                     return;
 
                 case DocumentStart:
@@ -389,6 +395,10 @@ public static class SettingsLoader
             }
             else if (ev is AnchorAlias alias)
             {
+                // Aliases (especially as mapping keys or root keys) are rare in config.yaml;
+                // defer to the exact YamlStream compatibility path so alias key resolution,
+                // duplicate detection, and KnownRootKeys checks match baseline identically.
+                RequiresCompatibilityFallback = true;
                 if (_definedAnchors == null || !_definedAnchors.Contains(alias.Value.Value))
                     throw Fail(new InvalidDataException(
                         $"config.yaml is not valid YAML: Anchor '{alias.Value}' not found."));
@@ -442,11 +452,13 @@ public static class SettingsLoader
                             break;
 
                         case AnchorAlias:
+                            RequiresCompatibilityFallback = true;
                             top.ExpectingKey = false;
                             _frames[topIdx] = top;
                             break;
 
                         case MappingStart:
+                            RequiresCompatibilityFallback = true;
                             top.ExpectingKey = false;
                             top.CompletingComplexKey = true;
                             _frames[topIdx] = top;
@@ -454,6 +466,7 @@ public static class SettingsLoader
                             break;
 
                         case SequenceStart:
+                            RequiresCompatibilityFallback = true;
                             top.ExpectingKey = false;
                             top.CompletingComplexKey = true;
                             _frames[topIdx] = top;
@@ -533,7 +546,7 @@ public static class SettingsLoader
         }
     }
 
-    private static AppSettings ReadValidatedSettings(string yaml)
+    internal static AppSettings ReadValidatedSettings(string yaml)
     {
         if (string.IsNullOrWhiteSpace(yaml)) return Deserialize(yaml);
         using var reader = new StringReader(yaml);
@@ -545,14 +558,61 @@ public static class SettingsLoader
             // Validate any remaining tokens or trailing documents through StreamEnd.
             while (parser.MoveNext()) { }
         }
-        catch (InvalidDataException) { throw; }
-        catch
+        catch (InvalidDataException)
         {
-            if (parser.ValidationFailure != null)
-                ExceptionDispatchInfo.Capture(parser.ValidationFailure).Throw();
+            if (parser.RequiresCompatibilityFallback)
+                return ReadValidatedSettingsWithDom(yaml);
             throw;
         }
+        catch
+        {
+            if (parser.ValidationFailure != null && !parser.RequiresCompatibilityFallback)
+                ExceptionDispatchInfo.Capture(parser.ValidationFailure).Throw();
+            // Aliases, complex mapping keys, or deserialization errors encountered before StreamEnd
+            // defer to the exact baseline YamlStream validation path so structural/duplicate-key
+            // InvalidDataException precedence and alias resolution match baseline identically.
+            if (parser.RequiresCompatibilityFallback || !parser.ReachedStreamEnd)
+                return ReadValidatedSettingsWithDom(yaml);
+            throw;
+        }
+
+        if (parser.RequiresCompatibilityFallback)
+            return ReadValidatedSettingsWithDom(yaml);
+
         return parsed;
+    }
+
+    internal static AppSettings ReadValidatedSettingsWithDom(string yaml)
+    {
+        if (string.IsNullOrWhiteSpace(yaml)) return Deserialize(yaml);
+        using var reader = new StringReader(yaml);
+        try
+        {
+            var yamlStream = new YamlStream();
+            yamlStream.Load(new Parser(reader));
+            if (yamlStream.Documents.Count > 0)
+            {
+                var root = yamlStream.Documents[0].RootNode;
+                if (root is not YamlMappingNode map)
+                    throw new InvalidDataException(
+                        $"config.yaml root must be a YAML mapping (key: value pairs), got {root.NodeType}. Check indentation / syntax.");
+
+                var hasKnownKey = map.Children.Keys
+                    .OfType<YamlScalarNode>()
+                    .Any(k => k.Value != null && KnownRootKeys.Contains(k.Value));
+                if (!hasKnownKey)
+                    throw new InvalidDataException(
+                        "config.yaml does not contain any recognized VPNRouter settings keys " +
+                        $"(expected at least one of: {string.Join(", ", KnownRootKeys.Take(5))}, ...). " +
+                        "The file may be corrupted or from a different application.");
+            }
+        }
+        catch (InvalidDataException) { throw; }
+        catch (Exception ex)
+        {
+            throw new InvalidDataException($"config.yaml is not valid YAML: {ex.Message}", ex);
+        }
+        return Deserialize(yaml);
     }
 
     private static AppSettings Parse(string yaml, bool persistMigrations) =>

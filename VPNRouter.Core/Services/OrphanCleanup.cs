@@ -62,14 +62,16 @@ public static class OrphanCleanup
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static void KillWindowsByNames(params (string Name, Func<Process, bool> KillOnly)[] targets)
     {
-        var matched = new List<(int Pid, Func<Process, bool> KillOnly)>();
+        var matched = new List<(int Pid, string Name, Func<Process, bool> KillOnly)>();
         if (!WindowsProcessSnapshot.TryEnumerate(entry =>
             {
+                if (entry.Pid <= 0)
+                    return true;
                 foreach (var (name, killOnly) in targets)
                 {
-                    if (WindowsProcessSnapshot.MatchesName(entry.ExeFile, name))
+                    if (WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, name))
                     {
-                        matched.Add((entry.Pid, killOnly));
+                        matched.Add((entry.Pid, name, killOnly));
                         break;
                     }
                 }
@@ -81,12 +83,14 @@ public static class OrphanCleanup
             return;
         }
 
-        foreach (var (pid, killOnly) in matched)
+        foreach (var (pid, name, killOnly) in matched)
         {
             try
             {
                 using var proc = Process.GetProcessById(pid);
                 _ = proc.Handle; // Pin the PID through verification and termination.
+                if (proc.HasExited || !string.Equals(proc.ProcessName, name, StringComparison.OrdinalIgnoreCase))
+                    continue;
                 if (!killOnly(proc)) continue;
                 proc.Kill(entireProcessTree: false);
                 proc.WaitForExit(2000);

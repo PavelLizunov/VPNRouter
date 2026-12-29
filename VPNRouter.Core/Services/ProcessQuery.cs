@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 
@@ -25,7 +26,7 @@ public static class ProcessQuery
 
         if (_lastKnownAlivePids.TryGetValue(processName, out var lastPid) && lastPid != excludedPid)
         {
-            if (VerifyPidMatchesAndAlive(lastPid, processName))
+            if (WindowsProcessSnapshot.VerifyPidIdentity(lastPid, processName) == WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive)
                 return true;
             _lastKnownAlivePids.TryRemove(processName, out _);
         }
@@ -33,21 +34,33 @@ public static class ProcessQuery
         if (OperatingSystem.IsWindows())
         {
             var matched = false;
+            var sawUnverified = false;
             if (WindowsProcessSnapshot.TryEnumerate(entry =>
                 {
-                    if (entry.Pid == excludedPid || !WindowsProcessSnapshot.MatchesName(entry.ExeFile, processName))
+                    if (entry.Pid <= 0 || entry.Pid == excludedPid || !WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, processName))
                         return true;
-                    if (VerifyPidAlive(entry.Pid))
+                    var check = WindowsProcessSnapshot.VerifyPidIdentity(entry.Pid, processName);
+                    if (check == WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive)
                     {
                         _lastKnownAlivePids[processName] = entry.Pid;
                         matched = true;
                         return false;
                     }
+                    if (check == WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified)
+                        sawUnverified = true;
                     return true;
                 }))
             {
-                if (!matched) _lastKnownAlivePids.TryRemove(processName, out _);
-                return matched;
+                if (matched)
+                    return true;
+                if (!sawUnverified)
+                {
+                    _lastKnownAlivePids.TryRemove(processName, out _);
+                    return false;
+                }
+                // Fall through to Process.GetProcessesByName when a candidate's live identity
+                // could not be verified by PID (preserves blockOnQueryFailure semantics without
+                // falsely blaming an unrelated recycled PID).
             }
         }
 
@@ -86,63 +99,87 @@ public static class ProcessQuery
 
         bool first = firstCached;
         bool second = secondCached;
+        bool firstUnverified = false;
+        bool secondUnverified = false;
 
         if (WindowsProcessSnapshot.TryEnumerate(entry =>
             {
-                if (!first && WindowsProcessSnapshot.MatchesName(entry.ExeFile, firstName) && VerifyPidAlive(entry.Pid))
+                if (entry.Pid <= 0)
+                    return true;
+
+                if (!first && WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, firstName))
                 {
-                    _lastKnownAlivePids[firstName] = entry.Pid;
-                    first = true;
+                    var check = WindowsProcessSnapshot.VerifyPidIdentity(entry.Pid, firstName);
+                    if (check == WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive)
+                    {
+                        _lastKnownAlivePids[firstName] = entry.Pid;
+                        first = true;
+                    }
+                    else if (check == WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified)
+                    {
+                        firstUnverified = true;
+                    }
                 }
-                if (!second && WindowsProcessSnapshot.MatchesName(entry.ExeFile, secondName) && VerifyPidAlive(entry.Pid))
+                if (!second && WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, secondName))
                 {
-                    _lastKnownAlivePids[secondName] = entry.Pid;
-                    second = true;
+                    var check = WindowsProcessSnapshot.VerifyPidIdentity(entry.Pid, secondName);
+                    if (check == WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive)
+                    {
+                        _lastKnownAlivePids[secondName] = entry.Pid;
+                        second = true;
+                    }
+                    else if (check == WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified)
+                    {
+                        secondUnverified = true;
+                    }
                 }
                 return !(first && second);
             }))
         {
-            if (!first) _lastKnownAlivePids.TryRemove(firstName, out _);
-            if (!second) _lastKnownAlivePids.TryRemove(secondName, out _);
+            if (!first)
+            {
+                _lastKnownAlivePids.TryRemove(firstName, out _);
+                if (firstUnverified) first = AnyAlive(firstName);
+            }
+            if (!second)
+            {
+                _lastKnownAlivePids.TryRemove(secondName, out _);
+                if (secondUnverified) second = AnyAlive(secondName);
+            }
             return (first, second);
         }
 
         return (first || AnyAlive(firstName), second || AnyAlive(secondName));
     }
 
+    internal static (bool Matched, int MatchedPid, bool SawUnverified) EvaluateSnapshotCandidates(
+        string processName,
+        int? excludedPid,
+        IEnumerable<WindowsProcessSnapshot.Entry> snapshot,
+        Func<int, string, WindowsProcessSnapshot.ProcessIdentityCheck> verifyIdentity)
+    {
+        bool sawUnverified = false;
+        foreach (var entry in snapshot)
+        {
+            if (entry.Pid <= 0 || entry.Pid == excludedPid || !WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, processName))
+                continue;
+            var check = verifyIdentity(entry.Pid, processName);
+            if (check == WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive)
+                return (true, entry.Pid, false);
+            if (check == WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified)
+                sawUnverified = true;
+        }
+        return (false, 0, sawUnverified);
+    }
+
     private static bool TryCheckCachedAlive(string processName)
     {
         if (!_lastKnownAlivePids.TryGetValue(processName, out var lastPid))
             return false;
-        if (VerifyPidMatchesAndAlive(lastPid, processName))
+        if (WindowsProcessSnapshot.VerifyPidIdentity(lastPid, processName) == WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive)
             return true;
         _lastKnownAlivePids.TryRemove(processName, out _);
         return false;
-    }
-
-    private static bool VerifyPidMatchesAndAlive(int pid, string processName)
-    {
-        try
-        {
-            using var p = Process.GetProcessById(pid);
-            return !p.HasExited && string.Equals(p.ProcessName, processName, StringComparison.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool VerifyPidAlive(int pid)
-    {
-        try
-        {
-            using var p = Process.GetProcessById(pid);
-            return IsPotentiallyAlive(p);
-        }
-        catch (ArgumentException) { return false; } // Process exited after snapshot.
-        catch (InvalidOperationException) { return false; }
-        catch (Win32Exception) { return true; } // Windows may deny status for a live process.
     }
 
     private static bool IsPotentiallyAlive(Process process)

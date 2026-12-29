@@ -74,20 +74,32 @@ public static class ZapretLegacyServices
     {
         if (OperatingSystem.IsWindows())
         {
-            var matchedPids = new List<int>();
+            var matched = new List<(int Pid, string TargetName)>();
             if (WindowsProcessSnapshot.TryEnumerate(entry =>
                 {
-                    if (WindowsProcessSnapshot.MatchesName(entry.ExeFile, "winws") ||
-                        WindowsProcessSnapshot.MatchesName(entry.ExeFile, "winws2"))
-                        matchedPids.Add(entry.Pid);
+                    if (entry.Pid <= 0)
+                        return true;
+                    if (WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, "winws"))
+                        matched.Add((entry.Pid, "winws"));
+                    else if (WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, "winws2"))
+                        matched.Add((entry.Pid, "winws2"));
                     return true;
                 }))
             {
-                foreach (var pid in matchedPids)
+                var sawUnverified = false;
+                foreach (var (pid, targetName) in matched)
                 {
                     try
                     {
                         using var process = System.Diagnostics.Process.GetProcessById(pid);
+                        var identity = WindowsProcessSnapshot.VerifyProcessIdentity(process, targetName);
+                        if (identity == WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone)
+                            continue;
+                        if (identity == WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified)
+                        {
+                            sawUnverified = true;
+                            continue;
+                        }
                         if (IsForeignWinwsProcess(process, paths))
                             return true;
                     }
@@ -95,7 +107,10 @@ public static class ZapretLegacyServices
                     catch (InvalidOperationException) { /* exited during inspection */ }
                     catch (System.ComponentModel.Win32Exception) { return true; }
                 }
-                return false;
+                if (!sawUnverified)
+                    return false;
+                // Fall through to Process.GetProcessesByName if identity could not be read by PID,
+                // so a genuinely foreign protected winws is never missed while recycled PIDs are not misblamed.
             }
         }
 

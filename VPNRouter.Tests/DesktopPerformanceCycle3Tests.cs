@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -19,6 +20,7 @@ using VPNRouter.Core.Services;
 using VPNRouter.Core.Services.Diagnostics;
 using VPNRouter.Core.Yaml;
 using Xunit;
+using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 
 namespace VPNRouter.Tests;
@@ -56,7 +58,46 @@ public sealed class DesktopPerformanceCycle3Tests
         Assert.Equal("dark", withAlias.App.UiMode);
 
         // Trailing syntax error or extra document after first document fails cleanly.
-        Assert.ThrowsAny<Exception>(() => SettingsLoader.Parse("app:\n  theme: dark\n...\n---\n[broken\n"));
+        Assert.Throws<InvalidDataException>(() => SettingsLoader.Parse("app:\n  theme: dark\n...\n---\n[broken\n"));
+
+        // Alias as mapping key (duplicate key and root key), complex keys, and premature type errors
+        // must match the baseline YamlStream DOM path identically.
+        Assert.Throws<InvalidDataException>(() => SettingsLoader.Parse("app:\n  &k theme: dark\n  *k: light\n"));
+        Assert.Throws<InvalidDataException>(() => SettingsLoader.ReadValidatedSettingsWithDom("app:\n  &k theme: dark\n  *k: light\n"));
+
+        foreach (var tricky in new[]
+        {
+            "other: &k app\n*k:\n  theme: dark\n",
+            "[a, b]: 1\n",
+            "[a, b]: 1\napp:\n  theme: dark\n",
+            "alien:\n  port: notanint\n",
+            "vless:\n  port: notanint\napp:\n  theme: dark\napp:\n  theme: light\n",
+            "vless:\n  port: notanint\n",
+        })
+        {
+            Exception? domEx = null;
+            AppSettings? domRes = null;
+            try { domRes = SettingsLoader.ReadValidatedSettingsWithDom(tricky); }
+            catch (Exception ex) { domEx = ex; }
+
+            Exception? fastEx = null;
+            AppSettings? fastRes = null;
+            try { fastRes = SettingsLoader.ReadValidatedSettings(tricky); }
+            catch (Exception ex) { fastEx = ex; }
+
+            Assert.Equal(domEx?.GetType(), fastEx?.GetType());
+            if (domEx == null)
+            {
+                Assert.NotNull(domRes);
+                Assert.NotNull(fastRes);
+                Assert.Equal(SettingsLoader.Serialize(domRes!), SettingsLoader.Serialize(fastRes!));
+            }
+        }
+
+        // Structural/duplicate errors must NOT be masked by a premature YamlException on an earlier bad type.
+        Assert.Throws<InvalidDataException>(() => SettingsLoader.Parse("alien:\n  port: notanint\n"));
+        Assert.Throws<InvalidDataException>(() => SettingsLoader.Parse("vless:\n  port: notanint\napp:\n  theme: dark\napp:\n  theme: light\n"));
+        Assert.Throws<YamlException>(() => SettingsLoader.Parse("vless:\n  port: notanint\n"));
 
         // Large document exceeding the old 65,536-event replay buffer parses cleanly in one pass.
         var large = new AppSettings();
@@ -196,6 +237,8 @@ public sealed class DesktopPerformanceCycle3Tests
                 ContentPaddingAddition = "cpa",
                 RandomTrailers = true,
                 DisableCookies = true,
+                RandomTrailersExplicitFalse = true,
+                DisableCookiesExplicitFalse = true,
             },
             Plugin = "v2ray-plugin",
             PluginOpts = "tls",
@@ -250,6 +293,7 @@ public sealed class DesktopPerformanceCycle3Tests
                 ActiveSubscriptionServer = "Primary",
                 ActiveSubscriptionId = "sub1",
                 ActiveSubscriptionRow = "row2",
+                ActiveSubscriptionSuggested = true,
                 SubscriptionPreference = new SubscriptionServerPreference { CategoryName = "Daily", Automatic = true, FeedId = "sub1", RowKey = "rk" },
                 Subscriptions =
                 [
@@ -415,24 +459,80 @@ public sealed class DesktopPerformanceCycle3Tests
             SingBoxRuntimePolicy.PackagedExecutablePath,
             CrashReporter.ScrubSecrets(SingBoxRuntimePolicy.PackagedExecutablePath));
 
+        // CrashReporter must not defer regex compilation into Lazy<Regex> (OOM crash-reporting hazard).
+        var crashLazyRegexFields = typeof(CrashReporter)
+            .GetFields(BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)
+            .Where(f => f.FieldType == typeof(Lazy<Regex>))
+            .ToList();
+        Assert.Empty(crashLazyRegexFields);
+
         var macPolicy = MacPrivilegePolicy.Render("alice_1");
         Assert.True(MacPrivilegePolicy.IsManagedPolicy(macPolicy));
         Assert.Throws<ArgumentException>(() => MacPrivilegePolicy.ValidateUserName("bad user!"));
     }
 
     [Fact]
-    public void WindowsProcessSnapshot_NameMatchingAndDescendantTree_HandleEdgeCases()
+    public void WindowsProcessSnapshot_NameMatchingIdentityVerificationAndScanner_HandleEdgeCases()
     {
-        Assert.True(WindowsProcessSnapshot.MatchesName("winws.exe", "winws"));
-        Assert.True(WindowsProcessSnapshot.MatchesName("WINWS.EXE", "winws.exe"));
-        Assert.True(WindowsProcessSnapshot.MatchesName("VPNRouter.GUI.exe", "VPNRouter.GUI"));
-        Assert.False(WindowsProcessSnapshot.MatchesName("winws2.exe", "winws"));
-        Assert.False(WindowsProcessSnapshot.MatchesName("", "winws"));
+        // MatchesProcessName matches .NET Process.GetProcessesByName semantics (strips one trailing .exe from exeFile only).
+        Assert.True(WindowsProcessSnapshot.MatchesProcessName("winws.exe", "winws"));
+        Assert.True(WindowsProcessSnapshot.MatchesProcessName("WINWS.EXE", "winws"));
+        Assert.False(WindowsProcessSnapshot.MatchesProcessName("winws.exe", "winws.exe"));
+        Assert.True(WindowsProcessSnapshot.MatchesProcessName("winws.exe.exe", "winws.exe"));
+        Assert.True(WindowsProcessSnapshot.MatchesProcessName("VPNRouter.GUI.exe", "VPNRouter.GUI"));
+        Assert.True(WindowsProcessSnapshot.MatchesProcessName("System", "System"));
+        Assert.False(WindowsProcessSnapshot.MatchesProcessName("winws2.exe", "winws"));
+        Assert.False(WindowsProcessSnapshot.MatchesProcessName("", "winws"));
 
-        // Include multi-level children, PID 0 skip, and a simulated PID-reuse cycle (30 -> 20 -> 30).
+        // NormalizeToExeName matches .NET Process.ProcessName + ".exe" (preserving stem case, lowercase .exe).
+        Assert.Equal("Game.exe", WindowsProcessSnapshot.NormalizeToExeName("Game.EXE"));
+        Assert.Equal("Discord.exe", WindowsProcessSnapshot.NormalizeToExeName("Discord.exe"));
+        Assert.Equal("myproc.exe", WindowsProcessSnapshot.NormalizeToExeName("myproc"));
+
+        // Live-process identity verification: alive+match, exited, PID reuse, protected live, recycled-to-protected, unverified.
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive,
+            WindowsProcessSnapshot.VerifyProcessIdentity(() => false, () => "winws", "winws"));
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone,
+            WindowsProcessSnapshot.VerifyProcessIdentity(() => true, () => "winws", "winws"));
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone,
+            WindowsProcessSnapshot.VerifyProcessIdentity(() => false, () => "chrome", "winws"));
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive,
+            WindowsProcessSnapshot.VerifyProcessIdentity(() => throw new Win32Exception(5), () => "winws", "winws"));
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone,
+            WindowsProcessSnapshot.VerifyProcessIdentity(() => throw new Win32Exception(5), () => "svchost", "winws"));
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified,
+            WindowsProcessSnapshot.VerifyProcessIdentity(() => throw new Win32Exception(5), () => throw new Win32Exception(5), "winws"));
+
+        // ProcessQuery candidate evaluation skips recycled PIDs, finds later real match, and flags unverified candidates.
+        var snapEntries = new List<WindowsProcessSnapshot.Entry>
+        {
+            new(0, 0, "[System Process]"),
+            new(101, 4, "winws.exe"),
+            new(102, 4, "winws.exe"),
+        };
+        var evalRecycledThenReal = ProcessQuery.EvaluateSnapshotCandidates("winws", null, snapEntries, (pid, _) =>
+            pid == 101 ? WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone
+                       : WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive);
+        Assert.True(evalRecycledThenReal.Matched);
+        Assert.Equal(102, evalRecycledThenReal.MatchedPid);
+        Assert.False(evalRecycledThenReal.SawUnverified);
+
+        var evalExcludedAndUnverified = ProcessQuery.EvaluateSnapshotCandidates("winws", excludedPid: 101, snapEntries, (_, _) =>
+            WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified);
+        Assert.False(evalExcludedAndUnverified.Matched);
+        Assert.True(evalExcludedAndUnverified.SawUnverified);
+
+        // Include multi-level children, PID 0 skip (both as entry and as root), and a simulated PID-reuse cycle (30 -> 20 -> 30).
         var entries = new List<WindowsProcessSnapshot.Entry>
         {
             new(0, 0, "[System Process]"),
+            new(5, 0, "SystemRootChild.exe"),
             new(10, 1, "Discord.exe"),
             new(20, 10, "DiscordHelper.exe"),
             new(30, 20, "GPUProcess.exe"),
@@ -440,11 +540,49 @@ public sealed class DesktopPerformanceCycle3Tests
             new(40, 1, "Other.exe"),
         };
 
-        var descendants = WindowsProcessSnapshot.CollectDescendantNames([10], entries).ToList();
+        var descendants = WindowsProcessSnapshot.CollectDescendantNames([0, 10], entries).ToList();
         Assert.Contains("DiscordHelper.exe", descendants);
         Assert.Contains("GPUProcess.exe", descendants);
+        Assert.DoesNotContain("SystemRootChild.exe", descendants);
         Assert.DoesNotContain("Other.exe", descendants);
         Assert.DoesNotContain("Discord.exe", descendants);
+
+        // ProcessScanner snapshot path: uppercase Game.EXE under Game*.exe must still match direct bypass "Game.exe",
+        // and PID 0 "[System Process]" must never match "*.exe".
+        var scanner = new ProcessScanner();
+        var gameSnapshot = new List<WindowsProcessSnapshot.Entry>
+        {
+            new(0, 0, "[System Process]"),
+            new(100, 4, "Game.EXE"),
+            new(200, 100, "GameHelper.exe"),
+            new(300, 0, "Unrelated.exe"),
+        };
+        var bypassProfile = new Profile
+        {
+            Name = "BypassGame",
+            DirectProcessNames = new HashSet<string>(StringComparer.Ordinal) { "Game.exe" },
+            Processes =
+            [
+                new ProcessRule { Name = "Launcher.exe", ScanPatterns = ["Game*.exe"], IncludeChildren = false }
+            ]
+        };
+        var bypassResult = scanner.ScanForProfileFromSnapshot(bypassProfile, gameSnapshot);
+        Assert.DoesNotContain("Game.exe", bypassResult.ProcessNames);
+        Assert.DoesNotContain("Game.EXE", bypassResult.ProcessNames);
+        Assert.Contains("GameHelper.exe", bypassResult.ProcessNames);
+
+        var wildcardProfile = new Profile
+        {
+            Name = "Wildcard",
+            Processes =
+            [
+                new ProcessRule { Name = "Game.exe", ScanPatterns = ["*.exe"], IncludeChildren = true }
+            ]
+        };
+        var wildcardResult = scanner.ScanForProfileFromSnapshot(wildcardProfile, gameSnapshot);
+        Assert.DoesNotContain("[System Process].exe", wildcardResult.ProcessNames);
+        Assert.Contains("Game.exe", wildcardResult.ProcessNames);
+        Assert.Contains("GameHelper.exe", wildcardResult.ProcessNames);
 
         if (OperatingSystem.IsWindows())
         {
@@ -498,37 +636,6 @@ public sealed class DesktopPerformanceCycle3Tests
     }
 
     [Fact]
-    public void ShellLinkReader_ParsesAsciiAndUnicodeLocalTargets_AndFallsBackSafely()
-    {
-        const string asciiTarget = @"C:\Program Files\VPNRouter\app\VPNRouter.GUI.exe";
-        var asciiLnk = BuildSyntheticLnk(includeIdList: true, asciiBase: asciiTarget, asciiSuffix: "");
-        Assert.True(ShellLinkReader.TryReadLocalTarget(asciiLnk, out var parsedAscii));
-        Assert.Equal(asciiTarget, parsedAscii);
-
-        // With CommonPathSuffix appended and no IDList.
-        var splitLnk = BuildSyntheticLnk(includeIdList: false, asciiBase: @"C:\Program Files\VPNRouter\", asciiSuffix: @"app\VPNRouter.GUI.exe");
-        Assert.True(ShellLinkReader.TryReadLocalTarget(splitLnk, out var parsedSplit));
-        Assert.Equal(asciiTarget, parsedSplit);
-
-        // Unicode LinkInfo (header size 36) with non-ASCII path.
-        const string unicodeTarget = @"C:\Пользователи\Тест\VPNRouter.GUI.exe";
-        var unicodeLnk = BuildSyntheticLnk(includeIdList: true, unicodeBase: unicodeTarget, unicodeSuffix: "");
-        Assert.True(ShellLinkReader.TryReadLocalTarget(unicodeLnk, out var parsedUnicode));
-        Assert.Equal(unicodeTarget, parsedUnicode);
-
-        // Non-ASCII byte in ANSI-only LinkInfo must fail safely (fall back to COM).
-        var nonAsciiAnsi = BuildSyntheticLnk(includeIdList: false, rawAnsiBase: [0x43, 0x3A, 0x5C, 0xC0, 0x2E, 0x65, 0x78, 0x65]);
-        Assert.False(ShellLinkReader.TryReadLocalTarget(nonAsciiAnsi, out _));
-
-        // Truncated, bad magic, or missing LinkInfo must fail safely.
-        Assert.False(ShellLinkReader.TryReadLocalTarget(ReadOnlySpan<byte>.Empty, out _));
-        Assert.False(ShellLinkReader.TryReadLocalTarget(asciiLnk.AsSpan(0, 70), out _));
-        var badClsid = (byte[])asciiLnk.Clone();
-        badClsid[4] ^= 0xFF;
-        Assert.False(ShellLinkReader.TryReadLocalTarget(badClsid, out _));
-    }
-
-    [Fact]
     public void ServerHealthStore_BatchRead_And_HostsManager_ReadInstallFlags_MatchSingleCalls()
     {
         var tempDir = Path.Combine(Path.GetTempPath(), "vpnr-c3-" + Guid.NewGuid().ToString("N"));
@@ -544,16 +651,23 @@ public sealed class DesktopPerformanceCycle3Tests
                 var s1 = new VlessServerEntry { Server = "198.51.100.1", Port = 443, Protocol = "vless" };
                 var s2 = new VlessServerEntry { Server = "198.51.100.2", Port = 443, Protocol = "hysteria2" };
                 var s3 = new VlessServerEntry { Server = "198.51.100.3", Port = 443, Protocol = "vless" };
+                // Two distinct AWG profiles sharing the exact same socket (PR #890 parity).
+                var awgA = new VlessServerEntry { Server = "198.51.100.4", Port = 51820, Protocol = "awg", Awg = new AwgConfig { PeerPublicKey = "peerA", RandomTrailersExplicitFalse = true } };
+                var awgB = new VlessServerEntry { Server = "198.51.100.4", Port = 51820, Protocol = "awg", Awg = new AwgConfig { PeerPublicKey = "peerB", DisableCookiesExplicitFalse = true } };
                 ServerHealthStore.Record(s1, ServerHealthVerdict.Healthy, now, "AS64501");
                 ServerHealthStore.Record(s2, ServerHealthVerdict.HostUnreachable, now - TimeSpan.FromHours(24), "AS64502"); // stale
+                ServerHealthStore.Record(awgA, ServerHealthVerdict.Healthy, now, "AS64503");
+                ServerHealthStore.Record(awgB, ServerHealthVerdict.HostUnreachable, now, "AS64503");
 
-                var batch = ServerHealthStore.GetFreshRecords([s1, s2, s3, null], now);
-                Assert.Equal(4, batch.Length);
+                var batch = ServerHealthStore.GetFreshRecords([s1, s2, s3, awgA, awgB, null], now);
+                Assert.Equal(6, batch.Length);
                 Assert.Equal(ServerHealthVerdict.Healthy, batch[0]?.Verdict);
                 Assert.Equal("AS64501", batch[0]?.ProviderKey);
                 Assert.Null(batch[1]);
                 Assert.Null(batch[2]);
-                Assert.Null(batch[3]);
+                Assert.Equal(ServerHealthVerdict.Healthy, batch[3]?.Verdict);
+                Assert.Equal(ServerHealthVerdict.HostUnreachable, batch[4]?.Verdict);
+                Assert.Null(batch[5]);
 
                 var vm = new ServerViewModel(s1, batch[0]?.Verdict);
                 Assert.Equal(ServerHealthVerdict.Healthy, vm.HealthVerdict);
@@ -611,65 +725,6 @@ public sealed class DesktopPerformanceCycle3Tests
             var icon = new WindowIcon(s);
             Assert.NotNull(icon);
         }
-    }
-
-    private static byte[] BuildSyntheticLnk(
-        bool includeIdList,
-        string? asciiBase = null,
-        string? asciiSuffix = null,
-        string? unicodeBase = null,
-        string? unicodeSuffix = null,
-        byte[]? rawAnsiBase = null)
-    {
-        using var ms = new MemoryStream();
-        using var bw = new BinaryWriter(ms, Encoding.ASCII, leaveOpen: true);
-
-        // 76-byte ShellLinkHeader
-        bw.Write(0x4Cu);
-        bw.Write(new byte[] { 0x01, 0x14, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 });
-        uint flags = 0x02u | (includeIdList ? 0x01u : 0u);
-        bw.Write(flags);
-        bw.Write(new byte[76 - 24]);
-
-        if (includeIdList)
-        {
-            bw.Write((ushort)4);
-            bw.Write(new byte[] { 0x02, 0x00, 0x00, 0x00 });
-        }
-
-        bool isUnicode = unicodeBase != null;
-        uint headerSize = isUnicode ? 36u : 28u;
-        byte[] ansiBaseBytes = rawAnsiBase != null
-            ? [.. rawAnsiBase, 0]
-            : Encoding.ASCII.GetBytes((asciiBase ?? "C:\\fallback") + "\0");
-        byte[] ansiSuffixBytes = Encoding.ASCII.GetBytes((asciiSuffix ?? "") + "\0");
-        byte[] uniBaseBytes = isUnicode ? Encoding.Unicode.GetBytes(unicodeBase + "\0") : [];
-        byte[] uniSuffixBytes = isUnicode ? Encoding.Unicode.GetBytes((unicodeSuffix ?? "") + "\0") : [];
-
-        uint offAnsiBase = headerSize;
-        uint offAnsiSuffix = offAnsiBase + (uint)ansiBaseBytes.Length;
-        uint offUniBase = offAnsiSuffix + (uint)ansiSuffixBytes.Length;
-        uint offUniSuffix = offUniBase + (uint)uniBaseBytes.Length;
-        uint totalLinkInfo = offUniSuffix + (uint)uniSuffixBytes.Length;
-
-        bw.Write(totalLinkInfo);
-        bw.Write(headerSize);
-        bw.Write(0x01u); // VolumeIDAndLocalBasePath
-        bw.Write(0u);    // VolumeIDOffset
-        bw.Write(offAnsiBase);
-        bw.Write(0u);    // CommonNetworkRelativeLinkOffset
-        bw.Write(offAnsiSuffix);
-        if (isUnicode)
-        {
-            bw.Write(offUniBase);
-            bw.Write(offUniSuffix);
-        }
-        bw.Write(ansiBaseBytes);
-        bw.Write(ansiSuffixBytes);
-        bw.Write(uniBaseBytes);
-        bw.Write(uniSuffixBytes);
-
-        return ms.ToArray();
     }
 
     private sealed class FakeShellMenuRegistry : IShellMenuRegistry

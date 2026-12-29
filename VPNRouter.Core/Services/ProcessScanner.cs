@@ -53,30 +53,14 @@ public class ProcessScanner : IProcessScanner
 
     private void ScanRunningProcesses(Profile profile, HashSet<string> found)
     {
-        var runningNow = new HashSet<string>(found.Comparer);
-        var pidsByName = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
-
         if (OperatingSystem.IsWindows() && WindowsProcessSnapshot.TrySnapshotAll(out var snapshot))
         {
-            foreach (var entry in snapshot)
-            {
-                if (string.IsNullOrEmpty(entry.ExeFile)) continue;
-                var exeName = entry.ExeFile.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-                    ? entry.ExeFile
-                    : entry.ExeFile + ".exe";
-                runningNow.Add(exeName);
-                if (!pidsByName.TryGetValue(exeName, out var pids))
-                {
-                    pids = new List<int>();
-                    pidsByName[exeName] = pids;
-                }
-                pids.Add(entry.Pid);
-            }
-
-            ApplyScanMatches(profile, found, runningNow, pidsByName,
-                rootPids => WindowsProcessSnapshot.CollectDescendantNames(rootPids, snapshot));
+            ScanSnapshot(profile, found, snapshot);
             return;
         }
+
+        var runningNow = new HashSet<string>(found.Comparer);
+        var pidsByName = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
 
         var allProcesses = Process.GetProcesses();
         try
@@ -107,6 +91,41 @@ public class ProcessScanner : IProcessScanner
                 try { p.Dispose(); } catch { }
             }
         }
+    }
+
+    internal ScanResult ScanForProfileFromSnapshot(Profile profile, IReadOnlyList<WindowsProcessSnapshot.Entry> snapshot)
+    {
+        var found = NewScan(profile);
+        if (SeedScan(profile, found, NormalizeName))
+            ScanSnapshot(profile, found, snapshot);
+        return FinishScan(profile, found);
+    }
+
+    private void ScanSnapshot(Profile profile, HashSet<string> found, IReadOnlyList<WindowsProcessSnapshot.Entry> snapshot)
+    {
+        var runningNow = new HashSet<string>(found.Comparer);
+        var pidsByName = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in snapshot)
+        {
+            // Skip PID 0 ("[System Process]") and invalid entries; matches WMI pid <= 0 exclusion
+            // and prevents "*.exe" patterns from emitting "[System Process].exe".
+            if (entry.Pid <= 0 || string.IsNullOrEmpty(entry.ExeFile)) continue;
+
+            // Match Process.ProcessName + ".exe" exactly (e.g. "Game.EXE" -> "Game.exe")
+            // so case-sensitive DirectProcessNames bypasses match baseline behavior.
+            var exeName = WindowsProcessSnapshot.NormalizeToExeName(entry.ExeFile);
+            runningNow.Add(exeName);
+            if (!pidsByName.TryGetValue(exeName, out var pids))
+            {
+                pids = new List<int>();
+                pidsByName[exeName] = pids;
+            }
+            pids.Add(entry.Pid);
+        }
+
+        ApplyScanMatches(profile, found, runningNow, pidsByName,
+            rootPids => WindowsProcessSnapshot.CollectDescendantNames(rootPids, snapshot));
     }
 
     private void ApplyScanMatches(

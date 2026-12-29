@@ -61,6 +61,7 @@ internal static class SettingsCloner
         ActiveSubscriptionServer = s.ActiveSubscriptionServer,
         ActiveSubscriptionId = s.ActiveSubscriptionId,
         ActiveSubscriptionRow = s.ActiveSubscriptionRow,
+        ActiveSubscriptionSuggested = s.ActiveSubscriptionSuggested,
         SubscriptionPreference = s.SubscriptionPreference is null ? null : CloneSubscriptionServerPreference(s.SubscriptionPreference),
         Subscriptions = CloneList(s.Subscriptions, CloneSubscriptionEntry)!,
         BypassRussianTraffic = s.BypassRussianTraffic,
@@ -220,6 +221,8 @@ internal static class SettingsCloner
         ContentPaddingAddition = s.ContentPaddingAddition,
         RandomTrailers = s.RandomTrailers,
         DisableCookies = s.DisableCookies,
+        RandomTrailersExplicitFalse = s.RandomTrailersExplicitFalse,
+        DisableCookiesExplicitFalse = s.DisableCookiesExplicitFalse,
     };
 
     private static DnsttProfile CloneDnstt(DnsttProfile s) => new()

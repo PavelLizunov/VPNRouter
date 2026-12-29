@@ -1,12 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Threading;
 using YamlDotNet.Serialization;
 
 namespace VPNRouter.Core.Services.Diagnostics;
 
 // Fail safe: a redaction bug leaks credentials, so redact whenever unsure.
-public static class DiagnosticsRedactor
+public static partial class DiagnosticsRedactor
 {
     public const string Redacted = "***";
 
@@ -54,23 +55,24 @@ public static class DiagnosticsRedactor
         "wgturn_url", "endpoint", "source", "remote",
     };
 
-    private static readonly Lazy<Regex> _urlKeepHost = new(() => new(
-        @"^(\w+://)(?:[^@/?#\s]+@)?([^/?#\s]+).*$", RegexOptions.Compiled));
+    [GeneratedRegex(@"^(\w+://)(?:[^@/?#\s]+@)?([^/?#\s]+).*$")]
+    private static partial Regex UrlKeepHostPattern();
 
     // Security: Captures double-quoted or single-quoted secret values (including spaces, opposite quotes, and escapes).
     // Kept lazy + RegexOptions.Compiled (JIT IL) rather than [GeneratedRegex] because [GeneratedRegex] cannot
     // pre-filter a leading variable-length optional prefix (?:[a-z0-9_]*[_-])? as fast as JIT-compiled IL.
+    // PublicationOnly ensures a transient OutOfMemoryException during first compilation is never cached permanently.
     private static readonly Lazy<Regex> _logQuotedSecret = new(() => new(
         @"(?i)\b((?:[a-z0-9_]*[_-])?(?:password|passwd|pass|secret|token|uuid|short[_-]?id|sid|private[_-]?key|secret[_-]?key|api[_-]?key|access[_-]?key|enc(?:ryption)?[_-]?key|auth[_-]?key|session[_-]?key|client[_-]?key|app[_-]?key|user[_-]?key|psk|pre[_-]?shared[_-]?key|preshared[_-]?key|auth|authorization|proxy[-_]?authorization|credential|obfs[_-]?password|turn[_-]?(?:username|password))|client[_-]?secret|client[_-]?pass(?:word|wd)?|refresh[_-]?token|access[_-]?token|id[_-]?token|app[_-]?secret|user[_-]?secret|user[_-]?pass(?:word|wd)?|auth[_-]?secret|auth[_-]?token)\b([""']?\s*[=:]\s*)(?:((?:bearer|basic|token|digest|negotiate)\s+))?(?:""((?:[^""\r\n\\]|\\.)*)(""?)|'((?:[^'\r\n\\]|\\.)*)('?))",
-        RegexOptions.Compiled));
+        RegexOptions.Compiled), LazyThreadSafetyMode.PublicationOnly);
 
     // Security: Captures unquoted key-value secret values.
     private static readonly Lazy<Regex> _logUnquotedSecret = new(() => new(
         @"(?i)\b((?:[a-z0-9_]*[_-])?(?:password|passwd|pass|secret|token|uuid|short[_-]?id|sid|private[_-]?key|secret[_-]?key|api[_-]?key|access[_-]?key|enc(?:ryption)?[_-]?key|auth[_-]?key|session[_-]?key|client[_-]?key|app[_-]?key|user[_-]?key|psk|pre[_-]?shared[_-]?key|preshared[_-]?key|auth|authorization|proxy[-_]?authorization|credential|obfs[_-]?password|turn[_-]?(?:username|password))|client[_-]?secret|client[_-]?pass(?:word|wd)?|refresh[_-]?token|access[_-]?token|id[_-]?token|app[_-]?secret|user[_-]?secret|user[_-]?pass(?:word|wd)?|auth[_-]?secret|auth[_-]?token)\b([""']?\s*[=:]\s*)(?:((?:bearer|basic|token|digest|negotiate)\s+))?([^\s""',]+)",
-        RegexOptions.Compiled));
+        RegexOptions.Compiled), LazyThreadSafetyMode.PublicationOnly);
 
-    private static readonly Lazy<IDeserializer> YamlDeserializer = new(() => new DeserializerBuilder().Build());
-    private static readonly Lazy<ISerializer> YamlSerializer = new(() => new SerializerBuilder().Build());
+    private static readonly Lazy<IDeserializer> YamlDeserializer = new(() => new DeserializerBuilder().Build(), LazyThreadSafetyMode.PublicationOnly);
+    private static readonly Lazy<ISerializer> YamlSerializer = new(() => new SerializerBuilder().Build(), LazyThreadSafetyMode.PublicationOnly);
     private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
 
     public static string RedactConfigYaml(string yaml)
@@ -234,7 +236,7 @@ public static class DiagnosticsRedactor
             trimmed.StartsWith(DnsttUriParser.Prefix, StringComparison.OrdinalIgnoreCase) ||
             NativeTransportUriParser.HasScheme(trimmed))
             return Redacted;
-        var m = _urlKeepHost.Value.Match(value);
+        var m = UrlKeepHostPattern().Match(value);
         return m.Success ? $"{m.Groups[1].Value}{m.Groups[2].Value}/{Redacted}" : Redacted;
     }
 
