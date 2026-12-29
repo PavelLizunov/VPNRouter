@@ -1,0 +1,93 @@
+{"cause": "У 17-keep-reader сохранение одного соединения оставило 48,5 свежих узлов из 80. Из трёх последовательных запросов на проверку сервера два читают только протоколы и ядра. На 80 узлах до трёх проверок на узел без переходов через другие серверы.", "change": "Получить сервер, протоколы и ядра одним запросом через два индекса. Не перемножать списки, сохранить их порядок и отдельные проверки перед записью. Сопоставить с чтением в три приёма и переносом чтения текущих соединений к концу сводки.", "lane": "action", "family": "sweep", "excludes": ["17-keep-reader"]}
+
+--- a/crates/inventory/src/sqlite/servers/crud.rs
++++ b/crates/inventory/src/sqlite/servers/crud.rs
+@@ -1,7 +1,7 @@
+ use crate::sqlite::{Result, SqliteInventory, SqliteInventoryError, escape_like, map_unique};
+ use sqlx::Row;
+ use std::collections::{HashMap, HashSet};
+-use vpnctl_core::{KernelId, ProtocolId, Server, ServerId};
++use vpnctl_core::{Server, ServerId};
+ 
+ impl SqliteInventory {
+     /// Low-level insertion for imports and existing inventory fixtures.
+@@ -225,8 +225,18 @@
+             .collect::<Vec<_>>()
+             .join(", ");
+ 
++        // Every poll checks the endpoint before and after I/O. Read each
++        // server with its two ordered sets in a single SQLite snapshot.
++        // The two covering indexes avoid a protocol × kernel product.
+         let server_sql = format!(
+-            "SELECT id, address, ssh_port, ssh_user, hoster, jump_via, trusted_host_fingerprint, usage_coefficient
++            "SELECT id, address, ssh_port, ssh_user, hoster, jump_via, trusted_host_fingerprint,
++                    usage_coefficient,
++                    (SELECT json_group_array(protocol_id) FROM
++                         (SELECT protocol_id FROM server_protocols
++                          WHERE server_id = servers.id ORDER BY protocol_id)) AS protocols,
++                    (SELECT json_group_array(kernel_id) FROM
++                         (SELECT kernel_id FROM server_kernels
++                          WHERE server_id = servers.id ORDER BY kernel_id)) AS kernels
+              FROM servers WHERE id IN ({placeholders})"
+         );
+ 
+@@ -236,48 +246,10 @@
+         }
+ 
+         let server_rows = server_query.fetch_all(&self.pool).await?;
+-        if server_rows.is_empty() {
+-            return Ok(Vec::new());
+-        }
+-
+-        let proto_sql = format!(
+-            "SELECT server_id, protocol_id FROM server_protocols WHERE server_id IN ({placeholders}) ORDER BY server_id, protocol_id"
+-        );
+-        let kernel_sql = format!(
+-            "SELECT server_id, kernel_id FROM server_kernels WHERE server_id IN ({placeholders}) ORDER BY server_id, kernel_id"
+-        );
+-
+-        let mut proto_query = sqlx::query(&proto_sql);
+-        let mut kernel_query = sqlx::query(&kernel_sql);
+-
+-        for &uid in &unique_ids {
+-            proto_query = proto_query.bind(uid);
+-            kernel_query = kernel_query.bind(uid);
+-        }
+-
+-        let proto_rows = proto_query.fetch_all(&self.pool).await?;
+-        let kernel_rows = kernel_query.fetch_all(&self.pool).await?;
+-
+-        let mut proto_map: HashMap<ServerId, Vec<ProtocolId>> = HashMap::new();
+-        for r in proto_rows {
+-            let sid = ServerId(r.try_get("server_id")?);
+-            let pid = ProtocolId(r.try_get("protocol_id")?);
+-            proto_map.entry(sid).or_default().push(pid);
+-        }
+-
+-        let mut kernel_map: HashMap<ServerId, Vec<KernelId>> = HashMap::new();
+-        for r in kernel_rows {
+-            let sid = ServerId(r.try_get("server_id")?);
+-            let kid = KernelId(r.try_get("kernel_id")?);
+-            kernel_map.entry(sid).or_default().push(kid);
+-        }
+-
+         let mut server_map: HashMap<ServerId, Server> = HashMap::with_capacity(server_rows.len());
+         for row in server_rows {
+             let sid_str: String = row.try_get("id")?;
+             let sid = ServerId(sid_str);
+-            let protocols = proto_map.remove(&sid).unwrap_or_default();
+-            let kernels = kernel_map.remove(&sid).unwrap_or_default();
+             let s = Server {
+                 id: sid.clone(),
+                 address: row.try_get("address")?,
+@@ -285,8 +257,8 @@
+                     SqliteInventoryError::Invalid("ssh_port out of u16 range".into())
+                 })?,
+                 ssh_user: row.try_get("ssh_user")?,
+-                kernels,
+-                enabled_protocols: protocols,
++                kernels: serde_json::from_str(row.try_get("kernels")?)?,
++                enabled_protocols: serde_json::from_str(row.try_get("protocols")?)?,
+                 trusted_host_fingerprint: row.try_get("trusted_host_fingerprint")?,
+                 hoster: row.try_get("hoster")?,
+                 jump_via: row.try_get::<Option<String>, _>("jump_via")?.map(ServerId),

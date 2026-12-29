@@ -1,0 +1,9 @@
+rounds text eol=lf
+probe text eol=lf
+stand text eol=lf
+speech-stand text eol=lf
+install-speech text eol=lf
+try-vpnctl text eol=lf
+*.py text eol=lf
+# Unified diffs require the space on an empty context line, even at EOF.
+*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof

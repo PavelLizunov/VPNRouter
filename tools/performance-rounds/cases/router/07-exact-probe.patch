@@ -1,0 +1,21 @@
+{"cause": "После реального ответа интерфейс ещё ждёт обязательную секунду до первой проверки. Положительный ответ через закреплённый выход можно проверить сразу.", "change": "Для Linux с точной проверкой прокси начать её без начального сна. В случае ошибки сохранить паузу и все прежние повторы. Сравнить независимый HTTP и статус, проверить мёртвый узел.", "lane": "settled", "gate": "broken"}
+
+--- a/VPNRouter.Core/Services/StartupPipeline.cs
++++ b/VPNRouter.Core/Services/StartupPipeline.cs
+@@ -967,11 +967,14 @@
+             using var inlineHttp = seamHttp == null && exactProxy == null
+                 ? new HttpClient { Timeout = TimeSpan.FromSeconds(3) }
+                 : null;
+-            for (int attempt = 1; attempt <= 15; attempt++)
++            var immediate = OperatingSystem.IsLinux() && exactProxy != null;
++            // Leave every delayed attempt available when the first one races the TUN.
++            for (int attempt = 1; attempt <= (immediate ? 16 : 15); attempt++)
+             {
+                 try
+                 {
+-                    await Task.Delay(1000, ct);
++                    if (!immediate || attempt > 1) await Task.Delay(1000, ct);
++                    ct.ThrowIfCancellationRequested();
+                     if (exactProxy != null)
+                     {
+                         if (!_host.IsCurrentStart(pidSnapshot)) return;

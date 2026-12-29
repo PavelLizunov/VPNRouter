@@ -1,0 +1,56 @@
+{"cause": "Во время загрузки и между операциями ONNX потоки активно ждут новую работу. При двух одновременных загрузках они отнимают CPU у самой записи и интерфейса.", "change": "Разрешить потокам GigaAM v3 засыпать без активного ожидания. Измерить и CPU в простое, и время самого первого ответа при штатном числе потоков.", "excludes": ["08-ort-workers", "09-ort-chain"], "lane": "action", "model": true}
+
+--- a/vendor/transcribe-rs/src/onnx/gigaam/mod.rs
++++ b/vendor/transcribe-rs/src/onnx/gigaam/mod.rs
+@@ -48,7 +48,13 @@
+         }
+ 
+         log::info!("Loading GigaAM model from {:?}...", model_path);
+-        let session = session::create_session(&model_path)?;
++        let session = if cfg!(target_os = "linux")
++            && crate::get_ort_accelerator() == crate::OrtAccelerator::CpuOnly
++        {
++            session::build_session(&model_path, None, true, false)?
++        } else {
++            session::create_session(&model_path)?
++        };
+ 
+         let (vocab, blank_idx) = load_vocab(&vocab_path)?;
+         let blank_idx = blank_idx.unwrap_or(vocab.len() as i32) as i64;
+--- a/vendor/transcribe-rs/src/onnx/session.rs
++++ b/vendor/transcribe-rs/src/onnx/session.rs
+@@ -145,14 +145,18 @@
+ }
+ 
+ /// Internal session builder with full control over threading and EP selection.
+-fn build_session(
++pub(super) fn build_session(
+     path: &Path,
+     intra_threads: Option<usize>,
+     parallel_execution: bool,
++    spin: bool,
+ ) -> Result<Session, ort::Error> {
+     let mut builder =
+         Session::builder()?.with_optimization_level(GraphOptimizationLevel::Level3)?;
+ 
++    if !spin {
++        builder = builder.with_intra_op_spinning(false)?.with_inter_op_spinning(false)?;
++    }
+     if is_xnnpack_active() {
+         // See ort::ep::XNNPACK docs: disable session intra-op spinning and
+         // force a single intra-op thread when XNNPACK is the active EP.
+@@ -201,12 +205,12 @@
+ 
+ /// Create an ONNX session with standard settings.
+ pub fn create_session(path: &Path) -> Result<Session, ort::Error> {
+-    build_session(path, None, true)
++    build_session(path, None, true, true)
+ }
+ 
+ /// Create an ONNX session with configurable thread count.
+ pub fn create_session_with_threads(path: &Path, num_threads: usize) -> Result<Session, ort::Error> {
+-    build_session(path, Some(num_threads), true)
++    build_session(path, Some(num_threads), true, true)
+ }
+ 
+ /// Resolve a model file path for the requested quantization level.

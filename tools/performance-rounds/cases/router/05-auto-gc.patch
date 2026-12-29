@@ -1,0 +1,13 @@
+{"cause": "Перед первым действием создаётся много короткоживущих объектов интерфейса и YAML. В desktop включена высокая экономия памяти GC даже при большом запасе RAM.", "change": "Разрешить штатный баланс сборщика мусора .NET на Linux. Измерить рабочую память, пик и процессорное время вместе с полным запросом.", "lane": "ready"}
+
+--- a/VPNRouter.App/VPNRouter.App.csproj
++++ b/VPNRouter.App/VPNRouter.App.csproj
+@@ -11,7 +11,7 @@
+   </PropertyGroup>
+ 
+   <ItemGroup>
+-    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
++    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" Condition="'$(RuntimeIdentifier)' != 'linux-x64'" />
+     <RuntimeHostConfigurationOption Include="System.GC.RetainVM" Value="false" />
+   </ItemGroup>
+ 

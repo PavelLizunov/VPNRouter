@@ -1,0 +1,19 @@
+{"cause": "После чтения списка серверов по очереди ждём все подписи и все связи. На 80 узлах это два независимых прохода в SQLite до начала чтения маршрутов.", "change": "Начать чтение подписей и топологии одновременно. Использовать текущие методы, вернуть ошибку любой из выборок, не создавать отдельную задачу на каждый узел.", "lane": "action"}
+
+--- a/daemon/src/handlers/admin/legacy/dashboard/render.rs
++++ b/daemon/src/handlers/admin/legacy/dashboard/render.rs
+@@ -188,10 +188,10 @@
+             Vec::new()
+         })
+     };
+-    let names =
+-        crate::handlers::admin::helpers::server_names(&state.inv, &server_list_fleet).await?;
+-    let topology =
+-        crate::handlers::admin::topology::Topology::load(&state.inv, &server_list_fleet).await?;
++    let (names, topology) = tokio::try_join!(
++        crate::handlers::admin::helpers::server_names(&state.inv, &server_list_fleet),
++        crate::handlers::admin::topology::Topology::load(&state.inv, &server_list_fleet),
++    )?;
+     let auto_replacement_servers: HashSet<_> = state
+         .inv
+         .serverscamp_auto_policies()

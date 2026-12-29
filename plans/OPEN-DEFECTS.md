@@ -18,6 +18,10 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+### First action runner, 2026-12-29
+
+- [ ] P2. An upstream search can release pinned versions on a singles-only pause or leave them pinned when no viable set remains. Cover both exits and rejected subsets before completing [the first action series](phase-first-action-2026-12-29.md).
+
 - [x] **P1** - 2026-12-29. ARCH-HEADLESS-APPROVAL. RESOLVED in bda3129a for the restricted Arch package. The administrator-controlled installer checked an independent approval during a real upgrade. Require the official main build for [coordinated plugin delivery](phase-omarchy-routing-access-2026-12-29.md#coordinated-delivery).
 - [x] **P2** - 2026-12-29. ARCH-RUNTIME-ACCESS. RESOLVED in bda3129a. Confirmed restricted runtime permissions and restored service after a real Arch upgrade. See [package plan](phase-omarchy-routing-access-2026-12-29.md#coordinated-delivery).
 

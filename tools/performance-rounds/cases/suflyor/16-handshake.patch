@@ -1,0 +1,43 @@
+{"cause": "После запуска службы клиент сначала ждёт 40 мс, затем 80 мс и 160 мс. При быстром открытии сокета часть ожидания уходит на таймер клиента.", "change": "В момент запуска попросить ещё три попытки с шагом в один кадр. При подключении сразу отменить их. При длительной недоступности вернуться к обычному увеличению интервала.", "lane": "ready", "family": "panel"}
+
+--- a/omarchy-plugin/RemoteClient.qml
++++ b/omarchy-plugin/RemoteClient.qml
+@@ -15,6 +15,7 @@
+   property string locale: "en"
+   property bool autoConnect: true
+   readonly property int initialRetry: 40
++  property int startupRetries: 0
+   readonly property bool connected: !!client.sock && client.sock.connected
+   // True after the daemon has sent every open window following `hello`.
+   property bool ready: false
+@@ -190,6 +191,7 @@
+       onConnectionStateChanged: {
+         if (socket !== client.sock) return
+         if (connected) {
++          client.startupRetries = 0
+           retry.interval = client.initialRetry
+           client.send({ t: "hello", shell: "omarchy", locale: client.locale })
+         } else {
+@@ -204,7 +206,8 @@
+ 
+   // A manual restart may follow a failed launch with a five-second backoff.
+   function daemonStarting() {
+-    retry.interval = client.initialRetry
++    client.startupRetries = 3
++    retry.interval = 16
+   }
+ 
+   // Retries while there is no connection, backing off to five seconds.
+@@ -214,7 +217,11 @@
+     repeat: true
+     running: client.autoConnect && !client.connected && client.socketPath !== ""
+     onTriggered: {
+-      interval = Math.min(interval * 2, 5000)
++      if (client.startupRetries > 0) {
++        if (--client.startupRetries === 0) interval = client.initialRetry
++      } else {
++        interval = Math.min(interval * 2, 5000)
++      }
+       client.reconnect()
+     }
+   }

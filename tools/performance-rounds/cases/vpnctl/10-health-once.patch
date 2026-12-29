@@ -1,0 +1,53 @@
+{"cause": "Две соседние выборки ищут MAX(sample_seq) для каждого сервера. Версии ядер уже есть в самой свежей записи состояния.", "change": "Получить версии из согласованной выборки, переместить строки без полного клонирования. Сохранить запасной запрос для ошибки декодирования.", "lane": "action"}
+
+--- a/daemon/src/handlers/admin/legacy/dashboard/render.rs
++++ b/daemon/src/handlers/admin/legacy/dashboard/render.rs
+@@ -297,27 +297,27 @@
+             .collect::<Vec<_>>()
+     };
+ 
+-    let kernel_versions = state.inv.kernel_versions_fleet().await.unwrap_or_else(|e| {
+-        tracing::warn!(target = "vpnctld::admin", error = %e, "kernel_versions_fleet failed");
+-        Vec::new()
+-    });
+-
+-    let latest_health_per_server: Vec<(
+-        vpnctl_core::ServerId,
+-        Option<vpnctl_inventory::NodeHealthRow>,
+-    )> = {
+-        let health_map = state
+-            .inv
+-            .latest_node_health_fleet()
+-            .await
+-            .unwrap_or_else(|e| {
+-                tracing::warn!(target = "vpnctld::admin", error = %e, "latest_node_health_fleet failed");
+-                std::collections::HashMap::new()
+-            });
+-        server_list_fleet
+-            .iter()
+-            .map(|s| (s.id.clone(), health_map.get(&s.id).cloned()))
+-            .collect()
++    let (latest_health_per_server, kernel_versions) = match state.inv.latest_node_health_fleet().await {
++        Ok(mut health) => {
++            let mut versions = Vec::with_capacity(health.len());
++            let latest = server_list_fleet
++                .iter()
++                .map(|server| {
++                    let row = health.remove(&server.id);
++                    if let Some(sample) = &row {
++                        versions.push((server.id.clone(), sample.kernel_versions_json.clone()));
++                    }
++                    (server.id.clone(), row)
++                })
++                .collect::<Vec<_>>();
++            (latest, versions)
++        }
++        Err(error) => {
++            tracing::warn!(target = "vpnctld::admin", %error, "latest_node_health_fleet failed");
++            let versions = state.inv.kernel_versions_fleet().await.unwrap_or_default();
++            let empty = server_list_fleet.iter().map(|server| (server.id.clone(), None)).collect();
++            (empty, versions)
++        }
+     };
+ 
+     let vpn_exits: std::collections::HashSet<_> = state

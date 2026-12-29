@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+test "$(hostname)" = perf-lab
+if ! test -f /run/first-action-lab; then
+    sudo -n ./network.sh
+fi
+if ! systemctl is-active --quiet fa-peer; then
+    sudo -n systemd-run --quiet --collect --service-type=exec --unit fa-peer ip netns exec fa-peer \
+        runuser -u bench -- python3 "$PWD/peer.py" "$HOME"/archives/sing-box-1.14.10-vpnctl.2-linux-amd64/sing-box
+fi
+if ! systemctl is-active --quiet fa-xvfb; then
+    sudo -n systemd-run --quiet --collect --service-type=exec --unit fa-xvfb ip netns exec fa-client \
+        runuser -u bench -- Xvfb :95 -screen 0 1440x1000x24 -nolisten tcp -noreset
+fi

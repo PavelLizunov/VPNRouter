@@ -1,0 +1,83 @@
+{"cause": "На 80 серверах после перехода на одно соединение пула у каждого чтения на повторном старте оставались две страницы и 48,5 свежих узлов из 80. Для уже полученных вместе ответов дважды перечитывается один и тот же сервер и его маршрут.", "change": "Для готовой пары ответов разобрать оба до захвата блокировки смены маршрута. Один раз проверить действующий адрес и сохранить защиту от смены маршрута до завершения обеих записей. Отдельные запросы к узлам оставить независимыми.", "lane": "action", "family": "sweep", "excludes": ["19-writer-queue"]}
+
+--- a/daemon/src/clash_poller.rs
++++ b/daemon/src/clash_poller.rs
+@@ -469,6 +469,32 @@
+     let stats = crate::singbox_stats::SshStatsClient::new(&ssh);
+ 
+     let readings = sweep::collect(&ssh, mobile, read_deadline).await;
++    // A multiplexed reply needs no further I/O to parse either reading.
++    // Check the endpoint once after parsing and keep that cutover guard
++    // through BOTH writes. Separate SSH reads must still finish independently.
++    if readings.mobile.is_none()
++        && !matches!(readings.clash, Reading::Separate)
++        && !matches!(readings.stats, Reading::Separate)
++    {
++        let connections = read_clash(&clash, readings.clash).await;
++        let counters = read_stats(&stats, readings.stats).await;
++        let Some(_guard) = target.persistence_guard(inv).await else {
++            return;
++        };
++        tokio::join!(
++            store_clash(
++                inv,
++                snapshot_cache,
++                &server,
++                connections,
++                known_server_addrs,
++                known_users,
++                round
++            ),
++            store_stats(inv, snapshot_cache, &server, counters),
++        );
++        return;
++    }
+     // The SSH transport owns process deadlines. Dropping its future on a
+     // separate timeout would release the node claim while SSH still runs.
+     tokio::join!(
+@@ -556,7 +582,27 @@
+     let Some(_guard) = target.persistence_guard(inv).await else {
+         return;
+     };
+-    let server = target.server;
++    store_clash(
++        inv,
++        cache,
++        target.server,
++        reading,
++        known_server_addrs,
++        known_users,
++        round,
++    )
++    .await;
++}
++
++async fn store_clash(
++    inv: &SqliteInventory,
++    cache: &SnapshotCache,
++    server: &Server,
++    reading: Result<(Snapshot, DateTime<Utc>), TelemetryFailure>,
++    known_server_addrs: &HashSet<IpAddr>,
++    known_users: &KnownUsers,
++    round: u64,
++) {
+     let (mut snapshot, observed_at) = match reading {
+         Ok(reading) => reading,
+         Err(failure) => {
+@@ -607,7 +653,15 @@
+     let Some(_guard) = target.persistence_guard(inv).await else {
+         return;
+     };
+-    let server = target.server;
++    store_stats(inv, snapshot_cache, target.server, reading).await;
++}
++
++async fn store_stats(
++    inv: &SqliteInventory,
++    snapshot_cache: &SnapshotCache,
++    server: &Server,
++    reading: Result<(CumulativeSnapshot, DateTime<Utc>), TelemetryFailure>,
++) {
+     match reading {
+         Ok((cumulative, observed_at)) => {
+             let tick = vpnctl_inventory::VpnCumulativeTick {

@@ -1,0 +1,21 @@
+{"cause": "На каждое изменение окна панель получает два отдельных системных вызова записи. При открытии и первом ответе они идут сериями.", "change": "Объединить уже ожидающие сообщения сокета в блоки до 32 строк, не вводя таймер и не ожидая следующего события.", "lane": "ready"}
+
+--- a/slint-experiment/src/remote_ui/mod.rs
++++ b/slint-experiment/src/remote_ui/mod.rs
+@@ -784,8 +784,14 @@
+     let _ = std::thread::Builder::new()
+         .name("remote-ui-write".into())
+         .spawn(move || {
+-            for line in rx {
+-                if writer.write_all(line.as_bytes()).is_err() || writer.write_all(b"\n").is_err() {
++            let mut batch = String::new();
++            while let Ok(first) = rx.recv() {
++                batch.clear();
++                for line in std::iter::once(first).chain(rx.try_iter().take(31)) {
++                    batch.push_str(&line);
++                    batch.push('\n');
++                }
++                if writer.write_all(batch.as_bytes()).is_err() {
+                     break;
+                 }
+             }

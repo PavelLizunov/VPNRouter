@@ -1,0 +1,37 @@
+{"cause": "Если звуковой сервер требует явного выбора, список и имя источника по умолчанию независимы. Последовательное получение добавляет время запуска отдельных процессов.", "change": "Проверить параллельное обнаружение устройств с сохранением прежних правил сопоставления имён. Сравнить с прямым открытием источника.", "excludes": ["01-pulse-default"], "lane": "ready"}
+
+--- a/overlay-backend/src/audio_linux.rs
++++ b/overlay-backend/src/audio_linux.rs
+@@ -27,7 +27,7 @@
+     Failed,
+ }
+ 
+-#[derive(Deserialize)]
++#[derive(Clone, Deserialize)]
+ struct Device {
+     name: String,
+     #[serde(default)]
+@@ -107,13 +107,22 @@
+ }
+ 
+ fn resolve(source: AudioSource, selected: Option<&str>) -> Result<(String, String)> {
+-    resolve_with(source, selected, devices, |source| {
++    let default = |source| {
+         let action = if source == AudioSource::System {
+             "get-default-sink"
+         } else {
+             "get-default-source"
+         };
+         String::from_utf8(pactl(&[action])?).context("invalid default audio device")
++    };
++    if source != AudioSource::Mic || selected.is_some_and(|name| !name.trim().is_empty()) {
++        return resolve_with(source, selected, devices, default);
++    }
++    thread::scope(|scope| {
++        let name = scope.spawn(|| default(source));
++        let all = devices(source)?;
++        let name = name.join().map_err(|_| anyhow!("audio default lookup stopped"))??;
++        resolve_with(source, None, |_| Ok(all.clone()), |_| Ok(name.clone()))
+     })
+ }
+ 

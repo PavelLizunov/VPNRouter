@@ -1,0 +1,51 @@
+{"cause": "После первого ответа приложение подтверждало соединение ещё около 1,4 с. До проверки маршрута конвейер всегда ждёт полсекунды, хотя собственный процесс уже запущен, а локальный контроллер может быть доступен.", "change": "Добавить на Linux одну ограниченную по времени раннюю проверку локального контроллера запущенного процесса. При отказе дождаться обычного срока, сохранить все исходные попытки, финальную проверку и рабочий запрос через туннель.", "lane": "settled", "gate": "broken"}
+
+--- a/VPNRouter.Core/Services/StartupPipeline.cs
++++ b/VPNRouter.Core/Services/StartupPipeline.cs
+@@ -911,9 +911,19 @@
+             throw new TunnelLaunchRejectedException();
+         singBox.StartWithJson(configJson, mayLaunch);
+ 
+-        for (int i = 0; i < 10; i++)
+-        {
+-            await Task.Delay(500, ct);
++        var firstDelay = 500;
++        var ready = false;
++        if (OperatingSystem.IsLinux() && context.Mode == StartupMode.ColdStart &&
++            controller.Endpoint.IsLoopback && singBox.Pid is { } launched)
++        {
++            var started = Environment.TickCount64;
++            await Task.Delay(80, ct);
++            ready = await singBox.ProbeLocalStartupAsync(ct) && singBox.Pid == launched;
++            firstDelay = (int)Math.Max(0, 500 - (Environment.TickCount64 - started));
++        }
++        for (int i = 0; !ready && i < 10; i++)
++        {
++            await Task.Delay(i == 0 ? firstDelay : 500, ct);
+             if (singBox.IsRunning()) break;
+         }
+ 
+--- a/VPNRouter.Core/Services/SingBoxManager.HotReload.cs
++++ b/VPNRouter.Core/Services/SingBoxManager.HotReload.cs
+@@ -172,6 +172,21 @@
+         "vless" or "vmess" or "hysteria2" or "tuic" or "shadowsocks" or "naive" or "ssh" or
+         "turnrelay" or "trusttunnel" or "mieru" or "trojan" or "socks" or "http" or "wireguard";
+ 
++    internal async Task<bool> ProbeLocalStartupAsync(CancellationToken ct)
++    {
++        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
++        budget.CancelAfter(150);
++        try
++        {
++            var response = await SendClashRequestAsync(CurrentControllerRequest, budget.Token).ConfigureAwait(false);
++            return response.IsSuccess();
++        }
++        catch (Exception) when (!ct.IsCancellationRequested)
++        {
++            return false;
++        }
++    }
++
+     private bool IsClashApiAlive()
+     {
+         try

@@ -1,0 +1,12 @@
+{"cause": "В течение первых двух секунд после подтверждения соединения процесс всё ещё занимал от 0,86 до 1,10 с CPU. Возможная причина — повторная компиляция методов на фоне сразу после их первого использования.", "change": "Для Linux x64 собрать сразу оптимизированные методы при первом вызове вместо перехода с одного уровня кода на другой. Проверить, окупает ли уменьшение фоновой работы ожидание кнопки и первого запроса.", "lane": "ready", "excludes": ["06-no-pgo"]}
+
+--- a/VPNRouter.App/VPNRouter.App.csproj
++++ b/VPNRouter.App/VPNRouter.App.csproj
+@@ -3,6 +3,7 @@
+     <OutputType>WinExe</OutputType>
+     <TargetFramework>net10.0</TargetFramework>
+     <Nullable>enable</Nullable>
++    <TieredCompilation Condition="'$(RuntimeIdentifier)' == 'linux-x64'">false</TieredCompilation>
+     <ImplicitUsings>enable</ImplicitUsings>
+     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+     <RuntimeIdentifiers>win-x64;osx-arm64;osx-x64</RuntimeIdentifiers>

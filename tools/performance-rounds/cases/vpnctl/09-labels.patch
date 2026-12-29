@@ -1,0 +1,42 @@
+{"cause": "До загрузки показателей каждое имя сервера получает отдельный проход через очередь SQLite. На большом составе таких ожиданий 80.", "change": "Получать до четырёх подписей одновременно с неизменной логикой выбора имени и обработкой ошибок.", "lane": "action"}
+
+--- a/daemon/src/handlers/admin/helpers.rs
++++ b/daemon/src/handlers/admin/helpers.rs
+@@ -57,20 +57,23 @@
+     servers: &[vpnctl_core::Server],
+ ) -> Result<ServerNames, Response> {
+     let mut names = std::collections::HashMap::with_capacity(servers.len());
+-    for server in servers {
+-        let configured = inv
+-            .server_display_name(&server.id)
+-            .await
+-            .map_err(|error| internal_error(anyhow::Error::new(error)))?;
+-        let effective =
+-            crate::handlers::vpn_router::server_display_label(&server.id.0, configured.as_deref());
+-        names.insert(
+-            server.id.clone(),
+-            ServerName {
+-                effective,
+-                configured,
+-            },
+-        );
++    for chunk in servers.chunks(4) {
++        let read = async |index: usize| {
++            let Some(server) = chunk.get(index) else {
++                return Ok::<_, Response>(None);
++            };
++            let configured = inv
++                .server_display_name(&server.id)
++                .await
++                .map_err(|error| internal_error(anyhow::Error::new(error)))?;
++            let effective = crate::handlers::vpn_router::server_display_label(
++                &server.id.0,
++                configured.as_deref(),
++            );
++            Ok(Some((server.id.clone(), ServerName { effective, configured })))
++        };
++        let (a, b, c, d) = tokio::try_join!(read(0), read(1), read(2), read(3))?;
++        names.extend([a, b, c, d].into_iter().flatten());
+     }
+     Ok(ServerNames(names))
+ }

@@ -1,0 +1,41 @@
+{"cause": "Даже при параллельных выборках серверов вся оценка качества ожидает, пока прочитаны все счётчики трафика. На 80 узлах первая страница занимает сотни миллисекунд.", "change": "Разрешить сбору статистики качества и уведомлений идти одновременно с чтением трафика в том же пуле. Не запрашивать рейтинг для вкладки активности.", "lane": "action", "excludes": ["11-live-last"], "family": "overview-reads"}
+
+--- a/daemon/src/handlers/admin/legacy/dashboard/render.rs
++++ b/daemon/src/handlers/admin/legacy/dashboard/render.rs
+@@ -355,14 +355,20 @@
+     };
+ 
+     let traffic_now = chrono::Utc::now().timestamp();
+-    let nic_day = crate::handlers::admin::nic_traffic::NicWindow::load(
++    let day = crate::handlers::admin::nic_traffic::NicWindow::load(
+         &state.inv,
+         &server_list_fleet,
+         traffic_now,
+         24,
+-    )
+-    .await
+-    .map_err(|e| internal_error(anyhow::Error::new(e)))?;
++    );
++    let (usage, overview_data) = tokio::join!(day, async {
++        if tab == DashboardTab::Overview {
++            Some(tokio::join!(fleet_quality, overview_alerts))
++        } else {
++            None
++        }
++    });
++    let nic_day = usage.map_err(|e| internal_error(anyhow::Error::new(e)))?;
+     let idle_servers: HashSet<_> = nic_day
+         .nodes
+         .iter()
+@@ -399,11 +405,6 @@
+     } else {
+         None
+     };
+-    let overview_data = if tab == DashboardTab::Overview {
+-        Some(tokio::join!(fleet_quality, overview_alerts))
+-    } else {
+-        None
+-    };
+     let likely_shared = if tab != DashboardTab::Activity {
+         load_likely_shared(&state.inv).await
+     } else {

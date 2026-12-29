@@ -1,0 +1,12 @@
+{"cause": "Первая отрисовка и подготовка соединения занимают разные участки кода. Инструментирование для повторной оптимизации горячих методов может обходиться дороже её пользы при открытии.", "change": "Оставить быструю многоуровневую компиляцию .NET и отключить накопление динамического профиля на Linux. Проверить повторный старт и CPU.", "lane": "ready"}
+
+--- a/VPNRouter.App/VPNRouter.App.csproj
++++ b/VPNRouter.App/VPNRouter.App.csproj
+@@ -5,6 +5,7 @@
+     <Nullable>enable</Nullable>
+     <ImplicitUsings>enable</ImplicitUsings>
+     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
++    <TieredPGO Condition="'$(RuntimeIdentifier)' == 'linux-x64'">false</TieredPGO>
+     <RuntimeIdentifiers>win-x64;osx-arm64;osx-x64</RuntimeIdentifiers>
+     <RootNamespace>VPNRouter.App</RootNamespace>
+     <AssemblyName>VPNRouter.App</AssemblyName>

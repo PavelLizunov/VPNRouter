@@ -1,0 +1,77 @@
+{"cause": "Для расчёта каждой разницы программа клонирует два имени интерфейса. Для числа часов строит дерево, хотя немонотонные отсчёты уже отвергнуты.", "change": "Брать текст из уже загруженных строк на время расчёта. Считать часы по переходам, разницы без строковых копий и с прежней обработкой сбросов.", "family": "nic-decode", "lane": "action"}
+
+--- a/crates/inventory/src/sqlite/stats/node_traffic.rs
++++ b/crates/inventory/src/sqlite/stats/node_traffic.rs
+@@ -1,5 +1,3 @@
+-use std::collections::BTreeSet;
+-
+ use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
+ use sqlx::Row;
+ use vpnctl_core::ServerId;
+@@ -98,13 +96,14 @@
+         if rows.len() > MAX_SAMPLES {
+             return Ok(None);
+         }
+-        let mut readings: Vec<(DateTime<Utc>, String, u64, u64)> = Vec::new();
+-        let mut hours = BTreeSet::new();
+-        for row in rows {
+-            let Ok(ts) = row.try_get::<String, _>("ts") else {
+-                return Ok(None);
+-            };
+-            let Ok(ts) = DateTime::parse_from_rfc3339(&ts) else {
++        let mut readings: Vec<(DateTime<Utc>, &str, u64, u64)> = Vec::with_capacity(rows.len());
++        let mut observed_hours = 0;
++        let mut previous_hour = None;
++        for row in &rows {
++            let Ok(ts) = row.try_get::<&str, _>("ts") else {
++                return Ok(None);
++            };
++            let Ok(ts) = DateTime::parse_from_rfc3339(ts) else {
+                 return Ok(None);
+             };
+             let ts = ts.with_timezone(&Utc);
+@@ -129,7 +128,7 @@
+             let (Ok(rx), Ok(tx)) = (u64::try_from(rx), u64::try_from(tx)) else {
+                 return Ok(None);
+             };
+-            let Ok(Some(iface)) = row.try_get::<Option<String>, _>("nic_iface") else {
++            let Ok(Some(iface)) = row.try_get::<Option<&str>, _>("nic_iface") else {
+                 return Ok(None);
+             };
+             if iface.trim().is_empty() {
+@@ -141,7 +140,12 @@
+             {
+                 return Ok(None);
+             }
+-            hours.insert(ts.timestamp().div_euclid(3600));
++            // Timestamps were checked for monotonicity above.
++            let hour = ts.timestamp().div_euclid(3600);
++            if previous_hour != Some(hour) {
++                observed_hours += 1;
++                previous_hour = Some(hour);
++            }
+             readings.push((ts, iface, rx, tx));
+         }
+         if readings.len() < 2 {
+@@ -167,10 +171,8 @@
+                 continue;
+             }
+             interrupted |= current.2 < previous.2 || current.3 < previous.3;
+-            let (rx, tx) = crate::sum_nic_deltas(&[
+-                (previous.1.clone(), previous.2, previous.3),
+-                (current.1.clone(), current.2, current.3),
+-            ]);
++            let rx = current.2.checked_sub(previous.2).unwrap_or(current.2);
++            let tx = current.3.checked_sub(previous.3).unwrap_or(current.3);
+             deltas.push(NodeNicDelta {
+                 ts: current.0,
+                 rx_bytes: rx,
+@@ -193,7 +195,7 @@
+             tx_bytes,
+             total_bytes,
+             samples: readings.len(),
+-            observed_hours: hours.len(),
++            observed_hours,
+             first_sample_ts,
+             last_sample_ts,
+             interrupted,

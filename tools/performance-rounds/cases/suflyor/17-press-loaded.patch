@@ -1,0 +1,35 @@
+{"cause": "В версии 49e2028d загрузка одной модели уже общая. Задержка таймера 2,5 с заканчивается примерно в момент отпускания клавиши. При долгом простое модель уже успевает выгрузиться.", "change": "На Linux загрузить GigaAM одновременно с диктовкой после постановки записи в очередь. Оставить штатную передачу модели, защиту при смене настроек и освобождение через 15 секунд. Проверить и первый вопрос после 20 секунд простоя.", "lane": "action", "model": true, "family": "during-speech", "source": "49e2028d8e1f5cad6da89a73bbfbc2ddd8566c0d", "excludes": ["10-prefetch", "12-no-duplicate", "14-press-model", "18-eager-local"]}
+
+--- a/slint-experiment/src/bin/overlay_host_windows.rs
++++ b/slint-experiment/src/bin/overlay_host_windows.rs
+@@ -643,7 +643,8 @@
+                     // A deep-locked managed server is deliberately unloaded —
+                     // don't warm what the user asked to keep out of RAM/VRAM.
+                     (c.ai_provider == "local" && !c.deep_lock).then(|| c.ai_endpoint(false)),
+-                    c.stt_is_local().then(|| c.stt_backend()),
++                    (c.stt_is_local() && (!cfg!(target_os = "linux") || c.stt_provider != "gigaam"))
++                        .then(|| c.stt_backend()),
+                 )
+             };
+             // Speech must not wait up to three minutes for the LLM to boot.
+@@ -3070,6 +3071,20 @@
+                     .await;
+                 let _ = tx.send((audio::AudioSource::Mic, id, session, pcm));
+             });
++            // The mic is already scheduled. Prepare local recognition while
++            // the user speaks. The bounded startup cache hands off one model.
++            #[cfg(target_os = "linux")]
++            {
++                let config = cfg_p.read();
++                if config.stt_provider == "gigaam" && !config.deep_lock {
++                    let backend = config.stt_backend();
++                    record_rt.spawn(async move {
++                        if let Err(error) = stt::warm_local_at_startup(backend).await {
++                            diag!("PTT speech preparation skipped: {error}");
++                        }
++                    });
++                }
++            }
+             eprintln!("[overlay-host] PTT mic — recording (hold)…");
+         });
+     }

@@ -1,0 +1,16 @@
+{"cause": "Стартовая проверка GigaAM строит отдельную модель через test_connection_backend и тут же освобождает её. При быстрой диктовке эта загрузка конкурирует с реальным распознаванием.", "change": "Исключить только дублирующую загрузку на Linux. Загрузка и проверка рабочего экземпляра, ручное тестирование и прогрев остальных провайдеров остаются.", "lane": "action", "model": true}
+
+--- a/slint-experiment/src/bin/overlay_host_windows.rs
++++ b/slint-experiment/src/bin/overlay_host_windows.rs
+@@ -643,7 +643,10 @@
+                     // don't warm what the user asked to keep out of RAM/VRAM.
+                     c.ai_provider == "local" && !c.deep_lock,
+                     c.ai_endpoint(false),
+-                    c.stt_provider == "gigaam" || c.stt_provider == "whisper",
++                    // Diagnostic GigaAM loads are transient: they cannot warm the
++                    // inference session used by the first push-to-talk request.
++                    (!cfg!(target_os = "linux") && c.stt_provider == "gigaam")
++                        || c.stt_provider == "whisper",
+                     c.stt_backend(),
+                 )
+             };

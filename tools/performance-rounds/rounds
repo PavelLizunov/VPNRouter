@@ -1,0 +1,1085 @@
+#!/usr/bin/env python3
+"""Continue a local performance-autoresearch series, one guest and one pair at a time."""
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shlex
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+from compare import compare
+from choose import blocked, compatible
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+LAB = Path(os.getenv('PERF_LAB', Path.home() / '.local/share/perf-three-apps-20261229'))
+GUEST = LAB / 'vm/guest'
+LOCK = Path.home() / '.cache/t3-heavy-20261229.lock'
+APPS = {'router':'VPNRouter', 'vpnctl':'vpnctl', 'suflyor':'suflyor'}
+MAIN = {'router':['desktop'], 'vpnctl':['small','large'], 'suflyor':['omarchy']}
+HOLDOUT = {'router':['old','many','split'], 'vpnctl':['legacy','history'],
+           'suflyor':['legacy','pinned','omarchy-many','gigaam-old']}
+CONTROL = {'router':'broken', 'vpnctl':'delayed', 'suflyor':'immediate'}
+COUNTERS = ['counters-small','counters-large']
+PILOT = ['router:01-r2r','vpnctl:01-latest']
+DATA = LAB / 'results'
+OLD = HERE.parents[1] / '.dsh/performance-autoresearch/vpnrouter-core/state.jsonl'
+
+
+def digest(*items):
+    return hashlib.sha256(b'\0'.join(x if isinstance(x, bytes) else x.encode() for x in items)).hexdigest()
+
+
+def remote(command, data=None, check=True):
+    return subprocess.run([GUEST, command], input=data, stdout=subprocess.PIPE, check=check)
+
+
+def ensure_guest():
+    if not GUEST.is_file():
+        sys.exit(f'Missing isolated guest adapter: {GUEST}')
+    started = False
+    if remote('true',check=False).returncode:
+        with heavy('guest-boot'):
+            if remote('true',check=False).returncode:
+                subprocess.run([LAB / 'vm/start'], check=True)
+                started = True
+            for _ in range(80):
+                time.sleep(1)
+                if not remote('true',check=False).returncode:
+                    break
+            else:
+                sys.exit('Guest did not start')
+    stamp = remote("""test "$(hostname)" = perf-lab && uname -rm && nproc &&
+    grep -m1 'model name' /proc/cpuinfo && grep MemTotal /proc/meminfo && ~/.dotnet/dotnet --version &&
+    ~/.cargo/bin/rustc +1.101.0 --version && cat /proc/sys/kernel/random/boot_id""").stdout.decode().splitlines()
+    if len(stamp) != 7:
+        sys.exit('Unexpected lab host')
+    if started and GUEST.with_name('stop').is_file():
+        # A forced exit can leave the VM running. Transfer ownership only for
+        # this particular boot, never a manually started or rebooted guest.
+        marker = DATA/'.started-guest'
+        pending = DATA/'.started-guest.tmp'
+        pending.write_text(stamp[-1]+'\n')
+        pending.replace(marker)
+    return stamp
+
+
+@contextlib.contextmanager
+def stand_session():
+    machine = ensure_guest()
+    try:
+        yield machine
+    finally:
+        marker = DATA/'.started-guest'
+        stop = GUEST.with_name('stop')
+        if stop.is_file() and marker.is_file() and marker.read_text().strip()==machine[-1]:
+            failed = sys.exc_info()[0] is not None
+            try:
+                subprocess.run([stop,machine[-1]],check=True)
+                marker.unlink()
+            except (subprocess.CalledProcessError,OSError) as exc:
+                message = f'Остановка виртуальной машины не подтверждена. {exc}'
+                if not failed:
+                    raise RuntimeError(message) from exc
+                print(message,file=sys.stderr,flush=True)
+
+
+def deploy():
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w') as tar:
+        for p in sorted(HERE.rglob('*')):
+            if p.is_file() and '__pycache__' not in p.parts and not p.name.startswith('.'):
+                tar.add(p, arcname=p.relative_to(HERE))
+    data = buf.getvalue()
+    path = 'runs/' + digest(data)[:16]
+    remote(f'mkdir -p {path} && tar -xf - -C {path} && ./{path}/stand', data)
+    return path
+
+
+def revision(project, ref='HEAD'):
+    repo = ROOT / APPS[project]
+    def git(*args):
+        return subprocess.check_output(['git',*args],cwd=repo)
+    sha = git('rev-parse','--verify',ref+'^{commit}').strip().decode()
+    if remote(f'git -C work/{repo.name} cat-file -e {sha}',check=False).returncode:
+        # No network access or changes to a developer checkout. Import one exact tree.
+        obj = git('ls-tree','-r','-t',sha,'--format=%(objectname)').splitlines()
+        obj += [sha.encode(),git('rev-parse',sha+'^{tree}').strip()]
+        # Only transfer new blobs. Do not repack unrelated platform assets
+        # or histories for each small change to an application.
+        ids = b'\n'.join(sorted(set(obj)))+b'\n'
+        found = remote(f'git -C work/{repo.name} cat-file --batch-check="%(objectname)"',ids)
+        missing = [s.split()[0] for s in found.stdout.splitlines() if s.endswith(b' missing')]
+        pack = subprocess.check_output(['git','pack-objects','--threads=1','--stdout','--compression=1'],
+                                      input=b'\n'.join(missing)+b'\n',cwd=repo)
+        remote(f'cd work/{repo.name} && git index-pack --threads=1 --stdin >/dev/null && echo {sha} >>.git/shallow',pack)
+    return sha
+
+
+def recover_tail(file):
+    """Under the writer lock, discard only an uncommitted final line."""
+    fd = file.fileno()
+    end = os.fstat(fd).st_size
+    if not end or os.pread(fd, 1, end-1) == b'\n':
+        return
+    # A power loss can interrupt a multi-byte character or a large result.
+    # Scan backwards in bytes, without parsing or rewriting complete rows.
+    while end:
+        start = max(0, end-8192)
+        pos = os.pread(fd, end-start, start).rfind(b'\n')
+        if pos >= 0:
+            file.truncate(start+pos+1)
+            return
+        end = start
+    file.truncate(0)
+
+
+def load(path):
+    if not path.exists():
+        return []
+    with path.open('rb' if path==OLD else 'r+b') as reader:
+        fcntl.flock(reader,fcntl.LOCK_SH if path==OLD else fcntl.LOCK_EX)
+        if path!=OLD:
+            recover_tail(reader)
+        lines = reader.readlines()
+    return [json.loads(line) for line in lines]
+
+
+def append(path, **row):
+    row['timestamp'] = time.time()
+    with path.open('a+b') as file:
+        fcntl.flock(file,fcntl.LOCK_EX)
+        # The next operation on the global index or lock log may be a write.
+        recover_tail(file)
+        file.write((json.dumps(row,ensure_ascii=False,sort_keys=True)+'\n').encode())
+        file.flush()
+        os.fsync(file.fileno())
+    return row
+
+
+def origin_version(project):
+    """Fetch one public branch without checking it out or changing a local branch."""
+    branch = 'master' if project == 'suflyor' else 'main'
+    ref = 'refs/remotes/origin/' + branch
+    repo = ROOT / APPS[project]
+    subprocess.run(['git', 'fetch', '--quiet', '--no-write-fetch-head', '--no-tags',
+                    '--no-recurse-submodules', '--no-auto-maintenance', '--refmap=',
+                    'origin', 'refs/heads/'+branch+':'+ref], cwd=repo, check=True)
+    return subprocess.check_output(['git', 'rev-parse', '--verify', ref+'^{commit}'],
+                                   cwd=repo, text=True).strip()
+
+
+def upstream_bases(projects, label):
+    # A resumed search must not silently switch to another revision. Pin the
+    # whole group before its first build, even if a different project fails.
+    key = digest(label, *sorted(projects))
+    for row in reversed(load(DATA/'state.jsonl')):
+        if row.get('source_key') != key:
+            continue
+        if row['type'] == 'pinned':
+            return key, row['bases']
+        break
+    refs = {app: origin_version(app) for app in projects}
+    append(DATA/'state.jsonl', type='pinned', source_key=key, bases=refs, label=label)
+    return key, refs
+
+
+@contextlib.contextmanager
+def heavy(name):
+    # Give up the shared machine between small blocks, including on failures.
+    log = LAB / 'logs/locks.jsonl'
+    with LOCK.open('a') as lock:
+        append(log, job=name, state='waiting')
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        start = time.monotonic()
+        try:
+            capacity = ''
+            if name!='guest-boot':
+                capacity = remote("""cat /proc/loadavg
+                    grep -E '^(MemAvailable|SwapFree|SwapTotal):' /proc/meminfo
+                    df -Pk ~ | tail -1
+                    ps -C cargo,rustc,msbuild,dotnet,VBCSCompiler -o comm,pcpu,rss || true""").stdout.decode()
+            append(log, job=name, state='start', load=os.getloadavg(), guest=capacity)
+            yield
+        finally:
+            append(log, job=name, state='end', elapsed=time.monotonic()-start)
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def run_logged(cmd, log):
+    with log.open('ab') as stream:
+        stream.write((cmd+'\n').encode())
+        stream.flush()
+        worker = subprocess.Popen([GUEST, 'flock --close --timeout 5 ~/.first-action.lock bash -ec '+shlex.quote(cmd)],
+                                  stdout=subprocess.PIPE, stderr=stream, start_new_session=True)
+        try:
+            out, _ = worker.communicate()
+        except KeyboardInterrupt:
+            # Keep the Linux lock until the current operation actually drains.
+            worker.communicate()
+            raise
+        stream.write(out)
+        if worker.returncode:
+            raise RuntimeError(f'guest exit {worker.returncode}, see {log}')
+    return out.decode().splitlines()
+
+
+def edit_id(raw):
+    # A new title or more context around the same additions/deletions does
+    # not create a new experiment. Keep file names and actual source bytes.
+    return digest(*(line for line in raw.splitlines()[1:] if line.startswith((b'+',b'-'))))
+
+
+def description(project, name):
+    file = HERE / 'cases' / project / (name+'.patch')
+    if file.parent != HERE / 'cases' / project or not file.is_file():
+        raise ValueError(f'unknown case {name}')
+    raw = file.read_bytes()
+    return dict(name=name, patch=digest(raw), edit=edit_id(raw), **json.loads(raw.splitlines()[0]))
+
+
+def variant(project, base, names, profile):
+    changes = [description(project,n) for n in names]
+    if not compatible(changes) or len(names)!=len(set(names)):
+        raise ValueError('incompatible alternatives or duplicate cases')
+    scripts = ['build.sh'] + (['install-speech'] if project=='suflyor' else [])
+    key = digest(base,profile,*[(HERE/f).read_bytes() for f in scripts],*[c['patch'] for c in changes])
+    return dict(name='+'.join(names) or 'base', base=base, profile=profile, changes=changes,
+                dest=project+'-'+key[:16])
+
+
+def build(project, spec, runner):
+    name = spec['dest']
+    logs = LAB / 'logs'
+    record = logs / (name+'.json')
+    if record.exists():
+        info = json.loads(record.read_text())
+        test = 'test -x '+shlex.quote(info['binary'])
+        if project=='vpnctl':
+            test += f' && test -d bin/{name}.migrations'
+        if not remote(test,check=False).returncode:
+            manifest = (logs/(name+'.manifest.json')).read_bytes()
+            if digest(manifest)!=info['manifest_sha256']:
+                raise ValueError('modified manifest: '+name)
+            # A partially restored guest can contain a valid executable but
+            # stale libraries or assets. Verify it before accepting more pairs.
+            checks = []
+            for path,sha in json.loads(manifest).items():
+                if path.startswith('runtime/'):
+                    continue  # generated copies of the bundled core and profiles
+                root,rel = ('models/gigaam',path[6:]) if path.startswith('model/') else ('bin/'+name,path)
+                checks.append(f'{sha}  {root}/{rel}\n')
+            remote('sha256sum --check --quiet', ''.join(checks).encode())
+            return info
+    cmd = 'PERF_PROFILE='+spec['profile']+' '+shlex.join([runner+'/build.sh',project,spec['base'],name]+[c['name'] for c in spec['changes']])
+    print('build', project, spec['name'], name, flush=True)
+    lines = run_logged(cmd,logs / (name+'.log'))
+    info = json.loads(lines[-1])
+    manifest = remote(f'cat bin/{name}.manifest.json').stdout
+    if digest(manifest)!=info['manifest_sha256']:
+        raise ValueError('package manifest mismatch')
+    (logs/(name+'.manifest.json')).write_bytes(manifest)
+    record.with_suffix('.tmp').write_text(json.dumps(info,indent=2)+'\n')
+    record.with_suffix('.tmp').replace(record)
+    return info
+
+
+class EarlyRecording(RuntimeError):
+    pass
+
+
+class EarlyModel(RuntimeError):
+    pass
+
+
+def sample(runner, project, info, scenario, idle, epoch, log, source, seed=''):
+    module = 'suflyor_system' if project=='suflyor' and scenario in ('system-later','system-immediate') else project
+    if project=='suflyor' and scenario=='managed-first':
+        module = 'suflyor_managed'
+    if project=='suflyor' and scenario=='meeting-input':
+        module = 'suflyor_meeting'
+    if project=='vpnctl' and scenario in COUNTERS:
+        module = 'vpnctl_counters'
+    cmd = shlex.join([runner+'/probe',module, info['binary'], scenario,str(idle)])
+    if project=='vpnctl':
+        # The last checkout in the guest may be an unrelated cached build.
+        # Both sides must open copies seeded by the same schema.
+        schema = str(Path(source['binary']).parent)+'.migrations'
+        cmd = 'PERF_SEED='+shlex.quote(seed)+' PERF_MIGRATIONS='+shlex.quote(schema)+' '+cmd
+    rows = [json.loads(s) for s in run_logged(f'PERF_EPOCH={epoch} '+cmd,log)]
+    for row in rows:
+        if 'invalid_audio' in row:
+            raise EarlyRecording(scenario+' '+row['start']+': '+row['invalid_audio'])
+        if 'invalid_model' in row:
+            raise EarlyModel(scenario+' '+row['start']+': '+row['invalid_model'])
+    if [r['start'] for r in rows] != ['cold','repeat'] or any(r['scenario']!=scenario for r in rows):
+        raise ValueError('invalid start sequence')
+    for item in rows:
+        if project=='suflyor' and scenario=='meeting-input':
+            expected = item['start']=='repeat'
+            if (not item['clean_exit'] or not item['active_mic'] or item['system']!=expected
+                    or any(item['held'])!=expected or any(item['markers'])!=expected
+                    or (item['markers'] and item['markers'][-1])):
+                raise EarlyRecording('incorrect recording indicator during a meeting')
+            continue
+        if project=='router' and scenario=='broken':
+            if not item['unreachable'] or item['exposed'] or item['checks']<2:
+                raise ValueError('negative control failed')
+            continue
+        if project == 'vpnctl' and not item['build'].endswith('+'+info['commit'][:7]):
+            raise ValueError('unexpected build ID')
+        if not 0 < item['ready_ms'] <= item['total_ms'] or item['rss_kib'] <= 0:
+            raise ValueError('incomplete start measurement')
+    return rows
+
+
+def contract(project,scenarios=()):
+    files = ['probe','measure.py','compare.py',project+'.py','network.sh','stand','build.sh']
+    if project == 'router':
+        files += ['peer.py','tray.py','desktop.py']
+    if project == 'vpnctl' and set(COUNTERS).intersection(scenarios):
+        files.append('vpnctl_counters.py')
+    if project == 'suflyor':
+        files += ['speech-stand','install-speech','corpus.sha256','panel.py','panel.qml']
+        if {'system-later','system-immediate','meeting-input'}.intersection(scenarios):
+            files.append('suflyor_system.py')
+        if 'meeting-input' in scenarios:
+            files.append('suflyor_meeting.py')
+        if 'managed-first' in scenarios:
+            files.append('suflyor_managed.py')
+    return digest(*[(HERE/f).read_bytes() for f in files])
+
+
+def check_control(args, machine, runner, project, spec):
+    """Exercise falsifying inputs separately. They cannot improve timing scores."""
+    scenarios = [CONTROL[project]]
+    if project=='suflyor':
+        from suflyor import IMMEDIATE
+        scenarios = [*IMMEDIATE,'system-immediate','meeting-input']
+        if getattr(args,'managed_start',False):
+            scenarios.append('managed-first')
+    settings = dict(project=project, b=spec, scenarios=scenarios, idle=args.idle,
+                    evaluator=contract(project,scenarios), hardware=machine[:-1], label=args.series)
+    key = digest(json.dumps(settings, sort_keys=True))[:16]
+    folder = DATA / project / ('control-'+key)
+    folder.mkdir(exist_ok=True, parents=True)
+    path = folder/'state.jsonl'
+    state = load(path)
+    if not state:
+        for change in spec['changes']:
+            file = change['name']+'.patch'
+            (folder/file).write_bytes((HERE/'cases'/project/file).read_bytes())
+        append(path, type='config', **settings)
+    elif state[-1].get('state')=='invalid recording':
+        raise EarlyRecording(state[-1]['reason'])
+    elif state[-1].get('state')=='model loading':
+        raise EarlyModel(state[-1]['reason'])
+    known = {(r['index'],r['scenario']) for r in state if r['type']=='control'}
+    info = None
+    try:
+        pending = [(index, sc) for index in range(args.pairs) for sc in scenarios
+                   if (index, sc) not in known]
+        while pending:
+            with heavy(folder.name):
+                start = time.monotonic()
+                if not info:
+                    info = build(project,spec,runner)
+                    append(path,type='baseline',b=info,guest=machine)
+                    if time.monotonic()-start > args.block-15:
+                        continue
+                while pending:
+                    index, scenario = pending.pop(0)
+                    rows = sample(runner,project,info,scenario,args.idle,int(time.time()),
+                                  folder/'probes.log',info)
+                    append(path,type='control',index=index,scenario=scenario,guest_boot=machine[-1],b=rows)
+                    print('control',project,spec['name'],scenario,index+1,'passed',flush=True)
+                    if time.monotonic()-start >= args.block:
+                        break
+    except EarlyRecording as error:
+        append(path,type='status',state='invalid recording',scenario=scenario,index=index,reason=str(error))
+        raise
+    except EarlyModel as error:
+        append(path,type='status',state='model loading',scenario=scenario,index=index,reason=str(error))
+        raise
+    except BaseException as error:
+        append(path,type='status',state='failed',reason=str(error))
+        raise
+    return str(path.relative_to(DATA))
+
+
+def remember(settings, result, reason):
+    # The experiment is authoritative. A stop just before the shared index
+    # write must not lose a rejected idea or force an already finished run.
+    index = DATA/'state.jsonl'
+    if any(r.get('result')==result['record'] and r.get('pairs')==result['pairs']
+           for r in load(index)):
+        return
+    before,after = settings['a'],settings['b']
+    append(index,type='experiment',project=settings['project'],base=before['base'],
+           name=after['name'],stage=settings['stage'],pairs=result['pairs'],
+           patches=[c['patch'] for c in after['changes']],edits=[c['edit'] for c in after['changes']],
+           against=before['name'],reason=reason,result=result['record'],
+           decision=result['decision'],asi=result['asi'])
+
+
+def trial(args, machine, runner, task, bases):
+    project, name = task.split(':',1)
+    base = bases[project]
+    profile = args.profile if project=='suflyor' else 'release'
+    after = variant(project, args.target or base, [] if name=='base' else name.split('+'),profile)
+    if args.stage == 'control':
+        return check_control(args,machine,runner,project,after)
+    before = variant(project, base, [] if args.against=='base' else args.against.split('+'),profile)
+    scenarios = args.scenarios or MAIN[project]
+    settings = dict(project=project, a=before, b=after, scenarios=scenarios, idle=args.idle,
+                    evaluator=contract(project,scenarios), hardware=machine[:-1], stage=args.stage, label=args.series)
+    key = digest(json.dumps(settings,sort_keys=True))[:16]
+    folder = DATA / project / (name+'-'+key)
+    folder.mkdir(parents=True,exist_ok=True)
+    path = folder / 'state.jsonl'
+    state = load(path)
+    if not state:
+        for side in before,after:
+            for change in side['changes']:
+                raw = (HERE/'cases'/project/(change['name']+'.patch')).read_bytes()
+                (folder/(change['name']+'.patch')).write_bytes(raw)
+    if state and state[-1]['type']=='experiment' and state[-1]['pairs']>=args.pairs:
+        remember(settings,state[-1],args.reason)
+        print('complete',task,folder.name,flush=True)
+        return state[-1]
+    if args.stage=='single' and not state and not args.reason:
+        previous = [r for r in load(DATA/'state.jsonl') if r.get('project')==project]
+        if project=='router':
+            previous.extend(load(OLD))
+        for item in after['changes']:
+            reason = blocked(item,previous)
+            if reason:
+                raise ValueError(f"{item['name']} rejected before ({reason}). Pass --reason to reconsider.")
+    if not state:
+        append(path,type='config',direction='lower',metric_name='wait_ms' if project=='suflyor' else 'total_ms',**settings)
+    pairs = [s for s in state if s['type']=='pair']
+    known = {(p['index'],p['scenario']) for p in pairs}
+    if len(known)!=len(pairs):
+        raise ValueError('duplicate complete pair in '+str(path))
+    print('trial', task, 'vs',before['name'], folder.name,'resume',len(known),flush=True)
+    phase = 'build'
+    try:
+        if args.reason:
+            append(path,type='profile',reason=args.reason,changes=after['changes'])
+        # Keep each A/B pair together. Two inexpensive cached lookups or a
+        # small publish can share a turn. Give the machine back after a long
+        # build, and never run a build concurrently with either side.
+        jobs = [(i,s) for i in range(args.pairs) for s in (scenarios if i%2==0 else scenarios[::-1])
+                if (i,s) not in known]
+        a = b = None
+        while jobs or not b:
+            with heavy(folder.name):
+                began = time.monotonic()
+                if not a:
+                    a=build(project,before,runner)
+                    if time.monotonic()-began>5:
+                        continue
+                if not b:
+                    b=build(project,after,runner)
+                    if a['tree']==b['tree']:
+                        raise ValueError('identical sources do not count as a round')
+                    append(path,type='baseline',a=a,b=b,guest=machine,previous=len(known))
+                    spent=time.monotonic()-began
+                    if spent>args.block-15:
+                        continue
+                    if spent>2:
+                        time.sleep(2)
+                while jobs:
+                    phase = 'measure'
+                    index,scenario = jobs.pop(0)
+                    order = 'ab' if (index+scenarios.index(scenario))%2==0 else 'ba'
+                    epoch = int(time.time())
+                    rows = {}
+                    for k in order:
+                        rows[k] = sample(runner,project,{'a':a,'b':b}[k],scenario,args.idle,epoch,
+                                         folder/'probes.log',a,'second' if rows else 'first')
+                        if (args.interrupt_after is not None and len(pairs)==args.interrupt_after
+                                and not any(r.get('state')=='interrupted' for r in state)):
+                            append(path,type='interruption-test',completed=len(pairs),partial=index,side=k)
+                            os.kill(os.getpid(),signal.SIGINT)
+                    if project=='vpnctl' and len({m['initial_db_sha256'] for k in order for m in rows[k]})!=1:
+                        raise ValueError('different starting databases within a pair')
+                    row = append(path,type='pair',index=index,scenario=scenario,order=order,
+                                 epoch=epoch, guest_boot=machine[-1],load=os.getloadavg(),**rows)
+                    pairs.append(row)
+                    print('pair',task,scenario,index+1,order,
+                          [round(m['total_ms'],1) for k in 'ab' for m in rows[k]],flush=True)
+                    if time.monotonic()-began >= args.block:
+                        break
+        phase = 'compare'
+        used = [p for p in pairs if p['index'] < args.pairs]
+        verdict = compare(used,scenarios,[a['installed'],b['installed']])
+        metric = verdict['metrics'][verdict['primary']]
+        why = (f"paired {verdict['primary']} {metric['pct']:+.2f}%, sign interval {metric['interval']}, "
+               f"installed {verdict['installed_change']:+} B, decision {verdict['decision']}")
+        result = append(path,type='experiment',pairs=args.pairs,commit=b['commit'],asi=why,
+                        record=str(path.relative_to(DATA)),**verdict)
+        print(task,why,flush=True)
+        remember(settings,result,args.reason)
+        return result
+    except BaseException as error:
+        append(path,type='status',state='interrupted' if isinstance(error,KeyboardInterrupt) else 'failed',
+               reason=str(error),phase=phase,complete_pairs=len(pairs))
+        raise
+
+
+def applies(project, base, names):
+    """Use an isolated index. A conflict or a patch already in HEAD is not an experiment."""
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(os.environ, GIT_INDEX_FILE=tmp+'/index')
+        def git(*args):
+            return subprocess.run(['git',*args], cwd=ROOT/APPS[project], env=env,
+                                  capture_output=True, text=True)
+        git('read-tree',base).check_returncode()
+        for name in names:
+            file = HERE/'cases'/project/(name+'.patch')
+            result = git('apply','--cached','--whitespace=error',str(file))
+            if result.returncode:
+                reverse = git('apply','--reverse','--cached','--check',str(file))
+                return 'already applied' if not reverse.returncode else result.stderr.strip()
+    return ''
+
+
+def can_repair(folder, old):
+    """Allow a corrected build under the same idea only before any accepted pair."""
+    matches = []
+    for path in folder.glob(old['name']+'-*/state.jsonl'):
+        rows = load(path)
+        if not rows or rows[0].get('stage')!='single':
+            continue
+        if rows[0]['b']['changes']!=[old['change']]:
+            continue
+        matches.append(rows[-1])
+    return bool(matches) and all(row.get('state')=='failed' and row.get('phase')=='build'
+                                 and row.get('complete_pairs')==0 for row in matches)
+
+
+def series(args, machine, project, base):
+    planned = dict(project=project, base=base, label=args.series, pairs=args.pairs,
+                   scenarios=args.scenarios or MAIN[project], idle=args.idle,
+                   profile=args.profile, hardware=machine[:-1], evaluator=contract(project,args.scenarios or MAIN[project]))
+    path = DATA / (project+'-series-'+digest(json.dumps(planned,sort_keys=True))[:16]+'.jsonl')
+    return path, planned
+
+
+def overview(args, machine, bases):
+    """Keep the per-app reports discoverable after a long, interleaved search."""
+    from report import APPS as titles
+    inputs = []
+    lines = ['# Результат поиска', '',
+             'В каждом отчёте есть сравнения, ссылки на исходные замеры и причины решений. '
+             'Команда оставила рабочие файлы приложений без изменений.', '']
+    for project,base in bases.items():
+        path,_ = series(args,machine,project,base)
+        inputs.append(path.name)
+        events = load(path)
+        singles = {e['name'] for e in events if e['type']=='experiment'}
+        last = events[-1] if events else {}
+        if len(singles)<args.rounds:
+            result = f'Проверка не завершена. До цели осталось {args.rounds-len(singles)}.'
+        elif args.singles_only:
+            result = 'Проверены отдельные правки.'
+        elif last.get('state')!='measured':
+            result = 'Проверка не завершена.'
+        elif last['recommendation']=='base':
+            result = 'Сохранить исходную версию.'
+        else:
+            result = 'Кандидат для переноса в приложение — '+last['recommendation']+'.'
+        if last.get('package'):
+            result += f" [Пробная сборка]({last['package']}/RECEIPT.json)"
+        text = f"{titles[project]} · {base[:12]} · проверено правок {len(singles)}"
+        report = path.with_suffix('.md')
+        lines += [f"* [{text}]({report.name}) — {result}" if report.exists() else f"* {text} — {result}"]
+        previous = getattr(args,'compare_from',{}).get(project)
+        if previous:
+            ref = reference_report(path,previous)
+            if ref.is_file():
+                lines.append(f'  * [Сравнение с версией {previous[:12]}]({ref.name})')
+        print(titles[project], base[:12], result, report, flush=True)
+    dest = DATA/('series-'+digest(*inputs)[:16]+'.md')
+    tmp = dest.with_suffix('.tmp')
+    tmp.write_text('\n'.join(lines)+'\n',encoding='utf-8')
+    tmp.replace(dest)
+    print('Общий отчёт',dest,flush=True)
+    return dest
+
+
+def workers(operations):
+    """Wait for all independent operations. Drain any active pair on interruption."""
+    from multiprocessing import get_context
+    children = []
+    try:
+        for name, operation, params in operations:
+            worker = get_context('fork').Process(name=name, target=operation, args=params)
+            worker.start()
+            children.append(worker)
+        for worker in children:
+            worker.join()
+    except BaseException:
+        for worker in children:
+            if worker.is_alive():
+                worker.terminate()
+        for worker in children:
+            worker.join()
+        raise
+    failed = [w.name for w in children if w.exitcode]
+    if failed:
+        raise RuntimeError('Unfinished: '+', '.join(failed))
+
+
+def independent(jobs, measure, pending):
+    """Queue only already selected comparisons, returning receipts in decision order.
+
+    Every operation must acquire heavy() before using the lab. Report writing
+    and the next decision stay in the parent and see a complete batch only.
+    """
+    from multiprocessing import get_context
+    if pending==1 or len(jobs)<2:
+        return [measure(*job) for job in jobs]
+    if len(set((job[0],job[1],job[2]) for job in jobs))!=len(jobs):
+        raise ValueError('duplicate trial in a batch')
+    def run(job, writer):
+        # Send only the short path. The potentially large result lives in
+        # the journal and must survive losing the parent or this pipe.
+        writer.send(measure(*job)['record'])
+    results = []
+    for offset in range(0,len(jobs),pending):
+        current = jobs[offset:offset+pending]
+        with contextlib.ExitStack() as stack:
+            pipes = [get_context('fork').Pipe(duplex=False) for _ in current]
+            for reader,writer in pipes:
+                stack.enter_context(reader)
+                stack.enter_context(writer)
+            workers([(job[0]+' vs '+job[2], run, (job,writer))
+                     for job,(_,writer) in zip(current,pipes)])
+            for reader,_ in pipes:
+                if not reader.poll():
+                    raise RuntimeError('missing trial receipt')
+                path = reader.recv()
+                row = load(DATA/path)[-1]
+                if row.get('type')!='experiment' or row.get('record')!=path:
+                    raise RuntimeError('unfinished trial: '+path)
+                results.append(row)
+    return results
+
+
+def counterexample(item, result, previous):
+    """Keep the original timing verdict. A separate verified regression can veto it."""
+    for event in reversed(previous):
+        if (event['type']=='counterexample' and event['edit']==item['edit'] and
+                event['record']==result.get('record')):
+            if digest((DATA/event['evidence']).read_bytes())!=event['sha256']:
+                raise ValueError('changed counterexample evidence')
+            return event
+    return None
+
+
+def automatic(args, machine, runner, bases, project):
+    from choose import adds_value, blocked, blocked_group, bundles, choose, combination_reason, prune, ranking
+    from report import Report
+    previous = [r for r in load(DATA/'state.jsonl') if r.get('project')==project]
+    if project=='router':
+        previous.extend(load(OLD))
+    base = bases[project]
+    path,planned = series(args,machine,project,base)
+    journal = load(path)
+    if not journal:
+        prior = [dict(commit=h['commit'],decision=h['status'],idea=h['description'],
+                      hint=h['asi']['next_action_hint'])
+                 for h in previous if h.get('status') in ('keep','revert') and h['type']=='experiment']
+        journal.append(append(path,type='config',prior=prior,**planned))
+    print('series',path,flush=True)
+    report = Report(path,project,base)
+    print('report',report.path,flush=True)
+    def measure(name, stage='single', against='base', reason='', scenarios=None, pairs=None, idle=None):
+        spec = argparse.Namespace(**vars(args))
+        spec.against, spec.stage, spec.reason = against, stage, reason
+        spec.scenarios = scenarios or args.scenarios
+        if pairs:
+            spec.pairs=pairs
+        if idle:
+            spec.idle=idle
+        return trial(spec,machine,runner,project+':'+name,bases)
+    def note(result,name,stage,against,reason,*_):
+        if stage!='control':
+            notes = reason
+            if stage=='single':
+                notes += '\n\n' + items[name]['cause'] + ' ' + items[name]['change']
+                if result.get('veto'):
+                    veto = result['veto']
+                    notes += f"\n\n{veto['reason']} [Отдельная проверка]({veto['evidence']})"
+            report.add(stage,name,against,result,notes)
+    def run(name, stage='single', against='base', reason='', scenarios=None, pairs=None, idle=None):
+        result = measure(name,stage,against,reason,scenarios,pairs,idle)
+        note(result,name,stage,against,reason)
+        return result
+    def batch(jobs):
+        if getattr(args,'pending',1)==1:
+            return [run(*job) for job in jobs]
+        results = independent(jobs,measure,args.pending)
+        for job,result in zip(jobs,results,strict=True):
+            note(result,*job)
+        return results
+    options = [description(project,p.stem) for p in sorted((HERE/'cases'/project).glob('*.patch'))]
+    opened = {r['name']:r for r in journal if r['type']=='profile'}
+    # A technical repair of one failed build must never clear the rejected
+    # ideas list for the other projects (or even the neighbouring patch).
+    revisit = getattr(args, 'revisit', None)
+    skipped = {r['name'] for r in journal if r['type']=='skip'
+               and project+':'+r['name'] != revisit}
+    items = {h['name']:h for h in options}
+    history = []
+    def finish(item, why):
+        name = item['name']
+        result = measure(name,reason=why)
+        veto = counterexample(item,result,previous)
+        if veto:
+            result = dict(result,decision='tradeoff',risks=[*result['risks'],veto['risk']],veto=veto)
+            if not any(r.get('type')=='veto' and r['name']==name for r in journal):
+                append(path,type='veto',name=name,decision='tradeoff',reason=veto['reason'],
+                       evidence=veto['evidence'],sha256=veto['sha256'])
+        note(result,name,'single','base',why)
+        history.append((item,result))
+        if not any(h['type']=='experiment' and h['name']==name for h in journal):
+            append(path,type='experiment',name=name,commit=result['commit'],decision=result['decision'],
+                   asi=result['asi'],metrics=result['metrics'])
+    for name, old in opened.items():
+        if name not in items:
+            sys.exit(f'{name}: missing patch, restore the series inputs')
+        if items[name]['patch']!=old['change']['patch'] and args.reason and can_repair(DATA/project,old):
+            old = append(path,type='profile',name=name,change=items[name],reason=args.reason,
+                         replaces=old['change']['patch'])
+        if items[name]['patch']!=old['change']['patch']:
+            sys.exit(f'{name}: patch changed during series, start a new --series label')
+        finish(items[name],old['reason'])
+    while len(history)<args.rounds:
+        pending = [h for h in options if h['name'] not in opened and h['name'] not in skipped
+                   and h.get('gate') not in ('both-immediate','managed-start')]
+        if not pending:
+            break
+        item, why = choose(pending,history)
+        name = item['name']
+        duplicate = next((h['name'] for h,r in history if h['edit']==item['edit']),None)
+        conflict = 'duplicate of '+duplicate if duplicate else applies(project, base, [name])
+        refusal = blocked(item,previous)
+        if conflict or (refusal and (project+':'+name != revisit or not args.reason)):
+            append(path,type='skip',name=name,reason=conflict or refusal)
+            skipped.add(name)
+            continue
+        if refusal:
+            why += '. Основание для пересмотра — ' + args.reason
+        print(project,name,why,flush=True)
+        opened[name] = append(path,type='profile',name=name,change=item,reason=why)
+        finish(item,why)
+    missing = max(0,args.rounds-len(history))
+    if missing:
+        print(project,'missing',missing,'new applicable hypotheses. See',path,flush=True)
+    if args.singles_only:
+        report.save(f'Проверено по отдельности {len(history)} вариантов. Сочетания ещё не проверены.')
+        return missing
+    def applicable(names):
+        error = applies(project,base,names)
+        if error:
+            append(path,type='skip',name='+'.join(names),reason=error)
+        return not error
+    # Exclude only earlier series. Resuming a half-finished comparison must
+    # still load its losing pairs, with the original reason for running them.
+    earlier = [r for r in previous if r.get('timestamp',0)<journal[0]['timestamp']]
+    reasons = {e['name']:e['reason'] for e in journal if e['type']=='reconsider'}
+    def allowed(group, leader):
+        name = '+'.join(sorted(h['name'] for h in group))
+        refusal = blocked_group(group,leader,earlier)
+        if not refusal or name in reasons:
+            return True
+        if project+':'+name==revisit and args.reason:
+            append(path,type='reconsider',name=name,previous=refusal,reason=args.reason)
+            reasons[name]=args.reason
+            return True
+        if name not in skipped:
+            append(path,type='skip',name=name,reason=refusal)
+        return False
+    leader, groups = bundles(history,applicable,allowed)
+    if not leader:
+        append(path,type='status',state='insufficient candidates')
+        report.save('Недостаточно вариантов для сравнения сочетаний. Сохранить исходную версию.')
+        return missing or 1
+    # Compare each group directly with the same strongest single change.
+    comparisons = []
+    jobs = []
+    for group in groups:
+        why = combination_reason(group,history)
+        if group in reasons:
+            why += ' Основание для пересмотра — '+reasons[group]
+        jobs.append((group,'combination',leader,why))
+    for group,result in zip(groups,batch(jobs),strict=True):
+        comparisons.append((not adds_value(result),ranking(result),group))
+    # Even if no group beat the leader, check the strongest group's parts
+    # for overlap. A reduced set still has to beat the single on fresh data.
+    best = min(comparisons)[2] if comparisons else leader
+    # Removal is the control, so a negative difference supports keeping the part.
+    # If the set shrinks, require fresh evidence on the smaller set.
+    best = prune(best,run,batch=batch)
+    if best!=leader:
+        check = run(best,'confirmation',leader,'Новая выборка против лучшей одиночной правки',
+                    pairs=max(args.pairs,10))
+        if not adds_value(check):
+            best=leader
+    # Correctness repairs need an actual failed input. They cannot count as
+    # extra rounds or survive removal just because they sound plausible.
+    timed_best = best
+    while True:
+        try:
+            control = run(best,'control',pairs=3)
+            break
+        except (EarlyRecording,EarlyModel) as error:
+            gate = 'managed-start' if isinstance(error,EarlyModel) else 'both-immediate'
+            parts = best.split('+')
+            repair = next((h for h in options if h.get('gate')==gate
+                           and not blocked(h,previous) and applicable([h['name']])), None)
+            if not repair and gate=='both-immediate':
+                repair = next((h for h,r in history if h.get('gate')=='immediate'),None)
+            if not repair or repair['name'] in parts:
+                raise
+            parts = [n for n in parts if n not in repair.get('excludes',[])]
+            candidate = '+'.join(sorted(parts+[repair['name']]))
+            append(path,type='correctness',failed=best,reason=str(error),candidate=candidate)
+            if repair['name'] not in opened:
+                run(repair['name'],'correctness','base',repair['cause']+' '+repair['change'])
+            best = candidate
+    if best!=timed_best:
+        run(best,'combination',leader,'Сочетание после проверки начала речи и первого ответа')
+        def records_from_start(subset):
+            try:
+                run(subset,'control',pairs=3)
+                return True
+            except (EarlyRecording,EarlyModel):
+                return False
+        best = prune(best,run,records_from_start,batch=batch)
+    if project=='suflyor':
+        args = argparse.Namespace(**vars(args))
+        args.profile='release'
+        control = run(best,'control',pairs=3)
+    # Test the reduced set (including a one-change winner) on a fresh
+    # sample against the actual starting point in the shipped profile.
+    confirmed = run(best,'confirmation','base','Новая выборка в штатной сборке против исходного приложения',
+                    pairs=max(args.pairs,10))
+    checks = [
+        (best,'holdout','base','Отложенные входные данные и прежние настройки',HOLDOUT[project],max(8,args.pairs)),
+        (best,'idle','base','15 секунд без действий после полного ответа. Проверка затрат в простое.',None,6,15),
+    ]
+    if project=='vpnctl':
+        checks.append((best,'counters','base',
+                       'Сменить счётчики каждого пользователя. Дождаться полной страницы и записи всех изменений.',
+                       COUNTERS,max(12,args.pairs)))
+    if project=='suflyor':
+        checks.append((best,'after-idle','base',
+                       'Задать первый вопрос через 20 секунд после открытия панели. Проверить работу '
+                       'по таймеру и затраты до нажатия кнопки.', ['omarchy-idle'], 5))
+        checks.append((best,'second-source','base',
+                       'Через 4 секунды после запуска задать вопрос из системного звука. '
+                       'Проверить, не перенесли ли сюда загрузку модели.', ['system-later'],6))
+    validation,background,*extra = batch(checks)
+    idle_risk = background['risks'] or background['decision']=='loss'
+    persisted = extra[0] if project=='vpnctl' else None
+    delayed = extra[0] if project=='suflyor' else None
+    secondary = extra[1] if len(extra)>1 else None
+    for guard in extra:
+        idle_risk = idle_risk or guard['risks'] or guard['decision']=='loss'
+    keep = (confirmed['decision']=='signal' and validation['decision']=='signal' and not idle_risk
+            and (not persisted or persisted['decision']=='signal'))
+    package = None
+    if not missing and getattr(args,'packages',False):
+        from packages import collect
+        # A fresh comparison, the holdout and idle must all agree. On an
+        # inconclusive result deliver the unmodified side of the same pair.
+        with heavy('package-'+project):
+            output = collect(LAB, ROOT/APPS[project], confirmed['record'], 'b' if keep else 'a')
+        package = os.path.relpath(output,DATA)
+        print('Пробная сборка',output,flush=True)
+    append(path,type='status',state='measured',leader=leader,best=best,
+           groups=groups,validation=validation['decision'],asi=validation['asi'],control=control,missing=missing,
+           confirmed=confirmed['decision'],background=background['decision'],idle_risks=background['risks'],
+           counters=persisted and persisted['decision'],counter_risks=persisted and persisted['risks'],
+           after_idle=delayed and delayed['decision'],after_idle_risks=delayed and delayed['risks'],
+           second_source=secondary and secondary['decision'],second_source_risks=secondary and secondary['risks'],
+           recommendation=best if keep else 'base',package=package)
+    conclusion = (f'Кандидат для переноса в приложение — {best}.' if keep else
+                  'Не все проверки подтвердили ускорение без ухудшений. Сохранить исходную версию.')
+    if package:
+        conclusion += f' [Состав пробной сборки]({package}/RECEIPT.json) · [контрольные суммы]({package}/SHA256SUMS).'
+    report.save(f'Проверено по отдельности {len(history)}. Лидер среди одиночных правок — {leader}. '
+                f'На финале проверен {best}. {conclusion} [Контроль корректности]({control}).')
+    print(project,'candidate',best,'held out',validation['decision'],flush=True)
+    return missing
+
+
+def reference_report(path, previous):
+    return path.with_name(path.stem+'-reference-'+previous[:12]+'.md')
+
+
+def compare_version(args, machine, runner, bases, project):
+    """Evaluate other work in this environment without charging it to the search."""
+    from report import Report
+    before = args.compare_from[project]
+    after = bases[project]
+    spec = argparse.Namespace(**vars(args))
+    spec.profile, spec.stage, spec.target = 'release','integration',after
+    spec.reason = f'Сравнение двух исходных версий {before} и {after} на одних входных данных.'
+    result = trial(spec,machine,runner,project+':base',{project:before})
+    path,_ = series(args,machine,project,after)
+    report = Report(reference_report(path,before),project,after)
+    report.add('integration',after[:12],before[:12],result,spec.reason)
+    report.save('Здесь сравниваются версии целиком. Результат не входит в число раундов поиска.')
+
+
+def search_project(args, machine, runner, bases, project):
+    if project in getattr(args,'compare_from',{}):
+        if args.pending==1:
+            compare_version(args,machine,runner,bases,project)
+        else:
+            local = argparse.Namespace(**vars(args))
+            local.compare_from = {}
+            local.pending -= 1
+            return workers([(project,search_project,(local,machine,runner,bases,project)),
+                            (project+' reference',compare_version,(args,machine,runner,bases,project))])
+    if automatic(args,machine,runner,bases,project):
+        sys.exit(f'{project}: insufficient distinct applicable changes. No repeats counted.')
+
+
+def search(args, machine, runner, bases):
+    if len(bases)==1:
+        return search_project(args,machine,runner,bases,next(iter(bases)))
+    # Each project has one pending operation by default. A failed build must not
+    # prevent the next project from running. All builds AND measurements still
+    # use the same exclusive host lock, never parallel clients of the guest.
+    workers([(project,search_project,(args,machine,runner,bases,project)) for project in bases])
+
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument('tasks',nargs='*',help='pilot, next, or project:change[+change]')
+    p.add_argument('--pairs',type=int,default=6)
+    p.add_argument('--rounds',type=int,default=10,help='distinct changes per project with next')
+    p.add_argument('--projects',nargs='+',choices=APPS,default=list(APPS))
+    p.add_argument('--singles-only',action='store_true',help='pause after the individual changes')
+    p.add_argument('--no-packages',dest='packages',action='store_false',
+                   help='next: keep the measured packages only in the guest')
+    p.add_argument('--profile',choices=['screen','release'],default='screen')
+    p.add_argument('--block',type=float,default=56,help='give up host lock after this many seconds between pairs')
+    p.add_argument('--pending',type=int,choices=(1,2,3),default=1,
+                   help='next: independent comparisons allowed to queue per project (execution stays serial)')
+    p.add_argument('--compare-from',action='append',default=[],metavar='PROJECT:SHA',
+                   help='next: separately measure a previous revision against the search baseline')
+    p.add_argument('--idle',type=float,default=.6)
+    p.add_argument('--scenarios',nargs='+')
+    p.add_argument('--interrupt-after',type=int,help='test SIGINT in a partial pair')
+    p.add_argument('--against',default='base')
+    p.add_argument('--stage',default='single')
+    p.add_argument('--series',default='search')
+    p.add_argument('--reason',default='')
+    p.add_argument('--revisit',metavar='PROJECT:CASE[+CASE]',help='reconsider just this rejected case or group with next --reason')
+    source = p.add_mutually_exclusive_group()
+    source.add_argument('--base',default='HEAD')
+    source.add_argument('--upstream',action='store_true',
+                        help='next: fetch origin/main and suflyor origin/master, resume pinned revisions')
+    p.add_argument('--target',help='validate final committed application against --base')
+    args=p.parse_args()
+    args.reason=args.reason.strip()
+    references = {}
+    for item in args.compare_from:
+        project,sep,sha = item.partition(':')
+        if (args.tasks!=['next'] or project not in args.projects or project in references or not sep
+                or len(sha)!=40 or any(c not in '0123456789abcdef' for c in sha)):
+            p.error('--compare-from requires next and one full commit SHA per selected project')
+        references[project] = sha
+    args.compare_from = references
+    if args.upstream and args.tasks!=['next']:
+        p.error('--upstream is only for next')
+    if args.revisit:
+        project,sep,case=args.revisit.partition(':')
+        parts=case.split('+')
+        if (not args.reason or args.tasks!=['next'] or project not in args.projects or not sep
+                or len(parts)!=len(set(parts)) or any(not part or Path(part).name!=part
+                or not (HERE/'cases'/project/(part+'.patch')).is_file() for part in parts)):
+            p.error('--revisit requires next, --reason and an existing project:case in the selected projects')
+        args.revisit=project+':'+'+'.join(sorted(parts))
+    if len(set(args.projects))!=len(args.projects):
+        p.error('a project may occur only once')
+    if args.rounds < 1 or args.pairs < 1 or args.idle < 0 or args.block < 0:
+        p.error('invalid measurement budget')
+    if args.scenarios and len(set(args.scenarios))!=len(args.scenarios):
+        p.error('a scenario cannot occur twice in a pair')
+    if args.stage=='control' and args.scenarios:
+        p.error('the control uses the predefined falsifying input for each project')
+    tasks = PILOT if args.tasks==['pilot'] else args.tasks
+    if not tasks:
+        p.error('supply pilot or one or more cases')
+    if tasks==['next'] and (args.target or args.against!='base' or args.stage!='single'):
+        p.error('use explicit tasks for --target, --against, --stage')
+    if tasks!=['next'] and any(':' not in t or t.split(':',1)[0] not in APPS for t in tasks):
+        p.error('unknown project or missing case')
+    if args.target and len({t.split(':',1)[0] for t in tasks})!=1:
+        p.error('one project for a final commit')
+    DATA.mkdir(exist_ok=True,parents=True)
+    (LAB/'logs').mkdir(exist_ok=True)
+    def abort(_signum,_frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM,abort)
+    with (DATA/'.active').open('a') as busy:
+        fcntl.flock(busy,fcntl.LOCK_EX)
+        with stand_session() as machine:
+            execute(args,tasks,machine)
+
+
+def execute(args,tasks,machine):
+    runner=deploy()
+    auto = tasks==['next']
+    projects = args.projects if auto else list(dict.fromkeys(task.split(':')[0] for task in tasks))
+    if 'suflyor' in projects:
+        remote(f'./{runner}/speech-stand')
+        args.managed_start = bool(remote('if test -d models/gemma-test; then echo yes; fi').stdout.strip())
+        if not args.managed_start:
+            print('Суфлёр. Нет установленной Gemma на стенде. Проверяем ответ с эталонным сервисом.',flush=True)
+    refs = dict.fromkeys(projects, args.base)
+    if args.upstream:
+        source_key, refs = upstream_bases(projects, args.series)
+    bases = {proj:revision(proj,refs[proj]) for proj in projects}
+    for project,sha in args.compare_from.items():
+        if revision(project,sha)==bases[project]:
+            raise ValueError(f'{project}: comparison requires two different revisions')
+    if args.target:
+        args.target=revision(projects[0],args.target)
+    append(DATA/'state.jsonl',type='config',tasks=tasks,bases=bases,machine=machine,
+           inputs=vars(args),runner=runner)
+    if auto:
+        try:
+            search(args,machine,runner,bases)
+        finally:
+            overview(args,machine,bases)
+        if args.upstream:
+            append(DATA/'state.jsonl',type='finished',source_key=source_key,bases=bases)
+        return
+    for task in tasks:
+        trial(args,machine,runner,task,bases)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)

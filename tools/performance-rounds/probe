@@ -1,0 +1,12 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+host=()
+if [[ $1 == suflyor && ( $3 == omarchy || $3 == omarchy-* ) ]]; then
+    host=(/home/bench/qa/sway/run)
+fi
+exec systemd-run --quiet --user --scope sudo -n ip netns exec fa-client \
+    bash -ec 'mount -t cgroup2 none /sys/fs/cgroup; exec "$@"' bench \
+    setpriv --reuid=bench --regid=bench --init-groups env HOME=/home/bench \
+    PERF_DEBUG="${PERF_DEBUG:-}" PERF_EPOCH="${PERF_EPOCH:-}" PERF_SEED="${PERF_SEED:-}" \
+    PERF_MIGRATIONS="${PERF_MIGRATIONS:-}" "${host[@]}" python3 "$PWD/measure.py" "$@"
