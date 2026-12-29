@@ -162,6 +162,8 @@ public partial class AndroidApp : Avalonia.Application
     private IconView? _reliabilityBatteryStatusIcon;
     private Avalonia.Controls.Button? _reliabilityBatteryButton;
     private Avalonia.Controls.CheckBox? _reliabilityAutoReconnect;
+    private readonly AndroidExternalControl _externalControl = new(
+        AndroidStorage.ReadExternalControl, AndroidStorage.SetExternalControlEnabled);
     private Avalonia.Controls.CheckBox? _externalControlToggle;
     private bool _settingsLoading = false;
 
@@ -169,7 +171,8 @@ public partial class AndroidApp : Avalonia.Application
     private readonly Control?[] _settingsSubSectionPanels = new Control?[6];
     private int _settingsSelectedSubSection = 0;
 
-    private bool _settingsDirty = false;
+    private readonly AndroidSettingsApply _settingsApply = new();
+    private string? _lastInputCommand;
     private Border? _settingsAutoSavedBadge;
     private IconView? _settingsAutoSavedCheck;
     private Avalonia.Controls.Button? _settingsApplyButton;
@@ -1266,16 +1269,28 @@ public partial class AndroidApp : Avalonia.Application
             return false;
         }
 
+        bool SaveSelection(Func<bool> save)
+        {
+            try { if (save()) return true; }
+            catch (Exception) { /* Never include pasted credentials in the error. */ }
+            _serverInputError.Text = VPNRouter.Core.Localization.Strings.AndroidProfileSaveFailed;
+            _serverInputError.IsVisible = true;
+            return false;
+        }
+
         if (raw.IndexOfAny(['\r', '\n']) >= 0 && !ServerUriParser.IsWireGuardConf(raw))
         {
-            var pair = ServerUriParser.ParseTurnRelayPair(raw, out var targetUri);
+            string targetUri;
+            VlessServerEntry[]? pair;
+            try { pair = ServerUriParser.ParseTurnRelayPair(raw, out targetUri); }
+            catch (Exception) { pair = null; targetUri = string.Empty; }
             if (pair == null)
             {
                 _serverInputError.Text = VPNRouter.Core.Localization.Strings.SmpTurnRelayChainRequired;
                 _serverInputError.IsVisible = true;
                 return false;
             }
-            if (!AndroidStorage.SelectServerLinks(pair, targetUri, command)) return false;
+            if (!SaveSelection(() => AndroidStorage.SelectServerLinks(pair, targetUri, command))) return false;
             _serverInput.Text = targetUri;
             PublishSavedServerInput();
             return true;
@@ -1298,7 +1313,7 @@ public partial class AndroidApp : Avalonia.Application
                     _serverInputError.IsVisible = true;
                     return false;
                 }
-                if (!AndroidStorage.SelectSingleServer(parsed, raw, command)) return false;
+                if (!SaveSelection(() => AndroidStorage.SelectSingleServer(parsed, raw, command))) return false;
                 PublishSavedServerInput();
                 return true;
             }

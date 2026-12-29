@@ -77,6 +77,37 @@ internal static class AndroidSubscriptionRefresh
         sub != null && string.IsNullOrEmpty(sub.Url) &&
         string.Equals(sub.Name, "Manual", StringComparison.OrdinalIgnoreCase);
 
+    internal static void CommitUserEdit(IReadOnlyDictionary<string, string?> changes, Func<string, string?> read,
+        Action<IReadOnlyDictionary<string, string?>> commit, Action<IReadOnlyDictionary<string, string?>> restore)
+    {
+        var previous = changes.Keys.ToDictionary(key => key, read, StringComparer.Ordinal);
+        try { commit(changes); }
+        catch
+        {
+            restore(previous);
+            throw;
+        }
+    }
+
+    internal static string? PruneLegacyCopies(Func<string, string?> read, JsonSerializerOptions options)
+    {
+        var feeds = read(Subscriptions);
+        if (string.IsNullOrWhiteSpace(feeds) || string.IsNullOrWhiteSpace(read(StandaloneServers))) return null;
+        var standalone = ReadStandalone(read, options);
+        var selected = read(SelectedName);
+        // Match the complete stored row, including alternate addresses. Do not detach
+        // hops from their targets or remove a manually selected standalone copy.
+        string Identity(VlessServerEntry row) => JsonSerializer.Serialize(row, options);
+        var copies = (JsonSerializer.Deserialize<List<SubscriptionEntry>>(feeds, options) ?? [])
+            .Where(feed => feed != null && IsSubscriptionUrl(feed.Url))
+            .SelectMany(feed => feed.Servers ?? [])
+            .Where(row => row != null).Select(Identity).ToHashSet(StringComparer.Ordinal);
+        int removed = standalone.RemoveAll(row => row != null && !row.UseAsSingleOutbound &&
+            string.IsNullOrEmpty(row.DetourVia) && string.IsNullOrEmpty(row.OutboundId) &&
+            !string.Equals(selected, row.Name, StringComparison.OrdinalIgnoreCase) && copies.Contains(Identity(row)));
+        return removed == 0 ? null : JsonSerializer.Serialize(standalone, options);
+    }
+
     internal static bool IsSubscriptionUrl(string? url) =>
         !string.IsNullOrWhiteSpace(url) && !url.Any(char.IsWhiteSpace) &&
         Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
@@ -474,6 +505,17 @@ internal static class AndroidSubscriptionRefresh
     internal static bool IsCurrentSelection(string? command, Func<string, string?> read) =>
         command != null && command == read(UiCommand) && command != read(SupersededSelection);
 
+    internal static IReadOnlyDictionary<string, string?> ClearCustomProfile(
+        string? preparation, Func<string, string?> read)
+    {
+        var changes = new Dictionary<string, string?> { [CustomJson] = null };
+        // Tile fallback may prepare again with the same command that just failed.
+        if (read(ConfigMode) == "custom" && IsCurrentSelection(preparation, read) &&
+            (read("vpn_state_command") != preparation || read("vpn_state") is "connecting" or "error"))
+            changes[SupersededSelection] = preparation;
+        return changes;
+    }
+
     private static bool IsPendingConnect(string? command, Func<string, string?> read) =>
         IsCurrentSelection(command, read) && (read("vpn_state_command") != command || read("vpn_state") == "connecting");
 
@@ -598,10 +640,14 @@ internal static class AndroidSubscriptionRefresh
         // Capture the previous selection and ownership without reparsing every server.
         var previous = next.Select(feed => new SubscriptionEntry
         {
-            Id = feed.Id, Url = feed.Url, Enabled = feed.Enabled, CacheRejected = feed.CacheRejected,
+            Id = feed.Id, Name = feed.Name, Url = feed.Url, Enabled = feed.Enabled, CacheRejected = feed.CacheRejected,
             Servers = [.. (feed.Servers ?? [])],
         }).ToList();
         if (!edit(next)) return false;
+        // The name and empty URL identify a manual list. Changing either would
+        // turn its user-owned rows into a disposable provider cache.
+        if (previous.Any(old => IsManualServerList(old) &&
+            next.Any(feed => feed.Id == old.Id && !IsManualServerList(feed)))) return false;
         SaveRegistrations(previous, next, ReadMode(read), read, commit, options, initialInputId);
         return true;
     }

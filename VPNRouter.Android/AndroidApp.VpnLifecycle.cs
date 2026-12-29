@@ -92,6 +92,7 @@ public partial class AndroidApp
     {
         var command = AndroidStorage.BeginUiCommand();
         if (command == null) ShowMenuFeedback(Localization.TunnelError("command-unavailable"));
+        else _lastInputCommand = command;
         return command;
     }
 
@@ -139,7 +140,9 @@ public partial class AndroidApp
         ObserveManualConnectIntent(owner, connected);
         PaintCurrentTunnelState(owner, () =>
         {
-            if (!MainActivity.IsPreparing(owner)) UpdateConnectionState(connected, owner);
+            if (MainActivity.IsPreparing(owner)) return;
+            if (_settingsApply.Complete(owner, connected)) UpdateSettingsFooterVisibility();
+            UpdateConnectionState(connected, owner);
         });
     }
 

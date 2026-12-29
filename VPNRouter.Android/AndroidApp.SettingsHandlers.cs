@@ -65,6 +65,8 @@ public partial class AndroidApp
             }
             if (_reliabilityAutoReconnect is not null)
                 _reliabilityAutoReconnect.IsChecked = AndroidStorage.GetAutoReconnectOnNetworkChange();
+            if (_externalControlToggle is not null)
+                _externalControlToggle.IsChecked = _externalControl.Refresh();
             UpdateBatteryOptimizationStatus();
 
             var persisted = AndroidStorage.GetSettingsActiveSubSection();
@@ -86,15 +88,13 @@ public partial class AndroidApp
         if (!splitOn && !fullOn) return;
         var newMode = splitOn ? "split" : "full";
         if (AndroidStorage.GetRoutingMode() == newMode) return;
-        AndroidStorage.SetRoutingMode(newMode);
-        MarkSettingsDirty();
+        OnSettingSaved(AndroidStorage.SetRoutingMode(newMode));
     }
 
     private void OnSettingsBypassRuChanged(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_settingsLoading || _settingsBypassRu is null) return;
-        AndroidStorage.SetBypassRussianTraffic(_settingsBypassRu.IsChecked == true);
-        MarkSettingsDirty();
+        OnSettingSaved(AndroidStorage.SetBypassRussianTraffic(_settingsBypassRu.IsChecked == true));
     }
 
     private void OnSettingsSuperStrictChanged(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -150,8 +150,7 @@ public partial class AndroidApp
     private void OnSettingsBlockAdsChanged(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_settingsLoading || _settingsBlockAds is null) return;
-        AndroidStorage.SetBlockAds(_settingsBlockAds.IsChecked == true);
-        MarkSettingsDirty();
+        OnSettingSaved(AndroidStorage.SetBlockAds(_settingsBlockAds.IsChecked == true));
     }
 
     private void OnSettingsDnsStrategyChanged(object? sender, Avalonia.Controls.SelectionChangedEventArgs e)
@@ -163,8 +162,7 @@ public partial class AndroidApp
             2 => "prefer_ipv6",
             _ => "ipv4_only",
         };
-        AndroidStorage.SetDnsStrategy(value);
-        MarkSettingsDirty();
+        OnSettingSaved(AndroidStorage.SetDnsStrategy(value));
     }
 
 #if !VPNROUTER_PLAY
@@ -181,36 +179,53 @@ public partial class AndroidApp
     }
 #endif
 
-    private void MarkSettingsDirty()
+    private void OnSettingSaved(bool saved)
     {
-        if (_settingsDirty) return;
-        _settingsDirty = true;
+        if (!saved)
+        {
+            ReseedNetworkTabState();
+            ShowMenuFeedback(VPNRouter.Core.Localization.Strings.AndroidProfileSaveFailed);
+            return;
+        }
+        _settingsApply.MarkDirty();
         UpdateSettingsFooterVisibility();
     }
 
     private void OnSettingsApplyClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        _settingsDirty = false;
-        UpdateSettingsFooterVisibility();
-
-        var activity = MainActivity.Instance;
-        if (activity is null) return;
-        if (MainActivity.IntendedConnected)
+        if (!_settingsApply.CanApply) return;
+        if (!AndroidStorage.HasConfirmedTunnel())
         {
-            activity.RequestDisconnect();
+            _settingsApply.SavedForNextStart();
+            UpdateSettingsFooterVisibility();
+            return;
         }
+
+        // A local input can end without ever reaching the service (e.g. cancelled QR).
+        // An active download, scanner, consent dialog or preparation still owns it.
+        if (MainActivity.Instance is not { } activity || MainActivity.ReadTunnelEvent() is not { } owner ||
+            LoadingSubscription || MainActivity.PendingQrScanCallback != null || MainActivity.IsPreparing(owner) ||
+            AndroidStorage.BeginSettingsReconnect(owner, _lastInputCommand) is not { } command)
+        {
+            ShowMenuFeedback(Localization.TunnelError("command-unavailable"));
+            return;
+        }
+        _lastInputCommand = command;
+        _settingsApply.Begin(command, owner.Session);
+        UpdateSettingsFooterVisibility();
+        activity.RequestConnect(command);
     }
 
     private void UpdateSettingsFooterVisibility()
     {
         if (_settingsAutoSavedBadge is not null)
         {
-            var appears = !_settingsAutoSavedBadge.IsVisible && !_settingsDirty;
-            _settingsAutoSavedBadge.IsVisible = !_settingsDirty;
+            var appears = !_settingsAutoSavedBadge.IsVisible && _settingsApply.Saved;
+            _settingsAutoSavedBadge.IsVisible = _settingsApply.Saved;
             if (appears) _settingsAutoSavedCheck?.PlayReveal();
         }
         if (_settingsApplyButton is not null)
-            _settingsApplyButton.IsVisible = _settingsDirty;
+            _settingsApplyButton.IsVisible = _settingsApply.CanApply;
     }
 
 }

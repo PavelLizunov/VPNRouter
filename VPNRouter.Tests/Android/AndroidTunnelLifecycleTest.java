@@ -254,8 +254,11 @@ public final class AndroidTunnelLifecycleTest {
                 "Boolean probe = (Boolean) snapshot.get(KEY_LAST_GOOD_PROBE_MANAGED_DNSTT);",
                 "pendingProbeManagedDnstt = probe != null && probe;");
 
-        require(source.contains("ACTION_TUNNEL_STOPPING.equals(event.getAction()) ? null : tunnelSessionId"),
-                "the stopping broadcast must match the session-free stopping record");
+        requireOrdered(source, "String publishedSession = STATE_CONNECTED.equals(state) ? tunnelSessionId : null;",
+                ".putString(ACTIVE_SESSION, publishedSession)", ".apply();",
+                "serviceStateSession = publishedSession;", "serviceStateEvent = stateEvent;");
+        requireOrdered(source, "private void broadcastTunnelEvent(", "event.putExtra(UI_COMMAND, serviceStateCommand);",
+                "event.putExtra(STATE_EVENT, serviceStateEvent);", "event.putExtra(ACTIVE_SESSION, serviceStateSession);");
         String stop = source.substring(source.indexOf("private void stopTunnel("),
                 source.indexOf("public synchronized void onRevoke("));
         requireOrdered(stop, "STATE_DISCONNECTING", "broadcastTunnelEvent(new Intent(ACTION_TUNNEL_STOPPING))",
