@@ -338,7 +338,8 @@ public static class SubscriptionFetcher
         string? TurnRelayMode,
         bool? TurnRelayUdp,
         TrustTunnelProfile? TrustTunnel,
-        MieruProfile? Mieru);
+        MieruProfile? Mieru,
+        string? AwgRow);
 
     private static ServerDedupKey DedupeKey(VlessServerEntry entry)
     {
@@ -408,7 +409,8 @@ public static class SubscriptionFetcher
             TurnRelayMode: entry.TurnRelay?.Mode,
             TurnRelayUdp: entry.TurnRelay?.Udp,
             TrustTunnel: entry.TrustTunnel,
-            Mieru: entry.Mieru);
+            Mieru: entry.Mieru,
+            AwgRow: entry.Awg == null ? null : SubscriptionEntry.RowKey(entry));
     }
 
     public static async Task<int> RefreshEntryAsync(

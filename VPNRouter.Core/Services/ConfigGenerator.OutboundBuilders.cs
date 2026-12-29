@@ -346,8 +346,8 @@ public static partial class ConfigGenerator
             I4 = NullIfEmpty(awg.I4), I5 = NullIfEmpty(awg.I5),
             HeaderProtectionKey    = hpk,
             ContentPaddingAddition = NullIfEmpty(awg.ContentPaddingAddition),
-            RandomTrailers         = awg.RandomTrailers ? true : null,
-            DisableCookies         = awg.DisableCookies ? true : null,
+            RandomTrailers         = awg.RandomTrailersOption,
+            DisableCookies         = awg.DisableCookiesOption,
             Peers = new List<WireGuardPeer>
             {
                 new()

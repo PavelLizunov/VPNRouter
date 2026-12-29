@@ -73,6 +73,10 @@ public class AppConfig
     [YamlMember(Alias = "active_subscription_row", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
     public string? ActiveSubscriptionRow { get; set; }
 
+    // An initial suggestion is not a manual choice, even after restarting the editor.
+    [YamlMember(Alias = "active_subscription_suggested", DefaultValuesHandling = DefaultValuesHandling.OmitDefaults)]
+    public bool ActiveSubscriptionSuggested { get; set; }
+
     [YamlMember(Alias = "subscription_preference", DefaultValuesHandling = DefaultValuesHandling.OmitNull)]
     public SubscriptionServerPreference? SubscriptionPreference { get; set; }
 

@@ -336,6 +336,13 @@ public static class ServerUriParser
         return int.TryParse(digits, out var v) && v > 0 ? v : 0;
     }
 
+    private static bool? ParseAwgFlag(string? value) => value?.ToLowerInvariant() switch
+    {
+        "true" or "1" or "yes" => true,
+        "false" or "0" or "no" => false,
+        _ => null
+    };
+
     private static VlessServerEntry ParseAmneziaWg(string uri)
     {
         var rest = uri.Trim();
@@ -395,9 +402,6 @@ public static class ServerUriParser
         if (string.IsNullOrWhiteSpace(addr))
             throw new FormatException("Invalid amneziawg URI: address is required (e.g. address=10.13.13.2/32)");
 
-        static bool ParseBoolParam(string? s) =>
-            !string.IsNullOrEmpty(s) && (s.Equals("true", StringComparison.OrdinalIgnoreCase) || s == "1" || s.Equals("yes", StringComparison.OrdinalIgnoreCase));
-
         var uriEntry = new VlessServerEntry
         {
             Name = name.Length > 0 ? name : $"amneziawg-{server}-{port}",
@@ -421,8 +425,8 @@ public static class ServerUriParser
                 I4   = query["i4"] ?? string.Empty, I5 = query["i5"] ?? string.Empty,
                 HeaderProtectionKey    = query["header_protection_key"] ?? query["hpk"] ?? query["headerprotectionkey"] ?? string.Empty,
                 ContentPaddingAddition = query["content_padding_addition"] ?? query["cpa"] ?? query["contentpaddingaddition"] ?? string.Empty,
-                RandomTrailers         = ParseBoolParam(query["random_trailers"] ?? query["rt"] ?? query["randomtrailers"]),
-                DisableCookies         = ParseBoolParam(query["disable_cookies"] ?? query["dc"] ?? query["disablecookies"]),
+                RandomTrailersOption   = ParseAwgFlag(query["random_trailers"] ?? query["rt"] ?? query["randomtrailers"]),
+                DisableCookiesOption   = ParseAwgFlag(query["disable_cookies"] ?? query["dc"] ?? query["disablecookies"]),
             },
         };
         if (uriEntry.Awg!.FindLimitViolation() is { } uriProblem)
@@ -527,9 +531,6 @@ public static class ServerUriParser
         peerDict.TryGetValue("PresharedKey", out var psk);
         peerDict.TryGetValue("PersistentKeepalive", out var keepaliveStr);
 
-        static bool ParseBool(string? s) =>
-            !string.IsNullOrEmpty(s) && (s.Equals("true", StringComparison.OrdinalIgnoreCase) || s == "1" || s.Equals("yes", StringComparison.OrdinalIgnoreCase));
-
         static string Val(Dictionary<string, string> d, string k) =>
             d.TryGetValue(k, out var v) ? v : string.Empty;
 
@@ -559,8 +560,8 @@ public static class ServerUriParser
             I5   = Val(ifaceDict, "I5"),
             HeaderProtectionKey    = Val(ifaceDict, "HeaderProtectionKey"),
             ContentPaddingAddition = Val(ifaceDict, "ContentPaddingAddition"),
-            RandomTrailers         = ParseBool(Val(ifaceDict, "RandomTrailers")),
-            DisableCookies         = ParseBool(Val(ifaceDict, "DisableCookies")),
+            RandomTrailersOption   = ParseAwgFlag(Val(ifaceDict, "RandomTrailers")),
+            DisableCookiesOption   = ParseAwgFlag(Val(ifaceDict, "DisableCookies")),
         };
 
         if (awg.FindLimitViolation() is { } confProblem)
