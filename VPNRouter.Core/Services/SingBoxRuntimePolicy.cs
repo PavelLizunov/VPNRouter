@@ -643,17 +643,22 @@ internal sealed class SingBoxRuntimePolicy
             return failure switch
             {
                 SingBoxRuntimeFailure.Missing => "sing-box runtime is missing; reinstall the vpnrouter-headless package",
-                SingBoxRuntimeFailure.MissingCapabilities => "sing-box runtime lacks CAP_NET_ADMIN. Run once in a terminal: sudo setcap cap_net_admin,cap_net_raw+ep /usr/lib/vpnrouter-headless/runtime/sing-box. If setcap is unsupported, install the package on a filesystem with xattr support.",
+                SingBoxRuntimeFailure.MissingCapabilities => "sing-box runtime lacks CAP_NET_ADMIN. Reinstall the trusted vpnrouter-headless package on a filesystem with xattr support.",
                 SingBoxRuntimeFailure.PrerequisiteUnavailable => "Linux sandbox blocks sing-box TUN privileges (NoNewPrivs or user namespace)",
                 _ => "sing-box runtime is untrusted; check root ownership and permissions or reinstall the vpnrouter-headless package (run the backend as a normal user)"
             };
         }
     }
 
+    // The Arch hook assigns root:wheel and this mode before granting capabilities.
+    private const UnixFileMode PackagedRuntimeMode = UnixFileMode.UserRead | UnixFileMode.UserWrite |
+        UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute;
+
     internal static bool IsTrustedPackageMetadata(uint mask, uint uid, uint mode, bool directory)
         => (mask & (STATX_TYPE | STATX_MODE | STATX_UID)) == (STATX_TYPE | STATX_MODE | STATX_UID) &&
            uid == 0 && (mode & 0x12) == 0 &&
-           (mode & S_IFMT) == (directory ? S_IFDIR : S_IFREG);
+           (mode & S_IFMT) == (directory ? S_IFDIR : S_IFREG) &&
+           (directory || (UnixFileMode)(mode & 0xFFF) == PackagedRuntimeMode);
 
     // Linux vfs_cap_data: effective flag plus CAP_NET_ADMIN in the permitted set.
     // Revision 3 includes a namespace root ID, which must be the host root.

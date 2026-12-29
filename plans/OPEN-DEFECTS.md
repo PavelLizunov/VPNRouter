@@ -18,6 +18,9 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P1** - 2026-12-29. ARCH-HEADLESS-APPROVAL. Independent approval and private staging implemented locally. Awaiting coordinated Arch and plugin delivery. Track the [local packaging change](phase-omarchy-routing-access-2026-12-29.md) and the coordinated plugin update before distribution.
+- [ ] **P2** - 2026-12-29. ARCH-RUNTIME-ACCESS. Restricted execution before network capabilities implemented locally. Awaiting real Arch installation and upgrade checks. See [package plan](phase-omarchy-routing-access-2026-12-29.md).
+
 - [x] **P1** - 2026-12-29. PREPARE-MOCK-PID. An SDK error fixture passed an untyped mock PID into group cancellation. The controller user manager exited via SIGKILL at the test timestamp. Isolate fixture signals, never signal a group for a completed process, and validate child identity before cancellation. See [build preparation](phase-build-during-edits-2026-12-29.md). RESOLVED in build/during-edits-20261229. The controller closes a pipe. Only the private child can signal its own newly created session. Checked in a private PID namespace with signal guards.
 
 - [x] **P2** - 2026-12-29. PREPARE-CHECKOUT. Review of snapshot 55fc712d in [build preparation](phase-build-during-edits-2026-12-29.md) reproduced an untracked Python cache after a local test and Git hiding new inputs with status.showUntrackedFiles=no. RESOLVED in build/during-edits-20261229. Explicit untracked-file reporting, ignored Python cache and a per-checkout HEAD history check.

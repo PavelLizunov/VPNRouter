@@ -3,11 +3,13 @@
 
 import argparse
 import base64
+import grp
 import json
 import os
 from pathlib import Path
 import pwd
 import select
+import stat
 import subprocess
 import tempfile
 import time
@@ -115,6 +117,11 @@ def main():
     args = parser.parse_args()
     manifest = json.loads((ROOT / 'manifest.json').read_text())
     assert manifest['source_commit'] == args.source_sha
+    runtime_info = RUNTIME.lstat()
+    assert stat.S_ISREG(runtime_info.st_mode) and stat.S_IMODE(runtime_info.st_mode) == 0o750
+    assert runtime_info.st_uid == 0 and runtime_info.st_gid == grp.getgrnam('wheel').gr_gid
+    assert not os.path.islink('/usr/lib/vpnrouter/install-headless')
+    assert os.access('/usr/lib/vpnrouter/install-headless', os.X_OK)
     current = snapshot(True)
     assert current['unavailableReasonCode'] is None
     # The firewall grant is independent of the ordinary TUN runtime.
@@ -147,7 +154,7 @@ def main():
     subprocess.run(['setcap', '-r', str(RUNTIME)], check=True)
     try:
         result = snapshot(False, 'lacks CAP_NET_ADMIN')
-        assert 'sudo setcap cap_net_admin,cap_net_raw+ep /usr/lib/vpnrouter-headless/runtime/sing-box' in result['unavailableReason'], result
+        assert 'Reinstall the trusted vpnrouter-headless package' in result['unavailableReason'], result
     finally:
         subprocess.run(['setcap', 'cap_net_admin,cap_net_raw+ep', str(RUNTIME)], check=True)
     for target in (RUNTIME, RUNTIME.parent):
@@ -161,7 +168,7 @@ def main():
     try:
         snapshot(False, 'untrusted')
     finally:
-        os.chown(RUNTIME, 0, 0)
+        os.chown(RUNTIME, 0, runtime_info.st_gid)
         subprocess.run(['setcap', 'cap_net_admin,cap_net_raw+ep', str(RUNTIME)], check=True)
     saved = RUNTIME.with_name('sing-box.saved')
     RUNTIME.rename(saved)

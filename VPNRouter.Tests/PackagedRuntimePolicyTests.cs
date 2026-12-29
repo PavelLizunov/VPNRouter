@@ -8,7 +8,10 @@ namespace VPNRouter.Tests;
 public class PackagedRuntimePolicyTests
 {
     [Theory]
-    [InlineData(0, 0x81ED, false, true)] // root-owned regular 0755
+    [InlineData(0, 0x81E8, false, true)]  // restricted regular 0750
+    [InlineData(0, 0x81ED, false, false)] // previous world-executable 0755
+    [InlineData(0, 0x81E9, false, false)] // other execute without read
+    [InlineData(0, 0x89E8, false, false)] // setuid is never needed
     [InlineData(0, 0x41ED, true, true)]  // root-owned directory 0755
     [InlineData(1000, 0x81ED, false, false)]
     [InlineData(1000, 0x41ED, true, false)]
@@ -25,7 +28,7 @@ public class PackagedRuntimePolicyTests
 
     [Fact]
     public void MissingStatFields_AreRejected()
-        => Assert.False(SingBoxRuntimePolicy.IsTrustedPackageMetadata(1, 0, 0x81ED, false));
+        => Assert.False(SingBoxRuntimePolicy.IsTrustedPackageMetadata(1, 0, 0x81E8, false));
 
     [Theory]
     [InlineData(0x02000001u, 1u << 12, 20, true)]
