@@ -420,7 +420,7 @@ internal sealed class StartupPipeline
         AddCustomAppsToProfile(activeProfile, settings);
 
         if (!SafeMode.Enabled)
-            VpnEngine.RemoveExcludedApps(activeProfile, settings.ExcludedApps);
+            VpnEngine.ApplyProcessSelection(activeProfile, collection, settings, isCustomConfig);
 
         _host.OnStatus($"Profile loaded ({activeProfile.Processes.Count} rules)");
 
@@ -508,7 +508,7 @@ internal sealed class StartupPipeline
             _host.Logger?.Warning(
                 "[StartupPipeline] Safe mode — skipping custom apps / categories / group-apps merge");
         if (!SafeMode.Enabled)
-            VpnEngine.MergeUserCustomization(collection, settings);
+            VpnEngine.MergeUserCustomization(collection, settings, manager);
 
         _host.Logger?.Information(
             "[StartupPipeline] Loaded {Count} profiles", collection.Profiles.Count);
@@ -563,7 +563,9 @@ internal sealed class StartupPipeline
             if (missing.Count > 0)
             {
                 _host.OnWarning($"Skipped {missing.Count} unknown profile(s)");
-                if (context.Mode == StartupMode.ColdStart)
+                // While the catalog is being repaired an absent group may
+                // return. Do not remove it from this session or from disk.
+                if (context.Mode == StartupMode.ColdStart && settings.CatalogFallback == null)
                     SanitizeActiveProfile(settings, names, missing, profileName, context.DeferActiveProfileSave);
             }
         }
@@ -664,7 +666,7 @@ internal sealed class StartupPipeline
             else
             {
                 _host.Logger?.Warning(
-                    "[StartupPipeline] Process scan timed out after 30s — continuing with empty list. " +
+                    "[StartupPipeline] Process scan timed out after 30s — using configured names. " +
                     "Check %ProgramData%\\VPNRouter\\profiles\\ for corrupt entries, or switch to Full tunnel mode.");
                 _host.OnWarning(
                     "Process scan timed out — split mode may not route correctly. " +
@@ -678,14 +680,10 @@ internal sealed class StartupPipeline
         catch (Exception ex)
         {
             _host.Logger?.Error(ex,
-                "[StartupPipeline] Process scan failed — continuing with empty list");
+                "[StartupPipeline] Process scan failed — using configured names");
             _host.OnWarning($"Process scan error: {ex.Message}");
         }
-        scanResult ??= new ScanResult
-        {
-            ProcessNames = new List<string>(),
-            ScannedAt = DateTime.Now
-        };
+        scanResult ??= ProcessScanner.ConfiguredNames(profile);
         _host.Logger?.Information(
             "[StartupPipeline] Resolved {Count} process names",
             scanResult.ProcessNames.Count);

@@ -24,13 +24,41 @@ public class ProfileManager
     private readonly List<IProfileSource> _sources;
     private readonly ILogger _logger;
     private ProfileCollection? _cache;
+    private string? _loadedPath;
 
     public ProfileCollection? Loaded => _cache;
+
+    internal static string DesktopFileName => OperatingSystem.IsMacOS() ? "default-macos.json"
+        : OperatingSystem.IsLinux() ? "default-linux.json" : "default.json";
+    private static readonly string DesktopCatalogPath = Path.Combine(AppContext.BaseDirectory, "profiles", DesktopFileName);
+    internal bool LoadedDesktopCatalog => DesktopCatalogPath.Equals(_loadedPath, StringComparison.Ordinal);
 
     public ProfileManager(List<IProfileSource> sources, ILogger? logger = null)
     {
         _sources = sources.OrderBy(s => s.Priority).ToList();
         _logger = logger ?? Log.Logger;
+    }
+
+    // Both the app editor and the scanner must retain the usable part of
+    // the same catalog. Empty groups can carry Android packages or user
+    // additions, but cannot establish a complete desktop selection.
+    internal static bool NormalizeProcessRules(List<Profile> profiles)
+    {
+        var complete = profiles.RemoveAll(p => string.IsNullOrWhiteSpace(p?.Name)) == 0;
+        foreach (var profile in profiles)
+        {
+            profile.Processes ??= [];
+            if (profile.Processes.RemoveAll(rule => string.IsNullOrWhiteSpace(rule?.Name)) > 0 ||
+                profile.Processes.Count == 0)
+                complete = false;
+            foreach (var rule in profile.Processes)
+            {
+                if (rule.ScanPatterns == null) rule.ScanPatterns = [];
+                else if (Array.Exists(rule.ScanPatterns, string.IsNullOrWhiteSpace))
+                    rule.ScanPatterns = Array.FindAll(rule.ScanPatterns, pattern => !string.IsNullOrWhiteSpace(pattern));
+            }
+        }
+        return complete && profiles.Count > 0;
     }
 
     public async Task<ProfileCollection> LoadAsync(CancellationToken ct = default)
@@ -42,10 +70,13 @@ public class ProfileManager
             try
             {
                 var collection = await source.LoadAsync(ct);
-                if (collection != null && collection.Profiles.Count > 0)
+                if (collection?.Profiles is { Count: > 0 } profiles)
                 {
+                    NormalizeProcessRules(profiles);
+                    if (profiles.Count == 0) continue;
                     _logger.Information("[ProfileManager] Loaded {Count} profiles from {Source}",
                         collection.Profiles.Count, source.SourceName);
+                    _loadedPath = (source as LocalProfileSource)?.FilePath;
                     _cache = collection;
                     return collection;
                 }
@@ -59,8 +90,29 @@ public class ProfileManager
         }
 
         _logger.Warning("[ProfileManager] All sources failed — using built-in fallback");
+        _loadedPath = null;
         _cache = BuiltInProfiles.Get();
         return _cache;
+    }
+
+    // The desktop list has already migrated, but a preferred source can
+    // still lack selected apps or their disconnect policy. Only consult
+    // the packaged catalog if another source supplied this session.
+    internal IReadOnlyList<Profile> ReadDesktopFallback()
+    {
+        if (LoadedDesktopCatalog || !File.Exists(DesktopCatalogPath)) return [];
+        try
+        {
+            var groups = JsonSerializer.Deserialize(File.ReadAllText(DesktopCatalogPath), AppJsonContext.Default.ProfileCollection)?.Profiles;
+            if (groups == null) return [];
+            NormalizeProcessRules(groups);
+            return groups;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _logger.Warning(ex, "[ProfileManager] Could not read the desktop profile catalog");
+            return [];
+        }
     }
 
     public Profile GetProfile(string name)
@@ -174,6 +226,7 @@ public class ProfileManager
 public class LocalProfileSource : IProfileSource
 {
     private readonly string _path;
+    internal string FilePath => _path;
     public int Priority { get; }
     public string SourceName => $"Local({_path})";
 

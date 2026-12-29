@@ -312,12 +312,13 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
         _isRefreshingFilters = true;
         try
         {
-            GameFilterModeIndex = (int?)ZapretActions.GetConfiguredGameFilterMode(ZapretEdition.V2) ?? -1;
-            if (ZapretUpdater.IsInstalled(ZapretEdition.V2))
+            var filters = ZapretActions.ReadFilterSettings(ZapretEdition.V2);
+            GameFilterModeIndex = (int?)filters.Game ?? -1;
+            if (filters.Installed)
             {
-                IpSetModeIndex = (int)ZapretActions.GetIpSetMode(ZapretEdition.V2);
-                YoutubeWsModeIndex = (int)ZapretActions.GetYoutubeWsMode(ZapretEdition.V2);
-                ZapretAutoUpdateCheck = ZapretActions.IsAutoUpdateCheckEnabled(ZapretEdition.V2);
+                IpSetModeIndex = (int)filters.IpSet;
+                YoutubeWsModeIndex = (int)filters.YoutubeWs;
+                ZapretAutoUpdateCheck = filters.AutoUpdate;
             }
             else
             {
@@ -564,12 +565,13 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
     {
         var names = new List<string>();
 #if PLATFORM_WINDOWS
-        var installed = ZapretUpdater.IsInstalled(ZapretEdition.V2);
-        if (installed)
+        var catalog = ZapretUpdater.ReadInstalledCatalog(ZapretEdition.V2);
+        var installed = catalog != null;
+        if (catalog != null)
         {
-            _parsedStrategies = ZapretUpdater.ParseStrategies(ZapretEdition.V2);
+            _parsedStrategies = catalog.Strategies;
             names.AddRange(_parsedStrategies.Select(s => s.Name));
-            ZapretVersionText = ZapretUpdater.GetLocalVersion(ZapretEdition.V2) ?? "?";
+            ZapretVersionText = catalog.Version ?? "?";
         }
         else
         {

@@ -116,27 +116,49 @@ public class ZapretUpdater
 
     public static string? GetLocalVersion(ZapretEdition edition)
     {
+        try { return ZapretRuntimeDirectory.WithPackage(edition, ReadLocalVersion); }
+        catch { return null; }
+    }
+
+    private static string? ReadLocalVersion(string package)
+    {
+        var version = Path.Combine(package, "version.txt");
+        if (File.Exists(version)) return File.ReadAllText(version).Trim();
+
+        var serviceBat = Path.Combine(package, "service.bat");
+        if (File.Exists(serviceBat))
+        {
+            foreach (var line in File.ReadLines(serviceBat).Take(5))
+            {
+                var match = Regex.Match(line, @"LOCAL_VERSION=(.+)""");
+                if (match.Success) return match.Groups[1].Value.Trim();
+            }
+        }
+        return null;
+    }
+
+    internal sealed record InstalledCatalog(List<ZapretStrategy> Strategies, string? Version);
+
+    internal static InstalledCatalog? ReadInstalledCatalog(ZapretEdition edition)
+    {
         try
         {
-            return ZapretRuntimeDirectory.WithPackage(edition, package =>
+            if (!Directory.Exists(ZapretRuntimeDirectory.Root)) return null;
+            return ZapretRuntimeDirectory.WithPackage<InstalledCatalog?>(edition, package =>
             {
-                var version = Path.Combine(package, "version.txt");
-                if (File.Exists(version)) return File.ReadAllText(version).Trim();
+                if (!HasInstalledPackage(package, edition)) return null;
 
-                var serviceBat = Path.Combine(package, "service.bat");
-                if (File.Exists(serviceBat))
-                {
-                    foreach (var line in File.ReadLines(serviceBat).Take(5))
-                    {
-                        var match = Regex.Match(line, @"LOCAL_VERSION=(.+)""");
-                        if (match.Success) return match.Groups[1].Value.Trim();
-                    }
-                }
-                return null;
+                // A failed read must not hide an installed package or discard the other field.
+                List<ZapretStrategy> strategies;
+                try { strategies = ParseStrategies(package, edition); }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { strategies = []; }
+                string? version;
+                try { version = ReadLocalVersion(package); }
+                catch { version = null; }
+                return new InstalledCatalog(strategies, version);
             });
         }
-        catch { }
-        return null;
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) { return null; }
     }
 
     internal static bool ShouldUpdateToCompatibleRelease(string? localTag, ZapretEdition edition = ZapretEdition.V1)

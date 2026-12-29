@@ -97,6 +97,260 @@ public class FreeConfigsApplyGateTests
     }
 
     [AvaloniaTheory]
+    [InlineData("cancel")]
+    [InlineData("bulk")]
+    [InlineData("close")]
+    [InlineData("retry")]
+    public async Task InterruptedRecheck_DeletingAnotherRowPreservesTheLastVerdict(string action)
+    {
+        var original = AppPaths.DataDir;
+        var dir = Directory.CreateTempSubdirectory("vpnrouter-test-");
+        try
+        {
+            AppPaths.OverrideDataDir(dir.FullName);
+            var path = Path.Combine(dir.FullName, "free_configs_saved.json");
+            var cache = new FreeConfigCache(SilentLogger, path);
+            var old = DateTime.UtcNow.AddDays(-2);
+            cache.Save(new() { Configs = [
+                new() { Id = "keep", Status = FreeConfigStatus.Verified, LatencyMs = 42,
+                    LastTestedAt = old, LastDeepVerifyAt = old },
+                new() { Id = "remove", Status = FreeConfigStatus.Verified, LatencyMs = 41,
+                    LastTestedAt = DateTime.UtcNow },
+            ] });
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var vm = new FreeConfigsPageViewModel(SilentLogger, _ => Task.FromResult(true),
+                settingsStore: new InMemorySettingsStore())
+            {
+                ProbeSavedAsync = async (row, ct) =>
+                {
+                    row.BeginDeepRecheck();
+                    row.LatencyMs = 7;
+                    started.SetResult();
+                    await Task.Delay(Timeout.Infinite, ct);
+                },
+            };
+            vm.EnsureCacheLoaded();
+            var keep = vm.DisplayedSavedConfigs.Single(x => x.Id == "keep");
+            var work = action == "bulk" ? vm.RecheckAllStaleCommand.ExecuteAsync(null)
+                : vm.RecheckOneCommand.ExecuteAsync(keep);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var blocked = action is "close" or "retry";
+            if (blocked)
+            {
+                File.Move(path, path + ".old");
+                Directory.CreateDirectory(path);
+            }
+            vm.RemoveFromSavedCommand.Execute(vm.DisplayedSavedConfigs.Single(x => x.Id == "remove"));
+            if (blocked)
+            {
+                Directory.Delete(path);
+                File.Move(path + ".old", path);
+            }
+            var written = cache.Load().Configs;
+
+            if (action == "close") vm.Dispose();
+            else vm.CancelCommand.Execute(null);
+            await work;
+            if (!blocked) Assert.Equal(FreeConfigStatus.Verified, Assert.Single(written).Status);
+            using var reopened = MakeVm(out _);
+            reopened.EnsureCacheLoaded();
+            var saved = Assert.Single(reopened.DisplayedSavedConfigs).Entry;
+            Assert.Equal(("keep", FreeConfigStatus.Verified, 42, old),
+                (saved.Id, saved.Status, saved.LatencyMs, saved.LastTestedAt));
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(original);
+            dir.Delete(recursive: true);
+        }
+    }
+
+    private static FreeConfigEntry Row(string id) => new()
+    {
+        Id = id, Host = id + ".invalid", Port = 443, LatencyMs = 42,
+        Status = FreeConfigStatus.Verified, LastTestedAt = DateTime.UtcNow,
+        LastDeepVerifyAt = DateTime.UtcNow,
+    };
+
+    [AvaloniaFact]
+    public async Task InterruptedRecheck_ExitKeepsCompletedRejectionAndPendingServer()
+    {
+        var original = AppPaths.DataDir;
+        var dir = Directory.CreateTempSubdirectory("vpnrouter-test-");
+        try
+        {
+            AppPaths.OverrideDataDir(dir.FullName);
+            var rows = new[] { Row("failed"), Row("pending") };
+            var old = DateTime.UtcNow.AddDays(-2);
+            foreach (var row in rows) row.LastTestedAt = row.LastDeepVerifyAt = old;
+            new FreeConfigCache(SilentLogger, Path.Combine(dir.FullName, "free_configs_saved.json"))
+                .Save(new() { Configs = [.. rows] });
+            var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var vm = new FreeConfigsPageViewModel(SilentLogger, _ => Task.FromResult(true),
+                settingsStore: new InMemorySettingsStore())
+            {
+                ProbeSavedAsync = (row, ct) =>
+                {
+                    row.BeginDeepRecheck();
+                    if (row.Id == "failed")
+                    {
+                        row.Status = FreeConfigStatus.Timeout;
+                        return Task.CompletedTask;
+                    }
+                    pending.TrySetResult();
+                    return Task.Delay(Timeout.Infinite, ct);
+                },
+            };
+            vm.EnsureCacheLoaded();
+            var work = vm.RecheckAllStaleCommand.ExecuteAsync(null);
+            await pending.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.True(FreeConfigFreshness.HasFailedLastCheck(vm.DisplayedSavedConfigs.Single(x => x.Id == "failed").Entry));
+            vm.Dispose();
+            await work.WaitAsync(TestContext.Current.CancellationToken);
+
+            using var reopened = MakeVm(out var applied);
+            reopened.EnsureCacheLoaded();
+            var kept = reopened.DisplayedSavedConfigs.Single(x => x.Id == "pending").Entry;
+            Assert.Equal((FreeConfigStatus.Verified, old), (kept.Status, kept.LastDeepVerifyAt));
+            var failed = reopened.DisplayedSavedConfigs.Single(x => x.Id == "failed");
+            Assert.True(FreeConfigFreshness.HasFailedLastCheck(failed.Entry));
+            reopened.SelectedItem = failed;
+            await reopened.ApplySelectedCommand.ExecuteAsync(null);
+            Assert.False(applied[0]);
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(original);
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ApplyAfterSearch_UsesTheSelectionInTheVisibleTab()
+    {
+        var original = AppPaths.DataDir;
+        var dir = Directory.CreateTempSubdirectory("vpnrouter-test-");
+        try
+        {
+            AppPaths.OverrideDataDir(dir.FullName);
+            var saved = new FreeConfigCache(SilentLogger, Path.Combine(dir.FullName, "free_configs_saved.json"));
+            saved.Save(new() { Configs = [Row("chosen")] });
+            var applied = new List<FreeConfigEntry>();
+            using var vm = new FreeConfigsPageViewModel(SilentLogger,
+                entry => { applied.Add(entry); return Task.FromResult(true); },
+                settingsStore: new InMemorySettingsStore());
+            using var limit = new SemaphoreSlim(1);
+            vm.EnsureCacheLoaded();
+            vm.SelectedFreeTabIndex = 0;
+            var first = Row("faster");
+            first.LatencyMs = 10;
+            var updated = Row("chosen");
+            await vm.RunSearchAsync(async (found, target, maxPing, ct) =>
+            {
+                vm.SelectedFreeTabIndex = 1;
+                vm.SelectedItem = vm.DisplayedSavedConfigs.Single();
+                await vm.VerifyOneAndAppendAsync(first, found, limit, target, maxPing, ct);
+                await vm.VerifyOneAndAppendAsync(updated, found, limit, target, maxPing, ct);
+                return found.Count;
+            });
+
+            await vm.ApplySelectedCommand.ExecuteAsync(null);
+            Assert.Equal("chosen", Assert.Single(applied).Id);
+            Assert.Same(updated, applied[0]);
+            vm.SelectedFreeTabIndex = 0;
+            await vm.ApplySelectedCommand.ExecuteAsync(null);
+            Assert.Same(first, applied.Last());
+            vm.SelectedFreeTabIndex = 1;
+            vm.RemoveFromSavedCommand.Execute(vm.DisplayedSavedConfigs.Single(row => row.Id == "chosen"));
+            await vm.ApplySelectedCommand.ExecuteAsync(null);
+            Assert.Equal(2, applied.Count);
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(original);
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("complete")]
+    [InlineData("cancel")]
+    [InlineData("dispose")]
+    [InlineData("recover")]
+    [InlineData("fail")]
+    [InlineData("cancel-before-result")]
+    public async Task FinishedSearch_PreservesVerifiedRowsWithoutRevivingDeletions(string action)
+    {
+        var original = AppPaths.DataDir;
+        var dir = Directory.CreateTempSubdirectory("vpnrouter-test-");
+        try
+        {
+            AppPaths.OverrideDataDir(dir.FullName);
+            var path = Path.Combine(dir.FullName, "free_configs_saved.json");
+            var saved = new FreeConfigCache(SilentLogger, path);
+            var prior = new FreeConfigCache.CacheFile { Configs = [Row("old"), Row("removed")] };
+            var cancelEarly = action == "cancel-before-result";
+            string[] expected = cancelEarly ? ["old"] : ["keep", "old"];
+            if (action == "recover")
+            {
+                new FreeConfigCache(SilentLogger).Save(prior);
+                File.WriteAllText(path, "{");
+            }
+            else saved.Save(prior);
+            using (var vm = MakeVm(out _))
+            using (var limit = new SemaphoreSlim(1))
+            {
+                using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                    vm.EnsureCacheLoaded();
+                Assert.Empty(vm.DisplayedSavedConfigs);
+                vm.EnsureCacheLoaded();
+                Assert.Equal(2, vm.SavedConfigsCount);
+
+                await vm.RunSearchAsync(async (found, target, maxPing, ct) =>
+                {
+                    if (cancelEarly)
+                    {
+                        // Only the immediate deletion write fails.
+                        File.Move(path, path + ".old");
+                        Directory.CreateDirectory(path);
+                    }
+                    vm.RemoveFromSavedCommand.Execute(vm.DisplayedSavedConfigs.Single(x => x.Id == "removed"));
+                    if (cancelEarly)
+                    {
+                        Directory.Delete(path);
+                        File.Move(path + ".old", path);
+                        vm.CancelCommand.Execute(null);
+                        return 0;
+                    }
+                    vm.SelectedFreeTabIndex = 0;
+                    // A fresh result from the same search arrives after deletion.
+                    await vm.VerifyOneAndAppendAsync(Row("removed"), found, limit, target, maxPing, ct);
+                    await vm.VerifyOneAndAppendAsync(Row("keep"), found, limit, target, maxPing, ct);
+                    if (action == "dispose") vm.Dispose();
+                    if (action == "cancel") vm.CancelCommand.Execute(null);
+                    if (action == "fail") throw new IOException("Interrupted batch");
+                    ct.ThrowIfCancellationRequested();
+                    return found.Count;
+                });
+                Assert.False(vm.IsBusy);
+                Assert.Equal(expected, saved.Load().Configs.Select(c => c.Id).Order());
+            }
+            using var reopened = MakeVm(out _);
+            reopened.EnsureCacheLoaded();
+            Assert.Equal(expected, reopened.DisplayedSavedConfigs.Select(c => c.Id).Order());
+            reopened.ClearAllSavedCommand.Execute(null);
+            using var cleared = MakeVm(out _);
+            cleared.EnsureCacheLoaded();
+            Assert.Empty(cleared.DisplayedSavedConfigs);
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(original);
+            dir.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData(false, false, true)]
     [InlineData(true, false, true)]
     [InlineData(false, true, true)]

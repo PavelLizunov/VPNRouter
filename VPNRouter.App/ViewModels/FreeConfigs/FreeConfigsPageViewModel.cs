@@ -28,6 +28,8 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
     private bool _disposed;
 
     private bool _cacheLoaded;
+    private bool _savedDirty;
+    private HashSet<string>? _removedDuringSearch;
 
     public FreeConfigsPageViewModel(
         ILogger logger,
@@ -44,6 +46,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         _aggregator.OnStageChanged += OnAggregatorStage;
         _aggregator.OnTestProgress  += OnAggregatorProgress;
         _deepVerifier = new FreeConfigDeepVerifier(logger);
+        ProbeSavedAsync = ProbeServerAsync;
         ReloadUserSources();
 
         StatusText = Strings.FcStatusEmpty;
@@ -53,6 +56,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        if (_savedDirty) SaveSavedConfigsToCache();
         try
         {
             _aggregator.OnStageChanged -= OnAggregatorStage;
@@ -81,15 +85,32 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
     [ObservableProperty] private int _timeoutCount;
     [ObservableProperty] private int _unreachableCount;
 
+    // Both lists remain bound while hidden. An update to one list must
+    // never change which server the other tab will connect to.
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSelection))]
-    private FreeConfigItemViewModel? _selectedItem;
+    [NotifyPropertyChangedFor(nameof(SelectedItem), nameof(HasSelection))]
+    private FreeConfigItemViewModel? _selectedSearchItem;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedItem), nameof(HasSelection))]
+    private FreeConfigItemViewModel? _selectedSavedItem;
+
+    public FreeConfigItemViewModel? SelectedItem
+    {
+        get => IsSavedTab ? SelectedSavedItem : IsSearchTab ? SelectedSearchItem : null;
+        set
+        {
+            if (IsSavedTab) SelectedSavedItem = value;
+            else if (IsSearchTab) SelectedSearchItem = value;
+        }
+    }
 
     public bool HasSelection => SelectedItem != null;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsSearchTab))]
     [NotifyPropertyChangedFor(nameof(IsSavedTab))]
+    [NotifyPropertyChangedFor(nameof(SelectedItem), nameof(HasSelection))]
     private int _selectedFreeTabIndex;
 
     public bool IsSearchTab => SelectedFreeTabIndex == 0;
@@ -122,10 +143,16 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
     partial void OnProgressTotalChanged(int value) => OnPropertyChanged(nameof(HasProgress));
 
     [RelayCommand]
-    private async Task RefreshAsync()
+    private Task RefreshAsync() => RunSearchAsync(SearchBatchesAsync);
+
+    internal async Task RunSearchAsync(
+        Func<List<FreeConfigEntry>, int, int, CancellationToken, Task<int>> scan)
     {
-        if (IsBusy) return;
+        if (IsBusy || _disposed) return;
+        EnsureCacheLoaded();
+        if (!_cacheLoaded) return;
         IsBusy = true;
+        _removedDuringSearch = new(StringComparer.OrdinalIgnoreCase);
         using var refreshCts = new CancellationTokenSource();
         _refreshCts = refreshCts;
         var ct = refreshCts.Token;
@@ -137,6 +164,67 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
 
         var verifiedList = new List<FreeConfigEntry>();
 
+        try
+        {
+            int processedCount = 0;
+            bool cancelled = false;
+            try
+            {
+                processedCount = await scan(verifiedList, target, maxPing, ct);
+            }
+            catch (OperationCanceledException) { cancelled = true; }
+
+            if (_disposed) return;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+                FinishSearch(verifiedList, target, processedCount, cancelled || ct.IsCancellationRequested));
+            ReclaimPostSearchMemory();
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(ex, "FreeConfigs RefreshAsync failed");
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (_disposed) return;
+                StatusText = Strings.FcStatusFailed(ex.Message);
+                if (_savedDirty) SaveSavedConfigsToCache();
+            });
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _refreshCts, null, refreshCts);
+            _removedDuringSearch = null;
+            if (!_disposed && _savedDisplayPending) RebuildSavedDisplayList();
+            IsBusy = false;
+            ProgressTotal = 0;
+            ProgressDone = 0;
+        }
+    }
+
+    private void FinishSearch(List<FreeConfigEntry> verified, int target, int processed, bool cancelled)
+    {
+        if (_disposed) return;
+        _allConfigs = verified;
+        ApplyFiltersAndStats();
+        StatusText = cancelled
+            ? Strings.FcStatusCancelled
+            : verified.Count >= target
+                ? Strings.FcStatusDeepVerifyDone(verified.Count)
+                : Strings.FcStatusDeepVerifyExhausted(verified.Count, processed);
+
+        // The user can delete saved rows during a search. Only the current saved
+        // list is authoritative, never the original pool or the results alone.
+        var updatePool = verified.Count != 0 || !cancelled;
+        // Even a search cancelled before the first reply may owe a deletion.
+        if (updatePool || _savedDirty) SaveSavedConfigsToCache(updatePool);
+    }
+
+    private async Task<int> SearchBatchesAsync(
+        List<FreeConfigEntry> verifiedList, int target, int maxPing, CancellationToken ct)
+    {
+        const int MaxBatchesInFlight = 2;
+        var inFlightBatches = new List<Task>(MaxBatchesInFlight);
+        Task<List<FreeConfigEntry>>? prefetchedTcp = null;
+        using var deepSem = new SemaphoreSlim(ComputeAdaptiveDeepCap());
         try
         {
             _aggregator.RequireTlsHandshake = !FastScanMode;
@@ -172,18 +260,9 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
                 ProgressDone = 0;
             });
 
-            var deepCap = ComputeAdaptiveDeepCap();
-            _logger.Information("[FreeConfigs] adaptive deep-verify cap = {cap} (CPU cores: {cpu})",
-                deepCap, Environment.ProcessorCount);
-            using var deepSem = new SemaphoreSlim(deepCap);
             var batchSize = FreeConfigAggregator.DefaultBatchSize;
             var processedCount = 0;
             var totalBatches = (queue.Count + batchSize - 1) / batchSize;
-
-            var inFlightBatches = new List<Task>();
-            const int MaxBatchesInFlight = 2;
-
-            Task<List<FreeConfigEntry>>? prefetchedTcp = null;
 
             for (int i = 0; i < queue.Count; i += batchSize)
             {
@@ -228,16 +307,8 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
                 {
                     var nextSlice = queue.Skip(nextStart).Take(batchSize).ToList();
                     var nextBatchNum = (nextStart / batchSize) + 1;
-                    prefetchedTcp = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            return await RunTcpTlsBatchAsync(
-                                nextSlice, nextBatchNum, totalBatches,
-                                target, verifiedList, ct);
-                        }
-                        catch (OperationCanceledException) { throw; }
-                    }, ct);
+                    prefetchedTcp = Task.Run(() => RunTcpTlsBatchAsync(
+                        nextSlice, nextBatchNum, totalBatches, target, verifiedList, ct), ct);
                 }
 
                 var okSubset = batch
@@ -258,9 +329,6 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
                 inFlightBatches.Add(batchVerifyTask);
                 processedCount += batch.Count;
 
-                batch = null!;
-                okSubset = null!;
-
                 if (inFlightBatches.Count >= MaxBatchesInFlight)
                 {
                     var finished = await Task.WhenAny(inFlightBatches);
@@ -274,85 +342,24 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
                 }
             }
 
-            if (inFlightBatches.Count > 0)
-            {
-                try { await Task.WhenAll(inFlightBatches); }
-                catch (OperationCanceledException) { throw; }
-                catch { }
-            }
-            inFlightBatches.Clear();
-
-            if (prefetchedTcp != null)
-            {
-                try { await prefetchedTcp; }
-                catch { }
-                prefetchedTcp = null;
-            }
-
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                _allConfigs = new List<FreeConfigEntry>(verifiedList);
-                ApplyFiltersAndStats();
-                StatusText = ct.IsCancellationRequested
-                    ? Strings.FcStatusCancelled
-                    : verifiedList.Count >= target
-                        ? Strings.FcStatusDeepVerifyDone(verifiedList.Count)
-                        : Strings.FcStatusDeepVerifyExhausted(verifiedList.Count, processedCount);
-                ProgressTotal = 0;
-                ProgressDone = 0;
-            });
-
-            try
-            {
-                var file = _aggregator.Cache.Load();
-                file.Configs = _savedConfigs;
-                file.LastAggregatedAt = DateTime.UtcNow;
-                _aggregator.Cache.Save(file);
-            }
-            catch (Exception ex)
-            {
-                _logger.Warning(ex, "[FreeConfigs] Cache save failed (non-fatal)");
-            }
-
-            queue = null!;
-            pool = null!;
-            cachedVerified = null!;
-            cachedVerifiedIds = null!;
-
-            ReclaimPostSearchMemory();
-        }
-        catch (OperationCanceledException)
-        {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                _allConfigs = new List<FreeConfigEntry>(verifiedList);
-                ApplyFiltersAndStats();
-                StatusText = Strings.FcStatusCancelled;
-            });
-            try
-            {
-                var file = _aggregator.Cache.Load();
-                file.Configs = _savedConfigs;
-                file.LastAggregatedAt = DateTime.UtcNow;
-                _aggregator.Cache.Save(file);
-            }
-            catch { }
-            ReclaimPostSearchMemory();
-        }
-        catch (Exception ex)
-        {
-            _logger.Warning(ex, "FreeConfigs RefreshAsync failed");
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                StatusText = Strings.FcStatusFailed(ex.Message);
-            });
+            return processedCount;
         }
         finally
         {
-            Interlocked.CompareExchange(ref _refreshCts, null, refreshCts);
-            IsBusy = false;
-            ProgressTotal = 0;
-            ProgressDone = 0;
+            // A cancelled prefetch can still have a verification wave in flight.
+            // Finish its UI updates before saving or disposing the semaphore.
+            if (inFlightBatches.Count > 0)
+            {
+                try { await Task.WhenAll(inFlightBatches); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+                catch (Exception ex) { _logger.Warning(ex, "[FreeConfigs] Final verification wave failed"); }
+            }
+            if (prefetchedTcp != null)
+            {
+                try { await prefetchedTcp; }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+                catch (Exception ex) { _logger.Warning(ex, "[FreeConfigs] Final prefetch failed"); }
+            }
         }
     }
 
@@ -430,7 +437,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         if (IsBusy) return;
         var before = _allConfigs.Count;
         _allConfigs = new List<FreeConfigEntry>();
-        SelectedItem = null;
+        SelectedSearchItem = null;
         PersistAllConfigs();
         ApplyFiltersAndStats();
         StatusText = Strings.FcStatusCleared(before, 0);
@@ -600,10 +607,10 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
                 .Select(c => new FreeConfigItemViewModel(c))
                 .ToList();
 
-            var prevSelectedId = SelectedItem?.Id;
+            var prevSelectedId = SelectedSearchItem?.Id;
             DisplayedConfigs = new ObservableCollection<FreeConfigItemViewModel>(items);
 
-            SelectedItem = (!string.IsNullOrEmpty(prevSelectedId)
+            SelectedSearchItem = (!string.IsNullOrEmpty(prevSelectedId)
                 ? DisplayedConfigs.FirstOrDefault(c => c.Id == prevSelectedId)
                 : null)
                 ?? DisplayedConfigs.FirstOrDefault();
@@ -612,6 +619,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         {
             _logger.Warning(ex, "ApplyFiltersAndStats failed");
             DisplayedConfigs = new ObservableCollection<FreeConfigItemViewModel>();
+            SelectedSearchItem = null;
         }
         finally
         {

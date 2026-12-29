@@ -1,4 +1,6 @@
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
+using VPNRouter.App.ViewModels.Internals;
 using VPNRouter.App.Localization;
 using VPNRouter.Core.Services.FreeConfigs;
 
@@ -29,9 +31,7 @@ public partial class FreeConfigItemViewModel : ObservableObject
 
     public string CountryCode => string.IsNullOrEmpty(Entry.CountryCode) ? "—" : Entry.CountryCode;
 
-    public string CountryDisplay => string.IsNullOrEmpty(Entry.CountryCode)
-        ? "—"
-        : $"{FlagFor(Entry.CountryCode)} {Entry.CountryCode}";
+    public IImage? CountryFlag => ServerCountryFlags.Flag(CountryCode);
 
     public string BandwidthDisplay => Entry.MeasuredBandwidthMbps.HasValue
         ? $"{Entry.MeasuredBandwidthMbps} Mbps"
@@ -89,8 +89,6 @@ public partial class FreeConfigItemViewModel : ObservableObject
         FreeConfigFreshness.OpacityFor(
             FreeConfigFreshness.ClassifyTier(Entry, DateTime.UtcNow));
 
-    public int FreshnessSortKey => FreeConfigFreshness.SortKey(Entry, DateTime.UtcNow);
-
     public bool IsFast => Entry.Status == FreeConfigStatus.Verified ||
                           (Entry.Status == FreeConfigStatus.Ok && Entry.LatencyMs < 100);
     public bool IsMedium => Entry.Status == FreeConfigStatus.Ok && Entry.LatencyMs >= 100 && Entry.LatencyMs < 300;
@@ -99,15 +97,4 @@ public partial class FreeConfigItemViewModel : ObservableObject
     public bool IsNeutral => !IsFast && !IsMedium && !IsSlow && !IsDanger;
 
     public string DisplayName => string.IsNullOrWhiteSpace(Entry.Name) ? Endpoint : Entry.Name;
-
-    public static string FlagFor(string? cc)
-    {
-        if (string.IsNullOrEmpty(cc) || cc.Length != 2) return "🌐";
-
-        var upper = cc.ToUpperInvariant();
-        var chars = new int[2];
-        chars[0] = 0x1F1E6 + (upper[0] - 'A');
-        chars[1] = 0x1F1E6 + (upper[1] - 'A');
-        return char.ConvertFromUtf32(chars[0]) + char.ConvertFromUtf32(chars[1]);
-    }
 }

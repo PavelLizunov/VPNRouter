@@ -60,3 +60,24 @@ Before distribution, verify the C# suite, build and reinstall the actual
 package in Arch CI and confirm the coordinated desktop bundle. Keep both
 ledger entries open through that check. Only an independently authenticated
 restricted build is suitable for recovery.
+
+## Coordinated delivery
+
+The follow-up request covers publication of the Omarchy plugin and its Arch
+dependency. Integrate with main at aab30142, keep the unrelated desktop
+entries in the ledger, and use the official Arch workflow on the merged
+revision. No multi-platform application tag or stable promotion is part of
+this update. Delivery failures must leave the previous release available.
+
+The private build of bda3129a passed archive inspection and a real upgrade
+from r194 through the administrator-controlled installer. The installed
+runtime was root:wheel 0750 with the two required capabilities. The service
+resumed and the plugin reattached. The selected server, routing mode,
+settings revision and Strict DNS selection matched before and after the
+upgrade. This result applies to the private build only.
+
+Require the pull request checks, including initial installation and
+reinstallation in Arch, before merging. For distribution use the package
+and build manifest from the successful main run. Check the imported package
+against that run before tagging the plugin. Record exact CI and delivery
+references in the pull request.

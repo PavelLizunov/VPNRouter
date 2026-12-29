@@ -45,6 +45,14 @@ public partial class AssistantSetupPanel : UserControl
 
     public AssistantSetupPanel()
     {
+        IsVisible = false;
+        DataContextChanged += (_, _) => BindViewModel(DataContext as MainWindowViewModel);
+        AttachedToVisualTree += (_, _) => BindViewModel(DataContext as MainWindowViewModel);
+        DetachedFromVisualTree += (_, _) => BindViewModel(null);
+    }
+
+    private void InitializePanel()
+    {
         InitializeComponent();
         AssistantTabs.SelectionChanged += (_, _) =>
         {
@@ -57,10 +65,6 @@ public partial class AssistantSetupPanel : UserControl
             UpdateComposer();
             if (_request == null) AssistantStatus.Text = string.Empty;
         };
-        DataContextChanged += (_, _) => BindViewModel(DataContext as MainWindowViewModel);
-        AttachedToVisualTree += (_, _) => BindViewModel(DataContext as MainWindowViewModel);
-        DetachedFromVisualTree += (_, _) => BindViewModel(null);
-        RefreshLabels();
     }
 
     internal void PrepareForOpen()
@@ -116,7 +120,7 @@ public partial class AssistantSetupPanel : UserControl
     {
         if (args.PropertyName == nameof(MainWindowViewModel.IsSimpleMode) && _viewModel is { IsSimpleMode: false, IsInvokingAssistantControl: false })
             _request?.Cancel();
-        if (args.PropertyName == nameof(MainWindowViewModel.HasSourceConnection) && _request == null && _confirmation == null)
+        if (Content != null && args.PropertyName == nameof(MainWindowViewModel.HasSourceConnection) && _request == null && _confirmation == null)
             AssistantStatus.Text = string.Empty;
         if (args.PropertyName is nameof(MainWindowViewModel.IsRussian) or nameof(MainWindowViewModel.HasSourceConnection))
             RefreshLabels();
@@ -125,7 +129,7 @@ public partial class AssistantSetupPanel : UserControl
     private void SubscriptionsChanged(object? sender, NotifyCollectionChangedEventArgs args)
     {
         if (_confirmation != null || IsDiagnosing) _request?.Cancel();
-        else if (_request == null) AssistantStatus.Text = string.Empty;
+        else if (Content != null && _request == null) AssistantStatus.Text = string.Empty;
         TrackSubscriptions();
         RefreshLabels();
     }
@@ -146,7 +150,7 @@ public partial class AssistantSetupPanel : UserControl
         if (args.PropertyName is nameof(SubscriptionViewModel.Url) or nameof(SubscriptionViewModel.Enabled))
         {
             if (_confirmation != null || IsDiagnosing) _request?.Cancel();
-            else if (_request == null) AssistantStatus.Text = string.Empty;
+            else if (Content != null && _request == null) AssistantStatus.Text = string.Empty;
             RefreshLabels();
         }
     }
@@ -155,7 +159,12 @@ public partial class AssistantSetupPanel : UserControl
     {
         var canPlan = _viewModel?.HasAssistantSubscription == true;
         var canUndo = _viewModel?.HasAssistantUndo == true;
-        IsVisible = _request != null || canPlan || canUndo;
+        // Track subscription changes from the start, but avoid constructing
+        // the hidden dialog until the user can actually open it.
+        var available = _request != null || canPlan || canUndo;
+        if (!available && Content == null) return;
+        if (Content == null) InitializePanel();
+        IsVisible = available;
         AssistantHeading.Text = Strings.AssistantTitle;
         AutomationProperties.SetName(CloseAssistant, Strings.AssistantClose);
         ToolTip.SetTip(CloseAssistant, Strings.AssistantClose);

@@ -991,7 +991,8 @@ public partial class MainWindowViewModel
                 return null;
             }
 
-            if ((useSimpleInput || IsSimpleMode && AutoPickSelected) && IsSplitTunnel) _settings.ActiveProfile = SimpleSplitProfile;
+            if ((useSimpleInput || IsSimpleMode && AutoPickSelected) && IsSplitTunnel)
+                EnsureSimpleSplitProfile();
             var scoped = SimpleServerPreference != null;
             // Saving the editor drops the legacy subscription fields. Keep their pre-request provenance.
             rejections = new(_settings.App, Subscriptions.Select(row => row.ToEntry()));
@@ -2101,13 +2102,21 @@ public partial class MainWindowViewModel
         CustomConfigs.CollectionChanged += (_, _) => RaiseSimpleHomeProps();
     }
 
+    private void EnsureSimpleSplitProfile()
+    {
+        // Windows still uses the selected profile for its disconnect guard
+        // even with explicit routes. Only supply a missing first-use default.
+        if (string.IsNullOrWhiteSpace(_settings.ActiveProfile) && !_settings.App.RoutingAppsIncludeInitialized &&
+            _settings.App.RoutingAppsInclude is not { Count: > 0 })
+            _settings.ActiveProfile = SimpleSplitProfile;
+    }
+
     partial void OnIsSplitTunnelChanged(bool value)
     {
         if (_isLoadingUI) return;
 
         _settings.App.RoutingMode = value ? "split" : "full";
-        if (value)
-            _settings.ActiveProfile = SimpleSplitProfile;
+        if (value) EnsureSimpleSplitProfile();
         SaveSettings();
 
         MarkRoutingSettingsChanged();
