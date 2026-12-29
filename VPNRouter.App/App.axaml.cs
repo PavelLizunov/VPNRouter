@@ -28,6 +28,7 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        Program.WaitForStartupCleanup();
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             try

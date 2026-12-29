@@ -442,14 +442,40 @@ public static class ZapretActions
     {
         try
         {
-            return ZapretRuntimeDirectory.WithPackage<GameFilterMode?>(edition, package =>
-            {
-                var flag = GameFilterFlagPath(package);
-                if (File.Exists(flag)) return ReadGameFilter(package).Mode;
-                return File.Exists(flag + PreinstallDisabledSuffix) ? GameFilterMode.Off : null;
-            });
+            return ZapretRuntimeDirectory.WithPackage(edition, ReadConfiguredGameFilterMode);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static GameFilterMode? ReadConfiguredGameFilterMode(string package)
+    {
+        var flag = GameFilterFlagPath(package);
+        if (File.Exists(flag)) return ReadGameFilter(package).Mode;
+        return File.Exists(flag + PreinstallDisabledSuffix) ? GameFilterMode.Off : null;
+    }
+
+    internal readonly record struct FilterSettings(GameFilterMode? Game, bool Installed,
+        IpSetMode IpSet = IpSetMode.Any, YoutubeWsMode YoutubeWs = YoutubeWsMode.WsDisorder, bool AutoUpdate = false);
+
+    internal static FilterSettings ReadFilterSettings(ZapretEdition edition)
+    {
+        try
+        {
+            return ZapretRuntimeDirectory.WithPackage(edition, package =>
+            {
+                // The game filter can be configured before the first installation.
+                var game = ReadConfiguredGameFilterMode(package);
+                if (!ZapretUpdater.HasInstalledPackage(package, edition)) return new FilterSettings(game, false);
+
+                IpSetMode ipSet;
+                try { ipSet = GetIpSetMode(package); }
+                catch { ipSet = IpSetMode.Any; }
+                return new FilterSettings(game, true, ipSet,
+                    edition == ZapretEdition.V2 ? GetYoutubeWsMode(package) : YoutubeWsMode.Disabled,
+                    File.Exists(AutoUpdateFlagPath(package)));
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new FilterSettings(null, false); }
     }
 
     internal static bool SetOneClickGameFilterDefault(ZapretEdition edition = ZapretEdition.V1) =>

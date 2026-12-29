@@ -28,25 +28,25 @@ public static partial class ConfigGenerator
     private static bool UsesDualStack(AppSettings settings) =>
         settings.Tun.Ipv6Enabled && !settings.App.ForceIpv4Only;
 
+    internal static List<string> NormalizeAppProcesses(IEnumerable<string>? names) => (names ?? [])
+        .Where(p => !string.IsNullOrWhiteSpace(p))
+        .Where(p => !p.Contains('*') && !p.Contains('?'))
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
     internal static List<string> ResolveEffectiveAppProcesses(
         IEnumerable<string> resolvedProcessNames,
         AppSettings settings)
     {
-        static List<string> Normalize(IEnumerable<string>? names) => (names ?? [])
-            .Where(p => !string.IsNullOrWhiteSpace(p))
-            .Where(p => !p.Contains('*') && !p.Contains('?'))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
         var routingAppsMode = (settings.App.RoutingAppsMode ?? "include")
             .ToLowerInvariant();
         if (routingAppsMode == "exclude")
-            return Normalize(settings.App.RoutingAppsExclude);
+            return NormalizeAppProcesses(settings.App.RoutingAppsExclude);
 
-        var explicitInclude = Normalize(settings.App.RoutingAppsInclude);
+        var explicitInclude = NormalizeAppProcesses(settings.App.RoutingAppsInclude);
         if (explicitInclude.Count > 0 || settings.App.RoutingAppsIncludeInitialized)
             return explicitInclude;
-        return Normalize(resolvedProcessNames);
+        return NormalizeAppProcesses(resolvedProcessNames);
     }
 
     internal static string ComputeAppRoutingFingerprint(

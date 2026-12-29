@@ -29,9 +29,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- The Mac installer reads its inputs directly. The window and about dialog share one bitmap. -->
+    <!-- The Mac installer reads its inputs directly. Share the logo and use the existing ISO flags on every page. -->
     <AvaloniaResource Include="Assets\**"
-                      Exclude="Assets\AppIcon.icns;Assets\InstallGuide.html;Assets\penguin_mascot_white.png;Assets\penguin_mascot_tile.png" />
+                      Exclude="Assets\AppIcon.icns;Assets\InstallGuide.html;Assets\penguin_mascot_white.png;Assets\penguin_mascot_tile.png;Assets\Fonts\Twemoji.Mozilla.ttf" />
     <EmbeddedResource Include="../packaging/windows/installer/repair-environment.ps1" LogicalName="VPNRouter.Windows.RollbackEnvironment" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
     <EmbeddedResource Include="Services/rollback-worker.ps1" LogicalName="VPNRouter.Windows.RollbackWorker" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
     <EmbeddedResource Include="../packaging/windows/installer/repair-target.ps1" LogicalName="VPNRouter.Windows.RepairTarget" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />

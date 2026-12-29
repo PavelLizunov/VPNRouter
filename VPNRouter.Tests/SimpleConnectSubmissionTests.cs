@@ -26,6 +26,95 @@ public sealed class SimpleConnectSubmissionTests : IDisposable
     private static string Link(string name) => $"vless://{Id}@{name}.invalid:443?security=none#{name}";
 
     [AvaloniaTheory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, false, false, true)]
+    public async Task IncompleteCatalog_SimpleActionsPreserveRoutesAndGuard(
+        bool connect, bool initialized, bool reAdd, bool firstRun = false)
+    {
+        var store = new InMemorySettingsStore();
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.RoutingMode = "split";
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = CreateVm(store);
+        const string selected = "Discord_Privacy,Virtualization";
+        settings.ActiveProfile = firstRun ? "" : selected;
+        settings.App.RoutingAppsInclude = initialized && !reAdd ? ["VirtualBox.exe"] : [];
+        settings.App.RoutingAppsIncludeInitialized = initialized;
+        settings.ExcludedApps = ["VBoxClient.exe"];
+        if (reAdd)
+            settings.ExcludedApps.AddRange(["VIRTUALBOX.EXE", "virtualbox"]);
+        var editorName = OperatingSystem.IsWindows() ? "VirtualBox.exe" : "VirtualBox";
+        var path = Path.GetTempFileName();
+        try
+        {
+            const string groups = """
+                {"name":"Discord_Privacy","block_on_vpn_fail":true,"processes":[{"name":"Discord.exe"}]},
+                {"name":"Virtualization","processes":[{"name":"VirtualBox.exe"},{"name":"VBoxClient.exe"}]},
+                {"name":"Browsers","processes":[{"name":"Other"}]}
+                """;
+            File.WriteAllText(path, "{\"profiles\":[" + groups + ",{\"name\":\"Broken\",\"processes\":[]}]}");
+            vm.LoadAppGroups(path, null);
+            if (reAdd)
+                vm.AddCustomAppCommand.Execute("VirtualBox.exe");
+            if (firstRun)
+                Assert.True(vm.AppGroups.Single(g => g.Name == "Virtualization").Apps[0].IsChecked);
+            AppSettings applied;
+            if (connect)
+            {
+                var starts = CaptureSimpleStarts(vm);
+                vm.SmpInput = Link("fixture");
+                await vm.SmpToggleConnectCommand.ExecuteAsync(null).WaitAsync(TestContext.Current.CancellationToken);
+                applied = Assert.Single(starts);
+            }
+            else
+            {
+                vm.IsSplitTunnel = false;
+                vm.IsSplitTunnel = true;
+                applied = store.Load(AppPaths.ConfigYamlPath);
+            }
+            // Routing uses the explicit list, but the Windows disconnect guard
+            // also needs the original profile and its process rules.
+            var manager = new ProfileManager([new LocalProfileSource(path)]);
+            await manager.LoadAsync(TestContext.Current.CancellationToken);
+            var profile = manager.MergeProfilesTolerant(applied.ActiveProfile.Split(','), out _);
+            Assert.NotNull(profile);
+            Assert.True(profile.BlockOnVpnFail);
+            VpnEngine.RemoveExcludedApps(profile, applied.ExcludedApps);
+            Assert.Contains(profile.Processes, rule => rule.Name == "VirtualBox.exe");
+            Assert.DoesNotContain(profile.Processes, rule => rule.Name == "VBoxClient.exe");
+            if (reAdd)
+                Assert.Equal(editorName, Assert.Single(ConfigGenerator.ResolveEffectiveAppProcesses([], applied)));
+            var saved = store.Load(AppPaths.ConfigYamlPath);
+            if (firstRun)
+            {
+                var routes = ConfigGenerator.ResolveEffectiveAppProcesses(profile.Processes.Select(p => p.Name), applied);
+                Assert.Contains("VirtualBox.exe", routes);
+                Assert.Contains("Other", routes);
+            }
+            else
+            {
+                Assert.Equal(selected, applied.ActiveProfile);
+                Assert.Equal(selected, saved.ActiveProfile);
+            }
+            Assert.Equal(initialized, saved.App.RoutingAppsIncludeInitialized);
+            File.WriteAllText(path, "{\"profiles\":[" + groups + "]}");
+            vm.LoadAppGroups(path, null);
+            string[] expected = initialized ? [reAdd ? editorName : "VirtualBox.exe"]
+                : OperatingSystem.IsWindows() ? ["Discord.exe", "VirtualBox.exe"] : ["Discord", "VirtualBox"];
+            if (firstRun) expected = [.. expected, "Other"];
+            Assert.Equal(expected, saved.App.RoutingAppsInclude);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task GeneralAutomaticConnectTriesFavoredRowBeforeSavedRow(bool favoredVerified)

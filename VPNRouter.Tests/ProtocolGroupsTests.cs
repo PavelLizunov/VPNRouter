@@ -113,7 +113,7 @@ public class ProtocolGroupsTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void EveryGroup_HasItsOwnIcon_KnownToBothUis()
     {
         var groups = Enum.GetValues<ProtocolGroup>();

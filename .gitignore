@@ -46,6 +46,10 @@ nul
 # itself gets pruned and git never even looks inside for !-patterns.
 tools/*
 !tools/AGENTS.md
+# Explicit NuGet warm-up on an already reserved worker.
+!tools/prepare-tests/
+!tools/prepare-tests/**
+tools/prepare-tests/__pycache__/
 # Re-include: live-test scripts (reusable per-release regression harness).
 !tools/live-test-*.ps1
 # Autonomous Proxmox test-VM control (scoped API token; live-verify env access).

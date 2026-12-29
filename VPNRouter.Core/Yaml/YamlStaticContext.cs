@@ -9,6 +9,7 @@ namespace VPNRouter.Core.Yaml;
 [YamlSerializable(typeof(AppConfig))]
 [YamlSerializable(typeof(AppSettings))]
 [YamlSerializable(typeof(AwgConfig))]
+[YamlSerializable(typeof(CatalogGroupFallback))]
 [YamlSerializable(typeof(CustomCategory))]
 [YamlSerializable(typeof(CustomConfigEntry))]
 [YamlSerializable(typeof(CustomDirectRule))]

@@ -1,0 +1,128 @@
+#!/usr/bin/python3 -IS
+"""Offline install gate for one independently approved Arch package.
+
+Installed and managed by the system administrator. The desktop client can
+supply bytes on stdin, never a command, path, expected hash or policy.
+"""
+import fcntl
+import grp
+import hashlib
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+
+APPROVAL = Path("/etc/vpnrouter-headless.sha256")
+LOCK = Path("/run/vpnrouter-headless-install.lock")
+RUNTIME = Path("/usr/lib/vpnrouter-headless/runtime/sing-box")
+PACKAGE = "vpnrouter-headless"
+MAX_BYTES = 128 * 1024 * 1024
+ENV = {"PATH": "/usr/bin", "LC_ALL": "C", "HOME": "/root"}
+
+
+class Refused(Exception):
+    pass
+
+
+def approved_digest():
+    # The policy is a single administrator-managed pin. In particular, a
+    # digest accompanying the submitted archive cannot supply this value.
+    with os.fdopen(os.open(APPROVAL, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise Refused("untrusted approval")
+        data = f.read(66)
+        if not re.fullmatch(rb"[0-9a-f]{64}\n?", data):
+            raise Refused("invalid approval")
+        return data[:64].decode("ascii")
+
+
+def run(*cmd, checked=True):
+    return subprocess.run(cmd, env=ENV, cwd="/", umask=0o022, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          check=checked, text=True, encoding="utf-8")
+
+
+def package_metadata(archive):
+    # Parse metadata only after the whole archive matches the protected pin.
+    meta = run("/usr/bin/bsdtar", "-xOf", archive, ".PKGINFO").stdout.splitlines()
+    def fields(key):
+        return [row.removeprefix(key + " = ") for row in meta if row.startswith(key + " = ")]
+    versions = fields("pkgver")
+    if (fields("pkgname") != [PACKAGE] or fields("arch") != ["x86_64"] or
+            "vpnrouter-headless-restricted=1" not in fields("provides") or
+            len(versions) != 1 or not re.fullmatch(r"[0-9][A-Za-z0-9._+-]{0,95}", versions[0])):
+        raise Refused("unsupported package")
+    return versions[0], fields("depend")
+
+
+def install_approved(archive):
+    version, dependencies = package_metadata(archive)
+    # pacman -U can resolve missing dependencies online. Only an administrator
+    # can provision those separately, outside the desktop transaction.
+    if dependencies:
+        run("/usr/bin/pacman", "-T", "--", *dependencies)
+    current = run("/usr/bin/pacman", "-Q", PACKAGE, checked=False)
+    if current.returncode == 0:
+        name, installed = current.stdout.split()
+        if name != PACKAGE or int(run("/usr/bin/vercmp", version, installed).stdout) < 0:
+            raise Refused("refusing downgrade")
+    elif current.returncode != 1:
+        raise Refused("installed version unavailable")
+    # Do not pass the original input, caller environment, or working directory.
+    run("/usr/bin/pacman", "-U", "--noconfirm", archive)
+    if run("/usr/bin/pacman", "-Q", PACKAGE).stdout.split() != [PACKAGE, version]:
+        raise Refused("installation incomplete")
+    # pacman may finish a transaction even if its install hook reported an error.
+    info = RUNTIME.lstat()
+    if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o750 or
+            info.st_uid != 0 or info.st_gid != grp.getgrnam("wheel").gr_gid or
+            run("/usr/bin/getcap", RUNTIME).stdout.strip() != f"{RUNTIME} cap_net_admin,cap_net_raw=ep"):
+        raise Refused("runtime permissions not confirmed")
+
+
+def staged_install(source):
+    info = os.fstat(source.fileno())
+    if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_BYTES:
+        raise Refused("invalid package input")
+    approved = approved_digest()
+    with tempfile.TemporaryDirectory(prefix="vpnrouter-install-", dir="/run") as directory:
+        archive = Path(directory) / "vpnrouter-headless.pkg.tar.zst"
+        with archive.open("xb") as private:
+            left = info.st_size
+            while left:
+                chunk = source.read(min(left, 1024 * 1024))
+                if not chunk:
+                    raise Refused("incomplete input")
+                private.write(chunk)
+                left -= len(chunk)
+            if source.read(1):
+                raise Refused("input size changed")
+        # Verify what pacman will open, after closing the last writable handle.
+        with archive.open("rb") as private:
+            if hashlib.file_digest(private, "sha256").hexdigest() != approved:
+                raise Refused("unapproved package")
+        if approved_digest() != approved:
+            raise Refused("approval changed")
+        install_approved(archive)
+
+
+def main():
+    if len(sys.argv) != 1 or os.geteuid() != 0:
+        return 2
+    os.umask(0o077)
+    try:
+        with os.fdopen(os.open(LOCK, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            staged_install(sys.stdin.buffer)
+        return 0
+    except (OSError, ValueError, KeyError, Refused, subprocess.SubprocessError):
+        print("VPNRouter package approval or installation failed.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

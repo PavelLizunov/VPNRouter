@@ -69,12 +69,25 @@ _vpnrouter_remove_guard() {
 
 pre_remove() { _vpnrouter_quiesce && _vpnrouter_remove_guard; }
 
-post_install() {
-    setcap cap_net_admin,cap_net_raw+ep /usr/lib/vpnrouter-headless/runtime/sing-box
+_vpnrouter_grant_runtime() {
+    # The file, not the session socket, carries the network privileges.
+    # No capability is assigned before the execution boundary is in place.
+    local runtime=$1
+    [[ -f "$runtime" && ! -L "$runtime" ]] || return 1
+    chown root:wheel "$runtime" &&
+        chmod 0700 "$runtime" &&
+        setfacl -b "$runtime" &&
+        chmod 0750 "$runtime" &&
+        setcap cap_net_admin,cap_net_raw+ep "$runtime"
 }
 
+post_install() { _vpnrouter_grant_runtime /usr/lib/vpnrouter-headless/runtime/sing-box; }
+
 post_upgrade() {
-    post_install
+    if ! post_install; then
+        _vpnrouter_resume no
+        return 1
+    fi
     _vpnrouter_resume yes
 }
 

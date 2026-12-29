@@ -121,7 +121,9 @@ sealed class Program
             RealSettingsStore.Instance.PrepareDesktopRead();
 
 #if PLATFORM_WINDOWS
-        CleanUpOrphansAndHookProcessExit();
+        // Only independent shell and toolkit setup may overlap this work.
+        // App waits before loading the view model or starting any VPN activity.
+        _startupCleanup = Task.Run(CleanUpOrphansAndHookProcessExit);
         try
         {
             if (VPNRouter.App.Services.ShortcutSelfHeal.EnsureTrampolineTarget())
@@ -144,7 +146,25 @@ sealed class Program
         }
         catch { }
 
-        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        try
+        {
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
+        catch
+        {
+            // Unhandled startup errors may terminate without running a finally.
+            WaitForStartupCleanup();
+            throw;
+        }
+        WaitForStartupCleanup();
+    }
+
+    private static Task? _startupCleanup;
+
+    internal static void WaitForStartupCleanup()
+    {
+        _startupCleanup?.GetAwaiter().GetResult();
+        _startupCleanup = null;
     }
 
     private static void BackupConfigBeforeSafeMode()

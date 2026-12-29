@@ -7,11 +7,52 @@ namespace VPNRouter.Core.Services;
 
 public static class NaivePairing
 {
+    private static readonly string[] ProtocolTokens = ["naive", "hysteria2", "hy2", "tuic", "shadowsocks", "ss", "vless"];
+
     public static bool IsNaive(VlessServerEntry? s) =>
         "naive".Equals(s?.Protocol, StringComparison.OrdinalIgnoreCase);
 
     public static bool IsUdpCapable(VlessServerEntry? s) =>
         (s?.Protocol ?? "").ToLowerInvariant() is "hysteria2" or "hy2" or "tuic";
+
+    // Display-only equivalent of FindUdpSibling without a liveness probe.
+    // A group needs any UDP candidate. A name must match exactly one row.
+    internal sealed class UnprobedUdpIndex
+    {
+        private readonly HashSet<string> _groups = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<VlessServerEntry> _udp = new();
+        private Dictionary<string, int>? _nameCounts;
+
+        internal UnprobedUdpIndex(IEnumerable<VlessServerEntry> pool)
+        {
+            foreach (var entry in pool)
+            {
+                if (!IsUdpCapable(entry)) continue;
+                _udp.Add(entry);
+                if (!string.IsNullOrWhiteSpace(entry.PairGroup)) _groups.Add(entry.PairGroup);
+            }
+        }
+
+        internal bool HasSibling(VlessServerEntry naive)
+        {
+            if (naive.RequiresSingleOutbound() || _udp.Count == 0) return false;
+            if (!string.IsNullOrWhiteSpace(naive.PairGroup) && _groups.Contains(naive.PairGroup)) return true;
+
+            var name = StripProtocolToken(naive.Name);
+            if (string.IsNullOrWhiteSpace(name)) return false;
+            // Explicitly paired subscriptions never need to split the candidate names.
+            if (_nameCounts == null)
+            {
+                _nameCounts = new(StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in _udp)
+                {
+                    var key = StripProtocolToken(entry.Name);
+                    _nameCounts[key] = _nameCounts.GetValueOrDefault(key) + 1;
+                }
+            }
+            return _nameCounts.GetValueOrDefault(name) == 1;
+        }
+    }
 
     public static VlessServerEntry? FindUdpSibling(
         VlessServerEntry naive, IEnumerable<VlessServerEntry> pool,
@@ -70,9 +111,8 @@ public static class NaivePairing
     public static string StripProtocolToken(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return string.Empty;
-        var tokens = new[] { "naive", "hysteria2", "hy2", "tuic", "shadowsocks", "ss", "vless" };
         var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-            .Where(w => !tokens.Contains(w.ToLowerInvariant()));
+            .Where(w => !ProtocolTokens.Contains(w.ToLowerInvariant()));
         return string.Join(" ", words).Trim();
     }
 }

@@ -26,7 +26,7 @@ jobs:
       DOTNET_INSTALL_DIR: /opt/vpnrouter-dotnet
     steps:
       - name: Install build and runtime tools
-        run: pacman -Syu --noconfirm --needed base-devel git python dotnet-sdk-10.0 libcap libarchive iproute2 openssh sudo nftables systemd
+        run: pacman -Syu --noconfirm --needed base-devel git python dotnet-sdk-10.0 libcap libarchive acl iproute2 openssh sudo nftables systemd
       - name: Checkout exact source commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -76,8 +76,14 @@ jobs:
           usermod -aG wheel builder
           printf 'probe\n' | runuser -u builder -- sudo -n /usr/lib/vpnrouter/super-strict | grep -Fx ready
           python packaging/arch/installed_smoke.py --source-sha "$SOURCE_SHA" --offline
-          # Reinstall must restore the xattr after the package file is replaced.
-          pacman -U --noconfirm /tmp/vpnrouter-arch-build/pkgbuild/*.pkg.tar.zst
+          # Exercise the installed gate with an independently supplied CI fixture pin.
+          # This ephemeral container does not provision approvals on user machines.
+          package=(/tmp/vpnrouter-arch-build/pkgbuild/*.pkg.tar.zst)
+          test "${#package[@]}" = 1
+          cut -d ' ' -f 1 "${package[0]}.sha256" > /etc/vpnrouter-headless.sha256
+          chmod 0644 /etc/vpnrouter-headless.sha256
+          /usr/lib/vpnrouter/install-headless < "${package[0]}"
+          test "$(stat -c '%U:%G:%a' /usr/lib/vpnrouter-headless/runtime/sing-box)" = root:wheel:750
           getcap /usr/lib/vpnrouter-headless/runtime/sing-box | grep -F 'cap_net_admin,cap_net_raw=ep'
       - name: Upload exact-head Arch package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

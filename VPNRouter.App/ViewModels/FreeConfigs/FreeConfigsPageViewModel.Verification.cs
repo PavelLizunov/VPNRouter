@@ -42,6 +42,10 @@ public partial class FreeConfigsPageViewModel
         return 8;
     }
 
+    // Progress can reach the dispatcher after the batch has finished saving.
+    private bool CanReportSearchProgress(CancellationToken ct) =>
+        !_disposed && !ct.IsCancellationRequested && _refreshCts?.Token == ct;
+
     private async Task<List<FreeConfigEntry>> RunTcpTlsBatchAsync(
         List<FreeConfigEntry> slice,
         int batchNum,
@@ -60,6 +64,7 @@ public partial class FreeConfigsPageViewModel
             lock (verifiedList) found = verifiedList.Count;
             Dispatcher.UIThread.Post(() =>
             {
+                if (!CanReportSearchProgress(ct)) return;
                 StatusText = Strings.FcStatusBatchedTcpTlsProgress(
                     found, target, batchNum, totalBatches, p.done, p.total);
             });
@@ -103,7 +108,7 @@ public partial class FreeConfigsPageViewModel
         }
     }
 
-    private async Task VerifyOneAndAppendAsync(
+    internal async Task VerifyOneAndAppendAsync(
         FreeConfigEntry cfg,
         List<FreeConfigEntry> verifiedList,
         SemaphoreSlim sem,
@@ -122,6 +127,7 @@ public partial class FreeConfigsPageViewModel
 
             Dispatcher.UIThread.Post(() =>
             {
+                if (!CanReportSearchProgress(ct)) return;
                 StatusText = Strings.FcStatusBatchedProbing(
                     startedFound, target, probedHost, probedPort, probedCc);
             });
@@ -139,29 +145,23 @@ public partial class FreeConfigsPageViewModel
             if (cfg.Status == FreeConfigStatus.Verified &&
                 cfg.LatencyMs > 0 && cfg.LatencyMs <= maxPing)
             {
-                bool added;
+                List<FreeConfigEntry> snapshot;
                 lock (verifiedList)
                 {
                     if (verifiedList.Count >= target) return;
                     verifiedList.Add(cfg);
-                    added = true;
+                    snapshot = new(verifiedList);
                 }
 
-                if (added)
+                await Dispatcher.UIThread.InvokeAsync(() =>
                 {
-                    var snapshot = default(List<FreeConfigEntry>);
-                    lock (verifiedList) snapshot = new List<FreeConfigEntry>(verifiedList);
-
-                    await Dispatcher.UIThread.InvokeAsync(() =>
-                    {
-                        _allConfigs = snapshot;
-                        UpsertSavedConfig(cfg);
-                        ApplyFiltersAndStats();
-                        RebuildSavedDisplayList();
-                        ProgressDone = Math.Min(snapshot.Count, ProgressTotal);
-                        StatusText = Strings.FcStatusBatchedFound(snapshot.Count, target);
-                    });
-                }
+                    if (_disposed) return;
+                    _allConfigs = snapshot;
+                    UpsertSavedConfig(cfg);
+                    ApplyFiltersAndStats();
+                    ProgressDone = Math.Min(snapshot.Count, ProgressTotal);
+                    StatusText = Strings.FcStatusBatchedFound(snapshot.Count, target);
+                });
             }
         }
         catch (OperationCanceledException) { }
@@ -310,11 +310,8 @@ public partial class FreeConfigsPageViewModel
                 ct.ThrowIfCancellationRequested();
             });
 
-            await Dispatcher.UIThread.InvokeAsync(TrimAndReclaim);
-
-            var finalFile = _aggregator.Cache.Load();
-            finalFile.Configs = _allConfigs;
-            _aggregator.Cache.Save(finalFile);
+            if (!await Dispatcher.UIThread.InvokeAsync(TrimAndReclaim))
+                PersistAllConfigs();
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -326,11 +323,8 @@ public partial class FreeConfigsPageViewModel
         }
         catch (OperationCanceledException)
         {
-            await Dispatcher.UIThread.InvokeAsync(TrimAndReclaim);
-
-            var file = _aggregator.Cache.Load();
-            file.Configs = _allConfigs;
-            _aggregator.Cache.Save(file);
+            if (!await Dispatcher.UIThread.InvokeAsync(TrimAndReclaim))
+                PersistAllConfigs();
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
