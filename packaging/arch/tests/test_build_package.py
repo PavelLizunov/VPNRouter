@@ -188,6 +188,9 @@ prepare
 
         self.assertIn("glibc", content)
         self.assertIn("gcc-libs", content)
+        self.assertIn("'acl'", content)
+        self.assertIn("'libarchive'", content)
+        self.assertIn("provides=('vpnrouter-headless-restricted=1')", content)
         self.assertIn("dotnet-runtime>=10", content)
         self.assertIn("dotnet-runtime<11", content)
 

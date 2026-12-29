@@ -13,10 +13,12 @@ password prompts. This is resolver routing, not firewall DNS lockdown; custom
 configs, manually named TUN links and hosts without resolved need their own DNS
 integration. Failed steering is logged and does not stop the VPN.
 Production uses only `/usr/lib/vpnrouter-headless/runtime/sing-box`, trusting package
-root ownership, non-writable file/ancestor permissions and effective/permitted
+root ownership, mode 0750, non-writable ancestors and effective/permitted
 CAP_NET_ADMIN. It does not select a user-data binary or pin its SHA.
 Snapshot includes `unavailableReason` when runtime validation fails; HealthCheck
-reports the same reason. A trusted installation permits normal-user TUN startup.
+reports the same reason. The Arch package limits runtime execution to root and wheel
+before assigning capabilities. Run Headless as a non-root member of wheel.
+Installation and updates use [independent system approval](../packaging/arch/README.md#first-installation-and-approval).
 The Linux lock coordinates cooperating processes of the same UID, not all users.
 
 Verification covers isolated protocol/lifecycle/storage tests and selected Core

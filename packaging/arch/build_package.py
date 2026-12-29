@@ -24,6 +24,7 @@ import urllib.request
 ARCH_DIR = Path(__file__).resolve().parent
 RESOLVED_POLICY = "usr/share/polkit-1/rules.d/49-vpnrouter-headless-resolved.rules"
 STRICT_FILES = {
+    "usr/lib/vpnrouter/install-headless": ("install-headless", 0o755),
     "usr/lib/vpnrouter/super-strict": ("vpnrouter-super-strict", 0o755),
     "usr/lib/systemd/system/vpnrouter-super-strict.service": ("vpnrouter-super-strict.service", 0o644),
     "usr/lib/systemd/system/sysinit.target.d/vpnrouter-super-strict.conf": ("vpnrouter-super-strict.conf", 0o644),
@@ -841,7 +842,7 @@ def main(argv: list[str] | None = None) -> int:
         "archive_urls": {"runtime": RUNTIME_URL},
         "archive_hashes": {"runtime": RUNTIME_SHA256},
         "dependencies": {
-            "arch_packages": ["glibc", "gcc-libs", "libcap", "iproute2", "nftables", "python",
+            "arch_packages": ["glibc", "gcc-libs", "libcap", "libarchive", "acl", "iproute2", "nftables", "python",
                               "sudo", "systemd", "dotnet-runtime>=10", "dotnet-runtime<11"],
             "elf_needed": needed_deps,
         },

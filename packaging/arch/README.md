@@ -19,7 +19,7 @@ the package upgrade.
 ## Build
 
 Use an Arch CI container or build worker with base-devel, Python, git, libarchive,
-libcap and the .NET SDK selected by `global.json`. The driver supports
+libcap, acl and the .NET SDK selected by `global.json`. The driver supports
 `DOTNET_ROOT` for a private SDK install. It runs makepkg as an unprivileged user.
 
 ```bash
@@ -45,7 +45,7 @@ and Mieru. Its archive hash matches
 [the desktop Linux workflow](../../.github/workflows/build-linux.yml).
 The [Arch CI workflow](../../.github/workflows/arch-headless.yml) builds from
 `github.sha`, installs and upgrades the result with pacman, verifies capabilities,
-and exercises the installed backend as a normal user with `installed_smoke.py --offline`
+and exercises the installed backend as a non-root wheel member with `installed_smoke.py --offline`
 (protocol, first-launch diagnostics and runtime policy, without starting TUN).
 The smoke script retains its separate TUN lifecycle mode for explicitly authorized
 network acceptance. Its artifact is
@@ -63,11 +63,50 @@ stdio helper. Do this before replacing old assemblies, even if the VPN was
 already disconnected. If an old helper leaves a TUN briefly, wait for it to
 vanish before connecting the replacement.
 
-Download the package and sidecar from the same CI run into an empty directory, then:
+### First installation and approval
+
+An administrator must obtain the restricted package from a trusted distribution
+channel independently of the plugin. Verify the publisher and exact source
+revision, the successful Arch workflow on main and the archive SHA256 in
+administrator-controlled storage. The same-directory sidecar detects accidental
+corruption only. Never authorize a digest copied from the desktop bundle or an
+unverified local download. If the trusted channel cannot be established, stop.
+
+For the first installation use the authenticated system package through the
+administrator's package manager, with its dependencies. Keep the archive in a
+root-only directory from verification through installation. The package must
+provide `vpnrouter-headless-restricted=1` and install the system verifier
+`/usr/lib/vpnrouter/install-headless`. No approval file is created by the package.
+The plugin cannot perform this bootstrap. Existing legacy installations require
+this same administrative upgrade. A plugin update cannot change old file rights.
+
+For each subsequent offline update, the administrator may approve **one**
+archive by placing its independently verified SHA256 in
+`/etc/vpnrouter-headless.sha256` as 64 lowercase hex digits and an optional
+newline. Use a regular root-owned file with mode 0644, replace it atomically in
+`/etc` and remove it when approval is withdrawn. Never give write access to the
+desktop account. This is a local authorization policy, not a publisher signature.
+Install missing system dependencies separately before updating.
+
+After disconnecting, reopen the panel and confirm the update through the
+system prompt. The unprivileged client opens the input. The installed verifier
+takes no arguments, stages at most 128 MiB in a private directory under `/run`,
+closes the writer and verifies the copy before reading package metadata. It
+checks identity, policy marker, dependencies and version, then passes only this
+copy to pacman. A second verifier cannot run concurrently. A refused approval,
+failed hook, unexpected installed version or missing runtime rights must not
+be reported as success. The temporary copy is removed at normal exit, including
+error exits. A rollback requires a separately verified restricted package and
+an explicit administrator-managed transaction. The desktop path refuses downgrades.
+
+### Check the installation
+
+Expect `root:wheel:750` and `cap_net_admin,cap_net_raw=ep`. Check as an existing
+local administrator, running the service without root privileges.
 
 ```bash
-sha256sum -c vpnrouter-headless-*.pkg.tar.zst.sha256
-sudo pacman -U ./vpnrouter-headless-*.pkg.tar.zst
+pacman -Q vpnrouter-headless
+stat -c '%U:%G:%a' /usr/lib/vpnrouter-headless/runtime/sing-box
 getcap /usr/lib/vpnrouter-headless/runtime/sing-box
 systemctl --user daemon-reload
 systemctl --user start vpnrouter-headless.service
@@ -83,8 +122,8 @@ Update the plugin from its coordinated branch, remove any plugin-local payload
 with `./setup --remove` from the installed plugin directory, rescan/enable it,
 and cold-restart the shell once to load the new transport. A local payload takes
 priority over this package and retains stdio lifetime. See the plugin's
-[EN](https://github.com/PavelLizunov/omarchy-vpnrouter/blob/dsh/omarchy-plugin-n4-lifetime/docs/guide.md#upgrading-an-existing-installation)
-and [RU](https://github.com/PavelLizunov/omarchy-vpnrouter/blob/dsh/omarchy-plugin-n4-lifetime/docs/guide.ru.md#обновление-существующей-установки)
+[EN](https://github.com/PavelLizunov/omarchy-vpnrouter/blob/main/docs/guide.md#upgrading-an-existing-installation)
+and [RU](https://github.com/PavelLizunov/omarchy-vpnrouter/blob/main/docs/guide.ru.md#обновление-существующей-установки)
 upgrade sequence.
 
 The unit is part of `graphical-session.target`: logout stops the VPN even with
@@ -104,28 +143,25 @@ An interrupted transaction may leave a runtime mask; finish/reinstall the packag
 or run `systemctl --user unmask --runtime vpnrouter-headless.service` before
 starting it again.
 
-Dependencies include glibc, gcc-libs, libcap, iproute2, nftables, Python, sudo, systemd and .NET runtime >=10 and <11.
-The pacman install/upgrade script applies `cap_net_admin,cap_net_raw+ep` to
-`/usr/lib/vpnrouter-headless/runtime/sing-box`. Package inspection accepts only
-that exact install script, user unit and the pinned firewall files. The unit is included
-in packaging source hashes; all unrelated systemd package paths remain forbidden. Production trusts this fixed regular file when it
-and every ancestor are root-owned and not group/other writable, and the file
-has effective and permitted CAP_NET_ADMIN. Symlinks are rejected. NET_RAW is
-optional; NET_BIND_SERVICE is not required by the generated configuration.
-No binary SHA pin is used for runtime authorization: the package manager owns
-that trust decision. Test-file policies retain their SHA checks.
+Dependencies include glibc, gcc-libs, libcap, libarchive, acl, iproute2,
+nftables, Python, sudo, systemd and .NET runtime >=10 and <11. During both
+installation and upgrade the hook sets ownership to `root:wheel`, removes
+extended ACLs and restricts execution to mode 0750 **before** assigning
+`cap_net_admin,cap_net_raw+ep`. The client must already be a local administrator
+in wheel. Do not grant administrative membership solely for VPN use.
+A private controller socket does not restrict direct access to the executable.
 
-A disconnected normal-user snapshot reports `capabilities.connect=true` when
-runtime and ownership checks pass. A failed runtime check sets it false and
-includes `unavailableReason`, also shown by HealthCheck. After file replacement or stripped capabilities, repair once in a terminal:
+Package inspection checks the exact hook, installer, user unit and firewall
+files. Production requires a regular, root-owned 0750 runtime with effective
+and permitted CAP_NET_ADMIN. Ancestors must be root-owned and protected
+against group and other writes. Symlinks are rejected. NET_RAW is optional
+for the runtime policy. Test-file policies retain their SHA checks.
 
-```bash
-sudo setcap cap_net_admin,cap_net_raw+ep /usr/lib/vpnrouter-headless/runtime/sing-box
-```
-
-If `setcap` reports that the operation is unsupported, install the package on a
-filesystem with extended-attribute support. Reinstalling the package also restores
-capabilities. Connect and disconnect never invoke an interactive privilege prompt;
+A disconnected snapshot can report `capabilities.connect=true` after these
+checks. A failure sets it false and includes `unavailableReason`, also shown
+by HealthCheck. Reinstall the verified package on a filesystem supporting
+extended attributes to repair rights. Never assign capabilities manually.
+Connect and disconnect never invoke an interactive privilege prompt and
 missing privileges are reported instead. NoNewPrivs/user namespaces can
 prevent file capabilities from taking effect. Kill switch and DNS lockdown
 remain false on Linux. The ownership lock coordinates cooperating processes of

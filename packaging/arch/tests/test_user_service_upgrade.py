@@ -9,10 +9,12 @@ INSTALL = Path(__file__).resolve().parents[1] / 'vpnrouter-headless.install'
 
 
 class UserServiceUpgradeTests(unittest.TestCase):
-    def exercise(self, remove=False, reenter=False, legacy_marker=False, owner_mask=False):
+    def exercise(self, remove=False, reenter=False, legacy_marker=False, owner_mask=False, fail_at=""):
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp) / 'state'
             log = Path(tmp) / 'events'
+            runtime = Path(tmp) / 'runtime'
+            runtime.touch()
             script = f'''
 set -eu
 source {shlex.quote(str(INSTALL))}
@@ -27,9 +29,19 @@ _vpnrouter_userctl() {{
     fi
     [[ "$2" != is-active || "$1" == 1000 ]]
 }}
-setcap() {{ printf '%s\\n' capabilities >> {shlex.quote(str(log))}; }}
+fixture={shlex.quote(str(runtime))}
+post_install() {{ _vpnrouter_grant_runtime "$fixture"; }}
+record() {{
+    [[ "$3" == "$fixture" ]] || exit 9
+    printf '%s %s\\n' "$1" "$2" >> {shlex.quote(str(log))}
+    [[ "$1" != {shlex.quote(fail_at)} ]]
+}}
+chown() {{ record chown "$@"; }}
+chmod() {{ record chmod "$@"; }}
+setfacl() {{ record setfacl "$@"; }}
+setcap() {{ record setcap "$@"; }}
 {'mkdir -p "$_vpnrouter_upgrade_state"; touch "$_vpnrouter_upgrade_state/1000"' if legacy_marker else ''}
-{'pre_upgrade; pre_upgrade; post_upgrade' if reenter else 'pre_remove; post_remove' if remove else 'pre_upgrade; post_upgrade'}
+{'pre_upgrade; pre_upgrade; post_upgrade' if reenter else 'pre_remove; post_remove' if remove else 'pre_upgrade; ! post_upgrade' if fail_at else 'pre_upgrade; post_upgrade'}
 [[ ! -e "$_vpnrouter_upgrade_state" ]]
 '''
             result = subprocess.run(['bash', '-c', script], capture_output=True, text=True)
@@ -39,7 +51,9 @@ setcap() {{ printf '%s\\n' capabilities >> {shlex.quote(str(log))}; }}
     def test_upgrade_masks_before_stop_and_restores_after_capabilities(self):
         self.assertEqual(self.exercise(), [
             '1000 is-enabled', '1000 is-active --quiet', '1000 mask --runtime --now',
-            '1001 is-enabled', '1001 is-active --quiet', '1001 mask --runtime --now', 'capabilities',
+            '1001 is-enabled', '1001 is-active --quiet', '1001 mask --runtime --now',
+            'chown root:wheel', 'chmod 0700', 'setfacl -b', 'chmod 0750',
+            'setcap cap_net_admin,cap_net_raw+ep',
             '1000 unmask --runtime', '1000 daemon-reload', '1000 start',
             '1001 unmask --runtime', '1001 daemon-reload'])
 
@@ -50,7 +64,17 @@ setcap() {{ printf '%s\\n' capabilities >> {shlex.quote(str(log))}; }}
         self.assertIn('1001 unmask --runtime', events)
         self.assertNotIn('1000 start', events)
         self.assertNotIn('1001 start', events)
-        self.assertNotIn('capabilities', events)
+        self.assertFalse(any(e.startswith('setcap ') for e in events))
+
+    def test_incomplete_permissions_never_grant_capabilities_or_restart(self):
+        for step in ('chown', 'chmod', 'setfacl', 'setcap'):
+            with self.subTest(step=step):
+                events = self.exercise(fail_at=step)
+                self.assertTrue(any(e.startswith(step + ' ') for e in events))
+                if step != 'setcap':
+                    self.assertFalse(any(e.startswith('setcap ') for e in events))
+                self.assertFalse(any(e.endswith(' start') for e in events))
+                self.assertIn('1000 unmask --runtime', events)
 
     def test_retry_preserves_original_restart_intent_while_service_is_masked(self):
         events = self.exercise(reenter=True)
