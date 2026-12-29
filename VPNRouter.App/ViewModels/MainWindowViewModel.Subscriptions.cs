@@ -63,12 +63,19 @@ public partial class MainWindowViewModel
             }
 
             SubscriptionServers.Clear();
+            var poolEntries = new List<(VlessServerEntry Entry, string FeedId)>();
             foreach (var feed in enabled)
                 foreach (var entry in feed.UnderlyingEntry.Servers)
                     if (!entry.IsRetiredDnsTunnel())
-                        SubscriptionServers.Add(new ServerViewModel(entry) { SubscriptionId = feed.Id });
+                        poolEntries.Add((entry, feed.Id));
+            var healthEntries = new VlessServerEntry?[poolEntries.Count];
+            for (int i = 0; i < poolEntries.Count; i++)
+                healthEntries[i] = poolEntries[i].Entry;
+            var healthRecords = ServerHealthStore.GetFreshRecords(healthEntries);
+            for (int i = 0; i < poolEntries.Count; i++)
+                SubscriptionServers.Add(new ServerViewModel(poolEntries[i].Entry, healthRecords[i]?.Verdict) { SubscriptionId = poolEntries[i].FeedId });
             ServerViewModel.RefreshUdpSiblingFlags(SubscriptionServers);
-            ServerViewModel.RefreshProviderRiskFlags(SubscriptionServers);
+            ServerViewModel.RefreshProviderRiskFlags(SubscriptionServers, healthRecords);
             ServerViewModel.RefreshChainFlags(SubscriptionServers);
 
             if (preserveRetired)
@@ -629,10 +636,11 @@ public partial class MainWindowViewModel
                 return;
             }
             SubscriptionServers.Clear();
-            foreach (var entry in entries)
-                SubscriptionServers.Add(new ServerViewModel(entry));
+            var syncHealth = ServerHealthStore.GetFreshRecords(entries);
+            for (int i = 0; i < entries.Count; i++)
+                SubscriptionServers.Add(new ServerViewModel(entries[i], syncHealth[i]?.Verdict));
             ServerViewModel.RefreshUdpSiblingFlags(SubscriptionServers);
-            ServerViewModel.RefreshProviderRiskFlags(SubscriptionServers);
+            ServerViewModel.RefreshProviderRiskFlags(SubscriptionServers, syncHealth);
             ServerViewModel.RefreshChainFlags(SubscriptionServers);
 
             SelectedSubscriptionServer = SubscriptionServers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);

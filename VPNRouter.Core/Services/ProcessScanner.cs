@@ -56,6 +56,28 @@ public class ProcessScanner : IProcessScanner
         var runningNow = new HashSet<string>(found.Comparer);
         var pidsByName = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
 
+        if (OperatingSystem.IsWindows() && WindowsProcessSnapshot.TrySnapshotAll(out var snapshot))
+        {
+            foreach (var entry in snapshot)
+            {
+                if (string.IsNullOrEmpty(entry.ExeFile)) continue;
+                var exeName = entry.ExeFile.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                    ? entry.ExeFile
+                    : entry.ExeFile + ".exe";
+                runningNow.Add(exeName);
+                if (!pidsByName.TryGetValue(exeName, out var pids))
+                {
+                    pids = new List<int>();
+                    pidsByName[exeName] = pids;
+                }
+                pids.Add(entry.Pid);
+            }
+
+            ApplyScanMatches(profile, found, runningNow, pidsByName,
+                rootPids => WindowsProcessSnapshot.CollectDescendantNames(rootPids, snapshot));
+            return;
+        }
+
         var allProcesses = Process.GetProcesses();
         try
         {
@@ -76,55 +98,65 @@ public class ProcessScanner : IProcessScanner
                 catch { }
             }
 
-            foreach (var rule in profile.Processes)
-            {
-                foreach (var pattern in rule.ScanPatterns)
-                {
-                    found.Add(NormalizeName(pattern));
-
-                    var regex = BuildPatternRegex(pattern);
-                    try
-                    {
-                        foreach (var name in runningNow)
-                        {
-                            if (regex.IsMatch(name))
-                                found.Add(NormalizeName(name));
-                        }
-                    }
-                    catch (RegexMatchTimeoutException)
-                    {
-                        _logger.Warning("[ProcessScanner] scan_pattern '{Pattern}' exceeded the {Ms}ms match timeout — skipping it (check the profile for a catastrophic wildcard)", pattern, PatternMatchTimeoutMs);
-                    }
-                }
-            }
-
-            var childRules = profile.Processes
-                .Where(r => r.IncludeChildren)
-                .ToList();
-
-            if (childRules.Count > 0)
-            {
-                var rootPids = new HashSet<int>();
-                foreach (var rule in childRules)
-                {
-                    if (pidsByName.TryGetValue(NormalizeName(rule.Name), out var pids))
-                    {
-                        foreach (var pid in pids)
-                            rootPids.Add(pid);
-                    }
-                }
-                if (rootPids.Count > 0)
-                {
-                    foreach (var childName in CollectDescendantNames(rootPids))
-                        found.Add(NormalizeName(childName));
-                }
-            }
+            ApplyScanMatches(profile, found, runningNow, pidsByName, CollectDescendantNames);
         }
         finally
         {
             foreach (var p in allProcesses)
             {
                 try { p.Dispose(); } catch { }
+            }
+        }
+    }
+
+    private void ApplyScanMatches(
+        Profile profile,
+        HashSet<string> found,
+        HashSet<string> runningNow,
+        Dictionary<string, List<int>> pidsByName,
+        Func<HashSet<int>, IEnumerable<string>> collectDescendants)
+    {
+        foreach (var rule in profile.Processes)
+        {
+            foreach (var pattern in rule.ScanPatterns)
+            {
+                found.Add(NormalizeName(pattern));
+
+                var regex = BuildPatternRegex(pattern);
+                try
+                {
+                    foreach (var name in runningNow)
+                    {
+                        if (regex.IsMatch(name))
+                            found.Add(NormalizeName(name));
+                    }
+                }
+                catch (RegexMatchTimeoutException)
+                {
+                    _logger.Warning("[ProcessScanner] scan_pattern '{Pattern}' exceeded the {Ms}ms match timeout — skipping it (check the profile for a catastrophic wildcard)", pattern, PatternMatchTimeoutMs);
+                }
+            }
+        }
+
+        var childRules = profile.Processes
+            .Where(r => r.IncludeChildren)
+            .ToList();
+
+        if (childRules.Count > 0)
+        {
+            var rootPids = new HashSet<int>();
+            foreach (var rule in childRules)
+            {
+                if (pidsByName.TryGetValue(NormalizeName(rule.Name), out var pids))
+                {
+                    foreach (var pid in pids)
+                        rootPids.Add(pid);
+                }
+            }
+            if (rootPids.Count > 0)
+            {
+                foreach (var childName in collectDescendants(rootPids))
+                    found.Add(NormalizeName(childName));
             }
         }
     }

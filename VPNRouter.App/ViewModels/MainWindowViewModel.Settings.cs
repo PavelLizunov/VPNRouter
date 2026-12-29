@@ -791,8 +791,7 @@ public partial class MainWindowViewModel
     private void LoadWindowsToolsIntoUI()
     {
 #if PLATFORM_WINDOWS
-        DiscordHostsInstalled = VPNRouter.Core.Services.HostsManager.IsInstalled();
-        FlowsealHostsInstalled = VPNRouter.Core.Services.HostsManager.IsFlowsealInstalled();
+        (DiscordHostsInstalled, FlowsealHostsInstalled) = VPNRouter.Core.Services.HostsManager.ReadInstallFlags();
 
         if (DiscordHostsInstalled && FlowsealHostsInstalled)
         {
@@ -835,17 +834,24 @@ public partial class MainWindowViewModel
     {
         Servers.Clear();
         ServerViewModel? activeServer = null;
+        var effectiveEntries = new List<VlessServerEntry>();
         foreach (var entry in _settings.Vless.GetEffectiveServers())
         {
-            if (entry.IsRetiredDnsTunnel()) continue;
-            var vm = new ServerViewModel(entry);
+            if (!entry.IsRetiredDnsTunnel())
+                effectiveEntries.Add(entry);
+        }
+        var healthRecords = ServerHealthStore.GetFreshRecords(effectiveEntries);
+        for (int i = 0; i < effectiveEntries.Count; i++)
+        {
+            var entry = effectiveEntries[i];
+            var vm = new ServerViewModel(entry, healthRecords[i]?.Verdict);
             Servers.Add(vm);
             if (activeServer == null && !string.IsNullOrEmpty(_settings.Vless.ActiveServer) &&
                 entry.Name?.Equals(_settings.Vless.ActiveServer, StringComparison.OrdinalIgnoreCase) == true)
                 activeServer = vm;
         }
         ServerViewModel.RefreshUdpSiblingFlags(Servers);
-        ServerViewModel.RefreshProviderRiskFlags(Servers);
+        ServerViewModel.RefreshProviderRiskFlags(Servers, healthRecords);
         SelectedServer = VlessServersResolver.HasRetiredManualSelection(_settings.Vless)
             ? null
             : Servers.FirstOrDefault(row => _settings.Vless.IsExactActiveServer(row.SourceEntry)) ??

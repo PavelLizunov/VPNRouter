@@ -246,16 +246,44 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsBadComboWarningVisible))]
     private bool _bypassRussianTraffic = true;
 
-    private static readonly System.Collections.Generic.Dictionary<string, System.Text.RegularExpressions.Regex> _typeValidatorMap = new()
+    private static partial class CompiledPatterns
     {
-        ["domain"]         = new(@"^[a-z0-9.-]+\.[a-z]{2,}$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled),
-        ["domain_suffix"]  = new(@"^\.?[a-z0-9.-]+\.[a-z]{2,}$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled),
-        ["domain_keyword"] = new(@"^[a-z0-9.\-]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled),
-        ["ip_cidr"]        = new(@"^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$|^[0-9a-f:]+/\d{1,3}$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled),
-        ["port"]           = new(@"^\d{1,5}(\s*,\s*\d{1,5})*$", System.Text.RegularExpressions.RegexOptions.Compiled),
-        ["process_name"]   = new(@"^[\w.\-]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled),
-        ["process_path"]   = new(@"^([A-Z]:\\|/).+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled),
-    };
+        [System.Text.RegularExpressions.GeneratedRegex(@"^[a-z0-9.-]+\.[a-z]{2,}$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+        internal static partial System.Text.RegularExpressions.Regex Domain();
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"^\.?[a-z0-9.-]+\.[a-z]{2,}$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+        internal static partial System.Text.RegularExpressions.Regex DomainSuffix();
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"^[a-z0-9.\-]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+        internal static partial System.Text.RegularExpressions.Regex DomainKeyword();
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$|^[0-9a-f:]+/\d{1,3}$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+        internal static partial System.Text.RegularExpressions.Regex IpCidr();
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"^\d{1,5}(\s*,\s*\d{1,5})*$")]
+        internal static partial System.Text.RegularExpressions.Regex Port();
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"^[\w.\-]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+        internal static partial System.Text.RegularExpressions.Regex ProcessName();
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"^([A-Z]:\\|/).+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+        internal static partial System.Text.RegularExpressions.Regex ProcessPath();
+
+        [System.Text.RegularExpressions.GeneratedRegex(@"(\w+)=(\S+)")]
+        internal static partial System.Text.RegularExpressions.Regex StatsPair();
+
+        internal static System.Text.RegularExpressions.Regex? TryGetRuleValidator(string type) => type switch
+        {
+            "domain"         => Domain(),
+            "domain_suffix"  => DomainSuffix(),
+            "domain_keyword" => DomainKeyword(),
+            "ip_cidr"        => IpCidr(),
+            "port"           => Port(),
+            "process_name"   => ProcessName(),
+            "process_path"   => ProcessPath(),
+            _                => null
+        };
+    }
 
     private string ResolveValuePlaceholder(string type) => type switch
     {
@@ -745,13 +773,10 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private static readonly System.Text.RegularExpressions.Regex StatsPairRegex =
-        new(@"(\w+)=(\S+)", System.Text.RegularExpressions.RegexOptions.Compiled);
-
     private static string ParseStatsShort(string statsLine)
     {
         string? active = null, total = null, up = null, down = null;
-        foreach (System.Text.RegularExpressions.Match m in StatsPairRegex.Matches(statsLine))
+        foreach (System.Text.RegularExpressions.Match m in CompiledPatterns.StatsPair().Matches(statsLine))
         {
             switch (m.Groups[1].Value)
             {

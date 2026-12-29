@@ -92,6 +92,51 @@ public static class ConflictingVpnDetector
         if (!OperatingSystem.IsWindows())
             return matches;
 
+        var matchedEntries = new List<(string TargetName, int Pid)>();
+        if (WindowsProcessSnapshot.TryEnumerate(entry =>
+            {
+                foreach (var name in names)
+                {
+                    if (WindowsProcessSnapshot.MatchesName(entry.ExeFile, name))
+                    {
+                        matchedEntries.Add((name, entry.Pid));
+                        break;
+                    }
+                }
+                return true;
+            }))
+        {
+            foreach (var (name, pid) in matchedEntries)
+            {
+                try
+                {
+                    using var p = Process.GetProcessById(pid);
+                    string fullPath = "";
+                    try { fullPath = p.MainModule?.FileName ?? ""; }
+                    catch { }
+
+                    matches.Add(new ConflictingProcessInfo(
+                        ProcessName: name,
+                        Pid: pid,
+                        FullPath: fullPath));
+
+                    logger?.Information(
+                        "[{LogTag}] Found: {ProcessName} (PID {Pid}, path {FullPath})",
+                        logTag, name, pid, string.IsNullOrEmpty(fullPath) ? "<protected>" : fullPath);
+                }
+                catch (ArgumentException)
+                {
+                    // Process exited between snapshot and lookup.
+                }
+                catch (Exception ex)
+                {
+                    logger?.Debug(ex,
+                        "[{LogTag}] Probe failed for {Name} (PID {Pid}) — skipping", logTag, name, pid);
+                }
+            }
+            return matches;
+        }
+
         foreach (var name in names)
         {
             Process[]? procs = null;

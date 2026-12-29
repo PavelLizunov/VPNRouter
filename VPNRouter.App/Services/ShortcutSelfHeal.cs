@@ -23,6 +23,12 @@ public static class ShortcutSelfHeal
         var guiTarget = Path.Combine(appDir, "VPNRouter.GUI.exe");
         if (!File.Exists(guiTarget)) return false;
 
+        // Fast-path: read the MS-SHLLINK local target without loading COM WScript.Shell (wshom.ocx).
+        // Any mismatch or unrecognized link layout falls through to COM below.
+        if (VPNRouter.Core.Services.ShellLinkReader.TryReadLocalTarget(lnkPath, out var fastTarget) &&
+            string.Equals(fastTarget, guiTarget, StringComparison.OrdinalIgnoreCase))
+            return false;
+
         try
         {
             var shellType = Type.GetTypeFromProgID("WScript.Shell");

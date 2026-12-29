@@ -15,9 +15,8 @@ public static partial class MacPrivilegePolicy
         "# Root-owned launcher; no user-writable executables or wildcard arguments.\n" +
         "{{USER}} ALL=(root) NOPASSWD: " + MacPrivilegePaths.HelperPath + "\n";
 
-    private static readonly Regex UserNamePattern = new(
-        "\\A[A-Za-z0-9._-]+\\z",
-        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    [GeneratedRegex("\\A[A-Za-z0-9._-]+\\z", RegexOptions.CultureInvariant)]
+    private static partial Regex UserNamePattern();
 
     public static string Render(string userName) => RenderFromTemplate(DefaultTemplate, userName);
 
@@ -32,7 +31,7 @@ public static partial class MacPrivilegePolicy
 
     public static void ValidateUserName(string userName)
     {
-        if (string.IsNullOrWhiteSpace(userName) || !UserNamePattern.IsMatch(userName))
+        if (string.IsNullOrWhiteSpace(userName) || !UserNamePattern().IsMatch(userName))
             throw new ArgumentException(
                 "The invoking macOS user name is not a safe sudoers principal.",
                 nameof(userName));
@@ -61,7 +60,7 @@ public static partial class MacPrivilegePolicy
                 return false;
             userName = lines[2][..separator];
         }
-        return UserNamePattern.IsMatch(userName) &&
+        return UserNamePattern().IsMatch(userName) &&
                string.Equals(policy, Render(userName), StringComparison.Ordinal);
     }
 

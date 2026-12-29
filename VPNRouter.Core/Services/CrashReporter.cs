@@ -105,40 +105,42 @@ public static class CrashReporter
     }
 
     // Crash reports may be shared: proxy URIs, subscription URLs, UUIDs and keys must never appear verbatim.
-    private static readonly Regex _proxyUriPattern = new(
+    // Built lazily with RegexOptions.Compiled so CrashReporter.Install() at startup pays zero regex compile cost,
+    // while keeping JIT-compiled throughput for DiagnosticsRedactor.RedactLogText() and crash dumps.
+    private static readonly Lazy<Regex> _proxyUriPattern = new(() => new(
         @"\b(vless|vmess|trojan|tg|(?:ss|shadowsocks)(?:\+[a-z0-9_-]+)?|hysteria2?|hy2|tuic|naive(?:\+(?:https|quic))?|amneziawg|awg|wireguard|wgturn|turnrelay|trusttunnel|mieru|socks[45]?a?h?|snell|shadowtls|ssh|dns-tunnel|dnstt)://\S+",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.Compiled));
 
-    private static readonly Regex _httpUrlPattern = new(
+    private static readonly Lazy<Regex> _httpUrlPattern = new(() => new(
         @"(https?://)(?:[^@\s/?#]+@)?([^\s/?#]+)([/?#]\S*)?",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.Compiled));
 
-    private static readonly Regex _uuidPattern = new(
+    private static readonly Lazy<Regex> _uuidPattern = new(() => new(
         @"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled));
 
-    private static readonly Regex _longBase64Pattern = new(
+    private static readonly Lazy<Regex> _longBase64Pattern = new(() => new(
         @"\b[A-Za-z0-9+/_\-]{40,}={0,2}\b",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled));
 
-    private static readonly Regex _tokenParamPattern = new(
+    private static readonly Lazy<Regex> _tokenParamPattern = new(() => new(
         @"([?&])((?:[a-z0-9_]*[_-])?(?:token|secret|api[_-]?key|auth|pass(?:word|wd)?|private[_-]?key|psk|session|session[_-]?id|sig|signature|credential|sid|short[_-]?id|key)|client[_-]?secret|client[_-]?pass(?:word|wd)?|refresh[_-]?token|access[_-]?token|id[_-]?token|app[_-]?secret|user[_-]?secret|user[_-]?pass(?:word|wd)?|auth[_-]?secret|auth[_-]?token)=[^&\s]+",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        RegexOptions.IgnoreCase | RegexOptions.Compiled));
 
     public static string ScrubSecrets(string? input)
     {
         if (string.IsNullOrEmpty(input)) return input ?? string.Empty;
 
-        var s = _proxyUriPattern.Replace(input, m => $"{m.Groups[1].Value}://[redacted]");
-        s = _httpUrlPattern.Replace(s, m =>
+        var s = _proxyUriPattern.Value.Replace(input, m => $"{m.Groups[1].Value}://[redacted]");
+        s = _httpUrlPattern.Value.Replace(s, m =>
             m.Groups[3].Success && m.Groups[3].Length > 0
                 ? $"{m.Groups[1].Value}{m.Groups[2].Value}/[redacted]"
                 : $"{m.Groups[1].Value}{m.Groups[2].Value}");
-        s = _uuidPattern.Replace(s, "<uuid>");
+        s = _uuidPattern.Value.Replace(s, "<uuid>");
         // Only this public package path is exempt; lowercase slash-separated tokens can be keys.
-        s = _longBase64Pattern.Replace(s, m =>
+        s = _longBase64Pattern.Value.Replace(s, m =>
             "/" + m.Value == SingBoxRuntimePolicy.PackagedExecutablePath ? m.Value : "<key>");
-        s = _tokenParamPattern.Replace(s, m => $"{m.Groups[1].Value}{m.Groups[2].Value}=[REDACTED]");
+        s = _tokenParamPattern.Value.Replace(s, m => $"{m.Groups[1].Value}{m.Groups[2].Value}=[REDACTED]");
         return s;
     }
 }

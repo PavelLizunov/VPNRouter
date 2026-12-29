@@ -137,12 +137,38 @@ public static class ServerHealthStore
             try
             {
                 var map = LoadLocked();
-                if (!map.TryGetValue(KeyFor(entry), out var rec)) return null;
+                if (map.Count == 0 || !map.TryGetValue(KeyFor(entry), out var rec)) return null;
                 var t = now ?? DateTimeOffset.UtcNow;
                 return (t - rec.RecordedAt) <= FreshTtl ? rec : null;
             }
             catch { return null; }
         }
+    }
+
+    internal static ServerHealthRecordDto?[] GetFreshRecords(
+        IReadOnlyList<VlessServerEntry?> entries, DateTimeOffset? now = null)
+    {
+        var results = new ServerHealthRecordDto?[entries.Count];
+        if (entries.Count == 0) return results;
+
+        lock (Gate)
+        {
+            try
+            {
+                var map = LoadLocked();
+                if (map.Count == 0) return results;
+                var t = now ?? DateTimeOffset.UtcNow;
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    var entry = entries[i];
+                    if (entry is null) continue;
+                    if (map.TryGetValue(KeyFor(entry), out var rec) && (t - rec.RecordedAt) <= FreshTtl)
+                        results[i] = rec;
+                }
+            }
+            catch { }
+        }
+        return results;
     }
 
     public static void ResetForTests()

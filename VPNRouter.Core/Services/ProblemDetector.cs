@@ -25,7 +25,7 @@ public sealed record ProblemFixPlan(bool SwitchToSplit, int? NewMtu, bool Reconn
 /// Turns the current routing mode, MTU, path-MTU probe and sing-box log into problems a non-technical user can fix
 /// with one button on the home screen. Pure: the caller reads files and runs the probe.
 /// </summary>
-public static class ProblemDetector
+public static partial class ProblemDetector
 {
     public const int MinimumAutoMtu = 1332;
     internal const int GameFlowPortThreshold = 3;
@@ -37,9 +37,10 @@ public static class ProblemDetector
         25, 53, 80, 110, 123, 143, 443, 465, 587, 853, 993, 995, 5222, 5223, 5228, 8080, 8443
     };
 
-    private static readonly Regex OutboundLine = new(
+    [GeneratedRegex(
         @"outbound/(?<type>[A-Za-z0-9_-]+)\[[^\]]*\]: outbound (?:packet )?connection to (?<dest>\S+)\s*$",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        RegexOptions.CultureInvariant)]
+    private static partial Regex OutboundLineRegex();
 
     public static IReadOnlyList<DetectedProblem> Detect(
         bool fullTunnel,
@@ -108,7 +109,7 @@ public static class ProblemDetector
         using var reader = new StringReader(log);
         while (reader.ReadLine() is { } line)
         {
-            var match = OutboundLine.Match(line);
+            var match = OutboundLineRegex().Match(line);
             if (!match.Success) continue;
 
             var type = match.Groups["type"].Value;

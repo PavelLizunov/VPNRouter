@@ -72,6 +72,33 @@ public static class ZapretLegacyServices
 
     private static bool HasForeignWinws(ZapretServiceOwnership paths)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            var matchedPids = new List<int>();
+            if (WindowsProcessSnapshot.TryEnumerate(entry =>
+                {
+                    if (WindowsProcessSnapshot.MatchesName(entry.ExeFile, "winws") ||
+                        WindowsProcessSnapshot.MatchesName(entry.ExeFile, "winws2"))
+                        matchedPids.Add(entry.Pid);
+                    return true;
+                }))
+            {
+                foreach (var pid in matchedPids)
+                {
+                    try
+                    {
+                        using var process = System.Diagnostics.Process.GetProcessById(pid);
+                        if (IsForeignWinwsProcess(process, paths))
+                            return true;
+                    }
+                    catch (ArgumentException) { /* exited during inspection */ }
+                    catch (InvalidOperationException) { /* exited during inspection */ }
+                    catch (System.ComponentModel.Win32Exception) { return true; }
+                }
+                return false;
+            }
+        }
+
         var candidates = System.Diagnostics.Process.GetProcessesByName("winws")
             .Concat(System.Diagnostics.Process.GetProcessesByName("winws2"))
             .ToArray();
@@ -81,12 +108,7 @@ public static class ZapretLegacyServices
             {
                 try
                 {
-                    _ = process.Handle;
-                    if (process.HasExited) continue;
-                    var image = ProcessOwnership.ImagePathOf(process);
-                    if (!string.Equals(image, Path.Combine(paths.ProtectedBin, "winws.exe"), StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(image, Path.Combine(paths.LegacyBin, "winws.exe"), StringComparison.OrdinalIgnoreCase) &&
-                        !(paths.ProtectedBinV2 != null && string.Equals(image, Path.Combine(paths.ProtectedBinV2, "winws2.exe"), StringComparison.OrdinalIgnoreCase)))
+                    if (IsForeignWinwsProcess(process, paths))
                         return true;
                 }
                 catch (InvalidOperationException) { /* exited during inspection */ }
@@ -95,6 +117,16 @@ public static class ZapretLegacyServices
             return false;
         }
         finally { foreach (var process in candidates) process.Dispose(); }
+    }
+
+    private static bool IsForeignWinwsProcess(System.Diagnostics.Process process, ZapretServiceOwnership paths)
+    {
+        _ = process.Handle;
+        if (process.HasExited) return false;
+        var image = ProcessOwnership.ImagePathOf(process);
+        return !string.Equals(image, Path.Combine(paths.ProtectedBin, "winws.exe"), StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(image, Path.Combine(paths.LegacyBin, "winws.exe"), StringComparison.OrdinalIgnoreCase) &&
+            !(paths.ProtectedBinV2 != null && string.Equals(image, Path.Combine(paths.ProtectedBinV2, "winws2.exe"), StringComparison.OrdinalIgnoreCase));
     }
 
     private static IReadOnlyList<Strategy> InstalledStrategies()

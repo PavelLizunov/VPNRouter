@@ -237,27 +237,56 @@ public partial class ServerViewModel : ViewModelBase
 
     public static void RefreshProviderRiskFlags(System.Collections.Generic.IEnumerable<ServerViewModel> vms)
     {
-        var list = new System.Collections.Generic.List<ServerViewModel>(vms);
-        var withRecs = new System.Collections.Generic.List<(ServerViewModel Vm, ServerHealthRecordDto? Rec)>(list.Count);
-        foreach (var vm in list)
+        var list = vms as System.Collections.Generic.IReadOnlyList<ServerViewModel> ?? new System.Collections.Generic.List<ServerViewModel>(vms);
+        if (list.Count == 0) return;
+
+        var entries = new VlessServerEntry?[list.Count];
+        for (int i = 0; i < list.Count; i++)
+            entries[i] = list[i]._originalEntry;
+
+        ServerHealthRecordDto?[] recs;
+        try { recs = ServerHealthStore.GetFreshRecords(entries); }
+        catch { recs = new ServerHealthRecordDto?[list.Count]; }
+
+        RefreshProviderRiskFlagsCore(list, recs);
+    }
+
+    internal static void RefreshProviderRiskFlags(
+        System.Collections.Generic.IReadOnlyList<ServerViewModel> list,
+        ServerHealthRecordDto?[] recs)
+    {
+        if (list.Count == 0) return;
+        RefreshProviderRiskFlagsCore(list, recs);
+    }
+
+    private static void RefreshProviderRiskFlagsCore(
+        System.Collections.Generic.IReadOnlyList<ServerViewModel> list,
+        ServerHealthRecordDto?[] recs)
+    {
+        System.Collections.Generic.List<(string, ServerHealthVerdict)>? grouped = null;
+        for (int i = 0; i < list.Count; i++)
         {
-            ServerHealthRecordDto? rec = null;
-            try { if (vm._originalEntry != null) rec = ServerHealthStore.GetFreshRecord(vm._originalEntry); }
-            catch { }
-            withRecs.Add((vm, rec));
+            var rec = recs[i];
+            if (!string.IsNullOrEmpty(rec?.ProviderKey))
+                (grouped ??= new System.Collections.Generic.List<(string, ServerHealthVerdict)>()).Add((rec.ProviderKey!, rec.Verdict));
         }
 
-        var grouped = new System.Collections.Generic.List<(string, ServerHealthVerdict)>();
-        foreach (var (_, rec) in withRecs)
-            if (!string.IsNullOrEmpty(rec?.ProviderKey))
-                grouped.Add((rec!.ProviderKey!, rec.Verdict));
+        if (grouped is null)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (list[i].IsProviderHighRisk) list[i].IsProviderHighRisk = false;
+            return;
+        }
 
         var highRisk = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var risk in ServerHealthClassifier.AnalyzeProviderRisk(grouped))
             if (risk.HighRisk) highRisk.Add(risk.Asn);
 
-        foreach (var (vm, rec) in withRecs)
-            vm.IsProviderHighRisk = rec?.ProviderKey != null && highRisk.Contains(rec.ProviderKey);
+        for (int i = 0; i < list.Count; i++)
+        {
+            var key = recs[i]?.ProviderKey;
+            list[i].IsProviderHighRisk = key != null && highRisk.Contains(key);
+        }
     }
 
     [ObservableProperty]
@@ -337,35 +366,43 @@ public partial class ServerViewModel : ViewModelBase
     }
 
     public ServerViewModel(VlessServerEntry entry)
+        : this(entry, ReadFreshVerdictSafe(entry))
+    {
+    }
+
+    internal ServerViewModel(VlessServerEntry entry, ServerHealthVerdict? persistedVerdict)
     {
         _originalEntry = entry;
-        try
-        {
-            var persisted = ServerHealthStore.GetFresh(entry);
-            if (persisted.HasValue) _healthVerdict = persisted.Value;
-        }
-        catch { }
-        Name = entry.Name;
-        Server = entry.Server;
-        Port = entry.Port;
-        Uuid = entry.Uuid;
-        Flow = entry.Flow;
-        Security = entry.Security;
+        if (persistedVerdict.HasValue) _healthVerdict = persistedVerdict.Value;
 
-        var isReality = Security?.Equals("reality", StringComparison.OrdinalIgnoreCase) == true;
+        // Assign backing fields directly in constructor (no PropertyChanged listeners exist yet).
+        _name = entry.Name;
+        _server = entry.Server;
+        _port = entry.Port;
+        _uuid = entry.Uuid;
+        _flow = entry.Flow;
+        _security = entry.Security;
+
+        var isReality = _security?.Equals("reality", StringComparison.OrdinalIgnoreCase) == true;
 
         if (isReality && entry.Reality != null)
         {
-            ServerName = entry.Reality.ServerName ?? "yahoo.com";
-            Fingerprint = entry.Reality.Fingerprint ?? "firefox";
-            PublicKey = entry.Reality.PublicKey ?? "";
-            ShortId = entry.Reality.ShortId ?? "";
+            _serverName = entry.Reality.ServerName ?? "yahoo.com";
+            _fingerprint = entry.Reality.Fingerprint ?? "firefox";
+            _publicKey = entry.Reality.PublicKey ?? "";
+            _shortId = entry.Reality.ShortId ?? "";
         }
         else if (entry.Tls != null)
         {
-            ServerName = entry.Tls.ServerName ?? entry.Server;
-            Fingerprint = entry.Tls.Fingerprint ?? "";
+            _serverName = entry.Tls.ServerName ?? entry.Server;
+            _fingerprint = entry.Tls.Fingerprint ?? "";
         }
+    }
+
+    private static ServerHealthVerdict? ReadFreshVerdictSafe(VlessServerEntry entry)
+    {
+        try { return ServerHealthStore.GetFresh(entry); }
+        catch { return null; }
     }
 
     public VlessServerEntry ToEntry()

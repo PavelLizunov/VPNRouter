@@ -10,13 +10,18 @@ using Serilog;
 
 namespace VPNRouter.App.Services;
 
+internal interface IShellMenuRegistry
+{
+    bool SubKeyExists(string path);
+    string? GetStringValue(string path, string? valueName);
+    string[] GetSubKeyNames(string path);
+    void DeleteSubKeyTree(string path);
+    void SetStringValue(string path, string? valueName, string value);
+}
+
 [SupportedOSPlatform("windows")]
 public static class ShellMenuRegistrar
 {
-    private const string VerbKey = "VPNRouterRoute";
-    private const string UnverbKey = "VPNRouterUnroute";
-    private static readonly string[] FileClasses = { "exefile", "lnkfile" };
-
     private static string MenuLabel =>
         VPNRouter.Core.Localization.Strings.ShellMenuRouteLabel;
 
@@ -56,76 +61,16 @@ public static class ShellMenuRegistrar
             var iconSource = File.Exists(appExe) ? appExe : gui;
             var icon = $"\"{iconSource}\",0";
 
-            var cats = (categories ?? Array.Empty<string>())
-                .Where(c => !string.IsNullOrWhiteSpace(c)
-                    && !c.Contains('"') && !c.Contains('%') && !c.Contains('\\'))
-                .Select(c => c.Trim())
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            bool submenu = cats.Count > 1;
-
-            foreach (var cls in FileClasses)
-            {
-                try
-                {
-                    Registry.CurrentUser.DeleteSubKeyTree(
-                        $@"Software\Classes\{cls}\shell\{VerbKey}",
-                        throwOnMissingSubKey: false);
-                }
-                catch { }
-
-                using var verb = Registry.CurrentUser.CreateSubKey(
-                    $@"Software\Classes\{cls}\shell\{VerbKey}");
-                if (verb == null) continue;
-                verb.SetValue("Icon", icon);
-
-                if (!submenu)
-                {
-                    verb.SetValue(null, MenuLabel);
-                    using var cmd = verb.CreateSubKey("command");
-                    cmd?.SetValue(null, $"\"{gui}\" --route-app \"%1\"");
-                }
-                else
-                {
-                    verb.SetValue("MUIVerb", ParentLabel);
-                    verb.SetValue("SubCommands", string.Empty);
-                    using var shell = verb.CreateSubKey("shell");
-                    if (shell == null) continue;
-                    for (int i = 0; i < cats.Count; i++)
-                    {
-                        using var child = shell.CreateSubKey($"cmd{i:D2}");
-                        if (child == null) continue;
-                        child.SetValue(null, cats[i]);
-                        child.SetValue("Icon", icon);
-                        using var ccmd = child.CreateSubKey("command");
-                        ccmd?.SetValue(null,
-                            $"\"{gui}\" --route-app \"%1\" --category \"{cats[i]}\"");
-                    }
-                }
-            }
-
-            foreach (var cls in FileClasses)
-            {
-                try
-                {
-                    Registry.CurrentUser.DeleteSubKeyTree(
-                        $@"Software\Classes\{cls}\shell\{UnverbKey}",
-                        throwOnMissingSubKey: false);
-                }
-                catch { }
-
-                using var un = Registry.CurrentUser.CreateSubKey(
-                    $@"Software\Classes\{cls}\shell\{UnverbKey}");
-                if (un == null) continue;
-                un.SetValue(null, UnrouteLabel);
-                un.SetValue("Icon", icon);
-                using var uncmd = un.CreateSubKey("command");
-                uncmd?.SetValue(null, $"\"{gui}\" --unroute-app \"%1\"");
-            }
-
-            NotifyShellAssocChanged();
-            logger?.Information("[ShellMenu] registered verbs (route={Mode} + unroute) on exefile + lnkfile",
-                submenu ? $"submenu/{cats.Count}" : "flat");
+            ShellMenuSync.RegisterCore(
+                WindowsShellMenuRegistry.Instance,
+                gui,
+                icon,
+                MenuLabel,
+                ParentLabel,
+                UnrouteLabel,
+                categories,
+                NotifyShellAssocChanged,
+                logger);
         }
         catch (Exception ex)
         {
@@ -136,9 +81,9 @@ public static class ShellMenuRegistrar
     public static void Unregister(ILogger? logger = null)
     {
         if (!OperatingSystem.IsWindows()) return;
-        foreach (var cls in FileClasses)
+        foreach (var cls in ShellMenuSync.FileClasses)
         {
-            foreach (var key in new[] { VerbKey, UnverbKey })
+            foreach (var key in new[] { ShellMenuSync.VerbKey, ShellMenuSync.UnverbKey })
             {
                 try
                 {
@@ -154,5 +99,196 @@ public static class ShellMenuRegistrar
         }
         NotifyShellAssocChanged();
         logger?.Information("[ShellMenu] unregistered context-menu verbs");
+    }
+
+    [SupportedOSPlatform("windows")]
+    private sealed class WindowsShellMenuRegistry : IShellMenuRegistry
+    {
+        internal static readonly WindowsShellMenuRegistry Instance = new();
+
+        public bool SubKeyExists(string path)
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(path, writable: false);
+            return key != null;
+        }
+
+        public string? GetStringValue(string path, string? valueName)
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(path, writable: false);
+            return key?.GetValue(valueName) as string;
+        }
+
+        public string[] GetSubKeyNames(string path)
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(path, writable: false);
+            return key?.GetSubKeyNames() ?? Array.Empty<string>();
+        }
+
+        public void DeleteSubKeyTree(string path) =>
+            Registry.CurrentUser.DeleteSubKeyTree(path, throwOnMissingSubKey: false);
+
+        public void SetStringValue(string path, string? valueName, string value)
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(path);
+            key?.SetValue(valueName, value);
+        }
+    }
+}
+
+internal static class ShellMenuSync
+{
+    internal const string VerbKey = "VPNRouterRoute";
+    internal const string UnverbKey = "VPNRouterUnroute";
+    internal static readonly string[] FileClasses = { "exefile", "lnkfile" };
+
+    internal static bool RegisterCore(
+        IShellMenuRegistry reg,
+        string gui,
+        string icon,
+        string menuLabel,
+        string parentLabel,
+        string unrouteLabel,
+        IReadOnlyList<string>? categories,
+        Action notifyShell,
+        ILogger? logger = null)
+    {
+        var cats = (categories ?? Array.Empty<string>())
+            .Where(c => !string.IsNullOrWhiteSpace(c)
+                && !c.Contains('"') && !c.Contains('%') && !c.Contains('\\'))
+            .Select(c => c.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        bool submenu = cats.Count > 1;
+
+        if (IsAlreadyRegistered(reg, gui, icon, menuLabel, parentLabel, unrouteLabel, cats, submenu))
+        {
+            logger?.Debug("[ShellMenu] verbs already match (route={Mode} + unroute) — skip rewrite",
+                submenu ? $"submenu/{cats.Count}" : "flat");
+            return false;
+        }
+
+        var flatRouteCmd = $"\"{gui}\" --route-app \"%1\"";
+        var unrouteCmd = $"\"{gui}\" --unroute-app \"%1\"";
+
+        foreach (var cls in FileClasses)
+        {
+            var verbPath = $@"Software\Classes\{cls}\shell\{VerbKey}";
+            try { reg.DeleteSubKeyTree(verbPath); } catch { }
+
+            reg.SetStringValue(verbPath, "Icon", icon);
+
+            if (!submenu)
+            {
+                reg.SetStringValue(verbPath, null, menuLabel);
+                reg.SetStringValue($@"{verbPath}\command", null, flatRouteCmd);
+            }
+            else
+            {
+                reg.SetStringValue(verbPath, "MUIVerb", parentLabel);
+                reg.SetStringValue(verbPath, "SubCommands", string.Empty);
+                for (int i = 0; i < cats.Count; i++)
+                {
+                    var childPath = $@"{verbPath}\shell\cmd{i:D2}";
+                    reg.SetStringValue(childPath, null, cats[i]);
+                    reg.SetStringValue(childPath, "Icon", icon);
+                    reg.SetStringValue($@"{childPath}\command", null,
+                        $"\"{gui}\" --route-app \"%1\" --category \"{cats[i]}\"");
+                }
+            }
+        }
+
+        foreach (var cls in FileClasses)
+        {
+            var unverbPath = $@"Software\Classes\{cls}\shell\{UnverbKey}";
+            try { reg.DeleteSubKeyTree(unverbPath); } catch { }
+
+            reg.SetStringValue(unverbPath, null, unrouteLabel);
+            reg.SetStringValue(unverbPath, "Icon", icon);
+            reg.SetStringValue($@"{unverbPath}\command", null, unrouteCmd);
+        }
+
+        notifyShell();
+        logger?.Information("[ShellMenu] registered verbs (route={Mode} + unroute) on exefile + lnkfile",
+            submenu ? $"submenu/{cats.Count}" : "flat");
+        return true;
+    }
+
+    private static bool IsAlreadyRegistered(
+        IShellMenuRegistry reg,
+        string gui,
+        string icon,
+        string menuLabel,
+        string parentLabel,
+        string unrouteLabel,
+        List<string> cats,
+        bool submenu)
+    {
+        var flatRouteCmd = $"\"{gui}\" --route-app \"%1\"";
+        var unrouteCmd = $"\"{gui}\" --unroute-app \"%1\"";
+
+        foreach (var cls in FileClasses)
+        {
+            var verbPath = $@"Software\Classes\{cls}\shell\{VerbKey}";
+            if (!reg.SubKeyExists(verbPath)) return false;
+            if (!string.Equals(reg.GetStringValue(verbPath, "Icon"), icon, StringComparison.Ordinal))
+                return false;
+
+            var subKeys = reg.GetSubKeyNames(verbPath);
+            if (!submenu)
+            {
+                if (subKeys.Length != 1 || !string.Equals(subKeys[0], "command", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                if (!string.Equals(reg.GetStringValue(verbPath, null), menuLabel, StringComparison.Ordinal))
+                    return false;
+                if (reg.GetStringValue(verbPath, "MUIVerb") != null || reg.GetStringValue(verbPath, "SubCommands") != null)
+                    return false;
+                if (!string.Equals(reg.GetStringValue($@"{verbPath}\command", null), flatRouteCmd, StringComparison.Ordinal))
+                    return false;
+            }
+            else
+            {
+                if (subKeys.Length != 1 || !string.Equals(subKeys[0], "shell", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                if (reg.GetStringValue(verbPath, null) != null)
+                    return false;
+                if (!string.Equals(reg.GetStringValue(verbPath, "MUIVerb"), parentLabel, StringComparison.Ordinal))
+                    return false;
+                if (!string.Equals(reg.GetStringValue(verbPath, "SubCommands"), string.Empty, StringComparison.Ordinal))
+                    return false;
+
+                var shellPath = $@"{verbPath}\shell";
+                var childKeys = reg.GetSubKeyNames(shellPath);
+                if (childKeys.Length != cats.Count)
+                    return false;
+
+                for (int i = 0; i < cats.Count; i++)
+                {
+                    var childPath = $@"{shellPath}\cmd{i:D2}";
+                    if (!reg.SubKeyExists(childPath))
+                        return false;
+                    if (!string.Equals(reg.GetStringValue(childPath, null), cats[i], StringComparison.Ordinal))
+                        return false;
+                    if (!string.Equals(reg.GetStringValue(childPath, "Icon"), icon, StringComparison.Ordinal))
+                        return false;
+                    if (!string.Equals(reg.GetStringValue($@"{childPath}\command", null),
+                        $"\"{gui}\" --route-app \"%1\" --category \"{cats[i]}\"", StringComparison.Ordinal))
+                        return false;
+                }
+            }
+
+            var unverbPath = $@"Software\Classes\{cls}\shell\{UnverbKey}";
+            if (!reg.SubKeyExists(unverbPath)) return false;
+            var unSubKeys = reg.GetSubKeyNames(unverbPath);
+            if (unSubKeys.Length != 1 || !string.Equals(unSubKeys[0], "command", StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!string.Equals(reg.GetStringValue(unverbPath, null), unrouteLabel, StringComparison.Ordinal))
+                return false;
+            if (!string.Equals(reg.GetStringValue(unverbPath, "Icon"), icon, StringComparison.Ordinal))
+                return false;
+            if (!string.Equals(reg.GetStringValue($@"{unverbPath}\command", null), unrouteCmd, StringComparison.Ordinal))
+                return false;
+        }
+
+        return true;
     }
 }

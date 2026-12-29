@@ -63,5 +63,10 @@ public static class RuntimeStatusDetector
     public static bool IsZapret2Running()
         => AnyProcessAlive("winws2");
 
+    public static (bool ZapretRunning, bool Zapret2Running) GetZapretStates()
+        => OperatingSystem.IsWindows()
+            ? ProcessQuery.AnyAlivePairWindows("winws", "winws2")
+            : (false, false);
+
     private static bool AnyProcessAlive(string processName) => ProcessQuery.AnyAlive(processName);
 }

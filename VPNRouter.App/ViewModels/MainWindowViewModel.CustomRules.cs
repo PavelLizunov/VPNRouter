@@ -141,7 +141,7 @@ public partial class MainWindowViewModel
         {
             ok = VPNRouter.Core.Services.CustomRulesParser.ParseFromText($"{NewRuleAction} {NewRuleType} {val}").Errors.Count == 0;
         }
-        else if (_typeValidatorMap.TryGetValue(NewRuleType, out var regex))
+        else if (CompiledPatterns.TryGetRuleValidator(NewRuleType) is { } regex)
         {
             ok = regex.IsMatch(val.Trim());
         }

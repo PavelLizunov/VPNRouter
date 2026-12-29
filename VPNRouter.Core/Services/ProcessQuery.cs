@@ -25,15 +25,29 @@ public static class ProcessQuery
 
         if (_lastKnownAlivePids.TryGetValue(processName, out var lastPid) && lastPid != excludedPid)
         {
-            try
-            {
-                using var p = Process.GetProcessById(lastPid);
-                if (!p.HasExited && string.Equals(p.ProcessName, processName, StringComparison.OrdinalIgnoreCase))
+            if (VerifyPidMatchesAndAlive(lastPid, processName))
+                return true;
+            _lastKnownAlivePids.TryRemove(processName, out _);
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            var matched = false;
+            if (WindowsProcessSnapshot.TryEnumerate(entry =>
+                {
+                    if (entry.Pid == excludedPid || !WindowsProcessSnapshot.MatchesName(entry.ExeFile, processName))
+                        return true;
+                    if (VerifyPidAlive(entry.Pid))
+                    {
+                        _lastKnownAlivePids[processName] = entry.Pid;
+                        matched = true;
+                        return false;
+                    }
                     return true;
-            }
-            catch
+                }))
             {
-                _lastKnownAlivePids.TryRemove(processName, out _);
+                if (!matched) _lastKnownAlivePids.TryRemove(processName, out _);
+                return matched;
             }
         }
 
@@ -58,6 +72,77 @@ public static class ProcessQuery
         {
             DisposeAll(procs);
         }
+    }
+
+    internal static (bool FirstAlive, bool SecondAlive) AnyAlivePairWindows(string firstName, string secondName)
+    {
+        if (!OperatingSystem.IsWindows())
+            return (false, false);
+
+        var firstCached = TryCheckCachedAlive(firstName);
+        var secondCached = TryCheckCachedAlive(secondName);
+        if (firstCached && secondCached)
+            return (true, true);
+
+        bool first = firstCached;
+        bool second = secondCached;
+
+        if (WindowsProcessSnapshot.TryEnumerate(entry =>
+            {
+                if (!first && WindowsProcessSnapshot.MatchesName(entry.ExeFile, firstName) && VerifyPidAlive(entry.Pid))
+                {
+                    _lastKnownAlivePids[firstName] = entry.Pid;
+                    first = true;
+                }
+                if (!second && WindowsProcessSnapshot.MatchesName(entry.ExeFile, secondName) && VerifyPidAlive(entry.Pid))
+                {
+                    _lastKnownAlivePids[secondName] = entry.Pid;
+                    second = true;
+                }
+                return !(first && second);
+            }))
+        {
+            if (!first) _lastKnownAlivePids.TryRemove(firstName, out _);
+            if (!second) _lastKnownAlivePids.TryRemove(secondName, out _);
+            return (first, second);
+        }
+
+        return (first || AnyAlive(firstName), second || AnyAlive(secondName));
+    }
+
+    private static bool TryCheckCachedAlive(string processName)
+    {
+        if (!_lastKnownAlivePids.TryGetValue(processName, out var lastPid))
+            return false;
+        if (VerifyPidMatchesAndAlive(lastPid, processName))
+            return true;
+        _lastKnownAlivePids.TryRemove(processName, out _);
+        return false;
+    }
+
+    private static bool VerifyPidMatchesAndAlive(int pid, string processName)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return !p.HasExited && string.Equals(p.ProcessName, processName, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool VerifyPidAlive(int pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return IsPotentiallyAlive(p);
+        }
+        catch (ArgumentException) { return false; } // Process exited after snapshot.
+        catch (InvalidOperationException) { return false; }
+        catch (Win32Exception) { return true; } // Windows may deny status for a live process.
     }
 
     private static bool IsPotentiallyAlive(Process process)

@@ -21,13 +21,21 @@ public static class OrphanCleanup
 
             if (canCleanTunnel)
             {
-                KillByName("sing-box", null, killOnly: ProcessOwnership.IsOwnedSingBox);
-
                 // Older installs may still have a running helper. Match the deployed image, never the name alone.
                 var legacyHelper = Path.Combine(AppPaths.DataDir, "slipstream", "bin",
                     OperatingSystem.IsWindows() ? "slipstream-client.exe" : "slipstream-client");
-                KillByName("slipstream-client", null, p =>
-                    ProcessOwnership.IsSamePath(ProcessOwnership.ImagePathOf(p), legacyHelper));
+                if (OperatingSystem.IsWindows())
+                {
+                    KillWindowsByNames(
+                        ("sing-box", ProcessOwnership.IsOwnedSingBox),
+                        ("slipstream-client", p => ProcessOwnership.IsSamePath(ProcessOwnership.ImagePathOf(p), legacyHelper)));
+                }
+                else
+                {
+                    KillByName("sing-box", null, killOnly: ProcessOwnership.IsOwnedSingBox);
+                    KillByName("slipstream-client", null, p =>
+                        ProcessOwnership.IsSamePath(ProcessOwnership.ImagePathOf(p), legacyHelper));
+                }
             }
             else
             {
@@ -35,14 +43,59 @@ public static class OrphanCleanup
             }
         }
 
-        KillByName("VPNRouter.GUI", null, p => !OperatingSystem.IsWindows() ||
-            ProcessOwnership.IsSamePath(ProcessOwnership.ImagePathOf(p), Path.Combine(AppContext.BaseDirectory, "VPNRouter.GUI.exe")));
+        if (OperatingSystem.IsWindows())
+        {
+            var guiPath = Path.Combine(AppContext.BaseDirectory, "VPNRouter.GUI.exe");
+            KillWindowsByNames(("VPNRouter.GUI", p => ProcessOwnership.IsSamePath(ProcessOwnership.ImagePathOf(p), guiPath)));
+        }
+        else
+        {
+            KillByName("VPNRouter.GUI", null);
+        }
 
         if (OperatingSystem.IsWindows())
             TunAdapterDiagnostics.LogAdapterState(logger, "OrphanCleanup.after");
     }
 
     public static void KillOrphans() => KillOrphans(null);
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void KillWindowsByNames(params (string Name, Func<Process, bool> KillOnly)[] targets)
+    {
+        var matched = new List<(int Pid, Func<Process, bool> KillOnly)>();
+        if (!WindowsProcessSnapshot.TryEnumerate(entry =>
+            {
+                foreach (var (name, killOnly) in targets)
+                {
+                    if (WindowsProcessSnapshot.MatchesName(entry.ExeFile, name))
+                    {
+                        matched.Add((entry.Pid, killOnly));
+                        break;
+                    }
+                }
+                return true;
+            }))
+        {
+            foreach (var (name, killOnly) in targets)
+                KillByName(name, null, killOnly);
+            return;
+        }
+
+        foreach (var (pid, killOnly) in matched)
+        {
+            try
+            {
+                using var proc = Process.GetProcessById(pid);
+                _ = proc.Handle; // Pin the PID through verification and termination.
+                if (!killOnly(proc)) continue;
+                proc.Kill(entireProcessTree: false);
+                proc.WaitForExit(2000);
+            }
+            catch
+            {
+            }
+        }
+    }
 
     private static void KillByName(string processName, int? exceptPid, Func<Process, bool>? killOnly = null)
     {
