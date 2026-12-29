@@ -233,7 +233,7 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
             catch (Exception ex)
             {
                 _logger.Warning(ex, "[Firewall] COM enable/disable failed - falling back to netsh");
-                _store = null;
+                DisposeStore();
             }
         }
 
@@ -260,7 +260,7 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
             catch (Exception ex)
             {
                 _logger.Warning(ex, "[Firewall] COM delete failed - falling back to netsh");
-                _store = null;
+                DisposeStore();
             }
         }
 
@@ -295,7 +295,7 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
             catch (Exception ex)
             {
                 _logger.Warning(ex, "[Firewall] COM add failed for '{Rule}' - falling back to netsh", ruleName);
-                _store = null;
+                DisposeStore();
             }
         }
 
@@ -378,7 +378,7 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
             catch (Exception ex)
             {
                 _logger.Warning(ex, "[Firewall] COM enumeration failed - falling back to netsh");
-                _store = null;
+                DisposeStore();
             }
         }
 
@@ -489,11 +489,26 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
         return result.ToArray();
     }
 
+    private void DisposeStore()
+    {
+        var store = Interlocked.Exchange(ref _store, null);
+        if (store is null) return;
+        try { store.Dispose(); }
+        catch { }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        DeleteAllRules();
+        try
+        {
+            DeleteAllRules();
+        }
+        finally
+        {
+            DisposeStore();
+        }
     }
 
     internal static readonly string[] DnsLockdownRuleNames =
@@ -557,7 +572,7 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
             await Task.Run(() =>
             {
                 var specs = BuildDnsLockdownSpecs(blockExclusionRange);
-                var store = TryStaticStore(log);
+                using var store = TryStaticStore(log);
                 if (store is not null)
                 {
                     try
@@ -607,7 +622,7 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
         {
             await Task.Run(() =>
             {
-                var store = TryStaticStore(log);
+                using var store = TryStaticStore(log);
                 if (store is not null)
                 {
                     try

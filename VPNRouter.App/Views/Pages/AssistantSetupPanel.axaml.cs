@@ -46,7 +46,10 @@ public partial class AssistantSetupPanel : UserControl
     public AssistantSetupPanel()
     {
         IsVisible = false;
-        DataContextChanged += (_, _) => BindViewModel(DataContext as MainWindowViewModel);
+        DataContextChanged += (_, _) =>
+        {
+            if (this.IsAttachedToVisualTree()) BindViewModel(DataContext as MainWindowViewModel);
+        };
         AttachedToVisualTree += (_, _) => BindViewModel(DataContext as MainWindowViewModel);
         DetachedFromVisualTree += (_, _) => BindViewModel(null);
     }

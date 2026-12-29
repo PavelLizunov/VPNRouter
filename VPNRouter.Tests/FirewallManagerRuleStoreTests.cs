@@ -18,6 +18,10 @@ public sealed class FirewallManagerRuleStoreTests
         public List<string> Existing { get; } = new();
         public bool Throw { get; set; }
 
+        public int DisposeCount { get; private set; }
+        public bool DisposedBeforeRemove { get; private set; }
+        public void Dispose() => DisposeCount++;
+
         public bool AddOutboundBlockRule(string name, string programPath, bool enabled, string description)
         {
             if (Throw) throw new InvalidOperationException("com down");
@@ -43,6 +47,7 @@ public sealed class FirewallManagerRuleStoreTests
 
         public int Remove(IReadOnlyCollection<string> names)
         {
+            if (DisposeCount > 0) DisposedBeforeRemove = true;
             if (Throw) throw new InvalidOperationException("com down");
             Removed.Add(names.ToList());
             return names.Count;
@@ -156,7 +161,7 @@ public sealed class FirewallManagerRuleStoreTests
         Assert.SkipUnless(new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
             .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator), "needs an elevated process");
 
-        var store = ComFirewallRuleStore.TryCreate(Serilog.Log.Logger);
+        using var store = ComFirewallRuleStore.TryCreate(Serilog.Log.Logger);
         Assert.NotNull(store);
         var name = "VPNRouter_Block_TestRule_" + Guid.NewGuid().ToString("N");
         try
