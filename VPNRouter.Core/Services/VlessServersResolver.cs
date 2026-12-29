@@ -168,18 +168,25 @@ public static class VlessServersResolver
             (app.Subscriptions is not { Count: > 0 } ? app.SubscriptionServers :
                 feeds.Where(feed => feed.Enabled).SelectMany(feed => feed.Servers).ToList()) ?? [];
         var name = string.IsNullOrEmpty(app.ActiveSubscriptionServer) ? fallbackName : app.ActiveSubscriptionServer;
-        var retired = FindRetiredRow(pool, name, app.ActiveSubscriptionRow);
+        // Before migration a retired namesake must not hide an exact AWG subscription row.
+        var retired = FindRetiredRow(pool, name, app.ActiveSubscriptionRow,
+            matchImportedAwg: preference == null && !app.ActiveSubscriptionSuggested &&
+                (source != null || string.IsNullOrEmpty(app.ActiveSubscriptionId)) &&
+                string.Equals(app.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase));
         return retired == null ? null :
             (source ?? feeds.FirstOrDefault(feed => feed.Enabled && feed.Servers.Contains(retired)), retired);
     }
 
-    private static VlessServerEntry? FindRetiredRow(IEnumerable<VlessServerEntry> rows, string? name, string? key)
+    private static VlessServerEntry? FindRetiredRow(IEnumerable<VlessServerEntry> rows, string? name, string? key,
+        bool matchImportedAwg = false)
     {
         var pool = rows.Where(row => row != null).ToList();
         var retired = pool.Where(row => row.IsRetiredDnsTunnel()).ToList();
         if (retired.Count == 0) return null;
 
-        if (key != null && pool.FirstOrDefault(row => SubscriptionEntry.RowKey(row) == key) is { } exact)
+        if (key != null && pool.FirstOrDefault(row => matchImportedAwg
+                ? SubscriptionEntry.MatchesSavedRowKey(row, key)
+                : SubscriptionEntry.RowKey(row) == key) is { } exact)
             return exact.IsRetiredDnsTunnel() ? exact : null;
 
         // A legacy name cannot distinguish two rows with the same label.

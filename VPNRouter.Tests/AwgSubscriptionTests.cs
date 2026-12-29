@@ -250,17 +250,17 @@ public sealed class AwgSubscriptionTests : IDisposable
         Assert.Equal(51822, Assert.Single(VlessServersResolver.GetActiveServers(reopened)).Port);
     }
 
-    [Fact]
-    public void LegacyFalseWithoutPresenceMarkersRetainsTheReleasedRowKeyAndOmittedOptions()
-    {
-        // Reduced from the synthetic AWG2 cache saved by VPNRouter v2.54.0.
-        var settings = SettingsLoader.Parse("""
+    // Independent identifiers for the same v2.54.0 AWG2 row with LF and CRLF indented JSON.
+    private const string UnixRow = "CCAC68118874392CD0042AEEFA51F196CA3A4FD734B9BC34F6DFF2F84617607C";
+    private const string WindowsRow = "95FDE4F45FD4146DAF45B8A800E17ED1416E118E082B2D7AB490270A6ACA5407";
+
+    private static AppSettings LegacyAwg(string savedKey) => SettingsLoader.Parse($"""
             schema_version: 8
             app:
               config_mode: subscribe
               active_subscription_id: fixture
               active_subscription_server: Iceland2 AWG ~tester-1
-              active_subscription_row: CCAC68118874392CD0042AEEFA51F196CA3A4FD734B9BC34F6DFF2F84617607C
+              active_subscription_row: {savedKey}
               subscriptions:
               - id: fixture
                 url: https://feed.invalid/awg
@@ -276,12 +276,117 @@ public sealed class AwgSubscriptionTests : IDisposable
                     random_trailers: false
                     disable_cookies: false
             """);
+
+    [Theory]
+    [InlineData(UnixRow)]
+    [InlineData(WindowsRow)]
+    public void LegacyFalseWithoutPresenceMarkersRetainsTheReleasedRowKeyAndOmittedOptions(string savedKey)
+    {
+        var settings = LegacyAwg(savedKey);
         Assert.Single(VlessServersResolver.Resolve(settings));
         var row = Assert.Single(VlessServersResolver.GetActiveServers(settings));
-        Assert.Equal(settings.App.ActiveSubscriptionRow, SubscriptionEntry.RowKey(row));
+        var nativeKey = OperatingSystem.IsWindows() ? WindowsRow : UnixRow;
+        Assert.Equal(nativeKey, SubscriptionEntry.RowKey(row));
+        Assert.Equal(nativeKey, settings.App.ActiveSubscriptionRow);
+        Assert.Equal(nativeKey, settings.App.SubscriptionPreference?.RowKey);
         var endpoint = ConfigGenerator.BuildAmneziaWgEndpoint(row, "proxy");
         Assert.Null(endpoint.RandomTrailers);
         Assert.Null(endpoint.DisableCookies);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ImportedSelectionDistinguishesAwgFromARetiredNamesakeBeforeMigration(bool selectAwg)
+    {
+        var key = OperatingSystem.IsWindows() ? UnixRow : WindowsRow;
+        var settings = LegacyAwg(key);
+        var feed = Assert.Single(settings.App.Subscriptions);
+        var retired = new VlessServerEntry
+        {
+            Name = Assert.Single(feed.Servers).Name, Server = "retired.invalid", Protocol = "dns-tunnel"
+        };
+        feed.Servers.Insert(0, retired);
+        settings.App.SubscriptionPreference = null;
+        settings.App.ActiveSubscriptionRow = selectAwg ? key : SubscriptionEntry.RowKey(retired);
+
+        var reopened = Reopen(settings);
+        Assert.Single(VlessServersResolver.Resolve(reopened));
+        var active = VlessServersResolver.GetActiveServers(reopened);
+        if (selectAwg)
+            Assert.NotNull(Assert.Single(active).Awg);
+        else
+            Assert.Empty(active);
+    }
+
+    [Theory]
+    [InlineData(UnixRow, true, false)]
+    [InlineData(UnixRow, false, false)]
+    [InlineData(WindowsRow, true, false)]
+    [InlineData(WindowsRow, false, false)]
+    [InlineData(UnixRow, true, true)]
+    [InlineData(UnixRow, false, true)]
+    [InlineData(WindowsRow, true, true)]
+    [InlineData(WindowsRow, false, true)]
+    public void LegacyAwgCannotBeReplacedByAnExactCopyInAnotherFeed(string key, bool retiredNamesake, bool keepFeed)
+    {
+        var settings = LegacyAwg(key);
+        settings.App.SubscriptionPreference = null;
+        settings.App.ActiveSubscriptionRow = key;
+        var original = Assert.Single(settings.App.Subscriptions);
+        var other = Assert.Single(LegacyAwg(key).App.Subscriptions);
+        other.Id = "elsewhere";
+        other.Url = "https://feed.invalid/other";
+        var copy = Assert.Single(other.Servers);
+        var replacement = Assert.Single(LegacyAwg(key).App.Subscriptions).Servers.Single();
+        replacement.Awg!.Keepalive = 10;
+        other.Servers.Insert(0, replacement);
+        if (retiredNamesake)
+            other.Servers.Insert(0, new() { Name = copy.Name, Server = "retired.invalid", Protocol = "dns-tunnel" });
+        settings.App.Subscriptions = [other];
+        if (keepFeed)
+        {
+            var remaining = ServerUriParser.Parse(Other);
+            if (retiredNamesake) remaining.Name = copy.Name;
+            settings.App.Subscriptions.Add(new() { Id = original.Id, Url = original.Url, Servers = [remaining] });
+        }
+
+        var reopened = Reopen(settings);
+        VlessServersResolver.Resolve(reopened);
+        Assert.Empty(VlessServersResolver.GetActiveServers(reopened));
+        Assert.Equal(original.Id, reopened.App.SubscriptionPreference?.FeedId);
+
+        if (keepFeed) reopened.App.Subscriptions.RemoveAt(1);
+        reopened.App.Subscriptions.Add(original);
+        VlessServersResolver.Resolve(reopened);
+        Assert.Same(original.Servers.Single(), Assert.Single(VlessServersResolver.GetActiveServers(reopened)));
+    }
+
+    [Fact]
+    public async Task ImportedManualPinRequiresTheExactRowInTheOriginalFeedEvenAfterRestart()
+    {
+        var key = OperatingSystem.IsWindows() ? UnixRow : WindowsRow;
+        var settings = LegacyAwg(key);
+        var feed = Assert.Single(settings.App.Subscriptions);
+        settings.App.SubscriptionPreference = new() { FeedId = feed.Id, RowKey = key };
+        var row = Assert.Single(feed.Servers);
+        var awg = row.Awg!;
+        var uri = $"awg://{awg.PeerPublicKey}@{row.Server}:{row.Port}?private_key={awg.PrivateKey}" +
+            $"&address={awg.Address.Single()}#{Uri.EscapeDataString(row.Name)}";
+        var replacement = uri.Replace("?private_key=", "?keepalive=10&private_key=");
+        feed.Servers = SubscriptionFetcher.ParseBody(replacement);
+        const string otherFeed = "https://feed.invalid/other";
+        settings.App.Subscriptions.Add(new() { Id = "elsewhere", Url = otherFeed, Servers = [row] });
+
+        var reopened = Reopen(settings);
+        Assert.Empty(VlessServersResolver.Resolve(reopened));
+        Assert.Empty(VlessServersResolver.GetActiveServers(reopened));
+
+        SubscriptionFetcher.Http = new FakeHttpClient().Setup(Url, $"{replacement}\n{uri}").Setup(otherFeed, uri);
+        await SubscriptionResolver.ResolveAsync(reopened, true, ct: TestContext.Current.CancellationToken);
+        var restored = Assert.Single(VlessServersResolver.GetActiveServers(reopened));
+        Assert.Same(reopened.App.Subscriptions[0].Servers[1], restored);
+        Assert.Equal(0, restored.Awg!.Keepalive);
     }
 
     [Fact]

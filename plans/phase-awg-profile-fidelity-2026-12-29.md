@@ -3,8 +3,8 @@
 - Branch: dsh/awg-profile-fidelity-20261229
 - Base: 4f0c919d8b3fa78acbd8851a4072e14d009c674a (origin/main)
 - Risk: medium. A copied name can select a different peer on refresh. Changing serialized defaults can invalidate existing selections.
-- Scope: VPNRouter.Core subscription import, settings, endpoint generation, desktop selection and focused regression tests. Local branch only. No publication, VPN, live feed or changes to vpnctl or sing-box.
-- Rollback: revert the ledger follow-up first, then the implementation commit. Old clients cannot reproduce explicit false from their previous lossy storage.
+- Scope: VPNRouter.Core subscription import, settings, endpoint generation, desktop selection and focused regression tests. The initial local-only scope was extended to merge these changes through PR #890. No application release, VPN, live feed or changes to vpnctl or sing-box.
+- Rollback: revert the merged PR or undo the branch commits in reverse order. Old clients cannot reproduce explicit false from their previous lossy storage.
 
 ## Why
 
@@ -28,8 +28,28 @@ The offline 2.54.0 / 2.54.1-r3 comparison found that two distinct AWG entries on
 
 ## Outcome
 
-Across 17 code and test files (+571/-19), the change covers the subscription models, parser, deduplication, resolver, settings, endpoint generation, health cache, desktop selection and [AWG](../VPNRouter.Tests/AwgSubscriptionTests.cs) and [health](../VPNRouter.Tests/ServerHealthStoreTests.cs) tests. Exact repeats collapse. Distinct rows, including different labels, survive. Removing a manual choice leaves the new list available for reselection and never starts a substitute. Returning the same row restores it unless the user has chosen another. Automatic choices can still change.
+The initial change across 17 code and test files (+571/-19) covers the subscription models, parser, deduplication, resolver, settings, endpoint generation, health cache, desktop selection and [AWG](../VPNRouter.Tests/AwgSubscriptionTests.cs) and [health](../VPNRouter.Tests/ServerHealthStoreTests.cs) tests. Exact repeats collapse. Distinct rows, including different labels, survive. Removing a manual choice leaves the new list available for reselection and never starts a substitute. Returning the same row restores it unless the user has chosen another. Automatic choices can still change.
 
 The YAML source generator also included internal computed options. Both now stay out of storage. The serializer retains the historical bool fields and writes presence markers only for explicit negative values. A pre-upgrade file cannot distinguish missing from false or an old default highlight from a user-confirmed manual selection. Keep the original row key on load. A refreshed explicit false, renamed row or changed key can require a new choice. A legacy name shared by multiple rows also requires reselection.
 
-Implementation commit `ceae0bc5` is local. A later change on main at `08a24565` inserted unrelated records at the same location in the ledger. Moving the three closed AWG entries to Resolved keeps both sets of records intact in an isolated merge check. The task still starts at `4f0c919d`. Old clients do not preserve new presence markers when rewriting settings. No remote CI, publication, deployment or connectivity claim.
+The initial implementation is `ceae0bc5`. A later change on main at `08a24565` inserted unrelated records at the same location in the ledger. Moving the three closed AWG entries to Resolved keeps both sets of records intact in an isolated merge check. The task still starts at `4f0c919d`. Old clients do not preserve new presence markers when rewriting settings. The original offline results predate the Windows follow-up. No deployment or connectivity claim.
+
+## Windows compatibility
+
+In PR #890, Windows job 162496699809 failed the released AWG2 settings test on `acfcc86b`. The summary job repeated that failure. The stored row identifier covers indented JSON, whose default line ending differs between Windows and Unix. The released Linux fixture and the same fields with CRLF have different identifiers.
+
+Preserve the existing native identifier and accept the other line ending only when a complete AWG row in the intended subscription matches. Cover both stored forms with independent fixed identifiers. Verify legacy selection, explicit manual pins, disappearance, recovery and rejection of an altered row. Keep automatic selection and other protocols unchanged. Check the same PR on Windows and Linux before merging.
+
+Review found a second lookup before migration. A retired dns-tunnel namesake must still block an ambiguous or retired selection, while the exact saved AWG entry in that subscription remains usable. Exercise both outcomes and leave standalone manual configurations untouched.
+
+## Verification of the follow-up
+
+On an isolated ARM Mac, Release builds with .NET 10.0.404 succeeded for control `449ec51e` and corrected snapshot `f976b111`. The only code difference between these snapshots is the lookup before migration. The control failed to restore the imported AWG row beside a retired namesake. The retired selection stayed blocked. The corrected snapshot passed 284 targeted cases, including both fixed identifiers, an altered peer setting, a different subscription, a restart and return of the original row. The full change now covers 18 code and test files.
+
+The first attempt stopped at the worker's busy check. On the next attempt VSTest could not contact its local test host under network isolation and ran zero cases. The verified results came from the embedded xUnit runner on the same built assemblies, with outbound connections denied. The PR checks on Windows and Linux are separate gates for the final commit.
+
+Second review identified a missing-source case. If the saved subscription no longer exists, an exact AWG copy in another subscription must never authorize a switch. Test with both line endings, with and without a retired namesake. Keep a missing manual choice unavailable and restore it only under the saved subscription ID.
+
+Also check a partially retained cache. The saved source may still contain an unrelated row or a different protocol under the same name. Only the original feed and exact saved AWG row may restore the selection.
+
+All four missing-feed cases failed on control `6372a0aa` and passed on `fd172d55`. With the source still present but the saved peer gone, four more cases failed on `dc29dc96`. The final isolated Release snapshot `4953525d` passed 292 targeted tests with outbound IP connections denied. This includes the eight cases with a second subscription, both saved identifier formats and restoration from the correct source. The integrated Windows and Linux results are tracked on PR #890.
