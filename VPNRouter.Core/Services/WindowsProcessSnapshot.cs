@@ -5,13 +5,15 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text;
 
 namespace VPNRouter.Core.Services;
 
 /// <summary>
-/// Lightweight Windows process snapshot backed by <c>CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)</c>.
+/// Lightweight Windows process snapshot backed by <c>CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)</c>
+/// paired with held-handle live inspection via <c>OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)</c>.
 /// Avoids <c>Process.GetProcesses*</c> thread enumeration (<c>NtQuerySystemInformation</c>) and WMI RPC
-/// overhead while preserving exact executable names, PIDs, live-process identity verification, and
+/// overhead while preserving exact executable names, PIDs, held-handle live-process verification, and
 /// parent-PID relationships.
 /// </summary>
 internal static class WindowsProcessSnapshot
@@ -25,8 +27,34 @@ internal static class WindowsProcessSnapshot
         AccessDeniedUnverified,
     }
 
+    internal delegate ProcessIdentityCheck InspectProcessDelegate(int pid, string expectedProcessName, out string? imagePath);
+    internal delegate bool TryGetExitCodeDelegate<in TState>(TState state, out uint exitCode, out int win32Error);
+    internal delegate bool TryQueryImagePathDelegate<in TState>(TState state, out string? imagePath);
+
     private const uint Th32csSnapProcess = 0x00000002;
+    private const uint ProcessQueryLimitedInformation = 0x00001000;
+    internal const uint StillActiveExitCode = 259;
+    internal const int ErrorAccessDenied = 5;
+    internal const int ErrorInvalidParameter = 87;
+    private const int ErrorInsufficientBuffer = 122;
     private static readonly IntPtr InvalidHandleValue = new(-1);
+
+    [SupportedOSPlatform("windows")]
+    private static class Win32Probes
+    {
+        internal static readonly TryGetExitCodeDelegate<IntPtr> GetExitCode = static (IntPtr hProcess, out uint exitCode, out int win32Error) =>
+        {
+            if (GetExitCodeProcess(hProcess, out exitCode))
+            {
+                win32Error = 0;
+                return true;
+            }
+            win32Error = Marshal.GetLastWin32Error();
+            return false;
+        };
+
+        internal static readonly TryQueryImagePathDelegate<IntPtr> QueryImagePath = TryQueryImagePath;
+    }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ProcessEntry32W
@@ -54,6 +82,21 @@ internal static class WindowsProcessSnapshot
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "Process32NextW")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool Process32NextW(IntPtr hSnapshot, ref ProcessEntry32W lppe);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(
+        uint dwDesiredAccess,
+        [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle,
+        int dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetExitCodeProcess(IntPtr hProcess, out uint lpExitCode);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageNameW(
+        IntPtr hProcess, uint dwFlags, StringBuilder lpExeName, ref uint lpdwSize);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -85,15 +128,174 @@ internal static class WindowsProcessSnapshot
         return string.Concat(stem, ".exe");
     }
 
+    internal static string ExtractWindowsFileName(string fullPath)
+    {
+        if (string.IsNullOrEmpty(fullPath))
+            return string.Empty;
+        int slash = fullPath.LastIndexOfAny(['\\', '/']);
+        return slash >= 0 ? fullPath[(slash + 1)..] : fullPath;
+    }
+
     private static ReadOnlySpan<char> StripSingleExeSuffix(ReadOnlySpan<char> name) =>
         name.EndsWith(".exe".AsSpan(), StringComparison.OrdinalIgnoreCase)
             ? name[..^4]
             : name;
 
     /// <summary>
-    /// Verifies that an opened <see cref="Process"/> is still alive and still matches
-    /// <paramref name="expectedProcessName"/>, pinning the OS process handle before reading the
-    /// name so Windows cannot reuse the PID between checks.
+    /// Inspects a live process by PID and verifies its executable name matches
+    /// <paramref name="expectedProcessName"/>. On Windows, opens and holds a minimal-privilege
+    /// <c>PROCESS_QUERY_LIMITED_INFORMATION</c> (<c>0x1000</c>) kernel handle across
+    /// <c>GetExitCodeProcess</c> and <c>QueryFullProcessImageNameW</c>, preventing Windows from
+    /// recycling the PID between the name check and reading <paramref name="imagePath"/> while
+    /// avoiding <c>NtQuerySystemInformation</c> and elevated handle rights. On non-Windows
+    /// platforms, falls back to managed <see cref="VerifyPidIdentity"/> with <paramref name="imagePath"/>
+    /// set to <c>null</c>.
+    /// </summary>
+    internal static ProcessIdentityCheck InspectLiveProcess(
+        int pid,
+        string expectedProcessName,
+        out string? imagePath)
+    {
+        imagePath = null;
+        if (pid <= 0 || string.IsNullOrEmpty(expectedProcessName))
+            return ProcessIdentityCheck.NotMatchingOrGone;
+
+        if (OperatingSystem.IsWindows())
+            return InspectLiveWindowsProcess(pid, expectedProcessName, out imagePath);
+
+        return VerifyPidIdentity(pid, expectedProcessName);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static ProcessIdentityCheck InspectLiveWindowsProcess(
+        int pid,
+        string expectedProcessName,
+        out string? imagePath)
+    {
+        var hProcess = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+        if (hProcess == IntPtr.Zero)
+        {
+            var openErr = Marshal.GetLastWin32Error();
+            return EvaluateHeldHandleProcess(
+                handleOpened: false,
+                openWin32Error: openErr,
+                expectedProcessName: expectedProcessName,
+                state: IntPtr.Zero,
+                tryGetExitCode: Win32Probes.GetExitCode,
+                tryQueryImagePath: Win32Probes.QueryImagePath,
+                out imagePath);
+        }
+
+        try
+        {
+            return EvaluateHeldHandleProcess(
+                handleOpened: true,
+                openWin32Error: 0,
+                expectedProcessName: expectedProcessName,
+                state: hProcess,
+                tryGetExitCode: Win32Probes.GetExitCode,
+                tryQueryImagePath: Win32Probes.QueryImagePath,
+                out imagePath);
+        }
+        finally
+        {
+            CloseHandle(hProcess);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool TryQueryImagePath(IntPtr hProcess, out string? imagePath)
+    {
+        uint capacity = 1024;
+        var sb = new StringBuilder((int)capacity);
+        if (QueryFullProcessImageNameW(hProcess, 0, sb, ref capacity))
+        {
+            imagePath = sb.ToString(0, Math.Min((int)capacity, sb.Length));
+            return true;
+        }
+
+        if (Marshal.GetLastWin32Error() == ErrorInsufficientBuffer)
+        {
+            capacity = 32768;
+            sb = new StringBuilder((int)capacity);
+            if (QueryFullProcessImageNameW(hProcess, 0, sb, ref capacity))
+            {
+                imagePath = sb.ToString(0, Math.Min((int)capacity, sb.Length));
+                return true;
+            }
+        }
+
+        imagePath = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Evaluates liveness and executable identity against a single held minimal-privilege process
+    /// handle. Returns <see cref="ProcessIdentityCheck.AccessDeniedUnverified"/> when access is
+    /// denied or the image path cannot be queried for a still-active process so callers fall back
+    /// conservatively to managed name lookup.
+    /// </summary>
+    internal static ProcessIdentityCheck EvaluateHeldHandleProcess<TState>(
+        bool handleOpened,
+        int openWin32Error,
+        string expectedProcessName,
+        TState state,
+        TryGetExitCodeDelegate<TState> tryGetExitCode,
+        TryQueryImagePathDelegate<TState> tryQueryImagePath,
+        out string? imagePath)
+    {
+        imagePath = null;
+        if (string.IsNullOrEmpty(expectedProcessName))
+            return ProcessIdentityCheck.NotMatchingOrGone;
+
+        if (!handleOpened)
+        {
+            return openWin32Error == ErrorInvalidParameter
+                ? ProcessIdentityCheck.NotMatchingOrGone
+                : ProcessIdentityCheck.AccessDeniedUnverified;
+        }
+
+        if (!tryGetExitCode(state, out var exitCode, out var exitErr))
+        {
+            return exitErr == ErrorAccessDenied
+                ? ProcessIdentityCheck.AccessDeniedUnverified
+                : ProcessIdentityCheck.NotMatchingOrGone;
+        }
+
+        if (exitCode != StillActiveExitCode)
+            return ProcessIdentityCheck.NotMatchingOrGone;
+
+        if (!tryQueryImagePath(state, out var fullPath) || string.IsNullOrEmpty(fullPath))
+        {
+            if (tryGetExitCode(state, out exitCode, out _) && exitCode != StillActiveExitCode)
+                return ProcessIdentityCheck.NotMatchingOrGone;
+            return ProcessIdentityCheck.AccessDeniedUnverified;
+        }
+
+        var fileName = ExtractWindowsFileName(fullPath);
+        if (!MatchesProcessName(fileName, expectedProcessName))
+            return ProcessIdentityCheck.NotMatchingOrGone;
+
+        if (!tryGetExitCode(state, out exitCode, out exitErr))
+        {
+            return exitErr == ErrorAccessDenied
+                ? ProcessIdentityCheck.AccessDeniedUnverified
+                : ProcessIdentityCheck.NotMatchingOrGone;
+        }
+
+        if (exitCode != StillActiveExitCode)
+            return ProcessIdentityCheck.NotMatchingOrGone;
+
+        imagePath = fullPath;
+        return ProcessIdentityCheck.MatchedAlive;
+    }
+
+    /// <summary>
+    /// Best-effort managed liveness and name check for an opened <see cref="Process"/>
+    /// (used on non-Windows platforms). Does not pin an OS process handle on Windows because
+    /// <see cref="Process.HasExited"/> closes its temporary handle before returning; Windows
+    /// inspection paths use <see cref="InspectLiveProcess"/> (or pin <see cref="Process.Handle"/>
+    /// directly before termination, as in <see cref="OrphanCleanup"/>).
     /// </summary>
     internal static ProcessIdentityCheck VerifyProcessIdentity(Process process, string expectedProcessName) =>
         VerifyProcessIdentity(() => process.HasExited, () => process.ProcessName, expectedProcessName);

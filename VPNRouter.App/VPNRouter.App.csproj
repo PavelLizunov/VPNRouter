@@ -63,15 +63,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Wave 12 Phase 3 (2026-05-18) — Avalonia 11.3.12 -> 12.0.3 bump.
-         12.x targets SkiaSharp 3.0 transitively (dropped 2.88 support) and
-         the text shaper is now decoupled from the renderer (UseSkia no
-         longer implies HarfBuzz). For our case UsePlatformDetect() is used
-         in Program.BuildAvaloniaApp so HarfBuzz wiring happens automatically
-         on real launches; we add Avalonia.HarfBuzz explicitly so the
-         transitive graph is deterministic and TestAppBuilder's explicit
-         UseSkia chain composes the same way. -->
-    <!-- Reference only the target desktop OS backend instead of Avalonia.Desktop (which bundles Win32, Native and X11/FreeDesktop/DBus into every platform publish). -->
+    <!-- Avalonia 12.x targets SkiaSharp 3.0 transitively and decouples the text
+         shaper from the renderer (UseSkia no longer implies HarfBuzz).
+         Program.BuildAvaloniaApp wires the target-OS backend explicitly
+         (UseWin32 / UseAvaloniaNative / UseX11) with UseSkia().UseHarfBuzz(),
+         matching TestAppBuilder's explicit chain; referencing Avalonia.HarfBuzz
+         and only the target desktop OS backend avoids bundling all three
+         Avalonia.Desktop platform backends into every publish. -->
     <PackageReference Include="Avalonia" Version="12.2.2" />
     <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
     <PackageReference Include="Avalonia.Win32" Version="12.2.2" Condition="'$(_DesktopTargetOs)' == 'windows'" />

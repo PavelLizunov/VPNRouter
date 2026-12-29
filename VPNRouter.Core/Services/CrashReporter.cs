@@ -105,8 +105,9 @@ public static partial class CrashReporter
     }
 
     // Crash reports may be shared: proxy URIs, subscription URLs, UUIDs and keys must never appear verbatim.
-    // Source-generated via [GeneratedRegex] so neither CrashReporter.Install() at startup nor WriteReport()
-    // during an OutOfMemoryException crash has to allocate or compile IL via Reflection.Emit.
+    // Source-generated via [GeneratedRegex] so CrashReporter itself pays zero startup/crash Reflection.Emit
+    // compilation cost (WriteReport() also calls DiagnosticsRedactor.RedactLogText(), whose two complex
+    // log-sanitization patterns still compile lazily on first use).
     [GeneratedRegex(
         @"\b(vless|vmess|trojan|tg|(?:ss|shadowsocks)(?:\+[a-z0-9_-]+)?|hysteria2?|hy2|tuic|naive(?:\+(?:https|quic))?|amneziawg|awg|wireguard|wgturn|turnrelay|trusttunnel|mieru|socks[45]?a?h?|snell|shadowtls|ssh|dns-tunnel|dnstt)://\S+",
         RegexOptions.IgnoreCase)]

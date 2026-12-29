@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -588,8 +589,293 @@ public sealed class DesktopPerformanceCycle3Tests
         {
             Assert.True(WindowsProcessSnapshot.TrySnapshotAll(out var live));
             Assert.Contains(live, e => e.Pid == Environment.ProcessId);
+
+            // Held-handle minimal-privilege Win32 inspection against the real current process.
+            var selfName = Process.GetCurrentProcess().ProcessName;
+            var selfCheck = WindowsProcessSnapshot.InspectLiveProcess(Environment.ProcessId, selfName, out var selfPath);
+            Assert.Equal(WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive, selfCheck);
+            Assert.False(string.IsNullOrWhiteSpace(selfPath));
+            Assert.True(WindowsProcessSnapshot.MatchesProcessName(
+                WindowsProcessSnapshot.ExtractWindowsFileName(selfPath!), selfName));
+
+            var wrongName = WindowsProcessSnapshot.InspectLiveProcess(Environment.ProcessId, "not-this-proc-xyz", out var wrongPath);
+            Assert.Equal(WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone, wrongName);
+            Assert.Null(wrongPath);
+
+            var missingPid = WindowsProcessSnapshot.InspectLiveProcess(int.MaxValue - 4, selfName, out var missingPath);
+            Assert.Equal(WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone, missingPid);
+            Assert.Null(missingPath);
+
             _ = RuntimeStatusDetector.GetZapretStates();
         }
+    }
+
+    [Fact]
+    public void WindowsProcessSnapshot_HeldHandleEvaluation_EliminatesToctouAndPreservesAccessDeniedFallback()
+    {
+        // ExtractWindowsFileName handles Windows backslashes, extended paths, forward slashes, and empty inputs.
+        Assert.Equal("winws.exe", WindowsProcessSnapshot.ExtractWindowsFileName(@"C:\ProgramData\VPNRouter\zapret\bin\winws.exe"));
+        Assert.Equal("winws2.exe", WindowsProcessSnapshot.ExtractWindowsFileName(@"\\?\C:\VeryLongPath\winws2.exe"));
+        Assert.Equal("openvpn.exe", WindowsProcessSnapshot.ExtractWindowsFileName("/opt/openvpn/openvpn.exe"));
+        Assert.Equal(string.Empty, WindowsProcessSnapshot.ExtractWindowsFileName(@"C:\dir\"));
+
+        static bool AliveExit(int _, out uint code, out int err)
+        {
+            code = WindowsProcessSnapshot.StillActiveExitCode;
+            err = 0;
+            return true;
+        }
+        static bool ExitedZero(int _, out uint code, out int err)
+        {
+            code = 0;
+            err = 0;
+            return true;
+        }
+        static bool DeniedExit(int _, out uint code, out int err)
+        {
+            code = 0;
+            err = WindowsProcessSnapshot.ErrorAccessDenied;
+            return false;
+        }
+        static bool FailedImagePath(int _, out string? path)
+        {
+            path = null;
+            return false;
+        }
+
+        // 1. OpenProcess failed with ERROR_INVALID_PARAMETER (87) -> process gone.
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone,
+            WindowsProcessSnapshot.EvaluateHeldHandleProcess(
+                handleOpened: false,
+                openWin32Error: WindowsProcessSnapshot.ErrorInvalidParameter,
+                expectedProcessName: "winws",
+                state: 0,
+                tryGetExitCode: AliveExit,
+                tryQueryImagePath: FailedImagePath,
+                out var path1));
+        Assert.Null(path1);
+
+        // 2. OpenProcess failed with ERROR_ACCESS_DENIED (5) -> conservative AccessDeniedUnverified.
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified,
+            WindowsProcessSnapshot.EvaluateHeldHandleProcess(
+                handleOpened: false,
+                openWin32Error: WindowsProcessSnapshot.ErrorAccessDenied,
+                expectedProcessName: "openvpn",
+                state: 0,
+                tryGetExitCode: AliveExit,
+                tryQueryImagePath: FailedImagePath,
+                out var path2));
+        Assert.Null(path2);
+
+        // 3. Process already exited before image query -> NotMatchingOrGone.
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone,
+            WindowsProcessSnapshot.EvaluateHeldHandleProcess(
+                handleOpened: true,
+                openWin32Error: 0,
+                expectedProcessName: "winws",
+                state: 0,
+                tryGetExitCode: ExitedZero,
+                tryQueryImagePath: static (int _, out string? p) => { p = @"C:\winws.exe"; return true; },
+                out var path3));
+        Assert.Null(path3);
+
+        // 4. Held handle matches alive process -> MatchedAlive with exact image path from the same handle.
+        const string expectedWinws = @"C:\ProgramData\VPNRouter\zapret\bin\winws.exe";
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive,
+            WindowsProcessSnapshot.EvaluateHeldHandleProcess(
+                handleOpened: true,
+                openWin32Error: 0,
+                expectedProcessName: "winws",
+                state: 0,
+                tryGetExitCode: AliveExit,
+                tryQueryImagePath: static (int _, out string? p) => { p = expectedWinws; return true; },
+                out var path4));
+        Assert.Equal(expectedWinws, path4);
+
+        // 5. Recycled PID: handle opened a different executable -> NotMatchingOrGone, image path suppressed.
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone,
+            WindowsProcessSnapshot.EvaluateHeldHandleProcess(
+                handleOpened: true,
+                openWin32Error: 0,
+                expectedProcessName: "winws",
+                state: 0,
+                tryGetExitCode: AliveExit,
+                tryQueryImagePath: static (int _, out string? p) => { p = @"C:\Windows\System32\notepad.exe"; return true; },
+                out var path5));
+        Assert.Null(path5);
+
+        // 6. QueryFullProcessImageNameW failed while process is still alive -> AccessDeniedUnverified.
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified,
+            WindowsProcessSnapshot.EvaluateHeldHandleProcess(
+                handleOpened: true,
+                openWin32Error: 0,
+                expectedProcessName: "openvpn",
+                state: 0,
+                tryGetExitCode: AliveExit,
+                tryQueryImagePath: FailedImagePath,
+                out var path6));
+        Assert.Null(path6);
+
+        // 7. QueryFullProcessImageNameW failed because process exited concurrently -> NotMatchingOrGone.
+        int exitCallsFail = 0;
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone,
+            WindowsProcessSnapshot.EvaluateHeldHandleProcess(
+                handleOpened: true,
+                openWin32Error: 0,
+                expectedProcessName: "openvpn",
+                state: 0,
+                tryGetExitCode: (int _, out uint code, out int err) =>
+                {
+                    err = 0;
+                    code = ++exitCallsFail == 1 ? WindowsProcessSnapshot.StillActiveExitCode : 0u;
+                    return true;
+                },
+                tryQueryImagePath: FailedImagePath,
+                out var path7));
+        Assert.Null(path7);
+
+        // 8. Process exited right after matching image path -> NotMatchingOrGone, path suppressed.
+        int exitCallsPost = 0;
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone,
+            WindowsProcessSnapshot.EvaluateHeldHandleProcess(
+                handleOpened: true,
+                openWin32Error: 0,
+                expectedProcessName: "winws",
+                state: 0,
+                tryGetExitCode: (int _, out uint code, out int err) =>
+                {
+                    err = 0;
+                    code = ++exitCallsPost == 1 ? WindowsProcessSnapshot.StillActiveExitCode : 1u;
+                    return true;
+                },
+                tryQueryImagePath: static (int _, out string? p) => { p = expectedWinws; return true; },
+                out var path8));
+        Assert.Null(path8);
+
+        // 9. GetExitCodeProcess denied -> AccessDeniedUnverified.
+        Assert.Equal(
+            WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified,
+            WindowsProcessSnapshot.EvaluateHeldHandleProcess(
+                handleOpened: true,
+                openWin32Error: 0,
+                expectedProcessName: "winws",
+                state: 0,
+                tryGetExitCode: DeniedExit,
+                tryQueryImagePath: FailedImagePath,
+                out var path9));
+        Assert.Null(path9);
+    }
+
+    [Fact]
+    public void ZapretLegacyServices_And_ConflictingVpnDetector_HandleHeldPathsAccessDeniedAndDedup()
+    {
+        // ZapretLegacyServices: owned vs foreign vs recycled PID vs AccessDeniedUnverified fallback.
+        var ownership = new ZapretServiceOwnership(
+            LegacyBin: Path.Combine("root", "legacy"),
+            ProtectedBin: Path.Combine("root", "protected"),
+            ProtectedBinV2: Path.Combine("root", "protected2"));
+
+        var ownedWinws = Path.Combine(ownership.ProtectedBin, "winws.exe");
+        var ownedLegacy = Path.Combine(ownership.LegacyBin, "winws.exe");
+        var ownedWinws2 = Path.Combine(ownership.ProtectedBinV2!, "winws2.exe");
+        var foreignWinws = Path.Combine("other", "winws.exe");
+
+        Assert.False(ZapretLegacyServices.IsForeignWinwsImagePath(ownedWinws, ownership));
+        Assert.False(ZapretLegacyServices.IsForeignWinwsImagePath(ownedLegacy, ownership));
+        Assert.False(ZapretLegacyServices.IsForeignWinwsImagePath(ownedWinws2, ownership));
+        Assert.True(ZapretLegacyServices.IsForeignWinwsImagePath(foreignWinws, ownership));
+        Assert.True(ZapretLegacyServices.IsForeignWinwsImagePath(null, ownership));
+
+        // Owned + recycled PID -> false without invoking managed fallback.
+        var zapretFallbackCalls = 0;
+        var ownedAndRecycled = ZapretLegacyServices.HasForeignWinwsFromSnapshotMatches(
+            [(10, "winws"), (11, "winws2"), (12, "winws")],
+            ownership,
+            (int pid, string _, out string? path) =>
+            {
+                if (pid == 10) { path = ownedWinws; return WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive; }
+                if (pid == 11) { path = ownedWinws2; return WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive; }
+                path = null;
+                return WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone;
+            },
+            _ => { zapretFallbackCalls++; return true; });
+        Assert.False(ownedAndRecycled);
+        Assert.Equal(0, zapretFallbackCalls);
+
+        // Foreign winws detected immediately from held-handle path.
+        var foreignDetected = ZapretLegacyServices.HasForeignWinwsFromSnapshotMatches(
+            [(20, "winws")],
+            ownership,
+            (int _, string _, out string? path) => { path = foreignWinws; return WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive; },
+            _ => { zapretFallbackCalls++; return false; });
+        Assert.True(foreignDetected);
+        Assert.Equal(0, zapretFallbackCalls);
+
+        // Protected winws (AccessDeniedUnverified) -> conservative fallback runs and fails closed.
+        var unverifiedConflict = ZapretLegacyServices.HasForeignWinwsFromSnapshotMatches(
+            [(30, "winws")],
+            ownership,
+            (int _, string _, out string? path) => { path = null; return WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified; },
+            _ => { zapretFallbackCalls++; return true; });
+        Assert.True(unverifiedConflict);
+        Assert.Equal(1, zapretFallbackCalls);
+
+        // ConflictingVpnDetector: held-handle path + AccessDeniedUnverified + Win32Exception fallback without duplicate PIDs.
+        var fallbackQueriedNames = new List<string>();
+        var conflicts = ConflictingVpnDetector.DetectBySnapshotMatches(
+            [
+                ("openvpn", 100),   // accessible, verified with held handle
+                ("openvpn", 101),   // protected -> AccessDeniedUnverified -> must trigger fallback
+                ("wireguard", 102), // Win32Exception during probe -> must ALSO trigger fallback (not skipped!)
+                ("xraycore", 103),  // recycled PID -> NotMatchingOrGone -> skipped
+            ],
+            "ConflictingVpnDetector",
+            logger: null,
+            inspectProcess: (int pid, string _, out string? path) =>
+            {
+                if (pid == 100) { path = @"C:\Program Files\OpenVPN\bin\openvpn.exe"; return WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive; }
+                if (pid == 101) { path = null; return WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified; }
+                if (pid == 102) throw new Win32Exception(5);
+                path = null;
+                return WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone;
+            },
+            fallbackManaged: (names, _, _, matches, seenPids) =>
+            {
+                fallbackQueriedNames.AddRange(names);
+                // Simulate managed Process.GetProcessesByName returning BOTH PID 100 (already seen) and PID 101 for openvpn,
+                // plus PID 102 for wireguard. seenPids must prevent duplicating PID 100!
+                foreach (var n in names)
+                {
+                    if (n.Equals("openvpn", StringComparison.OrdinalIgnoreCase))
+                    {
+                        foreach (var candidatePid in new[] { 100, 101 })
+                            if (seenPids == null || seenPids.Add(candidatePid))
+                                matches.Add(new ConflictingVpnDetector.ConflictingProcessInfo(n, candidatePid, ""));
+                    }
+                    else if (n.Equals("wireguard", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (seenPids == null || seenPids.Add(102))
+                            matches.Add(new ConflictingVpnDetector.ConflictingProcessInfo(n, 102, ""));
+                    }
+                }
+            });
+
+        Assert.Equal(2, fallbackQueriedNames.Count);
+        Assert.Contains("openvpn", fallbackQueriedNames, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains("wireguard", fallbackQueriedNames, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(3, conflicts.Count);
+        Assert.Single(conflicts, c => c.Pid == 100 && c.FullPath == @"C:\Program Files\OpenVPN\bin\openvpn.exe");
+        Assert.Single(conflicts, c => c.Pid == 101 && c.ProcessName == "openvpn");
+        Assert.Single(conflicts, c => c.Pid == 102 && c.ProcessName == "wireguard");
+        Assert.DoesNotContain(conflicts, c => c.Pid == 103);
     }
 
     [Fact]

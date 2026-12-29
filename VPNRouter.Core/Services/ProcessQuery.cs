@@ -26,7 +26,7 @@ public static class ProcessQuery
 
         if (_lastKnownAlivePids.TryGetValue(processName, out var lastPid) && lastPid != excludedPid)
         {
-            if (WindowsProcessSnapshot.VerifyPidIdentity(lastPid, processName) == WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive)
+            if (WindowsProcessSnapshot.InspectLiveProcess(lastPid, processName, out _) == WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive)
                 return true;
             _lastKnownAlivePids.TryRemove(processName, out _);
         }
@@ -39,7 +39,7 @@ public static class ProcessQuery
                 {
                     if (entry.Pid <= 0 || entry.Pid == excludedPid || !WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, processName))
                         return true;
-                    var check = WindowsProcessSnapshot.VerifyPidIdentity(entry.Pid, processName);
+                    var check = WindowsProcessSnapshot.InspectLiveProcess(entry.Pid, processName, out _);
                     if (check == WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive)
                     {
                         _lastKnownAlivePids[processName] = entry.Pid;
@@ -59,10 +59,17 @@ public static class ProcessQuery
                     return false;
                 }
                 // Fall through to Process.GetProcessesByName when a candidate's live identity
-                // could not be verified by PID (preserves blockOnQueryFailure semantics without
-                // falsely blaming an unrelated recycled PID).
+                // could not be verified with minimal query rights (preserves blockOnQueryFailure
+                // semantics without falsely blaming an unrelated recycled PID).
             }
         }
+
+        return AnyAliveManaged(processName, excludedPid, blockOnQueryFailure);
+    }
+
+    private static bool AnyAliveManaged(string processName, int? excludedPid, bool blockOnQueryFailure)
+    {
+        if (string.IsNullOrWhiteSpace(processName)) return false;
 
         Process[]? procs = null;
         try
@@ -109,7 +116,7 @@ public static class ProcessQuery
 
                 if (!first && WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, firstName))
                 {
-                    var check = WindowsProcessSnapshot.VerifyPidIdentity(entry.Pid, firstName);
+                    var check = WindowsProcessSnapshot.InspectLiveProcess(entry.Pid, firstName, out _);
                     if (check == WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive)
                     {
                         _lastKnownAlivePids[firstName] = entry.Pid;
@@ -122,7 +129,7 @@ public static class ProcessQuery
                 }
                 if (!second && WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, secondName))
                 {
-                    var check = WindowsProcessSnapshot.VerifyPidIdentity(entry.Pid, secondName);
+                    var check = WindowsProcessSnapshot.InspectLiveProcess(entry.Pid, secondName, out _);
                     if (check == WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive)
                     {
                         _lastKnownAlivePids[secondName] = entry.Pid;
@@ -139,17 +146,19 @@ public static class ProcessQuery
             if (!first)
             {
                 _lastKnownAlivePids.TryRemove(firstName, out _);
-                if (firstUnverified) first = AnyAlive(firstName);
+                if (firstUnverified) first = AnyAliveManaged(firstName, excludedPid: null, blockOnQueryFailure: false);
             }
             if (!second)
             {
                 _lastKnownAlivePids.TryRemove(secondName, out _);
-                if (secondUnverified) second = AnyAlive(secondName);
+                if (secondUnverified) second = AnyAliveManaged(secondName, excludedPid: null, blockOnQueryFailure: false);
             }
             return (first, second);
         }
 
-        return (first || AnyAlive(firstName), second || AnyAlive(secondName));
+        return (
+            first || AnyAliveManaged(firstName, excludedPid: null, blockOnQueryFailure: false),
+            second || AnyAliveManaged(secondName, excludedPid: null, blockOnQueryFailure: false));
     }
 
     internal static (bool Matched, int MatchedPid, bool SawUnverified) EvaluateSnapshotCandidates(
@@ -176,7 +185,7 @@ public static class ProcessQuery
     {
         if (!_lastKnownAlivePids.TryGetValue(processName, out var lastPid))
             return false;
-        if (WindowsProcessSnapshot.VerifyPidIdentity(lastPid, processName) == WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive)
+        if (WindowsProcessSnapshot.InspectLiveProcess(lastPid, processName, out _) == WindowsProcessSnapshot.ProcessIdentityCheck.MatchedAlive)
             return true;
         _lastKnownAlivePids.TryRemove(processName, out _);
         return false;
