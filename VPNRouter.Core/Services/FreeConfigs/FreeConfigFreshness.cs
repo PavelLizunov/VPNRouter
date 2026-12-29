@@ -92,6 +92,18 @@ public static class FreeConfigFreshness
                 LastError = entry.LastError,
             };
         }
+
+        internal void ApplyTo(FreeConfigEntry entry)
+        {
+            entry.Status = Status;
+            entry.LastVerifyFailedAt = LastVerifyFailedAt;
+            entry.BandwidthTestedAt = BandwidthTestedAt;
+            entry.LastError = LastError;
+            entry.LastDeepVerifyAt = LastDeepVerifyAt;
+            entry.LatencyMs = LatencyMs;
+            entry.MeasuredBandwidthMbps = MeasuredBandwidthMbps;
+            entry.LastTestedAt = LastTestedAt;
+        }
     }
 
     public static void MergeRecheckResult(
@@ -125,15 +137,7 @@ public static class FreeConfigFreshness
 
     public static void RestorePriorState(FreeConfigEntry entry, in RecheckSnapshot prior)
     {
-        if (entry == null) return;
-        entry.Status = prior.Status;
-        entry.LastVerifyFailedAt = prior.LastVerifyFailedAt;
-        entry.BandwidthTestedAt = prior.BandwidthTestedAt;
-        entry.LastError = prior.LastError;
-        entry.LastDeepVerifyAt = prior.LastDeepVerifyAt;
-        entry.LatencyMs = prior.LatencyMs;
-        entry.MeasuredBandwidthMbps = prior.MeasuredBandwidthMbps;
-        entry.LastTestedAt = prior.LastTestedAt;
+        if (entry != null) prior.ApplyTo(entry);
     }
 }
 

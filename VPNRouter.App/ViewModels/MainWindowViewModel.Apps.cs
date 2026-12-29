@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using VPNRouter.Core.Services;
 
 namespace VPNRouter.App.ViewModels;
 
@@ -108,55 +109,36 @@ public partial class MainWindowViewModel
         MarkRoutingSettingsChanged();
     }
 
-    internal bool IsAppCheckedInCurrentMode(string processName)
-    {
-        if (string.IsNullOrEmpty(processName)) return false;
-        var list = GetActiveAppList();
-        if (list == null) return false;
-        return list.Any(p =>
-            string.Equals(p, processName, StringComparison.OrdinalIgnoreCase));
-    }
+    private List<string>? _pendingInclude;
+    private HashSet<string>? _addedDuringRecovery;
+
+    private List<string>? PendingInclude =>
+        !_settings.App.RoutingAppsIncludeInitialized && _settings.App.RoutingAppsInclude is not { Count: > 0 }
+            ? _pendingInclude : null;
+
+    private List<string> IncludeEditorList => PendingInclude ?? (_settings.App.RoutingAppsInclude ??= []);
+
+    internal bool IsAppCheckedInCurrentMode(string processName) =>
+        string.Equals(_settings.App.RoutingAppsMode, "exclude", StringComparison.OrdinalIgnoreCase)
+            ? IsAppCheckedInExcludeList(processName)
+            : IsAppCheckedInIncludeList(processName);
 
     internal void SetAppCheckedInCurrentMode(string processName, bool isChecked)
     {
-        if (string.IsNullOrEmpty(processName)) return;
-        if (!string.Equals(_settings.App.RoutingAppsMode, "exclude", StringComparison.OrdinalIgnoreCase))
-            _settings.App.RoutingAppsIncludeInitialized = true;
-        var list = GetActiveAppList();
-        if (list == null) return;
-
-        var existing = list.FirstOrDefault(p =>
-            string.Equals(p, processName, StringComparison.OrdinalIgnoreCase));
-
-        if (isChecked)
-        {
-            if (existing != null) return;
-            list.Add(processName);
-        }
+        if (string.Equals(_settings.App.RoutingAppsMode, "exclude", StringComparison.OrdinalIgnoreCase))
+            SetAppCheckedInExcludeList(processName, isChecked);
         else
-        {
-            if (existing == null) return;
-            list.Remove(existing);
-        }
-
-        if (_isLoadingUI || IsBatchUpdating) return;
-
-        try { SaveSettings(); }
-        catch (Exception ex)
-        {
-            _logger.Warning(ex, "[VM] SaveSettings on per-app mode-aware toggle failed");
-        }
-        MarkRoutingSettingsChanged();
+            SetAppCheckedInIncludeList(processName, isChecked);
     }
 
     internal bool IsAppCheckedInIncludeList(string processName) =>
-        IsAppCheckedInList(_settings.App.RoutingAppsInclude, processName);
+        IsAppCheckedInList(IncludeEditorList, processName);
 
     internal bool IsAppCheckedInExcludeList(string processName) =>
         IsAppCheckedInList(_settings.App.RoutingAppsExclude, processName);
 
     internal void SetAppCheckedInIncludeList(string processName, bool isChecked) =>
-        SetAppCheckedInList(_settings.App.RoutingAppsInclude ??= new List<string>(), processName, isChecked, isIncludeList: true);
+        SetAppCheckedInList(IncludeEditorList, processName, isChecked, isIncludeList: true);
 
     internal void SetAppCheckedInExcludeList(string processName, bool isChecked) =>
         SetAppCheckedInList(_settings.App.RoutingAppsExclude ??= new List<string>(), processName, isChecked, isIncludeList: false);
@@ -170,7 +152,7 @@ public partial class MainWindowViewModel
     private void SetAppCheckedInList(List<string> list, string processName, bool isChecked, bool isIncludeList)
     {
         if (string.IsNullOrEmpty(processName)) return;
-        if (isIncludeList) _settings.App.RoutingAppsIncludeInitialized = true;
+        if (isIncludeList && list != _pendingInclude) _settings.App.RoutingAppsIncludeInitialized = true;
         var existing = list.FirstOrDefault(p =>
             string.Equals(p, processName, StringComparison.OrdinalIgnoreCase));
 
@@ -185,6 +167,15 @@ public partial class MainWindowViewModel
             list.RemoveAll(name => string.Equals(name, processName, StringComparison.OrdinalIgnoreCase));
         }
 
+        if (isIncludeList)
+        {
+            UpdateUnavailableProfileExclusion(processName, isChecked);
+            if (isChecked && !_profileCatalogComplete)
+                (_addedDuringRecovery ??= new(StringComparer.OrdinalIgnoreCase)).Add(processName);
+            else if (!isChecked)
+                _addedDuringRecovery?.Remove(processName);
+        }
+
         if (_isLoadingUI || IsBatchUpdating) return;
 
         try { SaveSettings(); }
@@ -197,20 +188,22 @@ public partial class MainWindowViewModel
         if (editsActiveList) MarkRoutingSettingsChanged();
     }
 
-    private List<string>? GetActiveAppList()
+    private void UpdateUnavailableProfileExclusion(string processName, bool include, bool newBypassMember = false)
     {
-        if (_settings?.App == null) return null;
-        var isExclude = string.Equals(
-            _settings.App.RoutingAppsMode, "exclude",
-            StringComparison.OrdinalIgnoreCase);
-
-        if (isExclude)
-        {
-            return _settings.App.RoutingAppsExclude
-                ??= new List<string>();
-        }
-        return _settings.App.RoutingAppsInclude
-            ??= new List<string>();
+        // A complete editor rebuilds all profile exclusions on save. Without
+        // it, keep the disconnect guard in sync for just the edited process.
+        if (_profileCatalogComplete && HasDefaultAppGroups) return;
+        // Removing an inactive include must not turn off protection in bypass mode.
+        // A new bypass-only row must not extend an existing VPN category either.
+        if (!include && !newBypassMember && PendingInclude == null &&
+            string.Equals(_settings.App.RoutingAppsMode, "exclude", StringComparison.OrdinalIgnoreCase)) return;
+        var name = VpnEngine.StripExeSuffix(processName);
+        bool Matches(string other) => !string.IsNullOrWhiteSpace(other) &&
+            VpnEngine.StripExeSuffix(other).Equals(name, StringComparison.OrdinalIgnoreCase);
+        var excluded = _settings.ExcludedApps ??= [];
+        excluded.RemoveAll(Matches);
+        if (!include && !IncludeEditorList.Exists(Matches))
+            excluded.Add(processName);
     }
 
     private int _batchUpdateDepth;

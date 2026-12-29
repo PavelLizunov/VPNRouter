@@ -239,6 +239,44 @@ public sealed class CacheRecoveryTests
     }
 
     [Fact]
+    public async Task FreeConfigCache_NullRow_PreservesOtherSavedEntriesAndLegacyRecheck()
+    {
+        using var dir = new DirectoryFixture();
+        var path = dir.PathFor("free_configs.json");
+        File.WriteAllText(path, """
+            {"schema_version":1,"Configs":[null,{"Id":"kept","LastDeepVerifyAt":"2026-01-01T00:00:00Z","LatencyMs":26}]}
+            """);
+        var cache = new FreeConfigCache(NullLogger(), path);
+        foreach (var result in new[] { cache.Load(), await cache.LoadAsync(TestContext.Current.CancellationToken) })
+        {
+            var entry = Assert.Single(result.Configs);
+            Assert.Equal("kept", entry.Id);
+            Assert.Null(entry.LastDeepVerifyAt);
+            Assert.Equal(0, entry.LatencyMs);
+        }
+    }
+
+    [Fact]
+    public void FreeConfigCache_FailedReplace_RemovesOnlyItsOwnTemporaryFile()
+    {
+        using var dir = new DirectoryFixture();
+        var path = dir.PathFor("free_configs.json");
+        Directory.CreateDirectory(path);
+        var sibling = path + ".tmp.other";
+        File.WriteAllText(sibling, "keep");
+        var cache = new FreeConfigCache(NullLogger(), path);
+        var file = new FreeConfigCache.CacheFile { Configs = { new() { RawUri = "private fixture" } } };
+
+        cache.Save(file);
+
+        Assert.Equal("keep", File.ReadAllText(sibling));
+        Assert.Equal(sibling, Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!, "*.tmp.*")));
+        Directory.Delete(path);
+        cache.Save(file);
+        Assert.Equal("private fixture", Assert.Single(cache.Load().Configs).RawUri);
+    }
+
+    [Fact]
     public void FreeConfigCache_Load_OnTruncatedJson_QuarantinesAndReturnsEmpty()
     {
         using var dir = new DirectoryFixture();

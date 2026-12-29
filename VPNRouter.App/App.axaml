@@ -16,8 +16,6 @@
                 <ResourceInclude Source="avares://VPNRouter.App/Styles/ButtonRoles.axaml"/>
                 <ResourceInclude Source="avares://VPNRouter.App/Styles/ControlRoles.axaml"/>
             </ResourceDictionary.MergedDictionaries>
-
-            <FontFamily x:Key="EmojiFlagFont">avares://VPNRouter.App/Assets/Fonts/Twemoji.Mozilla.ttf#Twemoji Mozilla</FontFamily>
         </ResourceDictionary>
     </Application.Resources>
 

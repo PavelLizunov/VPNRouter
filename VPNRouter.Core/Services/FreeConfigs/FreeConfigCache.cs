@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Serilog;
+using VPNRouter.Core.Json;
 
 namespace VPNRouter.Core.Services.FreeConfigs;
 
@@ -8,6 +9,8 @@ public sealed class FreeConfigCache
 {
     public const int CurrentSchemaVersion = 2;
     private const int MinimumReadableSchemaVersion = 1;
+    private static readonly AppJsonContext CompactJson = new(
+        new JsonSerializerOptions(AppJsonContext.Default.Options) { WriteIndented = false });
 
     private readonly string _path;
     private readonly ILogger _logger;
@@ -35,12 +38,39 @@ public sealed class FreeConfigCache
         public List<FreeConfigEntry> Configs { get; set; } = new();
     }
 
-    public CacheFile Load()
+    public CacheFile Load() => ReadCache().Value ?? new CacheFile();
+
+    internal CacheLoadResult<CacheFile> ReadCache()
     {
         _ioLock.Wait();
         try
         {
-            return LoadInternal();
+            // The required schema field lets valid caches take a single UTF-8 pass.
+            // Keep the existing recovery path for legacy encodings and bad data.
+            try
+            {
+                using var stream = File.OpenRead(_path);
+                var file = JsonSerializer.Deserialize(stream, AppJsonContext.Default.CacheFile);
+                if (file?.Configs != null && file.SchemaVersion >= MinimumReadableSchemaVersion)
+                {
+                    NormalizeCachedResults(file);
+                    return new(file, RecoveryReason.Success);
+                }
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return new(null, RecoveryReason.NotFound);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.Warning("FreeConfigCache: read failed: {Type}", ex.GetType().Name);
+                return new(null, RecoveryReason.IoError);
+            }
+            catch (JsonException ex)
+            {
+                _logger.Warning("FreeConfigCache: stream load failed, falling back to recovery: {Type}", ex.GetType().Name);
+            }
+            return LoadWithRecovery();
         }
         finally
         {
@@ -68,7 +98,7 @@ public sealed class FreeConfigCache
 
                 var file = await JsonSerializer.DeserializeAsync(
                     stream,
-                    VPNRouter.Core.Json.AppJsonContext.Default.CacheFile,
+                    AppJsonContext.Default.CacheFile,
                     ct).ConfigureAwait(false);
 
                 if (file?.Configs != null && file.SchemaVersion >= MinimumReadableSchemaVersion)
@@ -77,12 +107,14 @@ public sealed class FreeConfigCache
                     return file;
                 }
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 _logger.Warning("FreeConfigCache: async stream load failed, falling back to recovery: {err}", ex.Message);
             }
 
-            return LoadInternal();
+            ct.ThrowIfCancellationRequested();
+            return LoadWithRecovery().Value ?? new CacheFile();
         }
         finally
         {
@@ -90,26 +122,23 @@ public sealed class FreeConfigCache
         }
     }
 
-    private CacheFile LoadInternal()
+    private CacheLoadResult<CacheFile> LoadWithRecovery()
     {
         var result = CacheRecovery.LoadOrRecover<CacheFile>(
             _path,
             MinimumReadableSchemaVersion,
-            json => JsonSerializer.Deserialize(json, VPNRouter.Core.Json.AppJsonContext.Default.CacheFile),
+            json => JsonSerializer.Deserialize(json, AppJsonContext.Default.CacheFile),
             cf => cf.Configs is not null,
             _logger);
 
-        if (result.Loaded)
-        {
-            NormalizeCachedResults(result.Value!);
-            return result.Value!;
-        }
-
-        return new CacheFile();
+        if (result.Loaded) NormalizeCachedResults(result.Value!);
+        return result;
     }
 
     private static void NormalizeCachedResults(CacheFile file)
     {
+        // A null array item must not prevent the rest of a saved list from loading.
+        file.Configs.RemoveAll(static item => item is null);
         const int ImplausibleThresholdMs = 5;
         foreach (var entry in file.Configs)
         {
@@ -142,9 +171,12 @@ public sealed class FreeConfigCache
         }
     }
 
-    public void Save(CacheFile file)
+    public void Save(CacheFile file) => TrySave(file);
+
+    internal bool TrySave(CacheFile file)
     {
         _ioLock.Wait();
+        string? pending = null;
         try
         {
             file.SchemaVersion = CurrentSchemaVersion;
@@ -152,23 +184,34 @@ public sealed class FreeConfigCache
             var tmp = $"{_path}.tmp.{Guid.NewGuid():N}";
             using (var stream = new FileStream(
                 tmp,
-                FileMode.Create,
+                FileMode.CreateNew,
                 FileAccess.Write,
                 FileShare.None,
                 bufferSize: 8192))
             {
-                JsonSerializer.Serialize(stream, file, VPNRouter.Core.Json.AppJsonContext.Default.CacheFile);
-                stream.Flush();
+                pending = tmp;
+                JsonSerializer.Serialize(stream, file, CompactJson.CacheFile);
             }
             File.Move(tmp, _path, overwrite: true);
+            pending = null;
+            return true;
         }
         catch (Exception ex)
         {
             _logger.Warning("FreeConfigCache: save failed: {err}", ex.Message);
+            return false;
         }
         finally
         {
-            _ioLock.Release();
+            try
+            {
+                if (pending != null) File.Delete(pending);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning("FreeConfigCache: temporary file cleanup failed: {Type}", ex.GetType().Name);
+            }
+            finally { _ioLock.Release(); }
         }
     }
 

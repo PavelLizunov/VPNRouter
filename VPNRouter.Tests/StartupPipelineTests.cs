@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json;
+using Avalonia.Headless.XUnit;
 using Serilog;
+using VPNRouter.App.ViewModels;
 using VPNRouter.Core;
 using VPNRouter.Core.Interfaces;
 using VPNRouter.Core.Models;
@@ -571,6 +574,445 @@ public sealed class StartupPipelineTests : IDisposable
         Assert.Null(host.SetHealth);
     }
 
+    [AvaloniaTheory]
+    [InlineData("same-file")]
+    [InlineData("preferred")]
+    [InlineData("bare-name")]
+    [InlineData("pattern")]
+    [InlineData("empty-extra")]
+    [InlineData("scan-error")]
+    public async Task IncompleteCatalog_RuntimeKeepsCheckedAppsInRoutesAndGuard(string source)
+    {
+        SafeMode.Enabled = false;
+        var settings = BuildBaseSettings();
+        _store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(_store);
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var catalog = Path.Combine(folder.FullName, "default.json");
+            var preferred = Path.Combine(folder.FullName, "preferred.json");
+            const string discord = """{"name":"Discord_Privacy","block_on_vpn_fail":true,"processes":[{"name":"Discord.exe"}]}""";
+            var tools = source == "pattern"
+                ? """{"name":"Virtualization","processes":[{"name":"VirtualBox.exe","scan_patterns":["skip.exe","telegram.exe"]},{"name":"Skip.exe"}]}"""
+                : """{"name":"Virtualization","processes":[{"name":"VirtualBox.exe"},{"name":"Skip.exe"}]}""";
+            if (source == "empty-extra")
+            {
+                tools = """{"name":"Virtualization","processes":[]}""";
+                settings.CustomGroupApps["Virtualization"] = ["VirtualBox.exe", "Skip.exe"];
+            }
+            const string chat = """{"name":"Messengers","processes":[{"name":"Telegram.exe"},null]}""";
+            File.WriteAllText(catalog, "{\"profiles\":[" + discord + "," + tools + "," + chat + "]}");
+            const string overrides = """
+                {"name":"Messengers","processes":[{"name":"telegram.exe"}]},
+                {"name":"Extra","processes":[{"name":"Extra.exe"}]}
+                """;
+            var preferredDiscord = source == "bare-name" ? discord.Replace("Discord.exe", "discord") : discord;
+            File.WriteAllText(preferred, "{\"profiles\":[" + preferredDiscord + "," + overrides + "]}");
+            var usePreferred = source is "preferred" or "bare-name" or "empty-extra";
+            settings.ProfileSources = [new() { Type = "local", Path = usePreferred ? preferred : catalog }];
+            settings.ActiveProfile = "Discord_Privacy,Virtualization,Messengers,Extra";
+            settings.App.RoutingAppsInclude = [];
+            settings.App.RoutingAppsIncludeInitialized = false;
+            settings.ExcludedApps = ["Skip.exe"];
+            vm.LoadAppGroups(catalog, null);
+            var submitted = vm.CaptureConnectionSettings();
+            submitted.Vless.Servers = [MakeServer("main", "192.0.2.1")];
+            submitted.Vless.ActiveServer = "main";
+            var host = new TestStartupHost { Scanner = source == "scan-error" ? new FailedScan() : new ProcessScanner() };
+            var result = await new StartupPipeline(host, _store).ExecuteAsync(
+                new StartupContext(submitted, StartupMode.HotReload), TestContext.Current.CancellationToken);
+            Assert.True(result.Profile!.BlockOnVpnFail);
+            foreach (var names in new[] { host.ScanResultRecorded!.ProcessNames, RouteProcessNames(result.ConfigJson!, "proxy") })
+            {
+                var apps = names.Select(VpnEngine.StripExeSuffix).ToList();
+                Assert.Contains("Discord", apps);
+                Assert.Contains("VirtualBox", apps);
+                Assert.DoesNotContain("Skip", apps, StringComparer.OrdinalIgnoreCase);
+                Assert.Contains("Telegram", apps);
+                if (usePreferred) Assert.Contains("Extra", apps);
+            }
+            var first = vm.AppGroups.Single(g => g.Name == "Virtualization").Apps[0];
+            Assert.True(first.IsChecked);
+            Assert.Equal(source == "empty-extra", first.IsCustom);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, "Steam.exe")]
+    [InlineData(true, "Steam.exe")]
+    [InlineData(false, "Discord.exe")]
+    [InlineData(false, "Discord")]
+    [InlineData(false, "discord.exe")]
+    public async Task IncompleteCatalog_RuntimeProtectsAnIndividualSelectionAfterReload(bool keepOtherGroup, string? bypass)
+    {
+        SafeMode.Enabled = false;
+        var settings = BuildBaseSettings();
+        _store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(_store);
+        var catalog = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(catalog, """
+                {"profiles":[
+                    {"name":"Discord_Privacy","block_on_vpn_fail":true,"processes":[{"name":"Discord.exe","include_children":false},{"name":"Other.exe"}]},
+                    {"name":"Tools","processes":[{"name":"Tool.exe"}]}
+                ]}
+                """);
+            settings.ProfileSources = [new() { Type = "local", Path = catalog }];
+            settings.ActiveProfile = keepOtherGroup ? "Discord_Privacy,Tools" : "Discord_Privacy";
+            settings.App.RoutingAppsInclude = [];
+            settings.App.RoutingAppsIncludeInitialized = false;
+            vm.LoadAppGroups(catalog, null);
+            var group = vm.AppGroups.Single(g => g.Name == "Discord_Privacy");
+            group.ClearAllCommand.Execute(null);
+            group.Apps[0].IsChecked = true;
+            vm.LoadAppGroups(catalog, null);
+            if (bypass != null)
+            {
+                settings.App.RoutingAppsExclude = [bypass];
+                vm.RoutingAppsMode = "exclude";
+            }
+            var submitted = vm.CaptureConnectionSettings();
+            Assert.Equal(keepOtherGroup ? "Tools" : "", submitted.ActiveProfile);
+            submitted.Vless.Servers = [MakeServer("main", "192.0.2.1")];
+            submitted.Vless.ActiveServer = "main";
+            var host = new TestStartupHost { Scanner = Core.Platform.PlatformServices.CreateProcessScanner() };
+            var result = await new StartupPipeline(host, _store).ExecuteAsync(
+                new StartupContext(submitted, StartupMode.HotReload), TestContext.Current.CancellationToken);
+            var protect = bypass != (OperatingSystem.IsWindows() ? "Discord.exe" : "Discord");
+            Assert.Equal(protect, result.Profile!.BlockOnVpnFail);
+            var scanned = host.ScanResultRecorded!.ProcessNames.Select(VpnEngine.StripExeSuffix).ToList();
+            Assert.Equal(protect, scanned.Contains("Discord"));
+            Assert.DoesNotContain("Other", scanned);
+            Assert.Equal(keepOtherGroup, scanned.Contains("Tool"));
+            Assert.Contains("Discord", submitted.App.RoutingAppsInclude.Select(VpnEngine.StripExeSuffix));
+            if (bypass != null)
+            {
+                Assert.Equal(bypass, Assert.Single(submitted.App.RoutingAppsExclude));
+                Assert.Contains(bypass, RouteProcessNames(result.ConfigJson!, "direct"));
+                Assert.DoesNotContain(bypass, host.ScanResultRecorded.ProcessNames);
+            }
+            else
+            {
+                var apps = RouteProcessNames(result.ConfigJson!, "proxy").Select(VpnEngine.StripExeSuffix).ToList();
+                Assert.Contains("Discord", apps);
+                Assert.DoesNotContain("Other", apps);
+                Assert.Equal(keepOtherGroup, apps.Contains("Tool"));
+            }
+        }
+        finally { File.Delete(catalog); }
+    }
+
+    [Theory]
+    [InlineData("Discord.exe", false)]
+    [InlineData("discord.exe", false)]
+    [InlineData("DiscordPTB.exe", false)]
+    [InlineData("Discord.exe", true)]
+    [InlineData("discord.exe", true)]
+    public async Task IncompleteCatalog_RuntimeBypassesOnlyTheExactProcess(string direct, bool scanFailed)
+    {
+        SafeMode.Enabled = false;
+        var settings = BuildBaseSettings();
+        var catalog = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(catalog, """
+                {"profiles":[{"name":"Discord_Privacy","block_on_vpn_fail":true,
+                  "processes":[{"name":"Discord.exe","include_children":true,
+                    "scan_patterns":["Discord*.exe","DiscordPTB.exe","DiscordCanary.exe","discord.exe"]}]}]}
+                """);
+            settings.ProfileSources = [new() { Type = "local", Path = catalog }];
+            settings.ActiveProfile = "Discord_Privacy";
+            settings.App.RoutingAppsMode = "exclude";
+            settings.App.RoutingAppsIncludeInitialized = true;
+            settings.App.RoutingAppsInclude = ["Discord.exe"];
+            var suffix = scanFailed && !OperatingSystem.IsWindows() ? "" : ".exe";
+            if (suffix.Length == 0) direct = VpnEngine.StripExeSuffix(direct);
+            settings.App.RoutingAppsExclude = [direct];
+            settings.Vless.Servers = [MakeServer("main", "192.0.2.1")];
+            settings.Vless.ActiveServer = "main";
+            var host = new TestStartupHost { Scanner = scanFailed ? new FailedScan() : new ProcessScanner() };
+            var result = await new StartupPipeline(host, _store).ExecuteAsync(
+                new StartupContext(settings, StartupMode.HotReload), TestContext.Current.CancellationToken);
+            Assert.True(result.Profile!.BlockOnVpnFail);
+            Assert.Equal("Discord.exe", Assert.Single(settings.App.RoutingAppsInclude));
+            Assert.Equal(direct, Assert.Single(settings.App.RoutingAppsExclude));
+            var routes = RouteProcessNames(result.ConfigJson!, "direct");
+            Assert.Contains(direct, routes);
+            void CheckGuard(List<string> names)
+            {
+                var canonical = "Discord" + suffix;
+                var main = Assert.Single(names, n => n.Equals(canonical, StringComparison.OrdinalIgnoreCase));
+                Assert.Equal(direct == canonical ? "discord" + suffix : canonical, main);
+                foreach (var app in new[] { "Discord", "DiscordPTB", "DiscordCanary" })
+                {
+                    var process = app + suffix;
+                    Assert.Equal(process == direct, routes.Contains(process));
+                    Assert.Equal(process != direct, names.Contains(process));
+                }
+            }
+            CheckGuard(host.ScanResultRecorded!.ProcessNames);
+            if (!scanFailed) CheckGuard(host.Scanner.ScanForProfile(result.Profile).ProcessNames);
+        }
+        finally { File.Delete(catalog); }
+    }
+
+    [Theory]
+    [InlineData(false, "steam")]
+    [InlineData(false, "Discord")]
+    [InlineData(false, "DiscordPTB")]
+    [InlineData(false, "steam", true)]
+    [InlineData(true, "steam")]
+    [InlineData(true, "firefox")]
+    [InlineData(true, "steam", true)]
+    public async Task IncompleteCatalog_RuntimePreservesBypassDiscovery(
+        bool activeGroups, string bypass, bool scanFailed = false)
+    {
+        SafeMode.Enabled = false;
+        var settings = BuildBaseSettings();
+        var catalog = Path.GetTempFileName();
+        string ProcessName(string name) => OperatingSystem.IsWindows() ? name + ".exe" : name;
+        try
+        {
+            File.WriteAllText(catalog, """
+                {"profiles":[
+                    {"name":"Discord_Privacy","block_on_vpn_fail":true,"processes":[
+                        {"name":"Discord.exe","include_children":true,"scan_patterns":["Discord*.exe","DiscordPTB.exe","DiscordCanary.exe"]},
+                        {"name":"Other.exe"}]},
+                    {"name":"Browsers","processes":[{"name":"firefox.exe"},{"name":"tor.exe","scan_patterns":["tor.exe","firefox.exe"]}]}
+                ]}
+                """);
+            settings.ProfileSources = [new() { Type = "local", Path = catalog }];
+            settings.ActiveProfile = activeGroups ? "Discord_Privacy,Browsers" : "";
+            settings.App.RoutingAppsMode = "exclude";
+            settings.App.RoutingAppsIncludeInitialized = true;
+            settings.App.RoutingAppsInclude = [ProcessName("Discord")];
+            if (activeGroups) settings.App.RoutingAppsInclude.Add(ProcessName("tor"));
+            settings.ExcludedApps = activeGroups ? [ProcessName("firefox"), ProcessName("Other")] : [];
+            settings.App.RoutingAppsExclude = [ProcessName(bypass)];
+            settings.Vless.Servers = [MakeServer("main", "192.0.2.1")];
+            settings.Vless.ActiveServer = "main";
+            var scanner = Core.Platform.PlatformServices.CreateProcessScanner();
+            var host = new TestStartupHost { Scanner = scanFailed ? new FailedScan() : scanner };
+            var result = await new StartupPipeline(host, _store).ExecuteAsync(
+                new StartupContext(settings, StartupMode.HotReload), TestContext.Current.CancellationToken);
+            Assert.True(result.Profile!.BlockOnVpnFail);
+            var routes = RouteProcessNames(result.ConfigJson!, "direct");
+            Assert.Contains(ProcessName(bypass), routes);
+            foreach (var names in new[] { host.ScanResultRecorded!.ProcessNames, scanner.ScanForProfile(result.Profile).ProcessNames })
+            {
+                foreach (var app in new[] { "Discord", "DiscordPTB", "DiscordCanary", "firefox", "tor" })
+                {
+                    var viaVpn = app != bypass && (activeGroups || app.StartsWith("Discord", StringComparison.Ordinal));
+                    Assert.Equal(app == bypass, routes.Contains(ProcessName(app)));
+                    Assert.Equal(viaVpn, names.Contains(ProcessName(app)));
+                }
+                Assert.DoesNotContain(ProcessName("Other"), names);
+            }
+            Assert.True(Assert.Single(result.Profile.Processes, r => VpnEngine.StripExeSuffix(r.Name) == "Discord").IncludeChildren);
+        }
+        finally { File.Delete(catalog); }
+    }
+
+    [Theory]
+    [InlineData(false, true, true, "fixturechat")]
+    [InlineData(false, false, true, "fixturechat")]
+    [InlineData(false, false, false, "fixturechat")]
+    [InlineData(false, false, true, "FixtureChat")]
+    [InlineData(true, false, true, "FixtureChat")]
+    [InlineData(true, false, false, "fixturechat")]
+    public void IncompleteCatalog_RuntimeRetainsExactNamesForLateLaunch(
+        bool active, bool customCopy, bool dynamicRule, string bypass)
+    {
+        var settings = BuildBaseSettings();
+        var suffix = OperatingSystem.IsWindows() ? ".exe" : "";
+        var declared = "FixtureChat" + suffix;
+        var entered = "fixturechat" + suffix;
+        var direct = bypass + suffix;
+        var group = new Profile
+        {
+            Name = "Chat", BlockOnVpnFail = true,
+            Processes = [new()
+            {
+                Name = "FixtureChat.exe", IncludeChildren = dynamicRule,
+                ScanPatterns = dynamicRule ? ["FixtureChat*.exe", "FixtureChatPTB.exe"] : []
+            }]
+        };
+        var profile = active ? group : new Profile { Name = "SelectedApps" };
+        if (customCopy) profile.Processes.Add(new ProcessRule { Name = entered, ScanPatterns = [entered] });
+        settings.ActiveProfile = active ? group.Name : "";
+        settings.App.RoutingAppsMode = "exclude";
+        settings.App.RoutingAppsIncludeInitialized = true;
+        settings.App.RoutingAppsInclude = [entered];
+        settings.App.RoutingAppsExclude = [direct];
+        VpnEngine.ApplyProcessSelection(profile, new ProfileCollection { Profiles = [group] }, settings, false);
+
+        Assert.True(profile.BlockOnVpnFail);
+        Assert.Equal(direct, Assert.Single(ConfigGenerator.ResolveEffectiveAppProcesses([], settings)));
+        var scanner = Core.Platform.PlatformServices.CreateProcessScanner();
+        foreach (var scan in new[] { ProcessScanner.ConfiguredNames(profile), scanner.ScanForProfile(profile) })
+        {
+            Assert.DoesNotContain(direct, scan.ProcessNames);
+            Assert.Contains(direct == declared ? entered : declared, scan.ProcessNames);
+            Assert.Equal(dynamicRule, scan.ProcessNames.Contains("FixtureChatPTB" + suffix));
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("manual", true)]
+    [InlineData("saved-bypass", true)]
+    [InlineData("single-row", true)]
+    [InlineData("named-policy", false)]
+    [InlineData("unprotected", false)]
+    [InlineData("clear", false)]
+    public async Task IncompleteCatalog_RuntimeFullTunnelKeepsIndividualProtection(string choice, bool protect)
+    {
+        SafeMode.Enabled = false;
+        var settings = BuildBaseSettings();
+        _store.Save(settings, AppPaths.ConfigYamlPath);
+        using var vm = new MainWindowViewModel(_store);
+        var catalog = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(catalog, """
+                {"profiles":[{"name":"Chat","block_on_vpn_fail":true,
+                    "processes":[{"name":"GuardChat.exe"},{"name":"Sibling.exe"}]},
+                    {"name":"Tools","processes":[{"name":"Tool.exe"}]}]}
+                """);
+            settings.ProfileSources = [new() { Type = "local", Path = catalog }];
+            settings.ActiveProfile = choice == "named-policy" ? "Chat,Tools" : "Chat";
+            settings.App.RoutingAppsInclude = [];
+            settings.App.RoutingAppsIncludeInitialized = false;
+            vm.LoadAppGroups(catalog, null);
+            var chat = vm.AppGroups.Single(g => g.Name == "Chat");
+            chat.ClearAllCommand.Execute(null);
+            var name = choice == "unprotected" ? "OtherClient" : choice == "saved-bypass" ? "guardchat" : "GuardChat";
+            vm.SelectedAppGroup = vm.AppGroups.Single(g => g.IsCustomGroup);
+            if (choice == "single-row") chat.Apps[0].IsChecked = true;
+            else if (choice != "clear") vm.AddCustomAppCommand.Execute(name);
+            vm.LoadAppGroups(catalog, null);
+            if (choice is "saved-bypass" or "clear")
+            {
+                vm.RoutingAppsMode = "exclude";
+                vm.SetAppCheckedInExcludeList(name, true);
+            }
+            vm.IsSplitTunnel = false;
+            var submitted = vm.CaptureConnectionSettings();
+            Assert.Equal(choice == "named-policy" ? "Tools" : "", submitted.ActiveProfile);
+            Assert.Equal("full", submitted.App.RoutingMode);
+            submitted.Vless.Servers = [MakeServer("main", "192.0.2.1")];
+            submitted.Vless.ActiveServer = "main";
+            var host = new TestStartupHost { Scanner = Core.Platform.PlatformServices.CreateProcessScanner() };
+            var result = await new StartupPipeline(host, _store).ExecuteAsync(
+                new StartupContext(submitted, StartupMode.HotReload), TestContext.Current.CancellationToken);
+            Assert.Equal(protect, result.Profile!.BlockOnVpnFail);
+            var names = host.ScanResultRecorded!.ProcessNames.Select(VpnEngine.StripExeSuffix).ToList();
+            if (protect) Assert.Contains(name, names);
+            Assert.DoesNotContain("Sibling", names);
+            using var json = JsonDocument.Parse(result.ConfigJson!);
+            Assert.Equal("proxy", json.RootElement.GetProperty("route").GetProperty("final").GetString());
+            Assert.Equal("vpn-dns", json.RootElement.GetProperty("dns").GetProperty("final").GetString());
+            Assert.DoesNotContain("\"process_name\"", result.ConfigJson!);
+        }
+        finally { File.Delete(catalog); }
+    }
+
+    [Theory]
+    [InlineData("full", "same", true)]
+    [InlineData("split", "same", true)]
+    [InlineData("full", "preferred", true)]
+    [InlineData("split", "preferred", true)]
+    [InlineData("full", "repeated-fallback", false)]
+    [InlineData("split", "unrelated", false)]
+    [InlineData("full", "disabled", false)]
+    [InlineData("full", "category-copy", false)]
+    public void IncompleteCatalog_RuntimeKeepsTheManualAppGuard(string mode, string source, bool protect)
+    {
+        var settings = BuildBaseSettings();
+        settings.ActiveProfile = "";
+        settings.App.RoutingMode = mode;
+        settings.App.RoutingAppsIncludeInitialized = true;
+        settings.App.RoutingAppsInclude = ["Standalone"];
+        settings.CustomApps = ["Standalone.exe"];
+        settings.CatalogFallback = [new() { Name = "Chat", BlockOnVpnFail = source != "preferred", Processes = ["Sibling.exe"] }];
+        if (source == "repeated-fallback")
+            settings.CatalogFallback.Add(new() { Name = "Chat", BlockOnVpnFail = true, Processes = ["Peer.exe"] });
+        if (source == "category-copy")
+        {
+            settings.CustomCategories = [new() { Name = "Tools", Enabled = false, Apps = ["Standalone.exe"] }];
+            settings.CategoryScannerCopies = ["Standalone.exe"];
+        }
+        var collection = new ProfileCollection
+        {
+            Profiles = [new() { Name = source is "unrelated" or "repeated-fallback" ? "Other" : "Chat", BlockOnVpnFail = source != "disabled" }]
+        };
+        VpnEngine.MergeUserCustomization(collection, settings);
+        var profile = new Profile { Processes = [new() { Name = "Standalone.exe", IncludeChildren = true }] };
+        VpnEngine.ApplyProcessSelection(profile, collection, settings, false);
+        Assert.Equal(protect, profile.BlockOnVpnFail);
+        var rule = Assert.Single(profile.Processes);
+        Assert.Equal("Standalone", VpnEngine.StripExeSuffix(rule.Name));
+        Assert.True(rule.IncludeChildren);
+    }
+
+    [Theory]
+    [InlineData("split", false, true)]
+    [InlineData("full", false, true)]
+    [InlineData("split", true, false)]
+    [InlineData("full", true, false)]
+    [InlineData("split", null, true)]
+    [InlineData("full", null, true)]
+    public async Task IncompleteCatalog_RuntimeUsesThePreferredGroupsPolicy(
+        string mode, bool? preferred, bool fallback)
+    {
+        SafeMode.Enabled = false;
+        var settings = BuildBaseSettings();
+        settings.ActiveProfile = "Chat";
+        settings.App.RoutingMode = mode;
+        settings.App.RoutingAppsIncludeInitialized = true;
+        settings.App.RoutingAppsInclude = ["ChatClient", "Standalone"];
+        settings.CustomApps = ["Standalone"];
+        settings.CatalogFallback = [new() { Name = "Chat", BlockOnVpnFail = fallback, Processes = ["ChatClient.exe"] }];
+        settings.Vless.Servers = [MakeServer("main", "192.0.2.1")];
+        settings.Vless.ActiveServer = "main";
+        var path = Path.GetTempFileName();
+        try
+        {
+            var source = new Profile { Name = preferred.HasValue ? "Chat" : "Other", BlockOnVpnFail = preferred ?? false };
+            source.Processes.Add(new ProcessRule { Name = "OtherClient.exe", IncludeChildren = false });
+            File.WriteAllText(path, JsonSerializer.Serialize(new ProfileCollection { Profiles = [source] }));
+            settings.ProfileSources = [new() { Type = "local", Path = path }];
+            var host = new TestStartupHost { Scanner = Core.Platform.PlatformServices.CreateProcessScanner() };
+            var result = await new StartupPipeline(host, _store).ExecuteAsync(
+                new StartupContext(settings, StartupMode.HotReload), TestContext.Current.CancellationToken);
+            Assert.Equal(preferred ?? fallback, result.Profile!.BlockOnVpnFail);
+            var names = host.ScanResultRecorded!.ProcessNames.Select(VpnEngine.StripExeSuffix).ToList();
+            Assert.Contains("Standalone", names);
+            Assert.Equal(mode == "split", names.Contains("ChatClient"));
+            Assert.DoesNotContain("OtherClient", names);
+        }
+        finally { File.Delete(path); }
+    }
+
+    private static List<string> RouteProcessNames(string config, string outbound)
+    {
+        using var json = JsonDocument.Parse(config);
+        return json.RootElement.GetProperty("route").GetProperty("rules").EnumerateArray()
+            .Where(rule => rule.TryGetProperty("outbound", out var tag) && tag.GetString() == outbound
+                && rule.TryGetProperty("process_name", out _))
+            .SelectMany(rule => rule.GetProperty("process_name").EnumerateArray())
+            .Select(value => value.GetString()!).ToList();
+    }
+
+    private sealed class FailedScan : IProcessScanner
+    {
+        public ScanResult ScanForProfile(Profile profile) => throw new IOException("Scanner unavailable");
+    }
+
     [Fact]
     public async Task SafeMode_ForcesFullTunnelRoutingIntoSettingsAndConfig()
     {
@@ -820,7 +1262,7 @@ public sealed class StartupPipelineTests : IDisposable
 
         public ILogger? Logger { get; init; }
         public AutoFailoverEngine? Failover { get; init; }
-        public IProcessScanner Scanner { get; } = new StubProcessScanner();
+        public IProcessScanner Scanner { get; init; } = new StubProcessScanner();
         public CapturingFirewall CapturedFirewall { get; } = new();
         public Func<IFirewallManager> FirewallFactory { get; }
         public Func<IProcessMonitor> MonitorFactory { get; } =

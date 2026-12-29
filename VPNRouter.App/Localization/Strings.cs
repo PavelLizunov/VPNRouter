@@ -717,6 +717,8 @@ public static class Strings
     public static string FcStatusApplyFailed => global::VPNRouter.Core.Localization.Strings.FcStatusApplyFailed;
     public static string FcConnectNeedsVerify => global::VPNRouter.Core.Localization.Strings.FcConnectNeedsVerify;
     public static string FcStatusCacheAge(string age) => global::VPNRouter.Core.Localization.Strings.FcStatusCacheAge(age);
+    public static string FcSavedReadFailed => global::VPNRouter.Core.Localization.Strings.FcSavedReadFailed;
+    public static string FcSavedWriteFailed => global::VPNRouter.Core.Localization.Strings.FcSavedWriteFailed;
     public static string FcStatusRefreshed(int n) => global::VPNRouter.Core.Localization.Strings.FcStatusRefreshed(n);
     public static string FcStatusTested(int n) => global::VPNRouter.Core.Localization.Strings.FcStatusTested(n);
     public static string FcStatusFailed(string err) => global::VPNRouter.Core.Localization.Strings.FcStatusFailed(err);
@@ -1000,6 +1002,8 @@ public static class Strings
 
     public static string SmpMenuViewSection => global::VPNRouter.Core.Localization.Strings.SmpMenuViewSection;
     public static string SmpMenuDiagnosticsSection => global::VPNRouter.Core.Localization.Strings.SmpMenuDiagnosticsSection;
+    public static string SmpMenuAppSection => global::VPNRouter.Core.Localization.Strings.SmpMenuAppSection;
+    public static string SmpMenuVersionHistory => global::VPNRouter.Core.Localization.Strings.SmpMenuVersionHistory;
     public static string SmpMenuTroubleshootingSection => global::VPNRouter.Core.Localization.Strings.SmpMenuTroubleshootingSection;
     public static string SmpSegLight => global::VPNRouter.Core.Localization.Strings.SmpSegLight;
     public static string SmpSegDark => global::VPNRouter.Core.Localization.Strings.SmpSegDark;
