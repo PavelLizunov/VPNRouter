@@ -100,11 +100,18 @@ def collect(lab, repo, record, side):
     events = [json.loads(line) for line in (lab/'results'/record).read_text().splitlines()]
     settings = events[0]
     app = settings['project']
-    spec = settings[side]
+    if events[-1]['type']=='base-release':
+        spec = events[-1]['a']
+        require(side=='a' and not spec['changes'] and spec['base']==settings['base'],
+                'only the unmodified series base can be exported without a finalist')
+        info = events[-1]['build']
+    else:
+        require(events[-1]['type']=='experiment', 'unfinished or screening trial')
+        spec = settings[side]
+        info = next(row[side] for row in reversed(events) if row['type']=='baseline')
+    require(spec['profile']=='release', 'unfinished or screening trial')
     name = spec['dest']
-    require(events[-1]['type']=='experiment' and spec['profile']=='release', 'unfinished or screening trial')
     require(re.fullmatch(app+'-[0-9a-f]{16}', name), 'unexpected package name')
-    info = next(row[side] for row in reversed(events) if row['type']=='baseline')
     version = info['commit']
     require(re.fullmatch('[a-f0-9]{40}', version), 'expected a full SHA')
     require(info==json.loads((lab/'logs'/(name+'.json')).read_text()), 'build receipt mismatch')

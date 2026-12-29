@@ -243,8 +243,8 @@ def combination_reason(name, history):
     return 'Проверка совместного эффекта относительно лидера'
 
 
-def prune(best, evaluate, valid=lambda subset: True, *, batch=None):
-    """Test every removal, then start over on the smallest justified set."""
+def prune(best, evaluate, valid=lambda subset: True, *, batch=None, allowed=lambda subset: True):
+    """Test each removal. Return None if a rejected subset prevents justification."""
     while '+' in best:
         members = best.split('+')
         removable = []
@@ -252,11 +252,16 @@ def prune(best, evaluate, valid=lambda subset: True, *, batch=None):
         jobs = [(best,'ablation',subset,'Проверка необходимости '+part)
                 for subset,part in zip(subsets,members)]
         results = batch(jobs) if batch else [evaluate(*job) for job in jobs]
+        refused = False
         for subset,result in zip(subsets,results,strict=True):
-            if not adds_value(result) and valid(subset):
+            if adds_value(result):
+                continue
+            if not allowed(subset):
+                refused = True
+            elif valid(subset):
                 removable.append((ranking(result),subset))
         if not removable:
-            break
+            return None if refused else best
         best = max(removable)[1]
     return best
 
@@ -264,7 +269,7 @@ def prune(best, evaluate, valid=lambda subset: True, *, batch=None):
 def bundles(history, applicable=lambda names: True, allowed=lambda group, leader: True):
     eligible = sorted(((h,r) for h,r in history if r['decision'] in ('signal','noise')),
                       key=lambda pair: (pair[1]['decision']!='signal', ranking(pair[1])))
-    if len(eligible)<2:
+    if not eligible:
         return None, []
     first = eligible[0][0]
     # Include a cross-phase pair and a triple. Two changes that duplicate the

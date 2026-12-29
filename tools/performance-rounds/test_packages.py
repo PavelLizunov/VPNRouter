@@ -100,6 +100,22 @@ class Packages(unittest.TestCase):
             self.export()
         self.assertFalse(any((self.lab/'packages').iterdir()))
 
+    def test_no_finalist_accepts_only_the_pinned_base(self):
+        commit = self.info['commit']
+        def save(base,changes):
+            rows = [dict(type='config',project='router',base=commit),
+                    dict(type='base-release',a=dict(self.spec,base=base,changes=changes),build=self.info)]
+            (self.lab/'results'/self.record).write_text(''.join(json.dumps(r)+'\n' for r in rows))
+        for base, changes in [(commit,self.spec['changes']),(self.spec['base'],[])]:
+            save(base,changes)
+            with self.assertRaisesRegex(ValueError,'unmodified'):
+                collect(self.lab,self.repo,self.record,'a')
+        save(commit,[])
+        with self.assertRaisesRegex(ValueError,'unmodified'):
+            self.export()
+        directory = collect(self.lab,self.repo,self.record,'a')
+        self.assertEqual(json.loads((directory/'RECEIPT.json').read_text())['ref'],commit)
+
     def test_reconstruct_original_commit_if_no_improvement(self):
         self.spec['changes'] = []
         self.spec['base'] = self.info['commit']

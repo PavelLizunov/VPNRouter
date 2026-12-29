@@ -431,6 +431,22 @@ class Decisions(unittest.TestCase):
                 study['append'](data/'state.jsonl',type='finished',source_key=key)
                 self.assertEqual(bases(projects, 'search')[1]['vpnctl'],'vpnctl-new')
 
+    def test_pause_after_singles_resumes_the_same_upstream_then_refreshes(self):
+        execute=study['execute']
+        args=argparse.Namespace(projects=['vpnctl'],series='test',base='HEAD',target=None,
+                                compare_from={},upstream=True,singles_only=True)
+        seen=[]
+        refs=iter(['first','later'])
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(execute.__globals__,
+                DATA=Path(tmp),deploy=lambda:'runner',origin_version=lambda app:next(refs),
+                revision=lambda app,ref:ref,overview=lambda *args:None,
+                search=lambda cli,hw,runner,bases:seen.append(bases['vpnctl'])):
+            execute(args,['next'],['test'])
+            args.singles_only=False
+            execute(args,['next'],['test'])
+            execute(args,['next'],['test'])
+        self.assertEqual(seen,['first','first','later'])
+
     def test_upstream_fetch_leaves_local_changes_and_fetch_head_alone(self):
         fetch = study['origin_version']
         with tempfile.TemporaryDirectory() as tmp, patch.dict(fetch.__globals__,ROOT=Path(tmp)):
@@ -751,6 +767,67 @@ class Decisions(unittest.TestCase):
                 self.assertEqual(export.call_args.args[-2:],('confirmation/state.jsonl','a' if fail else 'b'))
                 report=next(data.glob('vpnctl-series*.md')).read_text()
                 self.assertIn('../packages/vpnctl-test/SHA256SUMS',report)
+
+    def test_unfinished_catalogue_keeps_holdouts_unseen(self):
+        args=argparse.Namespace(series='test',pairs=6,scenarios=None,idle=.6,rounds=3,
+                                singles_only=False,profile='screen',reason='')
+        def trial(cli,*args):
+            self.assertEqual(cli.stage,'single')
+            return dict(decision([-8]*6),commit='test',asi='ok',pairs=6)
+        def applies(project,base,names):
+            return '' if names[0] in ('01-latest','03-start-io') else 'overlap'
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            with patch.dict(study['automatic'].__globals__,DATA=Path(tmp),trial=trial,applies=applies):
+                self.assertEqual(study['automatic'](args,['boot'],None,{'vpnctl':'fixture'},'vpnctl'),1)
+
+    def test_no_survivors_is_a_finished_search_with_a_release_base(self):
+        args=argparse.Namespace(series='test',pairs=6,scenarios=None,idle=.6,rounds=3,
+                                singles_only=False,profile='screen',reason='',packages=True)
+        def trial(cli,*unused):
+            self.assertEqual(cli.stage,'single')
+            return dict(decision([8]*6),commit='test',asi='slower',pairs=6)
+        def build(project,spec,runner):
+            self.assertEqual((spec['changes'],spec['profile'],spec['base']),([], 'release','fixture'))
+            return dict(commit=spec['base'])
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            data=Path(tmp)
+            with patch.dict(study['automatic'].__globals__,DATA=data,trial=trial,build=build,
+                            heavy=lambda _:contextlib.nullcontext(),applies=lambda *args:''), \
+                    patch('packages.collect',return_value=data/'package') as export:
+                self.assertEqual(study['automatic'](args,['boot'],None,{'suflyor':'fixture'},'suflyor'),0)
+            path=next(data.glob('suflyor-series*.jsonl'))
+            self.assertEqual(export.call_args.args[-2:],(path.name,'a'))
+            result=study['load'](path)[-1]
+            self.assertEqual((result['state'],result['recommendation']),('measured','base'))
+        self.assertEqual(bundles([(dict(name='ok',lane='ready'),decision([-8]*6))]),('ok',[]))
+
+    def test_pruning_cannot_restore_a_pair_rejected_on_holdout(self):
+        args=argparse.Namespace(series='test',pairs=6,scenarios=None,idle=.6,rounds=3,
+                                singles_only=False,profile='screen',reason='')
+        reduced='03-start-io+04-paths'
+        full=reduced+'+05-nic-overlap'
+        def applies(project,base,names):
+            return '' if set(names)<=set(full.split('+')) else 'overlap'
+        removed=[]
+        def trial(cli,machine,runner,task,bases):
+            self.assertNotEqual(task,'vpnctl:'+reduced)
+            if cli.stage=='control':
+                return 'control.jsonl'
+            delta=-12 if task=='vpnctl:'+full else -8
+            if cli.stage=='ablation':
+                removed.append(cli.against)
+                if cli.against==reduced:
+                    delta=0
+            return dict(decision([delta]*6),commit='test',asi='ok',pairs=6)
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            data=Path(tmp)
+            study['append'](data/'state.jsonl',type='experiment',project='vpnctl',name=reduced,
+                            stage='holdout',against='base',decision='loss',asi='previous loss')
+            with patch.dict(study['automatic'].__globals__,DATA=data,trial=trial,applies=applies):
+                self.assertEqual(study['automatic'](args,['boot'],None,{'vpnctl':'fixture'},'vpnctl'),0)
+            self.assertIn(reduced,removed)
+            result=study['load'](next(data.glob('vpnctl-series*.jsonl')))[-1]
+            self.assertEqual(result['recommendation'],result['leader'])
 
     def test_early_icon_cannot_win_even_if_faster(self):
         # Only test the decision flow. No guest, access or samples from a real study.

@@ -789,7 +789,8 @@ def automatic(args, machine, runner, bases, project):
     missing = max(0,args.rounds-len(history))
     if missing:
         print(project,'missing',missing,'new applicable hypotheses. See',path,flush=True)
-    if args.singles_only:
+    if args.singles_only or missing:
+        # Leave the holdout unseen while the catalogue still needs more ideas.
         report.save(f'Проверено по отдельности {len(history)} вариантов. Сочетания ещё не проверены.')
         return missing
     def applicable(names):
@@ -814,10 +815,34 @@ def automatic(args, machine, runner, bases, project):
             append(path,type='skip',name=name,reason=refusal)
         return False
     leader, groups = bundles(history,applicable,allowed)
+    def preserve_base(reason):
+        # A completed search with no acceptable change is a result. Do not
+        # keep the upstream refs pinned forever, or rerun a rejected idea
+        # just to obtain the unmodified release (the screen build can differ).
+        package = None
+        summary = reason + ' Сохранить исходную версию.'
+        if getattr(args,'packages',False):
+            from packages import collect
+            spec = variant(project,base,[],'release')
+            with heavy('release-'+project):
+                info = build(project,spec,runner)
+            append(path,type='base-release',a=spec,build=info)
+            with heavy('package-'+project):
+                output = collect(LAB,ROOT/APPS[project],path.name,'a')
+            package = os.path.relpath(output,DATA)
+            summary += f' [Исходная сборка]({package}/RECEIPT.json).'
+        append(path,type='status',state='measured',leader=leader,best=None,groups=groups,
+               recommendation='base',missing=0,reason=reason,package=package)
+        report.save(summary)
+        return 0
     if not leader:
-        append(path,type='status',state='insufficient candidates')
-        report.save('Недостаточно вариантов для сравнения сочетаний. Сохранить исходную версию.')
-        return missing or 1
+        return preserve_base('Все проверенные варианты проиграли или ухудшили другие показатели.')
+    def admissible(name):
+        # Removing one part of a new triple can recover a previously rejected
+        # pair. A reference in an ablation is not permission to retest it.
+        if '+' not in name:
+            return not any(h['name']==name and r['decision'] not in ('signal','noise') for h,r in history)
+        return allowed([items[n] for n in name.split('+')],leader)
     # Compare each group directly with the same strongest single change.
     comparisons = []
     jobs = []
@@ -833,7 +858,7 @@ def automatic(args, machine, runner, bases, project):
     best = min(comparisons)[2] if comparisons else leader
     # Removal is the control, so a negative difference supports keeping the part.
     # If the set shrinks, require fresh evidence on the smaller set.
-    best = prune(best,run,batch=batch)
+    best = prune(best,run,batch=batch,allowed=admissible) or leader
     if best!=leader:
         check = run(best,'confirmation',leader,'Новая выборка против лучшей одиночной правки',
                     pairs=max(args.pairs,10))
@@ -857,6 +882,8 @@ def automatic(args, machine, runner, bases, project):
                 raise
             parts = [n for n in parts if n not in repair.get('excludes',[])]
             candidate = '+'.join(sorted(parts+[repair['name']]))
+            if not admissible(candidate):
+                raise ValueError(f'Correction previously rejected: {candidate}') from error
             append(path,type='correctness',failed=best,reason=str(error),candidate=candidate)
             if repair['name'] not in opened:
                 run(repair['name'],'correctness','base',repair['cause']+' '+repair['change'])
@@ -869,7 +896,9 @@ def automatic(args, machine, runner, bases, project):
                 return True
             except (EarlyRecording,EarlyModel):
                 return False
-        best = prune(best,run,records_from_start,batch=batch)
+        best = prune(best,run,records_from_start,batch=batch,allowed=admissible)
+        if not best:
+            raise ValueError('Correction relies on a previously rejected subset')
     if project=='suflyor':
         args = argparse.Namespace(**vars(args))
         args.profile='release'
@@ -1071,7 +1100,7 @@ def execute(args,tasks,machine):
             search(args,machine,runner,bases)
         finally:
             overview(args,machine,bases)
-        if args.upstream:
+        if args.upstream and not args.singles_only:
             append(DATA/'state.jsonl',type='finished',source_key=source_key,bases=bases)
         return
     for task in tasks:
