@@ -4,7 +4,7 @@
 - Base: 4f0c919d8b3fa78acbd8851a4072e14d009c674a (origin/main)
 - Risk: medium. A copied name can select a different peer on refresh. Changing serialized defaults can invalidate existing selections.
 - Scope: VPNRouter.Core subscription import, settings, endpoint generation, desktop selection and focused regression tests. Local branch only. No publication, VPN, live feed or changes to vpnctl or sing-box.
-- Rollback: revert the task commit before release. Old clients cannot reproduce explicit false from their previous lossy storage.
+- Rollback: revert the ledger follow-up first, then the implementation commit. Old clients cannot reproduce explicit false from their previous lossy storage.
 
 ## Why
 
@@ -32,4 +32,4 @@ Across 17 code and test files (+571/-19), the change covers the subscription mod
 
 The YAML source generator also included internal computed options. Both now stay out of storage. The serializer retains the historical bool fields and writes presence markers only for explicit negative values. A pre-upgrade file cannot distinguish missing from false or an old default highlight from a user-confirmed manual selection. Keep the original row key on load. A refreshed explicit false, renamed row or changed key can require a new choice. A legacy name shared by multiple rows also requires reselection.
 
-This is a local change only. Revert the task commit for rollback. Old clients do not preserve new presence markers when rewriting settings. No remote CI, publication, deployment or connectivity claim.
+Implementation commit `ceae0bc5` is local. A later change on main at `08a24565` inserted unrelated records at the same location in the ledger. Moving the three closed AWG entries to Resolved keeps both sets of records intact in an isolated merge check. The task still starts at `4f0c919d`. Old clients do not preserve new presence markers when rewriting settings. No remote CI, publication, deployment or connectivity claim.
