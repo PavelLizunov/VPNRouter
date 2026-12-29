@@ -390,6 +390,7 @@ public static class SettingsLoader
             }
         }
 
+        SubscriptionServerPreference.PreserveManualAwg(settings);
         return settings;
     }
 

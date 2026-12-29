@@ -60,6 +60,7 @@ When a subscription provides matching VLESS REALITY or gRPC over TLS routes, VPN
 
 - **Per-application routing.** Choose the apps that go through the proxy, or everything except them. It uses [sing-box](https://github.com/SagerNet/sing-box) TUN mode, so apps need no proxy settings.
 - **Your own servers.** VLESS+Reality, or custom sing-box JSON (TUIC, Hysteria2, Shadowsocks). Subscriptions merge into one server pool. When VPNctl supplies Hysteria2 servers over HTTPS, VPNRouter checks the server’s public key on connection.
+- **AWG subscriptions on desktop.** If a server you chose disappears, VPNRouter asks you to choose again. It remembers your choice if that exact profile returns.
 - **Server tests.** A one-click TCP+TLS probe, and deep verification (HTTP round trip and a 5 MB bandwidth test).
 - **Desktop extras.** A setup and diagnostics wizard, safe rollback to a previous stable version, Russian and English interface.
 - **Optional on Windows.** DPI bypass (Zapret) and a Telegram proxy.

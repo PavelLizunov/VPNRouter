@@ -378,7 +378,13 @@ public partial class MainWindowViewModel
         }
         finally { _updatingServerPickerSelection = false; }
 
-        if (subscription) _settings.App.SubscriptionPreference = null;
+        if (subscription)
+        {
+            AutoSelectBestServer = false;
+            _settings.App.SubscriptionPreference = server.SourceEntry.Awg != null && server.SubscriptionId is { } feedId
+                ? new() { FeedId = feedId, RowKey = SubscriptionEntry.RowKey(server.SourceEntry) }
+                : null;
+        }
         else SelectLocalProfile(custom: false);
         HandleServerSelection(server, subscription, disableAutoSelect: true);
         RaiseSimpleHomeProps();
@@ -396,6 +402,11 @@ public partial class MainWindowViewModel
     partial void OnSelectedSubscriptionServerChanged(ServerViewModel? value)
     {
         _autoPickResult = null;
+        if (value != null && SmpErrorText == Core.Localization.Strings.SmpSelectionUnavailable)
+        {
+            if (StatusText == SmpErrorText) StatusText = string.Empty;
+            SmpErrorText = string.Empty;
+        }
         HandleServerSelection(value, subscription: true);
     }
 

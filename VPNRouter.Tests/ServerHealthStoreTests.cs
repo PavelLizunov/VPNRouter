@@ -35,6 +35,26 @@ public class ServerHealthStoreTests : IDisposable
         => new() { Name = name, Server = server, Port = port, Protocol = protocol! };
 
     [Fact]
+    public void AwgVerdictsAreIndependentOnOneSocketAndFollowTheProfileAcrossRenames()
+    {
+        static VlessServerEntry Peer(string key, string name) => new()
+        {
+            Protocol = "amneziawg", Server = "192.0.2.1", Port = 51822, Name = name,
+            Awg = new() { HeaderProtectionKey = key }
+        };
+
+        var first = Peer("first-fixture", "same");
+        var second = Peer("second-fixture", "same");
+        ServerHealthStore.Record(first, ServerHealthVerdict.Healthy);
+        ServerHealthStore.Record(second, ServerHealthVerdict.ProtocolHandshakeBlockedLikely);
+        ServerHealthStore.ResetForTests();
+
+        Assert.Equal(ServerHealthVerdict.Healthy, ServerHealthStore.GetFresh(Peer("first-fixture", "renamed")));
+        Assert.Equal(ServerHealthVerdict.ProtocolHandshakeBlockedLikely, ServerHealthStore.GetFresh(second));
+        Assert.DoesNotContain("first-fixture", File.ReadAllText(StorePath));
+    }
+
+    [Fact]
     public void Record_GetFresh_RoundTrips()
     {
         ServerHealthStore.Record(Entry(), ServerHealthVerdict.ProtocolHandshakeBlockedLikely);

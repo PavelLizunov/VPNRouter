@@ -32,6 +32,56 @@ public sealed record SubscriptionServerPreference
             ? app.SubscriptionPreference
             : null;
 
+    // Resolve old manual selections against the cache that the user saw, before replacing it.
+    // A name alone cannot disambiguate AWG peers, even across protocols or subscriptions.
+    internal static void PreserveManualAwg(AppSettings settings)
+    {
+        var app = settings.App;
+        if (app.SubscriptionPreference != null || app.ActiveSubscriptionSuggested || settings.Vless.AutoSelectBestServer ||
+            !string.Equals(app.ConfigMode?.Trim(), "subscribe", StringComparison.OrdinalIgnoreCase) ||
+            (string.IsNullOrEmpty(app.ActiveSubscriptionServer) && app.ActiveSubscriptionRow == null)) return;
+
+        var scoped = !string.IsNullOrEmpty(app.ActiveSubscriptionId);
+        if ((!scoped || app.Subscriptions.Any(feed => feed.Id == app.ActiveSubscriptionId)) &&
+            VlessServersResolver.HasRetiredSubscriptionSelection(app, settings.Vless.ActiveServer)) return;
+
+        // A copy in another feed can identify a missing choice, never replace its source.
+        bool OtherFeedHasAwg(bool allowName) => scoped && app.Subscriptions
+            .Where(feed => feed.Enabled && feed.Id != app.ActiveSubscriptionId)
+            .SelectMany(feed => feed.Servers)
+            .Any(row => row.Awg != null && (SubscriptionEntry.MatchesSavedRowKey(row, app.ActiveSubscriptionRow) ||
+                allowName && !string.IsNullOrEmpty(app.ActiveSubscriptionServer) &&
+                string.Equals(row.Name, app.ActiveSubscriptionServer, StringComparison.OrdinalIgnoreCase)));
+
+        var pool = app.Subscriptions
+            .Where(feed => scoped ? feed.Id == app.ActiveSubscriptionId : feed.Enabled)
+            .SelectMany(feed => feed.Servers, (feed, row) => (Feed: feed, Row: row));
+        var matches = pool.Where(item =>
+            string.Equals(item.Row.Name, app.ActiveSubscriptionServer, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (app.ActiveSubscriptionRow is { } key)
+        {
+            // Row keys already include the name. Older clients can leave its separate copy stale.
+            var exact = pool.Where(item => item.Row.Awg != null && SubscriptionEntry.MatchesSavedRowKey(item.Row, key)).ToList();
+            if (exact.Count == 0)
+            {
+                if (matches.Any(item => SubscriptionEntry.RowKey(item.Row) == key)) return;
+                if (!matches.Any(item => item.Row.Awg != null) && !OtherFeedHasAwg(matches.Count == 0)) return;
+            }
+            matches = exact;
+        }
+        else if (!matches.Any(item => item.Row.Awg != null) &&
+            (matches.Count != 0 || !OtherFeedHasAwg(allowName: true))) return;
+
+        // Retain the source even for a name-only tie. Reopening the same link must not reset it.
+        var source = matches.Count > 0 && matches.All(item => item.Feed == matches[0].Feed)
+            ? matches[0].Feed.Id : app.ActiveSubscriptionId;
+        app.SubscriptionPreference = new()
+        {
+            FeedId = source,
+            RowKey = matches.Count == 1 ? SubscriptionEntry.RowKey(matches[0].Row) : app.ActiveSubscriptionRow
+        };
+    }
+
     internal IEnumerable<(SubscriptionEntry Feed, VlessServerEntry Server)> Candidates(IEnumerable<SubscriptionEntry> subscriptions)
     {
         var category = GetCategory();
@@ -49,7 +99,7 @@ public sealed record SubscriptionServerPreference
                     : category is { } group
                         ? ProtocolGroups.Of(server) == group && CanAutoSelect(server)
                         : !string.IsNullOrWhiteSpace(server.Server) && server.Server != "your.server.com" &&
-                            SubscriptionEntry.RowKey(server) == RowKey)
+                            SubscriptionEntry.MatchesSavedRowKey(server, RowKey))
                     yield return (feed, server);
             }
         }

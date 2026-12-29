@@ -39,6 +39,7 @@ public static class SubscriptionResolver
         }
 
         DualStackRoutes.Normalize(settings);
+        SubscriptionServerPreference.PreserveManualAwg(settings);
         journal?.RetireRevokedCaches(settings);
         if (refreshFromNetwork && settings.App.Subscriptions.Count > 0)
         {

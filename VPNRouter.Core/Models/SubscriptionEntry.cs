@@ -9,11 +9,25 @@ namespace VPNRouter.Core.Models;
 
 public class SubscriptionEntry
 {
-    internal static string RowKey(VlessServerEntry entry)
+    internal static string RowKey(VlessServerEntry entry) => RowKey(entry, AppJsonContext.Default);
+
+    // Released row identifiers include the line endings of indented JSON. Keep writing
+    // native identifiers, but recognize an exact AWG selection moved between platforms.
+    private static readonly Lazy<AppJsonContext> AlternateLineEndings = new(() =>
+        new AppJsonContext(new JsonSerializerOptions(AppJsonContext.Default.Options)
+        {
+            NewLine = Environment.NewLine == "\n" ? "\r\n" : "\n"
+        }));
+
+    internal static bool MatchesSavedRowKey(VlessServerEntry entry, string? key) =>
+        key != null && (RowKey(entry) == key ||
+            entry.Awg != null && RowKey(entry, AlternateLineEndings.Value) == key);
+
+    private static string RowKey(VlessServerEntry entry, AppJsonContext context)
     {
         // The alternate is part of route freshness, but adding or losing it must not orphan a pin.
         entry = entry.OriginalRoute();
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(entry, AppJsonContext.Default.VlessServerEntry);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(entry, context.VlessServerEntry);
         try { return Convert.ToHexString(SHA256.HashData(bytes)); }
         finally { CryptographicOperations.ZeroMemory(bytes); }
     }
