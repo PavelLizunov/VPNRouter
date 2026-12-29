@@ -20,7 +20,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ### First action runner, 2026-12-29
 
-- [x] P2. An upstream search could release pinned versions on a singles-only pause or keep them pinned when no viable set remained. [PR #892](https://github.com/PavelLizunov/VPNRouter/pull/892) covers both exits and rejected subsets with regression tests.
+- [x] P2. An upstream search could release pinned versions on a singles-only pause or keep them pinned when no viable set remained. A mandatory repair could also stop all three projects by restoring a rejected combination. [PR #892](https://github.com/PavelLizunov/VPNRouter/pull/892) covers all three exits and rejected subsets with regression tests.
 
 - [x] **P1** - 2026-12-29. ARCH-HEADLESS-APPROVAL. RESOLVED in bda3129a for the restricted Arch package. The administrator-controlled installer checked an independent approval during a real upgrade. Require the official main build for [coordinated plugin delivery](phase-omarchy-routing-access-2026-12-29.md#coordinated-delivery).
 - [x] **P2** - 2026-12-29. ARCH-RUNTIME-ACCESS. RESOLVED in bda3129a. Confirmed restricted runtime permissions and restored service after a real Arch upgrade. See [package plan](phase-omarchy-routing-access-2026-12-29.md#coordinated-delivery).

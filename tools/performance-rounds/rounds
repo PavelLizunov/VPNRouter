@@ -883,7 +883,8 @@ def automatic(args, machine, runner, bases, project):
             parts = [n for n in parts if n not in repair.get('excludes',[])]
             candidate = '+'.join(sorted(parts+[repair['name']]))
             if not admissible(candidate):
-                raise ValueError(f'Correction previously rejected: {candidate}') from error
+                return preserve_base(f'Проверка не пройдена ({error}). '
+                                     f'Нужное сочетание {candidate} уже отклонено.')
             append(path,type='correctness',failed=best,reason=str(error),candidate=candidate)
             if repair['name'] not in opened:
                 run(repair['name'],'correctness','base',repair['cause']+' '+repair['change'])
@@ -898,7 +899,7 @@ def automatic(args, machine, runner, bases, project):
                 return False
         best = prune(best,run,records_from_start,batch=batch,allowed=admissible)
         if not best:
-            raise ValueError('Correction relies on a previously rejected subset')
+            return preserve_base('Для исправления требуется ранее отклонённое сочетание.')
     if project=='suflyor':
         args = argparse.Namespace(**vars(args))
         args.profile='release'

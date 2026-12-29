@@ -386,6 +386,19 @@ class Decisions(unittest.TestCase):
         self.assertNotEqual(study['contract']('suflyor',['system-later']),study['contract']('suflyor'))
         self.assertEqual(study['contract']('suflyor',['omarchy']),study['contract']('suflyor'))
 
+    def test_prefer_bounded_startup_and_keep_the_unbounded_control(self):
+        desc=lambda name:study['description']('suflyor',name)
+        old,new=map(desc,('19-dual-trigger','20-startup-window'))
+        self.assertFalse(compatible([old,new]))
+        result=decision([0]*6)
+        for group in result['groups'].values():
+            group['model_ms']={'b':{'median':500}}
+        past=[(desc('01-pulse-default'),result)]
+        self.assertEqual(choose([old,new],past)[0],new)
+        result['risks']=['second-source']
+        self.assertEqual(choose([old,new],past)[0],new)
+        self.assertEqual(choose([old],past)[0],old)
+
     def test_partial_record(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)/'state.jsonl'
@@ -856,6 +869,25 @@ class Decisions(unittest.TestCase):
         self.assertIn(('01-pulse-default+23-session-ready','holdout','release'),seen)
         self.assertIn(('01-pulse-default+23-session-ready','after-idle','release'),seen)
         self.assertIn(('01-pulse-default+23-session-ready','second-source','release'),seen)
+
+    def test_idle_rejection_of_required_repair_finishes_with_base(self):
+        args=argparse.Namespace(series='test',pairs=6,scenarios=None,idle=.2,rounds=1,
+                                singles_only=False,profile='screen',reason='')
+        def trial(cli, machine, runner, task, bases):
+            self.assertEqual(task,'suflyor:01-pulse-default')
+            if cli.stage=='control':
+                raise study['EarlyRecording']('truncated')
+            return dict(decision([-10]*6),commit='test',asi='test',pairs=6)
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            data=Path(tmp)
+            study['append'](data/'state.jsonl',type='experiment',project='suflyor',
+                            name='01-pulse-default+23-session-ready',stage='after-idle',
+                            against='base',decision='tradeoff',asi='memory increased')
+            with patch.dict(study['automatic'].__globals__,DATA=data,trial=trial,applies=lambda *a:''):
+                self.assertEqual(study['automatic'](args,['boot'],None,{'suflyor':'fixture'},'suflyor'),0)
+            rows=study['load'](next(data.glob('suflyor-series*.jsonl')))
+            self.assertTrue(any(r['type']=='skip' and 'memory increased' in r['reason'] for r in rows))
+            self.assertEqual((rows[-1]['state'],rows[-1]['recommendation']),('measured','base'))
 
     def test_two_separate_failures_need_two_repairs_and_separate_removals(self):
         args=argparse.Namespace(series='test',pairs=6,scenarios=None,idle=.2,rounds=3,

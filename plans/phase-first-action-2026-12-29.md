@@ -53,5 +53,13 @@ reduction in normalized response time. Total installed bytes grew by
 59,987,672 and median resident memory by about 7%. No result from Android,
 Windows or a build-time benchmark contributes to these figures.
 
+On the updated d0fc1c44 base, six fresh pairs with b8a2c704 gave cold
+medians of 2055 and 1215 ms to the button and 2711 and 1502 ms to the
+first response. The installed footprint grew by 60,082,400 bytes.
+The application files are unchanged by the follow-up to the runner.
+It preserves the original release if a required correction would
+restore a rejected set. It also tries bounded speech preparation first
+when the measured delay points to loading the model.
+
 Use [the runner](../tools/performance-rounds/README.md) to repeat the
 comparison. No guest image, local configuration or voice data is committed.

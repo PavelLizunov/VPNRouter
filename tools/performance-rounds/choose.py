@@ -73,7 +73,10 @@ def choose(items, history):
     recording = next((h for h in items if h.get('gate')=='immediate'), None)
     if recording:
         return recording, text + '. Проверить потерю начала записи до отбора ускорений'
-    both = next((h for h in items if h.get('family')=='both-inputs'),None)
+    # Prefer a bounded trigger when both load policies can be tried. The
+    # unconditional trigger can allocate extra memory after a long idle.
+    both = max((h for h in items if h.get('family')=='both-inputs'),
+               key=lambda h:h.get('startup_only',False),default=None)
     if both and any('second-source' in r['risks'] for _,r in history):
         return both, (text + '. Ускорение микрофона ухудшило первый ответ на системном звуке. '
                       'Проверить общую подготовку модели для обоих источников.')
@@ -130,6 +133,9 @@ def choose(items, history):
                 return sweep,(text+f'. В {name} на первой странице свежие показатели у {fresh:g} '
                               f'из {count:g} узлов. Проверить задержку на стороне сбора данных')
     model = typical(result,'model_ms','b')
+    if both and both.get('startup_only') and model > ready:
+        return both, (text + f'. До передачи вопроса после фразы проходит {model:.1f} мс. '
+                      'Проверить подготовку обоих входов только до срабатывания таймера.')
     overlap = next((h for h in items if h.get('family')=='during-speech'),None)
     if overlap and model > ready:
         return overlap, (text + f'. От конца речи до передачи вопроса проходит {model:.1f} мс. '
