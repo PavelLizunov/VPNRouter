@@ -10,6 +10,19 @@
     <AssemblyName>VPNRouter.App</AssemblyName>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <_DesktopTargetOs Condition="'$(RuntimeIdentifier)' != '' and $(RuntimeIdentifier.StartsWith('win'))">windows</_DesktopTargetOs>
+    <_DesktopTargetOs Condition="'$(_DesktopTargetOs)' == '' and '$(RuntimeIdentifier)' != '' and $(RuntimeIdentifier.StartsWith('osx'))">macos</_DesktopTargetOs>
+    <_DesktopTargetOs Condition="'$(_DesktopTargetOs)' == '' and '$(RuntimeIdentifier)' != '' and $(RuntimeIdentifier.StartsWith('linux'))">linux</_DesktopTargetOs>
+    <_DesktopTargetOs Condition="'$(_DesktopTargetOs)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">windows</_DesktopTargetOs>
+    <_DesktopTargetOs Condition="'$(_DesktopTargetOs)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">macos</_DesktopTargetOs>
+    <_DesktopTargetOs Condition="'$(_DesktopTargetOs)' == ''">linux</_DesktopTargetOs>
+    <DefineConstants Condition="'$(_DesktopTargetOs)' == 'windows'">$(DefineConstants);AVALONIA_WIN32</DefineConstants>
+    <DefineConstants Condition="'$(_DesktopTargetOs)' == 'macos'">$(DefineConstants);AVALONIA_NATIVE</DefineConstants>
+    <DefineConstants Condition="'$(_DesktopTargetOs)' == 'linux'">$(DefineConstants);AVALONIA_X11</DefineConstants>
+    <CopyOutputSymbolsToPublishDirectory Condition="'$(Configuration)' == 'Release'">false</CopyOutputSymbolsToPublishDirectory>
+  </PropertyGroup>
+
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
     <RuntimeHostConfigurationOption Include="System.GC.RetainVM" Value="false" />
@@ -31,7 +44,12 @@
   <ItemGroup>
     <!-- The Mac installer reads its inputs directly. Share the logo and use the existing ISO flags on every page. -->
     <AvaloniaResource Include="Assets\**"
-                      Exclude="Assets\AppIcon.icns;Assets\InstallGuide.html;Assets\penguin_mascot_white.png;Assets\penguin_mascot_tile.png;Assets\Fonts\Twemoji.Mozilla.ttf" />
+                      Exclude="Assets\AppIcon.icns;Assets\InstallGuide.html;Assets\penguin_mascot_white.png;Assets\penguin_mascot_tile.png;Assets\Fonts\Twemoji.Mozilla.ttf"
+                      Condition="'$(_DesktopTargetOs)' != 'windows'" />
+    <!-- Windows tray uses penguin_mascot.ico in both light and dark themes (App.GetTrayIconUri). -->
+    <AvaloniaResource Include="Assets\**"
+                      Exclude="Assets\AppIcon.icns;Assets\InstallGuide.html;Assets\penguin_mascot_white.png;Assets\penguin_mascot_tile.png;Assets\penguin_mascot_white.ico;Assets\Fonts\Twemoji.Mozilla.ttf"
+                      Condition="'$(_DesktopTargetOs)' == 'windows'" />
     <EmbeddedResource Include="../packaging/windows/installer/repair-environment.ps1" LogicalName="VPNRouter.Windows.RollbackEnvironment" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
     <EmbeddedResource Include="Services/rollback-worker.ps1" LogicalName="VPNRouter.Windows.RollbackWorker" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
     <EmbeddedResource Include="../packaging/windows/installer/repair-target.ps1" LogicalName="VPNRouter.Windows.RepairTarget" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
@@ -45,16 +63,18 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Wave 12 Phase 3 (2026-05-18) — Avalonia 11.3.12 -> 12.0.3 bump.
-         12.x targets SkiaSharp 3.0 transitively (dropped 2.88 support) and
-         the text shaper is now decoupled from the renderer (UseSkia no
-         longer implies HarfBuzz). For our case UsePlatformDetect() is used
-         in Program.BuildAvaloniaApp so HarfBuzz wiring happens automatically
-         on real launches; we add Avalonia.HarfBuzz explicitly so the
-         transitive graph is deterministic and TestAppBuilder's explicit
-         UseSkia chain composes the same way. -->
+    <!-- Avalonia 12.x targets SkiaSharp 3.0 transitively and decouples the text
+         shaper from the renderer (UseSkia no longer implies HarfBuzz).
+         Program.BuildAvaloniaApp wires the target-OS backend explicitly
+         (UseWin32 / UseAvaloniaNative / UseX11) with UseSkia().UseHarfBuzz(),
+         matching TestAppBuilder's explicit chain; referencing Avalonia.HarfBuzz
+         and only the target desktop OS backend avoids bundling all three
+         Avalonia.Desktop platform backends into every publish. -->
     <PackageReference Include="Avalonia" Version="12.2.2" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Win32" Version="12.2.2" Condition="'$(_DesktopTargetOs)' == 'windows'" />
+    <PackageReference Include="Avalonia.Native" Version="12.2.2" Condition="'$(_DesktopTargetOs)' == 'macos'" />
+    <PackageReference Include="Avalonia.X11" Version="12.2.2" Condition="'$(_DesktopTargetOs)' == 'linux'" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
     <PackageReference Include="Avalonia.HarfBuzz" Version="12.2.2" />

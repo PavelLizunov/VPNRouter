@@ -555,8 +555,15 @@ sealed class Program
 
     public static AppBuilder BuildAvaloniaApp()
     {
-        var builder = AppBuilder.Configure<App>().UsePlatformDetect();
-#if PLATFORM_WINDOWS
+        var builder = AppBuilder.Configure<App>();
+#if AVALONIA_WIN32
+        builder.UseWin32().UseSkia().UseHarfBuzz();
+#elif AVALONIA_NATIVE
+        builder.UseAvaloniaNative().UseSkia().UseHarfBuzz();
+#elif AVALONIA_X11
+        builder.UseX11().UseSkia().UseHarfBuzz();
+#endif
+#if PLATFORM_WINDOWS && AVALONIA_WIN32
         // Windows 10 1809 / Server 2019 can fail fast inside dcomp.dll when a
         // flyout gives way to a dialog. Keep ANGLE but avoid DirectComposition
         // on that build. Newer Windows keeps Avalonia's default compositor.

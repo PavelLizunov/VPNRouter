@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
-using System.Text.RegularExpressions;
 
 namespace VPNRouter.Core.Services;
 
@@ -49,12 +48,6 @@ public static class ConnectionHealthClassifier
         public const string Eof = ": EOF";
         public const string DialTimeout = "i/o timeout";
     }
-
-    private static readonly Regex ConnTag =
-        new(@"\[(\d+)\s+([^\]]+)\]", RegexOptions.Compiled);
-
-    private static readonly Regex OutboundTagRx =
-        new(@"outbound/[A-Za-z0-9_-]+\[([^\]]+)\]", RegexOptions.Compiled);
 
     public static ConnLogEvent? Classify(string payload, IReadOnlySet<string>? proxyEndpoints = null)
     {
@@ -132,17 +125,95 @@ public static class ConnectionHealthClassifier
         return false;
     }
 
+    // Exact equivalent of \[(\d+)\s+([^\]]+)\] without Regex/Match/Group allocations.
     private static (string? ConnId, string? DurationRaw) ExtractConnTag(string payload)
     {
-        var m = ConnTag.Match(payload);
-        return m.Success ? (m.Groups[1].Value, m.Groups[2].Value) : (null, null);
+        var span = payload.AsSpan();
+        int searchFrom = 0;
+        while (searchFrom < span.Length)
+        {
+            int relOpen = span[searchFrom..].IndexOf('[');
+            if (relOpen < 0) return (null, null);
+            int open = searchFrom + relOpen;
+
+            int i = open + 1;
+            int dStart = i;
+            while (i < span.Length && char.IsDigit(span[i])) i++;
+            int dEnd = i;
+            if (dEnd == dStart)
+            {
+                searchFrom = open + 1;
+                continue;
+            }
+
+            int wStart = i;
+            while (i < span.Length && char.IsWhiteSpace(span[i])) i++;
+            int wEnd = i;
+            if (wEnd == wStart)
+            {
+                searchFrom = open + 1;
+                continue;
+            }
+
+            int relClose = span[wEnd..].IndexOf(']');
+            if (relClose < 0) return (null, null);
+            int close = wEnd + relClose;
+
+            int vStart = wEnd;
+            if (vStart == close)
+            {
+                // Match greedy \s+ backtracking by 1 char when >=2 whitespace chars precede ']'.
+                if (wEnd - wStart >= 2)
+                    vStart = wEnd - 1;
+                else
+                {
+                    searchFrom = open + 1;
+                    continue;
+                }
+            }
+
+            return (payload[dStart..dEnd], payload[vStart..close]);
+        }
+        return (null, null);
     }
 
+    // Exact equivalent of outbound/[A-Za-z0-9_-]+\[([^\]]+)\] without Regex/Match/Group allocations.
     private static string? ExtractOutboundTag(string payload)
     {
-        var m = OutboundTagRx.Match(payload);
-        return m.Success ? m.Groups[1].Value : null;
+        const string prefix = Markers.Outbound;
+        var span = payload.AsSpan();
+        int searchFrom = 0;
+        while (searchFrom < span.Length)
+        {
+            int rel = span[searchFrom..].IndexOf(prefix, StringComparison.Ordinal);
+            if (rel < 0) return null;
+            int i = searchFrom + rel + prefix.Length;
+            int typeStart = i;
+            while (i < span.Length && IsOutboundTypeChar(span[i])) i++;
+            if (i == typeStart || i >= span.Length || span[i] != '[')
+            {
+                searchFrom = searchFrom + rel + prefix.Length;
+                continue;
+            }
+
+            int tagStart = i + 1;
+            int relClose = span[tagStart..].IndexOf(']');
+            if (relClose < 0) return null;
+            if (relClose == 0)
+            {
+                searchFrom = tagStart + 1;
+                continue;
+            }
+            return payload[tagStart..(tagStart + relClose)];
+        }
+        return null;
     }
+
+    private static bool IsOutboundTypeChar(char c) =>
+        (uint)(c - 'a') <= 'z' - 'a' ||
+        (uint)(c - 'A') <= 'Z' - 'A' ||
+        (uint)(c - '0') <= '9' - '0' ||
+        c == '_' || c == '-';
 
     private static string? ExtractDestination(string payload)
     {

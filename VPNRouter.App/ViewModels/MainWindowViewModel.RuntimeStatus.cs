@@ -11,7 +11,7 @@ public partial class MainWindowViewModel
 {
     private DispatcherTimer? _runtimeStatusTimer;
 
-    private DateTime _lastSkiaPurgeAt = DateTime.MinValue;
+    private DateTime _lastSkiaPurgeAt = DateTime.UtcNow;
 
     private int _runtimeIdleStreak;
 
@@ -118,8 +118,7 @@ public partial class MainWindowViewModel
             try
             {
                 var vpnRunning = RuntimeStatusDetector.IsVpnRunning();
-                var zapretRunning = RuntimeStatusDetector.IsZapretRunning();
-                var zapret2Running = RuntimeStatusDetector.IsZapret2Running();
+                var (zapretRunning, zapret2Running) = RuntimeStatusDetector.GetZapretStates();
                 Dispatcher.UIThread.Post(() =>
                 {
                     try
@@ -154,8 +153,7 @@ public partial class MainWindowViewModel
             var isHidden = window != null && (!window.IsVisible || window.WindowState == WindowState.Minimized);
 
             var vpnRunning = RuntimeStatusDetector.IsVpnRunning();
-            var zapretRunning = RuntimeStatusDetector.IsZapretRunning();
-            var zapret2Running = RuntimeStatusDetector.IsZapret2Running();
+            var (zapretRunning, zapret2Running) = RuntimeStatusDetector.GetZapretStates();
 
             ApplyRuntimeStatusSnapshot(isHidden, vpnRunning, zapretRunning, zapret2Running);
         }
