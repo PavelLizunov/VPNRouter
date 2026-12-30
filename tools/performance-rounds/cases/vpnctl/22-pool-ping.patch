@@ -1,0 +1,61 @@
+{"cause": "В 11 полная страница пришла до записи счётчиков. На каждое получение соединения SQLx 0.8.6 повторно ждёт ответа уже проверенного при возврате локального потока SQLite.", "change": "Убрать второй Ping при выдаче соединения. Сохранить проверку возврата, очистку отменённых транзакций, время ожидания и размер пула. Сравнить заполненную сводку и момент, когда записаны все счётчики.", "lane": "action", "family": "sqlite-pool"}
+
+--- a/crates/inventory/src/sqlite/base.rs
++++ b/crates/inventory/src/sqlite/base.rs
+@@ -205,6 +205,10 @@
+ 
+         let pool = SqlitePoolOptions::new()
+             .max_connections(8)
++            // SQLx 0.8 already pings the local SQLite worker on return,
++            // flushing queued rollbacks. A second ping on checkout would
++            // only make another round trip through the same channel.
++            .test_before_acquire(false)
+             .connect_with(opts)
+             .await?;
+ 
+--- a/crates/inventory/src/sqlite/tests.rs
++++ b/crates/inventory/src/sqlite/tests.rs
+@@ -12,6 +12,43 @@
+     let dir = Box::leak(Box::new(tempdir().expect("tempdir")));
+     let path = dir.path().join("inv.db");
+     SqliteInventory::open(&path).await.expect("open inventory")
++}
++
++#[tokio::test]
++async fn checkout_after_dropped_write_does_not_inherit_uncommitted_rows() -> Result<()> {
++    let dir = tempdir().unwrap();
++    let inv = SqliteInventory::open(&dir.path().join("rollback.db")).await?;
++    let pool = inv.pool();
++    sqlx::query("CREATE TABLE checkout_test (id INTEGER PRIMARY KEY)")
++        .execute(pool)
++        .await?;
++    // Leave only the writer available for the next checkout.
++    let mut readers = Vec::new();
++    for _ in 1..pool.options().get_max_connections() {
++        readers.push(pool.acquire().await?);
++    }
++    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
++    sqlx::query("INSERT INTO checkout_test VALUES (1)")
++        .execute(&mut *tx)
++        .await?;
++    drop(tx);
++
++    let mut next = pool.begin_with("BEGIN IMMEDIATE").await?;
++    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM checkout_test")
++        .fetch_one(&mut *next)
++        .await?;
++    assert_eq!(count, 0);
++    sqlx::query("INSERT INTO checkout_test VALUES (2)")
++        .execute(&mut *next)
++        .await?;
++    next.commit().await?;
++    for mut reader in readers {
++        let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM checkout_test")
++            .fetch_all(&mut *reader)
++            .await?;
++        assert_eq!(ids, [2]);
++    }
++    Ok(())
+ }
+ 
+ fn sample_server(id: &str) -> Server {

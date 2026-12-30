@@ -1,0 +1,30 @@
+{"cause": "ONNX параллелит граф и одновременно каждую тяжёлую операцию. На линейных зависимостях GigaAM отдельный пул исполнения графа может оказаться лишним.", "change": "Выполнять вершины графа GigaAM v3 по очереди на Linux CPU. Оставить штатную многопоточность самих операций.", "lane": "action", "model": true, "excludes": ["08-ort-workers"]}
+
+--- a/vendor/transcribe-rs/src/onnx/gigaam/mod.rs
++++ b/vendor/transcribe-rs/src/onnx/gigaam/mod.rs
+@@ -48,7 +48,13 @@
+         }
+ 
+         log::info!("Loading GigaAM model from {:?}...", model_path);
+-        let session = session::create_session(&model_path)?;
++        let session = if cfg!(target_os = "linux")
++            && crate::get_ort_accelerator() == crate::OrtAccelerator::CpuOnly
++        {
++            session::build_session(&model_path, None, false)?
++        } else {
++            session::create_session(&model_path)?
++        };
+ 
+         let (vocab, blank_idx) = load_vocab(&vocab_path)?;
+         let blank_idx = blank_idx.unwrap_or(vocab.len() as i32) as i64;
+--- a/vendor/transcribe-rs/src/onnx/session.rs
++++ b/vendor/transcribe-rs/src/onnx/session.rs
+@@ -145,7 +145,7 @@
+ }
+ 
+ /// Internal session builder with full control over threading and EP selection.
+-fn build_session(
++pub(super) fn build_session(
+     path: &Path,
+     intra_threads: Option<usize>,
+     parallel_execution: bool,

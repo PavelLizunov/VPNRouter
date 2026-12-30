@@ -1,0 +1,25 @@
+{"cause": "Для каждого узла одновременно читаются доступность, отчёт и проверки, но следующий сервер ждёт все три результата предыдущего.", "change": "Выполнять чтение для четырёх серверов вместе на том же пуле, не создавать фоновую задачу на сервер. Оставить прежнее время проверки свежести.", "lane": "action"}
+
+--- a/daemon/src/handlers/admin/legacy/dashboard/render.rs
++++ b/daemon/src/handlers/admin/legacy/dashboard/render.rs
+@@ -200,11 +200,16 @@
+         .into_iter()
+         .map(|policy| policy.server_id)
+         .collect();
+-    let mut current_paths = std::collections::HashMap::new();
++    let mut current_paths = HashMap::with_capacity(server_list_fleet.len());
+     let path_now = chrono::Utc::now();
+-    for server in &server_list_fleet {
+-        let path = crate::handlers::admin::path_availability::load(&state, server, path_now).await;
+-        current_paths.insert(server.id.clone(), path);
++    for chunk in server_list_fleet.chunks(4) {
++        let read = async |index: usize| {
++            let server = chunk.get(index)?;
++            let path = crate::handlers::admin::path_availability::load(&state, server, path_now).await;
++            Some((server.id.clone(), path))
++        };
++        let (a, b, c, d) = tokio::join!(read(0), read(1), read(2), read(3));
++        current_paths.extend([a, b, c, d].into_iter().flatten());
+     }
+ 
+     let fleet_uptime = async {

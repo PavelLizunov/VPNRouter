@@ -1,0 +1,234 @@
+{"cause": "В одном окне на двух входах пропадали первые отсчёты. Вариант 21 устранил это для отдельной записи. Во время встречи с доступным микрофоном и недоступным выходом 21 всё ещё зажигал значок записи системного звука.", "change": "Показать запись только после первых отсчётов соответствующего входа. Для общей записи дождаться заполнения буфера именно этой встречи. Игнорировать запоздалое уведомление от предыдущего нажатия.", "gate": "both-immediate", "lane": "ready", "excludes": ["02-ready-pcm"]}
+
+--- a/overlay-backend/src/audio_linux.rs
++++ b/overlay-backend/src/audio_linux.rs
+@@ -498,6 +498,7 @@
+     sys: Option<String>,
+     stop: Arc<AtomicBool>,
+     duration: Duration,
++    ready: impl FnOnce(),
+ ) -> Result<Vec<i16>> {
+     if stop.load(Ordering::Acquire) || duration.is_zero() {
+         return Ok(Vec::new());
+@@ -510,11 +511,15 @@
+     let mut capture = Capture::open(route)?;
+     let start = Instant::now();
+     let mut recording_started = None;
++    let mut ready = Some(ready);
+     let mut samples = Vec::new();
+     while !stop.load(Ordering::Acquire) {
+         capture.read(&mut samples)?;
+         if !samples.is_empty() && recording_started.is_none() {
+             recording_started = Some(Instant::now());
++            if let Some(notify) = ready.take() {
++                notify();
++            }
+         }
+         if let Some(active) = recording_started {
+             if active.elapsed() >= duration.min(MAX_RECORDING) {
+@@ -534,8 +539,20 @@
+     sys: Option<String>,
+     stop: Arc<AtomicBool>,
+ ) -> Result<Vec<i16>> {
+-    record(source, mic, sys, stop, MAX_RECORDING)
+-}
++    record(source, mic, sys, stop, MAX_RECORDING, || {})
++}
++
++/// Only notify once a real sample from the requested source is buffered.
++pub fn record_source_with_ready(
++    source: AudioSource,
++    mic: Option<String>,
++    sys: Option<String>,
++    stop: Arc<AtomicBool>,
++    ready: impl FnOnce(),
++) -> Result<Vec<i16>> {
++    record(source, mic, sys, stop, MAX_RECORDING, ready)
++}
++
+ pub fn record_sys_blocking(duration_ms: u64, device: Option<String>) -> Result<Vec<i16>> {
+     record(
+         AudioSource::System,
+@@ -543,6 +560,7 @@
+         device,
+         Arc::new(AtomicBool::new(false)),
+         Duration::from_millis(duration_ms),
++        || {},
+     )
+ }
+ pub fn record_mic_blocking(duration_ms: u64, device: Option<String>) -> Result<Vec<i16>> {
+@@ -552,6 +570,7 @@
+         None,
+         Arc::new(AtomicBool::new(false)),
+         Duration::from_millis(duration_ms),
++        || {},
+     )
+ }
+ #[must_use]
+
+--- a/slint-experiment/src/bin/overlay_host_windows.rs
++++ b/slint-experiment/src/bin/overlay_host_windows.rs
+@@ -2598,6 +2598,34 @@
+     }
+     let ptt_state: Rc<RefCell<Option<PttRec>>> = Rc::new(RefCell::new(None));
+ 
++    // A recorder started on a worker may deliver its first PCM after release
++    // or after a new hold. Only the exact active press owns the indicator.
++    #[cfg(target_os = "linux")]
++    fn recording_indicator(
++        ui: slint::Weak<OverlayBarWindow>,
++        active: Rc<RefCell<Option<PttRec>>>,
++        id: Arc<AtomicBool>,
++    ) -> tokio::sync::oneshot::Sender<()> {
++        let (tx, rx) = tokio::sync::oneshot::channel();
++        let _task = slint::spawn_local(async move {
++            if rx.await.is_err() || id.load(Ordering::Acquire) {
++                return;
++            }
++            let mic = active
++                .borrow()
++                .as_ref()
++                .and_then(|rec| Arc::ptr_eq(&rec.stop, &id).then_some(rec.is_mic));
++            if let (Some(mic), Some(bar)) = (mic, ui.upgrade()) {
++                if mic {
++                    bar.set_mic_recording(true);
++                } else {
++                    bar.set_sys_recording(true);
++                }
++            }
++        });
++        tx
++    }
++
+     // Only next_event() fills this queue. Drain it once after processing the
+     // whole socket batch, so a compositor reload can still cancel a queued
+     // press before recording starts. No separate wake-up or extra key delay.
+@@ -3047,6 +3075,9 @@
+                 is_mic: true,
+                 stop: stop.clone(),
+             });
++            #[cfg(target_os = "linux")]
++            let ready = recording_indicator(weak.clone(), ptt_state.clone(), stop.clone());
++            #[cfg(not(target_os = "linux"))]
+             if let Some(o) = weak.upgrade() {
+                 o.set_mic_recording(true);
+             }
+@@ -3060,6 +3091,19 @@
+                 let pcm = session
+                     .record(stop, move |signal| {
+                         let _mic = mic_guard;
++                        #[cfg(target_os = "linux")]
++                        {
++                            audio::record_source_with_ready(
++                                audio::AudioSource::Mic,
++                                mic_dev,
++                                sys_dev,
++                                signal,
++                                || {
++                                    let _ = ready.send(());
++                                },
++                            )
++                        }
++                        #[cfg(not(target_os = "linux"))]
+                         audio::record_source_until_stop(
+                             audio::AudioSource::Mic,
+                             mic_dev,
+@@ -3114,6 +3158,9 @@
+                 is_mic: false,
+                 stop: stop.clone(),
+             });
++            #[cfg(target_os = "linux")]
++            let ready = recording_indicator(weak.clone(), ptt_state.clone(), stop.clone());
++            #[cfg(not(target_os = "linux"))]
+             if let Some(o) = weak.upgrade() {
+                 o.set_sys_recording(true);
+             }
+@@ -3127,17 +3174,38 @@
+                 let pcm = session
+                     .record(stop, move |signal| match input {
+                         SystemAudioInput::Session(collector) => {
++                            #[cfg(target_os = "linux")]
++                            let mut ready = Some(ready);
+                             while !signal.load(Ordering::Acquire) {
++                                #[cfg(target_os = "linux")]
++                                if let Some(notify) = ready.take_if(|_| collector.has_samples()) {
++                                    let _ = notify.send(());
++                                }
+                                 std::thread::sleep(Duration::from_millis(20));
+                             }
+                             Ok(collector.finish().unwrap_or_default())
+                         }
+-                        SystemAudioInput::Standalone(_guard) => audio::record_source_until_stop(
+-                            audio::AudioSource::System,
+-                            mic_dev,
+-                            sys_dev,
+-                            signal,
+-                        ),
++                        SystemAudioInput::Standalone(_guard) => {
++                            #[cfg(target_os = "linux")]
++                            {
++                                audio::record_source_with_ready(
++                                    audio::AudioSource::System,
++                                    mic_dev,
++                                    sys_dev,
++                                    signal,
++                                    || {
++                                        let _ = ready.send(());
++                                    },
++                                )
++                            }
++                            #[cfg(not(target_os = "linux"))]
++                            audio::record_source_until_stop(
++                                audio::AudioSource::System,
++                                mic_dev,
++                                sys_dev,
++                                signal,
++                            )
++                        }
+                     })
+                     .await;
+                 let _ = tx.send((audio::AudioSource::System, id, session, pcm));
+
+--- a/slint-experiment/src/slint_session.rs
++++ b/slint-experiment/src/slint_session.rs
+@@ -409,6 +409,20 @@
+ }
+ 
+ impl SystemAudioCollector {
++    /// A meeting can start on the microphone alone. Only acknowledge
++    /// system audio after this hold has collected a system chunk.
++    #[cfg(target_os = "linux")]
++    pub fn has_samples(&self) -> bool {
++        self.rt.as_ref().is_some_and(|rt| {
++            let state = lock(rt);
++            state.session_gen == self.generation
++                && state
++                    .system_audio_collector
++                    .as_ref()
++                    .is_some_and(|samples| !samples.is_empty())
++        })
++    }
++
+     fn take(&mut self) -> Option<Vec<i16>> {
+         let rt = self.rt.take()?;
+         let mut state = lock(&rt);
+@@ -3106,10 +3120,18 @@
+             state.system_audio_collector = Some(vec![13, 15]);
+         }
+         let second = collector(2);
++        #[cfg(target_os = "linux")]
++        {
++            assert!(!first.has_samples());
++            assert!(second.has_samples());
++        }
+         assert_eq!(first.finish(), None);
+         assert_eq!(second.finish(), Some(vec![13, 15]));
+         lock(&rt).system_audio_collector = Some(Vec::new());
+-        drop(collector(2));
++        let empty = collector(2);
++        #[cfg(target_os = "linux")]
++        assert!(!empty.has_samples());
++        drop(empty);
+         assert!(lock(&rt).system_audio_collector.is_none());
+     }
+ 

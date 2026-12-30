@@ -1,0 +1,33 @@
+{"cause": "В исходной панели от доступности наблюдателя до кнопки прошло 205 мс на холодном старте и 114 мс при повторе. Таймер старта всегда ждёт 50 мс, даже когда сокет уже отказал.", "change": "Начинать загрузку службы после отказа сокета. Перед запуском снова проверить сохранённую остановку, подключение и ограничение частоты запусков. Таймер остаётся запасным.", "lane": "ready", "family": "panel"}
+
+--- a/omarchy-plugin/RemoteClient.qml
++++ b/omarchy-plugin/RemoteClient.qml
+@@ -18,6 +18,7 @@
+   readonly property bool connected: !!client.sock && client.sock.connected
+   // True after the daemon has sent every open window following `hello`.
+   property bool ready: false
++  signal connectionFailed()
+ 
+   // id -> RemoteWindow. Reassigned on open/close so `windowList` bindings update.
+   property var windows: ({})
+@@ -187,6 +188,8 @@
+         }
+       }
+ 
++      onError: if (socket === client.sock && !connected) client.connectionFailed()
++
+       onConnectionStateChanged: {
+         if (socket !== client.sock) return
+         if (connected) {
+--- a/omarchy-plugin/Service.qml
++++ b/omarchy-plugin/Service.qml
+@@ -150,6 +150,9 @@
+     locale: root.shellLocale
+     autoConnect: !root.userStopped || pendingStop.running
+     onConnectedChanged: if (connected) root.startAttempts = 0
++    // An explicit refusal can beat the fallback timer. Recheck saved stop,
++    // connection and retry limits on the same path as the watchdog.
++    onConnectionFailed: if (root.lastStart === 0) Qt.callLater(root.ensureDaemon)
+   }
+ 
+   Core.Settings {

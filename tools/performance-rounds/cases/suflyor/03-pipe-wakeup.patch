@@ -1,0 +1,26 @@
+{"cause": "Неблокирующая запись ждёт очередные 10 мс даже при готовых данных. После задержки планировщика полная труба читается по одному блоку за такт.", "change": "Вместо фиксированного сна ждать готовности файлового дескриптора до 10 мс. Сохранить ограничения остановки и защиту от молчания источника.", "lane": "ready"}
+
+--- a/overlay-backend/src/audio_linux.rs
++++ b/overlay-backend/src/audio_linux.rs
+@@ -523,7 +523,20 @@
+         } else if start.elapsed() >= Duration::from_secs(3) {
+             bail!("audio capture did not deliver PCM before its startup deadline");
+         }
+-        thread::sleep(Duration::from_millis(10));
++        // The stop flag still has the same 10 ms bound, but available PCM
++        // can wake the reader immediately instead of waiting another tick.
++        let mut descriptor = libc::pollfd {
++            fd: capture.stdout.as_raw_fd(),
++            events: libc::POLLIN,
++            revents: 0,
++        };
++        // SAFETY: one initialized pollfd, borrowed from the live capture.
++        if unsafe { libc::poll(&mut descriptor, 1, 10) } < 0 {
++            let error = std::io::Error::last_os_error();
++            if error.kind() != std::io::ErrorKind::Interrupted {
++                return Err(error).context("microphone read wait failed");
++            }
++        }
+     }
+     Ok(samples)
+ }

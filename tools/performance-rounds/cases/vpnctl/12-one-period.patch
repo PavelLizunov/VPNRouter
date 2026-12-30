@@ -1,0 +1,53 @@
+{"cause": "Сводка дважды получает одни и те же 24 часа качества, отдельно и в составе недели. Две колонки могут попасть и на разные периоды наблюдения.", "change": "Прочитать неделю один раз, оценить целиком и за сутки. При ошибке старых данных сохранить самостоятельное чтение последних суток. Не менять интерфейсы хранилища.", "lane": "action", "family": "quality-window"}
+
+--- a/daemon/src/handlers/admin/legacy/dashboard/render.rs
++++ b/daemon/src/handlers/admin/legacy/dashboard/render.rs
+@@ -244,28 +244,26 @@
+             let inv = state.inv.clone();
+             let sid = s.id.clone();
+             set.spawn(async move {
+-                let (q24_res, q7_res) = tokio::join!(
+-                    inv.provisioned_service_quality_for_server(
+-                        &sid,
+-                        24,
+-                        vpnctl_inventory::QUALITY_MIN_SAMPLES
+-                    ),
+-                    inv.provisioned_service_quality_for_server(
+-                        &sid,
+-                        24 * 7,
+-                        vpnctl_inventory::QUALITY_MIN_SAMPLES
+-                    ),
+-                );
+-                let q24 = q24_res.unwrap_or_else(|_| {
+-                    vpnctl_inventory::score_samples(&[], 24, vpnctl_inventory::QUALITY_MIN_SAMPLES)
+-                });
+-                let q7 = q7_res.unwrap_or_else(|_| {
+-                    vpnctl_inventory::score_samples(
+-                        &[],
+-                        24 * 7,
+-                        vpnctl_inventory::QUALITY_MIN_SAMPLES,
+-                    )
+-                });
++                // Both columns describe the latest deployment and measurement epoch.
++                // Load the larger window once. Preserve an independently usable day
++                // when an old, malformed sample breaks the seven-day read.
++                let minimum = vpnctl_inventory::QUALITY_MIN_SAMPLES;
++                let week = inv
++                    .provisioned_service_quality_samples_for_server(&sid, 24 * 7)
++                    .await;
++                let (q24, q7) = match week {
++                    Ok(mut samples) => {
++                        let day_start = chrono::Utc::now() - chrono::Duration::hours(24);
++                        let week = vpnctl_inventory::score_samples(&samples, 24 * 7, minimum);
++                        samples.retain(|sample| sample.ts > day_start);
++                        (vpnctl_inventory::score_samples(&samples, 24, minimum), week)
++                    }
++                    Err(_) => {
++                        let day = inv.provisioned_service_quality_for_server(&sid, 24, minimum)
++                            .await.unwrap_or_else(|_| vpnctl_inventory::score_samples(&[], 24, minimum));
++                        (day, vpnctl_inventory::score_samples(&[], 24 * 7, minimum))
++                    }
++                };
+                 (sid, q24, q7)
+             });
+         }

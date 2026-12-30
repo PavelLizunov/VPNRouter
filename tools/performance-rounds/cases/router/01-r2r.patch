@@ -1,0 +1,12 @@
+{"cause": "В логе между созданием модели и запуском автоматизации проходит около секунды. Компиляция методов Avalonia и приложения при первом вызове может занимать часть этого времени.", "change": "Предварительно скомпилировать управляемый код при публикации Linux x64 в Release, включая зависимости. Измерить рост установки и время до первого ответа.", "lane": "ready"}
+
+--- a/VPNRouter.App/VPNRouter.App.csproj
++++ b/VPNRouter.App/VPNRouter.App.csproj
+@@ -8,6 +8,7 @@
+     <RuntimeIdentifiers>win-x64;osx-arm64;osx-x64</RuntimeIdentifiers>
+     <RootNamespace>VPNRouter.App</RootNamespace>
+     <AssemblyName>VPNRouter.App</AssemblyName>
++    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' == 'linux-x64' and '$(Configuration)' == 'Release'">true</PublishReadyToRun>
+   </PropertyGroup>
+ 
+   <ItemGroup>

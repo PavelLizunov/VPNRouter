@@ -1,0 +1,15 @@
+{"cause": "В полном режиме список правил процессов пуст. На Linux и macOS всё равно выполняются /bin/ps и разбор вывода. В первой трассе сканер занял около 27 мс.", "change": "Сразу возвращать пустой результат из штатного сканера Unix для пустого списка правил. Проверку интерфейсов и исключений WireGuard оставить в конвейере.", "lane": "action"}
+
+--- a/VPNRouter.Core/Platform/macOS/MacProcessScanner.cs
++++ b/VPNRouter.Core/Platform/macOS/MacProcessScanner.cs
+@@ -20,6 +20,10 @@
+     public ScanResult ScanForProfile(Profile profile)
+     {
+         var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
++
++        // A full tunnel has no process rules. No process can contribute a match.
++        if (profile.Processes.Count == 0)
++            return new ScanResult { ScannedAt = DateTime.Now };
+ 
+         var tree = BuildProcessTree();
+ 

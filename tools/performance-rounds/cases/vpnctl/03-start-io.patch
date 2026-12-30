@@ -1,0 +1,22 @@
+{"cause": "Сервис последовательно ждёт две независимые операции с диском до открытия сокета. Вторая запускает проверку ключа внешним процессом.", "change": "Совместить проверку готового локального ключа с получением состояния сессии из SQLite. Дождаться обеих перед запуском опросов.", "lane": "ready"}
+
+--- a/daemon/src/app/state.rs
++++ b/daemon/src/app/state.rs
+@@ -107,11 +107,15 @@
+     // Load in parallel with inventory. Only GeoIP consumers need to wait.
+     drop(tokio::spawn(crate::geoip::SHARED_GEO.ready()));
+     let inv = SqliteInventory::open(&config.db_path).await?;
+-    let admin_session_secret = Arc::new(inv.get_or_create_admin_session_secret().await?);
+     let registry = Arc::new(build_registry()?);
+ 
+     let deploy_key_path = deploy_key_path();
+-    if let Err(e) = crate::ssh_subprocess::ensure_deploy_key(&deploy_key_path).await {
++    let (session_secret, key_result) = tokio::join!(
++        inv.get_or_create_admin_session_secret(),
++        crate::ssh_subprocess::ensure_deploy_key(&deploy_key_path),
++    );
++    let admin_session_secret = Arc::new(session_secret?);
++    if let Err(e) = key_result {
+         tracing::warn!(
+             target = "vpnctld::startup",
+             path = %deploy_key_path.display(),

@@ -1,0 +1,68 @@
+{"cause": "В наборе с подготовкой GigaAM по каждому нажатию после 20 секунд ожидания расход памяти вырос на 23%. Когда время начальной подготовки прошло, дополнительное задание уже не может заполнить кэш.", "change": "Разрешить подготовку по нажатию одного из двух входов только до штатного таймера в 2,5 секунды. После этого оставить исходный путь и не ставить дополнительную задачу в очередь.", "lane": "action", "model": true, "family": "both-inputs", "startup_only": true, "source": "49e2028d8e1f5cad6da89a73bbfbc2ddd8566c0d", "excludes": ["10-prefetch", "12-no-duplicate", "14-press-model", "17-press-loaded", "18-eager-local", "19-dual-trigger"]}
+
+--- a/slint-experiment/src/bin/overlay_host_windows.rs
++++ b/slint-experiment/src/bin/overlay_host_windows.rs
+@@ -371,6 +371,27 @@
+     run_overlay_host().or_else(app_bootstrap::recover_renderer_initialization)
+ }
+ 
++const LOCAL_WARMUP_DELAY: Duration = Duration::from_millis(2500);
++
++// Only bring forward the initial load. Once the timer takes over, avoid
++// starting a blocking job on each press, even after the idle model expires.
++#[cfg(target_os = "linux")]
++fn prepare_ptt_recognition(
++    c: &config::Config,
++    rt: &tokio::runtime::Handle,
++    until: std::time::Instant,
++) {
++    if std::time::Instant::now() >= until || c.stt_provider != "gigaam" || c.deep_lock {
++        return;
++    }
++    let backend = c.stt_backend();
++    rt.spawn(async move {
++        if let Err(error) = stt::warm_local_at_startup(backend).await {
++            diag!("PTT speech preparation skipped: {error}");
++        }
++    });
++}
++
+ fn wants_llama(c: &config::Config) -> bool {
+     c.ai_provider == "local"
+         && !c.deep_lock
+@@ -626,6 +647,8 @@
+     // before any model load; the session bakes this choice in.
+     overlay_backend::stt::configure_gigaam_accelerator(cfg.read().stt_gigaam_gpu);
+ 
++    #[cfg(target_os = "linux")]
++    let early_speech_until = std::time::Instant::now() + LOCAL_WARMUP_DELAY;
+     // V0.8.4 — warm up LOCAL models shortly after boot so the user's FIRST real
+     // request isn't penalised by cold-start (GigaAM lazy-loads its model on the
+     // first transcribe; an llama-server's first inference fills caches). Fire-and-
+@@ -636,7 +659,7 @@
+     {
+         let cfg_w = cfg.clone();
+         rt_handle.spawn(async move {
+-            tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
++            tokio::time::sleep(LOCAL_WARMUP_DELAY).await;
+             let (ai_ep, stt_backend) = {
+                 let c = cfg_w.read();
+                 (
+@@ -3070,6 +3093,8 @@
+                     .await;
+                 let _ = tx.send((audio::AudioSource::Mic, id, session, pcm));
+             });
++            #[cfg(target_os = "linux")]
++            prepare_ptt_recognition(&cfg_p.read(), &record_rt, early_speech_until);
+             eprintln!("[overlay-host] PTT mic — recording (hold)…");
+         });
+     }
+@@ -3142,6 +3167,8 @@
+                     .await;
+                 let _ = tx.send((audio::AudioSource::System, id, session, pcm));
+             });
++            #[cfg(target_os = "linux")]
++            prepare_ptt_recognition(&cfg_p.read(), &record_rt, early_speech_until);
+         });
+     }
+     {

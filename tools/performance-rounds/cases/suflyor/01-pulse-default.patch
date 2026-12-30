@@ -1,0 +1,20 @@
+{"cause": "До каждого открытия микрофона по умолчанию запускаются две команды pactl через timeout. Звуковой сервер умеет открыть такой источник сам.", "change": "При разовой записи с микрофона по умолчанию передать PulseAudio имя @DEFAULT_SOURCE@. Сохранить проверку закреплённого устройства и системного звука.", "lane": "ready"}
+
+--- a/overlay-backend/src/audio_linux.rs
++++ b/overlay-backend/src/audio_linux.rs
+@@ -503,7 +503,14 @@
+         return Ok(Vec::new());
+     }
+     let selected = if source == AudioSource::Mic { mic } else { sys };
+-    let (_, route) = resolve(source, selected.as_deref())?;
++    let route = if source == AudioSource::Mic
++        && selected.as_deref().is_none_or(|name| name.trim().is_empty())
++    {
++        // Ask the server to resolve its default atomically when the stream opens.
++        "@DEFAULT_SOURCE@".to_owned()
++    } else {
++        resolve(source, selected.as_deref())?.1
++    };
+     if stop.load(Ordering::Acquire) {
+         return Ok(Vec::new());
+     }

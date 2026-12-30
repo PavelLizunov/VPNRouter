@@ -1,0 +1,21 @@
+{"cause": "При инициализации окон часть сообщений создаётся до подключения оболочки. Очередь всё равно их отбрасывает, а новое подключение получает снимок по hello.", "change": "Собирать оболочку JSON для изменения свойства только при подключённом получателе. Оставить полные снимки при подключении.", "lane": "ready"}
+
+--- a/slint-experiment/src/remote_ui/mod.rs
++++ b/slint-experiment/src/remote_ui/mod.rs
+@@ -437,9 +437,13 @@
+     }
+ 
+     pub fn send_prop(&self, name: &str, value: Value) {
+-        let mut message = json!({ "t": "prop", "win": self.id, "name": name });
+-        message["value"] = value;
+-        send(message);
++        if let Ok(outbox) = OUTBOX.lock() {
++            if let Some(sender) = &outbox.sender {
++                let mut message = json!({ "t": "prop", "win": self.id, "name": name });
++                message["value"] = value;
++                let _ = sender.send(message.to_string());
++            }
++        }
+     }
+ 
+     // Used for initial snapshots, reconnects, and replacements from either side.

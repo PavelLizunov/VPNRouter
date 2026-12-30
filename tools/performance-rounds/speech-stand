@@ -1,0 +1,30 @@
+#!/bin/bash
+# A virtual microphone in the guest. Any synth or source runs outside the app.
+set -euo pipefail
+test "$(hostname)" = perf-lab
+test -f /run/first-action-lab
+if ! pactl list short sources | grep -qw bench-mic; then
+    pactl load-module module-null-sink sink_name=test-mic rate=16000 channels=1 sink_properties=device.description=PerfInput
+    pactl load-module module-remap-source master=test-mic.monitor source_name=bench-mic channels=1 channel_map=mono master_channel_map=mono rate=16000
+fi
+pactl set-default-source bench-mic
+test "$(pactl get-default-source)" = bench-mic
+if ! systemctl --user is-active --quiet fa-mic-source; then
+    systemd-run --user --quiet --collect --unit fa-mic-source --service-type=exec /bin/bash -ec \
+        'exec pacat --playback --raw --format=s16le --channels=1 --rate=16000 --device=test-mic --latency-msec=20 </dev/zero'
+fi
+mkdir -p "$HOME/questions"
+n=0
+for text in 'Сколько будет два плюс три?' 'Какая погода будет завтра утром?' 'В каком году родился Пушкин?'; do
+    n=$((n+1))
+    if ! test -s "$HOME/questions/$n.pcm"; then
+        espeak-ng -v ru -s 158 -a 148 --stdout "$text" | ffmpeg -nostdin -loglevel error -threads 1 -i pipe:0 \
+            -y -ar 16000 -ac 1 -f s16le "$HOME/questions/$n.pcm"
+    fi
+done
+if ! test -s "$HOME/questions/sample.opus"; then
+    ffmpeg -nostdin -loglevel error -threads 1 -f s16le -ar 16000 -ac 1 -i "$HOME/questions/1.pcm" \
+        -c:a libopus -b:a 24k -y "$HOME/questions/sample.opus"
+fi
+here=$(cd "$(dirname "$0")" && pwd)
+(cd "$HOME/questions"; sha256sum --quiet -c "$here/corpus.sha256")

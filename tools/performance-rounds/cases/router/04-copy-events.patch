@@ -1,0 +1,31 @@
+{"cause": "Для изоляции параметров сеанса объекты превращаются в YAML, и текст сразу же разбирается заново. В трассе на копирование ушло 45 мс.", "change": "Передать события сериализатора прямо десериализатору для частной копии, сохранив конвертеры и повторную привязку маршрутов. Не менять файл настроек.", "lane": "action"}
+
+--- a/VPNRouter.Core/Services/SettingsLoader.cs
++++ b/VPNRouter.Core/Services/SettingsLoader.cs
+@@ -207,9 +207,25 @@
+         catch { }
+     }
+ 
++    private sealed class CopyStream : IEmitter, IParser
++    {
++        private readonly Queue<ParsingEvent> _events = new();
++        public ParsingEvent? Current { get; private set; }
++
++        public void Emit(ParsingEvent evt) => _events.Enqueue(evt);
++
++        public bool MoveNext()
++        {
++            Current = _events.TryDequeue(out var item) ? item : null;
++            return Current != null;
++        }
++    }
++
+     internal static AppSettings Copy(AppSettings settings)
+     {
+-        var copy = Deserialize(Serialize(settings));
++        var events = new CopyStream();
++        YamlSerializer.Serialize(events, settings);
++        var copy = YamlDeserializer.Deserialize<AppSettings>(events);
+         foreach (var feed in copy.App?.Subscriptions ?? [])
+             if (feed?.Servers != null) DualStackRoutes.BindHops(feed.Servers);
+         copy.ProjectedSubscriptionCaches = settings.ProjectedSubscriptionCaches;

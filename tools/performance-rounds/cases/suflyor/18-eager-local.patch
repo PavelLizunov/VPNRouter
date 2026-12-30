@@ -1,0 +1,34 @@
+{"cause": "В 49e2028d таймер откладывает GigaAM до конца короткого вопроса. Ранняя подготовка может убрать остаток работы после речи, но отобрать CPU у запуска и память при простое.", "change": "Запустить однократную подготовку GigaAM на Linux сразу после выбора ускорителя без ожидания таймера. Сохранить его для других движков. Сопоставить затраты с загрузкой только по действию человека.", "lane": "action", "model": true, "source": "49e2028d8e1f5cad6da89a73bbfbc2ddd8566c0d", "excludes": ["10-prefetch", "12-no-duplicate", "14-press-model", "17-press-loaded"]}
+
+--- a/slint-experiment/src/bin/overlay_host_windows.rs
++++ b/slint-experiment/src/bin/overlay_host_windows.rs
+@@ -626,6 +626,19 @@
+     // before any model load; the session bakes this choice in.
+     overlay_backend::stt::configure_gigaam_accelerator(cfg.read().stt_gigaam_gpu);
+ 
++    #[cfg(target_os = "linux")]
++    {
++        let config = cfg.read();
++        if config.stt_provider == "gigaam" && !config.deep_lock {
++            let backend = config.stt_backend();
++            rt_handle.spawn(async move {
++                if let Err(error) = stt::warm_local_at_startup(backend).await {
++                    diag!("Early speech preparation skipped: {error}");
++                }
++            });
++        }
++    }
++
+     // V0.8.4 — warm up LOCAL models shortly after boot so the user's FIRST real
+     // request isn't penalised by cold-start (GigaAM lazy-loads its model on the
+     // first transcribe; an llama-server's first inference fills caches). Fire-and-
+@@ -643,7 +656,8 @@
+                     // A deep-locked managed server is deliberately unloaded —
+                     // don't warm what the user asked to keep out of RAM/VRAM.
+                     (c.ai_provider == "local" && !c.deep_lock).then(|| c.ai_endpoint(false)),
+-                    c.stt_is_local().then(|| c.stt_backend()),
++                    (c.stt_is_local() && (!cfg!(target_os = "linux") || c.stt_provider != "gigaam"))
++                        .then(|| c.stt_backend()),
+                 )
+             };
+             // Speech must not wait up to three minutes for the LLM to boot.

@@ -1,0 +1,88 @@
+{"cause": "Суточное окно для 80 узлов передаёт из SQLite в Rust примерно 11 520 отдельных строк, каждая проходит межпоточный канал и извлечение четырёх полей.", "change": "Передать упорядоченное окно одного узла одним блоком, оставить исходную выборку для старых типов и прежнюю проверку времён, сбросов и пропусков.", "lane": "action", "excludes": ["06-nic-borrow"], "family": "nic-packet"}
+
+--- a/crates/inventory/src/sqlite/stats/node_traffic.rs
++++ b/crates/inventory/src/sqlite/stats/node_traffic.rs
+@@ -86,24 +86,51 @@
+         // Use actual instants for RFC3339 offsets; malformed dates must reach
+         // validation rather than disappearing from an optimistic total. The
+         // server index and row bound keep retained history reads bounded.
+-        let rows = sqlx::query(
+-            "SELECT ts, nic_iface, nic_rx_bytes, nic_tx_bytes FROM node_health
+-             WHERE server_id = ?1 AND (julianday(ts) >= julianday(?2) OR julianday(ts) IS NULL)
+-             ORDER BY sample_seq LIMIT 100001",
++        // Pass a bounded, ordered window across the SQLite worker channel once.
++        // Use the original typed reads for mixed legacy data (including blobs).
++        type Sample = (String, Option<String>, Option<i64>, Option<i64>);
++        let packed = sqlx::query_scalar::<_, String>(
++            "SELECT json_group_array(json_array(ts, nic_iface, nic_rx_bytes, nic_tx_bytes))
++             FROM (SELECT ts, nic_iface, nic_rx_bytes, nic_tx_bytes FROM node_health
++                   WHERE server_id = ?1 AND (julianday(ts) >= julianday(?2) OR julianday(ts) IS NULL)
++                   ORDER BY sample_seq LIMIT 100001)",
+         )
+         .bind(&sid.0)
+         .bind(lower.to_rfc3339())
+-        .fetch_all(&self.pool)
+-        .await?;
++        .fetch_one(&self.pool)
++        .await;
++        let rows = match packed.ok().and_then(|data| serde_json::from_str::<Vec<Sample>>(&data).ok()) {
++            Some(data) => data,
++            None => {
++                let legacy = sqlx::query(
++                    "SELECT ts, nic_iface, nic_rx_bytes, nic_tx_bytes FROM node_health
++             WHERE server_id = ?1 AND (julianday(ts) >= julianday(?2) OR julianday(ts) IS NULL)
++             ORDER BY sample_seq LIMIT 100001",
++                )
++                .bind(&sid.0)
++                .bind(lower.to_rfc3339())
++                .fetch_all(&self.pool)
++                .await?;
++                let mut data = Vec::with_capacity(legacy.len());
++                for row in legacy {
++                    let (Ok(ts), Ok(rx), Ok(tx)) = (
++                        row.try_get("ts"),
++                        row.try_get("nic_rx_bytes"),
++                        row.try_get("nic_tx_bytes"),
++                    ) else {
++                        return Ok(None);
++                    };
++                    data.push((ts, row.try_get("nic_iface").ok().flatten(), rx, tx));
++                }
++                data
++            }
++        };
+         if rows.len() > MAX_SAMPLES {
+             return Ok(None);
+         }
+         let mut readings: Vec<(DateTime<Utc>, String, u64, u64)> = Vec::new();
+         let mut hours = BTreeSet::new();
+-        for row in rows {
+-            let Ok(ts) = row.try_get::<String, _>("ts") else {
+-                return Ok(None);
+-            };
++        for (ts, iface, rx, tx) in rows {
+             let Ok(ts) = DateTime::parse_from_rfc3339(&ts) else {
+                 return Ok(None);
+             };
+@@ -114,12 +141,6 @@
+             if ts.timestamp() > now {
+                 return Ok(None);
+             }
+-            let (Ok(rx), Ok(tx)) = (
+-                row.try_get::<Option<i64>, _>("nic_rx_bytes"),
+-                row.try_get::<Option<i64>, _>("nic_tx_bytes"),
+-            ) else {
+-                return Ok(None);
+-            };
+             if rx.is_none() && tx.is_none() {
+                 continue;
+             }
+@@ -129,7 +150,7 @@
+             let (Ok(rx), Ok(tx)) = (u64::try_from(rx), u64::try_from(tx)) else {
+                 return Ok(None);
+             };
+-            let Ok(Some(iface)) = row.try_get::<Option<String>, _>("nic_iface") else {
++            let Some(iface) = iface else {
+                 return Ok(None);
+             };
+             if iface.trim().is_empty() {

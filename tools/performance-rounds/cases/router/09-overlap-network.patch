@@ -1,0 +1,25 @@
+{"cause": "Сеть и список процессов проверяются последовательно. Оба нужны для раздельной маршрутизации, но друг от друга не зависят.", "change": "Получать список подсетей параллельно классификации процессов. Сохранять его на том же этапе после проверки отмены.", "lane": "action"}
+
+--- a/VPNRouter.Core/Services/StartupPipeline.cs
++++ b/VPNRouter.Core/Services/StartupPipeline.cs
+@@ -651,6 +651,9 @@
+         CancellationToken ct)
+     {
+         _host.OnStatus("Scanning processes...");
++        var interfaceName = settings.Tun.InterfaceName;
++        var networks = Task.Run(() =>
++            NetworkInterfaceDetector.DetectWireGuardSubnets(interfaceName, _host.Logger), ct);
+         ScanResult? scanResult = null;
+         try
+         {
+@@ -692,8 +695,8 @@
+ 
+         ct.ThrowIfCancellationRequested();
+ 
+-        var detectedSubnets = NetworkInterfaceDetector.DetectWireGuardSubnets(
+-            settings.Tun.InterfaceName, _host.Logger);
++        var detectedSubnets = await networks.ConfigureAwait(false);
++        ct.ThrowIfCancellationRequested();
+         settings.Tun.AutoDetectedExcludeAddress = detectedSubnets;
+         if (detectedSubnets.Count > 0)
+         {

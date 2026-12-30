@@ -1,0 +1,25 @@
+{"cause": "Внутренний ORDER BY агрегата сортирует готовые JSON-объекты. Значительная часть этого текста повторяется.", "change": "Передать агрегату уже упорядоченный подзапрос, использующий индекс сервера и времени. Формировать JSON после сортировки.", "family": "quality-encoding", "excludes": ["07-compact-quality"], "lane": "action"}
+
+--- a/crates/inventory/src/sqlite/health.rs
++++ b/crates/inventory/src/sqlite/health.rs
+@@ -528,8 +528,8 @@
+                  'icmp_attempts', icmp_attempts,
+                  'icmp_successes', icmp_successes,
+                  'icmp_rtt_ms', json(icmp_rtt_ms_json)
+-             ) ORDER BY ts ASC, id ASC)
+-             FROM server_quality_samples
++             ))
++             FROM (SELECT * FROM server_quality_samples
+              WHERE server_id = ?1
+                AND ts > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?2)
+                AND measurement_epoch = (
+@@ -538,7 +538,8 @@
+                    ORDER BY id DESC LIMIT 1)
+                AND EXISTS(SELECT 1 FROM audit_log
+                           WHERE target = ?1 AND action = 'server.deploy'
+-                            AND id > (SELECT quality_deploy_audit_floor FROM servers WHERE id = ?1))",
++                            AND id > (SELECT quality_deploy_audit_floor FROM servers WHERE id = ?1))
++               ORDER BY ts ASC, id ASC)",
+         )
+         .bind(&server_id.0)
+         .bind(format!("-{window_hours} hours"))

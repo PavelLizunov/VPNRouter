@@ -1,0 +1,13 @@
+{"cause": "На рабочие потоки SQLite пришлись 3972 из 5229 отсчётов. Драйвер отдаёт не больше 50 строк без ожидания, но суточное окно содержит около 144 строк. Проверим, помогают ли более редкие остановки потока.", "change": "Увеличить буфер передачи строк SQLx до 256 на соединение. Не менять количество соединений, запросы, проверку данных и размеры истории. Сопоставить затраты памяти с выигрышем от передачи данных одним блоком.", "lane": "action"}
+
+--- a/crates/inventory/src/sqlite/base.rs
++++ b/crates/inventory/src/sqlite/base.rs
+@@ -186,6 +186,8 @@
+                 SqliteInventoryError::Invalid(format!("non-utf8 path: {path:?}"))
+             })?)?
+             .journal_mode(SqliteJournalMode::Wal)
++            // One day of ten-minute NIC samples fits before the worker blocks.
++            .row_buffer_size(256)
+             .pragma("synchronous", "NORMAL")
+             .foreign_keys(true)
+             .busy_timeout(Duration::from_secs(5));

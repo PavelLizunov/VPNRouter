@@ -1,0 +1,37 @@
+{"cause": "При запуске без страничного кэша после отпускания кнопки требуется прочитать более 200 МБ весов. Во время диктовки к диску почти нет обращений.", "change": "Для разовой записи GigaAM v3 попросить ядро заранее прочитать обычный локальный файл весов. Не создавать сессию ONNX до запроса.", "lane": "action", "model": true}
+
+--- a/slint-experiment/src/bin/overlay_host_windows.rs
++++ b/slint-experiment/src/bin/overlay_host_windows.rs
+@@ -3044,2 +3044,10 @@
+             };
++            #[cfg(target_os = "linux")]
++            if let overlay_backend::config::SttBackendCfg::Gigaam { model_dir } =
++                cfg_p.read().stt_backend()
++            {
++                record_rt.spawn_blocking(move || {
++                    overlay_backend::stt::prefetch_cpu_speech_weights(&model_dir);
++                });
++            }
+             let tx = tx.clone();
+--- a/overlay-backend/src/stt.rs
++++ b/overlay-backend/src/stt.rs
+@@ -162,2 +162,19 @@
+ pub const GIGAAM_LOAD_FAILED: &str = "GigaAM: model failed to load (see log)";
++
++/// Best-effort page-cache hint only. The normal loader still validates the package.
++#[cfg(target_os = "linux")]
++pub fn prefetch_cpu_speech_weights(dir: &str) {
++    use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
++    let path = std::path::Path::new(dir).join("model.int8.onnx");
++    if let Ok(file) = std::fs::OpenOptions::new()
++        .read(true)
++        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
++        .open(path)
++    {
++        if file.metadata().is_ok_and(|info| info.is_file()) {
++            // SAFETY: the open file owns the descriptor throughout the call.
++            unsafe { libc::posix_fadvise(file.as_raw_fd(), 0, 0, libc::POSIX_FADV_WILLNEED) };
++        }
++    }
++}
+ 

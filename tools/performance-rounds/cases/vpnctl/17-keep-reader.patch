@@ -1,0 +1,28 @@
+{"cause": "На 80 серверах после переноса чтения живых данных при повторном запуске всё ещё не хватает свежих сведений примерно по 15 узлам по медиане. До опроса и перед каждой записью обработчик проверяет сервер. У трёх последовательных запросов три отдельных получения соединения SQLx.", "change": "Взять одно соединение пула на чтение сервера, протоколов и ядер. Отдать сразу после запросов. Все выборки остаются свежими. Проверки перед сохранением показателей выполняются как прежде.", "lane": "action", "family": "sweep"}
+
+--- a/crates/inventory/src/sqlite/servers/crud.rs
++++ b/crates/inventory/src/sqlite/servers/crud.rs
+@@ -235,7 +235,10 @@
+             server_query = server_query.bind(uid);
+         }
+ 
+-        let server_rows = server_query.fetch_all(&self.pool).await?;
++        // Get all three parts of this lookup on the same connection. Never
++        // hold it over transport work or across a telemetry cutover.
++        let mut reader = self.pool.acquire().await?;
++        let server_rows = server_query.fetch_all(&mut *reader).await?;
+         if server_rows.is_empty() {
+             return Ok(Vec::new());
+         }
+@@ -255,8 +258,9 @@
+             kernel_query = kernel_query.bind(uid);
+         }
+ 
+-        let proto_rows = proto_query.fetch_all(&self.pool).await?;
+-        let kernel_rows = kernel_query.fetch_all(&self.pool).await?;
++        let proto_rows = proto_query.fetch_all(&mut *reader).await?;
++        let kernel_rows = kernel_query.fetch_all(&mut *reader).await?;
++        drop(reader);
+ 
+         let mut proto_map: HashMap<ServerId, Vec<ProtocolId>> = HashMap::new();
+         for r in proto_rows {

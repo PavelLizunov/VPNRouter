@@ -1,0 +1,134 @@
+{"cause": "В опыте 11 к готовой странице ещё записывались сеансы. На 80 узлах 240 активных пар пользователя и сервера, каждая дважды получает соединение для чтения и записи.", "change": "Найти последний сеанс и записать наблюдение одной командой SQLite с возвратом ключа. Сохранить границу паузы, порядок, накопление без переполнения и пропуск удалённых пользователей. Проверить встречные обновления.", "lane": "action", "family": "session-write"}
+
+--- a/crates/inventory/src/sqlite/sessions.rs
++++ b/crates/inventory/src/sqlite/sessions.rs
+@@ -92,61 +92,42 @@
+         let cutoff_s = cutoff.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
+         let now_s = now.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
+ 
+-        let maybe_existing: Option<(i64, i64, i64)> = sqlx::query(
+-            "SELECT id, total_bytes, conn_count_peak
+-             FROM vpn_user_sessions
+-             WHERE user_id = ?1 AND server_id = ?2 AND last_seen >= ?3
+-             ORDER BY last_seen DESC, id DESC
+-             LIMIT 1",
++        // An explicit id extends the latest session. A NULL id allocates
++        // a new one. Select and write under the same SQLite statement so
++        // two simultaneous observations cannot overwrite each other's delta.
++        // Preserve the old i64 saturation and u32 peak conversion even for
++        // out-of-range or non-integer values in an older database.
++        let ids: Vec<i64> = sqlx::query_scalar(
++            "INSERT INTO vpn_user_sessions
++                (id, user_id, server_id, started_at, last_seen, conn_count_peak, total_bytes)
++             SELECT (SELECT id FROM vpn_user_sessions
++                     WHERE user_id = ?1 AND server_id = ?2 AND last_seen >= ?3
++                     ORDER BY last_seen DESC, id DESC LIMIT 1),
++                    ?1, ?2, ?4, ?4, ?5, ?6
++             WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1)
++             ON CONFLICT(id) DO UPDATE SET
++                 last_seen = excluded.last_seen,
++                 conn_count_peak = max(excluded.conn_count_peak,
++                     CASE WHEN typeof(conn_count_peak) = 'integer'
++                          THEN max(conn_count_peak, 0) & 4294967295 ELSE 0 END),
++                 total_bytes = CASE
++                     WHEN typeof(total_bytes) != 'integer' OR total_bytes <= 0
++                         THEN excluded.total_bytes
++                     WHEN total_bytes > 9223372036854775807 - excluded.total_bytes
++                         THEN 9223372036854775807
++                     ELSE total_bytes + excluded.total_bytes END
++             RETURNING id",
+         )
+         .bind(&user_id.0)
+         .bind(&server_id.0)
+         .bind(&cutoff_s)
+-        .fetch_optional(&self.pool)
+-        .await?
+-        .map(|r| {
+-            (
+-                r.try_get::<i64, _>("id").unwrap_or(0),
+-                r.try_get::<i64, _>("total_bytes").unwrap_or(0),
+-                r.try_get::<i64, _>("conn_count_peak").unwrap_or(0),
+-            )
+-        });
+-
+-        if let Some((existing_id, prev_bytes, prev_peak)) = maybe_existing {
+-            let new_bytes = (prev_bytes.max(0) as u64).saturating_add(bytes_delta);
+-            let new_peak = (prev_peak.max(0) as u32).max(conn_count);
+-            sqlx::query(
+-                "UPDATE vpn_user_sessions
+-                 SET last_seen = ?1, total_bytes = ?2, conn_count_peak = ?3
+-                 WHERE id = ?4",
+-            )
+-            .bind(&now_s)
+-            .bind(i64::try_from(new_bytes).unwrap_or(i64::MAX))
+-            .bind(i64::from(new_peak))
+-            .bind(existing_id)
+-            .execute(&self.pool)
+-            .await?;
+-            Ok(existing_id)
+-        } else {
+-            let res = sqlx::query(
+-                "INSERT INTO vpn_user_sessions
+-                    (user_id, server_id, started_at, last_seen, conn_count_peak, total_bytes)
+-                 SELECT ?1, ?2, ?3, ?3, ?4, ?5
+-                 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1)",
+-            )
+-            .bind(&user_id.0)
+-            .bind(&server_id.0)
+-            .bind(&now_s)
+-            .bind(i64::from(conn_count))
+-            .bind(i64::try_from(bytes_delta).unwrap_or(i64::MAX))
+-            .execute(&self.pool)
+-            .await?;
+-            if res.rows_affected() == 0 {
+-                Ok(0)
+-            } else {
+-                Ok(res.last_insert_rowid())
+-            }
+-        }
++        .bind(&now_s)
++        .bind(i64::from(conn_count))
++        .bind(i64::try_from(bytes_delta).unwrap_or(i64::MAX))
++        // Consume the entire statement, including a possible commit error.
++        .fetch_all(&self.pool)
++        .await?;
++        Ok(ids.first().copied().unwrap_or(0))
+     }
+ 
+     pub async fn recent_sessions_for_user(
+--- a/crates/inventory/tests/monitoring/spec_vpn_stats/sessions.rs
++++ b/crates/inventory/tests/monitoring/spec_vpn_stats/sessions.rs
+@@ -186,6 +186,33 @@
+     assert_eq!(sessions.len(), 1, "all 3 ticks landed in ONE session");
+     assert_eq!(sessions[0].total_bytes, 100 + 200 + 50);
+     assert_eq!(sessions[0].conn_count_peak, 3, "max(1,3,2) = 3");
++}
++
++#[tokio::test]
++async fn concurrent_observations_at_gap_keep_the_same_id_and_saturate_bytes() {
++    let dir = TempDir::new().unwrap();
++    let inv = open(&dir).await;
++    inv.add_server(&server("s1")).await.unwrap();
++    inv.add_user(&user("alice")).await.unwrap();
++    let uid = UserId("alice".into());
++    let sid = ServerId("s1".into());
++    let now = chrono::Utc::now();
++    let then = now - chrono::Duration::minutes(15);
++    let first = inv.session_observe(&uid, &sid, then, 15, 3, 1).await.unwrap();
++    let (left, right) = tokio::join!(
++        inv.session_observe(&uid, &sid, now, 15, 7, 8),
++        inv.session_observe(&uid, &sid, now, 15, 1, 2)
++    );
++    assert_eq!((left.unwrap(), right.unwrap()), (first, first));
++    let sessions = inv.recent_sessions_for_user(&uid, 10).await.unwrap();
++    assert_eq!(sessions.len(), 1);
++    assert_eq!(sessions[0].total_bytes, 11);
++    assert_eq!(sessions[0].conn_count_peak, 8);
++    inv.session_observe(&uid, &sid, now, 15, u64::MAX, 1)
++        .await
++        .unwrap();
++    let sessions = inv.recent_sessions_for_user(&uid, 10).await.unwrap();
++    assert_eq!(sessions[0].total_bytes, i64::MAX as u64);
+ }
+ 
+ #[tokio::test]

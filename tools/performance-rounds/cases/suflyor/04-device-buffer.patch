@@ -1,0 +1,21 @@
+{"cause": "Источник открывается с буфером 100 мс даже для очень короткой записи. Первую порцию звука может задерживать сам клиент PulseAudio.", "change": "Укоротить буфер только для разовой записи. Проверить цену более частых чтений и сохранность обеих границ вопроса.", "lane": "ready"}
+
+--- a/overlay-backend/src/audio_linux.rs
++++ b/overlay-backend/src/audio_linux.rs
+@@ -257,2 +257,6 @@
+     fn open(route: String) -> Result<Self> {
++        Self::open_with_latency(route, "--latency-msec=100")
++    }
++
++    fn open_with_latency(route: String, latency: &str) -> Result<Self> {
+         let mut child = OwnedChild(
+@@ -264,3 +268,3 @@
+                     "--channels=1",
+-                    "--latency-msec=100",
++                    latency,
+                     "--client-name=Suflyor",
+@@ -509,3 +513,3 @@
+     }
+-    let mut capture = Capture::open(route)?;
++    let mut capture = Capture::open_with_latency(route, "--latency-msec=30")?;
+     let start = Instant::now();
