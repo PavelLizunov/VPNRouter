@@ -6,21 +6,21 @@ When release or platform facts change, update this file.
 
 ## Releases
 
-- **Current prerelease** [v2.54.1-r4](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.1-r4)
-  shipped on 2026-12-30 at 11:20:43 UTC from
-  `4c13c8b9ece2d499392056b107fbed594c40dbde` with 18 files.
-  The desktop app starts and refreshes server lists faster. It also does
-  less work while idle. Linux x64 desktop builds precompile code for the first connection.
-  The update also preserves distinct AmneziaWG profiles and protects saved
-  Android profiles and subscription links when a write fails.
-- **Omarchy Quattro** has its own [plugin releases](https://github.com/PavelLizunov/omarchy-vpnrouter/releases).
-  On 2026-12-30 the stable plugin was v2.51.0. The
-  [v2.53.0-r3 prerelease](https://github.com/PavelLizunov/omarchy-vpnrouter/releases/tag/v2.53.0-r3)
-  bundled Headless `0.1.0.r241.gd0fc1c4-1`.
-  The [Arch build from the v2.54.1-r4 commit](https://github.com/PavelLizunov/VPNRouter/actions/runs/52736177709)
-  produced Headless `0.1.0.r243.g4c13c8b-1` for CI. A successful Arch build
-  does not publish a plugin update.
-- **Current stable** [v2.54.0](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0)
+- **Current stable** [v2.54.1](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.1)
+  became Latest on 2026-12-30 at 21:37:18 UTC. The release and its verified
+  [r5 candidate](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.1-r5)
+  share `4aad49a0b3611db19c8791e1046b4e5f88d17d98`. No candidate is pending.
+  Desktop startup and server list refreshes are faster. The app preserves
+  distinct AmneziaWG profiles and protects saved Android profiles after a
+  failed write. The Android 6 launch fix and macOS 12 helper target are included.
+  All 18 files passed verification for each release. Windows 10 passed the
+  update from 2.54.0 to r5 and from r5 to stable. APT and Homebrew serve 2.54.1.
+  [Compatibility and release checks](plans/phase-stable-2541-2026-12-30.md#release-results).
+- **Omarchy Quattro** distributes its panel and Headless package through
+  [separate releases](https://github.com/PavelLizunov/omarchy-vpnrouter/releases/latest).
+  [Check both installed versions](docs/guide/install.md#omarchy-quattro)
+  before replacing the service.
+- **Previous stable** [v2.54.0](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0)
   became Latest on 2026-12-26 at 21:45:56 UTC. Stable and the verified
   [r5 candidate](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0-r5)
   share `e1de67e7ae0302d0da71f795f9c159c62cdf4f54`.
@@ -28,9 +28,8 @@ When release or platform facts change, update this file.
   provider hints. Reports and Windows background checks are off by default.
   Both releases passed verification of all 18 files, including True Split.
   The Windows upgrades from 2.53.2 to r5 and from r5 to stable passed.
-  APT serves 2.54.0+1 and Homebrew serves 2.54.0.
   [Release verification](plans/phase-stable-2.54.0-2026-12-26.md).
-- **Previous stable** [v2.53.2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.53.2)
+- **Earlier stable** [v2.53.2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.53.2)
   shipped from `acc80841` on 2026-12-21.
   [Release verification](plans/phase-verify-subscription-2026-12-21.md).
 - **Earlier stable** [v2.53.1](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.53.1)
