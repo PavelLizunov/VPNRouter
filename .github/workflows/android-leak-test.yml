@@ -126,13 +126,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: "Android 6 (API 23 - cold launch)"
+            api-level: 23
+            target: google_apis
           - name: "Android 9 (API 28 - legacy owner lookup)"
             api-level: 28
             target: google_apis
           - name: "Android 14 (API 34 - modern owner lookup)"
             api-level: 34
             target: google_apis
-    name: "Leak test: ${{ matrix.name }}"
+    name: "${{ matrix.api-level == 23 && 'Launch test' || 'Leak test' }}: ${{ matrix.name }}"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -147,6 +150,7 @@ jobs:
           path: ${{ runner.temp }}/leak-apks
 
       - name: Provision pinned host sing-box relay
+        if: matrix.api-level != 23
         working-directory: packaging/arch
         shell: python
         run: |
@@ -170,7 +174,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Check the oldest supported Android release
+        if: matrix.api-level == 23
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
+        with:
+          api-level: 23
+          target: google_apis
+          arch: x86_64
+          ram-size: 2048M
+          disk-size: 4096M
+          script: bash tools/android-leak-test/check-launch.sh "$RUNNER_TEMP/leak-apks/vpnrouter-x86_64.apk"
+
       - name: Run split-tunnel leak suite on ${{ matrix.name }}
+        if: matrix.api-level != 23
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
         with:
           api-level: ${{ matrix.api-level }}

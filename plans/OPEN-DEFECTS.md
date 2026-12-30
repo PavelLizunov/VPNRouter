@@ -895,6 +895,8 @@ Historical source-verified findings, not live reproductions; full evidence, boun
 
 ## Resolved (history)
 
+- [x] **P1** - MAC-HELPER-MINOS. The v2.54.1-r4 ZIP declares macOS 12.0 but the ARM64 helper records minos 26.0 in LC_BUILD_VERSION. An unpinned clang target in build-mac.sh inherits the builder OS. [Compatibility checks](phase-stable-2541-2026-12-30.md). RESOLVED in the compatibility branch by sharing the deployment target with the plist and checking the linked binary before packaging. The r4 download remains unchanged.
+
 - [x] **P3** - Release documentation. The platform summary still reported no candidate after v2.54.1-r4 shipped, and the Linux guidance omitted the separate Omarchy release channel. RESOLVED on the [documentation branch](phase-release-docs-2026-12-30.md) with separate download and version checks.
 
 - [x] **P1** - AWG cross-platform selection. Windows job 162496699809 failed to restore a Linux AWG2 row. Review also found a retired namesake could mask the choice or another subscription could supply the wrong peer when the original entry was missing. [Task](phase-awg-profile-fidelity-2026-12-29.md). RESOLVED in PR #890. Both saved identifier formats, original feed isolation and recovery passed on the isolated Mac.

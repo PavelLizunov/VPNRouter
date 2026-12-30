@@ -25,7 +25,11 @@ permissions:
 jobs:
   macos-privileged-system:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-latest]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     env:
       TEST_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -94,7 +98,7 @@ jobs:
       - name: Retain the tested bundle for desktop acceptance
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: macos-system-acceptance-${{ env.TEST_HEAD }}
+          name: macos-system-acceptance-${{ env.TEST_HEAD }}-${{ matrix.runner }}
           path: |
             ${{ steps.package.outputs.archive }}
             ${{ steps.package.outputs.archive }}.sha256

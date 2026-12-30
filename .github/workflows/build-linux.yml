@@ -217,6 +217,24 @@ jobs:
           ( cd stage && tar -czf "../VPNRouter-v${VER}-linux.tar.gz" VPNRouter )
           ls -lh "VPNRouter-v${VER}-linux.tar.gz"
 
+      - name: Launch the packaged desktop on Ubuntu 22.04
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool
+          smoke=$(mktemp -d)
+          tar -xzf "VPNRouter-v${{ steps.version.outputs.version }}-linux.tar.gz" -C "$smoke"
+          cd "$smoke"
+          HOME="$smoke" xvfb-run -a bash -eu -c '
+            ./VPNRouter/VPNRouter.sh &
+            app=$!
+            trap "kill $app 2>/dev/null || true" EXIT
+            timeout 45 xdotool search --sync --onlyvisible --name "^VPNRouter"
+            sleep 3
+            kill -0 "$app"
+            xdotool search --onlyvisible --name "^VPNRouter"
+          '
+
       - name: Compute SHA256 checksums
         run: |
           set -euo pipefail
