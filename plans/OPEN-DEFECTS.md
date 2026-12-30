@@ -895,6 +895,10 @@ Historical source-verified findings, not live reproductions; full evidence, boun
 
 ## Resolved (history)
 
+- [x] **P2** - ANDROID-23-LAUNCH. Job 163504282479 installed the APK but the launch assertion discarded the activity manager response before checking focus. [Compatibility checks](phase-stable-2541-2026-12-30.md). RESOLVED in PR #897, which uses the APK launcher explicitly and reports startup and focus failures separately.
+
+- [x] **P1** - LINUX-DEB-SETCAP. The r4 Debian control file omits libcap2-bin while postinst requires setcap and aborts without it. [Package checks](phase-stable-2541-2026-12-30.md). RESOLVED in PR #897, which declares the dependency and checks installation and file capabilities on Ubuntu 22.04.
+
 - [x] **P1** - MAC-HELPER-MINOS. The v2.54.1-r4 ZIP declares macOS 12.0 but the ARM64 helper records minos 26.0 in LC_BUILD_VERSION. An unpinned clang target in build-mac.sh inherits the builder OS. [Compatibility checks](phase-stable-2541-2026-12-30.md). RESOLVED in the compatibility branch by sharing the deployment target with the plist and checking the linked binary before packaging. The r4 download remains unchanged.
 
 - [x] **P3** - Release documentation. The platform summary still reported no candidate after v2.54.1-r4 shipped, and the Linux guidance omitted the separate Omarchy release channel. RESOLVED on the [documentation branch](phase-release-docs-2026-12-30.md) with separate download and version checks.
