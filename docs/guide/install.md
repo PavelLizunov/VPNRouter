@@ -88,7 +88,7 @@ Published version tags are permanent source references; older candidate download
 | `VPNRouter-*-win.zip.sha256` | Windows | SHA256 companion file — auto-updater verifies the download against this before extracting (v2.15.8+) |
 | `VPNRouter-v{version}-mac.dmg` | macOS | Drag-install DMG (Apple Silicon) with `InstallGuide.html` for one-time privileged-helper setup |
 | `VPNRouter-v{version}-mac.zip` | macOS | Raw `.app` bundle (for manual install) |
-| `VPNRouter-v{version}-linux-amd64.deb` | Linux | Debian/Ubuntu package (desktop entry + `setcap` for passwordless TUN; no systemd service). Install: `sudo dpkg -i <file>.deb` |
+| `VPNRouter-v{version}-linux-amd64.deb` | Linux | Debian/Ubuntu package (desktop entry + `setcap` for passwordless TUN; no systemd service). Install with `sudo apt install ./VPNRouter-v{version}-linux-amd64.deb` so APT also installs libcap2-bin. |
 | `VPNRouter-v{version}-linux-x86_64.AppImage` | Linux | Portable single-file build. `chmod +x`, run, no install needed |
 | `VPNRouter-v{version}-linux.tar.gz` | Linux | Raw tarball (for manual install or packaging into other formats) |
 | `VPNRouter-v{version}-android-arm64.apk` | Android | Signed ARM64 APK, API 23+. Built and signed by `build-android.yml` for every release tag, then published at Releases and [`vpn.ninitux.com/android`](https://vpn.ninitux.com/android). An in-app updater delivers future APKs. |
@@ -103,6 +103,12 @@ The scheduled pool job publishes this separate artifact when it succeeds:
 Run `VPNRouter.App.exe` as Administrator on Windows (required for TUN adapter + ETW process monitor + Firewall rules). On macOS, open the app and click Connect; approve the one-time privileged-helper prompt so TUN comes up without a password prompt each time. On Linux, the `.deb` applies `setcap cap_net_admin,cap_net_bind_service` to the bundled sing-box so TUN comes up without root or a password (no systemd service is installed); an unsandboxed read-only `AppImage` falls back to a host `pkexec` password prompt. AppImages wrapped in bubblewrap or a user namespace (including NixOS `appimageTools.wrapType2`) cannot acquire permission to create the host TUN interface even when `getcap` shows the file capability. Use a native distro package outside that sandbox.
 
 ## Requirements
+
+[Release checks for 2.54.1](../../plans/phase-stable-2541-2026-12-30.md#release-results)
+distinguish tested systems from package targets. Windows 10 build 17763
+passed updates and tunnel checks. All three Linux packages launched on
+Ubuntu 22.04. The Android 6 launch test used an x86_64 emulator. The macOS
+12 minimum was checked in the binaries, with live tests on newer systems.
 
 - **Windows 10/11 x64** — Administrator rights (TUN, firewall, ETW)
 - **macOS 12+** — Apple Silicon (arm64). Intel is not currently packaged. First-run privileged-helper setup required (guided in the app)

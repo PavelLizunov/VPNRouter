@@ -13,16 +13,16 @@ dotnet build VPNRouter.sln
 dotnet run --project VPNRouter.App
 ```
 
-Release build + packaging:
+For a local package, use the version in [AppVersion.cs](../../VPNRouter.Core/AppVersion.cs). The examples below use 2.54.1. Official builds stamp the version from the verified release tag.
 
 ```powershell
 # Windows (PowerShell) — produces both full + update ZIPs plus their .sha256
-powershell -ExecutionPolicy Bypass -File build.ps1 -Version "{version}"
+powershell -ExecutionPolicy Bypass -File build.ps1 -Version "2.54.1"
 ```
 
 ```bash
-# macOS DMG — runs on any Mac with .NET 10 SDK
-./build-mac.sh {version}
+# Apple Silicon DMG with the pinned .NET SDK and Apple command line tools
+./build-mac.sh 2.54.1
 ```
 
 ```bash
