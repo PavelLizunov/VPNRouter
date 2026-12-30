@@ -49,6 +49,9 @@ for attempt in {1..30}; do
         stage="checking that the app retained focus"
         sleep 5
         adb shell dumpsys window windows | grep -F 'mCurrentFocus=' | grep -F " $package/"
+        stage="checking recurring frame callbacks"
+        adb logcat -d -v raw VpnRouter:I '*:S' | tr -d '\r' |
+            grep -Fx 'Android 6 frame clock delivered two callbacks'
         exit 0
     fi
     sleep 1

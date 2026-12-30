@@ -210,8 +210,8 @@ def apk_data_offset(raw, entry, label):
 
 def verify_native(archives, prefix, *, extract_native_libs):
     # An AAB is a publishing archive. Only generated APKs have install-time ZIP constraints.
-    box = prefix + ABI + "/libbox.so"
-    box_digest = None
+    required = ("libbox.so", "libvpnrouter_frames.so")
+    digests = {}
     names = set()
     for path in archives:
         with path.open("rb") as raw, ZipFile(raw) as archive:
@@ -240,12 +240,13 @@ def verify_native(archives, prefix, *, extract_native_libs):
 
                 with archive.open(entry) as stream:
                     verify_elf(stream, entry.file_size, label)
-                    if entry.filename == box:
+                    if name in required:
                         stream.seek(0)
-                        box_digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    if box_digest is None:
-        raise ValueError(f"{', '.join(map(str, archives))}: expected native library {box}")
-    return box_digest
+                        digests[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+    for name in required:
+        if name not in digests:
+            raise ValueError(f"{', '.join(map(str, archives))}: expected native library {prefix}{ABI}/{name}")
+    return digests
 
 
 def verify_dex_owner_guard(archive_path, *, dex_prefix=""):
@@ -356,10 +357,11 @@ def main():
                 (universal, universal_digest),
                 ("Play device split set", device_digest),
             )
-            if any(digest != default_digest for _, digest in digests):
-                details = ", ".join(f"{label}={digest}" for label, digest in digests)
-                raise ValueError(f"libbox.so must match across the default APK and Play artifacts: {details}")
-            print(f"Verified {aab}, {universal} and the Play device split set, including libbox.so parity")
+            for name, expected in default_digest.items():
+                if any(digest[name] != expected for _, digest in digests):
+                    details = ", ".join(f"{label}={digest[name]}" for label, digest in digests)
+                    raise ValueError(f"{name} must match across the default APK and Play artifacts: {details}")
+            print(f"Verified {aab}, {universal} and the Play device split set, including libbox.so parity and frame clock parity")
     except (BadZipFile, ET.ParseError, OSError, ValueError, struct.error) as error:
         print(f"Android distribution verification failed: {error}", file=sys.stderr)
         return 1

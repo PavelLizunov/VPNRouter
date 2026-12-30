@@ -895,6 +895,12 @@ Historical source-verified findings, not live reproductions; full evidence, boun
 
 ## Resolved (history)
 
+- [x] **P2** - 2026-12-30. ANDROID6-BRIDGE-BUILD. Review of the PR #897 bridge found that the build ignores ANDROID_SDK_ROOT and plural RuntimeIdentifiers, and the distribution verifier permits a missing frame library in Play artifacts. RESOLVED in PR #897 by selecting the configured SDK and requested ABIs and comparing both required libraries across APK, bundle and split packages. All eight missing or changed bridge cases failed as expected.
+
+- [x] **P1** - 2026-12-30. ANDROID6-LOCALE. Independent review confirmed a second incompatible call on the API 23 startup path. Avalonia.Android 12.2.2 [AndroidPlatformSettings](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Android/Avalonia.Android/Platform/AndroidPlatformSettings.cs#L166-L170) reads Configuration.Locales (API 24) when the application initializes its theme. RESOLVED in PR #897 by registering the single-locale settings service before theme resolution on API 23. Cold launch is required before release.
+
+- [x] **P1** - 2026-12-30. ANDROID6-FRAME-CLOCK. After a confirmed APK installation on stock API 23, [the cold launch at 1f55932a](https://github.com/PavelLizunov/VPNRouter/actions/runs/52823840072/job/163518341367) fails with EntryPointNotFoundException in Avalonia.Android 12.2.2 ChoreographerTimer.Loop. Its native frame clock requires API 24. RESOLVED in PR #897 by routing API 23 frame requests through Java Choreographer. Require two delivered callbacks and sustained window focus in the [launch test](../tools/android-leak-test/check-launch.sh) before release.
+
 - [x] **P2** - ANDROID-23-INSTALL. Job 163513960015 printed Aborted during installation but advanced to launch. Android 6 shell status alone did not establish that the APK was installed. [Test record](phase-stable-2541-2026-12-30.md). RESOLVED in PR #897 by requiring package manager readiness, installer success and the application path.
 
 - [x] **P2** - ANDROID-EMULATOR-START. Android 9 job 163509013499 lost the emulator transport during initial setup before any APK installation. The test aborted on the first closed connection. [Release checks](phase-stable-2541-2026-12-30.md). RESOLVED in PR #897 by retrying only the closed setup connection once and checking the test UID.

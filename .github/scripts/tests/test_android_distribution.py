@@ -67,17 +67,20 @@ class AndroidDistributionTests(unittest.TestCase):
         return path
 
     def write_archive(self, name, *, prefix="lib/", library=None, stored=False, aligned=False, extra=None, has_box=True,
-                      dex_payload=b"\n".join(verifier.OWNER_GUARD_DEX_MARKERS)):
+                      frames=elf(), dex_payload=b"\n".join(verifier.OWNER_GUARD_DEX_MARKERS)):
         path = self.work / name
-        entry = ZipInfo(prefix + "arm64-v8a/libbox.so")
-        entry.compress_type = ZIP_STORED if stored else ZIP_DEFLATED
-        if aligned:
-            # The first local header is 30 bytes plus the entry name and this extra field.
-            padding = 16384 - 30 - len(entry.filename) - 4
-            entry.extra = struct.pack("<HH", 0xFFFF, padding) + bytes(padding)
         with ZipFile(path, "w") as archive:
             if has_box:
-                archive.writestr(entry, elf() if library is None else library)
+                for filename, data in (("libbox.so", elf() if library is None else library),
+                                       ("libvpnrouter_frames.so", frames)):
+                    if data is None:
+                        continue
+                    entry = ZipInfo(prefix + "arm64-v8a/" + filename)
+                    entry.compress_type = ZIP_STORED if stored else ZIP_DEFLATED
+                    if aligned:
+                        padding = -(archive.fp.tell() + 30 + len(entry.filename) + 4) % 16384
+                        entry.extra = struct.pack("<HH", 0xFFFF, padding) + bytes(padding)
+                    archive.writestr(entry, data)
             if dex_payload is not None:
                 dex_name = "base/dex/classes.dex" if prefix.startswith("base/") else "classes.dex"
                 archive.writestr(dex_name, dex_payload)
@@ -343,6 +346,15 @@ class AndroidDistributionTests(unittest.TestCase):
                 status, _, errors = self.run_cli(command)
                 self.assertEqual(status, 1)
                 self.assertIn("libbox.so must match across the default APK and Play artifacts", errors)
+                self.write_archive(name, frames=None, **options)
+                status, _, errors = self.run_cli(command)
+                self.assertEqual(status, 1)
+                self.assertIn("expected native library", errors)
+                self.assertIn("libvpnrouter_frames.so", errors)
+                self.write_archive(name, frames=elf() + b"changed frame clock", **options)
+                status, _, errors = self.run_cli(command)
+                self.assertEqual(status, 1)
+                self.assertIn("libvpnrouter_frames.so must match", errors)
                 self.write_archive(name, **options)
 
         self.write_config("PAGE_ALIGNMENT_4K")

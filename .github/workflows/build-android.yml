@@ -58,6 +58,9 @@ jobs:
           dotnet-version: 8.0.x
           global-json-file: global.json
 
+      - name: Record Android build worker and SDK
+        run: python .github/scripts/report-test-sdk.py
+
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: ~/.nuget/packages
@@ -107,11 +110,11 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd  # v4.0.4
 
-      - name: Install Android SDK platform 36
+      - name: Install Android SDK platform 36 and NDK
         run: |
           set -euo pipefail
           SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          "$SDKMGR" --install "platforms;android-36" "build-tools;36.0.0"
+          "$SDKMGR" --install "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018"
 
       - name: Install .NET Android workload
         run: dotnet workload install android --skip-manifest-update
@@ -223,6 +226,8 @@ jobs:
               exit 1
             fi
             WORK="$(mktemp -d)"
+            unzip -p "$APK" lib/arm64-v8a/libvpnrouter_frames.so > "$WORK/libvpnrouter_frames.so"
+            readelf -d "$WORK/libvpnrouter_frames.so" | grep -E '\(NEEDED\).*\[libandroid\.so\]'
             unzip -q -o "$APK" lib/arm64-v8a/libbox.so -d "$WORK"
             TAGS="$(grep -a -o -m1 -- '-tags=with_[A-Za-z0-9_,]*' "$WORK/lib/arm64-v8a/libbox.so" || true)"
             echo "libbox build tags: $TAGS"

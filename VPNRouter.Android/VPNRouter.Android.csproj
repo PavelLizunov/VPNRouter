@@ -28,6 +28,9 @@
     <ApplicationDisplayVersion>$(VpnRouterVersion)</ApplicationDisplayVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Android 6 needs a replacement for the API 24 platform settings service. -->
+    <AvaloniaAccessUnstablePrivateApis>true</AvaloniaAccessUnstablePrivateApis>
 
     <!-- Android-only define so VPNRouter.Core's Android branches compile. -->
     <DefineConstants>$(DefineConstants);PLATFORM_ANDROID</DefineConstants>
@@ -293,4 +296,5 @@
     <AndroidJavaSource Include="QrScanLauncher.java" />
   </ItemGroup>
 
+  <Import Project="Native/FrameClock.targets" />
 </Project>
