@@ -895,6 +895,8 @@ Historical source-verified findings, not live reproductions; full evidence, boun
 
 ## Resolved (history)
 
+- [x] **P2** - ANDROID-EMULATOR-START. Android 9 job 163509013499 lost the emulator transport during initial setup before any APK installation. The test aborted on the first closed connection. [Release checks](phase-stable-2541-2026-12-30.md). RESOLVED in PR #897 by retrying only the closed setup connection once and checking the test UID.
+
 - [x] **P2** - ANDROID-23-LAUNCH. Job 163504282479 installed the APK but the launch assertion discarded the activity manager response before checking focus. [Compatibility checks](phase-stable-2541-2026-12-30.md). RESOLVED in PR #897, which uses the APK launcher explicitly and reports startup and focus failures separately.
 
 - [x] **P1** - LINUX-DEB-SETCAP. The r4 Debian control file omits libcap2-bin while postinst requires setcap and aborts without it. [Package checks](phase-stable-2541-2026-12-30.md). RESOLVED in PR #897, which declares the dependency and checks installation and file capabilities on Ubuntu 22.04.
