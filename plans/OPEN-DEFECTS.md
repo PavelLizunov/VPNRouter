@@ -895,6 +895,8 @@ Historical source-verified findings, not live reproductions; full evidence, boun
 
 ## Resolved (history)
 
+- [x] **P2** - ANDROID6-LAUNCH-WAIT. [Job 163533662597](https://github.com/PavelLizunov/VPNRouter/actions/runs/52828250012/job/163533662597) reported the correct activity and Status timeout after 10059 ms. The script exited without checking whether the main window drew or frame callbacks ran. RESOLVED in PR #897 by checking the actual drawn window, focus retention, process events and frame callbacks for a single launch. Twelve synthetic response cases passed, including rejection of a hidden surface identified in review.
+
 - [x] **P2** - 2026-12-30. ANDROID6-BRIDGE-BUILD. Review of the PR #897 bridge found that the build ignores ANDROID_SDK_ROOT and plural RuntimeIdentifiers, and the distribution verifier permits a missing frame library in Play artifacts. RESOLVED in PR #897 by selecting the configured SDK and requested ABIs and comparing both required libraries across APK, bundle and split packages. All eight missing or changed bridge cases failed as expected.
 
 - [x] **P1** - 2026-12-30. ANDROID6-LOCALE. Independent review confirmed a second incompatible call on the API 23 startup path. Avalonia.Android 12.2.2 [AndroidPlatformSettings](https://github.com/AvaloniaUI/Avalonia/blob/12.2.2/src/Android/Avalonia.Android/Platform/AndroidPlatformSettings.cs#L166-L170) reads Configuration.Locales (API 24) when the application initializes its theme. RESOLVED in PR #897 by registering the single-locale settings service before theme resolution on API 23. Cold launch is required before release.

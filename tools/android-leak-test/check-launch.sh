@@ -10,7 +10,9 @@ activity=$("$aapt" dump badging "$1" | sed -n "s/^launchable-activity: name='\([
 [[ "$activity" =~ ^[A-Za-z0-9_.]+$ ]] || { echo 'Missing or ambiguous APK launcher.' >&2; exit 1; }
 diagnose() {
     echo "Android 6 launch failed during $stage." >&2
-    # Only print exception types and frames from the empty CI emulator.
+    # Only print known markers, exception types and frames from the empty CI emulator.
+    adb logcat -d -v raw VpnRouter:I '*:S' | tr -d '\r' |
+        grep -Fx 'Android 6 frame clock delivered two callbacks' >&2 || true
     adb logcat -b all -d -v brief AndroidRuntime:E mono-rt:E DEBUG:E art:E libc:F '*:S' |
         grep -Eo '([[:alnum:]_$.]+(Exception|Error)|Fatal signal [0-9]+|at [[:alnum:]_$.]+\(|[[:alnum:]_.-]+\.so)' |
         head -40 >&2 || true
@@ -37,21 +39,39 @@ adb shell pm path "$package" | tr -d '\r' | grep -E '^package:/data/app/.+\.apk$
 
 stage="starting $activity"
 adb shell am force-stop "$package"
+adb logcat -b events -c
 result=$(timeout 60 adb shell am start -W -n "$package/$activity" | tr -d '\r')
 printf '%s\n' "$result" | grep -E '^(Starting:|Status:|Activity:|Error|Warning|WaitTime:)' || true
-grep -Eq '^Status:[[:space:]]+ok[[:space:]]*$' <<< "$result"
+# Android 6 can stop waiting after ten seconds. Neither status proves a
+# successful launch. Check the original activity without restarting it.
+[[ $(sed -n 's/^Activity:[[:space:]]*//p' <<< "$result") == "$package/$activity" ]]
+status=$(sed -n 's/^Status:[[:space:]]*//p' <<< "$result")
+[[ "$status" == ok || "$status" == timeout ]]
 
-# A successful intent can still be followed by a crash or an error dialog.
-stage="waiting for the app window"
+drawn_window() {
+    adb shell dumpsys window windows | tr -d '\r' | awk -v component="$package/$activity" '
+        /^  Window #[0-9]+ / { window = $3; target = ($5 == component "}:") }
+        target && /mDrawState=HAS_DRAWN[[:space:]]+mLastHidden=false([[:space:]]|$)/ { drawn[window] = 1 }
+        /mCurrentFocus=Window\{/ { focus = $1; sub(/^mCurrentFocus=/, "", focus) }
+        END { if (drawn[focus]) print focus }
+    '
+}
+
+stage="waiting for the main window to draw and gain focus"
 for attempt in {1..30}; do
-    focus=$(adb shell dumpsys window windows | grep -F 'mCurrentFocus=' || true)
-    if [[ "$focus" == *" $package/"* ]]; then
+    focus=$(drawn_window)
+    if [[ -n "$focus" ]]; then
         stage="checking that the app retained focus"
         sleep 5
-        adb shell dumpsys window windows | grep -F 'mCurrentFocus=' | grep -F " $package/"
+        retained=$(drawn_window)
+        [[ "$retained" == "$focus" ]]
+        stage="checking for a crash, process exit or unresponsive app"
+        events=$(adb logcat -b events -d -v raw am_crash:I am_anr:I am_proc_died:I '*:S')
+        [[ "$events" != *"$package"* ]]
         stage="checking recurring frame callbacks"
         adb logcat -d -v raw VpnRouter:I '*:S' | tr -d '\r' |
             grep -Fx 'Android 6 frame clock delivered two callbacks'
+        echo "Android 6 main window drawn and still focused after five seconds."
         exit 0
     fi
     sleep 1
