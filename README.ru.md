@@ -28,6 +28,8 @@
   <img src="https://img.shields.io/badge/platform-Win%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-lightgrey" alt="Платформы"/>
 </p>
 
+[Preview v2.54.1-r4](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.1-r4) · [Release channels](CURRENT_STATE.md#releases)
+
 ## Установка
 
 **Windows 10/11 (x64)**, в PowerShell:
@@ -49,6 +51,8 @@ brew install --cask pavellizunov/vpnrouter/vpnrouter
 ```bash
 curl -fsSL https://vpn.ninitux.com/install.sh | sudo sh
 ```
+
+**[Omarchy Quattro (Arch x86_64)](docs/guide/ru/install.md#omarchy-quattro)** · [Linux AppImage](docs/guide/ru/install.md)
 
 **Android 6.0+ (ARM64)**: скачайте `VPNRouter-v{version}-android-arm64.apk` из [последнего стабильного релиза](https://github.com/PavelLizunov/VPNRouter/releases/latest) и установите его вне Google Play. Приложение само предложит обновление.
 

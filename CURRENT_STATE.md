@@ -6,10 +6,24 @@ When release or platform facts change, update this file.
 
 ## Releases
 
+- **Current prerelease** [v2.54.1-r4](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.1-r4)
+  shipped on 2026-12-30 at 11:20:43 UTC from
+  `4c13c8b9ece2d499392056b107fbed594c40dbde` with 18 files.
+  The desktop app starts and refreshes server lists faster. It also does
+  less work while idle. Linux x64 desktop builds precompile code for the first connection.
+  The update also preserves distinct AmneziaWG profiles and protects saved
+  Android profiles and subscription links when a write fails.
+- **Omarchy Quattro** has its own [plugin releases](https://github.com/PavelLizunov/omarchy-vpnrouter/releases).
+  On 2026-12-30 the stable plugin was v2.51.0. The
+  [v2.53.0-r3 prerelease](https://github.com/PavelLizunov/omarchy-vpnrouter/releases/tag/v2.53.0-r3)
+  bundled Headless `0.1.0.r241.gd0fc1c4-1`.
+  The [Arch build from the v2.54.1-r4 commit](https://github.com/PavelLizunov/VPNRouter/actions/runs/52736177709)
+  produced Headless `0.1.0.r243.g4c13c8b-1` for CI. A successful Arch build
+  does not publish a plugin update.
 - **Current stable** [v2.54.0](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0)
   became Latest on 2026-12-26 at 21:45:56 UTC. Stable and the verified
   [r5 candidate](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0-r5)
-  share `e1de67e7ae0302d0da71f795f9c159c62cdf4f54`. No candidate is in flight.
+  share `e1de67e7ae0302d0da71f795f9c159c62cdf4f54`.
   Auto checks fresh routes, handles removed servers and can use short-lived
   provider hints. Reports and Windows background checks are off by default.
   Both releases passed verification of all 18 files, including True Split.
@@ -173,7 +187,8 @@ When release or platform facts change, update this file.
 |---|---|---|
 | Windows (x64 ZIPs and installer) | `test-windows-update.yml` builds unsigned packages from the tag | [Release preparation](docs/release-strategy.md) verifies the artifacts and stages them in the draft. SignPath configuration disables the unsigned fallback. |
 | macOS (DMG / ZIP) | [Private Mac mini or hosted macOS](docs/release-strategy.md#macos-on-the-private-worker), checked by `build-mac.yml` at the exact tag | Apple Silicon; not Developer ID signed or notarized yet |
-| Linux (.deb / AppImage / tar.gz) | GitHub Actions `build-linux.yml` on a `v*` tag | `.deb` postinst applies `setcap` for passwordless TUN |
+| Omarchy Quattro (Arch x86_64) | [Arch workflow](.github/workflows/arch-headless.yml) builds the system package | [The plugin and Headless](docs/guide/install.md#omarchy-quattro) update separately |
+| Linux desktop (.deb / AppImage / tar.gz) | GitHub Actions `build-linux.yml` on a `v*` tag | `.deb` postinst applies `setcap` for passwordless TUN |
 | Android (ARM64 APK) | GitHub Actions `build-android.yml` on a `v*` tag | built and signed in CI; shipped to Releases and `vpn.ninitux.com/android` |
 
 ## Known limitations (current)
@@ -194,7 +209,7 @@ When release or platform facts change, update this file.
 
 ## One-liner install
 
-- Linux: `curl -fsSL https://vpn.ninitux.com/install.sh | sudo sh`
+- Debian, Ubuntu and Mint: `curl -fsSL https://vpn.ninitux.com/install.sh | sudo sh`
 - macOS: `brew install --cask pavellizunov/vpnrouter/vpnrouter`
 - Windows: `iwr -useb https://vpn.ninitux.com/install.ps1 | iex`
 - Android: download the APK from `https://vpn.ninitux.com/android`

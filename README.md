@@ -28,6 +28,8 @@
   <img src="https://img.shields.io/badge/platform-Win%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-lightgrey" alt="Platforms"/>
 </p>
 
+**[Preview v2.54.1-r4](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.1-r4)** speeds up desktop startup and server list updates. It also keeps distinct AmneziaWG profiles that share an address and port. [Compare release channels](CURRENT_STATE.md#releases).
+
 ## Install
 
 **Windows 10/11 (x64)**, in PowerShell:
@@ -50,6 +52,8 @@ brew install --cask pavellizunov/vpnrouter/vpnrouter
 curl -fsSL https://vpn.ninitux.com/install.sh | sudo sh
 ```
 
+**Omarchy Quattro (Arch x86_64)** has a [panel plugin and a separate VPN service](docs/guide/install.md#omarchy-quattro). For the standalone desktop app, choose the [Linux AppImage](docs/guide/install.md#manual-download).
+
 **Android 6.0+ (ARM64)**: download `VPNRouter-v{version}-android-arm64.apk` from the [latest stable release](https://github.com/PavelLizunov/VPNRouter/releases/latest) and install it outside Google Play. The app offers updates itself.
 
 ZIP, DMG, AppImage, `.deb` and `.tar.gz` downloads, requirements and checksums: [Install and download](docs/guide/install.md).
@@ -60,7 +64,7 @@ When a subscription provides matching VLESS REALITY or gRPC over TLS routes, VPN
 
 - **Per-application routing.** Choose the apps that go through the proxy, or everything except them. It uses [sing-box](https://github.com/SagerNet/sing-box) TUN mode, so apps need no proxy settings.
 - **Your own servers.** VLESS+Reality, or custom sing-box JSON (TUIC, Hysteria2, Shadowsocks). Subscriptions merge into one server pool. When VPNctl supplies Hysteria2 servers over HTTPS, VPNRouter checks the server’s public key on connection.
-- **AWG subscriptions on desktop.** If a server you chose disappears, VPNRouter asks you to choose again. It remembers your choice if that exact profile returns.
+- **AWG subscriptions on desktop (v2.54.1-r4).** If a server you chose disappears, VPNRouter asks you to choose again. It remembers your choice if that exact profile returns.
 - **Server tests.** A one-click TCP+TLS probe, and deep verification (HTTP round trip and a 5 MB bandwidth test).
 - **Desktop extras.** A setup and diagnostics wizard, safe rollback to a previous stable version, Russian and English interface.
 - **Optional on Windows.** DPI bypass (Zapret) and a Telegram proxy.

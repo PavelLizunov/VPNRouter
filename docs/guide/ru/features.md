@@ -26,7 +26,8 @@
 - **Windows** — UAC-elevation; опциональный Windows Service для boot-time автозапуска, переживающий logoff пользователя.
 - **Проверка трафика в Windows.** Если туннель запустился, но последующая проверка не прошла, простой и расширенный режимы покажут время проверки. Кнопка **Проверить снова** проверяет те же адреса в том же порядке через тот же туннель. Если в подписке есть альтернатива, кнопка **Выбрать другой сервер** откроет список, но сама сервер не переключит. Неудачная проверка не доказывает, что сервер недоступен. Туннель остаётся подключённым, а приложение не перехватывает соединение, которым управляет служба Windows.
 - **macOS** — нативный Apple Silicon; одноразовая настройка привилегированного helper в приложении даёт passwordless TUN после.
-- **Linux** — POSIX capabilities (`cap_net_admin`, `cap_net_bind_service`) для passwordless TUN, применяются postinst-хуком `.deb` (`setcap`); session-автозапуск через `.desktop`-запись. systemd-сервиса / boot-time демона пока нет.
+- **[Omarchy Quattro](install.md#omarchy-quattro)** — `vpnrouter-headless.service` (systemd)
+- **[Linux desktop (.deb)](../features.md#platform-specifics)** — TUN via `setcap` (`cap_net_admin`, `cap_net_bind_service`), autostart via `.desktop`.
 
 ### Windows-only дополнения *(опционально)*
 

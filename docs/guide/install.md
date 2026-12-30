@@ -6,7 +6,7 @@ Part of the [VPNRouter README](../../README.md).
 
 <table>
 <tr>
-<td width="80" align="center"><b>Linux</b></td>
+<td width="80" align="center"><b>Linux (.deb)</b></td>
 <td>
 
 ```bash
@@ -55,6 +55,24 @@ stop and keep Play Protect enabled. For later updates, use **Check for updates**
 </table>
 
 Prefer manual install? See [**Manual download**](#manual-download) below for ZIPs / DMG / AppImage / deb / tar.gz.
+
+## Omarchy Quattro
+
+For the **panel widget** on Arch x86_64, follow the [plugin installation guide](https://github.com/PavelLizunov/omarchy-vpnrouter#install).
+An administrator first installs the trusted [Headless system package](../../packaging/arch/README.md#first-installation-and-approval).
+The plugin and service have separate versions. Check both before updating.
+
+```bash
+grep '"version"' ~/.config/omarchy/plugins/io.github.pavellizunov.vpnrouter/manifest.json
+pacman -Q vpnrouter-headless
+```
+
+Compare the results with the [plugin release notes](https://github.com/PavelLizunov/omarchy-vpnrouter/releases).
+Disconnect before replacing the service. An administrator must approve the new package independently.
+See [upgrade steps](https://github.com/PavelLizunov/omarchy-vpnrouter/blob/main/docs/guide.md#upgrading-an-existing-installation).
+
+For a **standalone desktop window**, use the Linux x86_64 AppImage below.
+Installing it leaves the panel and its VPN service unchanged.
 
 ## Manual download
 
