@@ -895,6 +895,8 @@ Historical source-verified findings, not live reproductions; full evidence, boun
 
 ## Resolved (history)
 
+- [x] **P2** - ANDROID-23-INSTALL. Job 163513960015 printed Aborted during installation but advanced to launch. Android 6 shell status alone did not establish that the APK was installed. [Test record](phase-stable-2541-2026-12-30.md). RESOLVED in PR #897 by requiring package manager readiness, installer success and the application path.
+
 - [x] **P2** - ANDROID-EMULATOR-START. Android 9 job 163509013499 lost the emulator transport during initial setup before any APK installation. The test aborted on the first closed connection. [Release checks](phase-stable-2541-2026-12-30.md). RESOLVED in PR #897 by retrying only the closed setup connection once and checking the test UID.
 
 - [x] **P2** - ANDROID-23-LAUNCH. Job 163504282479 installed the APK but the launch assertion discarded the activity manager response before checking focus. [Compatibility checks](phase-stable-2541-2026-12-30.md). RESOLVED in PR #897, which uses the APK launcher explicitly and reports startup and focus failures separately.

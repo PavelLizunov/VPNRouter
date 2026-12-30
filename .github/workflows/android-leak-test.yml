@@ -128,7 +128,7 @@ jobs:
         include:
           - name: "Android 6 (API 23 - cold launch)"
             api-level: 23
-            target: google_apis
+            target: default
           - name: "Android 9 (API 28 - legacy owner lookup)"
             api-level: 28
             target: google_apis
@@ -178,8 +178,8 @@ jobs:
         if: matrix.api-level == 23
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d  # v2.38.0
         with:
-          api-level: 23
-          target: google_apis
+          api-level: ${{ matrix.api-level }}
+          target: ${{ matrix.target }}
           arch: x86_64
           ram-size: 2048M
           disk-size: 4096M
