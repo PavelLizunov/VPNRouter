@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
 using YamlDotNet.RepresentationModel;
@@ -209,7 +210,7 @@ public static class SettingsLoader
 
     internal static AppSettings Copy(AppSettings settings)
     {
-        var copy = Deserialize(Serialize(settings));
+        var copy = SettingsCloner.Clone(settings);
         foreach (var feed in copy.App?.Subscriptions ?? [])
             if (feed?.Servers != null) DualStackRoutes.BindHops(feed.Servers);
         copy.ProjectedSubscriptionCaches = settings.ProjectedSubscriptionCaches;
@@ -267,50 +268,328 @@ public static class SettingsLoader
     private static AppSettings Deserialize(string yaml) =>
         YamlDeserializer.Deserialize<AppSettings>(yaml);
 
-    private static string Serialize(AppSettings settings) =>
+    internal static string Serialize(AppSettings settings) =>
         YamlSerializer.Serialize(settings);
 
     public static AppSettings Parse(string yaml) => Parse(yaml, persistMigrations: true);
 
-    // Validate the entire document as before, then feed those same tokens to
-    // the typed deserializer. Never keep the tokens beyond this one load.
-    private sealed class SettingsParser(IParser source) : IParser
+    // Single-pass streaming validator fed directly to the typed deserializer.
+    // Preserves YamlStream syntax, root-mapping, KnownRootKeys, duplicate-key and
+    // anchor/alias checks without building a throwaway DOM or buffering events.
+    private sealed class ValidatingSettingsParser(IParser source) : IParser
     {
-        private List<ParsingEvent>? _events = [];
-        private int _position;
-        private bool _replaying;
+        private struct ContainerFrame
+        {
+            public bool IsMapping;
+            public bool ExpectingKey;
+            public bool CompletingComplexKey;
+        }
+
+        private readonly List<ContainerFrame> _frames = new(8);
+        private readonly List<HashSet<string>> _keySets = new(8);
+        private HashSet<string>? _definedAnchors;
+        private int _docCount;
+        private bool _inFirstDoc;
+        private bool _expectingRoot;
+        private bool _hasKnownKey;
+
         public ParsingEvent? Current { get; private set; }
+        public InvalidDataException? ValidationFailure { get; private set; }
+        public bool RequiresCompatibilityFallback { get; private set; }
+        public bool ReachedStreamEnd { get; private set; }
 
         public bool MoveNext()
         {
-            if (_replaying)
-                Current = _position < _events!.Count ? _events[_position++] : null;
-            else
+            bool moved;
+            try
             {
-                Current = source.MoveNext() ? source.Current : null;
-                // Bound retained references. Oversized documents take the original two-pass path.
-                if (_events?.Count == 65536) _events = null;
-                if (Current != null) _events?.Add(Current);
+                moved = source.MoveNext();
             }
-            return Current != null;
+            catch (Exception ex)
+            {
+                throw Fail(new InvalidDataException($"config.yaml is not valid YAML: {ex.Message}", ex));
+            }
+
+            if (!moved)
+            {
+                Current = null;
+                return false;
+            }
+
+            var ev = source.Current!;
+            Current = ev;
+            Inspect(ev);
+            return true;
         }
 
-        public bool TryRewind()
+        private InvalidDataException Fail(InvalidDataException ex)
         {
-            Current = null;
-            return _replaying = _events != null;
+            ValidationFailure ??= ex;
+            return ex;
+        }
+
+        private void Inspect(ParsingEvent ev)
+        {
+            // Hot path: scalar inside a mapping (the vast majority of events in config.yaml).
+            if (ev is Scalar scalar && !_expectingRoot && _frames.Count > 0)
+            {
+                if (!scalar.Anchor.IsEmpty)
+                    (_definedAnchors ??= new HashSet<string>(StringComparer.Ordinal)).Add(scalar.Anchor.Value);
+
+                var topIdx = _frames.Count - 1;
+                var top = _frames[topIdx];
+                if (!top.IsMapping) return;
+
+                if (top.ExpectingKey)
+                {
+                    var keyText = scalar.Value ?? string.Empty;
+                    if (!_keySets[topIdx].Add(keyText))
+                        throw Fail(new InvalidDataException(
+                            $"config.yaml is not valid YAML: Duplicate key '{keyText}'."));
+                    if (topIdx == 0 && _inFirstDoc && scalar.Value != null && KnownRootKeys.Contains(scalar.Value))
+                        _hasKnownKey = true;
+                    top.ExpectingKey = false;
+                }
+                else
+                {
+                    top.ExpectingKey = true;
+                }
+                _frames[topIdx] = top;
+                return;
+            }
+
+            InspectNonHot(ev);
+        }
+
+        private void InspectNonHot(ParsingEvent ev)
+        {
+            switch (ev)
+            {
+                case StreamStart:
+                case Comment:
+                    return;
+
+                case StreamEnd:
+                    ReachedStreamEnd = true;
+                    return;
+
+                case DocumentStart:
+                    _docCount++;
+                    _definedAnchors?.Clear();
+                    _frames.Clear();
+                    _inFirstDoc = _docCount == 1;
+                    _expectingRoot = _inFirstDoc;
+                    if (_inFirstDoc) _hasKnownKey = false;
+                    return;
+
+                case DocumentEnd:
+                    _inFirstDoc = false;
+                    _expectingRoot = false;
+                    _frames.Clear();
+                    return;
+            }
+
+            if (ev is NodeEvent nodeEvent && !nodeEvent.Anchor.IsEmpty)
+            {
+                (_definedAnchors ??= new HashSet<string>(StringComparer.Ordinal)).Add(nodeEvent.Anchor.Value);
+            }
+            else if (ev is AnchorAlias alias)
+            {
+                // Aliases (especially as mapping keys or root keys) are rare in config.yaml;
+                // defer to the exact YamlStream compatibility path so alias key resolution,
+                // duplicate detection, and KnownRootKeys checks match baseline identically.
+                RequiresCompatibilityFallback = true;
+                if (_definedAnchors == null || !_definedAnchors.Contains(alias.Value.Value))
+                    throw Fail(new InvalidDataException(
+                        $"config.yaml is not valid YAML: Anchor '{alias.Value}' not found."));
+            }
+
+            if (_expectingRoot)
+            {
+                _expectingRoot = false;
+                if (ev is not MappingStart)
+                {
+                    var nodeType = ev switch
+                    {
+                        Scalar => "Scalar",
+                        SequenceStart => "Sequence",
+                        AnchorAlias => "Alias",
+                        _ => ev.GetType().Name
+                    };
+                    throw Fail(new InvalidDataException(
+                        $"config.yaml root must be a YAML mapping (key: value pairs), got {nodeType}. Check indentation / syntax."));
+                }
+                PushMapping();
+                return;
+            }
+
+            if (_frames.Count == 0)
+            {
+                if (ev is MappingStart) PushMapping();
+                else if (ev is SequenceStart) PushSequence();
+                return;
+            }
+
+            var topIdx = _frames.Count - 1;
+            var top = _frames[topIdx];
+
+            if (top.IsMapping)
+            {
+                if (top.ExpectingKey)
+                {
+                    switch (ev)
+                    {
+                        case MappingEnd:
+                            _frames.RemoveAt(topIdx);
+                            if (topIdx == 0 && _inFirstDoc && !_hasKnownKey)
+                            {
+                                throw Fail(new InvalidDataException(
+                                    "config.yaml does not contain any recognized VPNRouter settings keys " +
+                                    $"(expected at least one of: {string.Join(", ", KnownRootKeys.Take(5))}, ...). " +
+                                    "The file may be corrupted or from a different application."));
+                            }
+                            if (_frames.Count > 0) OnChildContainerClosed();
+                            break;
+
+                        case AnchorAlias:
+                            RequiresCompatibilityFallback = true;
+                            top.ExpectingKey = false;
+                            _frames[topIdx] = top;
+                            break;
+
+                        case MappingStart:
+                            RequiresCompatibilityFallback = true;
+                            top.ExpectingKey = false;
+                            top.CompletingComplexKey = true;
+                            _frames[topIdx] = top;
+                            PushMapping();
+                            break;
+
+                        case SequenceStart:
+                            RequiresCompatibilityFallback = true;
+                            top.ExpectingKey = false;
+                            top.CompletingComplexKey = true;
+                            _frames[topIdx] = top;
+                            PushSequence();
+                            break;
+                    }
+                }
+                else
+                {
+                    switch (ev)
+                    {
+                        case AnchorAlias:
+                            top.ExpectingKey = true;
+                            _frames[topIdx] = top;
+                            break;
+
+                        case MappingStart:
+                            PushMapping();
+                            break;
+
+                        case SequenceStart:
+                            PushSequence();
+                            break;
+                    }
+                }
+            }
+            else
+            {
+                switch (ev)
+                {
+                    case SequenceEnd:
+                        _frames.RemoveAt(topIdx);
+                        if (_frames.Count > 0) OnChildContainerClosed();
+                        break;
+
+                    case MappingStart:
+                        PushMapping();
+                        break;
+
+                    case SequenceStart:
+                        PushSequence();
+                        break;
+                }
+            }
+        }
+
+        private void PushMapping()
+        {
+            var depth = _frames.Count;
+            while (_keySets.Count <= depth)
+                _keySets.Add(new HashSet<string>(StringComparer.Ordinal));
+            _keySets[depth].Clear();
+            _frames.Add(new ContainerFrame { IsMapping = true, ExpectingKey = true });
+        }
+
+        private void PushSequence()
+        {
+            _frames.Add(new ContainerFrame { IsMapping = false });
+        }
+
+        private void OnChildContainerClosed()
+        {
+            var parentIdx = _frames.Count - 1;
+            var parent = _frames[parentIdx];
+            if (!parent.IsMapping) return;
+
+            if (parent.CompletingComplexKey)
+            {
+                parent.CompletingComplexKey = false;
+                parent.ExpectingKey = false;
+            }
+            else
+            {
+                parent.ExpectingKey = true;
+            }
+            _frames[parentIdx] = parent;
         }
     }
 
-    private static AppSettings ReadValidatedSettings(string yaml)
+    internal static AppSettings ReadValidatedSettings(string yaml)
     {
         if (string.IsNullOrWhiteSpace(yaml)) return Deserialize(yaml);
         using var reader = new StringReader(yaml);
-        var parser = new SettingsParser(new Parser(reader));
+        var parser = new ValidatingSettingsParser(new Parser(reader));
+        AppSettings parsed;
+        try
+        {
+            parsed = YamlDeserializer.Deserialize<AppSettings>(parser);
+            // Validate any remaining tokens or trailing documents through StreamEnd.
+            while (parser.MoveNext()) { }
+        }
+        catch (InvalidDataException)
+        {
+            if (parser.RequiresCompatibilityFallback)
+                return ReadValidatedSettingsWithDom(yaml);
+            throw;
+        }
+        catch
+        {
+            if (parser.ValidationFailure != null && !parser.RequiresCompatibilityFallback)
+                ExceptionDispatchInfo.Capture(parser.ValidationFailure).Throw();
+            // Aliases, complex mapping keys, or deserialization errors encountered before StreamEnd
+            // defer to the exact baseline YamlStream validation path so structural/duplicate-key
+            // InvalidDataException precedence and alias resolution match baseline identically.
+            if (parser.RequiresCompatibilityFallback || !parser.ReachedStreamEnd)
+                return ReadValidatedSettingsWithDom(yaml);
+            throw;
+        }
+
+        if (parser.RequiresCompatibilityFallback)
+            return ReadValidatedSettingsWithDom(yaml);
+
+        return parsed;
+    }
+
+    internal static AppSettings ReadValidatedSettingsWithDom(string yaml)
+    {
+        if (string.IsNullOrWhiteSpace(yaml)) return Deserialize(yaml);
+        using var reader = new StringReader(yaml);
         try
         {
             var yamlStream = new YamlStream();
-            yamlStream.Load(parser);
+            yamlStream.Load(new Parser(reader));
             if (yamlStream.Documents.Count > 0)
             {
                 var root = yamlStream.Documents[0].RootNode;
@@ -333,7 +612,7 @@ public static class SettingsLoader
         {
             throw new InvalidDataException($"config.yaml is not valid YAML: {ex.Message}", ex);
         }
-        return parser.TryRewind() ? YamlDeserializer.Deserialize<AppSettings>(parser) : Deserialize(yaml);
+        return Deserialize(yaml);
     }
 
     private static AppSettings Parse(string yaml, bool persistMigrations) =>

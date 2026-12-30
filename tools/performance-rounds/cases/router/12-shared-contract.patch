@@ -1,0 +1,19 @@
+{"cause": "Дневник запуска показал, что первый запрос ждёт метаданных JSON. Если готовить их одновременно с разрешением профиля, к выдаче конфига они ещё могут не успеть.", "change": "Подготовить только метаданные генератора вместе с прежним чтением настроек на старте Linux. Проверить стоимость до кнопки, запроса и в памяти. Не создавать постоянный поток.", "lane": "action", "excludes": ["03-config-schema"]}
+
+--- a/VPNRouter.Core/Services/ISettingsStore.cs
++++ b/VPNRouter.Core/Services/ISettingsStore.cs
+@@ -37,7 +37,13 @@
+     private Task<SettingsLoader.StartupRead?>? _startupRead;
+ 
+     internal void PrepareDesktopRead() =>
+-        _startupRead = Task.Run(() => SettingsLoader.ReadForStartup(AppPaths.ConfigYamlPath));
++        _startupRead = Task.Run(() =>
++        {
++            var read = SettingsLoader.ReadForStartup(AppPaths.ConfigYamlPath);
++            if (OperatingSystem.IsLinux())
++                _ = Json.AppJsonContext.Default.SingBoxConfig;
++            return read;
++        });
+ 
+     public AppSettings Load(string? path = null)
+     {

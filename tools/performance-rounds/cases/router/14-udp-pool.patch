@@ -1,0 +1,28 @@
+{"cause": "При загрузке ручных серверов даже без Naive настройка признаков соседнего UDP создаёт отдельную копию списка и весь набор кандидатов. Это повторяется и для подписок.", "change": "Построить набор записей только при первой строке Naive. Для остальных протоколов по-прежнему не менять их признаки. Проверить списки с заполненным и пустым набором соседей.", "lane": "ready"}
+
+--- a/VPNRouter.App/ViewModels/ServerViewModel.cs
++++ b/VPNRouter.App/ViewModels/ServerViewModel.cs
+@@ -580,12 +580,18 @@
+     public static void RefreshUdpSiblingFlags(System.Collections.Generic.IEnumerable<ServerViewModel> vms)
+     {
+         var list = new System.Collections.Generic.List<ServerViewModel>(vms);
+-        var pool = new System.Collections.Generic.List<VlessServerEntry>(list.Count);
++        System.Collections.Generic.List<VlessServerEntry>? pool = null;
+         foreach (var v in list)
+-            if (v._originalEntry != null) pool.Add(v._originalEntry);
+-        foreach (var v in list)
+-            if (VPNRouter.Core.Services.NaivePairing.IsNaive(v._originalEntry))
+-                v.HasUdpSibling = VPNRouter.Core.Services.NaivePairing.FindUdpSibling(v._originalEntry!, pool) != null;
++        {
++            if (!VPNRouter.Core.Services.NaivePairing.IsNaive(v._originalEntry)) continue;
++            if (pool == null)
++            {
++                pool = new(list.Count);
++                foreach (var item in list)
++                    if (item._originalEntry != null) pool.Add(item._originalEntry);
++            }
++            v.HasUdpSibling = VPNRouter.Core.Services.NaivePairing.FindUdpSibling(v._originalEntry!, pool) != null;
++        }
+     }
+ 
+     public static void RefreshChainFlags(System.Collections.Generic.IEnumerable<ServerViewModel> vms)

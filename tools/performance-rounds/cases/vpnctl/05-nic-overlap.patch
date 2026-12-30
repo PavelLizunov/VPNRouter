@@ -1,0 +1,36 @@
+{"cause": "На каждый из 80 серверов поочерёдно загружается сутки счётчиков. При 10-минутном шаге это около 11520 строк.", "change": "Загружать и проверять окна ограниченными группами по четыре, возвращая ошибку всей страницы при сбое чтения.", "lane": "action"}
+
+--- a/daemon/src/handlers/admin/nic_traffic.rs
++++ b/daemon/src/handlers/admin/nic_traffic.rs
+@@ -33,19 +33,18 @@
+             ));
+         }
+         let start = now - i64::from(hours) * 3600;
+-        let mut nodes = HashMap::new();
+-        for server in servers {
+-            if let Some(u) = inv
+-                .node_nic_usage(
+-                    &server.id,
+-                    start,
+-                    now,
+-                    crate::server_traffic::max_gap_seconds(),
+-                )
+-                .await?
+-            {
+-                nodes.insert(server.id.clone(), u);
+-            }
++        let mut nodes = HashMap::with_capacity(servers.len());
++        let gap = crate::server_traffic::max_gap_seconds();
++        for chunk in servers.chunks(4) {
++            let read = async |index: usize| {
++                let Some(server) = chunk.get(index) else {
++                    return Ok::<_, SqliteInventoryError>(None);
++                };
++                let usage = inv.node_nic_usage(&server.id, start, now, gap).await?;
++                Ok(usage.map(|u| (server.id.clone(), u)))
++            };
++            let (a, b, c, d) = tokio::try_join!(read(0), read(1), read(2), read(3))?;
++            nodes.extend([a, b, c, d].into_iter().flatten());
+         }
+         Ok(Self {
+             start,

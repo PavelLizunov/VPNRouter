@@ -1,0 +1,43 @@
+{"cause": "При полном туннеле ради признака BlockOnVpnFail соединяются все списки процессов и выбирается режим DNS. Сами правила процессам не нужны.", "change": "Вынести поиск доступных профилей вместе с прежними предупреждениями. В полном режиме вычислить только признак блокировки, оставив остальные режимы без изменений.", "lane": "action"}
+
+--- a/VPNRouter.Core/Services/ProfileManager.cs
++++ b/VPNRouter.Core/Services/ProfileManager.cs
+@@ -89,7 +89,7 @@
+             string.Equals(p.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+     }
+ 
+-    public Profile? MergeProfilesTolerant(IEnumerable<string> names, out List<string> missing)
++    private List<Profile> ResolveAvailable(IEnumerable<string> names, out List<string> missing)
+     {
+         missing = new List<string>();
+         var resolved = new List<Profile>();
+@@ -112,6 +112,15 @@
+                 string.Join(", ", _cache?.Profiles.Select(p => p.Name) ?? Enumerable.Empty<string>()));
+         }
+ 
++        return resolved;
++    }
++
++    internal bool AnyBlocksOnFailure(IEnumerable<string> names) =>
++        ResolveAvailable(names, out _).Any(p => p.BlockOnVpnFail);
++
++    public Profile? MergeProfilesTolerant(IEnumerable<string> names, out List<string> missing)
++    {
++        var resolved = ResolveAvailable(names, out missing);
+         if (resolved.Count == 0)
+             return null;
+ 
+--- a/VPNRouter.Core/Services/StartupPipeline.cs
++++ b/VPNRouter.Core/Services/StartupPipeline.cs
+@@ -544,9 +544,8 @@
+             _host.Logger?.Information(
+                 "[StartupPipeline] Full-tunnel mode, skipping process scan");
+             var blockOnVpnFail = !string.IsNullOrEmpty(profileName)
+-                && manager.MergeProfilesTolerant(
+-                    profileName.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
+-                    out _)?.BlockOnVpnFail == true;
++                && manager.AnyBlocksOnFailure(
++                    profileName.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+             activeProfile = new Profile { Name = "FullTunnel", DnsMode = "vpn_only", BlockOnVpnFail = blockOnVpnFail };
+         }
+         else if (!string.IsNullOrEmpty(profileName))

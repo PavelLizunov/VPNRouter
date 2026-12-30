@@ -1,0 +1,28 @@
+{"cause": "Полный ReadyToRun увеличивает установку более чем на 20 МБ. Большая часть ожидания до кнопки приходится на создание окна и элементов Avalonia.", "change": "Скомпилировать заранее лишь Avalonia и оболочку desktop, исключить прочие зависимости на уровне публикации. Сопоставить размер, первую загрузку и запрос с полным вариантом.", "lane": "ready", "excludes": ["01-r2r"]}
+
+--- a/VPNRouter.App/VPNRouter.App.csproj
++++ b/VPNRouter.App/VPNRouter.App.csproj
+@@ -8,12 +8,23 @@
+     <RuntimeIdentifiers>win-x64;osx-arm64;osx-x64</RuntimeIdentifiers>
+     <RootNamespace>VPNRouter.App</RootNamespace>
+     <AssemblyName>VPNRouter.App</AssemblyName>
++    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' == 'linux-x64' and '$(Configuration)' == 'Release'">true</PublishReadyToRun>
+   </PropertyGroup>
+ 
+   <ItemGroup>
+     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
+     <RuntimeHostConfigurationOption Include="System.GC.RetainVM" Value="false" />
+   </ItemGroup>
++
++  <Target Name="SelectDesktopImages" BeforeTargets="_PrepareForReadyToRunCompilation"
++          Condition="'$(RuntimeIdentifier)' == 'linux-x64' and '$(PublishReadyToRun)' == 'true'">
++    <ItemGroup>
++      <PublishReadyToRunExclude Include="%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)"
++          Condition="'%(ResolvedFileToPublish.Extension)' == '.dll' and
++                     '%(ResolvedFileToPublish.Filename)' != 'VPNRouter.App' and
++                     !$([System.String]::Copy('%(ResolvedFileToPublish.Filename)').StartsWith('Avalonia'))" />
++    </ItemGroup>
++  </Target>
+ 
+   <!-- Windows-specific: define PLATFORM_WINDOWS, reference Service for ServiceInstaller.
+        v2.20.4: ApplicationIcon points at the new penguin_mascot.ico

@@ -399,6 +399,7 @@ public partial class AndroidApp
         if (_advShellOverlay is not null)
             _advShellOverlay.IsVisible = false;
 
+        _pendingDeleteLabel = null;
         StopServersTabBackgroundWork();
         StopFreeConfigsBackgroundWork();
 
@@ -417,6 +418,8 @@ public partial class AndroidApp
             _subscribeAutoPickStatus = AutoPickStatus.Idle;
         }
         CancelAutoPick(home: true);
+        _pendingDeleteLabel = null;
+        if (tab != AdvancedTab.Servers) StopServersTabBackgroundWork();
         _advShellSelectedTab = tab;
         EnsureTabContentBuilt(tab);
 

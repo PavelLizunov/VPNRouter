@@ -1,0 +1,32 @@
+{"cause": "Один отчёт формирует и парсит JSON для 15360 замеров. Ключи 14 полей повторяются в каждой записи.", "change": "Передавать в памяти строки как последовательности полей той же структуры Serde. Не менять сохранённые данные, порядок и правила выборки.", "family": "quality-encoding", "excludes": ["08-order-first"], "lane": "action"}
+
+--- a/crates/inventory/src/sqlite/health.rs
++++ b/crates/inventory/src/sqlite/health.rs
+@@ -512,22 +512,12 @@
+     ) -> Result<Vec<crate::quality::ServiceQualitySample>> {
+         // Keep the window and epoch filtering in SQLite and transfer the ordered
+         // samples together. A fleet ranking reads tens of thousands of samples.
++        // Serde accepts a sequence in ServiceQualitySample declaration order.
+         let samples: String = sqlx::query_scalar(
+-            "SELECT json_group_array(json_object(
+-                 'ts', ts,
+-                 'server_id', server_id,
+-                 'vantage', vantage,
+-                 'target_count', target_count,
+-                 'available_targets', available_targets,
+-                 'attempts', attempts,
+-                 'successes', successes,
+-                 'tcp_rtt_ms', json(tcp_rtt_ms_json),
+-                 'control_attempts', control_attempts,
+-                 'control_successes', control_successes,
+-                 'control_rtt_ms', json(control_rtt_ms_json),
+-                 'icmp_attempts', icmp_attempts,
+-                 'icmp_successes', icmp_successes,
+-                 'icmp_rtt_ms', json(icmp_rtt_ms_json)
++            "SELECT json_group_array(json_array(
++                 ts, server_id, vantage, target_count, available_targets, attempts, successes,
++                 json(tcp_rtt_ms_json), control_attempts, control_successes,
++                 json(control_rtt_ms_json), icmp_attempts, icmp_successes, json(icmp_rtt_ms_json)
+              ) ORDER BY ts ASC, id ASC)
+              FROM server_quality_samples
+              WHERE server_id = ?1

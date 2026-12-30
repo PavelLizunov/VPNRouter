@@ -22,6 +22,115 @@ public class AndroidSubscriptionRefreshTests
         """;
 
     [Theory]
+    [InlineData("custom", "prepare", "other", "connected", true)]
+    [InlineData("custom", "prepare", "prepare", "connecting", true)]
+    [InlineData("custom", "prepare", "prepare", "error", true)]
+    [InlineData("custom", "prepare", "prepare", "connected", false)]
+    [InlineData("custom", "stop", "other", "connected", false)]
+    [InlineData("manual", "prepare", "other", "connected", false)]
+    public void ClearRetiresOnlyTheMatchingPendingCustomStart(
+        string mode, string command, string serviceCommand, string state, bool retire)
+    {
+        using var prefs = new PreferenceFile(new Dictionary<string, string>
+        {
+            [AndroidSubscriptionRefresh.UiCommand] = command,
+            [AndroidSubscriptionRefresh.ConfigMode] = mode,
+            [AndroidSubscriptionRefresh.CustomJson] = "A",
+            ["vpn_state_command"] = serviceCommand,
+            ["vpn_state"] = state
+        });
+        prefs.Commit(AndroidSubscriptionRefresh.ClearCustomProfile("prepare", prefs.Read));
+        Assert.Null(prefs.Read(AndroidSubscriptionRefresh.CustomJson));
+        Assert.Equal(!retire, AndroidSubscriptionRefresh.IsCurrentSelection(command, prefs.Read));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RejectedProfileCannotBecomeSelectedOrRideAlongOnAnUnrelatedWrite(bool lateFailure)
+    {
+        var prefs = new Dictionary<string, string?>
+        {
+            [AndroidSubscriptionRefresh.CustomJson] = "A",
+            [AndroidSubscriptionRefresh.ConfigMode] = "custom",
+            [AndroidSubscriptionRefresh.UiCommand] = "current",
+            [AndroidSubscriptionRefresh.SupersededSelection] = "withdrawn",
+        };
+        var original = new Dictionary<string, string?>(prefs);
+        string? Read(string key) => prefs.GetValueOrDefault(key);
+        void Apply(IReadOnlyDictionary<string, string?> updates)
+        {
+            foreach (var (key, value) in updates)
+                if (value == null) prefs.Remove(key);
+                else prefs[key] = value;
+        }
+        void Reject(IReadOnlyDictionary<string, string?> updates)
+        {
+            if (lateFailure) Apply(updates);
+            throw new IOException();
+        }
+
+        Assert.Throws<IOException>(() => AndroidSubscriptionRefresh.SaveCustomProfile("B", Read,
+            changes => AndroidSubscriptionRefresh.CommitUserEdit(changes, Read, Reject, Apply), JsonSerializerOptions.Default));
+        Assert.Equal(original, prefs);
+        Assert.Equal("A", Read(AndroidSubscriptionRefresh.CustomJson));
+        prefs["theme"] = "dark";
+        Assert.Equal("A", JsonSerializer.Deserialize<Dictionary<string, string>>(JsonSerializer.Serialize(prefs))![
+            AndroidSubscriptionRefresh.CustomJson]);
+        AndroidSubscriptionRefresh.SaveCustomProfile("B", Read,
+            changes => AndroidSubscriptionRefresh.CommitUserEdit(changes, Read, Apply, Apply), JsonSerializerOptions.Default);
+        Assert.Equal("B", Read(AndroidSubscriptionRefresh.CustomJson));
+    }
+
+    [Fact]
+    public void LegacyCleanupOnlyRemovesAnExactUnpinnedCopyAndKeepsHopDependencies()
+    {
+        VlessServerEntry Row() => VlessUriParser.Parse(ManualUri);
+        var tls = Row();
+        tls.Tls.ServerName = "different.invalid";
+        var ws = Row();
+        ws.Transport.Type = "ws";
+        var hop = Row();
+        hop.OutboundId = "hop";
+        var target = Row();
+        target.DetourVia = "hop";
+        var feed = new SubscriptionEntry { Url = Feed, Servers = [Row(), hop, target] };
+        var prefs = new Dictionary<string, string>
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { feed }),
+            [AndroidSubscriptionRefresh.StandaloneServers] = JsonSerializer.Serialize(new[] { Row(), tls, ws, hop, target })
+        };
+        string? Prune() => AndroidSubscriptionRefresh.PruneLegacyCopies(key => prefs.GetValueOrDefault(key), JsonSerializerOptions.Default);
+        Assert.Equal(JsonSerializer.Serialize(new[] { tls, ws, hop, target }), Prune());
+        prefs[AndroidSubscriptionRefresh.SelectedName] = Row().Name;
+        Assert.Null(Prune());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ManualRegistrationCannotBeReclassifiedAsACacheButRowsRemainEditable(bool editUrl)
+    {
+        var manual = new SubscriptionEntry { Name = "Manual", Url = "", Servers = [VlessUriParser.Parse(ManualUri)] };
+        using var prefs = new PreferenceFile(new Dictionary<string, string>
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { manual })
+        });
+        bool Edit(Func<List<SubscriptionEntry>, bool> edit) =>
+            AndroidSubscriptionRefresh.EditRegistrations(edit, null, prefs.Read, prefs.Commit, JsonSerializerOptions.Default);
+        var before = prefs.Contents;
+        Assert.False(Edit(list =>
+        {
+            if (editUrl) list.Single().Url = Feed;
+            else list.Single().Name = "provider";
+            return true;
+        }));
+        Assert.Equal(before, prefs.Contents);
+        Assert.True(Edit(list => { list.Single().Servers.Add(VlessUriParser.Parse(FreshUri)); return true; }));
+        Assert.Equal(2, prefs.Feeds.Single().Servers.Count);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void RetiredManualInputFailsBeforeChangingPersistedSelection(bool retained)

@@ -51,6 +51,20 @@ public sealed class HostsManager
         _runner = runner ?? Runner;
     }
 
+    public (bool Discord, bool Flowseal) ReadInstallFlagsInstance()
+    {
+        try
+        {
+            if (!_fs.FileExists(_hostsPath)) return (false, false);
+            var content = _fs.ReadAllText(_hostsPath);
+            return (content.Contains(MarkerStart), content.Contains(FlowsealMarkerStart));
+        }
+        catch
+        {
+            return (false, false);
+        }
+    }
+
     public bool IsInstalledInstance()
     {
         try
@@ -425,6 +439,8 @@ public sealed class HostsManager
     }
 
     public static bool IsInstalled() => DefaultInstance.IsInstalledInstance();
+
+    public static (bool Discord, bool Flowseal) ReadInstallFlags() => DefaultInstance.ReadInstallFlagsInstance();
 
     public static (bool success, string message) Install(ILogger? logger = null)
         => DefaultInstance.InstallInstance(logger);

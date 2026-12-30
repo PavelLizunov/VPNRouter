@@ -1,0 +1,17 @@
+{"cause": "Ветка локальной GigaAM не использует словарь Whisper. Перед каждым завершённым голосовым запросом словарь всё равно собирается из контекста.", "change": "Не собирать подсказку распознавания только для GigaAM. Сохранить контекст запроса к модели ответа и провайдеры Whisper.", "lane": "action", "model": true}
+
+--- a/slint-experiment/src/bin/overlay_host/tile_ptt.rs
++++ b/slint-experiment/src/bin/overlay_host/tile_ptt.rs
+@@ -202,7 +202,11 @@
+             );
+             return;
+         }
+-        let prompt = stt::build_whisper_prompt(&keywords, &meeting_context);
++        let prompt = if matches!(&backend, SttBackendCfg::Gigaam { .. }) {
++            None
++        } else {
++            stt::build_whisper_prompt(&keywords, &meeting_context)
++        };
+         let question = match stt::transcribe_once(
+             &backend,
+             &pcm,

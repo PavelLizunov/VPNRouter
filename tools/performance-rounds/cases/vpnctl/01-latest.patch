@@ -1,0 +1,27 @@
+{"cause": "Для каждого сервера запрос нумерует и копирует всю историю по протоколам, хотя в сводку попадает только последняя запись каждого.", "change": "Вычислить максимальные id по протоколу на уже имеющемся индексе, прочитать полные строки только по найденным id. Сохранить порядок по протоколу.", "lane": "action"}
+
+--- a/crates/inventory/src/sqlite/assurance.rs
++++ b/crates/inventory/src/sqlite/assurance.rs
+@@ -43,16 +43,14 @@
+         server_id: &ServerId,
+     ) -> Result<Vec<ProtocolAssuranceSample>> {
+         let rows = sqlx::query(
+-            "WITH ranked AS (
+-                 SELECT ts, server_id, protocol_id, client_kind, stage, state,
+-                        latency_ms, failure_code,
+-                        ROW_NUMBER() OVER (PARTITION BY server_id, protocol_id ORDER BY id DESC) AS rn
+-                 FROM protocol_assurance_samples
++            "SELECT ts, server_id, protocol_id, client_kind, stage, state,
++                    latency_ms, failure_code
++             FROM protocol_assurance_samples
++             WHERE id IN (
++                 SELECT MAX(id) FROM protocol_assurance_samples
+                  WHERE server_id = ?1
++                 GROUP BY protocol_id
+              )
+-             SELECT ts, server_id, protocol_id, client_kind, stage, state,
+-                    latency_ms, failure_code
+-             FROM ranked WHERE rn = 1
+              ORDER BY protocol_id",
+         )
+         .bind(&server_id.0)

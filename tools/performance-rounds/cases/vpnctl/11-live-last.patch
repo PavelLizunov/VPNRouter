@@ -1,0 +1,83 @@
+{"cause": "На первом чтении после перезапуска с 80 серверами доступны 65 снимков. Статус узлов фиксируется до чтения трафика и качества, а к выдаче страницы готова вся сводка.", "change": "Единожды прочитать живые показатели после всех асинхронных чтений перед построением страницы. Рассчитать по ним и строки, и сумму, и неактивные узлы. Не добавлять ожидание опроса.", "family": "snapshot", "lane": "action"}
+
+--- a/daemon/src/handlers/admin/legacy/dashboard/render.rs
++++ b/daemon/src/handlers/admin/legacy/dashboard/render.rs
+@@ -328,19 +328,6 @@
+         .into_iter()
+         .map(|server| server.id)
+         .collect();
+-    let active_conns_now: std::collections::HashMap<_, _> = server_list_fleet
+-        .iter()
+-        .map(|server| {
+-            (
+-                server.id.clone(),
+-                crate::handlers::admin::live_telemetry::NodeTelemetry::read(
+-                    &state.snapshot_cache,
+-                    server,
+-                    vpn_exits.contains(&server.id),
+-                ),
+-            )
+-        })
+-        .collect();
+     let overview_alerts = async {
+         let recent_alerts = state.inv.recent_alerts(5, false).await.unwrap_or_else(|e| {
+             tracing::warn!(target = "vpnctld::admin", error = %e, "recent_alerts failed");
+@@ -363,21 +350,6 @@
+     )
+     .await
+     .map_err(|e| internal_error(anyhow::Error::new(e)))?;
+-    let idle_servers: HashSet<_> = nic_day
+-        .nodes
+-        .iter()
+-        .filter(|(id, usage)| {
+-            usage.complete
+-                && usage.total_bytes == 0
+-                && stats.grants_by_server.get(*id).copied().unwrap_or(0) == 0
+-                && active_conns_now
+-                    .get(*id)
+-                    .and_then(|node| node.count())
+-                    .unwrap_or(0)
+-                    == 0
+-        })
+-        .map(|(id, _)| id)
+-        .collect();
+     let selected_hours = crate::handlers::admin::nic_traffic::hours(window.slug);
+     let activity_data = if tab == DashboardTab::Activity {
+         let (heavy_users, fleet_uptime) = tokio::join!(heavy_users, fleet_uptime);
+@@ -410,6 +382,36 @@
+         None
+     };
+ 
++    // Take one snapshot after the database reads. A sweep can finish while
++    // the quality and traffic windows are loading, especially on first open.
++    let active_conns_now: std::collections::HashMap<_, _> = server_list_fleet
++        .iter()
++        .map(|server| {
++            (
++                server.id.clone(),
++                crate::handlers::admin::live_telemetry::NodeTelemetry::read(
++                    &state.snapshot_cache,
++                    server,
++                    vpn_exits.contains(&server.id),
++                ),
++            )
++        })
++        .collect();
++    let idle_servers: HashSet<_> = nic_day
++        .nodes
++        .iter()
++        .filter(|(id, usage)| {
++            usage.complete
++                && usage.total_bytes == 0
++                && stats.grants_by_server.get(*id).copied().unwrap_or(0) == 0
++                && active_conns_now
++                    .get(*id)
++                    .and_then(|node| node.count())
++                    .unwrap_or(0)
++                    == 0
++        })
++        .map(|(id, _)| id)
++        .collect();
+     let flows = crate::handlers::admin::live_telemetry::flow_total(active_conns_now.values(), lang);
+ 
+     let body = html! {

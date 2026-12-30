@@ -1,0 +1,20 @@
+{"cause": "В виртуальной машине с 12 ядрами стандартный пул ONNX создаёт потоки на все ядра для одного короткого вопроса. Накладные расходы входят в холодный старт модели.", "change": "Ограничить пул внутри операций GigaAM v3 на CPU четырьмя доступными ядрами. Сохранить настройки остальных движков и ускорителей.", "lane": "action", "model": true, "excludes": ["09-ort-chain"]}
+
+--- a/vendor/transcribe-rs/src/onnx/gigaam/mod.rs
++++ b/vendor/transcribe-rs/src/onnx/gigaam/mod.rs
+@@ -48,7 +48,14 @@
+         }
+ 
+         log::info!("Loading GigaAM model from {:?}...", model_path);
+-        let session = session::create_session(&model_path)?;
++        let session = if cfg!(target_os = "linux")
++            && crate::get_ort_accelerator() == crate::OrtAccelerator::CpuOnly
++        {
++            let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
++            session::create_session_with_threads(&model_path, threads)?
++        } else {
++            session::create_session(&model_path)?
++        };
+ 
+         let (vocab, blank_idx) = load_vocab(&vocab_path)?;
+         let blank_idx = blank_idx.unwrap_or(vocab.len() as i32) as i64;

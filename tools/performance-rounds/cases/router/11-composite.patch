@@ -1,0 +1,13 @@
+{"cause": "Даже заранее подготовленные библиотеки тратят время на границах сборок. Десятки файлов содержат пересекающийся код. Важно проверить, окупается ли общий образ.", "change": "При автономной публикации Linux x64 попросить .NET скомпилировать единый образ ReadyToRun с межмодульной оптимизацией. Сравнить полный размер и первый ответ с раздельными образами.", "lane": "ready", "excludes": ["01-r2r", "10-ui-images"]}
+
+--- a/VPNRouter.App/VPNRouter.App.csproj
++++ b/VPNRouter.App/VPNRouter.App.csproj
+@@ -8,6 +8,8 @@
+     <RuntimeIdentifiers>win-x64;osx-arm64;osx-x64</RuntimeIdentifiers>
+     <RootNamespace>VPNRouter.App</RootNamespace>
+     <AssemblyName>VPNRouter.App</AssemblyName>
++    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' == 'linux-x64' and '$(Configuration)' == 'Release'">true</PublishReadyToRun>
++    <PublishReadyToRunComposite Condition="'$(RuntimeIdentifier)' == 'linux-x64' and '$(SelfContained)' == 'true'">true</PublishReadyToRunComposite>
+   </PropertyGroup>
+ 
+   <ItemGroup>

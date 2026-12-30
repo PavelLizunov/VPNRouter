@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using Serilog;
 
@@ -92,6 +93,99 @@ public static class ConflictingVpnDetector
         if (!OperatingSystem.IsWindows())
             return matches;
 
+        var matchedEntries = new List<(string TargetName, int Pid)>();
+        if (WindowsProcessSnapshot.TryEnumerate(entry =>
+            {
+                if (entry.Pid <= 0)
+                    return true;
+                foreach (var name in names)
+                {
+                    if (WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, name))
+                    {
+                        matchedEntries.Add((name, entry.Pid));
+                        break;
+                    }
+                }
+                return true;
+            }))
+        {
+            return DetectBySnapshotMatches(
+                matchedEntries,
+                logTag,
+                logger,
+                WindowsProcessSnapshot.InspectLiveProcess,
+                DetectByNamesManaged);
+        }
+
+        DetectByNamesManaged(names, logTag, logger, matches, seenPids: null);
+        return matches;
+    }
+
+    internal static List<ConflictingProcessInfo> DetectBySnapshotMatches(
+        IReadOnlyList<(string TargetName, int Pid)> matchedEntries,
+        string logTag,
+        ILogger? logger,
+        WindowsProcessSnapshot.InspectProcessDelegate inspectProcess,
+        Action<IEnumerable<string>, string, ILogger?, List<ConflictingProcessInfo>, HashSet<int>?> fallbackManaged)
+    {
+        var matches = new List<ConflictingProcessInfo>();
+        HashSet<string>? unverifiedNames = null;
+        HashSet<int>? seenPids = null;
+
+        foreach (var (name, pid) in matchedEntries)
+        {
+            try
+            {
+                var identity = inspectProcess(pid, name, out var imagePath);
+                if (identity == WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone)
+                    continue;
+                if (identity == WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified)
+                {
+                    (unverifiedNames ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(name);
+                    continue;
+                }
+
+                string fullPath = imagePath ?? "";
+                (seenPids ??= new HashSet<int>()).Add(pid);
+                matches.Add(new ConflictingProcessInfo(
+                    ProcessName: name,
+                    Pid: pid,
+                    FullPath: fullPath));
+
+                logger?.Information(
+                    "[{LogTag}] Found: {ProcessName} (PID {Pid}, path {FullPath})",
+                    logTag, name, pid, string.IsNullOrEmpty(fullPath) ? "<protected>" : fullPath);
+            }
+            catch (ArgumentException)
+            {
+                // Process exited between snapshot and lookup.
+            }
+            catch (Win32Exception ex)
+            {
+                logger?.Debug(ex,
+                    "[{LogTag}] Access denied probing {Name} (PID {Pid}) — falling back to managed scan", logTag, name, pid);
+                (unverifiedNames ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(name);
+            }
+            catch (Exception ex)
+            {
+                logger?.Debug(ex,
+                    "[{LogTag}] Probe failed for {Name} (PID {Pid}) — skipping", logTag, name, pid);
+            }
+        }
+
+        if (unverifiedNames != null)
+            fallbackManaged(unverifiedNames, logTag, logger, matches, seenPids ??= new HashSet<int>());
+
+        return matches;
+    }
+
+    private static void DetectByNamesManaged(
+        IEnumerable<string> names,
+        string logTag,
+        ILogger? logger,
+        List<ConflictingProcessInfo> matches,
+        HashSet<int>? seenPids)
+    {
         foreach (var name in names)
         {
             Process[]? procs = null;
@@ -100,6 +194,9 @@ public static class ConflictingVpnDetector
                 procs = Process.GetProcessesByName(name);
                 foreach (var p in procs)
                 {
+                    if (seenPids != null && !seenPids.Add(p.Id))
+                        continue;
+
                     string fullPath = "";
                     try { fullPath = p.MainModule?.FileName ?? ""; }
                     catch { }
@@ -125,8 +222,6 @@ public static class ConflictingVpnDetector
                     foreach (var p in procs) p.Dispose();
             }
         }
-
-        return matches;
     }
 }
 

@@ -1,0 +1,17 @@
+{"cause": "Полный общий образ 11 ускорил ответ на 54,81 %, добавил 59 987 672 байта и 7,3 % резидентной памяти. Вариант 17 уменьшил прибавку на диске, но выигрыш от запуска составил лишь 28,08 %.", "change": "Оставить все методы общего образа. Попросить компилятор .NET выбрать более компактный машинный код. Сравнить затраты, размер и время запуска. Не удалять библиотеки и не переходить на отдельный установленный рантайм.", "lane": "ready", "family": "composite-size", "source": "https://github.com/dotnet/runtime/blob/v10.0.15/src/coreclr/tools/aot/crossgen2/Crossgen2RootCommand.cs", "excludes": ["01-r2r", "10-ui-images", "11-composite", "17-reachable"]}
+
+--- a/VPNRouter.App/VPNRouter.App.csproj
++++ b/VPNRouter.App/VPNRouter.App.csproj
+@@ -8,6 +8,12 @@
+     <RuntimeIdentifiers>win-x64;osx-arm64;osx-x64</RuntimeIdentifiers>
+     <RootNamespace>VPNRouter.App</RootNamespace>
+     <AssemblyName>VPNRouter.App</AssemblyName>
++  </PropertyGroup>
++
++  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64' and '$(Configuration)' == 'Release' and '$(SelfContained)' == 'true'">
++    <PublishReadyToRun>true</PublishReadyToRun>
++    <PublishReadyToRunComposite>true</PublishReadyToRunComposite>
++    <PublishReadyToRunCrossgen2ExtraArgs>$(PublishReadyToRunCrossgen2ExtraArgs) --optimize-space</PublishReadyToRunCrossgen2ExtraArgs>
+   </PropertyGroup>
+ 
+   <ItemGroup>

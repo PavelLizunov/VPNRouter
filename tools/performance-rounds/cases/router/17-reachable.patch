@@ -1,0 +1,27 @@
+{"cause": "Опыт 11-composite даёт образ VPNRouter.App.r2r.dll объёмом около 94 МиБ и увеличивает установку на 59 987 672 байта. В него попадает и код, который приложение не вызывает.", "change": "Оставить в общем образе два полностью скомпилированных модуля VPNRouter. У зависимостей включить компиляцию только вызываемых методов. Исходный IL и динамическая компиляция остальных методов сохраняются.", "lane": "ready", "family": "reachable", "source": "https://github.com/dotnet/sdk/blob/v10.0.404/src/Tasks/Microsoft.NET.Build.Tasks/PrepareForReadyToRunCompilation.cs#L31-L34", "excludes": ["01-r2r", "10-ui-images", "11-composite"]}
+
+--- a/VPNRouter.App/VPNRouter.App.csproj
++++ b/VPNRouter.App/VPNRouter.App.csproj
+@@ -9,6 +9,22 @@
+     <RootNamespace>VPNRouter.App</RootNamespace>
+     <AssemblyName>VPNRouter.App</AssemblyName>
+   </PropertyGroup>
++
++  <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64' and '$(Configuration)' == 'Release' and '$(SelfContained)' == 'true'">
++    <PublishReadyToRun>true</PublishReadyToRun>
++    <PublishReadyToRunComposite>true</PublishReadyToRunComposite>
++  </PropertyGroup>
++  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64' and '$(PublishReadyToRunComposite)' == 'true'">
++    <PublishReadyToRunCompositeRoots Include="VPNRouter.App.dll;VPNRouter.Core.dll" />
++  </ItemGroup>
++  <!-- SDK 10.0.404 replaces the roots, but also queues the original copies
++       of unrooted dependencies beside the generated component images. -->
++  <Target Name="ReplaceCompositeDependencies" AfterTargets="CreateReadyToRunImages"
++          Condition="'$(RuntimeIdentifier)' == 'linux-x64' and '$(PublishReadyToRunComposite)' == 'true'">
++    <ItemGroup>
++      <ResolvedFileToPublish Remove="@(_ReadyToRunCompositeUnrootedBuildInput)" />
++    </ItemGroup>
++  </Target>
+ 
+   <ItemGroup>
+     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />

@@ -1,0 +1,315 @@
+{"cause": "После отпускания кнопки GigaAM получает холодную модель, а отдельная проверка через 2,5 с открывает её без передачи декодеру. При реальном распознавании до карточки прошло ещё 711 мс.", "change": "Начать загрузку при первой записи после постановки микрофона в очередь. Взять из готового коммита только механизм передачи одного экземпляра с ограничением 15 с и защитой от смены сеанса. Не грузить модель на холостом запуске Linux.", "lane": "action", "model": true, "source": "dd9a5a09c0ba61b7afa1c29a4dcd9e9913d42a1b", "excludes": ["10-prefetch", "12-no-duplicate"], "family": "during-speech"}
+
+--- a/overlay-backend/src/stt.rs
++++ b/overlay-backend/src/stt.rs
+@@ -316,6 +316,10 @@
+         SttBackendCfg::Gigaam { model_dir } => {
+             let dir = model_dir.clone();
+             tokio::task::spawn_blocking(move || {
++                // An explicit package test must open fresh files. Avoid a
++                // second speculative model if it overlaps the startup load.
++                let _loading = GIGAAM_CACHE.loading.lock();
++                GIGAAM_CACHE.clear(true);
+                 load_gigaam(&dir)
+                     .map(|_model| "GigaAM model loaded OK".to_string())
+                     .map_err(|e| {
+@@ -932,31 +936,149 @@
+ /// live and one-shot copies exceeded 1 GiB on Apple Silicon. The model mutex
+ /// intentionally serialises simultaneous live/PTT inference to keep one copy.
+ type SharedGigaamModel = Arc<Mutex<gigaam_shim::Model>>;
+-static GIGAAM_CACHE: std::sync::OnceLock<Mutex<Option<(String, SharedGigaamModel)>>> =
+-    std::sync::OnceLock::new();
++static GIGAAM_CACHE: GigaamCache<SharedGigaamModel> = GigaamCache::new();
++
++struct GigaamCache<T> {
++    // Serialize expensive loads, but never make a stop or settings change
++    // wait for a speculative model load.
++    loading: parking_lot::Mutex<()>,
++    state: parking_lot::Mutex<GigaamState<T>>,
++}
++
++struct GigaamState<T> {
++    model: Option<(String, T)>,
++    // Only a stop, backend change or accelerator change invalidates waiting
++    // requests. Two real callers queued together should still share a model.
++    generation: u64,
++    startup: bool,
++}
++
++impl<T: Clone> GigaamCache<T> {
++    const fn new() -> Self {
++        Self {
++            loading: parking_lot::Mutex::new(()),
++            state: parking_lot::Mutex::new(GigaamState {
++                model: None,
++                generation: 0,
++                startup: true,
++            }),
++        }
++    }
++
++    fn claim(&self, dir: &str, load: impl FnOnce() -> Result<T>) -> Result<T> {
++        // Capture the generation before waiting for an expensive warm-up.
++        let generation = self.state.lock().generation;
++        self.claim_in(generation, dir, load)
++    }
++
++    fn claim_in(&self, generation: u64, dir: &str, load: impl FnOnce() -> Result<T>) -> Result<T> {
++        let _loading = self.loading.lock();
++        let stale_warmup = {
++            let mut state = self.state.lock();
++            if state.generation != generation {
++                // Finish the in-flight request without repopulating or
++                // evicting the model chosen after a reset.
++                drop(state);
++                return load();
++            }
++            let startup = std::mem::take(&mut state.startup);
++            if let Some((cached, model)) = &state.model {
++                if cached == dir {
++                    return Ok(model.clone());
++                }
++            }
++            if startup {
++                state.model.take()
++            } else {
++                None
++            }
++        };
++        // A different model was selected while startup was in progress.
++        // Release the unused one before allocating its replacement.
++        drop(stale_warmup);
++        let model = load()?;
++        let mut state = self.state.lock();
++        if state.generation == generation {
++            state.model = Some((dir.to_owned(), model.clone()));
++        }
++        Ok(model)
++    }
++
++    fn warm(&self, dir: &str, load: impl FnOnce() -> Result<T>) -> Result<bool> {
++        let Some(_loading) = self.loading.try_lock() else {
++            return Ok(false);
++        };
++        {
++            let state = self.state.lock();
++            if !state.startup || state.model.is_some() {
++                return Ok(false);
++            }
++        }
++        let model = load()?;
++        let mut state = self.state.lock();
++        if !state.startup {
++            return Ok(false);
++        }
++        state.model = Some((dir.to_owned(), model));
++        Ok(true)
++    }
++
++    fn clear(&self, startup_only: bool) {
++        let retired = {
++            let mut state = self.state.lock();
++            if startup_only {
++                if !state.startup {
++                    return;
++                }
++            } else {
++                state.generation = state.generation.wrapping_add(1);
++            }
++            state.startup = false;
++            state.model.take()
++        };
++        // An ORT session may take time to release. Drop it outside the lock.
++        drop(retired);
++    }
++}
+ 
+ fn shared_gigaam_model(model_dir: &str) -> Result<SharedGigaamModel> {
+-    let mut guard = GIGAAM_CACHE
+-        .get_or_init(|| Mutex::new(None))
+-        .lock()
+-        .unwrap_or_else(|p| p.into_inner());
+-    if !matches!(&*guard, Some((cached_dir, _)) if cached_dir == model_dir) {
+-        let model = load_gigaam(model_dir)?;
+-        *guard = Some((model_dir.to_string(), Arc::new(Mutex::new(model))));
+-    }
+-    guard
+-        .as_ref()
+-        .map(|(_, model)| model.clone())
+-        .ok_or_else(|| anyhow::anyhow!("GigaAM cache empty after load"))
++    GIGAAM_CACHE.claim(model_dir, || {
++        Ok(Arc::new(Mutex::new(load_gigaam(model_dir)?)))
++    })
++}
++
++/// A short hand-off to a session or push-to-talk, never a second model.
++/// Settings tests still perform their own fresh package validation.
++pub async fn warm_local_at_startup(backend: SttBackendCfg) -> Result<bool> {
++    let model_dir = match backend {
++        SttBackendCfg::Gigaam { model_dir } => model_dir,
++        SttBackendCfg::Whisper { .. } => {
++            return test_connection_backend(&backend).await.map(|_| true)
++        }
++        _ => return Ok(false),
++    };
++    let warmed = tokio::task::spawn_blocking(move || {
++        GIGAAM_CACHE.warm(&model_dir, || {
++            Ok(Arc::new(Mutex::new(load_gigaam(&model_dir)?)))
++        })
++    })
++    .await
++    .map_err(|_| anyhow::anyhow!(GIGAAM_LOAD_FAILED))?
++    .map_err(|error| public_gigaam_load_error(error, GIGAAM_LOAD_FAILED))?;
++    if warmed {
++        tokio::spawn(async {
++            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
++            let _ = tokio::task::spawn_blocking(|| GIGAAM_CACHE.clear(true)).await;
++        });
++    }
++    Ok(warmed)
+ }
+ 
+ /// Drop the cache's strong model handle. In-flight live/ad-hoc calls retain
+ /// their own `Arc` until they finish. Call after accelerator/provider changes
+ /// and at session stop so idle memory returns to the OS when work is complete.
+ pub fn reset_gigaam_cache() {
+-    if let Some(lock) = GIGAAM_CACHE.get() {
+-        *lock.lock().unwrap_or_else(|p| p.into_inner()) = None;
+-    }
++    GIGAAM_CACHE.clear(false);
+ }
+ 
+ /// Public one-shot transcription helper for ad-hoc flows (e.g. prep recording).
+@@ -1394,6 +1516,99 @@
+     use super::*;
+ 
+     #[test]
++    fn startup_hands_one_model_to_live_session_without_reloading() -> Result<()> {
++        let cache = GigaamCache::new();
++        let model = Arc::new(7);
++        assert!(cache.warm("one", || Ok(model.clone()))?);
++        let live = cache.claim("one", || panic!("loaded twice"))?;
++        cache.clear(true);
++        let ptt = cache.claim("one", || panic!("expired an active model"))?;
++        assert!(Arc::ptr_eq(&live, &ptt));
++        assert!(Arc::ptr_eq(&live, &model));
++        cache.clear(false);
++        assert!(!cache.warm("one", || panic!("warm after stop"))?);
++        assert_eq!(Arc::strong_count(&model), 3);
++        Ok(())
++    }
++
++    #[test]
++    fn startup_drops_unclaimed_models_and_honours_a_reset_during_load() -> Result<()> {
++        let cache = GigaamCache::new();
++        let model = Arc::new(1);
++        assert!(cache.warm("one", || Ok(model.clone()))?);
++        cache.clear(true);
++        assert_eq!(Arc::strong_count(&model), 1);
++
++        let cache = GigaamCache::new();
++        assert!(!cache.warm("one", || {
++            cache.clear(false);
++            Ok(model.clone())
++        })?);
++        assert_eq!(Arc::strong_count(&model), 1);
++        let current = cache.claim("two", || Ok(Arc::new(2)))?;
++        assert_eq!(*current, 2);
++        assert!(!cache.warm("one", || panic!("late startup"))?);
++        Ok(())
++    }
++
++    #[test]
++    fn startup_waiter_cannot_restore_a_model_after_a_reset() -> Result<()> {
++        let cache = GigaamCache::new();
++        let queued = cache.state.lock().generation;
++        assert!(!cache.warm("old", || {
++            cache.clear(false);
++            Ok(Arc::new(1))
++        })?);
++        let fresh = cache.claim("new", || Ok(Arc::new(2)))?;
++        let stale = cache.claim_in(queued, "old", || Ok(Arc::new(1)))?;
++        assert_eq!(Arc::strong_count(&stale), 1);
++        assert!(Arc::ptr_eq(
++            &fresh,
++            &cache.claim("new", || panic!("evicted"))?
++        ));
++
++        let racing = cache.claim("third", || {
++            cache.clear(false);
++            Ok(Arc::new(3))
++        })?;
++        assert_eq!(Arc::strong_count(&racing), 1);
++        assert!(cache.state.lock().model.is_none());
++        Ok(())
++    }
++
++    #[test]
++    fn changing_the_model_retires_a_warmup_even_if_loading_fails() -> Result<()> {
++        let cache = GigaamCache::new();
++        let previous = Arc::new(1);
++        assert!(cache.warm("one", || Ok(previous.clone()))?);
++        assert!(cache
++            .claim("two", || {
++                assert_eq!(Arc::strong_count(&previous), 1);
++                anyhow::bail!("unavailable")
++            })
++            .is_err());
++        assert_eq!(Arc::strong_count(&previous), 1);
++        Ok(())
++    }
++
++    #[tokio::test]
++    async fn startup_does_not_probe_cloud_or_subscription_speech() -> Result<()> {
++        for backend in [
++            SttBackendCfg::Cloud {
++                api_key: String::new(),
++                model: String::new(),
++            },
++            SttBackendCfg::Subscription {
++                id: String::new(),
++                processor: String::new(),
++            },
++        ] {
++            assert!(!warm_local_at_startup(backend).await?);
++        }
++        Ok(())
++    }
++
++    #[test]
+     fn subscription_stt_requires_exact_id_and_processor_in_speech_catalogue() {
+         use crate::guided_setup::subscription::Speech;
+ 
+--- a/slint-experiment/src/bin/overlay_host_windows.rs
++++ b/slint-experiment/src/bin/overlay_host_windows.rs
+@@ -643,7 +643,8 @@
+                     // don't warm what the user asked to keep out of RAM/VRAM.
+                     c.ai_provider == "local" && !c.deep_lock,
+                     c.ai_endpoint(false),
+-                    c.stt_provider == "gigaam" || c.stt_provider == "whisper",
++                    (!cfg!(target_os = "linux") && c.stt_provider == "gigaam")
++                        || c.stt_provider == "whisper",
+                     c.stt_backend(),
+                 )
+             };
+@@ -3058,6 +3059,20 @@
+                     .await;
+                 let _ = tx.send((audio::AudioSource::Mic, id, session, pcm));
+             });
++            // The recorder is already scheduled. Overlap the first local model
++            // load with speech, without paying for a model during an idle launch.
++            #[cfg(target_os = "linux")]
++            {
++                let config = cfg_p.read();
++                if config.stt_provider == "gigaam" && !config.deep_lock {
++                    let backend = config.stt_backend();
++                    record_rt.spawn(async move {
++                        if let Err(error) = overlay_backend::stt::warm_local_at_startup(backend).await {
++                            diag!("PTT speech preparation skipped: {error}");
++                        }
++                    });
++                }
++            }
+             eprintln!("[overlay-host] PTT mic — recording (hold)…");
+         });
+     }

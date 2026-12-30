@@ -605,6 +605,7 @@ public partial class AndroidApp
 
     private void RebuildAppCategorySidebar()
     {
+        _pendingDeleteLabel = null;
         var host = _advAppsCategoryWrapHost;
         if (host is null) return;
         host.Children.Clear();
@@ -775,15 +776,15 @@ public partial class AndroidApp
         ApplyAppPickerFilter();
     }
 
-    private string? _pendingDeleteCategoryId;
+    private TextBlock? _pendingDeleteLabel;
 
     private void PromptDeleteCustomCategory(string id)
     {
         if (string.IsNullOrEmpty(id)) return;
         if (!IsUserDefinedCategory(id)) return;
-        _pendingDeleteCategoryId = id;
         if (_advAppsCategoryNameMap.TryGetValue(id, out var tb) && tb is not null)
         {
+            _pendingDeleteLabel = tb;
             tb.Text = Localization.AndroidDeleteCategoryConfirm;
             tb.Foreground = GetBrush("DangerFgBrush");
         }
@@ -791,10 +792,12 @@ public partial class AndroidApp
 
     private bool ConsumePendingDeleteIfMatches(string? tappedId)
     {
-        var pending = _pendingDeleteCategoryId;
-        if (string.IsNullOrEmpty(pending)) return false;
-        _pendingDeleteCategoryId = null;
-        if (!string.Equals(pending, tappedId, System.StringComparison.OrdinalIgnoreCase))
+        var prompt = _pendingDeleteLabel;
+        if (prompt is null) return false;
+        _pendingDeleteLabel = null;
+        if (tappedId is not { Length: > 0 } pending ||
+            !_advAppsCategoryNameMap.TryGetValue(pending, out var current) ||
+            !ReferenceEquals(prompt, current) || prompt.Text != Localization.AndroidDeleteCategoryConfirm)
         {
             RebuildAppCategorySidebar();
             return false;

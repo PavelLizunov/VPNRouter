@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Start a disposable local-only view of the real daemon, without any routes to servers."""
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import os
+import signal
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT/'demo'))
+os.environ['PERF_MIGRATIONS'] = str(ROOT/'demo/schema')
+import vpnctl as fixture
+from measure import app_env, port, request, until
+
+
+class View(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        path = '/admin/overview' if self.path == '/' else self.path
+        if not (path.startswith('/admin/') or path == '/api/v1/health'):
+            return self.send_error(404)
+        src = http.client.HTTPConnection('127.0.0.1', self.server.local, timeout=15)
+        try:
+            src.request('GET',path,headers={'Accept-Language':self.headers.get('Accept-Language','ru'),
+                        'Cookie':self.headers.get('Cookie','')})
+            reply=src.getresponse()
+            body=reply.read()
+            self.send_response(reply.status)
+            for name, value in reply.getheaders():
+                if name.lower() in ('content-type','content-security-policy','location','set-cookie','content-language'):
+                    self.send_header(name,value)
+            self.send_header('Content-Length',str(len(body)))
+            self.send_header('Cache-Control','no-store')
+            self.end_headers()
+            self.wfile.write(body)
+        except OSError:
+            self.send_error(503)
+        finally:
+            src.close()
+
+
+def serve(fd, scenario):
+    # /sys can show the parent namespace. Ask the current kernel namespace.
+    if [name for _,name in socket.if_nameindex()] != ['lo']:
+        sys.exit('Нужна отдельная сеть с единственным интерфейсом lo.')
+    subprocess.run(['ip','link','set','lo','up'],check=True)
+    with ThreadingHTTPServer(('127.0.0.1',0), View,bind_and_activate=False) as server, \
+            tempfile.TemporaryDirectory(prefix='vpnctl-demo-') as tmp:
+        server.socket.close()
+        server.socket=socket.socket(fileno=fd)
+        server.server_address=server.socket.getsockname()
+        server.timeout=.5
+        server.local=port()
+        home=Path(tmp)
+        fixture.telemetry(home,scenario,keys=None)
+        with sqlite3.connect(home/'inventory.db') as db:
+            fixture.schema(db,False)
+            ids=fixture.fill(db,scenario,int(time.time()))
+        db.close()
+        env=app_env(home)
+        env.update(VPNCTLD_DEPLOY_KEY=str(home/'deploy-key'),VPNCTLD_BACKUP_DIR=str(home/'backups'),
+                   VPNCTLD_NODE_LOCK_DIR=str(home/'locks'),PATH=str(home/'bin')+':'+env['PATH'])
+        with (home/'service.log').open('wb') as output, subprocess.Popen([ROOT/'vpnctld','--addr',f'127.0.0.1:{server.local}','--db',home/'inventory.db'],
+                              stdin=subprocess.DEVNULL,stdout=output,stderr=output,env=env,cwd=ROOT,start_new_session=True) as proc:
+            try:
+                until(proc,lambda:request(server.local,'/api/v1/health'))
+                def complete():
+                    page=request(server.local,'/admin/overview')
+                    return fixture.overview(page,ids,fixture.SCENARIOS[scenario][1]) == len(ids)
+                until(proc,complete,interval=.03)
+                print(f'Готово. Вымышленных серверов — {len(ids)}. Откройте в браузере',flush=True)
+                print(f'http://127.0.0.1:{server.server_address[1]}/admin/overview',flush=True)
+                print('Доступен только просмотр. Для выхода нажмите Ctrl+C.',flush=True)
+                while proc.poll() is None:
+                    server.handle_request()
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try: proc.wait(timeout=10)
+                    except subprocess.TimeoutExpired: proc.kill()
+
+
+def main():
+    if len(sys.argv)==4 and sys.argv[1]=='--isolated':
+        return serve(int(sys.argv[2]),sys.argv[3])
+    if sys.argv[1:] not in ([],['small'],['large']):
+        sys.exit('Запуск ./try-vpnctl [small|large]')
+    with socket.socket() as listener:
+        listener.bind(('127.0.0.1',0))
+        listener.listen(20)
+        fd=listener.fileno()
+        # Only this listener lives in the host namespace. All outgoing traffic
+        # from the daemon stays in an isolated loopback-only namespace.
+        os.set_inheritable(fd,True)
+        os.execvp('unshare',['unshare','--user','--map-root-user','--net',
+                             sys.executable,str(Path(__file__).resolve()),'--isolated',
+                             str(fd),sys.argv[1] if len(sys.argv)>1 else 'small'])
+
+
+def stop(*_):
+    raise KeyboardInterrupt
+
+
+if __name__=='__main__':
+    signal.signal(signal.SIGTERM, stop)
+    try: main()
+    except KeyboardInterrupt: pass

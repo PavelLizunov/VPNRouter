@@ -1,0 +1,32 @@
+{"cause": "Четыре опроса могут одновременно занять восемь соединений пула двумя потоками записи каждый. SQLite допускает только одну запись. Ожидание блокировки внутри SQLite удерживает и соединение, нужное для сводки.", "change": "После ответов устройств дать записям статистики и соединений одного экземпляра службы общую очередь. Перепроверять адрес непосредственно перед сохранением. Ожидание сети, чтение сводки и ошибки разных источников независимы.", "lane": "action", "family": "sweep"}
+
+--- a/daemon/src/snapshot_cache.rs
++++ b/daemon/src/snapshot_cache.rs
+@@ -90,6 +90,9 @@
+ 
+ #[derive(Debug, Clone, Default)]
+ pub struct SnapshotCache {
++    // Limit only the poller's concurrent SQLite writers for this instance.
++    // Other caches, transports and readers never use this lock.
++    pub(crate) telemetry_writer: Arc<tokio::sync::Mutex<()>>,
+     inner: Arc<RwLock<HashMap<ServerId, ServerObservations>>>,
+ }
+ 
+--- a/daemon/src/clash_poller.rs
++++ b/daemon/src/clash_poller.rs
+@@ -553,6 +553,7 @@
+     known_users: &KnownUsers,
+     round: u64,
+ ) {
++    let _writer = cache.telemetry_writer.lock().await;
+     let Some(_guard) = target.persistence_guard(inv).await else {
+         return;
+     };
+@@ -604,6 +605,7 @@
+     target: PollTarget<'_>,
+     reading: Result<(CumulativeSnapshot, DateTime<Utc>), TelemetryFailure>,
+ ) {
++    let _writer = snapshot_cache.telemetry_writer.lock().await;
+     let Some(_guard) = target.persistence_guard(inv).await else {
+         return;
+     };

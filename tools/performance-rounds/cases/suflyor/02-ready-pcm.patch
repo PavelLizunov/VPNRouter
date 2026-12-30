@@ -1,0 +1,119 @@
+{"cause": "Ранний значок записи не гарантирует, что микрофон уже слышит голос. Опыт без начальной паузы потерял часть звука.", "change": "Зажигать индикатор PTT по поступлению данных именно от запрошенного микрофона. Отбросить запоздалый сигнал после отпускания кнопки.", "gate": "immediate", "lane": "ready"}
+
+--- a/overlay-backend/src/audio_linux.rs
++++ b/overlay-backend/src/audio_linux.rs
+@@ -498,6 +498,7 @@
+     sys: Option<String>,
+     stop: Arc<AtomicBool>,
+     duration: Duration,
++    ready: impl FnOnce(),
+ ) -> Result<Vec<i16>> {
+     if stop.load(Ordering::Acquire) || duration.is_zero() {
+         return Ok(Vec::new());
+@@ -510,11 +511,15 @@
+     let mut capture = Capture::open(route)?;
+     let start = Instant::now();
+     let mut recording_started = None;
++    let mut ready = Some(ready);
+     let mut samples = Vec::new();
+     while !stop.load(Ordering::Acquire) {
+         capture.read(&mut samples)?;
+         if !samples.is_empty() && recording_started.is_none() {
+             recording_started = Some(Instant::now());
++            if let Some(notify) = ready.take() {
++                notify();
++            }
+         }
+         if let Some(active) = recording_started {
+             if active.elapsed() >= duration.min(MAX_RECORDING) {
+@@ -534,8 +539,17 @@
+     sys: Option<String>,
+     stop: Arc<AtomicBool>,
+ ) -> Result<Vec<i16>> {
+-    record(source, mic, sys, stop, MAX_RECORDING)
+-}
++    record(source, mic, sys, stop, MAX_RECORDING, || {})
++}
++/// Signal readiness only after the selected microphone has delivered PCM.
++pub fn record_mic_with_ready(
++    mic: Option<String>,
++    stop: Arc<AtomicBool>,
++    ready: impl FnOnce(),
++) -> Result<Vec<i16>> {
++    record(AudioSource::Mic, mic, None, stop, MAX_RECORDING, ready)
++}
++
+ pub fn record_sys_blocking(duration_ms: u64, device: Option<String>) -> Result<Vec<i16>> {
+     record(
+         AudioSource::System,
+@@ -543,6 +557,7 @@
+         device,
+         Arc::new(AtomicBool::new(false)),
+         Duration::from_millis(duration_ms),
++        || {},
+     )
+ }
+ pub fn record_mic_blocking(duration_ms: u64, device: Option<String>) -> Result<Vec<i16>> {
+@@ -552,6 +567,7 @@
+         None,
+         Arc::new(AtomicBool::new(false)),
+         Duration::from_millis(duration_ms),
++        || {},
+     )
+ }
+ #[must_use]
+--- a/slint-experiment/src/bin/overlay_host_windows.rs
++++ b/slint-experiment/src/bin/overlay_host_windows.rs
+@@ -3035,12 +3035,37 @@
+                 is_mic: true,
+                 stop: stop.clone(),
+             });
++            #[cfg(not(target_os = "linux"))]
+             if let Some(o) = weak.upgrade() {
+                 o.set_mic_recording(true);
+             }
+             let (mic_dev, sys_dev) = {
+                 let c = cfg_p.read();
+                 (c.mic_capture_device(), c.system_audio_device.clone())
++            };
++            #[cfg(target_os = "linux")]
++            let ready = {
++                let ui = weak.clone();
++                let active = ptt_state.clone();
++                let id = stop.clone();
++                let (tx, rx) = tokio::sync::oneshot::channel();
++                let _ready_task = slint::spawn_local(async move {
++                    if rx.await.is_err() || id.load(Ordering::Acquire) {
++                        return;
++                    }
++                    // Completion or device failure can clear the slot before
++                    // this notification runs, even without a button release.
++                    let current = active
++                        .borrow()
++                        .as_ref()
++                        .is_some_and(|rec| rec.is_mic && Arc::ptr_eq(&rec.stop, &id));
++                    if current {
++                        if let Some(bar) = ui.upgrade() {
++                            bar.set_mic_recording(true);
++                        }
++                    }
++                });
++                tx
+             };
+             let tx = tx.clone();
+             let id = stop.clone();
+@@ -3048,6 +3073,14 @@
+                 let pcm = session
+                     .record(stop, move |signal| {
+                         let _mic = mic_guard;
++                        #[cfg(target_os = "linux")]
++                        {
++                            let _ = sys_dev;
++                            audio::record_mic_with_ready(mic_dev, signal, || {
++                                let _ = ready.send(());
++                            })
++                        }
++                        #[cfg(not(target_os = "linux"))]
+                         audio::record_source_until_stop(
+                             audio::AudioSource::Mic,
+                             mic_dev,

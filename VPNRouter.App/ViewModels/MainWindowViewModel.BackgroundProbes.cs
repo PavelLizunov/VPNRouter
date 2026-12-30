@@ -167,8 +167,10 @@ public partial class MainWindowViewModel
         {
             if (OperatingSystem.IsWindows())
             {
-                if (IsZapretRunning() || Zapret2Vm?.IsRunning() == true ||
-                    RuntimeStatusDetector.IsZapretRunning() || RuntimeStatusDetector.IsZapret2Running())
+                if (IsZapretRunning() || Zapret2Vm?.IsRunning() == true)
+                    return true;
+                var (zapretRunning, zapret2Running) = RuntimeStatusDetector.GetZapretStates();
+                if (zapretRunning || zapret2Running)
                     return true;
             }
         }

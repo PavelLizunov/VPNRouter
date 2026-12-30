@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -5,6 +6,8 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Serilog;
 using VPNRouter.App.Services;
 using VPNRouter.App.ViewModels;
 using VPNRouter.App.Views.Pages;
@@ -815,6 +818,103 @@ public sealed class AssistantSetupPanelTests
             AppPaths.OverrideDataDir(dataDir);
             Strings.Lang = language;
             if (Directory.Exists(temporary)) Directory.Delete(temporary, recursive: true);
+        }
+    }
+
+    private static void ForceFullGcForDetachedCheck()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference CreateDetachedPanelWithDataContext(MainWindowViewModel vm)
+    {
+        var panel = new AssistantSetupPanel { DataContext = vm };
+        return new WeakReference(panel);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference AttachDetachAndReassignDataContext(MainWindowViewModel vm)
+    {
+        var panel = new AssistantSetupPanel { DataContext = vm };
+        var window = new Window { Width = 360, Height = 400, Content = panel };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.Content = null;
+        Dispatcher.UIThread.RunJobs();
+        window.Close();
+        Dispatcher.UIThread.RunJobs();
+
+        panel.DataContext = null;
+        panel.DataContext = vm;
+        return new WeakReference(panel);
+    }
+
+    [AvaloniaFact]
+    public void AssistantSetupPanel_DataContextChangedWhileDetached_DoesNotRetainInstance()
+    {
+        var previousDir = AppPaths.DataDir;
+        var tempDir = Directory.CreateTempSubdirectory("vr-assistant-leak-");
+        try
+        {
+            AppPaths.OverrideDataDir(tempDir.FullName);
+            var settings = new AppSettings();
+            settings.App.ConfigMode = "subscribe";
+            settings.App.Subscriptions = [new() { Url = "https://ninitux.com/sub/synthetic-leak-check", Enabled = true }];
+            var store = new InMemorySettingsStore();
+            store.Save(settings, AppPaths.ConfigYamlPath);
+
+            using var logger = new LoggerConfiguration().CreateLogger();
+            using var vm = new MainWindowViewModel(store, logger);
+
+            var preAttachRefs = Enumerable.Range(0, 5)
+                .Select(_ => CreateDetachedPanelWithDataContext(vm))
+                .ToList();
+            var postDetachRefs = Enumerable.Range(0, 5)
+                .Select(_ => AttachDetachAndReassignDataContext(vm))
+                .ToList();
+
+            var neutral = new Window { Width = 100, Height = 100, Content = new Button { Content = "X" } };
+            neutral.Show();
+            ((Button)neutral.Content).Focus();
+            Dispatcher.UIThread.RunJobs();
+            neutral.Close();
+            Dispatcher.UIThread.RunJobs();
+            neutral = null;
+
+            ForceFullGcForDetachedCheck();
+            Dispatcher.UIThread.RunJobs();
+            ForceFullGcForDetachedCheck();
+
+            Assert.Equal(0, preAttachRefs.Count(r => r.IsAlive));
+            Assert.Equal(0, postDetachRefs.Count(r => r.IsAlive));
+
+            var livePanel = new AssistantSetupPanel { DataContext = vm };
+            var liveWindow = new Window { Width = 360, Height = 400, Content = livePanel };
+            liveWindow.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(livePanel.IsVisible);
+                vm.Subscriptions.Single().Enabled = false;
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(livePanel.IsVisible);
+            }
+            finally
+            {
+                liveWindow.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previousDir);
+            try { tempDir.Delete(recursive: true); } catch { }
         }
     }
 

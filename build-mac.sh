@@ -34,6 +34,12 @@ dotnet publish "$REPO_DIR/VPNRouter.App/VPNRouter.App.csproj" \
     -c Release -r osx-arm64 --self-contained -p:RuntimeIdentifiers=osx-arm64 \
     --disable-build-servers -o "$PUBLISH_DIR" 2>&1 | tail -10
 
+# Match build.ps1: strip runtime debugger and symbol files not used at runtime.
+rm -f "$PUBLISH_DIR"/*.pdb \
+    "$PUBLISH_DIR/createdump" \
+    "$PUBLISH_DIR/libmscordaccore.dylib" \
+    "$PUBLISH_DIR/libmscordbi.dylib"
+
 echo "[3/5] Building .app bundle..."
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp -R "$PUBLISH_DIR/." "$APP/Contents/MacOS/"

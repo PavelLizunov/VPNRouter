@@ -26,7 +26,7 @@ public partial class MainWindowViewModel
 
     private void MarkOrphanServers()
     {
-        if (_settings == null) return;
+        if (_settings == null || Servers.Count == 0) return;
 
         var hasEnabledSubs = _settings.App?.Subscriptions?
             .Any(s => s.Enabled && (s.Servers?.Count ?? 0) > 0) == true;

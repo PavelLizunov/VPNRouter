@@ -1,0 +1,16 @@
+#!/bin/bash
+# Install the packaged plugin with its versioned QML tree into the trial home.
+# Do not rescan, stop, or even address the owner's live Omarchy session.
+set -euo pipefail
+test "$(hostname)" = perf-lab
+test -f /run/first-action-lab
+[[ $1 == /tmp/* && $1 != "$HOME" && -d $1 && ! -L $1 ]]
+test ! -e "$1/.local/lib/suflyor-omarchy"
+mkdir -p -m 700 "$1/run"
+tools=$(mktemp -d)
+trap 'rm -r -- "$tools"' EXIT
+for command in omarchy omarchy-shell grim slurp wl-copy wl-paste hyprctl xdg-open tesseract; do
+    ln -s /usr/bin/false "$tools/$command"
+done
+env -i HOME="$1" XDG_RUNTIME_DIR="$1/run" XDG_CONFIG_HOME="$1/.config" \
+    PATH="$tools:/usr/bin:/bin" bash "$2/install.sh" >&2

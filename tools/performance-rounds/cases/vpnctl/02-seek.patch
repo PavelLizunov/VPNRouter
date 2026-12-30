@@ -1,0 +1,34 @@
+{"cause": "Даже MAX в первом опыте обходит по одной записи индекса на каждый старый замер. При 2304 строках это 20918 шагов SQLite.", "change": "Переходить индексом к следующему протоколу, у каждого брать один последний id. Не зависеть от перечня включённых сейчас протоколов.", "excludes": ["01-latest"], "family": "assurance", "lane": "action"}
+
+--- a/crates/inventory/src/sqlite/assurance.rs
++++ b/crates/inventory/src/sqlite/assurance.rs
+@@ -43,16 +43,22 @@
+         server_id: &ServerId,
+     ) -> Result<Vec<ProtocolAssuranceSample>> {
+         let rows = sqlx::query(
+-            "WITH ranked AS (
+-                 SELECT ts, server_id, protocol_id, client_kind, stage, state,
+-                        latency_ms, failure_code,
+-                        ROW_NUMBER() OVER (PARTITION BY server_id, protocol_id ORDER BY id DESC) AS rn
+-                 FROM protocol_assurance_samples
+-                 WHERE server_id = ?1
++            "WITH RECURSIVE protocols(protocol_id) AS (
++                 SELECT MIN(protocol_id) FROM protocol_assurance_samples WHERE server_id = ?1
++                 UNION ALL
++                 SELECT (SELECT MIN(next.protocol_id) FROM protocol_assurance_samples next
++                         WHERE next.server_id = ?1 AND next.protocol_id > protocols.protocol_id)
++                 FROM protocols WHERE protocol_id IS NOT NULL
+              )
+              SELECT ts, server_id, protocol_id, client_kind, stage, state,
+                     latency_ms, failure_code
+-             FROM ranked WHERE rn = 1
++             FROM protocol_assurance_samples
++             WHERE id IN (
++                 SELECT (SELECT id FROM protocol_assurance_samples latest
++                         WHERE latest.server_id = ?1 AND latest.protocol_id = protocols.protocol_id
++                         ORDER BY id DESC LIMIT 1)
++                 FROM protocols WHERE protocol_id IS NOT NULL
++             )
+              ORDER BY protocol_id",
+         )
+         .bind(&server_id.0)

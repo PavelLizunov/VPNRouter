@@ -95,8 +95,9 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     private const string ActiveSessionKey = "vpn_active_tunnel_session";
     private static AndroidTunnelEvent? _intentOwner;
     private static string? _connectingCommand;
-    private string? _networkRetriedCommand;
-    private string? _networkRetryEvent;
+    // A pending command survives activity recreation. Its one retry must survive too.
+    private static string? _networkRetriedCommand;
+    private static string? _networkRetryEvent;
     internal static bool IsPreparing(AndroidTunnelEvent owner) => owner.OwnsCommand(_connectingCommand);
     private ISharedPreferences? _statePreferences;
 
@@ -1205,7 +1206,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         string configJson;
         if (configMode == "custom")
         {
-            var rawJson = AndroidStorage.GetCustomConfigJson();
+            var rawJson = AndroidStorage.ReadCustomPreparation(command);
             if (string.IsNullOrWhiteSpace(rawJson))
             {
                 global::Android.Util.Log.Error("VpnRouter",
@@ -1374,7 +1375,15 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
 
     private void RetryVerifiedConnect(string command, string? serviceEvent = null)
     {
-        if (!ReferenceEquals(Instance, this) || !AndroidStorage.IsCurrentUiCommand(command)) return;
+        if (!AndroidStorage.IsCurrentUiCommand(command)) return;
+        // A local verification may finish on the old activity after recreation.
+        // Keep the retry budget with the command, and never leave it preparing.
+        if (!ReferenceEquals(Instance, this))
+        {
+            if (Instance is { } current) current.RetryVerifiedConnect(command, serviceEvent);
+            else PresentStartError(Localization.TunnelError(ReasonVerifiedNetworkChanged), command);
+            return;
+        }
         AndroidApp.OnManualConnectInterrupted(command);
         if (_networkRetriedCommand == command)
         {

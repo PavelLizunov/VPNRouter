@@ -1,0 +1,23 @@
+{"cause": "Первая сериализация sing-box включает создание метаданных JSON. В трассе около 45 мс заняло получение схемы, пока другие ядра могли бы её подготовить.", "change": "Загрузить схему генерируемого конфига параллельно подготовке профиля, дождаться её до генерации. Не затрагивать пользовательский JSON.", "lane": "action"}
+
+--- a/VPNRouter.Core/Services/StartupPipeline.cs
++++ b/VPNRouter.Core/Services/StartupPipeline.cs
+@@ -172,6 +172,10 @@
+         var routingMode = SuperStrictPolicy.EffectiveRoutingMode(settings)
+             .Equals("full", StringComparison.OrdinalIgnoreCase)
+             ? "full" : "split";
++        var schema = OperatingSystem.IsLinux() && context.Mode == StartupMode.ColdStart &&
++            string.Equals(settings.App.ConfigMode, "generated", StringComparison.OrdinalIgnoreCase)
++            ? Task.Run(() => { _ = Json.AppJsonContext.Default.SingBoxConfig; }, ct)
++            : Task.CompletedTask;
+         var tunFingerprint = VpnEngine.ComputeTunFingerprint(settings.Tun, isSuperStrict);
+         var (profile, customConfigJson, serverAddress, publishAcceptedImport) =
+             await ResolveProfileAndServersAsync(context, ct);
+@@ -195,6 +199,7 @@
+             var disconnected = VpnEngine.BuildSuperStrictGuardSpec(settings, null, _host.Logger);
+             resolveFirstHop = host => Platform.StrictFirstHopDns.Resolve(host, guard, disconnected);
+         }
++        await schema.ConfigureAwait(false);
+         var configJson = GenerateConfigPhase(
+             profile,
+             scanResult,

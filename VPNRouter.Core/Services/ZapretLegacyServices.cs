@@ -72,6 +72,61 @@ public static class ZapretLegacyServices
 
     private static bool HasForeignWinws(ZapretServiceOwnership paths)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            var matched = new List<(int Pid, string TargetName)>();
+            if (WindowsProcessSnapshot.TryEnumerate(entry =>
+                {
+                    if (entry.Pid <= 0)
+                        return true;
+                    if (WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, "winws"))
+                        matched.Add((entry.Pid, "winws"));
+                    else if (WindowsProcessSnapshot.MatchesProcessName(entry.ExeFile, "winws2"))
+                        matched.Add((entry.Pid, "winws2"));
+                    return true;
+                }))
+            {
+                return HasForeignWinwsFromSnapshotMatches(
+                    matched,
+                    paths,
+                    WindowsProcessSnapshot.InspectLiveProcess,
+                    HasForeignWinwsManaged);
+            }
+        }
+
+        return HasForeignWinwsManaged(paths);
+    }
+
+    internal static bool HasForeignWinwsFromSnapshotMatches(
+        IReadOnlyList<(int Pid, string TargetName)> matched,
+        ZapretServiceOwnership paths,
+        WindowsProcessSnapshot.InspectProcessDelegate inspectProcess,
+        Func<ZapretServiceOwnership, bool> fallbackManaged)
+    {
+        var sawUnverified = false;
+        foreach (var (pid, targetName) in matched)
+        {
+            var identity = inspectProcess(pid, targetName, out var imagePath);
+            if (identity == WindowsProcessSnapshot.ProcessIdentityCheck.NotMatchingOrGone)
+                continue;
+            if (identity == WindowsProcessSnapshot.ProcessIdentityCheck.AccessDeniedUnverified)
+            {
+                sawUnverified = true;
+                continue;
+            }
+            if (IsForeignWinwsImagePath(imagePath, paths))
+                return true;
+        }
+        if (!sawUnverified)
+            return false;
+        // Fall through to Process.GetProcessesByName if identity or image path could not be read
+        // with minimal query rights, so a genuinely foreign protected winws is never missed while
+        // recycled PIDs are not misblamed.
+        return fallbackManaged(paths);
+    }
+
+    private static bool HasForeignWinwsManaged(ZapretServiceOwnership paths)
+    {
         var candidates = System.Diagnostics.Process.GetProcessesByName("winws")
             .Concat(System.Diagnostics.Process.GetProcessesByName("winws2"))
             .ToArray();
@@ -81,12 +136,7 @@ public static class ZapretLegacyServices
             {
                 try
                 {
-                    _ = process.Handle;
-                    if (process.HasExited) continue;
-                    var image = ProcessOwnership.ImagePathOf(process);
-                    if (!string.Equals(image, Path.Combine(paths.ProtectedBin, "winws.exe"), StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(image, Path.Combine(paths.LegacyBin, "winws.exe"), StringComparison.OrdinalIgnoreCase) &&
-                        !(paths.ProtectedBinV2 != null && string.Equals(image, Path.Combine(paths.ProtectedBinV2, "winws2.exe"), StringComparison.OrdinalIgnoreCase)))
+                    if (IsForeignWinwsProcess(process, paths))
                         return true;
                 }
                 catch (InvalidOperationException) { /* exited during inspection */ }
@@ -95,6 +145,18 @@ public static class ZapretLegacyServices
             return false;
         }
         finally { foreach (var process in candidates) process.Dispose(); }
+    }
+
+    internal static bool IsForeignWinwsImagePath(string? image, ZapretServiceOwnership paths) =>
+        !string.Equals(image, Path.Combine(paths.ProtectedBin, "winws.exe"), StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(image, Path.Combine(paths.LegacyBin, "winws.exe"), StringComparison.OrdinalIgnoreCase) &&
+        !(paths.ProtectedBinV2 != null && string.Equals(image, Path.Combine(paths.ProtectedBinV2, "winws2.exe"), StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsForeignWinwsProcess(System.Diagnostics.Process process, ZapretServiceOwnership paths)
+    {
+        _ = process.Handle;
+        if (process.HasExited) return false;
+        return IsForeignWinwsImagePath(ProcessOwnership.ImagePathOf(process), paths);
     }
 
     private static IReadOnlyList<Strategy> InstalledStrategies()

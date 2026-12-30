@@ -39,10 +39,39 @@ def art_layer(size, path, art, pad):
     run("magick", "-size", f"{size}x{size}", "xc:none", "(", art, "-resize", f"{inner}x{inner}", ")", "-gravity", "center", "-composite", "-depth", "8", "PNG32:" + path)
 
 def ico(sizes, art, colors, path):
-    frames = []
+    dib_frames = []
+    png_frames = []
     for s in sizes:
-        p = os.path.join(TMP, f"ico{s}{colors[0]}.png"); tile(s, p, art, colors, scale=0.84, radius=0.2); frames.append(p)
-    run("magick", *frames, path)
+        p = os.path.join(TMP, f"ico{s}{colors[0]}.png")
+        tile(s, p, art, colors, scale=0.84, radius=0.2)
+        if s < 64:
+            dib_frames.append(p)
+        else:
+            png_frames.append((s, p))
+
+    entries = []
+    if dib_frames:
+        dib_ico = os.path.join(TMP, f"dib{colors[0]}.ico")
+        run("magick", *dib_frames, dib_ico)
+        raw = open(dib_ico, "rb").read()
+        _, _, count = struct.unpack_from("<HHH", raw, 0)
+        for i in range(count):
+            bw, bh, cc, res, planes, bpp, size, off = struct.unpack_from("<BBBBHHII", raw, 6 + i * 16)
+            entries.append((bw, bh, cc, res, planes, bpp, raw[off:off + size]))
+
+    for s, p in png_frames:
+        payload = open(p, "rb").read()
+        dim = 0 if s >= 256 else s
+        entries.append((dim, dim, 0, 0, 1, 32, payload))
+
+    header = bytearray(struct.pack("<HHH", 0, 1, len(entries)))
+    body = bytearray()
+    offset = 6 + len(entries) * 16
+    for bw, bh, cc, res, planes, bpp, payload in entries:
+        header.extend(struct.pack("<BBBBHHII", bw, bh, cc, res, planes, bpp, len(payload), offset))
+        body.extend(payload)
+        offset += len(payload)
+    open(path, "wb").write(header + body)
 
 def icns(pngs, path):
     chunks = b""
