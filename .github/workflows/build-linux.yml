@@ -185,7 +185,7 @@ jobs:
           Section: net
           Priority: optional
           Architecture: amd64
-          Depends: libx11-6, libice6, libsm6, libfontconfig1, libicu70 | libicu71 | libicu72 | libicu74 | libicu76 | libicu78, policykit-1 | polkitd, nftables, python3, sudo, systemd
+          Depends: libx11-6, libice6, libsm6, libfontconfig1, libcap2-bin, libicu70 | libicu71 | libicu72 | libicu74 | libicu76 | libicu78, policykit-1 | polkitd, nftables, python3, sudo, systemd
           Recommends: libayatana-appindicator3-1
           Maintainer: NiniTux <noreply@example.invalid>
           Installed-Size: ${SIZE_KB}
@@ -216,6 +216,35 @@ jobs:
           chmod +x "$STAGE/VPNRouter.sh" "$STAGE/VPNRouter.App" || true
           ( cd stage && tar -czf "../VPNRouter-v${VER}-linux.tar.gz" VPNRouter )
           ls -lh "VPNRouter-v${VER}-linux.tar.gz"
+
+      - name: Launch all three desktop packages on Ubuntu 22.04
+        run: |
+          set -euo pipefail
+          prefix="VPNRouter-v${{ steps.version.outputs.version }}-linux"
+          deb="./$prefix-amd64.deb"
+          dpkg-deb --field "$deb" Depends | grep -w libcap2-bin
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool "$deb"
+          setcap -v cap_net_admin,cap_net_bind_service=+eip /opt/vpnrouter/sing-box
+          smoke=$(mktemp -d)
+          tar -xzf "$prefix.tar.gz" -C "$smoke"
+          image="$PWD/$prefix-x86_64.AppImage"
+          cd "$smoke"
+          "$image" --appimage-extract > /dev/null
+          for launcher in ./VPNRouter/VPNRouter.sh ./squashfs-root/AppRun /usr/bin/vpnrouter; do
+            echo "Checking $launcher"
+            home=$(mktemp -d "$smoke/home.XXXXXX")
+            HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
+              XDG_CACHE_HOME="$home/.cache" timeout 65 xvfb-run -a -s "-screen 0 1440x1000x24" bash -eu -c '
+                "$1" &
+                app=$!
+                trap "kill $app 2>/dev/null || true; wait $app || true" EXIT
+                timeout 45 xdotool search --sync --onlyvisible --name "^VPNRouter"
+                sleep 3
+                kill -0 "$app"
+                xdotool search --onlyvisible --name "^VPNRouter"
+              ' bash "$launcher"
+          done
 
       - name: Compute SHA256 checksums
         run: |

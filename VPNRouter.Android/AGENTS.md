@@ -16,7 +16,7 @@ Run shared Android-logic unit tests (not an APK or AndroidApp surface check):
 dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --filter "FullyQualifiedName~AndroidStorageSaneTests|FullyQualifiedName~AndroidDpiBypassInjectorTests"
 ```
 
-Release APK Build (requires local `libbox.aar` in `VPNRouter.Android/Lib/`):
+Release APK Build (requires local `libbox.aar` in `VPNRouter.Android/Lib/` and the [pinned Android NDK](../docs/guide/building.md#android-distribution)):
 ```powershell
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:JAVA_HOME = "<Temurin 17 JDK path>"

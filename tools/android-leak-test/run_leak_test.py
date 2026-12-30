@@ -250,6 +250,23 @@ def adb_shell(cmd: str, *, check=True, timeout=60):
     return adb("shell", cmd, check=check, timeout=timeout)
 
 
+def prepare_emulator():
+    # The emulator can close the transport while adbd restarts after boot.
+    # Only retry that handshake, before installation or traffic assertions.
+    adb("wait-for-device", timeout=120)
+    result = adb("root", check=False)
+    if result.returncode:
+        if result.stderr.strip() != "adb: unable to connect for root: closed":
+            raise RuntimeError(f"Emulator setup failed: {result.stderr.strip()}")
+        print("Emulator transport closed during setup. Reconnecting once.", flush=True)
+        time.sleep(2)
+        adb("wait-for-device", timeout=120)
+        adb("root")
+    adb("wait-for-device", timeout=120)
+    if adb_shell("id -u").stdout.strip() != "0":
+        raise RuntimeError("The test emulator did not enter the required root mode")
+
+
 def wait_for_tun(present: bool, timeout_s: int = 35):
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
@@ -423,10 +440,7 @@ def main():
     parser.add_argument("--sing-box", type=Path, required=True)
     args = parser.parse_args()
 
-    # Wait for device and enable root (standard on AOSP/google_apis emulator images).
-    adb("wait-for-device", timeout=120)
-    adb("root", timeout=60)
-    adb("wait-for-device", timeout=120)
+    prepare_emulator()
 
     sdk_int = int(adb_shell("getprop ro.build.version.sdk").stdout.strip())
     release = adb_shell("getprop ro.build.version.release").stdout.strip()

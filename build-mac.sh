@@ -9,6 +9,7 @@ if [ -z "${1:-}" ]; then
 fi
 
 VERSION="$1"
+MACOS_MIN=12.0
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+(-r[1-9][0-9]*)?$ ]] || exit 2
 OUT="$(cd "${2:-/tmp}" && pwd -P)"
@@ -80,11 +81,18 @@ JSON
 "$APP/Contents/MacOS/sing-box" check -c "$WORK/smoke.json"
 
 echo "    vpnrouter-privileged: compiling managed helper..."
-clang -std=c11 -O2 -Wall -Wextra -Werror \
+clang -std=c11 -O2 -Wall -Wextra -Werror -arch arm64 -mmacosx-version-min="$MACOS_MIN" \
     -D_FORTIFY_SOURCE=2 -fstack-protector-strong \
     -I "$REPO_DIR/packaging/macos" \
     -o "$APP/Contents/MacOS/vpnrouter-privileged" \
     "$REPO_DIR/packaging/macos/vpnrouter-privileged.c"
+# Check the linked binary as well as the requested compiler target.
+helper_min="$(otool -arch arm64 -l "$APP/Contents/MacOS/vpnrouter-privileged" |
+    awk '$1 == "minos" { print $2 }')"
+if [[ "$helper_min" != "$MACOS_MIN" ]]; then
+    echo "Expected helper deployment target $MACOS_MIN, got '$helper_min'." >&2
+    exit 1
+fi
 chmod +x "$APP/Contents/MacOS/vpnrouter-privileged"
 cp "$REPO_DIR/packaging/macos/sudoers.template" "$APP/Contents/MacOS/sudoers.template"
 
@@ -101,7 +109,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key><string>VPNRouter.App</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
-    <key>LSMinimumSystemVersion</key><string>12.0</string>
+    <key>LSMinimumSystemVersion</key><string>${MACOS_MIN}</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>LSUIElement</key><false/>
 </dict>

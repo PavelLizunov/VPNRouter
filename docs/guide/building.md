@@ -34,6 +34,10 @@ The [release preparation command](../release-strategy.md) creates the draft and 
 
 ## Android distribution
 
+Install NDK `27.2.12479018` under the Android SDK with `sdkmanager "ndk;27.2.12479018"`.
+Set `ANDROID_HOME`, `ANDROID_SDK_ROOT` or pass `AndroidSdkDirectory` to MSBuild. The build uses the
+NDK to compile the Android 6 frame clock bridge for each requested ABI.
+
 Android builds default to the GitHub APK with in-app updates. On a prepared
 Android build worker, opt in to the Play App Bundle with the same SDK and
 `VPNRouter.Android/Lib/libbox.aar` prerequisites.

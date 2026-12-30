@@ -1,0 +1,35 @@
+<Project>
+  <PropertyGroup>
+    <_FrameRids>;$(RuntimeIdentifiers);</_FrameRids>
+    <_FrameRids Condition="'$(RuntimeIdentifier)' != ''">;$(RuntimeIdentifier);</_FrameRids>
+    <_FrameOutput>$(BaseIntermediateOutputPath)$(Configuration)/frames/$(RuntimeIdentifier)</_FrameOutput>
+    <_FrameHost>linux-x86_64</_FrameHost>
+    <_FrameHost Condition="$([MSBuild]::IsOSPlatform('OSX'))">darwin-x86_64</_FrameHost>
+    <_FrameHost Condition="$([MSBuild]::IsOSPlatform('Windows'))">windows-x86_64</_FrameHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <_FrameAbi Include="arm64-v8a" Triple="aarch64-linux-android" Condition="$(_FrameRids.Contains(';android-arm64;'))" />
+    <_FrameAbi Include="armeabi-v7a" Triple="armv7a-linux-androideabi" Condition="$(_FrameRids.Contains(';android-arm;'))" />
+    <_FrameAbi Include="x86_64" Triple="x86_64-linux-android" Condition="$(_FrameRids.Contains(';android-x64;'))" />
+    <_FrameAbi Include="x86" Triple="i686-linux-android" Condition="$(_FrameRids.Contains(';android-x86;'))" />
+    <_FrameLibrary Include="@(_FrameAbi->'$(_FrameOutput)/%(Identity)/libvpnrouter_frames.so')" />
+    <AndroidNativeLibrary Include="@(_FrameLibrary)" />
+  </ItemGroup>
+  <Target Name="BuildAndroid6FrameClock" BeforeTargets="PrepareForBuild"
+          Inputs="$(MSBuildThisFileDirectory)frameclock.c;$(MSBuildThisFileFullPath)"
+          Outputs="@(_FrameLibrary)" Condition="'$(DesignTimeBuild)' != 'true'">
+    <PropertyGroup>
+      <_FrameSdk>$(AndroidSdkDirectory)</_FrameSdk>
+      <_FrameSdk Condition="'$(_FrameSdk)' == ''">$(ANDROID_HOME)</_FrameSdk>
+      <_FrameSdk Condition="'$(_FrameSdk)' == ''">$(ANDROID_SDK_ROOT)</_FrameSdk>
+      <_FrameClang>$(_FrameSdk)/ndk/27.2.12479018/toolchains/llvm/prebuilt/$(_FrameHost)/bin/clang</_FrameClang>
+      <_FrameClang Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(_FrameClang).exe</_FrameClang>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_FrameClang)')" Text="Install Android NDK 27.2.12479018 under the Android SDK and set ANDROID_HOME or AndroidSdkDirectory." />
+    <MakeDir Directories="@(_FrameAbi->'$(_FrameOutput)/%(Identity)')" />
+    <Exec Command="&quot;$(_FrameClang)&quot; --target=%(_FrameAbi.Triple)23 -shared -fPIC -O2 -Wall -Werror -Wl,-z,max-page-size=16384,-z,common-page-size=16384,-z,defs,-soname,libvpnrouter_frames.so &quot;$(MSBuildThisFileDirectory)frameclock.c&quot; -Wl,--no-as-needed -landroid -o &quot;$(_FrameOutput)/%(_FrameAbi.Identity)/libvpnrouter_frames.so&quot;" />
+    <ItemGroup>
+      <FileWrites Include="@(_FrameLibrary)" />
+    </ItemGroup>
+  </Target>
+</Project>
