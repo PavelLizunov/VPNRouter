@@ -189,6 +189,7 @@ public final class VpnRouterService extends VpnService {
     private volatile AndroidTunnelStart establishedStart;
     private volatile String serviceStateEvent;
     private volatile String serviceStateCommand;
+    private volatile String serviceStateSession;
     private String tunnelSessionId;
     private static final String ACTIVE_SESSION = "vpn_active_tunnel_session";
     private PowerManager.WakeLock connectWakeLock;
@@ -242,9 +243,9 @@ public final class VpnRouterService extends VpnService {
         String pkg = getPackageName();
         event.setPackage(pkg);
         if (!ACTION_STATS.equals(event.getAction())) {
-            event.putExtra(UI_COMMAND, executingUiCommand);
+            event.putExtra(UI_COMMAND, serviceStateCommand);
             event.putExtra(STATE_EVENT, serviceStateEvent);
-            event.putExtra(ACTIVE_SESSION, ACTION_TUNNEL_STOPPING.equals(event.getAction()) ? null : tunnelSessionId);
+            event.putExtra(ACTIVE_SESSION, serviceStateSession);
             // Capture the event under its owner, then release the transaction before the Binder call.
             mainHandler.post(() -> sendBroadcast(event, pkg + ".permission.TUNNEL_STATUS"));
             return;
@@ -746,6 +747,9 @@ public final class VpnRouterService extends VpnService {
 
     private void writeVpnState(String state, String reason) {
         serviceStateEvent = null;
+        // A provisional session may already exist when verification fails. Only
+        // advertise the session actually published in the matching state record.
+        String publishedSession = STATE_CONNECTED.equals(state) ? tunnelSessionId : null;
         String stateEvent = java.util.UUID.randomUUID().toString();
         try {
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
@@ -753,13 +757,14 @@ public final class VpnRouterService extends VpnService {
                     .putString(KEY_VPN_STATE, state)
                     .putString(STATE_EVENT, stateEvent)
                     .putString(STATE_COMMAND, executingUiCommand)
-                    .putString(ACTIVE_SESSION, STATE_CONNECTED.equals(state) ? tunnelSessionId : null)
+                    .putString(ACTIVE_SESSION, publishedSession)
                     .putString("vpn_active_per_app_policy", STATE_CONNECTED.equals(state) ? establishedAppPolicy : null)
                     .putString(KEY_VPN_STATE_REASON, reason)
                     .putInt(KEY_VPN_STATE_PID, android.os.Process.myPid())
                     .putLong(KEY_VPN_STATE_AT_MS, System.currentTimeMillis())
                     .apply();
             serviceStateCommand = executingUiCommand;
+            serviceStateSession = publishedSession;
             serviceStateEvent = stateEvent;
         } catch (Exception e) {
             Log.w(LOG_TAG, "writeVpnState(" + state + ") threw: " + e.getMessage());

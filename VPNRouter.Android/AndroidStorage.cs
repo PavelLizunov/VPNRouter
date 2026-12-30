@@ -83,6 +83,18 @@ public static class AndroidStorage
 
     internal static string? BeginUiCommand() => ReserveUiCommand(false);
 
+    internal static string? BeginSettingsReconnect(AndroidTunnelEvent observed, string? localInput)
+    {
+        try
+        {
+            return WithCommandPreferences(prefs =>
+                MainActivity.ReadTunnelEvent() == observed &&
+                AndroidSettingsApply.CanReplaceConnection(key => prefs.GetString(key, null), localInput)
+                    ? BeginUiCommand() : null);
+        }
+        catch { return null; }
+    }
+
     internal static string? BeginTilePermissionCommand() => WithCommandPreferences(_ =>
         ReserveUiCommand(ReadSimpleHomeSources().AutoPickSelected));
 
@@ -102,6 +114,7 @@ public static class AndroidStorage
                 else editor.Remove(AutoTileCommand);
                 editor.Apply();
                 _serverSwitch = null;
+                _customPreparation = null;
                 return id;
             });
         }
@@ -136,6 +149,34 @@ public static class AndroidStorage
         VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.ResolveVpnState();
 
     public static string? GetCustomConfigJson() => GetString(KeyCustomConfigJson);
+
+    // Only the request which actually read this JSON can be retired by Clear.
+    // The UI command by itself may already belong to Stop or a server switch.
+    private static string? _customPreparation;
+
+    internal static string? ReadCustomPreparation(string command) => WithCommandPreferences(prefs =>
+    {
+        if (!IsCurrentUiCommand(command) || GetConfigMode() != "custom" || IsServerSwitch(command)) return null;
+        var raw = prefs.GetString(KeyCustomConfigJson, null);
+        if (!string.IsNullOrWhiteSpace(raw)) _customPreparation = command;
+        return raw;
+    });
+
+    internal static bool ClearCustomProfile()
+    {
+        try
+        {
+            return WithCommandPreferences(prefs =>
+            {
+                CommitUserEdit(prefs, AndroidSubscriptionRefresh.ClearCustomProfile(
+                    _customPreparation, key => prefs.GetString(key, null)));
+                _customPreparation = null;
+                return true;
+            });
+        }
+        catch { return false; }
+    }
+
     public static bool SetCustomConfigJson(string? value) => SetSelectionString(KeyCustomConfigJson, value);
 
     public static string GetCustomConfigName() => GetString(KeyCustomConfigName) ?? "custom";
@@ -267,6 +308,20 @@ public static class AndroidStorage
     private static void CommitStrings(ISharedPreferences prefs, IReadOnlyDictionary<string, string?> changes, bool pinServer = false) =>
         TryCommitStrings(prefs, changes, pinServer, canCommitVerified: null);
 
+    // For reversible user edits only. A failed Android commit can still publish the
+    // entire edit in memory. Stage the undo before committing, under the service lock.
+    // Never roll back feed withdrawals or repopulate the invalidated recovery cache.
+    private static void CommitUserEdit(ISharedPreferences prefs, IReadOnlyDictionary<string, string?> changes)
+    {
+        using var undo = prefs.Edit() ?? throw new InvalidOperationException("Preferences unavailable.");
+        AndroidSubscriptionRefresh.CommitUserEdit(changes, key => prefs.GetString(key, null),
+            edit => CommitStrings(prefs, edit), previous =>
+            {
+                foreach (var (key, value) in previous) undo.PutString(key, value);
+                undo.Apply();
+            });
+    }
+
     private static bool TryCommitStrings(ISharedPreferences prefs, IReadOnlyDictionary<string, string?> changes,
         bool pinServer, Func<bool>? canCommitVerified, bool? autoSelect = null)
     {
@@ -304,65 +359,24 @@ public static class AndroidStorage
 
     internal static void PruneSubServerDuplicatesOnce()
     {
-        if (GetBool(KeyV4SubServersPruneDone, defaultValue: false)) return;
-
+        if (GetBool(KeyV4SubServersPruneDone, false)) return;
         try
         {
-            var subsJson = GetString(KeySubscriptions);
-            if (string.IsNullOrWhiteSpace(subsJson))
+            WithCommandPreferences(prefs =>
             {
-                SetBool(KeyV4SubServersPruneDone, true);
-                return;
-            }
+                if (prefs.GetBoolean(KeyV4SubServersPruneDone, false)) return false;
+                var remaining = AndroidSubscriptionRefresh.PruneLegacyCopies(
+                    key => prefs.GetString(key, null), JsonOptions);
+                if (remaining != null)
+                    CommitUserEdit(prefs, new Dictionary<string, string?> { [KeyServersJson] = remaining });
 
-            List<SubscriptionEntry>? subs;
-            try
-            {
-                subs = JsonSerializer.Deserialize<List<SubscriptionEntry>>(subsJson, JsonOptions);
-            }
-            catch
-            {
-                return;
-            }
-            if (subs == null || subs.Count == 0)
-            {
-                SetBool(KeyV4SubServersPruneDone, true);
-                return;
-            }
-
-            var subKeys = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
-            foreach (var s in subs)
-            {
-                if (s?.Servers == null) continue;
-                foreach (var srv in s.Servers)
-                {
-                    if (srv == null) continue;
-                    subKeys.Add($"{srv.Server}:{srv.Port}:{srv.Uuid}");
-                }
-            }
-            if (subKeys.Count == 0)
-            {
-                SetBool(KeyV4SubServersPruneDone, true);
-                return;
-            }
-
-            var standalone = GetServers();
-            int before = standalone.Count;
-            standalone.RemoveAll(s =>
-                s != null && subKeys.Contains($"{s.Server}:{s.Port}:{s.Uuid}"));
-
-            if (standalone.Count != before)
-            {
-                global::Android.Util.Log.Info("VpnRouter.Storage",
-                    $"PruneSubServerDuplicatesOnce: removed {before - standalone.Count} duplicate(s) from KeyServersJson");
-                SetServers(standalone);
-            }
-            SetBool(KeyV4SubServersPruneDone, true);
+                // Retrying after an interrupted marker write is safe. Never mark a rejected edit complete.
+                return SetBool(KeyV4SubServersPruneDone, true);
+            });
         }
-        catch (System.Exception ex)
+        catch (Exception ex)
         {
-            global::Android.Util.Log.Warn("VpnRouter.Storage",
-                $"PruneSubServerDuplicatesOnce threw: {ex.GetType().Name}");
+            global::Android.Util.Log.Warn("VpnRouter.Storage", $"Could not clean up legacy copies ({ex.GetType().Name})");
         }
     }
 
@@ -500,11 +514,11 @@ public static class AndroidStorage
 
     internal static bool SelectSingleServer(VlessServerEntry server, string uri, string command) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.SaveSingleServer(server, uri, command,
-            key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
+            key => prefs.GetString(key, null), changes => CommitUserEdit(prefs, changes), JsonOptions));
 
     internal static bool SelectServerLinks(IReadOnlyList<VlessServerEntry> entries, string targetUri, string command) =>
         WithCommandPreferences(prefs => AndroidSubscriptionRefresh.SaveServerLinks(entries, targetUri, command,
-            key => prefs.GetString(key, null), changes => CommitStrings(prefs, changes), JsonOptions));
+            key => prefs.GetString(key, null), changes => CommitUserEdit(prefs, changes), JsonOptions));
 
     // Accessed only under VpnRouterService.class. Never expose an unconfirmed row to Home or restore.
     private static AndroidSubscriptionRefresh.ServerSwitch? _serverSwitch;
@@ -550,7 +564,7 @@ public static class AndroidStorage
         WithCommandPreferences(prefs =>
         {
             AndroidSubscriptionRefresh.SaveCustomProfile(raw, key => prefs.GetString(key, null),
-                changes => CommitStrings(prefs, changes), JsonOptions);
+                changes => CommitUserEdit(prefs, changes), JsonOptions);
             return true;
         });
 
@@ -816,11 +830,11 @@ public static class AndroidStorage
     {
         var newPerAppMode = VPNRouter.Core.Models.PerAppFilterMode.PerAppModeForRoutingChange(
             value, GetPerAppMode(), GetPerAppLastMode());
-        return newPerAppMode is null || (SetPerAppMode(newPerAppMode) && GetPerAppMode() == newPerAppMode);
+        return newPerAppMode is null || CommitSetting(KeyPerAppMode, newPerAppMode);
     }
 
     public static bool GetBypassRussianTraffic() => GetBool(KeyBypassRussianTraffic, defaultValue: true);
-    public static bool SetBypassRussianTraffic(bool value) => SetBool(KeyBypassRussianTraffic, value);
+    public static bool SetBypassRussianTraffic(bool value) => CommitToggle(KeyBypassRussianTraffic, value);
 
     public static bool GetSuperStrictMode() => GetBool(KeySuperStrictMode, defaultValue: false);
     public static bool SetSuperStrictMode(bool value)
@@ -850,10 +864,10 @@ public static class AndroidStorage
 
     public static string GetDnsStrategy() =>
         ValidateOrDefault(KeyDnsStrategy, GetString(KeyDnsStrategy), AllowedDnsStrategies, "ipv4_only");
-    public static bool SetDnsStrategy(string value) => SetString(KeyDnsStrategy, value);
+    public static bool SetDnsStrategy(string value) => CommitSetting(KeyDnsStrategy, value);
 
     public static bool GetBlockAds() => GetBool(KeyBlockAds, defaultValue: false);
-    public static bool SetBlockAds(bool value) => SetBool(KeyBlockAds, value);
+    public static bool SetBlockAds(bool value) => CommitToggle(KeyBlockAds, value);
 
     public static bool GetAutoSelectBestServer() => GetBool(KeyAutoSelectBest, defaultValue: false);
     public static bool SetAutoSelectBestServer(bool value)
@@ -872,8 +886,49 @@ public static class AndroidStorage
     public static bool GetAlwaysOnPromptShown() => GetBool(KeyAlwaysOnPrompt, defaultValue: false);
     public static bool SetAlwaysOnPromptShown(bool value) => SetBool(KeyAlwaysOnPrompt, value);
 
-    public static bool GetExternalControlEnabled() => GetBool(KeyExternalControl, defaultValue: false);
-    public static bool SetExternalControlEnabled(bool value) => SetBool(KeyExternalControl, value);
+    // The receiver must deny access on a read error. The UI must distinguish
+    // that error from a saved revocation.
+    internal static bool? ReadExternalControl()
+    {
+        try { return WithCommandPreferences(prefs => prefs.GetBoolean(KeyExternalControl, false)); }
+        catch { return null; }
+    }
+
+    public static bool GetExternalControlEnabled() => ReadExternalControl() == true;
+    public static bool SetExternalControlEnabled(bool value) => CommitToggle(KeyExternalControl, value);
+
+    private static bool CommitSetting(string key, string value)
+    {
+        try
+        {
+            return WithCommandPreferences(prefs =>
+            {
+                CommitUserEdit(prefs, new Dictionary<string, string?> { [key] = value });
+                return true;
+            });
+        }
+        catch { return false; }
+    }
+
+    private static bool CommitToggle(string key, bool value)
+    {
+        try
+        {
+            return WithCommandPreferences(prefs =>
+            {
+                using var editor = prefs.Edit();
+                using var revert = prefs.Edit();
+                if (editor == null || revert == null) return false;
+                if (prefs.Contains(key)) revert.PutBoolean(key, prefs.GetBoolean(key, false));
+                else revert.Remove(key);
+                editor.PutBoolean(key, value);
+                bool saved = false;
+                try { return saved = editor.Commit(); }
+                finally { if (!saved) revert.Apply(); }
+            });
+        }
+        catch { return false; }
+    }
 
     public static string GetUpdateChannel() =>
         ValidateOrDefault(KeyUpdateChannel, GetString(KeyUpdateChannel), AllowedUpdateChannels, "stable");

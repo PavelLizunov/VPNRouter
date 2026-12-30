@@ -478,6 +478,7 @@ public partial class AndroidApp
     {
         if (sub != "servers" && sub != "custom") return;
         if (_srvSubTab == sub) return;
+        if (sub != "servers") StopServersTabBackgroundWork();
         _srvSubTab = sub;
         ApplyServersSubTabVisuals();
         if (sub == "custom") ReseedCustomJsonSubPanel();
@@ -564,7 +565,7 @@ public partial class AndroidApp
         try { AndroidStorage.SaveCustomProfile(raw); }
         catch (Exception)
         {
-            _srvCustomJsonStatus.Text = Localization.TunnelError("config-invalid");
+            _srvCustomJsonStatus.Text = VPNRouter.Core.Localization.Strings.AndroidProfileSaveFailed;
             _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
             SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
             return;
@@ -588,9 +589,19 @@ public partial class AndroidApp
 
     private void OnSrvCustomJsonClearClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        if (!AndroidStorage.ClearCustomProfile())
+        {
+            if (_srvCustomJsonStatus is not null)
+            {
+                _srvCustomJsonStatus.IsVisible = true;
+                _srvCustomJsonStatus.Text = VPNRouter.Core.Localization.Strings.AndroidProfileSaveFailed;
+                _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
+                SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
+            }
+            return;
+        }
         if (_srvCustomJsonInput is not null) _srvCustomJsonInput.Text = string.Empty;
         if (_srvCustomJsonStatus is not null) _srvCustomJsonStatus.IsVisible = false;
-        AndroidStorage.SetCustomConfigJson(null);
         UpdateConfigSummary();
     }
 
@@ -659,6 +670,7 @@ public partial class AndroidApp
 
     private void ReseedServersTabState()
     {
+        StopServersTabBackgroundWork();
         if (_srvCurrentSub is null)
         {
             var subs = AndroidStorage.GetSubscriptions();
@@ -1161,30 +1173,25 @@ public partial class AndroidApp
             if (_srvTestAllBtn is not null)
                 _srvTestAllBtn.Content = Localization.SrvTesting;
 
-            using var sem = new SemaphoreSlim(4);
-            var tasks = servers.Select(async srv =>
+            var source = _srvCurrentSub;
+            var status = _srvStatusText;
+            bool SamePage() => ReferenceEquals(_srvCurrentSub, source) && ReferenceEquals(_srvStatusText, status);
+            await AndroidServerProbeBatch.RunAsync(servers, async srv =>
             {
-                await sem.WaitAsync(ct);
-                try
-                {
-                    var result = await TcpTlsProbe.ProbeServerAsync(srv, ct);
-                    ApplyResult(srv, result);
-                }
-                catch (OperationCanceledException)
-                {
-                }
-                catch
-                {
-                    ApplyResult(srv, new ServerProbeResult(ServerProbeStatus.Unreachable, 0, "probe error"));
-                }
-                finally
-                {
-                    sem.Release();
-                    var n = Interlocked.Increment(ref done);
-                    Dispatcher.UIThread.Post(() => UpdateProgressText(n, total));
-                }
-            });
-            await Task.WhenAll(tasks);
+                ServerProbeResult result;
+                try { result = await TcpTlsProbe.ProbeServerAsync(srv, ct); }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                catch { result = new ServerProbeResult(ServerProbeStatus.Unreachable, 0, "probe error"); }
+                if (ct.IsCancellationRequested || !SamePage()) return;
+                ApplyResult(srv, result);
+                UpdateProgressText(++done, total);
+            }, ct);
+
+            if (ct.IsCancellationRequested || !SamePage())
+            {
+                if (status is not null && ReferenceEquals(status, _srvStatusText)) status.Text = string.Empty;
+                return;
+            }
 
             var reachable = servers.Count(srv =>
             {

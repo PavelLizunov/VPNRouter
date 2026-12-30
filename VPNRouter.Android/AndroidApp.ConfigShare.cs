@@ -622,7 +622,10 @@ public partial class AndroidApp
         _cachedServers = AndroidStorage.GetServers();
         _subs = AndroidStorage.GetSubscriptions();
         if (_srvCurrentSub is { } previous)
+        {
+            StopServersTabBackgroundWork();
             _srvCurrentSub = _subs.Find(s => s.Id == previous.Id && s.Url == previous.Url);
+        }
         UpdateServerListView();
         RebuildSubsList();
         RebuildServerList();

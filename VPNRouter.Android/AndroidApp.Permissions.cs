@@ -156,7 +156,12 @@ public partial class AndroidApp
     private void OnExternalControlChanged(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_settingsLoading || _externalControlToggle is null) return;
-        AndroidStorage.SetExternalControlEnabled(_externalControlToggle.IsChecked == true);
+        var requested = _externalControlToggle.IsChecked == true;
+        if (_externalControl.TrySave(requested)) return;
+        _settingsLoading = true;
+        try { _externalControlToggle.IsChecked = _externalControl.Confirmed; }
+        finally { _settingsLoading = false; }
+        ShowMenuFeedback(VPNRouter.Core.Localization.Strings.AndroidProfileSaveFailed);
     }
 
     private void UpdateBatteryOptimizationStatus()

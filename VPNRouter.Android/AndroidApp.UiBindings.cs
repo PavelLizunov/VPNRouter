@@ -717,7 +717,7 @@ public partial class AndroidApp
 
         _externalControlToggle = new Avalonia.Controls.CheckBox
         {
-            IsChecked = AndroidStorage.GetExternalControlEnabled(),
+            IsChecked = _externalControl.Refresh(),
             MinHeight = 0,
             Padding = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Top,

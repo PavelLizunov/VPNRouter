@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using AndroidSubscriptionRefresh = VPNRouter.Android.AndroidSubscriptionRefresh;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using VPNRouter.Tests.Fakes;
@@ -85,6 +86,32 @@ public sealed class TurnRelayUriParserTests : IDisposable
         Assert.Equal(pair[0].OutboundId, pair[1].DetourVia);
         Assert.Null(ServerUriParser.ParseTurnRelayPair(
             $"{hop}\n{exit.Replace("detour=turnrelay-relay-1", "detour=other", StringComparison.Ordinal)}", out _));
+    }
+
+    [Fact]
+    public void RejectedPairDoesNotLeaveTheHopOrTheTargetInTheStoredSelection()
+    {
+        const string exit = "vless://00000000-0000-4000-8000-000000000001@exit.invalid:443" +
+            "?security=none&outbound=exit-1&detour=turnrelay-relay-1#Exit";
+        var pair = ServerUriParser.ParseTurnRelayPair($"{Link()}\n{exit}", out var uri);
+        Assert.NotNull(pair);
+        var prefs = new Dictionary<string, string?>
+        {
+            [AndroidSubscriptionRefresh.UiCommand] = "add",
+            [AndroidSubscriptionRefresh.SelectedName] = "before"
+        };
+        var before = new Dictionary<string, string?>(prefs);
+        string? Read(string key) => prefs.GetValueOrDefault(key);
+        void Apply(IReadOnlyDictionary<string, string?> values)
+        {
+            foreach (var (key, value) in values)
+                if (value == null) prefs.Remove(key);
+                else prefs[key] = value;
+        }
+        Assert.Throws<IOException>(() => AndroidSubscriptionRefresh.SaveServerLinks(pair, uri, "add",
+            Read, changes => AndroidSubscriptionRefresh.CommitUserEdit(changes, Read,
+                values => { Apply(values); throw new IOException(); }, Apply), JsonSerializerOptions.Default));
+        Assert.Equal(before, prefs);
     }
 
     [Fact]

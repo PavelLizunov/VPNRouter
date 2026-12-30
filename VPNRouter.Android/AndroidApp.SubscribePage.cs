@@ -769,9 +769,11 @@ public partial class AndroidApp
         };
 
         var editBtn = StyledRowActionButton(UiIcons.Pencil, Localization.TipEditSubscription);
+        editBtn.IsVisible = !IsManualServerList(sub);
         editBtn.Click += (s, e) => StartEditUrl(sub);
 
         var refreshBtn = StyledRowActionButton(UiIcons.RefreshCw, Localization.TipRefreshSubscription);
+        refreshBtn.IsVisible = !IsManualServerList(sub);
         refreshBtn.IsEnabled = !_refreshingIds.Contains(sub.Id);
         refreshBtn.Click += async (s, e) => await RefreshOneAsync(sub);
 
@@ -944,6 +946,7 @@ public partial class AndroidApp
 
     private void StartEditUrl(SubscriptionEntry sub)
     {
+        if (IsManualServerList(sub)) return;
         _editing = _editing?.Matches(sub) == true ? null : new SubscriptionEdit(sub);
         RebuildSubsList();
     }
@@ -1043,6 +1046,7 @@ public partial class AndroidApp
             UpdateServerListView();
             if (_srvCurrentSub is { } open && AndroidSubscriptionRefresh.AppliesTo(open, refreshed, rejected))
             {
+                StopServersTabBackgroundWork();
                 _srvCurrentSub = _subs.Find(s => s.Id == open.Id && s.Url == open.Url);
                 RebuildServerList();
             }
