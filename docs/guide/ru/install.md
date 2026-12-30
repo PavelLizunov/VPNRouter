@@ -6,7 +6,7 @@
 
 <table>
 <tr>
-<td width="80" align="center"><b>Linux</b></td>
+<td width="80" align="center"><b>Linux (.deb)</b></td>
 <td>
 
 ```bash
@@ -55,6 +55,15 @@ Android 6.0+ (API 23), ARM64. Установка APK вне Play Store. Подд
 </table>
 
 Предпочитаете установку вручную? См. [**Ручная установка**](#ручная-установка) ниже для ZIP / DMG / AppImage / deb / tar.gz.
+
+## Omarchy Quattro
+
+[Omarchy plugin](https://github.com/PavelLizunov/omarchy-vpnrouter#install) · [vpnrouter-headless](../../../packaging/arch/README.md#first-installation-and-approval) · [Version checks](../install.md#omarchy-quattro)
+
+```bash
+grep '"version"' ~/.config/omarchy/plugins/io.github.pavellizunov.vpnrouter/manifest.json
+pacman -Q vpnrouter-headless
+```
 
 ## Ручная установка
 
