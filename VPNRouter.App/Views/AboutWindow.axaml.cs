@@ -66,7 +66,7 @@ public partial class AboutWindow : Window
     {
         try
         {
-            var singboxPath = AppPaths.SingBoxExePath;
+            var singboxPath = AppPaths.DeployedSingBoxExePath(null);
             if (!System.IO.File.Exists(singboxPath))
                 return "not installed";
 

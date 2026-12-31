@@ -139,6 +139,7 @@ jobs:
         run: |
           set -euo pipefail
           VER="${{ steps.version.outputs.version }}"
+          umask 022
           DEB_VERSION=$(python3 -B .github/scripts/debian_version.py "$VER")
           PKG="vpnrouter_${VER}_amd64"
           mkdir -p "$PKG/DEBIAN"
@@ -148,7 +149,8 @@ jobs:
           mkdir -p "$PKG/usr/share/icons/hicolor/256x256/apps"
 
           cp -R publish/linux-x64/. "$PKG/opt/vpnrouter/"
-          chmod +x "$PKG/opt/vpnrouter/VPNRouter.App" || true
+          chmod -R u=rwX,go=rX -- "$PKG/opt/vpnrouter"
+          chmod 0755 "$PKG/opt/vpnrouter/VPNRouter.App" "$PKG/opt/vpnrouter/sing-box"
 
           cat > "$PKG/usr/bin/vpnrouter" <<'WRAP'
           #!/usr/bin/env bash
@@ -206,15 +208,18 @@ jobs:
           set -euo pipefail
           VER="${{ steps.version.outputs.version }}"
           STAGE="stage/VPNRouter"
+          umask 022
           mkdir -p "$STAGE"
           cp -R publish/linux-x64/. "$STAGE/"
           cp packaging/linux/VPNRouter.sh "$STAGE/VPNRouter.sh"
+          install -m755 packaging/linux/vpnrouter-update-helper "$STAGE/vpnrouter-update-helper"
           cp packaging/linux/vpnrouter.desktop "$STAGE/vpnrouter.desktop"
           cp VPNRouter.App/Assets/penguin_mascot_tile.png "$STAGE/icon.png"
           sed -e "s|{VERSION}|${VER}|g" -e "s|{REPO}|${GITHUB_REPOSITORY}|g" \
               packaging/linux/README.txt > "$STAGE/README.txt"
-          chmod +x "$STAGE/VPNRouter.sh" "$STAGE/VPNRouter.App" || true
-          ( cd stage && tar -czf "../VPNRouter-v${VER}-linux.tar.gz" VPNRouter )
+          chmod -R u=rwX,go=rX -- "$STAGE"
+          chmod 0755 "$STAGE/VPNRouter.sh" "$STAGE/VPNRouter.App" "$STAGE/sing-box"
+          ( cd stage && tar --numeric-owner --owner=0 --group=0 -czf "../VPNRouter-v${VER}-linux.tar.gz" VPNRouter )
           ls -lh "VPNRouter-v${VER}-linux.tar.gz"
 
       - name: Launch all three desktop packages on Ubuntu 22.04
@@ -223,11 +228,23 @@ jobs:
           prefix="VPNRouter-v${{ steps.version.outputs.version }}-linux"
           deb="./$prefix-amd64.deb"
           dpkg-deb --field "$deb" Depends | grep -w libcap2-bin
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          stat -c '%n %u:%g %a' / /opt
+          owner=$(stat -c '%u:%g' /opt)
+          mode=$(stat -c '%a' /opt)
+          trap 'sudo chown "$owner" /opt; sudo chmod "$mode" /opt' EXIT
+          sudo chown 0:0 /opt
+          sudo chmod 0755 /opt
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends xvfb xauth xdotool "$deb"
           setcap -v cap_net_admin,cap_net_bind_service=+eip /opt/vpnrouter/sing-box
+          test "$(stat -c '%u:%a:%h' /opt/vpnrouter/sing-box)" = 0:755:1
+          test -x /usr/libexec/vpnrouter-update-helper
+          /opt/vpnrouter/sing-box version > /dev/null
           smoke=$(mktemp -d)
+          tar --numeric-owner -tvzf "$prefix.tar.gz" | awk '$2 != "0/0" { bad = 1 } END { exit bad || !NR }'
           tar -xzf "$prefix.tar.gz" -C "$smoke"
+          test -x "$smoke/VPNRouter/vpnrouter-update-helper"
           image="$PWD/$prefix-x86_64.AppImage"
           cd "$smoke"
           "$image" --appimage-extract > /dev/null
@@ -244,6 +261,9 @@ jobs:
                 kill -0 "$app"
                 xdotool search --onlyvisible --name "^VPNRouter"
               ' bash "$launcher"
+            if [[ "$launcher" == /usr/bin/vpnrouter ]]; then
+              test ! -e "$home/.config/vpnrouter/bin/sing-box"
+            fi
           done
 
       - name: Compute SHA256 checksums

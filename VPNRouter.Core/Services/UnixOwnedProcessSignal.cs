@@ -48,7 +48,11 @@ internal static class UnixOwnedProcessSignal
         }
 
         var expected = new OwnedProcessIdentity(pid, startedAtUtcTicks, args[3]);
-        var result = SignalLinux(expected, signal);
+        // A direct administrative launch still uses its own profile.
+        var delegated = Environment.IsPrivilegedProcess &&
+            (Environment.GetEnvironmentVariable("PKEXEC_UID") != null ||
+             Environment.GetEnvironmentVariable("SUDO_UID") != null);
+        var result = SignalLinux(expected, signal, elevatedHelper: delegated);
         exitCode = result switch
         {
             UnixOwnedSignalResult.Signaled => 0,
@@ -65,7 +69,7 @@ internal static class UnixOwnedProcessSignal
         return true;
     }
 
-    internal static UnixOwnedSignalResult SignalLinux(OwnedProcessIdentity expected, int signal)
+    internal static UnixOwnedSignalResult SignalLinux(OwnedProcessIdentity expected, int signal, bool elevatedHelper = false)
     {
         if (!OperatingSystem.IsLinux() || signal is not (9 or 15))
             return UnixOwnedSignalResult.Unsupported;
@@ -82,7 +86,7 @@ internal static class UnixOwnedProcessSignal
         try
         {
             using var process = Process.GetProcessById(expected.Pid);
-            current = ProcessOwnership.TryReadOwnedSingBoxIdentity(process);
+            current = ProcessOwnership.TryReadOwnedSingBoxIdentity(process, elevatedHelper);
         }
         catch (ArgumentException)
         {

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using VPNRouter.Core.Platform.Linux;
 
 namespace VPNRouter.Core.Services;
 
@@ -151,7 +152,11 @@ public partial class UpdateChecker
         Task.Run(() =>
         {
             if (OperatingSystem.IsLinux())
-                EnsureLinuxSelfUpdateAllowed(AppContext.BaseDirectory.TrimEnd('/'));
+            {
+                var installDir = AppContext.BaseDirectory.TrimEnd('/');
+                EnsureLinuxSelfUpdateAllowed(installDir);
+                ResolveLinuxUpdateHelper(installDir);
+            }
             CheckSavedConfigForDowngrade(targetVersion, AppPaths.ConfigYamlPath);
         });
 
@@ -197,61 +202,45 @@ public partial class UpdateChecker
 
         // Keep the publication guard even when the desktop already checked before disconnect.
         EnsureLinuxSelfUpdateAllowed(installDir);
+        var helper = ResolveLinuxUpdateHelper(installDir);
 
         var ownedTarget = ProcessOwnership.FindOwnedSingBox(ProcessOwnership.ConfiguredExePath);
         Log(ownedTarget is { } target
             ? $"Owned sing-box target: PID {target.Pid}"
             : "Owned sing-box target: none");
 
-        var needsRoot = installDir.StartsWith("/opt/", StringComparison.OrdinalIgnoreCase) ||
-                        installDir.StartsWith("/usr/", StringComparison.OrdinalIgnoreCase);
-        var pkexec = needsRoot ? LinuxRuntimeEnvironment.ResolvePkexec() : null;
-        Log($"Needs root (pkexec): {needsRoot}");
-        if (needsRoot && pkexec == null)
-            throw new InvalidOperationException("Trusted pkexec not found; cannot update a root-owned Linux installation.");
-
-        if (needsRoot)
+        if (helper != null)
         {
-            const string helper = "/usr/libexec/vpnrouter-update-helper";
-            var helperSupportsExactSignal = HelperSupportsExactOwnedSignal(helper);
-            if (!helperSupportsExactSignal)
+            var pkexec = LinuxRuntimeEnvironment.ResolvePkexec() ??
+                throw new InvalidOperationException("Trusted pkexec not found; cannot update a root-owned Linux installation.");
+            Log($"Invoking update helper via pkexec: {helper}");
+            var helperArgs = new List<string> { helper, sourceDir, installDir };
+            AppendOwnedSignalArguments(helperArgs, ownedTarget);
+            var (hExit, hOut, hErr) = RunWithCapture(pkexec, helperArgs, timeoutMs: 120_000);
+            Log($"helper exit={hExit} stdout={Truncate(hOut)} stderr={Truncate(hErr)}");
+            if (hExit != 0)
             {
-                Log($"WARNING: {helper} missing or legacy — using exact inline helper path");
-                RunLegacyPrivilegedSteps(sourceDir, installDir, Log, logPath, pkexec, ownedTarget);
-            }
-            else
-            {
-                Log($"Invoking update helper via pkexec: {helper}");
-                var helperArgs = new List<string> { helper, sourceDir, installDir };
-                AppendOwnedSignalArguments(helperArgs, ownedTarget);
-                var (hExit, hOut, hErr) = RunWithCapture(
-                    pkexec!,
-                    helperArgs,
-                    timeoutMs: 120_000);
-                Log($"helper exit={hExit} stdout={Truncate(hOut)} stderr={Truncate(hErr)}");
-                if (hExit != 0)
+                var hint = hExit switch
                 {
-                    var hint = hExit switch
-                    {
-                        126 => " (authentication dialog was dismissed)",
-                        127 => " (pkexec / polkit agent not available — install policykit-1 and try again)",
-                        2   => " (helper: bad arguments)",
-                        3   => " (helper: refused destination for safety)",
-                        4   => " (helper: staging dir missing or not a directory)",
-                        5   => " (helper: source missing VPNRouter.App)",
-                        6   => " (helper: exact owned sing-box stop failed)",
-                        7   => " (helper: dpkg ownership check blocked the update)",
-                        8   => " (helper: sing-box capabilities could not be applied and verified)",
-                        _   => ""
-                    };
-                    throw new InvalidOperationException(
-                        $"Update helper failed (exit {hExit}){hint}: {Truncate(hErr, 200)}".Trim());
-                }
+                    126 => " (authentication dialog was dismissed)",
+                    127 => " (pkexec / polkit agent not available - install policykit-1 and try again)",
+                    2   => " (helper: bad arguments)",
+                    3   => " (helper: refused destination or update already in progress)",
+                    4   => " (helper: staging dir missing or not a directory)",
+                    5   => " (helper: invalid or incomplete payload)",
+                    6   => " (helper: exact owned sing-box stop failed)",
+                    7   => " (helper: dpkg ownership check blocked the update)",
+                    8   => " (helper: sing-box capabilities could not be applied and verified)",
+                    9   => " (helper: automatic recovery failed, previous files retained)",
+                    _   => ""
+                };
+                throw new InvalidOperationException(
+                    $"Update helper failed (exit {hExit}){hint}: {Truncate(hErr, 200)}".Trim());
             }
         }
         else
         {
-            RunLegacyPrivilegedSteps(sourceDir, installDir, Log, logPath, null, ownedTarget);
+            UpdatePortableLinuxInstall(sourceDir, installDir, Log, ownedTarget);
         }
 
         if (writeInstallReceipt)
@@ -335,81 +324,69 @@ public partial class UpdateChecker
             throw new InvalidOperationException(Localization.Strings.DpkgOwnershipUnknown);
     }
 
-    private void RunLegacyPrivilegedSteps(string sourceDir, string installDir,
-        Action<string> log, string logPath, string? pkexec,
-        OwnedProcessIdentity? ownedTarget)
+    // Decide before downloading or stopping the tunnel, then recheck on publish.
+    // Never elevate a helper from the downloaded staging directory.
+    internal static string? ResolveLinuxUpdateHelper(string installDir, Func<string, bool>? compatible = null)
     {
-        var needsRoot = installDir.StartsWith("/opt/", StringComparison.OrdinalIgnoreCase) ||
-                        installDir.StartsWith("/usr/", StringComparison.OrdinalIgnoreCase);
+        if (!installDir.StartsWith("/opt/", StringComparison.Ordinal) &&
+            !installDir.StartsWith("/usr/", StringComparison.Ordinal))
+            return null;
 
+        if (installDir is LinuxDesktopPackage.InstallRoot or "/usr/local/vpnrouter")
+        {
+            compatible ??= IsTrustedUpdateHelper;
+            const string system = "/usr/libexec/vpnrouter-update-helper";
+            if (compatible(system)) return system;
+            var bundled = installDir + "/vpnrouter-update-helper";
+            if (compatible(bundled)) return bundled;
+        }
+        throw new InvalidOperationException(Localization.Strings.LinuxManualInstallUpdate);
+    }
+
+    private static bool IsTrustedUpdateHelper(string path) =>
+        LinuxDesktopPackage.IsProtectedDirectory(Path.GetDirectoryName(path)!) &&
+        LinuxDesktopPackage.IsProtectedPath(path, directory: false) &&
+        HelperSupportsStagedUpdate(path);
+
+    internal static bool HelperSupportsStagedUpdate(string path)
+    {
+        try
+        {
+            var script = File.ReadAllText(path);
+            return script.Contains("--owned-signal-v1", StringComparison.Ordinal) &&
+                   script.Contains("# vpnrouter-staged-update-v1", StringComparison.Ordinal);
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    private static void UpdatePortableLinuxInstall(string sourceDir, string installDir,
+        Action<string> log, OwnedProcessIdentity? ownedTarget)
+    {
         if (ownedTarget is { } target)
         {
             var hostPath = Environment.ProcessPath;
             if (string.IsNullOrWhiteSpace(hostPath) || !Path.IsPathFullyQualified(hostPath))
                 throw new InvalidOperationException("Current VPNRouter helper executable is unavailable.");
 
-            var helperArgs = SingBoxManager.BuildLinuxOwnedSignalHelperArguments(
-                hostPath,
-                target,
-                signal: 9);
-            var helperCommand = hostPath;
-            IReadOnlyList<string> signalArgs = helperArgs.Skip(1).ToArray();
-            if (needsRoot)
-            {
-                helperCommand = pkexec!;
-                signalArgs = helperArgs;
-            }
-
-            var (signalExit, _, signalError) = RunWithCapture(helperCommand, signalArgs, 30_000);
+            var signalArgs = SingBoxManager.BuildLinuxOwnedSignalHelperArguments(hostPath, target, signal: 9);
+            var (signalExit, _, signalError) = RunWithCapture(hostPath, signalArgs.Skip(1).ToArray(), 30_000);
             log($"exact owned sing-box signal exit={signalExit} stderr={Truncate(signalError)}");
             if (signalExit != 0)
                 throw new InvalidOperationException(
                     $"Exact owned sing-box stop failed (exit {signalExit}): {Truncate(signalError, 200)}".Trim());
         }
 
-        {
-            var cpCmd = needsRoot ? pkexec! : "/bin/cp";
-            var cpArgs = needsRoot
-                ? new[] { "cp", "-rfT", sourceDir, installDir }
-                : new[] { "-rfT", sourceDir, installDir };
-            var (cpExit, _, cpErr) = RunWithCapture(cpCmd, cpArgs, 120_000);
-            log($"cp exit={cpExit} stderr={Truncate(cpErr)}");
-            if (cpExit != 0)
-            {
-                var hint = cpExit switch
-                {
-                    126 => " (authentication dismissed)",
-                    127 => " (pkexec / polkit agent not available)",
-                    _   => ""
-                };
-                throw new InvalidOperationException(
-                    $"Update copy failed (exit {cpExit}){hint}: {Truncate(cpErr, 200)}".Trim());
-            }
-        }
+        var (cpExit, _, cpErr) = RunWithCapture("/bin/cp", ["-rfT", "--remove-destination", "--", sourceDir, installDir], 120_000);
+        log($"cp exit={cpExit} stderr={Truncate(cpErr)}");
+        if (cpExit != 0)
+            throw new InvalidOperationException($"Update copy failed (exit {cpExit}): {Truncate(cpErr, 200)}".Trim());
 
-        try
-        {
-            var chmodCmd = needsRoot ? pkexec! : "/bin/chmod";
-            var chmodArgs = needsRoot
-                ? new[] { "chmod", "+x", $"{installDir}/VPNRouter.App", $"{installDir}/sing-box" }
-                : new[] { "+x", $"{installDir}/VPNRouter.App", $"{installDir}/sing-box" };
-            var (chExit, _, chErr) = RunWithCapture(chmodCmd, chmodArgs, 10_000);
-            log($"chmod exit={chExit} stderr={Truncate(chErr)}");
-        }
-        catch (Exception ex) { log($"chmod threw: {ex.Message}"); }
-    }
-
-    internal static bool HelperSupportsExactOwnedSignal(string path)
-    {
-        try
-        {
-            return File.Exists(path)
-                   && File.ReadAllText(path).Contains("--owned-signal-v1", StringComparison.Ordinal);
-        }
-        catch
-        {
-            return false;
-        }
+        var (chExit, _, chErr) = RunWithCapture("/bin/chmod",
+            ["+x", "--", $"{installDir}/VPNRouter.App", $"{installDir}/sing-box"], 10_000);
+        log($"chmod exit={chExit} stderr={Truncate(chErr)}");
+        if (chExit != 0)
+            throw new InvalidOperationException($"Could not set executable permissions (exit {chExit}).");
     }
 
     internal static void AppendOwnedSignalArguments(

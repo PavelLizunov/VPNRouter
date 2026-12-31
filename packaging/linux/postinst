@@ -1,11 +1,27 @@
 #!/bin/sh
 
 set -e
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
 
 SINGBOX=/opt/vpnrouter/sing-box
 
 capabilities=cap_net_admin,cap_net_bind_service=+eip
-if [ ! -x "$SINGBOX" ] ||
+root_owned_and_protected() {
+    metadata=$(stat -c '%u:%a' -- "$1") || return 1
+    [ "${metadata%%:*}" = 0 ] && [ "$((0${metadata#*:} & 022))" -eq 0 ]
+}
+
+trusted_runtime() {
+    for directory in / /opt /opt/vpnrouter; do
+        [ ! -L "$directory" ] && [ -d "$directory" ] &&
+            root_owned_and_protected "$directory" || return 1
+    done
+    [ ! -L "$SINGBOX" ] && [ -f "$SINGBOX" ] && [ -x "$SINGBOX" ] &&
+        [ "$(stat -c '%u:%a:%h' -- "$SINGBOX")" = 0:755:1 ]
+}
+
+if ! trusted_runtime ||
     ! setcap "$capabilities" "$SINGBOX" || ! setcap -v "$capabilities" "$SINGBOX"; then
     echo "Could not apply and verify sing-box capabilities. Check libcap2-bin and filesystem capability support." >&2
     exit 1

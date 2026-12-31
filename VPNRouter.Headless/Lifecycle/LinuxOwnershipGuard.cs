@@ -144,6 +144,10 @@ public static class LinuxOwnershipGuard
                             {
                                 using var childProc = Process.GetProcessById(v2.ChildPid);
                                 var childIdentity = ProcessOwnership.TryReadProcessIdentity(childProc);
+                                if (childIdentity is null && !childProc.HasExited &&
+                                    ProcessOwnership.StartTicks(childProc) == v2.ChildStartedAtUtcTicks)
+                                    return OwnershipCheckResult.Unavailable(
+                                        "The recorded child is still running but its executable cannot be verified.");
                                 if (childIdentity is { } liveChild
                                     && liveChild.StartedAtUtcTicks == v2.ChildStartedAtUtcTicks
                                     && ProcessOwnership.IsSamePath(liveChild.ExecutablePath, v2.ExecutablePath))

@@ -15,11 +15,11 @@ public partial class ServerViewModel : ViewModelBase
     internal string? SubscriptionId { get; init; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SimpleDisplayName), nameof(CountryCode), nameof(CountryFlag),
+    [NotifyPropertyChangedFor(nameof(DisplayName), nameof(DisplayNameTip), nameof(SimpleDisplayName), nameof(CountryCode), nameof(CountryFlag),
         nameof(HasCountryFlag), nameof(CountryFlagTooltip), nameof(SimpleLocation))]
     private string _name = string.Empty;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Endpoint), nameof(SimpleDisplayName), nameof(CountryCode),
+    [NotifyPropertyChangedFor(nameof(Endpoint), nameof(DisplayName), nameof(DisplayNameTip), nameof(SimpleDisplayName), nameof(CountryCode),
         nameof(CountryFlag), nameof(HasCountryFlag), nameof(CountryFlagTooltip), nameof(SimpleLocation))]
     private string _server = string.Empty;
     [ObservableProperty]
@@ -436,7 +436,8 @@ public partial class ServerViewModel : ViewModelBase
         return entry;
     }
 
-    public string DisplayName => string.IsNullOrEmpty(Name) ? Server : Name;
+    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Server : Name;
+    public string? DisplayNameTip => string.IsNullOrWhiteSpace(DisplayName) ? null : DisplayName;
 
     private string? _cachedExplicitCountryName;
     private string _cachedExplicitCountryCode = string.Empty;

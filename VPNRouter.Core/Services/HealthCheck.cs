@@ -193,6 +193,11 @@ public static class HealthCheck
         }
 
         var singboxPath = AppPaths.SingBoxExePath;
+        if (!AppPaths.IsPackageRuntimeAllowed(singboxPath))
+        {
+            results.Add(new(Level.Err, Localization.Strings.LinuxRuntimeNeedsRepair));
+            return;
+        }
         if (File.Exists(singboxPath))
         {
             var size = new FileInfo(singboxPath).Length;

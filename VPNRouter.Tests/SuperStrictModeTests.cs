@@ -32,6 +32,15 @@ public class SuperStrictModeTests : IDisposable
         try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true); } catch { }
     }
 
+    [Fact]
+    public void DisconnectedGuardRequiresNoExecutableOrDialPermission()
+    {
+        var spec = VpnEngine.BuildSuperStrictGuardSpec(CreateBaselineSettings(), configJson: null);
+        Assert.Empty(spec.UnderlayEndpoints);
+        Assert.Null(spec.SingBoxExecutablePath);
+        Assert.True(spec.PersistAcrossBoot);
+    }
+
     private static AppSettings CreateBaselineSettings()
     {
         var settings = new AppSettings();

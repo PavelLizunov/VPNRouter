@@ -235,7 +235,7 @@ public static class SingBoxFeatures
     private static string ResolveBinaryPath()
     {
         var bundled = AppPaths.BundledSingBoxExePath;
-        return AppPaths.VerifyLocalSystemSingBoxPath(File.Exists(bundled) ? bundled : AppPaths.SingBoxExePath);
+        return AppPaths.VerifySingBoxExecutable(File.Exists(bundled) ? bundled : AppPaths.SingBoxExePath);
     }
 
     private static string ReadVersionOutput(string path)

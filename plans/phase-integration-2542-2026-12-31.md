@@ -1,0 +1,208 @@
+# VPNRouter 2.54.2 integration and release
+
+- Branch: dsh/integrate-2542-20261231
+- Accepted base: afa00ba8b44858eb8a34ed634face8250e3d0c50
+- Risk: desktop interaction, Windows resource lifetime and release distribution.
+- Recovery: revert the affected change through a checked PR before tagging.
+  Keep 2.54.1 and immutable tags, settings and profiles for recovery. If a
+  published package needs correction, use a new version.
+
+## Why
+
+Reconcile the remaining work from multiple sessions with the last Standard
+release. Preserve newer behavior and finish the reported desktop UI work.
+
+## What
+
+Review the open changes against current main, including Devin's desktop
+PR #899 and the incomplete Windows fix in #894. Preserve the supported
+platforms, actual connection state, manual choices, pending changes, access
+to every menu action and the existing 18-file Standard release contract.
+Do not mix the separate business client or its feeds into Standard. Check
+superseded drafts by behavior before deciding their disposition. Keep all
+other local working copies and their uncommitted changes intact.
+
+Port the still-relevant Android popup and switch labels from #715, installer
+service status checks from #729, and Linux package paths from #714 only
+where current ownership, permissions and update behavior can be preserved.
+Keep the current Avalonia, the shared Play restrictions, both Zapret
+implementations, the package-manager update boundary and the current TLS
+validation. Check the CI proposals against today's workflows. Do not ship
+an external preview engine, change the provider protocol or downgrade
+testing dependencies to force a stale branch through.
+
+## How
+
+Resolve changes against the accepted tree. Exercise narrow and short windows,
+both languages, populated lists and collapsed and expanded controls with
+isolated settings. Check the Windows resource fix against the baseline for
+correctness, allocations and dispatch time. Require exact revision CI and a
+clean accepted main before preparing the next tag. Publish the verified
+candidate first. Stable requires the requested channel and live update.
+
+Check Android menu labels in both languages and both modes, touch routing,
+reopening, rotation and the package build. Exercise the successful, pending,
+foreign and failed service cases without touching a real service in unit
+tests. For Linux keep custom and portable installs separate from a managed
+package. Fail closed on unsafe ownership, links and capability errors.
+
+## Verification
+
+1. Build - pending the Release solution on a preflighted worker.
+2. Tests - pending focused cases, full suite and exact revision CI.
+3. Documentation - pending final PR disposition and release evidence.
+4. Review - independent review and source verification in progress.
+5. UI - pending isolated captures, fixed WINBRAT and post-ship checks.
+6. Characterization - no mechanical split. Compare Windows rule enumeration
+   with the accepted implementation and check cleanup.
+
+## Outcome
+
+Base CI passed all 15 checks. The release ledger had no open P0/P1 entries.
+The last public stable is v2.54.1. No new release has been prepared yet.
+
+## Integration review
+
+- #899 keeps its history. Review found that the original short-window grid
+  could hide the lower panel. It also hid an unknown active tunnel mode and
+  the initial entry field. Keep the two regions scrollable, preserve the
+  running-state caption when relevant and defer flyout dismissal until the
+  command runs. Use an isolated synthetic feed, never a live desktop image.
+- #894's first assistant fix is in #895. Its initial COM cleanup was too
+  expensive. Use the revised typed enumeration, serialize cleanup and measure
+  the result against the accepted baseline without revealing rule names.
+- #714 keeps the dpkg and verified capability gates. Passive path lookups
+  remain available for recovery. Check permissions before executing the
+  packaged core. Verify a staged system update before stopping an owned
+  process and roll back failed publication. A manually installed protected
+  archive includes the compatible helper. Older root installations without a
+  trusted helper need a manual refresh. User-owned archives stay independent.
+- #715 keeps the current Android framework, screen insets and distribution
+  restrictions. Expose the overlay once, label switches and dismiss on rotation.
+- #729 contributes service startup checks. The installer helper digests match
+  normalized script bytes. Inno Setup 6.5.4 processes ordinary Run entries
+  before ssPostInstall. The staging switch also guards the optional security
+  task. The external NINA preview still needs its separate package and server.
+- Keep the TLS checks, dual-stack identity and newer selection semantics
+  from #810, #820 and #890 instead of merging the incompatible #768 snapshot.
+  #778 was replaced by #819. #870 and #874 were replaced by #880-882. Closed
+  those three superseded requests without deleting their branches.
+- #808 requires a test framework incompatible with the current Avalonia test
+  host. #816 targets business and #817 expects a different release inventory.
+  Neither corporate delivery nor changes to the corporate feed are part of
+  this Standard release.
+- Apply the targeted #872 and #877 CI changes while retaining separate
+  distribution outputs and all existing checks. Hosted CI is the first
+  build worker while the shared Windows worker is queued. Before submission,
+  the diff, changed AXAML, workflow YAML, shell, Python and PowerShell syntax
+  and all four installer helper digests passed static checks.
+
+### PR #900, first build and regression findings
+
+The first pushed revision was 8c24a9152865efe5ecdf5ebe975d4f009747ce9f.
+Hosted CI passed 16 checks. The Linux job passed its main test phase and
+six of eight captures. Both empty-page cases showed a four-pixel URL input
+overflow in a 520 px high shell. Keep the viewport assertions. Remove the
+blank picker and reduce empty-card spacing. An isolated Windows capture
+also showed the last status chip under Home. Make the chips wrap and check
+their bounds. No user data or screenshots are stored in the repository.
+
+WINBRAT had 8 logical processors, SDK 10.0.404, no other builds and an
+interactive desktop. The initial Release build started at 1 percent CPU,
+8,571 MiB free RAM, zero swap used and 23.9 GiB free disk. It completed
+with 509 warnings and no errors. The focused run began at 0 percent CPU,
+8,644 MiB free RAM, 156 MiB swap used and 22.5 GiB free disk. It passed
+168 tests, skipped three Linux-only cases and reproduced only the same
+two empty-page failures. Populated 380x520 and 520x820 layouts, hover on
+a selected synthetic server, menu navigation in both languages, installer
+and firewall checks passed. The original reported hover target is unknown.
+
+The baseline and comparison tool built at 1 percent CPU, 8,838 MiB free,
+314 MiB swap used and 22.5 GiB free. A read-only comparison started at
+0 percent CPU, 8,844 MiB free, 314 MiB swap used and 22.5 GiB free. Each
+pair used two isolated processes, six warm-up scans and 50 measured scans
+of the same 460 rules. Sorted names matched inside the VM for every pair.
+
+| Source | Time for 50 scans (ms) | Allocated bytes on scanning thread | Peak private memory growth (bytes) |
+| --- | --- | --- | --- |
+| afa00ba8 | 961, 977, 970 | 8,766,072 each | 96,006,144 / 97,382,400 / 95,813,632 |
+| 8c24a915 | 529, 525, 521 | 3,244,800 each | 7,733,248 / 7,467,008 / 7,884,800 |
+
+This measures enumeration on this worker, not total connection time.
+The two checkouts, fixture and comparison files were removed. The worker
+was released. Independent Linux re-review identified archive ownership,
+shared process attribution and the disconnected guard. Preserve the exact
+user config and PID checks, normalize archive ownership and allow lockdown
+without a runnable binary.
+
+On 735918c8 the Linux host passed 6,337 general and six isolated tests,
+with one failure in the existing protocol list fixture. Rows without a
+registered feed still need to materialize. Hide the picker only if both
+lists are empty and retain the original protocol and viewport assertions.
+The packaged process signal helper checks the invoking user's private
+directory even when the administrator also has a current configuration.
+
+### Second review and additional UI reports
+
+All 19 checks passed on 7ea5f507. Hosted Linux ran 6,338 general tests,
+six isolated tests and eight screenshot scenarios successfully. The synthetic
+images confirm a visible first link and Add button and a reachable bottom.
+Keep the explicit launch PID for the protected Linux child. Do not authorize
+an orphan or a signal by shared image name or command line alone. Test the
+real packaged child in a disposable hosted runner with no network inbounds
+and only its own temporary config. Keep direct stop by process handle.
+
+Recheck the additional December 29 desktop and Android lab reports for
+2.54.1 against current source. Scope is the Standard applications. The
+separately distributed Omarchy plugin and unrelated test utilities stay
+untouched. Keep active connections, manual profiles, consent, keyboard
+navigation, accessibility and existing Play distribution restrictions.
+Use synthetic profiles and headless desktop windows. Exercise a reordered
+server list, short work areas, public filters, first-run setup, localized
+selection and refresh after a failed subscription load. Check Android
+large text, keyboard, Back, invalid JSON, camera denial and save-only Add.
+Keep the existing connection flow on an explicit Connect action.
+
+Before the first Android lab run the controller had 32 CPUs, load 3.09,
+47,738 MiB available RAM, zero swap used, 318 GiB free disk and no dotnet
+jobs. The dedicated API 36 x86_64 virtual device used the CI build from
+run 52972391735. Its archive digest and merge tree matched 735918c8.
+The older lab-only build used another test key and was removed before
+installing the fixture. The new menu exposes one copy of each action.
+In both languages Back from Reports left the app. A rejected camera
+request dismissed a typed draft. The ring retained its English name after
+the language change. No VPN permissions or reporting consent were granted.
+
+The new hosted package smoke test at da68a68c failed its initial runtime
+trust assertion. Report each directory's numeric metadata, establish the
+normal root-owned /opt permissions for the duration of hosted test steps,
+and restore the previous metadata on exit. Keep the product checks intact.
+
+Run 52975471736 confirmed that the hosted /opt started at 0777. The
+controlled child now passes the trust and ownership checks. A stale
+request and a non-private configuration were both rejected, but an
+exact elevated stop returned zero without stopping the child. In .NET
+10 Process.Linux and SystemNative_GetBootTimeTicks cache a per-process
+wall-clock estimate. Use kernel boot and start fields for Linux identities
+across the CLI, desktop, helper and reclaimer. Compare exact identities
+and re-run the isolated child scenario, including the one-tick negative.
+
+The second WINBRAT session used commit 40330005 on eight CPUs with
+SDK 10.0.404, no concurrent build or test jobs and an interactive desktop.
+Build, focus and full run preflights respectively showed 1/0/1 percent
+load, 8,770/8,922/8,941 MiB free RAM, 0/143/143 MiB swap used, and
+13.4/12.1/12.1 GiB disk free. Release built with no errors. Focused
+tests passed 170, skipped four. Full tests passed 6,529, skipped 55.
+The isolated 380-pixel English and Russian images show the complete
+subscription controls and header. Temporary files were removed and
+the worker was released.
+
+All 19 checks passed on c130f2d5. Run 52976722639 completed the
+installed child fixture, 6,340 general tests, six isolated tests and
+eight screenshot cases. Another review found that the real Unix
+apphost lookup removes part of the name. Exercise the executable,
+record monitor and user-owned path with the same hosted fixture. Avoid
+keeping an obsolete boot time across clock changes, classify a confirmed
+exit before reading a reused PID, and keep an unreadable live orphan
+out of the free state. Closed the incompatible dependency update #808
+after confirming the Avalonia 12.2.2 host's upper version bound.

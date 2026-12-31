@@ -26,6 +26,10 @@ public static partial class Strings
         ? "Не удалось проверить, управляет ли dpkg этой установкой VPNRouter. Обновление остановлено."
         : "Could not check dpkg ownership of this VPNRouter installation. The update was stopped.";
 
+    internal static string LinuxManualInstallUpdate => Ru
+        ? "Не удалось проверить программу обновления VPNRouter. Обновите установленную вручную версию из архива от имени администратора."
+        : "The VPNRouter update helper could not be verified. Update this manual installation from the release archive as administrator.";
+
     public static string RollbackConfigUnreadable => Ru
         ? "Не удалось проверить сохранённые настройки перед откатом. Проверьте файл настроек."
         : "Could not verify the saved settings before rollback. Check the configuration file.";

@@ -7,7 +7,6 @@ using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
-using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
@@ -28,10 +27,11 @@ public partial class AndroidApp
 {
     private readonly Dictionary<Avalonia.Controls.Button, string> _menuItemIcons = new();
 
-    /// <summary>Sets the label of a menu item and keeps its icon (the label is replaced on language change and by the reset confirmation).</summary>
+    /// <summary>Keep the icon and the spoken label in sync with the translated action.</summary>
     private void SetMenuItemText(Avalonia.Controls.Button? btn, string text)
     {
         if (btn is null) return;
+        AutomationProperties.SetName(btn, text);
         if (!_menuItemIcons.TryGetValue(btn, out var icon)) { btn.Content = text; return; }
         if (btn.Tag is TextBlock existing) { existing.Text = text; return; }
 
@@ -188,32 +188,37 @@ public partial class AndroidApp
         stack.Children.Add(divider);
     }
 
-    private static void HideSubtreeFromAccessibility(StyledElement element)
+    private static void ApplyMenuButtonAccessibility(Avalonia.Controls.Button? button)
     {
-        AutomationProperties.SetAccessibilityView(element, AccessibilityView.Raw);
-        if (element is ILogical logical)
-        {
-            foreach (var child in logical.LogicalChildren)
-            {
-                if (child is StyledElement childElement)
-                    HideSubtreeFromAccessibility(childElement);
-            }
-        }
+        if (button is null) return;
+        AutomationProperties.SetName(button, VPNRouter.Core.Localization.Strings.AndroidHomeMenu);
+        ToolTip.SetTip(button, VPNRouter.Core.Localization.Strings.AndroidMenuDescription);
+    }
+
+    /// <summary>Re-labels both menu buttons after a language switch; the headers are patched, not rebuilt.</summary>
+    private void RefreshMenuButtonAccessibility()
+    {
+        ApplyMenuButtonAccessibility(_kebabMenuButton);
+        ApplyMenuButtonAccessibility(_advKebabMenuBtn);
     }
 
     /// <summary>The big menu button goes to the other mode: "Advanced" on the main screen, "Simple" inside the Advanced screens.</summary>
     private void UpdateMenuAdvancedToggle()
     {
         if (_menuAdvancedToggleBtn is null) return;
-        _menuAdvancedToggleBtn.Content = _advShellOverlay is { IsVisible: true }
+        var toSimple = _advShellOverlay is { IsVisible: true };
+        _menuAdvancedToggleBtn.Content = toSimple
             ? IconText(UiIcons.ChevronLeft, Localization.SmpToggleToSimple, 14)
             : IconText(UiIcons.ChevronRight, Localization.SmpToggleToAdvanced, 14, iconAfter: true);
+        // Icon plus text content has no readable name of its own; name the action it performs.
+        AutomationProperties.SetName(_menuAdvancedToggleBtn,
+            toSimple ? Localization.SmpToggleToSimple : Localization.SmpToggleToAdvanced);
     }
 
     private void PrepareKebabMenu(Control? target)
     {
         if (_kebabPopup is null) return;
-        _kebabPopup.PlacementTarget = target;
+        _kebabPopup.PrepareFor(target);
         if (_kebabPopup.Child is Border panel && _pageRoot is { Bounds.Height: > 0 })
         {
             var bottom = _imeVisible ? 0.0 : _currentSafeArea.Bottom;

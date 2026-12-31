@@ -286,6 +286,13 @@ public static class DiagnosticsExporter
         var sb = new StringBuilder();
         sb.AppendLine("Antivirus and install integrity");
         sb.AppendLine("===============================");
+        if (AppPaths.IsLinuxDesktopPackage && SingBoxRuntimePolicy.Current == null)
+        {
+            var trusted = AppPaths.IsPackageRuntimeAllowed(AppPaths.SingBoxExePath);
+            sb.AppendLine(trusted ? "Packaged sing-box: verified" : "Packaged sing-box: missing or untrusted");
+            if (!trusted) warnings.Add(Localization.Strings.LinuxRuntimeNeedsRepair);
+            return sb.ToString();
+        }
         sb.AppendLine("Why this file exists: several users report VPNRouter 'disappearing'");
         sb.AppendLine("after a reboot. The binaries are UNSIGNED and do TUN + process-scan +");
         sb.AppendLine("firewall work, so an antivirus can quarantine them on a boot scan. The");

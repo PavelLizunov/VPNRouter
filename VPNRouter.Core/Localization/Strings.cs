@@ -478,6 +478,10 @@ public static partial class Strings
     public static string LinuxTunSandboxUnsupported => Ru
         ? "Эта песочница не позволяет sing-box создать системный TUN-интерфейс. Запустите VPNRouter вне AppImage/bubblewrap, например из нативного пакета дистрибутива."
         : "This sandbox cannot let sing-box create the host TUN interface. Run VPNRouter outside AppImage/bubblewrap, for example from a native distro package.";
+    internal static string LinuxRuntimeNeedsRepair => Ru
+        ? "Не удалось проверить установленный sing-box. Переустановите пакет VPNRouter."
+        : "The installed sing-box could not be verified. Reinstall the VPNRouter package.";
+
     public static string LinuxPkexecUnavailable => Ru
         ? "Не найден доверенный pkexec. Установите polkit или выдайте capability файлу sing-box вне песочницы."
         : "No trusted pkexec was found. Install polkit or grant the sing-box file capability outside a sandbox.";

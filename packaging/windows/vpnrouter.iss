@@ -1,6 +1,7 @@
 ﻿; Inno Setup 6 script for the VPNRouter Windows installer (owner-approved proposal: plans/phase-installer-proposal-2026-09-30.md).
 ; Built by tools\build-installer.ps1 from the same tree that goes into VPNRouter-vX-win.zip (Start VPN.cmd, README.txt, app\).
 ; Command line for IT: VPNRouter-Setup-vX.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART [/DIR="..."] [/TASKS="service,defender"]
+;   Exit 20 means the files were installed but the requested service did not reach Running.
 ;   Extra switches (Setup and uninstaller): /NOCLEANUP (skip the system cleanup on uninstall), /DELETEDATA (also delete
 ;   %ProgramData%\VPNRouter on uninstall), /NOSYSTEMCHANGES (scratch or staging installs: no ACL change on the data folder,
 ;   no change to the old script-installer's registry entry or the Start Menu shortcut, no service/Defender changes, no data deletion),
@@ -65,6 +66,7 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 english.TaskGroupStartup=Startup:
 english.TaskAutostart=Start VPNRouter when I sign in
 english.TaskService=Install the VPNRouter Windows service (starts with Windows)
+english.ServiceStartFailed=VPNRouter was installed, but its Windows service failed to start. Check the service in Windows Services and retry.
 english.TaskGroupSecurity=Antivirus:
 english.TaskDefender=Add Microsoft Defender exclusions for VPNRouter (recommended until the program is code-signed)
 english.CleanupWarning=VPNRouter could not remove everything it added to Windows (see the log). You can run "VPNRouter.CLI.exe cleanup" later.
@@ -73,6 +75,7 @@ english.QuitForZapret=Quit VPNRouter Desktop from the tray to stop its Zapret he
 russian.TaskGroupStartup=Запуск:
 russian.TaskAutostart=Запускать VPNRouter при входе в систему
 russian.TaskService=Установить службу Windows VPNRouter (запускается вместе с Windows)
+russian.ServiceStartFailed=VPNRouter установлен, но запустить его службу не удалось. Проверьте её в разделе «Службы» Windows и повторите попытку.
 russian.TaskGroupSecurity=Антивирус:
 russian.TaskDefender=Добавить исключения Microsoft Defender для VPNRouter (рекомендуется, пока программа не подписана)
 russian.CleanupWarning=VPNRouter не смог убрать из Windows всё, что добавил (см. журнал). Позже можно выполнить "VPNRouter.CLI.exe cleanup".
@@ -97,11 +100,10 @@ Name: "{autodesktop}\VPNRouter"; Filename: "{app}\app\VPNRouter.GUI.exe"; Workin
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "VPNRouter"; ValueData: """{app}\app\VPNRouter.App.exe"" --minimized"; Flags: uninsdeletevalue; Tasks: autostart
-Root: HKLM; Subkey: "Software\VPNRouter\Installer"; ValueType: dword; ValueName: "DefenderExclusions"; ValueData: 1; Flags: uninsdeletekey; Tasks: defender
+Root: HKLM; Subkey: "Software\VPNRouter\Installer"; ValueType: dword; ValueName: "DefenderExclusions"; ValueData: 1; Flags: uninsdeletekey; Tasks: defender; Check: SystemChangesAllowed
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Add-MpPreference -ExclusionPath '{app}','{commonappdata}\VPNRouter'"""; Flags: runhidden; Tasks: defender
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\installer\stop-vpnrouter.ps1"" -InstallDir ""{app}"" -InstallService"; Flags: runhidden; Tasks: service; Check: SystemChangesAllowed
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Add-MpPreference -ExclusionPath '{app}','{commonappdata}\VPNRouter'"""; Flags: runhidden; Tasks: defender; Check: SystemChangesAllowed
 Filename: "{app}\app\VPNRouter.GUI.exe"; Description: "{cm:LaunchProgram,VPNRouter}"; WorkingDir: "{app}\app"; Flags: nowait postinstall skipifsilent runascurrentuser
 
 [UninstallDelete]
@@ -120,6 +122,7 @@ const
 
 var
   ServiceWasRunning: Boolean;
+  ServiceStartFailed: Boolean;
 
 #include "installer\purge-zapret-runtime.iss"
 
@@ -240,19 +243,44 @@ begin
     RaiseException('Could not restrict the VPNRouter data directory to SYSTEM and Administrators.');
 end;
 
-procedure CurStepChanged(CurStep: TSetupStep);
+procedure StartVpnrouterService;
 var
   Code: Integer;
+  Mode: string;
+begin
+  if WizardIsTaskSelected('service') then
+    Mode := ' -InstallService'
+  else if ServiceWasRunning then
+    Mode := ' -RestartService'
+  else
+    Exit;
+
+  if (not Exec(ExpandConstant(PowerShellExe),
+      '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+      ExpandConstant('{app}\installer\stop-vpnrouter.ps1') + '" -InstallDir "' +
+      ExpandConstant('{app}') + '"' + Mode, '', SW_HIDE, ewWaitUntilTerminated, Code)) or (Code <> 0) then
+  begin
+    ServiceStartFailed := True;
+    Log('VPNRouter service start failed, result code ' + IntToStr(Code) + '.');
+    if not WizardSilent then
+      SuppressibleMsgBox(CustomMessage('ServiceStartFailed'), mbError, MB_OK, IDOK);
+  end;
+end;
+
+function GetCustomSetupExitCode: Integer;
+begin
+  if ServiceStartFailed then Result := 20
+  else Result := 0;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if (CurStep = ssPostInstall) and SystemChangesAllowed then
   begin
     MigrateOldScriptInstall;
     RestrictDataDirectoryAcl;
     FinishZapretUpgrade;
-    if ServiceWasRunning and (not WizardIsTaskSelected('service')) then
-      Exec(ExpandConstant(PowerShellExe), '-NoProfile -ExecutionPolicy Bypass -File "' +
-        ExpandConstant('{app}\installer\stop-vpnrouter.ps1') + '" -RestartService -InstallDir "' +
-        ExpandConstant('{app}') + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    StartVpnrouterService;
   end;
 end;
 

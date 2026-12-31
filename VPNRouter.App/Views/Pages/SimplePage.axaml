@@ -491,7 +491,7 @@
 
                         <StackPanel Margin="16,14,16,16" Spacing="10" IsEnabled="{Binding !IsApplying}">
                             <TextBlock Classes="label" Text="{Binding L_SmpTunnelModeLabel}"/>
-                            <StackPanel IsVisible="{Binding IsConnected}" Spacing="4" Margin="0,4,0,0">
+                            <StackPanel IsVisible="{Binding ShowSimpleActiveMode}" Spacing="4" Margin="0,4,0,0">
                                 <TextBlock Name="ActiveMode" Classes="subline" Text="{Binding SimpleConfigModeSummary}"
                                            TextAlignment="Left" HorizontalAlignment="Left"/>
                                 <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4"
@@ -531,8 +531,6 @@
                                     </RadioButton>
                                 </Grid>
                             </Border>
-                            <TextBlock Classes="hint" Text="{Binding L_SmpTipSplitHome}" IsVisible="{Binding IsSplitTunnel}"/>
-                            <TextBlock Classes="hint" Text="{Binding L_SmpTipFullHome}" IsVisible="{Binding !IsSplitTunnel}"/>
                             <Button Name="SimpleAppRules" Classes="ghost" Click="OpenAppRules"
                                     HorizontalAlignment="Left"
                                     IsVisible="{Binding IsSplitTunnel}" IsEnabled="{Binding !SimpleCtaIsConnecting}"/>
@@ -820,39 +818,6 @@
                 <!-- Secondary: quiet rows, no fill. -->
                 <Border Classes="quiet" Margin="0,12,0,0">
                     <StackPanel>
-                        <Button Classes="row"
-                                AutomationProperties.AutomationId="AssistantAction.OpenAutostartSettings"
-                                Command="{Binding OpenAutostartSettingsCommand}"
-                                ToolTip.Tip="{Binding L_SmpTipAutostart}"
-                                AutomationProperties.Name="{Binding L_SmpAutostartCardTitle}">
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                <icons:Pictogram Classes="lead" Id="power"/>
-                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding L_SmpAutostartCardTitle}"
-                                               FontSize="{StaticResource FsMd}" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                    <TextBlock Text="{Binding L_SmpAutostartCardStatus}"
-                                               FontSize="{StaticResource FsXs}"
-                                               TextWrapping="Wrap"
-                                               Foreground="{DynamicResource TextMutedBrush}"/>
-                                </StackPanel>
-                                <icons:Pictogram Grid.Column="2" Classes="trail" Id="chevron-right"/>
-                            </Grid>
-                        </Button>
-                        <Border Classes="divider" Margin="42,2,12,2"/>
-                        <Button Classes="row"
-                                Command="{Binding OpenHelpVideosCommand}"
-                                AutomationProperties.Name="{Binding L_HelpVideosTitle}">
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                <icons:Pictogram Classes="lead" Id="play"/>
-                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding L_HelpVideosTitle}"
-                                               FontSize="{StaticResource FsMd}" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                </StackPanel>
-                                <icons:Pictogram Grid.Column="2" Classes="trail" Id="chevron-right"/>
-                            </Grid>
-                        </Button>
                         <Button Classes="row"
                                 AutomationProperties.AutomationId="AssistantAction.OpenAdvanced"
                                 Command="{Binding ToggleUiModeCommand}"

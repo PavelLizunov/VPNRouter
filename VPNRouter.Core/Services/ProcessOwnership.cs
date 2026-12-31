@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Management;
 #endif
 using System.Text.Json;
+using VPNRouter.Core.Platform.Linux;
 using VPNRouter.Core.Platform.macOS;
 using YamlDotNet.RepresentationModel;
 
@@ -124,10 +125,13 @@ internal static class ProcessOwnership
     internal static OwnedProcessIdentity? TryReadProcessIdentity(Process process) =>
         TryReadIdentity(process);
 
-    internal static OwnedProcessIdentity? TryReadOwnedSingBoxIdentity(Process process)
+    internal static OwnedProcessIdentity? TryReadOwnedSingBoxIdentity(Process process, bool elevatedHelper = false)
     {
         var identity = TryReadIdentity(process);
         if (identity is not { } value) return null;
+        if (elevatedHelper && OperatingSystem.IsLinux())
+            return LinuxDesktopPackage.IsCallerTunnel(ReadCommandLine(value.Pid), value.ExecutablePath,
+                LinuxDesktopPackage.CallerOwnsConfig) ? value : null;
         if (IsUnderDirectory(value.ExecutablePath, BinDir)) return value;
         if (OperatingSystem.IsMacOS() &&
             MacPrivilegePaths.IsPrivilegedSingBoxPath(value.ExecutablePath))
@@ -140,6 +144,8 @@ internal static class ProcessOwnership
                 owner.Record is { } v2 && MatchesCurrentRecord(v2, value),
             RuntimeOwnerRecordKind.LegacyV1 =>
                 owner.Record is { } v1 && MatchesLegacyRecord(v1, value, ReadCommandLine),
+            RuntimeOwnerRecordKind.Missing when OperatingSystem.IsLinux() && value.ExecutablePath == LinuxDesktopPackage.Runtime =>
+                LinuxDesktopPackage.IsTunnelCommand(ReadCommandLine(value.Pid), AppPaths.CurrentConfigPath),
             _ => false
         };
         return owned ? value : null;
@@ -181,7 +187,7 @@ internal static class ProcessOwnership
             if (liveOwner is not { } ownerIdentity || !MatchesOwnerIdentity(v2, ownerIdentity))
                 return null;
 
-            var liveChild = TryReadIdentityByPid(v2.ChildPid);
+            var liveChild = ReadRecordedChild(v2);
             if (liveChild is { } child && MatchesCurrentRecord(v2, child))
                 return child;
 
@@ -228,6 +234,9 @@ internal static class ProcessOwnership
         foreach (var candidate in candidates)
         {
             if (IsUnderDirectory(candidate.ExecutablePath, trustedBinDir))
+                return candidate;
+            if (OperatingSystem.IsLinux() && candidate.ExecutablePath == LinuxDesktopPackage.Runtime &&
+                LinuxDesktopPackage.IsTunnelCommand(commandLineReader(candidate.Pid), currentConfigPath))
                 return candidate;
             if (OperatingSystem.IsMacOS() &&
                 MacPrivilegePaths.IsPrivilegedSingBoxPath(candidate.ExecutablePath))
@@ -473,7 +482,7 @@ internal static class ProcessOwnership
         if (owner.Record is not { } record || record.ChildPid != childPid)
             return false;
 
-        var live = TryReadIdentityByPid(childPid);
+        var live = ReadRecordedChild(record);
         if (live is not { } identity) return false;
         return owner.Kind switch
         {
@@ -481,6 +490,35 @@ internal static class ProcessOwnership
             RuntimeOwnerRecordKind.LegacyV1 => MatchesLegacyRecord(record, identity, ReadCommandLine),
             _ => false
         };
+    }
+
+    private static OwnedProcessIdentity? ReadRecordedChild(RuntimeOwnerRecord record) =>
+        OperatingSystem.IsLinux() && record.SchemaVersion == CurrentOwnerSchema &&
+        LinuxDesktopPackage.IsKnownRuntime(record.ExecutablePath)
+            ? ReadLinuxChild(record.ChildPid, record.OwnerPid, record.ExecutablePath)
+            : TryReadIdentityByPid(record.ChildPid);
+
+    // A file-capability or pkexec child can hide /proc/PID/exe from its
+    // parent. Only follow the specific child we launched or recorded. This
+    // is never the executable identity check used by the signal helper.
+    internal static OwnedProcessIdentity? ReadLinuxChild(int pid, int parentPid, string executable)
+    {
+        if (!OperatingSystem.IsLinux() || pid <= 0 || parentPid <= 0) return null;
+        try
+        {
+            using var child = Process.GetProcessById(pid);
+            var (started, parent) = LinuxProcessClock.Read(pid);
+            if (parent != parentPid ||
+                !LinuxDesktopPackage.IsLaunchedTunnel(ReadCommandLine(pid), executable, AppPaths.CurrentConfigPath) ||
+                ImagePathOf(child) is { } path && path != executable ||
+                child.HasExited) return null;
+            return new OwnedProcessIdentity(pid, started, executable, parentPid);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or
+            System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     internal static OwnedProcessIdentity? FindProcessAtPath(
@@ -579,6 +617,10 @@ internal static class ProcessOwnership
         }
     }
 
+    internal static long StartTicks(Process process) => OperatingSystem.IsLinux()
+        ? LinuxProcessClock.Read(process.Id).Start
+        : process.StartTime.ToUniversalTime().Ticks;
+
     private static OwnedProcessIdentity? TryReadIdentity(Process process)
     {
         try
@@ -586,9 +628,14 @@ internal static class ProcessOwnership
             if (process.HasExited) return null;
             var path = ImagePathOf(process);
             if (string.IsNullOrWhiteSpace(path)) return null;
+            if (OperatingSystem.IsLinux())
+            {
+                var (started, parent) = LinuxProcessClock.Read(process.Id);
+                return new OwnedProcessIdentity(process.Id, started, path, parent);
+            }
             return new OwnedProcessIdentity(
                 process.Id,
-                process.StartTime.ToUniversalTime().Ticks,
+                StartTicks(process),
                 path,
                 TryGetParentPid(process));
         }
@@ -627,17 +674,6 @@ internal static class ProcessOwnership
                 return parent is > 0 and <= int.MaxValue ? (int)parent : null;
             }
 #endif
-            if (OperatingSystem.IsLinux())
-            {
-                var stat = File.ReadAllText($"/proc/{process.Id}/stat");
-                var commandEnd = stat.LastIndexOf(')');
-                if (commandEnd < 0 || commandEnd + 2 >= stat.Length) return null;
-                var fields = stat[(commandEnd + 2)..]
-                    .Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                return fields.Length > 1 && int.TryParse(fields[1], out var parent)
-                    ? parent
-                    : null;
-            }
         }
         catch
         {

@@ -109,21 +109,24 @@ function Get-OwnMainService {
     $controller.Dispose()
 }
 
+function Start-OwnMainService {
+    $owned = Get-OwnMainService
+    if (!$owned) { throw 'A different or unverifiable VPNRouter service is already registered.' }
+    try {
+        $timeout = [TimeSpan]::FromSeconds(10)
+        if ($owned.Status -eq 'StopPending') { $owned.WaitForStatus('Stopped', $timeout) }
+        if ($owned.Status -notin @('Running', 'StartPending')) { Start-Service -InputObject $owned }
+        $owned.WaitForStatus('Running', $timeout)
+    } finally { $owned.Dispose() }
+}
+
 $restartAfterInstall = $false
 if ($InstallService -or $RestartService) {
     if ($InstallService -and !(Get-CimInstance Win32_Service -Filter "Name='VPNRouter'")) {
         & (Join-Path $app 'VPNRouter.CLI.exe') service install
         if ($LASTEXITCODE -ne 0) { throw 'Could not install the VPNRouter service.' }
     }
-    $owned = Get-OwnMainService
-    if ($owned) {
-        try {
-            if ($owned.Status -eq 'StopPending') { $owned.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(10)) }
-            Start-Service -InputObject $owned
-        } finally { $owned.Dispose() }
-    } else {
-        throw 'A different or unverifiable VPNRouter service is already registered.'
-    }
+    Start-OwnMainService
     exit 0
 }
 
@@ -194,12 +197,7 @@ try {
 } catch {
     if ($restartAfterInstall -and !$RemoveService) {
         try {
-            $owned = Get-OwnMainService
-            if (!$owned) { throw 'Could not verify the previous VPNRouter service.' }
-            try {
-                if ($owned.Status -eq 'StopPending') { $owned.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(10)) }
-                Start-Service -InputObject $owned
-            } finally { $owned.Dispose() }
+            Start-OwnMainService
         } catch {
             Write-Warning "Could not restore the previous VPNRouter service: $($_.Exception.Message)"
         }

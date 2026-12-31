@@ -90,6 +90,7 @@
     <Compile Include="..\VPNRouter.Android\AndroidGeoDataPreparation.cs" Link="Linked\AndroidGeoDataPreparation.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidReportConsent.cs" Link="Linked\AndroidReportConsent.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeSources.cs" Link="Linked\AndroidSimpleHomeSources.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidMenuPopup.cs" Link="Linked\AndroidMenuPopup.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidServerPickerList.cs" Link="Linked\AndroidServerPickerList.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSubscriptionRefresh.cs" Link="Linked\AndroidSubscriptionRefresh.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidServerProbeBatch.cs" Link="Linked\AndroidServerProbeBatch.cs" />

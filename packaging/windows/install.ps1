@@ -315,7 +315,7 @@ if ($RepairApplicationDir) {
 }
 if ($Repair) { $repairMarker = Open-TargetFailureMarker $AppDir }
 
-$stopBytes = Get-InstallerHelper '__VPNROUTER_STOP_BASE64__' 'stop-vpnrouter.ps1' 'aa495d5b894747505ef22f50dc6a0e030ba11f6514881140417101aa012458f8'
+$stopBytes = Get-InstallerHelper '__VPNROUTER_STOP_BASE64__' 'stop-vpnrouter.ps1' 'f55d9b541c7ada238f17206b4c09ca21905d511f3a9f1dd60319da3ccabf25f5'
 $stopDesktop = Join-Path $stagingDir 'stop-vpnrouter.ps1'
 [IO.File]::WriteAllBytes($stopDesktop, $stopBytes)
 & $WindowsPowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $stopDesktop -InstallDir $InstallRoot -ApplicationDir $AppDir -DataDir $DataRoot -DesktopOnly

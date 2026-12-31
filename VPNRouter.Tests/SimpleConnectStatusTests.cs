@@ -2846,6 +2846,8 @@ public sealed class SimpleConnectStatusTests
         vm.IsConnected = true;
         vm.AutoSelectBestServer = !autoSelect;
         vm.HasPendingAppChanges = true;
+        Assert.True(Shown(page.FindControl<TextBlock>("ActiveMode")!));
+        Assert.True(Shown(page.FindControl<TextBlock>("PendingConfig")!));
         Assert.True(accepted.UsesAutoGroup);
         Assert.Equal(mode == "subscribe" ? 2 : 0, accepted.SubscriptionServerCount);
         Assert.Null(accepted.FindMember("another-session"));
@@ -2908,12 +2910,14 @@ public sealed class SimpleConnectStatusTests
         Assert.True(disc.IsEffectivelyVisible);
         Assert.Equal(ProtocolGroup.GamesVoice, disc.Group);
         Assert.Equal("hy2", Assert.Single(vm.SubscriptionServers, row => row.IsActive).Name);
+        Assert.False(Shown(page.FindControl<TextBlock>("ActiveMode")!));
 
         // A subsequently detected service owns a different process, even if a local snapshot exists.
         vm.SyncConnectedWithVpnRuntime(vpnRunning: true);
         Assert.Equal(Strings.SmpStatusConnectedNoDetails, vm.StatusText);
         Assert.Equal(Strings.SmpStatusConnectedNoDetails, BoundText(page, "ConnectionDetails"));
         Assert.Equal(Strings.SmpModeUnknown, BoundText(page, "ActiveMode"));
+        Assert.True(Shown(page.FindControl<TextBlock>("ActiveMode")!));
         Assert.Equal(Strings.SmpStatusConnectedNoDetails, BoundText(page, "ConfigName"));
         Assert.False(disc.IsEffectivelyVisible);
         Assert.Null(vm.SmpConfigServer);
