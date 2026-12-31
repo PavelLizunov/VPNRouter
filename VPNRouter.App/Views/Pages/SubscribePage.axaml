@@ -18,9 +18,16 @@
                     VerticalScrollBarVisibility="Auto" AllowAutoHide="False">
         <StackPanel Margin="12" Spacing="8" VerticalAlignment="Top" SizeChanged="OnPickerContentSizeChanged">
           <pages:SubscriptionLinkEditor Name="AdvancedLink" IsVisible="{Binding !!Subscriptions.Count}"/>
-          <pages:SubscriptionServerPicker Name="AdvancedPicker" Classes="advanced" IsVisible="{Binding !!Subscriptions.Count}"/>
+          <pages:SubscriptionServerPicker Name="AdvancedPicker" Classes="advanced">
+            <pages:SubscriptionServerPicker.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                <Binding Path="!!Subscriptions.Count"/>
+                <Binding Path="!!SubscriptionServers.Count"/>
+              </MultiBinding>
+            </pages:SubscriptionServerPicker.IsVisible>
+          </pages:SubscriptionServerPicker>
           <StackPanel Classes="empty-state" Margin="0" Spacing="6" IsVisible="{Binding !SubscriptionServers.Count}">
-            <Border Classes="empty-icon">
+            <Border Classes="empty-icon" Width="40" Height="40">
               <icons:Pictogram Id="tab-subscribe"/>
             </Border>
             <TextBlock Classes="empty-title" Text="{Binding L_SubsEmptyTitle}" IsVisible="{Binding !Subscriptions.Count}"/>

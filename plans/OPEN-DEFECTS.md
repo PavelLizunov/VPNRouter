@@ -18,6 +18,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P1** - 2026-12-31. UI-2542-ROWS. Linux CI run 52972391727 at 735918c8 shows that hiding the picker by subscription count alone also hides existing server rows without a registration. Preserve the existing ProtocolGroupsTests case and hide only when both collections are empty. [Integration](phase-integration-2542-2026-12-31.md), #900.
 - [ ] **P1** - 2026-12-31. LINUX-2542-TAR-OWNER. A privileged extraction would restore the hosted runner's UID and prevent the protected runtime and updater from passing ownership checks. Normalize archive ownership and verify all members. [Integration](phase-integration-2542-2026-12-31.md), #900.
 - [ ] **P1** - 2026-12-31. LINUX-2542-STOP. The shared packaged core is outside the profile bin folder. A missing runtime record or an elevated signal helper with a different HOME cannot prove ownership from the old path. Require the exact tunnel command and user configuration in addition to the package path. Never adopt another user's child or a verifier. [Integration](phase-integration-2542-2026-12-31.md), #900.
 - [ ] **P1** - 2026-12-31. LINUX-2542-DISCONNECT. With an invalid runtime on disk the disconnected Super-strict guard should still close all previously allowed endpoints. Do not resolve a launch path for an empty list. [Integration](phase-integration-2542-2026-12-31.md), #900.

@@ -134,3 +134,10 @@ was released. Independent Linux re-review identified archive ownership,
 shared process attribution and the disconnected guard. Preserve the exact
 user config and PID checks, normalize archive ownership and allow lockdown
 without a runnable binary.
+
+On 735918c8 the Linux host passed 6,337 general and six isolated tests,
+with one failure in the existing protocol list fixture. Rows without a
+registered feed still need to materialize. Hide the picker only if both
+lists are empty and retain the original protocol and viewport assertions.
+The packaged process signal helper checks the invoking user's private
+directory even when the administrator also has a current configuration.
