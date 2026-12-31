@@ -277,3 +277,51 @@ actions, Reports, Home and the last wizard step. The worker was cleaned
 and released. Linux 52983891365 failed the new hard-coded font height
 for both languages. Compare actual glyph layout to available bounds, as
 in the existing Simple tests, and retain isolated captures on failure.
+
+At 2b9dda13 all 16 checks passed. Run 52984760723 reported 6,350
+general and six isolated passes, 135 unexecuted tests and all 17
+desktop captures. Inspected both Russian public layouts, the short
+warning and Reports. The X11 launch with a cold font cache and a
+preloaded distribution HarfBuzz resolved the shaping symbol from the
+shipped implementation. This models the Arch report on Ubuntu. A
+physical display handoff and a native Arch session remain untested.
+
+The integration preserved #899 through #900. Accepted portions of
+#714, #715, #872, #877 and #894 are on main. Closed superseded #768,
+#778, #870 and #874, and the incompatible xUnit 4 proposal #808.
+Keep #816 and #817 together on the separate Business track. #729
+still needs its external runtime, routing and reconciliation with
+the current Zapret implementation. Retain the compatible installer
+work in Standard.
+
+## Android interaction follow-up
+
+Reproduced Back leaving Reports in both languages on the API 36
+x86_64 lab using 735918c8. Denying the camera lost the Quick Add
+draft. Invalid JSON could replace a saved configuration. At 320 dp
+and 200 percent system text both routing choices truncated, the
+application picker lost its list and the Add action clipped. The
+status action retained English after a Russian switch.
+
+Exercise save-only registration and selection, validation before
+writing, language, large text, narrow portrait, landscape, camera
+denial and one-layer Back. Preserve existing explicit Connect and
+direct QR actions. On failure retain the editable input and previous
+selection. Use only disposable data on the lab and restore the
+display settings afterwards. Recheck the application menu from #900.
+
+Quick Add validates links and relay pairs, then edits registrations
+under the existing preference lock. It never requests VPN consent or
+replaces an active choice. An initial manual exit stays pinned and
+skips provider refresh. Disabled and duplicate sources are unchanged.
+The camera now fills the editor only on a valid result. Dismissing a
+camera request leaves the editor open. Invalid custom JSON fails before
+profile persistence, including malformed entries and duplicate tags.
+
+The Applications list and options have separate scroll ranges. Paired
+actions reflow when their measured labels no longer fit. The update
+offer is inside Home content and the activity handles Android Back.
+Reapply local type sizes in place to keep typed input across live changes.
+Added linked registration and layout tests, relay coverage, and JSON
+shape fixtures. Local checks covered the diff, XML, scripts and installer
+digests. The APK, on-device scenarios and remote suites are pending.

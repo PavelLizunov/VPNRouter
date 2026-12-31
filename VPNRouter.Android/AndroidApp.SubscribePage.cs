@@ -971,11 +971,16 @@ public partial class AndroidApp
             ShowMenuFeedback(CoreStrings.AndroidProfileSaveFailed);
             return false;
         }
+        PublishSubscriptionEdits();
+        return true;
+    }
+
+    private void PublishSubscriptionEdits()
+    {
         ReloadServerListFromStorage();
         // A new active source hides the editor. Do not use a hidden draft on Connect.
         RefreshConfigModeUiFromStorage(preserveInputEdit: !HasSavedSimpleConfig());
         UpdateConfigSummary();
-        return true;
     }
 
     private void OnSubscribeQrScanClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -1056,17 +1061,14 @@ public partial class AndroidApp
         }, candidate => _subs.Find(feed => feed.Id == candidate.Id && feed.Url == candidate.Url)?.LastRefreshedAt);
     }
 
-    private async Task RefreshOneAsync(SubscriptionEntry sub)
+    private async Task<bool> RefreshOneAsync(SubscriptionEntry sub)
     {
-        if (sub is null || string.IsNullOrWhiteSpace(sub.Url)) return;
-        if (_refreshingIds.Contains(sub.Id)) return;
-
-        _refreshingIds.Add(sub.Id);
+        if (sub is null || string.IsNullOrWhiteSpace(sub.Url) || !_refreshingIds.Add(sub.Id)) return false;
         RebuildSubsList();
         try
         {
-            if (await RefreshStoredSubscriptionAsync(sub) == 0)
-                ShowSubsRefreshAllStatus(CoreStrings.AndroidSubscriptionUnavailable);
+            if (await RefreshStoredSubscriptionAsync(sub) > 0) return true;
+            ShowSubsRefreshAllStatus(CoreStrings.AndroidSubscriptionUnavailable);
         }
         catch (Exception ex) when (ex is UnsupportedSubscriptionChainException or UnsupportedServerOptionException)
         {
@@ -1082,6 +1084,7 @@ public partial class AndroidApp
             RebuildSubsList();
             UpdateConfigSummary();
         }
+        return false;
     }
 
     private async void OnSubsRefreshAllClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

@@ -469,7 +469,8 @@ public partial class AndroidApp
         _qualityReportsOverlay.SizeChanged += (_, e) => SetQualityReportsMaxHeight(e.NewSize.Height);
         _qualityReportsOverlay.KeyDown += (_, e) =>
         {
-            if (e.Key != Key.Escape || !CloseQualityReportsSheet()) return;
+            // Android Back is also reported as Escape. The activity already handles that key on release.
+            if (e.PhysicalKey != PhysicalKey.Escape || !CloseQualityReportsSheet()) return;
             e.Handled = true;
         };
         return _qualityReportsOverlay;

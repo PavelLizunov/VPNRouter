@@ -209,7 +209,7 @@ public partial class AndroidApp
             SetHomeAssistantMaxHeight(e.NewSize.Height);
         _homeAssistantOverlay.KeyDown += (_, e) =>
         {
-            if (e.Key != Key.Escape || !HandleHomeAssistantBack()) return;
+            if (e.PhysicalKey != PhysicalKey.Escape || !HandleHomeAssistantBack()) return;
             e.Handled = true;
         };
         return _homeAssistantOverlay;

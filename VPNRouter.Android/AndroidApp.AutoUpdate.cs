@@ -5,7 +5,6 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using System;
 using System.Threading.Tasks;
-using Orientation = Avalonia.Layout.Orientation;
 using VPNRouter.Core;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Platform;
@@ -90,13 +89,9 @@ public partial class AndroidApp
         _updateBannerDismiss.BindToken(Avalonia.Controls.Button.ForegroundProperty, "TextSecondaryBrush");
         _updateBannerDismiss.Click += OnUpdateBannerDismissClicked;
 
-        var buttonRow = new StackPanel
+        var buttonRow = new AndroidActionPair(_updateBannerDismiss, _updateBannerAction)
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(0, 8, 0, 0),
-            Children = { _updateBannerDismiss, _updateBannerAction },
         };
 
         var bannerStack = new StackPanel
@@ -189,7 +184,7 @@ public partial class AndroidApp
             _updateBannerAction.IsEnabled = !_updateDownloadInFlight;
         }
         if (_updateBanner is not null)
-            _updateBanner.IsVisible = true;
+            _updateBanner.IsVisible = !_imeVisible;
     }
 
     private void OnUpdateBannerActionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

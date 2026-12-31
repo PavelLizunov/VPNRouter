@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using AndroidQuickAdd = VPNRouter.Android.AndroidQuickAdd;
 using AndroidSubscriptionRefresh = VPNRouter.Android.AndroidSubscriptionRefresh;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
@@ -86,6 +87,26 @@ public sealed class TurnRelayUriParserTests : IDisposable
         Assert.Equal(pair[0].OutboundId, pair[1].DetourVia);
         Assert.Null(ServerUriParser.ParseTurnRelayPair(
             $"{hop}\n{exit.Replace("detour=turnrelay-relay-1", "detour=other", StringComparison.Ordinal)}", out _));
+    }
+
+    [Fact]
+    public void QuickAddStoresOneSharedHopAndRejectsAnAmbiguousReplacement()
+    {
+        var exit = $"vless://{Guid.NewGuid()}@exit.invalid:443?security=none&outbound=exit-1&detour=turnrelay-relay-1#Exit";
+        var second = exit.Replace("exit.invalid", "second.invalid").Replace("exit-1", "exit-2");
+        var feeds = new List<SubscriptionEntry>();
+        AndroidQuickAdd Add(string text) =>
+            Assert.IsType<AndroidQuickAdd>(AndroidQuickAdd.Parse(text, out _));
+        Assert.Null(AndroidQuickAdd.Parse(exit, out _));
+        Assert.Null(Add($"{Link()}\n{exit}").AddTo(feeds, out _));
+        Assert.Null(Add($"{second}\n{Link()}").AddTo(feeds, out _));
+        Assert.Equal(AndroidQuickAdd.Error.Duplicate, Add($"{exit}\n{Link()}").AddTo(feeds, out _));
+        var other = Link(overrides: new() { ["server"] = "203.0.113.42" });
+        Assert.Equal(AndroidQuickAdd.Error.ConflictingHop, Add($"{exit}\n{other}").AddTo(feeds, out _));
+        var manual = Assert.Single(feeds);
+        Assert.Equal(3, manual.Servers.Count);
+        Assert.Single(manual.Servers, row => row.IsTurnRelay);
+        Assert.Equal(2, AndroidSubscriptionRefresh.EnabledFeedExits(feeds).Count());
     }
 
     [Fact]

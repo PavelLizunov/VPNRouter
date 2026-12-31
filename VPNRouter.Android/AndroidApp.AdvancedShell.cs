@@ -47,8 +47,8 @@ public partial class AndroidApp
     private Border? _advTabStripBorder;
     private bool _advNavCompact;
 
-    // A tab page is never laid out lower than this. Below it (landscape, small phones, an open keyboard) the page scrolls
-    // as a whole instead of squeezing its lists to nothing and drawing rows over each other.
+    // Give fixed-layout pages enough room to scroll as a whole on small screens.
+    // Subscriptions and Applications manage their own content height.
     private const double AdvMinPageHeight = 520;
     // Below this shell height (landscape) the navigation bar puts the label next to the icon and gets 20 dp lower.
     private const double AdvCompactNavBelow = 600;
@@ -125,7 +125,13 @@ public partial class AndroidApp
         if (h <= 0) return;
         foreach (var (tab, page) in _advShellTabContent)
             if (page is ScrollViewer { Content: Control content })
-                content.Height = tab == AdvancedTab.Subscribe ? double.NaN : Math.Max(h, AdvMinPageHeight);
+                content.Height = tab switch
+                {
+                    AdvancedTab.Subscribe => double.NaN,
+                    // This page scrolls its options and its list separately, keeping Done in view.
+                    AdvancedTab.Applications => Math.Max(h, 220),
+                    _ => Math.Max(h, AdvMinPageHeight),
+                };
         // When the keyboard makes the page scroll, keep the field being typed into in view.
         var host = _advShellContentHost;
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>

@@ -226,9 +226,25 @@ public static partial class Strings
         ? "Сохранено. Нажмите «Подключить»."
         : "Saved. Tap Connect.";
 
+    internal static string AndroidQuickAddDuplicate => Ru
+        ? "Эта ссылка уже сохранена."
+        : "This link is already saved.";
+
+    internal static string AndroidQuickAddDisabled => Ru
+        ? "Список отключён. Включите его в разделе «Подписки»."
+        : "This list is disabled. Enable it in Subscriptions.";
+
+    internal static string AndroidQuickAddConflict => Ru
+        ? "Идентификатор узла уже занят другим сервером."
+        : "Another server already uses this outbound ID.";
+
+    internal static string AndroidQuickAddPending => Ru
+        ? "Подписка сохранена. Загрузить серверы не удалось. Попробуйте обновить список позже."
+        : "Subscription saved. Could not load servers. Try refreshing the list later.";
+
     public static string CcSaveStatusInvalid => Ru
-        ? "JSON некорректен — сохраняю как есть, но sing-box может его отвергнуть."
-        : "JSON is invalid — saving as-is, but sing-box may reject it.";
+        ? "Ошибка в JSON. Настройки не изменены."
+        : "Invalid JSON. Your settings are unchanged.";
 
     public static string AutostartZapretNotPorted => Ru
         ? "Zapret пока не портирован на Android"

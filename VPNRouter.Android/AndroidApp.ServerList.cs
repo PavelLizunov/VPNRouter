@@ -562,6 +562,15 @@ public partial class AndroidApp
         }
 
         var (isValid, errors) = VPNRouter.Core.Services.CustomConfigInjector.Validate(raw);
+        if (!isValid)
+        {
+            _srvCustomJsonStatus.Text = string.Format(
+                Localization.CcSaveStatusInvalid + " ({0})",
+                string.Join("; ", errors));
+            _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
+            SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
+            return;
+        }
         try { AndroidStorage.SaveCustomProfile(raw); }
         catch (Exception)
         {
@@ -573,15 +582,6 @@ public partial class AndroidApp
         RefreshConfigModeUiFromStorage();
         UpdateConfigSummary();
 
-        if (!isValid)
-        {
-            _srvCustomJsonStatus.Text = string.Format(
-                Localization.CcSaveStatusInvalid + " ({0})",
-                string.Join("; ", errors));
-            _srvCustomJsonStatus.Foreground = GetBrush("WarningFgBrush");
-            SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleAlert);
-            return;
-        }
         _srvCustomJsonStatus.Text = Localization.CcSaveStatusOk;
         _srvCustomJsonStatus.Foreground = GetBrush("SuccessFgBrush");
         SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleCheck);

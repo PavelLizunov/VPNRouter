@@ -4,14 +4,21 @@ using VPNRouter.Core.Services;
 namespace VPNRouter.Android;
 
 /// <summary>
-/// Reads the system font scale once and applies the shared type scale. The value is read when the UI is first built,
-/// so a change of the system setting takes effect after the app is restarted.
+/// Use the same system scale for existing controls and newly constructed pages.
 /// </summary>
 internal static class UiScale
 {
     private static double? _systemFontScale;
 
     private static double SystemFontScale => _systemFontScale ??= Read();
+
+    internal static void Refresh(Avalonia.Controls.Control root)
+    {
+        var previous = SystemFontScale;
+        var current = Read();
+        _systemFontScale = current;
+        AndroidTextScale.Apply(root, previous, current);
+    }
 
     internal static double Fs(double sourceSize) => UiTypeScale.FontSize(sourceSize, SystemFontScale);
 

@@ -238,7 +238,7 @@ public class StatusCard : UserControl
         if (!IsOn && !IsWarn && IsError) _badgeGlyph.Foreground = Brushes.White;
         else BindBrush(_badgeGlyph, IconView.ForegroundProperty, IsOn ? "SuccessOnSolidBrush" :
             IsWarn ? "WarningActionOnSolidBrush" : "TextSecondaryBrush");
-        AutomationProperties.SetName(_ringHost, IsOn ? VPNRouter.Android.Localization.ButtonDisconnect : VPNRouter.Android.Localization.ButtonConnect);
+        RefreshActionName();
 
         _spinner.IsVisible = connecting;
         if (connecting) StartSpin();
@@ -247,6 +247,9 @@ public class StatusCard : UserControl
         if (IsOn && !_wasOn && _attached) Settle();
         _wasOn = IsOn;
     }
+
+    internal void RefreshActionName() => AutomationProperties.SetName(_ringHost,
+        IsOn ? VPNRouter.Android.Localization.ButtonDisconnect : VPNRouter.Android.Localization.ButtonConnect);
 
     private void ApplyEmblem()
     {

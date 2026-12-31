@@ -253,56 +253,63 @@ public static partial class CustomConfigInjector
     {
         var errors = new List<string>();
 
-        JsonObject? config;
+        JsonObject config;
         try
         {
-            config = JsonNode.Parse(rawJson) as JsonObject;
-            if (config == null)
+            var options = new JsonDocumentOptions { AllowDuplicateProperties = false };
+            if (JsonNode.Parse(rawJson, documentOptions: options) is not JsonObject root)
+                return (false, ["Invalid JSON: root must be a JSON object"]);
+            config = root;
+        }
+        catch (JsonException)
+        {
+            return (false, ["Invalid JSON: check the syntax and duplicate properties"]);
+        }
+
+        // Check the shape before inspecting nested options. A scalar or a null
+        // item is not a proxy, and must never make an invalid profile eligible.
+        var tags = new HashSet<string>(StringComparer.Ordinal);
+        bool hasWireGuardEndpoint = false;
+        bool hasProxy = false;
+        foreach (var section in new[] { "endpoints", "outbounds" })
+        {
+            if (!config.TryGetPropertyValue(section, out var node)) continue;
+            if (node is not JsonArray entries)
             {
-                errors.Add("Invalid JSON: root must be a JSON object");
-                return (false, errors);
+                errors.Add($"'{section}' must be an array");
+                continue;
+            }
+            foreach (var item in entries)
+            {
+                if (item is not JsonObject entry || entry["type"] is not JsonValue kind ||
+                    !kind.TryGetValue<string>(out var type) || string.IsNullOrWhiteSpace(type))
+                {
+                    errors.Add($"Each '{section}' entry must be an object with a nonempty string type");
+                    continue;
+                }
+                if (entry.TryGetPropertyValue("tag", out var tagNode))
+                {
+                    if (tagNode is not JsonValue value || !value.TryGetValue<string>(out var tag))
+                        errors.Add($"Each '{section}' tag must be a string");
+                    else if (!string.IsNullOrEmpty(tag) && !tags.Add(tag))
+                        errors.Add("Duplicate outbound tag in outbounds or endpoints");
+                }
+                if (section == "endpoints")
+                    hasWireGuardEndpoint |= type == "wireguard";
+                else
+                {
+                    if (entry["transport"] is not (null or JsonObject))
+                        errors.Add("Outbound transport must be an object");
+                    hasProxy |= type is not ("direct" or "block" or "dns");
+                }
             }
         }
-        catch (JsonException ex)
-        {
-            errors.Add($"Invalid JSON: {ex.Message}");
-            return (false, errors);
-        }
-
+        if (errors.Count != 0) return (false, errors);
         errors.AddRange(CheckForkFeatureSupport(config));
-
-        var hasWireGuardEndpoint = config["endpoints"] is JsonArray eps
-            && eps.OfType<JsonObject>().Any(e => StjNodeHelpers.AsString(e["type"]) == "wireguard");
-
-        var outbounds = config["outbounds"] as JsonArray;
-        if (outbounds == null || outbounds.Count == 0)
-        {
-            if (!hasWireGuardEndpoint)
-                errors.Add("No 'outbounds' array in config");
-            return (errors.Count == 0, errors);
-        }
-
-        var hasProxy = outbounds.Any(o =>
-        {
-            var type = StjNodeHelpers.AsString(o?["type"]);
-            return type != "direct" && type != "block" && type != "dns";
-        });
         if (!hasProxy && !hasWireGuardEndpoint)
-            errors.Add("No proxy outbound found (all outbounds are direct/block/dns)");
-
-        var tagCounts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var o in outbounds)
-        {
-            var tag = StjNodeHelpers.AsString(o?["tag"]);
-            if (string.IsNullOrEmpty(tag)) continue;
-            tagCounts[tag] = tagCounts.TryGetValue(tag, out var count) ? count + 1 : 1;
-        }
-        foreach (var (tag, count) in tagCounts)
-        {
-            if (count > 1)
-                errors.Add($"Duplicate outbound tag '{tag}' ({count} outbounds) — sing-box rejects duplicate outbound tags");
-        }
-
+            errors.Add(config["outbounds"] is JsonArray { Count: > 0 }
+                ? "No proxy outbound found (all outbounds are direct/block/dns)"
+                : "No 'outbounds' array in config");
         return (errors.Count == 0, errors);
     }
 
