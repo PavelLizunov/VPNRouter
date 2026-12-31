@@ -228,6 +228,13 @@ jobs:
           prefix="VPNRouter-v${{ steps.version.outputs.version }}-linux"
           deb="./$prefix-amd64.deb"
           dpkg-deb --field "$deb" Depends | grep -w libcap2-bin
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          stat -c '%n %u:%g %a' / /opt
+          owner=$(stat -c '%u:%g' /opt)
+          mode=$(stat -c '%a' /opt)
+          trap 'sudo chown "$owner" /opt; sudo chmod "$mode" /opt' EXIT
+          sudo chown 0:0 /opt
+          sudo chmod 0755 /opt
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends xvfb xauth xdotool "$deb"
           setcap -v cap_net_admin,cap_net_bind_service=+eip /opt/vpnrouter/sing-box

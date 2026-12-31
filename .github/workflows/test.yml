@@ -61,10 +61,18 @@ jobs:
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
+          # Hosted images share /opt with writable tool caches. Preserve its
+          # metadata and model a regular system installation for this step.
+          stat -c '%n %u:%g %a' / /opt
+          owner=$(stat -c '%u:%g' /opt)
+          mode=$(stat -c '%a' /opt)
           sudo mkdir /opt/vpnrouter
-          trap 'sudo rm -f /opt/vpnrouter/sing-box; sudo rmdir /opt/vpnrouter' EXIT
+          trap 'sudo rm -f /opt/vpnrouter/sing-box; sudo rmdir /opt/vpnrouter; sudo chown "$owner" /opt; sudo chmod "$mode" /opt' EXIT
+          sudo chown 0:0 /opt /opt/vpnrouter
+          sudo chmod 0755 /opt /opt/vpnrouter
           sudo install -o root -g root -m 0755 "$VPNROUTER_TEST_VERIFIER_RUNTIME" /opt/vpnrouter/sing-box
           sudo setcap cap_net_admin,cap_net_bind_service=+eip /opt/vpnrouter/sing-box
+          stat -c '%n %u:%g %a %h' / /opt /opt/vpnrouter /opt/vpnrouter/sing-box
           export VPNROUTER_TEST_PACKAGED_HOST="$PWD/VPNRouter.App/bin/Release/net10.0/VPNRouter.App.dll"
           export VPNROUTER_TEST_DOTNET="$(command -v dotnet)"
           test -f "$VPNROUTER_TEST_PACKAGED_HOST"

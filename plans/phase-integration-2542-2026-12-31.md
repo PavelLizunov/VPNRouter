@@ -172,3 +172,8 @@ installing the fixture. The new menu exposes one copy of each action.
 In both languages Back from Reports left the app. A rejected camera
 request dismissed a typed draft. The ring retained its English name after
 the language change. No VPN permissions or reporting consent were granted.
+
+The new hosted package smoke test at da68a68c failed its initial runtime
+trust assertion. Report each directory's numeric metadata, establish the
+normal root-owned /opt permissions for the duration of hosted test steps,
+and restore the previous metadata on exit. Keep the product checks intact.

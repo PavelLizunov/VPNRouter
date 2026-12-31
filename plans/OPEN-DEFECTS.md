@@ -18,6 +18,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P1** - 2026-12-31. LINUX-2542-HOSTED-ROOT. The new installed package fixture on run 52974768647 failed the trust check before launch. Inspect the hosted directory chain and model a protected installation root for both CI smoke tests without weakening production trust. [Integration](phase-integration-2542-2026-12-31.md), #900.
 - [ ] **P1** - 2026-12-31. LINUX-2542-PROTECTED-CHILD. Re-review of 735918c8 found that a desktop with restricted /proc access may be unable to publish its exact packaged child or even request an elevated stop. Do not treat command-line arguments alone as ownership. Retain the launch PID and verify parent, start time, tunnel arguments and the executable when readable. Recheck the real image before any privileged signal. [Integration](phase-integration-2542-2026-12-31.md), #900.
 - [ ] **P2** - 2026-12-31. LINUX-2542-CALLER. The portable updater also invokes the signal helper directly, without sudo or pkexec. Check invoking UID only when elevated and exercise the real elevated helper on an isolated CI child. [Integration](phase-integration-2542-2026-12-31.md), #900.
 - [ ] **P1** - 2026-12-31. UI-2542-PICKER-ORDER. The subscription picker rebuilds groups under a stationary mouse. Four of four Linux trials selected the wrong server after a reversal or insertion. Protect both filtered and grouped results while keeping keyboard selection and deliberate clicks. [Integration](phase-integration-2542-2026-12-31.md).
