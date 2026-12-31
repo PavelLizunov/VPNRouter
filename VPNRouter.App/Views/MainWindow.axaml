@@ -701,7 +701,7 @@
 
                                                 <Border Classes="menu-divider"/>
 
-                                                <Expander Header="{Binding L_SmpMenuDiagnosticsSection}" HorizontalAlignment="Stretch">
+                                                <Expander Name="MenuDiagnosticsSection" Header="{Binding L_SmpMenuDiagnosticsSection}" HorizontalAlignment="Stretch">
                                                     <StackPanel>
 
                                                 <Button Classes="menu-item icon-label"

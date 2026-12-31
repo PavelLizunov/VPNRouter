@@ -22,8 +22,8 @@ Use current XAML and bindings as the source of truth; retain all commands and au
 
 ## Verification
 
-1. Build: PENDING; GitHub CI at the PR head, no workstation build.
-2. Tests: PENDING; new narrow/default headless captures and focused UI/ViewModel tests in CI.
+1. Build: PASS on initial PR CI for App/tests; recheck after follow-up commit. No workstation build.
+2. Tests: FAIL on first CI for four report/probe keyboard-flow cases: the new diagnostics section is collapsed by default. Tests now open the section as a user would before invoking the command; rerun pending. New headless captures at 380/520 px.
 3. Docs: PASS for scope and tracking; screenshots are not added to the repository.
 4. Review: PENDING; independent review not yet run, inspect CI feedback.
 5. UI: PENDING headless screenshot CI; live Windows server hover requires authorized WINBRAT session and a sanitized fixture, not a real user subscription.
@@ -33,6 +33,6 @@ Use current XAML and bindings as the source of truth; retain all commands and au
 
 - Status: PARTIAL pending exact-SHA CI and Windows hover confirmation.
 - Changed files: desktop Simple, subscription picker/page, main window shell, headless page captures, defect ledger.
-- Verified now: all touched AXAML parses as XML; diff has no whitespace errors; commands/IDs retained in source.
+- Verified now: all touched AXAML parses as XML; diff has no whitespace errors; commands/IDs retained in source. CI exposed four old direct-menu-control tests that require a section-expansion step and was corrected in the test flow.
 - Unverified: actual rendered menu/tab/subscription layout and exact empty-tooltip origin. Headless captures will be reviewed after CI.
 - Follow-up: inspect the selected-server tooltip under a sanitized fixture on the approved Windows worker before marking the user's popup fixed. Do not release based on this static assessment.
