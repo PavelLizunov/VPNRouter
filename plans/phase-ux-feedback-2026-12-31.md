@@ -23,16 +23,16 @@ Use current XAML and bindings as the source of truth; retain all commands and au
 ## Verification
 
 1. Build: PASS on initial PR CI for App/tests; recheck after follow-up commit. No workstation build.
-2. Tests: FAIL on first CI for four report/probe keyboard-flow cases: the new diagnostics section is collapsed by default. Tests now open the section as a user would before invoking the command; rerun pending. New headless captures at 380/520 px.
+2. Tests: PASS at 9cc1bbe after correcting four menu-action tests to expand the new section. The new screenshot test was excluded by the CI filter and is now added to the screenshot step; recheck pending.
 3. Docs: PASS for scope and tracking; screenshots are not added to the repository.
 4. Review: PENDING; independent review not yet run, inspect CI feedback.
-5. UI: PENDING headless screenshot CI; live Windows server hover requires authorized WINBRAT session and a sanitized fixture, not a real user subscription.
+5. UI: PENDING headless screenshot CI after workflow inclusion; live Windows server hover requires authorized WINBRAT session and a sanitized fixture, not a real user subscription.
 6. Characterization: N/A; no mechanical split.
 
 ## Outcome
 
 - Status: PARTIAL pending exact-SHA CI and Windows hover confirmation.
 - Changed files: desktop Simple, subscription picker/page, main window shell, headless page captures, defect ledger.
-- Verified now: all touched AXAML parses as XML; diff has no whitespace errors; commands/IDs retained in source. CI exposed four old direct-menu-control tests that require a section-expansion step and was corrected in the test flow.
+- Verified now: all touched AXAML parses as XML; diff has no whitespace errors; commands/IDs retained in source. CI at 9cc1bbe passed all 11 checks after correcting four old direct-menu-control tests. Headless screenshots for this PR were not exercised until the CI filter was extended.
 - Unverified: actual rendered menu/tab/subscription layout and exact empty-tooltip origin. Headless captures will be reviewed after CI.
 - Follow-up: inspect the selected-server tooltip under a sanitized fixture on the approved Windows worker before marking the user's popup fixed. Do not release based on this static assessment.
