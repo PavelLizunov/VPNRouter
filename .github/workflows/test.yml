@@ -74,6 +74,7 @@ jobs:
             VPNRouter.Tests/screenshots/network-super-strict-ru-*.png
             VPNRouter.Tests/screenshots/simple-clean-*.png
             VPNRouter.Tests/screenshots/subscribe-compact-*.png
+            VPNRouter.Tests/screenshots/advanced-tabs-*.png
           if-no-files-found: error
           retention-days: 14
 

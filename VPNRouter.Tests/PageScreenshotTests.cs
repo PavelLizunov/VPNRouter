@@ -1,5 +1,6 @@
 using Avalonia.Headless.XUnit;
 using VPNRouter.App.ViewModels;
+using VPNRouter.App.Views;
 using VPNRouter.App.Views.Pages;
 using VPNRouter.Core.Models;
 using VPNRouter.Tests.Fakes;
@@ -23,6 +24,19 @@ public class PageScreenshotTests
                 $"simple-clean-{width}", width: width, height: 720, appBackground: true);
             ScreenshotHelper.CapturePage(new SubscribePage { DataContext = vm },
                 $"subscribe-compact-{width}", width: width, height: 720, appBackground: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public void DesktopAdvancedTabs_StayNamedInNarrowWindow()
+    {
+        foreach (var width in new[] { 380, 520 })
+        {
+            using var vm = GetVm();
+            vm.SetLanguageRussianCommand.Execute(null);
+            vm.IsSimpleMode = false;
+            ScreenshotHelper.Capture(new MainWindow { DataContext = vm, Width = width, Height = 720 },
+                $"advanced-tabs-{width}");
         }
     }
 
