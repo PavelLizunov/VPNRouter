@@ -103,8 +103,10 @@ jobs:
             "$VPNROUTER_TEST_VERIFIER_RUNTIME" "$RUNNER_TEMP/strict-generated.json"
 
       - name: Capture routing settings and desktop navigation with isolated data
+        id: desktop_captures
         run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~PageScreenshotTests"
       - name: Upload isolated desktop screenshots
+        if: success() || (failure() && steps.desktop_captures.outcome == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: routing-settings-${{ github.sha }}

@@ -18,7 +18,7 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
-- [ ] **P1** - 2026-12-31. UI-2542-PUBLIC-FIXTURE. The first public page test expected a visible result list while its input was empty. Populate an isolated fake search result before asserting its size. The empty hint also clips at 380 by 520. [Integration](phase-integration-2542-2026-12-31.md).
+- [ ] **P1** - 2026-12-31. UI-2542-PUBLIC-FIXTURE. The first public page test expected a visible result list while its input was empty. Populate an isolated fake search result before asserting its size. The empty hint also clips at 380 by 520. Run 52983891365 rejected the fixed minimum line height on Linux. Check the actual rendered text bounds on each platform. [Integration](phase-integration-2542-2026-12-31.md).
 - [ ] **P1** - 2026-12-31. UI-2542-PICKER-REDRAW. On WINBRAT d512921a the grouped list accepted the replacement row on one stationary click. The case passed in isolation and on Linux. Preserve the last physical pixel during a redraw and repeat the combined Windows suite. [Integration](phase-integration-2542-2026-12-31.md).
 - [ ] **P2** - 2026-12-31. ANDROID-2542-SEGMENTS. The API 36 lab with 320 dp width and double-size text clips both Home routing labels. Make both options readable without reducing the chosen text size. [Integration](phase-integration-2542-2026-12-31.md).
 

@@ -172,7 +172,10 @@ public partial class PageScreenshotTests
             options.ScrollToEnd();
             CaptureVisible(window, $"interaction-public-empty-{language}");
             var hint = page.FindControl<TextBlock>("PublicEmptyHint")!;
-            Assert.True(hint.IsEffectivelyVisible && hint.Bounds.Height > 12);
+            Assert.True(hint.IsEffectivelyVisible);
+            Assert.InRange(hint.TextLayout.Width, 1, hint.Bounds.Width + 1);
+            Assert.InRange(hint.TextLayout.Height, 1, hint.Bounds.Height + 1);
+            AssertInside(hint, page);
             await vm.FreeConfigsVm.RunSearchAsync((found, _, _, _) =>
             {
                 found.Add(new FreeConfigEntry
@@ -190,7 +193,8 @@ public partial class PageScreenshotTests
             AssertInside(apply, window);
             var results = page.FindControl<ListBox>("ConfigsList")!;
             Assert.Single(results.Items);
-            Assert.True(results.IsEffectivelyVisible && results.Bounds.Height >= 22);
+            Assert.True(results.IsEffectivelyVisible);
+            Assert.InRange(results.Bounds.Height, 22, page.Bounds.Height);
             AssertInside(results, window);
             var point = filter.TranslatePoint(new Point(filter.Bounds.Width * 0.6, filter.Bounds.Height / 2), window)!.Value;
             var previous = vm.FreeConfigsVm.ExcludeRu;

@@ -266,3 +266,14 @@ without errors. Of 174 focused cases 171 passed. Besides the two empty
 fixtures, the grouped stationary press selected a replacement once.
 All four picker cases passed alone. Use physical pixels and retain hover
 through temporary visual removal, then repeat combined scenarios.
+
+WINBRAT checked out 4cd26489. Its Release log confirmed zero errors
+after a transport interruption. Two consecutive runs passed all 174
+focused tests, including the combined picker and consent cases. Preflight
+for the build and repeats on eight CPUs, SDK 10.0.404, no concurrent
+jobs: load 2/0/0 percent, available RAM 9,252/9,233/9,235 MiB, swap used
+427 MiB, disk 12.0/10.7/10.7 GiB. Inspected both public states, warning
+actions, Reports, Home and the last wizard step. The worker was cleaned
+and released. Linux 52983891365 failed the new hard-coded font height
+for both languages. Compare actual glyph layout to available bounds, as
+in the existing Simple tests, and retain isolated captures on failure.
