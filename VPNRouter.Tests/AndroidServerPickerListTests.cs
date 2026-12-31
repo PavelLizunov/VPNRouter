@@ -8,6 +8,7 @@ using VPNRouter.Core.Models;
 
 namespace VPNRouter.Tests;
 
+[Trait("Category", "UI")]
 public sealed class AndroidServerPickerListTests
 {
     [AvaloniaFact]

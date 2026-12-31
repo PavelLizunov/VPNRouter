@@ -3,6 +3,7 @@ using VPNRouter.Core.Services.UpdateSources;
 
 namespace VPNRouter.Tests;
 
+[Trait("Category", "Unit")]
 public sealed class AndroidUpdateSessionTests
 {
     private static readonly UpdateSourceInfo Experimental = new("2.51.4-r1", string.Empty,

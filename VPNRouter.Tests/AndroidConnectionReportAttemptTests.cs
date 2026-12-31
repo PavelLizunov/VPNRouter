@@ -15,6 +15,7 @@ using Xunit;
 
 namespace VPNRouter.Tests;
 
+[Trait("Category", "Unit")]
 public sealed class AndroidConnectionReportAttemptTests
 {
     private const string FeedUrl = "https://ninitux.com/sub/test-only";

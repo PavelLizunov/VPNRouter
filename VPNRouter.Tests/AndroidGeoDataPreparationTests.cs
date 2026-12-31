@@ -6,6 +6,7 @@ using Xunit;
 
 namespace VPNRouter.Tests;
 
+[Trait("Category", "Unit")]
 public class AndroidGeoDataPreparationTests
 {
     [Theory]

@@ -108,7 +108,9 @@ For Debian package updates, use APT. If you installed the `.deb` directly withou
 
 ## Requirements
 
-[Release checks for 2.54.1](../../plans/phase-stable-2541-2026-12-30.md#release-results)
+[Release checks for 2.54.2](../../plans/phase-integration-2542-2026-12-31.md#release-results)
+cover the four platforms and the Windows 11 update paths. The earlier
+[2.54.1 compatibility checks](../../plans/phase-stable-2541-2026-12-30.md#release-results)
 distinguish tested systems from package targets. Windows 10 build 17763
 passed updates and tunnel checks. All three Linux packages launched on
 Ubuntu 22.04. The Android 6 launch test used an x86_64 emulator. The macOS

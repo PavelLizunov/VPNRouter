@@ -56,15 +56,15 @@ package. Fail closed on unsafe ownership, links and capability errors.
    The lead owns the subsequent UI review. No independent sign-off is
    claimed for the final revision.
 5. UI - isolated desktop captures and a dedicated Android emulator are
-   covered below. Check the published Windows build on WINBRAT.
+   covered below. Verify published Windows builds on the selected guest.
 6. Characterization - no mechanical split. Rule enumeration was measured
    against the accepted baseline and resource cleanup checked.
 
 ## Outcome
 
 Base CI passed all 15 checks. PR #900 merged after 19 green checks.
-PR #901 covers the remaining desktop and Android flows. The last public
-stable before this work was v2.54.1. Publication evidence follows verification.
+PRs #901 and #902 merged after the interface and Android checks below.
+The previous public stable was v2.54.1. See the [release results](#release-results).
 
 ## Integration review
 
@@ -622,3 +622,223 @@ minimum list height plus fixed controls. Exercise opening, scrolling,
 keyboard focus, closing and resizing with isolated data. On short
 displays give the editor the space normally shared with the list and
 keep the close button in view. Leave the normal combined view intact.
+
+### Accepted follow-up and release checks
+
+PR #902 merged as bab96bfe. The accepted commit and the tested merge
+d8630527 share the tree of 72c1ad68. All 17 head and 13 main checks
+passed. The lead reviewed the final interface changes without a separate
+independent review.
+
+Run 53034852257, artifact 18359585150, supplied the x86_64 APK with
+SHA-256 b95b79103732f9cd396386f4311e04e4b4424269a4cc15643839752004397186.
+CI signs these lab APKs with ephemeral test certificates. The isolated
+API 36 lab was reset between incompatible builds. The host had 32 CPUs,
+load 3.00, 43,605 MiB available RAM, 3,251 MiB swap used, 298 GiB free
+disk, platform tools 37.0.3 and no competing build.
+
+Back preserved the DNS strategy, then returned Home. At the normal font
+size the manual and subscription prompts named the correct rows. Cancel
+preserved the manual server across relaunch at font scales 1 and 3.2.
+The title fit without broken words. Confirming reset kept both lists
+after restart. Deleting the first manual row left only the subscription.
+After adding a manual server again, deleting the subscription kept that
+server after restart. A failed subscription stayed available to retry.
+The lab remained disconnected and the final font scale was 1.0.
+These were emulator and accessibility-tree checks. Physical TalkBack and
+an ARM64 installation are separate scenarios.
+
+Run 53036779432 used SDK 10.0.405, allowed by global.json. Linux had
+four CPUs, load 0.06, 14 GiB available RAM, no swap use or other build
+and 87,558 MiB free disk. The Release build passed along with 6,388
+general and six isolated tests. There were 135 skips, three separate
+packaged-process tests and 23 passing desktop capture tests. Compared
+with PR artifact 18359570097, 35 of 46 captures matched byte for byte.
+The other 11 pairs differed in shading or the rotation of a chevron.
+No text or control moved. Four hosted Windows workers built the Release configuration
+and passed 141 report, 210 archive, 51 reload and 6,168 other cases with
+58 skips. They had four CPUs, load 1 to 4 percent, at least 13,966,516
+KiB free RAM, 225,073 MiB free disk and zero pagefile usage.
+
+Published packages were tested in the Windows 11 guest selected for
+this release. The earlier WINBRAT checks above cover development builds.
+The release checks below identify the actual test platforms.
+
+The private inventory was checked against the original list of routes.
+It retains 124 states and 35 sequences across the desktop app, the separate
+Omarchy panel and Android. Of those, 113 have at least one frame. Six
+system or external states have only code-level evidence and five entries
+are hidden. The 1,361 distinct images decode. The report has 1,440 frame
+references. Ten states were rechecked with 35 images including a separate
+subscription prompt and the reset dialog in both orientations. The source
+set mixes builds and simulated providers.
+Network checks ran separately. The public report omits images, test-only
+identifiers and private URLs.
+
+For the r2 build the Mac mini had 10 CPUs, load 1.09, 63 percent
+free memory, 1,140 MiB swap used, 6,450 MiB free on the build volume,
+.NET 10.0.404, macOS SDK 26.5 and no competing build jobs.
+
+On the Android 16 test emulator, rotation to 2400 x 1080 kept the
+reset warning and both actions visible at font scale 1.0. At 3.2 the
+title, first line and Cancel were visible. Scrolling exposed Delete
+while Cancel stayed in place. Cancelling preserved the synthetic server
+in both runs and after relaunch. Font scale 1.0 and 1080 x 2400 portrait
+were verified after this check. No traffic was routed on the emulator.
+
+## Final release handoff
+
+Branch dsh/release-2542-handoff-20270101 updates the source version
+after the stable checks. Both r2 and stable use the unchanged tree at
+`bab96bfe8a7c74d94ff986efe9dcb1418f205d7b`. Official packages stamp the
+tag. The separate Arch build uses the source default, which RouterBackend.cs
+reports. Match the default to the exact stable stamp and verify the
+follow-up in CI. Update the release summary, README links, installation
+notes and build examples. Revert this follow-up through a checked PR
+if needed. Leave the published tags and the separate Omarchy channel
+untouched.
+
+The release checklist also found the existing ANDROID-TEST-CATEGORIES
+issue in 21 of 25 Android test files at bab96bfe. Add only the class
+category to the affected tests. The three Avalonia interaction fixtures
+use UI. The other 18 use Unit for host-side logic with isolated inputs.
+Keep test cases, assertions, the CI selection rules and the methodology
+checker intact. Compare each file with the base after removing its new
+attribute. Recheck all 25 categories and the full methodology report,
+then confirm test discovery and results on the PR. This metadata can be
+reverted without affecting installed packages or the published release.
+
+The handoff matched the release stamp byte for byte. All 25 Android
+classes have one category each, 22 Unit and three UI. Removing only each
+new attribute recovered the base files byte for byte. The test selector
+uses fully qualified names. The unmodified methodology check dropped
+from 21 failures to zero. Its two warnings concern the age of the Android
+methodology document. The defect check found no open P0 or P1 entries.
+The PR records the CI result for the follow-up revision separately.
+
+The private report links each of the ten rechecked entries back to its
+original review and vice versa. A 17-page supplement includes 35 distinct
+images and a separate assessment against the five criteria for each
+rechecked screen. The eight-page Windows supplement compares seven
+screens in r2 and stable. All 1,368 entries in the offline archive matched
+their source files. Layout checks covered the main report at six widths
+from 320 to 1,440 CSS pixels, the first supplement at seven widths from
+320 to 1,330 and the Windows measurements at six widths from 320 to 1,330
+with the details open and closed.
+
+## Release results
+
+- [v2.54.2-r1](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.2-r1) at `dc15d3b0a3b3902180ddb6a90101d733e24018c3`, release 505697166, published 2026-12-31T18:47:46Z.
+- [v2.54.2-r2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.2-r2) at `bab96bfe8a7c74d94ff986efe9dcb1418f205d7b`, release 505831398, published 2026-12-31T22:38:04Z.
+- [v2.54.2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.2) at `bab96bfe8a7c74d94ff986efe9dcb1418f205d7b`, release 505911950, published 2026-12-31T23:17:39Z.
+
+| Check | r1 | r2 | 2.54.2 |
+| --- | --- | --- | --- |
+| Linux | [53015699600](https://github.com/PavelLizunov/VPNRouter/actions/runs/53015699600) | [53037578339](https://github.com/PavelLizunov/VPNRouter/actions/runs/53037578339) | [53051700047](https://github.com/PavelLizunov/VPNRouter/actions/runs/53051700047) |
+| macOS packages | [53016206819](https://github.com/PavelLizunov/VPNRouter/actions/runs/53016206819) | [53038007591](https://github.com/PavelLizunov/VPNRouter/actions/runs/53038007591) | [53051695631](https://github.com/PavelLizunov/VPNRouter/actions/runs/53051695631) |
+| Android | [53015707237](https://github.com/PavelLizunov/VPNRouter/actions/runs/53015707237) | [53037584110](https://github.com/PavelLizunov/VPNRouter/actions/runs/53037584110) | [53051703772](https://github.com/PavelLizunov/VPNRouter/actions/runs/53051703772) |
+| Android integration | [53015718677](https://github.com/PavelLizunov/VPNRouter/actions/runs/53015718677) | [53037594531](https://github.com/PavelLizunov/VPNRouter/actions/runs/53037594531) | [53051710557](https://github.com/PavelLizunov/VPNRouter/actions/runs/53051710557) |
+| Windows packages and update | [53015725309](https://github.com/PavelLizunov/VPNRouter/actions/runs/53015725309) | [53037600158](https://github.com/PavelLizunov/VPNRouter/actions/runs/53037600158) | [53051713927](https://github.com/PavelLizunov/VPNRouter/actions/runs/53051713927) |
+| Regression suite | [53015712225](https://github.com/PavelLizunov/VPNRouter/actions/runs/53015712225) | [53037589324](https://github.com/PavelLizunov/VPNRouter/actions/runs/53037589324) | [53051706933](https://github.com/PavelLizunov/VPNRouter/actions/runs/53051706933) |
+| Draft integrity | [53019524039](https://github.com/PavelLizunov/VPNRouter/actions/runs/53019524039) | [53039557711](https://github.com/PavelLizunov/VPNRouter/actions/runs/53039557711) | [53054016132](https://github.com/PavelLizunov/VPNRouter/actions/runs/53054016132) |
+| Published integrity | [53019805034](https://github.com/PavelLizunov/VPNRouter/actions/runs/53019805034) | [53049697675](https://github.com/PavelLizunov/VPNRouter/actions/runs/53049697675) | [53054282057](https://github.com/PavelLizunov/VPNRouter/actions/runs/53054282057) |
+| Pages and APT | [53019804899](https://github.com/PavelLizunov/VPNRouter/actions/runs/53019804899) | [53049697633](https://github.com/PavelLizunov/VPNRouter/actions/runs/53049697633) | [53054282091](https://github.com/PavelLizunov/VPNRouter/actions/runs/53054282091) |
+| Strict checks before / after | 15 / 17 | 15 / 17 | 15 / 17 |
+
+All 18 published files for each tag matched the draft and the nine
+downloaded packages matched their SHA-256 files. Both Windows ZIPs
+contained the True Split bundle and its verified driver manifest.
+The Android application ID and production signing certificate matched
+the expected values.
+The signed manifest version codes increased from 205400199 in 2.54.1
+through 205400201 and 205400202 to 205400299. A physical ARM64 upgrade
+remains untested.
+
+| Windows 11 on Omarchy | Deployed cycles | Update path | Updated cycles | Classified entries per pair | Final bounded log entries |
+| --- | --- | --- | --- | --- | --- |
+| v2.54.2-r1 | 2 | v2.54.1 to v2.54.2-r1 | 2 | 130 / 137 | 271 |
+| v2.54.2-r2 | 2 | v2.54.1 to v2.54.2-r2 | 2 | 129 / 139 | 544 |
+| v2.54.2 | 2 | v2.54.2-r2 to v2.54.2 | 2 | 129 / 139 | 817 |
+
+Each real update finished the helper, relaunched the requested version
+and consumed the receipt. All 12 cold cycles passed. Probes confirmed
+HTTPS and UDP at 20, 64, 512, 1200 and 1392 bytes through the tunnel.
+The cycle logs contained no lifecycle errors, unknown errors or fatal entries.
+The two-hour log windows can overlap and must not be added together.
+Cleanup removed the baseline downloads and left no active core or tunnel.
+
+The two signed APT indexes and Android landing pages selected 2.54.1
+during preview and 2.54.2 after the stable release. Homebrew notification
+[53054282083](https://github.com/PavelLizunov/VPNRouter/actions/runs/53054282083) triggered [tap run 53054296341](https://github.com/PavelLizunov/homebrew-vpnrouter/actions/runs/53054296341).
+The cask version and DMG digest matched. Windows and Linux packages
+are unsigned. The macOS app has no Developer ID signature or notarization.
+Keep the previous stable and copies of settings, profiles and subscriptions
+for recovery. The separate Omarchy release channel was not changed.
+
+### Release test environment
+
+For each tag the temporary verifier checked the guest identity, console
+and source revision before deployment or UI interaction. It checked
+the Mac screenshot test result for the same tag and commit, compared
+the public release inventory with the downloaded files and ran the
+Windows lifecycle checks. The guest had eight logical CPUs and ran PowerShell 5.1 and
+Git 2.56.1, with no build workloads. These runs used the owner-selected
+Windows 11 guest on Omarchy. The repository verifier still targets WINBRAT.
+
+| Tag | Guest CPU load | Free memory | Pagefile used | Free disk | Mac captures and tests |
+| --- | --- | --- | --- | --- | --- |
+| v2.54.2-r1 | 12% | 12958 MiB | 0 MiB | 10.88 GiB | 28 images, 17 tests |
+| v2.54.2-r2 | 2% | 12889 MiB | 0 MiB | 9.99 GiB | 46 images, 23 tests |
+| v2.54.2 | 2% | 12817 MiB | 0 MiB | 8.55 GiB | 46 images, 23 tests |
+
+Guest figures are the highest CPU and pagefile use and lowest free RAM
+and disk across preflight readings. The separate visual checks ran
+on the ten-core ARM Mac with SDK 10.0.404, macOS SDK 26.5 and no other
+build jobs. The two later capture runs used private storage on the
+external SSD. The stable macOS packages came from the hosted build.
+
+- v2.54.2-r1 had load 1.32, 63% free memory, 1140 MiB swap used and 6435 MiB free on the test volume.
+- v2.54.2-r2 had load 1.14, 62% free memory, 1140 MiB swap used and 214502 MiB free on the test volume.
+- v2.54.2 had load 1.35, 61% free memory, 1140 MiB swap used and 214501 MiB free on the test volume.
+
+On a 1280 by 800 display, the app opened at 520 by 713. In r2 and
+stable, the populated subscription form needed a scroll after expansion.
+The URL field and Add button moved from y=714 to y=632 relative to the
+window. The filter changed twice and returned to its original state.
+The update check showed the installed version. History opened and
+closed. Home returned to Connect. The report window and first wizard
+step opened from the menu. The close controls fit their own windows.
+Windows UI Automation reported the positions of selected controls. The
+test invoked the controls without capturing the live desktop, sending
+reports or changing provider data. Pointer input and screen-reader
+output remain untested on this guest.
+
+The guest was powered off after testing. All eight storage files,
+including the disk and UEFI variables, matched the pre-boot copy by
+SHA-256 after restoration. The temporary copies were removed.
+
+### Stable package checks
+
+The stable test counts matched main with SDK 10.0.405.
+Linux passed 6,388 general and six isolated tests, three packaged-process
+checks and 23 capture tests. There were 135 skips. The four Windows jobs
+passed 6,570 tests with 58 skips. The Windows update job verified file
+replacement and the install receipt. The Linux job launched all three
+desktop packages on Ubuntu 22.04. Both APT sites served the same
+70,398,930-byte Debian package as the GitHub release. The largest glibc
+symbol requirement observed across 18 files in the tarball was 2.27.
+
+The hosted Mac build passed the privileged helper checks. The Apple
+Silicon archive targets macOS 12. The executable minimum versions were
+checked separately from the launch target. Android 6 passed the launch
+check and Android 9 and 14 passed the split-tunnel leak tests in CI.
+The downloaded ARM64 APK verified with v1, v2 and v3 signatures and
+the pinned production certificate. Its frame bridge has 16 KiB segment
+alignment. The interaction checks above used a separate Android 16
+x86_64 emulator with a test certificate.
+
+On the Mac, 35 of the 46 stable test images were byte-identical to r2.
+The other 11 pairs differed in the shading of the controls or the angle
+of a disclosure arrow. All text and control positions stayed in place.
+These are images of isolated source fixtures. The version displayed in
+the installed application was checked separately on Windows 11.

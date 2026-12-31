@@ -4,6 +4,7 @@ using Recovery = VPNRouter.Android.AndroidLaunchRecovery.Action;
 
 namespace VPNRouter.Tests;
 
+[Trait("Category", "Unit")]
 public sealed class AndroidLaunchRecoveryTests : IDisposable
 {
     private readonly DirectoryInfo _files = Directory.CreateTempSubdirectory("vpnrouter-start-");

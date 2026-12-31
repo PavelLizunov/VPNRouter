@@ -6,6 +6,7 @@ using VPNRouter.Core.Services;
 
 namespace VPNRouter.Tests;
 
+[Trait("Category", "Unit")]
 public sealed class AndroidSimpleHomeSourcesTests
 {
     [Theory]

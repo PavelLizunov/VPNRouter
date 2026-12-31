@@ -5,6 +5,7 @@ using static VPNRouter.Android.AndroidSubscriptionRefresh;
 
 namespace VPNRouter.Tests;
 
+[Trait("Category", "Unit")]
 public sealed class AndroidTunnelRestoreTests
 {
     private static readonly JsonSerializerOptions Json = JsonSerializerOptions.Default;

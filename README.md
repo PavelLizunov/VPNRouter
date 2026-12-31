@@ -28,7 +28,7 @@
   <img src="https://img.shields.io/badge/platform-Win%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-lightgrey" alt="Platforms"/>
 </p>
 
-**[Stable v2.54.1](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.1)** speeds up desktop startup and server list updates. It keeps AmneziaWG profiles distinct when they share an address and port. This release also fixes startup on Android 6 and restores the macOS 12 target for the tunnel helper. [Compare release channels](CURRENT_STATE.md#releases).
+**[Stable v2.54.2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.2)** keeps server settings and update controls accessible in short desktop windows. On Android, you can review a link before connecting and cancel a reset even with large text. [Compare release channels](CURRENT_STATE.md#releases).
 
 ## Install
 

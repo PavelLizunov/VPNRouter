@@ -4,6 +4,7 @@ using VPNRouter.Core.Models;
 
 namespace VPNRouter.Tests;
 
+[Trait("Category", "Unit")]
 public sealed class AndroidProfileSummaryTests
 {
     [Fact]
