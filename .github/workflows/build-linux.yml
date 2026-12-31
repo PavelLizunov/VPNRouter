@@ -208,6 +208,7 @@ jobs:
           set -euo pipefail
           VER="${{ steps.version.outputs.version }}"
           STAGE="stage/VPNRouter"
+          umask 022
           mkdir -p "$STAGE"
           cp -R publish/linux-x64/. "$STAGE/"
           cp packaging/linux/VPNRouter.sh "$STAGE/VPNRouter.sh"
@@ -218,7 +219,7 @@ jobs:
               packaging/linux/README.txt > "$STAGE/README.txt"
           chmod -R u=rwX,go=rX -- "$STAGE"
           chmod 0755 "$STAGE/VPNRouter.sh" "$STAGE/VPNRouter.App" "$STAGE/sing-box"
-          ( cd stage && tar -czf "../VPNRouter-v${VER}-linux.tar.gz" VPNRouter )
+          ( cd stage && tar --numeric-owner --owner=0 --group=0 -czf "../VPNRouter-v${VER}-linux.tar.gz" VPNRouter )
           ls -lh "VPNRouter-v${VER}-linux.tar.gz"
 
       - name: Launch all three desktop packages on Ubuntu 22.04
@@ -234,6 +235,7 @@ jobs:
           test -x /usr/libexec/vpnrouter-update-helper
           /opt/vpnrouter/sing-box version > /dev/null
           smoke=$(mktemp -d)
+          tar --numeric-owner -tvzf "$prefix.tar.gz" | awk '$2 != "0/0" { bad = 1 } END { exit bad || !NR }'
           tar -xzf "$prefix.tar.gz" -C "$smoke"
           test -x "$smoke/VPNRouter/vpnrouter-update-helper"
           image="$PWD/$prefix-x86_64.AppImage"

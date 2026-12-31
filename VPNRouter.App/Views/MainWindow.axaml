@@ -141,7 +141,7 @@
 
         <!-- The three header chips are buttons (they open the VPN, Zapret and Telegram pages): a thin outline, a hand cursor and a hover/focus change say so. -->
         <Style Selector="Button.status-chip">
-            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="Padding" Value="5,2"/>
             <Setter Property="MinHeight" Value="20"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="BorderBrush" Value="{DynamicResource BorderStrongBrush}"/>
@@ -445,7 +445,7 @@
                                FontSize="14" FontWeight="Bold"
                                Foreground="{DynamicResource TextPrimaryBrush}"
                                TextTrimming="CharacterEllipsis"/>
-                    <StackPanel Orientation="Horizontal" Spacing="5">
+                    <WrapPanel Name="HeaderStatus" Orientation="Horizontal" ItemSpacing="4" LineSpacing="3">
                         <Button Command="{Binding NavigateToVpnCommand}"
                                 ToolTip.Tip="{Binding VpnBadgeTooltip}"
                                 Classes="status-chip"
@@ -528,7 +528,7 @@
                             <TextBlock Text="TG"
                                        Foreground="White"/>
                         </Button>
-                    </StackPanel>
+                    </WrapPanel>
                 </StackPanel>
 
                 <!-- Simple mode quick-add "+" right next to the overflow menu: add a subscription or server link in one click. -->

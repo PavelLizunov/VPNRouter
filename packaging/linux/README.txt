@@ -34,8 +34,9 @@ The installed directory and executable must remain owned by root.
 Manual installations under /opt/vpnrouter or /usr/local/vpnrouter
 require an administrator-approved update helper. The archive includes
 it. If a previous manual installation is missing the helper, extract the
-current archive as administrator into the same directory. Updates in
-your own writable directory do not need this helper.
+current archive as administrator into the same directory. Use
+--strip-components=1 when extracting directly into that directory.
+Updates in your own writable directory do not need this helper.
 
 tar.gz users: run setcap once to unlock passwordless mode —
 

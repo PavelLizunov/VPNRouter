@@ -145,7 +145,7 @@ public partial class VpnEngine : IDisposable
         // A disconnected guard has no dial permissions. Only grant the validated candidate's first hop.
         var tunName = ConfigGenerator.GetTunInterfaceName(settings.Tun);
         var allowIpv6 = settings.Tun.Ipv6Enabled && !settings.App.ForceIpv4Only;
-        var singBoxPath = AppPaths.DeployedSingBoxExePath(settings.SingBox);
+        var singBoxPath = endpoints.Count == 0 ? null : AppPaths.DeployedSingBoxExePath(settings.SingBox);
         return new SuperStrictGuardSpec(tunName, allowIpv6, endpoints, singBoxPath, PersistAcrossBoot: true);
     }
 

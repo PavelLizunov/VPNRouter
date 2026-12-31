@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using VPNRouter.Core.Platform.Linux;
 using VPNRouter.Core.Services;
 using Xunit;
 
@@ -8,6 +9,48 @@ namespace VPNRouter.Tests;
 
 public sealed class RuntimeStatusAdoptionTests
 {
+    [Fact]
+    public void MissingRecordSharedPackageAdoptsOnlyThisUsersTunnel()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        const string config = "/home/a user/.config/vpnrouter/config/current.json";
+        const string runtime = LinuxDesktopPackage.Runtime;
+        var tunnel = new OwnedProcessIdentity(4101, 200, runtime);
+        var other = new OwnedProcessIdentity(4102, 201, runtime);
+        var verifier = new OwnedProcessIdentity(4103, 202, runtime);
+        var owner = new RuntimeOwnerRecordRead(RuntimeOwnerRecordKind.Missing, null);
+        string? Read(int pid) => pid switch
+        {
+            4101 => $"{runtime}\0run\0-c\0{config}\0",
+            4102 => $"{runtime}\0run\0-c\0/home/other/.config/vpnrouter/config/current.json\0",
+            4103 => $"{runtime}\0run\0-c\0{config}.probe\0",
+            _ => null
+        };
+        Assert.Equal(tunnel, ProcessOwnership.FindOwnedSingBox(owner, [other, verifier, tunnel], Read,
+            "/home/a user/.config/vpnrouter/bin", config));
+        Assert.Null(ProcessOwnership.FindOwnedSingBox(owner, [other, verifier], Read,
+            "/home/a user/.config/vpnrouter/bin", config));
+        Assert.Null(ProcessOwnership.FindOwnedSingBox(new(RuntimeOwnerRecordKind.Malformed, null),
+            [tunnel], Read, "/home/a user/.config/vpnrouter/bin", config));
+    }
+
+    [Fact]
+    public void ElevatedPackageStopStillRequiresTheCallingUsersTunnelConfig()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        const string config = "/home/test/.config/vpnrouter/config/current.json";
+        const string root = "/root/.config/vpnrouter/config/current.json";
+        const string runtime = LinuxDesktopPackage.Runtime;
+        var tunnel = $"{runtime}\0run\0-c\0{config}\0";
+        Assert.True(LinuxDesktopPackage.IsTunnelCommand(tunnel, root, path => path == config));
+        Assert.False(LinuxDesktopPackage.IsTunnelCommand(tunnel.Replace(config, root), root, path => path == config));
+        Assert.False(LinuxDesktopPackage.IsTunnelCommand(tunnel, root, _ => false));
+        Assert.False(LinuxDesktopPackage.IsTunnelCommand(tunnel, root));
+        Assert.False(LinuxDesktopPackage.IsTunnelCommand(tunnel + "-D\0/tmp\0", root, _ => true));
+        Assert.False(LinuxDesktopPackage.IsTunnelCommand($"{runtime}\0check\0-c\0{config}\0", root, _ => true));
+        Assert.False(LinuxDesktopPackage.IsTunnelCommand($"{runtime}\0run\0-c\0/tmp/probe.json\0", root, _ => true));
+    }
+
     [Fact]
     public void CandidateProcessNames_RenamedCustomExecutable_IsDiscoveredWithoutHardcodingSingBox()
     {

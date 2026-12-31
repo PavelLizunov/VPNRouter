@@ -96,3 +96,41 @@ The last public stable is v2.54.1. No new release has been prepared yet.
   build worker while the shared Windows worker is queued. Before submission,
   the diff, changed AXAML, workflow YAML, shell, Python and PowerShell syntax
   and all four installer helper digests passed static checks.
+
+### PR #900, first build and regression findings
+
+The first pushed revision was 8c24a9152865efe5ecdf5ebe975d4f009747ce9f.
+Hosted CI passed 16 checks. The Linux job passed its main test phase and
+six of eight captures. Both empty-page cases showed a four-pixel URL input
+overflow in a 520 px high shell. Keep the viewport assertions. Remove the
+blank picker and reduce empty-card spacing. An isolated Windows capture
+also showed the last status chip under Home. Make the chips wrap and check
+their bounds. No user data or screenshots are stored in the repository.
+
+WINBRAT had 8 logical processors, SDK 10.0.404, no other builds and an
+interactive desktop. The initial Release build started at 1 percent CPU,
+8,571 MiB free RAM, zero swap used and 23.9 GiB free disk. It completed
+with 509 warnings and no errors. The focused run began at 0 percent CPU,
+8,644 MiB free RAM, 156 MiB swap used and 22.5 GiB free disk. It passed
+168 tests, skipped three Linux-only cases and reproduced only the same
+two empty-page failures. Populated 380x520 and 520x820 layouts, hover on
+a selected synthetic server, menu navigation in both languages, installer
+and firewall checks passed. The original reported hover target is unknown.
+
+The baseline and comparison tool built at 1 percent CPU, 8,838 MiB free,
+314 MiB swap used and 22.5 GiB free. A read-only comparison started at
+0 percent CPU, 8,844 MiB free, 314 MiB swap used and 22.5 GiB free. Each
+pair used two isolated processes, six warm-up scans and 50 measured scans
+of the same 460 rules. Sorted names matched inside the VM for every pair.
+
+| Source | Time for 50 scans (ms) | Allocated bytes on scanning thread | Peak private memory growth (bytes) |
+| --- | --- | --- | --- |
+| afa00ba8 | 961, 977, 970 | 8,766,072 each | 96,006,144 / 97,382,400 / 95,813,632 |
+| 8c24a915 | 529, 525, 521 | 3,244,800 each | 7,733,248 / 7,467,008 / 7,884,800 |
+
+This measures enumeration on this worker, not total connection time.
+The two checkouts, fixture and comparison files were removed. The worker
+was released. Independent Linux re-review identified archive ownership,
+shared process attribution and the disconnected guard. Preserve the exact
+user config and PID checks, normalize archive ownership and allow lockdown
+without a runnable binary.

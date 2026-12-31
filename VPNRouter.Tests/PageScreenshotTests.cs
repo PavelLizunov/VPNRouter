@@ -94,6 +94,11 @@ public class PageScreenshotTests
         {
             window.Show();
             CaptureVisible(window, $"advanced-tabs-{width}-{language}");
+            var status = window.FindControl<WrapPanel>("HeaderStatus")!;
+            var chips = status.Children.OfType<Button>().Where(b => b.IsEffectivelyVisible).ToArray();
+            Assert.NotEmpty(chips);
+            foreach (var chip in chips)
+                AssertInside(chip, status);
             var tabs = window.FindControl<ListBox>("MainTabs")!;
             var visible = tabs.Items.OfType<ListBoxItem>().Where(t => t.IsEffectivelyVisible).ToArray();
             Assert.Equal(vm.IsToolsAvailable ? 6 : 5, visible.Length);

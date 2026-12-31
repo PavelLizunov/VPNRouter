@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Management;
 #endif
 using System.Text.Json;
+using VPNRouter.Core.Platform.Linux;
 using VPNRouter.Core.Platform.macOS;
 using YamlDotNet.RepresentationModel;
 
@@ -124,10 +125,13 @@ internal static class ProcessOwnership
     internal static OwnedProcessIdentity? TryReadProcessIdentity(Process process) =>
         TryReadIdentity(process);
 
-    internal static OwnedProcessIdentity? TryReadOwnedSingBoxIdentity(Process process)
+    internal static OwnedProcessIdentity? TryReadOwnedSingBoxIdentity(Process process, bool elevatedHelper = false)
     {
         var identity = TryReadIdentity(process);
         if (identity is not { } value) return null;
+        if (elevatedHelper && OperatingSystem.IsLinux() && value.ExecutablePath == LinuxDesktopPackage.Runtime)
+            return LinuxDesktopPackage.IsTunnelCommand(ReadCommandLine(value.Pid), AppPaths.CurrentConfigPath,
+                LinuxDesktopPackage.CallerOwnsConfig) ? value : null;
         if (IsUnderDirectory(value.ExecutablePath, BinDir)) return value;
         if (OperatingSystem.IsMacOS() &&
             MacPrivilegePaths.IsPrivilegedSingBoxPath(value.ExecutablePath))
@@ -140,6 +144,8 @@ internal static class ProcessOwnership
                 owner.Record is { } v2 && MatchesCurrentRecord(v2, value),
             RuntimeOwnerRecordKind.LegacyV1 =>
                 owner.Record is { } v1 && MatchesLegacyRecord(v1, value, ReadCommandLine),
+            RuntimeOwnerRecordKind.Missing when OperatingSystem.IsLinux() && value.ExecutablePath == LinuxDesktopPackage.Runtime =>
+                LinuxDesktopPackage.IsTunnelCommand(ReadCommandLine(value.Pid), AppPaths.CurrentConfigPath),
             _ => false
         };
         return owned ? value : null;
@@ -228,6 +234,9 @@ internal static class ProcessOwnership
         foreach (var candidate in candidates)
         {
             if (IsUnderDirectory(candidate.ExecutablePath, trustedBinDir))
+                return candidate;
+            if (OperatingSystem.IsLinux() && candidate.ExecutablePath == LinuxDesktopPackage.Runtime &&
+                LinuxDesktopPackage.IsTunnelCommand(commandLineReader(candidate.Pid), currentConfigPath))
                 return candidate;
             if (OperatingSystem.IsMacOS() &&
                 MacPrivilegePaths.IsPrivilegedSingBoxPath(candidate.ExecutablePath))

@@ -51,4 +51,33 @@ internal static class LinuxDesktopPackage
 
     internal static bool IsRuntimeTrusted(string path) =>
         path == Runtime && IsProtectedDirectory(InstallRoot) && IsProtectedPath(Runtime, directory: false);
+
+    // The executable is shared by all users and by short-lived verification
+    // processes. Only a tunnel using this user's exact config may be adopted.
+    internal static bool IsTunnelCommand(string? command, string currentConfig, Func<string, bool>? callerOwnsConfig = null)
+    {
+        if (command?.Split('\0') is not [Runtime, "run", "-c", var config, ""]) return false;
+        if (!Path.IsPathFullyQualified(config) || !config.EndsWith("/vpnrouter/config/current.json", StringComparison.Ordinal))
+            return false;
+        // An elevated helper's own profile belongs to the administrator.
+        // Only the invoking user's directory can authorize that path.
+        return callerOwnsConfig is null ? config == currentConfig : callerOwnsConfig(config);
+    }
+
+    // The signal helper runs with a different HOME. Check the original user's
+    // private config directory, never the path of a verifier or a shared file.
+    internal static bool CallerOwnsConfig(string config)
+    {
+        var caller = Environment.GetEnvironmentVariable("PKEXEC_UID") ?? Environment.GetEnvironmentVariable("SUDO_UID");
+        if (!OperatingSystem.IsLinux() || !uint.TryParse(caller, out var uid) || uid == 0) return false;
+        try
+        {
+            const int atFdcwd = -100, noFollow = 0x100;
+            const uint required = 1 | 2 | 8;
+            return LinuxStatx.Read(atFdcwd, Path.GetDirectoryName(config)!, noFollow, required, out var stat) == 0 &&
+                (stat.stx_mask & required) == required && stat.stx_mode == (0x4000 | 0x1c0) && stat.stx_uid == uid;
+        }
+        catch (EntryPointNotFoundException) { return false; }
+        catch (DllNotFoundException) { return false; }
+    }
 }
