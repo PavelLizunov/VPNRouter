@@ -247,3 +247,7 @@ x64, bind its own symbols locally first. Simulate a preloaded system copy
 and a private cold font cache, verify the specific runtime binding and
 require a visible X11 window. Repeat on the installed Debian package.
 Changed AXAML, workflow YAML, shell syntax and whitespace checks passed.
+
+At 3adddd2a the new consent test attempted to dispose an ILogger
+interface. Linux and Windows reported CS1674 in the same fixture.
+Use a concrete logger and repeat both builds before further changes.

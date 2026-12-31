@@ -21,7 +21,7 @@ public class FreeConfigsApplyGateTests
     public async Task MissingConsentOwnerCannotApproveAFirstConnection()
     {
         var store = new InMemorySettingsStore();
-        using var logger = SilentLogger;
+        using var logger = new LoggerConfiguration().CreateLogger();
         using var vm = new MainWindowViewModel(store, logger, new FakeUpdateSource());
         var attempted = false;
         var applied = await vm.ApplyFreeConfigAsync(new FreeConfigEntry

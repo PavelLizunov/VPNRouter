@@ -18,6 +18,8 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
+- [ ] **P1** - 2026-12-31. UI-2542-CONSENT-TEST. Run 52982260967 could not build the new no-owner test on Linux or Windows. Keep the concrete disposable logger type in the fixture and repeat the checks. [Integration](phase-integration-2542-2026-12-31.md).
+
 - [ ] **P1** - 2026-12-31. UI-2542-CONSENT. Without a main window the public proxy warning returns approval. Reject a missing owner, Escape or a dismissed dialog. Persist acknowledgement only after explicit acceptance and a successful apply. [Integration](phase-integration-2542-2026-12-31.md).
 
 - [x] **P1** - 2026-12-31. LINUX-2542-HOST. At c130f2d5 the desktop and CLI helper lookup strips the .App or .CLI suffix from Unix executable names. Exercise the exact published host name in the isolated hosted test. [Integration](phase-integration-2542-2026-12-31.md), #900. RESOLVED in #900 at 5ade660b. The real Linux apphost and exact path checks passed in run 52978547497.
