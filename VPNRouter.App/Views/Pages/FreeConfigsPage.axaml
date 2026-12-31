@@ -88,12 +88,13 @@
 
         <Grid Grid.Row="1">
 
-            <Grid IsVisible="{Binding FreeConfigsVm.IsSearchTab}"
+            <Grid Name="PublicSearch" IsVisible="{Binding FreeConfigsVm.IsSearchTab}"
                   RowDefinitions="Auto,Auto,*"
                   Margin="10,8,10,4">
 
-                <Border Grid.Row="0"
-                        Padding="14,12"
+                <ScrollViewer Grid.Row="0" Name="PublicSearchOptions"
+                              HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <Border Padding="14,12"
                         CornerRadius="{StaticResource RadiusMd}"
                         Background="{DynamicResource SurfaceBaseBrush}"
                         BorderBrush="{DynamicResource BorderDefaultBrush}"
@@ -180,25 +181,19 @@
                                                    Foreground="{DynamicResource TextMutedBrush}"/>
                                     </StackPanel>
                                 </WrapPanel>
-                                <Grid ColumnDefinitions="20,*" ColumnSpacing="4">
-                                    <CheckBox Grid.Column="0"
-                                              IsChecked="{Binding FreeConfigsVm.ExcludeRu}"
-                                              AutomationProperties.Name="{Binding L_FcDeepExcludeRu}"
-                                              ToolTip.Tip="{Binding L_TipFcSkipRu}"
-                                              MinHeight="0" Padding="0"
-                                              VerticalAlignment="Top"
-                                              Margin="0,1,0,0"/>
-                                    <TextBlock Grid.Column="1"
-                                               Text="{Binding L_FcDeepExcludeRu}"
-                                               FontSize="11"
-                                               TextWrapping="Wrap"
-                                               VerticalAlignment="Top"
+                                <CheckBox Name="ExcludeRegion" IsChecked="{Binding FreeConfigsVm.ExcludeRu}"
+                                          AutomationProperties.Name="{Binding L_FcDeepExcludeRu}"
+                                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                          ToolTip.Tip="{Binding L_TipFcSkipRu}" Padding="4,0">
+                                    <TextBlock Text="{Binding L_FcDeepExcludeRu}"
+                                               FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                </Grid>
+                                </CheckBox>
                             </StackPanel>
                         </Border>
                     </StackPanel>
                 </Border>
+                </ScrollViewer>
 
                 <Grid Grid.Row="1" ColumnDefinitions="*,Auto"
                       Margin="2,8,2,4">
@@ -470,7 +465,7 @@
                            FontSize="10"
                            HorizontalAlignment="Center" TextAlignment="Center"
                            TextWrapping="Wrap"/>
-                <Button Classes="solid" Content="{Binding L_FcApplySelected}"
+                <Button Name="ApplyPublicServer" Classes="solid" Content="{Binding L_FcApplySelected}"
                         Command="{Binding FreeConfigsVm.ApplySelectedCommand}"
                         IsEnabled="{Binding FreeConfigsVm.HasSelection}"
                         FontSize="13" FontWeight="Bold"

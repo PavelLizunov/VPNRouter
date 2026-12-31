@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using VPNRouter.App.Controls;
 using VPNRouter.App.ViewModels;
 using VPNRouter.App.ViewModels.Internals;
+using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using Strings = VPNRouter.Core.Localization.Strings;
 
@@ -31,6 +32,9 @@ public partial class SubscriptionServerPicker : UserControl
     private readonly TextBlock _serverCount;
     private MainWindowViewModel? _viewModel;
     private bool _refreshQueued;
+    private Point? _pointerPosition;
+    private ServerViewModel? _hoveredRow;
+    private IPointer? _ignoredPress;
     private bool _homeLayout;
     private CancellationTokenSource? _autoPickRequest;
     private bool _autoPickFailed;
@@ -54,6 +58,12 @@ public partial class SubscriptionServerPicker : UserControl
         _serverGroups = this.FindControl<ItemsControl>("SimpleServerGroups")!;
         _serverCount = this.FindControl<TextBlock>("SimpleServerCount")!;
         _serverResults.ConfirmSelection = ConfirmServer;
+        AddHandler(PointerMovedEvent, TrackHoveredRow, RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, CheckHoveredRow, RoutingStrategies.Tunnel);
+        AddHandler(PointerReleasedEvent, ReleaseIgnoredPress, RoutingStrategies.Tunnel);
+        AddHandler(PointerWheelChangedEvent, (_, _) => ClearHover(), RoutingStrategies.Tunnel);
+        PointerExited += (_, _) => ClearHover();
+        PointerCaptureLost += (_, _) => _ignoredPress = null;
         _serverSearch.TextChanging += (_, _) => RefreshServerPicker();
         this.FindControl<StackPanel>("SimpleServerPanel")!.KeyDown += OnPickerKeyDown;
         AttachedToVisualTree += (_, _) => Bind(DataContext as MainWindowViewModel);
@@ -64,9 +74,61 @@ public partial class SubscriptionServerPicker : UserControl
         };
     }
 
+    private static ServerViewModel? RowAt(PointerEventArgs e)
+    {
+        if (e.Source is not Visual source) return null;
+        return (source as ListBoxItem ?? source.FindAncestorOfType<ListBoxItem>())?.DataContext as ServerViewModel;
+    }
+
+    private void ClearHover()
+    {
+        _pointerPosition = null;
+        _hoveredRow = null;
+    }
+
+    // Replacing a group or the flat search results can generate another move at the
+    // same physical position. Keep the row the user actually moved to until then.
+    private void TrackHoveredRow(object? sender, PointerEventArgs e)
+    {
+        if (e.Pointer.Type != PointerType.Mouse) return;
+        var position = e.GetPosition(TopLevel.GetTopLevel(this));
+        if (position == _pointerPosition) return;
+        _pointerPosition = position;
+        _hoveredRow = RowAt(e);
+    }
+
+    private void CheckHoveredRow(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Pointer.Type != PointerType.Mouse || e.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
+            return;
+        var position = e.GetPosition(TopLevel.GetTopLevel(this));
+        var previous = _hoveredRow;
+        var row = RowAt(e);
+        var stationary = _pointerPosition == position;
+        _pointerPosition = position;
+        _hoveredRow = row;
+        if (!stationary || previous == null || row == null || ReferenceEquals(previous, row)) return;
+        if (previous.SubscriptionId == row.SubscriptionId &&
+            SubscriptionEntry.RowKey(previous.SourceEntry) == SubscriptionEntry.RowKey(row.SourceEntry)) return;
+
+        // Consume one press and release. A second click confirms the new row.
+        _ignoredPress = e.Pointer;
+        e.Pointer.Capture(this);
+        e.Handled = true;
+    }
+
+    private void ReleaseIgnoredPress(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_ignoredPress != e.Pointer || e.InitialPressMouseButton != MouseButton.Left) return;
+        _ignoredPress = null;
+        e.Handled = true;
+        if (e.Pointer.Captured == this) e.Pointer.Capture(null);
+    }
+
     private void Bind(MainWindowViewModel? viewModel)
     {
         if (ReferenceEquals(_viewModel, viewModel)) return;
+        ClearHover();
         _autoPickRequest?.Cancel();
         _autoPickFailed = false;
         _autoPickFailedWhileConnected = false;
@@ -243,6 +305,7 @@ public partial class SubscriptionServerPicker : UserControl
     internal void SetManualListOpen(bool open)
     {
         if (IsManualListOpen == open) return;
+        ClearHover();
         _manualHeader.IsVisible = open;
         if (open) RefreshServerPicker();
         else

@@ -64,7 +64,10 @@ public static partial class Strings
     public static string Syncing => Ru ? "Обновление…" : "Syncing…";
     public static string SyncComplete(int count) => Ru ? $"Получено серверов: {count}" : $"Fetched servers: {count}";
     public static string SyncFailed(string err) => Ru ? $"Ошибка синхронизации: {err}" : $"Sync failed: {err}";
-    public static string SyncEmpty => Ru ? "Подписка вернула 0 серверов" : "Subscription returned 0 servers";
+    private const string SyncEmptyRu = "Подписка вернула 0 серверов";
+    private const string SyncEmptyEn = "Subscription returned 0 servers";
+    public static string SyncEmpty => Ru ? SyncEmptyRu : SyncEmptyEn;
+    internal static bool IsEmptySubscriptionMessage(string? text) => text is SyncEmptyRu or SyncEmptyEn;
     public static string PasteVlessUri => Ru ? "Вставьте VLESS URI:" : "Paste VLESS URI(s):";
 
     public static string StartVPN => Ru ? "\u25b6  Запустить VPN" : "\u25b6  Start VPN";

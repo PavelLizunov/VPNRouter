@@ -206,3 +206,44 @@ keeping an obsolete boot time across clock changes, classify a confirmed
 exit before reading a reused PID, and keep an unreadable live orphan
 out of the free state. Closed the incompatible dependency update #808
 after confirming the Avalonia 12.2.2 host's upper version bound.
+
+### Accepted integration and next UI checks
+
+PR #900 merged into main at 7b2b9a99a2ba5f2bb160bd3ee7008c919b614088.
+The full head 5ade660b passed all 19 checks. Run 52978547497 passed
+6,346 general, six isolated and eight screenshot cases and the real
+apphost signal fixture. The accepted history includes #899. The API 36
+lab also reproduced a saved malformed custom configuration and a missing
+Applications list with 320 dp width and double-size text.
+
+Continue on dsh/ui-2542-20261231 from that accepted commit. Use the same
+why, scope, verification and recovery requirements above. Resolve the
+December 29 reports with synthetic interaction tests, real Android input
+on the isolated emulator, and an exact revision Windows build and suite.
+Protect a stationary pointer when results change, retain a keyboard path,
+support the available work area, and preserve selection and refresh state
+across language changes. Require explicit public proxy consent even if
+the window is unavailable. Keep Android Back local to an open sheet, keep
+the draft on cancellation, distinguish saving from connecting and reject
+invalid replacement profiles. Verify cold font cache handling in a Linux
+package job. Review the follow-up locally without additional delegation.
+Treat untested hardware, spoken feedback and real screen changes separately
+from verified code and lab behavior. Append actual results before release.
+
+### Desktop implementation
+
+Accepted main passed all 14 checks. Added a press/release guard on the
+persistent subscription control. Both the grouped and filtered lists need
+a real click after a swap, with and without subsequent mouse movement.
+The choice list keeps item identity across localization, and a successful
+nonempty refresh retires only the specific empty-feed error. The public
+proxy dialog now refuses a missing owner, dismissal and Escape. Added
+work area constraints with negative coordinates, frame size and scale,
+a short-window fallback and checks for accessible scroll regions.
+
+The December report showed mixed system and bundled HarfBuzz calls.
+The bundled library has a dynamically resolved shape plan call. On Linux
+x64, bind its own symbols locally first. Simulate a preloaded system copy
+and a private cold font cache, verify the specific runtime binding and
+require a visible X11 window. Repeat on the installed Debian package.
+Changed AXAML, workflow YAML, shell syntax and whitespace checks passed.

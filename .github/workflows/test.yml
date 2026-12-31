@@ -38,6 +38,15 @@ jobs:
       - name: Build
         run: dotnet build VPNRouter.sln -c Release --no-restore
 
+      - name: Verify the Linux desktop with a cold font cache
+        run: |
+          set -euo pipefail
+          if ! command -v xdotool || ! command -v xvfb-run || ! command -v xauth; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends xvfb xauth xdotool libharfbuzz0b
+          fi
+          bash packaging/linux/tests/check-font-startup.sh VPNRouter.App/bin/Release/net10.0/VPNRouter.App
+
       - name: Provision the pinned core for loopback verification
         working-directory: packaging/arch
         shell: python
@@ -106,6 +115,7 @@ jobs:
             VPNRouter.Tests/screenshots/advanced-tabs-*.png
             VPNRouter.Tests/screenshots/subscribe-bottom-*.png
             VPNRouter.Tests/screenshots/overflow-*.png
+            VPNRouter.Tests/screenshots/interaction-*.png
           if-no-files-found: error
           retention-days: 14
 

@@ -1909,6 +1909,8 @@ public partial class MainWindowViewModel
 
     public bool SmpHasRefreshableSubscriptions => Subscriptions.Any(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url));
 
+    public bool SmpShowSubscriptionRefresh => SmpHasRefreshableSubscriptions && !SmpHasSelectableSubscriptionServers;
+
     public bool SmpSubscriptionsRefreshing => Subscriptions.Any(s => s.Enabled && s.IsRefreshing);
 
     public bool SmpCanRefreshSubscriptions => !SimpleCtaIsConnecting && !IsTestingServers && !IsDeepTestingServers;
@@ -2011,7 +2013,7 @@ public partial class MainWindowViewModel
                 var count = SmpSelectableServerCount;
                 if (count > 0) return $"{Strings.SmpKindSubscription} · {Strings.SmpKindServers(count)}";
                 if (SmpHasOnlyTurnRelayHops) return $"{Strings.SmpKindSubscription} · {Strings.SmpKindServers(0)}";
-                if (Subscriptions.Any(s => s.Enabled)) return $"{Strings.SmpKindSubscription} · {Core.Localization.Strings.SmpEmptySubHint}";
+                if (SmpHasRefreshableSubscriptions) return $"{Strings.SmpKindSubscription} · {Core.Localization.Strings.SmpEmptySubHint}";
                 return Strings.SmpKindSubscription;
             }
             return mode.Equals("generated", StringComparison.OrdinalIgnoreCase)
@@ -2059,7 +2061,7 @@ public partial class MainWindowViewModel
     {
         nameof(SmpHasConfig), nameof(SmpNeedsConfig), nameof(SmpConfigEditorVisible), nameof(SmpCanConnect),
         nameof(SmpFirstRunEditorVisible), nameof(SmpPickerVisible), nameof(SmpHasSubscriptionServers), nameof(L_SmpConfigRowToggle),
-        nameof(SmpHasRefreshableSubscriptions), nameof(SmpSubscriptionsRefreshing), nameof(SmpCanRefreshSubscriptions),
+        nameof(SmpHasRefreshableSubscriptions), nameof(SmpShowSubscriptionRefresh), nameof(SmpSubscriptionsRefreshing), nameof(SmpCanRefreshSubscriptions),
         nameof(SmpHeroIsError), nameof(SmpHeroIsWarn), nameof(SmpHeroIsOn), nameof(SmpHeroIsBusy), nameof(SmpHeroIsIdle),
         nameof(SmpHomeTitle), nameof(SmpHomeSubline), nameof(SmpConfigName), nameof(SmpConfigKind),
         nameof(SmpConfigServer), nameof(SmpHasConfigServer), nameof(SimpleConfigModeSummary), nameof(ShowSimpleActiveMode),

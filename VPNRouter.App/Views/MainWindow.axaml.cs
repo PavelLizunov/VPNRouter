@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
@@ -15,6 +16,7 @@ namespace VPNRouter.App.Views;
 
 public partial class MainWindow : Window
 {
+    private readonly WindowWorkArea _workArea;
     private int _quickAddRevision;
     private bool _quickAddSaving;
     internal ConnectionReportsWindow? ReportsDialog { get; private set; }
@@ -23,6 +25,17 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _workArea = new WindowWorkArea(this);
+        WindowViewport.SizeChanged += (_, e) =>
+        {
+            // Keep list viewports finite even when the display is shorter than the normal minimum.
+            var shortScreen = e.NewSize.Height < WindowLayout.MinHeight;
+            var narrow = e.NewSize.Width < WindowLayout.MinWidth;
+            WindowLayout.Height = shortScreen ? WindowLayout.MinHeight : double.NaN;
+            WindowLayout.Width = narrow ? WindowLayout.MinWidth : double.NaN;
+            WindowViewport.VerticalScrollBarVisibility = shortScreen ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+            WindowViewport.HorizontalScrollBarVisibility = narrow ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        };
         if (QuickAddButton?.Flyout is { } quickAddFlyout)
         {
             quickAddFlyout.Opened += OnQuickAddFlyoutOpened;
@@ -49,7 +62,6 @@ public partial class MainWindow : Window
 
         Opened += (_, _) =>
         {
-            FitToScreen();
             try { LaunchFailureCounter.MarkStable(); }
             catch { }
         };
@@ -78,13 +90,7 @@ public partial class MainWindow : Window
         };
     }
 
-    // The home screen needs about 820 px of height; on a smaller screen the window is shortened to what the work area allows (title bar and margin
-    // included) and kept on screen.
     internal const double PreferredHeight = 820;
-    private const double FrameAllowance = 48;
-
-    internal static double FittedHeight(double preferred, double workAreaHeightDip, double minimum) =>
-        Math.Max(minimum, Math.Min(preferred, workAreaHeightDip - FrameAllowance));
 
     // Back to the default size (width 520, the tall default fitted to the screen) after the window was squeezed or stretched; bound to a
     // double click on the brand tile and to a menu item.
@@ -93,7 +99,7 @@ public partial class MainWindow : Window
         if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
         Width = 520;
         Height = PreferredHeight;
-        FitToScreen();
+        _workArea.Fit();
     }
 
     private void OnBrandTileDoubleTapped(object? sender, Avalonia.Input.TappedEventArgs e)
@@ -270,23 +276,6 @@ public partial class MainWindow : Window
         if (QuickAddInput != null) QuickAddInput.IsEnabled = !busy;
         if (QuickAddPasteButton != null) QuickAddPasteButton.IsEnabled = !busy;
         if (QuickAddSaveButton != null) QuickAddSaveButton.IsEnabled = !busy;
-    }
-
-    private void FitToScreen()
-    {
-        try
-        {
-            var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
-            if (screen == null) return;
-            var workArea = screen.WorkingArea;
-            var fitted = FittedHeight(Height, workArea.Height / screen.Scaling, MinHeight);
-            if (fitted < Height) Height = fitted;
-            if (Position.Y < workArea.Y) Position = new PixelPoint(Position.X, workArea.Y);
-        }
-        catch
-        {
-            // a window that could not be fitted is still usable
-        }
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)

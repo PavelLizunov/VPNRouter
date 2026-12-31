@@ -14,7 +14,23 @@ public static class HealthCheck
 {
     public enum Level { Ok, Warn, Err, Info }
 
-    public readonly record struct Result(Level Severity, string Message);
+    internal enum Finding
+    {
+        Unknown, Installation, Settings, Migration, NewerSettings, CachedServers, EmptyFeed, MissingProfile,
+        Profile, NoServers, InvalidSettings, FirstRun, InvalidCatalogue, Catalogue, Runtime, RuntimeMissing,
+        RuntimePending, Privileges, Restricted, Polkit, Running, Stale, NoState, StateUnreadable, ActiveOwner,
+        Stopped, MultipleProcesses, ProcessCheck, Folder, Timeouts, LogCheck, MtuSkipped, MtuProbe, MtuLimit,
+        ServiceCheck, UserMode, ServiceOn, ServiceConflict, ServiceOff, SplitConflict, SplitAmnezia, SplitIdle,
+        SplitNote, SplitCheck, GameTransport, TryServer, Voice, Privacy, LowMtu
+    }
+
+    public readonly record struct Result(Level Severity, string Message)
+    {
+        // Keep the original technical text for CLI and diagnostic exports.
+        internal Finding Kind { get; init; }
+        internal Result(Finding kind, Level severity, string message) : this(severity, message) => Kind = kind;
+    }
+
     /// <param name="SkippedTunnelUp">No measurement: our TUN adapter is up, so a ping would measure the tunnel itself
     /// (TUN MTU minus 28) instead of the physical path, and every lowered MTU would look too large again.</param>
     public readonly record struct PathMtuProbeResult(int? BestPayload, bool PlainPingBlocked, bool SkippedTunnelUp = false);
@@ -32,7 +48,7 @@ public static class HealthCheck
 #if !VPNROUTER_PLAY
         var receipt = UpdateChecker.CheckInstallReceipt(VPNRouter.Core.AppVersion.Version);
         if (!string.IsNullOrEmpty(receipt))
-            results.Add(new(Level.Warn, receipt));
+            results.Add(new(Finding.Installation, Level.Warn, receipt));
 #endif
 
         CheckRecentProxyTimeouts(results);
@@ -46,7 +62,18 @@ public static class HealthCheck
         CheckDirectories(results, firstLaunch);
 
         foreach (var advice in RunAdvice(parsedSettings))
-            results.Add(new(MapAdviceLevel(advice.Severity), FormatAdvice(advice)));
+        {
+            var kind = advice.Action switch
+            {
+                HealthAdviceAction.ChangeTransport => Finding.GameTransport,
+                HealthAdviceAction.ChangeServer => Finding.TryServer,
+                HealthAdviceAction.TuneMtu => Finding.LowMtu,
+                HealthAdviceAction.BypassApp when advice.Severity == HealthAdviceSeverity.Info => Finding.Privacy,
+                HealthAdviceAction.BypassApp => Finding.Voice,
+                _ => Finding.Unknown,
+            };
+            results.Add(new(kind, MapAdviceLevel(advice.Severity), FormatAdvice(advice)));
+        }
 
         return results;
     }
@@ -63,13 +90,13 @@ public static class HealthCheck
                 var yaml = File.ReadAllText(configPath);
                 var settings = SettingsLoader.Parse(yaml);
                 parsedSettings = settings;
-                results.Add(new(Level.Ok, $"config.yaml parses (schema v{settings.SchemaVersion})"));
+                results.Add(new(Finding.Settings, Level.Ok, $"config.yaml parses (schema v{settings.SchemaVersion})"));
 
                 if (settings.SchemaVersion < AppSettings.CurrentSchemaVersion)
-                    results.Add(new(Level.Warn,
+                    results.Add(new(Finding.Migration, Level.Warn,
                         $"config.yaml is schema v{settings.SchemaVersion}, current is v{AppSettings.CurrentSchemaVersion} — will migrate on next normal launch"));
                 else if (settings.SchemaVersion > AppSettings.CurrentSchemaVersion)
-                    results.Add(new(Level.Err,
+                    results.Add(new(Finding.NewerSettings, Level.Err,
                         $"config.yaml is schema v{settings.SchemaVersion} but this VPNRouter only knows up to v{AppSettings.CurrentSchemaVersion} — upgrade VPNRouter or revert config.yaml"));
 
                 var mode = settings.App?.ConfigMode?.ToLowerInvariant() ?? "generated";
@@ -84,37 +111,37 @@ public static class HealthCheck
                 {
                     case "subscribe":
                         if (subscriptionServerCount > 0)
-                            results.Add(new(Level.Ok, $"subscription has {subscriptionServerCount} cached server(s)"));
+                            results.Add(new(Finding.CachedServers, Level.Ok, $"subscription has {subscriptionServerCount} cached server(s)"));
                         else
-                            results.Add(new(Level.Warn, "subscription has no cached servers — refresh via GUI/CLI or check subscription URL"));
+                            results.Add(new(Finding.EmptyFeed, Level.Warn, "subscription has no cached servers — refresh via GUI/CLI or check subscription URL"));
                         break;
 
                     case "custom":
                         var customPath = VpnEngine.ResolveCustomConfigPath(settings);
                         if (string.IsNullOrWhiteSpace(customPath))
-                            results.Add(new(Level.Err, "config_mode=custom but the selected file is unavailable"));
+                            results.Add(new(Finding.MissingProfile, Level.Err, "config_mode=custom but the selected file is unavailable"));
                         else if (!File.Exists(customPath))
-                            results.Add(new(Level.Err, $"custom_config file not found: {customPath}"));
+                            results.Add(new(Finding.MissingProfile, Level.Err, $"custom_config file not found: {customPath}"));
                         else
-                            results.Add(new(Level.Ok, $"custom config at {customPath}"));
+                            results.Add(new(Finding.Profile, Level.Ok, $"custom config at {customPath}"));
                         break;
 
                     default:
                         if (!hasLegacyVless)
-                            results.Add(new(Level.Warn, "VLESS config has no servers — VPN will not start"));
+                            results.Add(new(Finding.NoServers, Level.Warn, "VLESS config has no servers — VPN will not start"));
                         break;
                 }
             }
             catch (Exception ex)
             {
-                results.Add(new(Level.Err, $"config.yaml parse failed: {ex.Message}"));
+                results.Add(new(Finding.InvalidSettings, Level.Err, $"config.yaml parse failed: {ex.Message}"));
             }
         }
         else
         {
             results.Add(firstLaunch
-                ? new(Level.Info, "Not configured yet: add a subscription or a server")
-                : new(Level.Warn, $"config.yaml missing at {configPath} (will be created on first launch)"));
+                ? new(Finding.FirstRun, Level.Info, "Not configured yet: add a subscription or a server")
+                : new(Finding.FirstRun, Level.Warn, $"config.yaml missing at {configPath} (will be created on first launch)"));
         }
 
         return parsedSettings;
@@ -132,12 +159,12 @@ public static class HealthCheck
                     json, Json.AppJsonContext.Default.ProfileCollection);
                 if (collection == null || collection.Profiles == null)
                 {
-                    results.Add(new(Level.Err,
+                    results.Add(new(Finding.InvalidCatalogue, Level.Err,
                         $"user catalogue {userCatalogue} is empty/unparseable — will be quarantined on next launch"));
                 }
                 else
                 {
-                    results.Add(new(Level.Ok, $"user catalogue has {collection.Profiles.Count} profiles"));
+                    results.Add(new(Finding.Catalogue, Level.Ok, $"user catalogue has {collection.Profiles.Count} profiles"));
 
                     var expected = new[] {
                         "Discord_Privacy", "Messengers", "AI_Tools", "Browsers",
@@ -146,19 +173,19 @@ public static class HealthCheck
                     var present = collection.Profiles.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     var missing = expected.Count(e => !present.Contains(e));
                     if (missing >= 3)
-                        results.Add(new(Level.Warn,
+                        results.Add(new(Finding.InvalidCatalogue, Level.Warn,
                             $"user catalogue missing {missing}/{expected.Length} v2.22 standard groups — will be quarantined on next launch"));
                 }
             }
             catch (Exception ex)
             {
-                results.Add(new(Level.Err,
+                results.Add(new(Finding.InvalidCatalogue, Level.Err,
                     $"user catalogue {userCatalogue}: {ex.Message} — will be quarantined"));
             }
         }
         else
         {
-            results.Add(new(Level.Ok, "no user catalogue override (using bundled — recommended)"));
+            results.Add(new(Finding.Catalogue, Level.Ok, "no user catalogue override (using bundled — recommended)"));
         }
     }
 
@@ -166,7 +193,7 @@ public static class HealthCheck
     {
         if (SingBoxFeatures.EmbeddedCore)
         {
-            results.Add(new(Level.Ok, "sing-box core is built into the app (libbox)"));
+            results.Add(new(Finding.Runtime, Level.Ok, "sing-box core is built into the app (libbox)"));
             return;
         }
 
@@ -180,14 +207,14 @@ public static class HealthCheck
                 if (!string.IsNullOrEmpty(path) && File.Exists(path))
                 {
                     var size = new FileInfo(path).Length;
-                    results.Add(new(Level.Ok, $"sing-box at {path} ({size / 1024 / 1024} MB)"));
+                    results.Add(new(Finding.Runtime, Level.Ok, $"sing-box at {path} ({size / 1024 / 1024} MB)"));
                 }
                 else
-                    results.Add(new(Level.Err, "sing-box binary missing or unavailable under runtime policy"));
+                    results.Add(new(Finding.RuntimeMissing, Level.Err, "sing-box binary missing or unavailable under runtime policy"));
             }
             catch
             {
-                results.Add(new(Level.Err, policy.UnavailabilityReason ?? "sing-box runtime policy validation failed"));
+                results.Add(new(Finding.RuntimeMissing, Level.Err, policy.UnavailabilityReason ?? "sing-box runtime policy validation failed"));
             }
             return;
         }
@@ -195,23 +222,23 @@ public static class HealthCheck
         var singboxPath = AppPaths.SingBoxExePath;
         if (!AppPaths.IsPackageRuntimeAllowed(singboxPath))
         {
-            results.Add(new(Level.Err, Localization.Strings.LinuxRuntimeNeedsRepair));
+            results.Add(new(Finding.RuntimeMissing, Level.Err, Localization.Strings.LinuxRuntimeNeedsRepair));
             return;
         }
         if (File.Exists(singboxPath))
         {
             var size = new FileInfo(singboxPath).Length;
-            results.Add(new(Level.Ok, $"sing-box at {singboxPath} ({size / 1024 / 1024} MB)"));
+            results.Add(new(Finding.Runtime, Level.Ok, $"sing-box at {singboxPath} ({size / 1024 / 1024} MB)"));
         }
         else
         {
             var bundled = Path.Combine(AppContext.BaseDirectory,
                 OperatingSystem.IsWindows() ? "sing-box.exe" : "sing-box");
             if (File.Exists(bundled))
-                results.Add(new(Level.Warn,
+                results.Add(new(Finding.RuntimePending, Level.Warn,
                     $"sing-box not deployed to {singboxPath} — will be copied from bundle on first start"));
             else
-                results.Add(new(Level.Err,
+                results.Add(new(Finding.RuntimeMissing, Level.Err,
                     $"sing-box not found at {singboxPath} OR bundled at {bundled}"));
         }
     }
@@ -223,7 +250,7 @@ public static class HealthCheck
             if (SingBoxRuntimePolicy.Current is { } policy)
             {
                 var reason = policy.UnavailabilityReason;
-                results.Add(new(reason == null ? Level.Ok : Level.Err,
+                results.Add(new(reason == null ? Finding.Privileges : Finding.RuntimeMissing, reason == null ? Level.Ok : Level.Err,
                     reason ?? "sing-box package has effective CAP_NET_ADMIN; normal-user TUN launch available"));
                 return;
             }
@@ -231,17 +258,17 @@ public static class HealthCheck
             var blocker = LinuxRuntimeEnvironment.GetTunPrivilegeBlocker();
             if (blocker != null)
             {
-                results.Add(new(Level.Warn,
+                results.Add(new(Finding.Restricted, Level.Warn,
                     $"Linux sandbox blocks host TUN privileges ({blocker}). " +
                     "Run VPNRouter outside AppImage/bubblewrap."));
             }
             else if (LinuxRuntimeEnvironment.ResolvePkexec() != null)
             {
-                results.Add(new(Level.Ok, "pkexec / polkit available"));
+                results.Add(new(Finding.Privileges, Level.Ok, "pkexec / polkit available"));
             }
             else
             {
-                results.Add(new(Level.Warn,
+                results.Add(new(Finding.Polkit, Level.Warn,
                     "trusted pkexec not found — auto-update + " +
                     "elevated Stop will fail unless NOPASSWD sudoers is " +
                     "configured. Install policykit-1 (apt) or polkit (dnf)."));
@@ -275,31 +302,31 @@ public static class HealthCheck
                     {
                         var proc = System.Diagnostics.Process.GetProcessById(pid);
                         if (!proc.HasExited)
-                            results.Add(new(Level.Ok, $"sing-box running (PID {pid})"));
+                            results.Add(new(Finding.Running, Level.Ok, $"sing-box running (PID {pid})"));
                         else
-                            results.Add(new(Level.Warn,
+                            results.Add(new(Finding.Stale, Level.Warn,
                                 $"state.json references dead sing-box PID {pid} — orphan state"));
                         try { proc.Dispose(); } catch { }
                     }
                     catch (ArgumentException)
                     {
-                        results.Add(new(Level.Warn,
+                        results.Add(new(Finding.Stale, Level.Warn,
                             $"state.json references dead sing-box PID {pid} — orphan state"));
                     }
                 }
                 else
                 {
-                    results.Add(new(Level.Ok, "state.json present but no sing-box PID recorded"));
+                    results.Add(new(Finding.NoState, Level.Ok, "state.json present but no sing-box PID recorded"));
                 }
             }
             catch (Exception ex)
             {
-                results.Add(new(Level.Warn, $"state.json parse error: {ex.Message}"));
+                results.Add(new(Finding.StateUnreadable, Level.Warn, $"state.json parse error: {ex.Message}"));
             }
         }
         else
         {
-            results.Add(new(Level.Ok, "no desktop running-state file"));
+            results.Add(new(Finding.NoState, Level.Ok, "no desktop running-state file"));
         }
     }
 
@@ -317,11 +344,11 @@ public static class HealthCheck
                     {
                         var p = System.Diagnostics.Process.GetProcessById(pid);
                         try { p.Dispose(); } catch { }
-                        results.Add(new(Level.Ok, $"lockfile present, held by live PID {pid}"));
+                        results.Add(new(Finding.ActiveOwner, Level.Ok, $"lockfile present, held by live PID {pid}"));
                     }
                     catch
                     {
-                        results.Add(new(Level.Warn,
+                        results.Add(new(Finding.Stale, Level.Warn,
                             $"lockfile references dead PID {pid} — previous run did not shut down cleanly"));
                     }
                 }
@@ -344,11 +371,11 @@ public static class HealthCheck
             foreach (var p in appProcs) { try { p.Dispose(); } catch { } }
 
             if (singboxCount == 0)
-                results.Add(new(Level.Ok, "no sing-box process running"));
+                results.Add(new(Finding.Stopped, Level.Ok, "no sing-box process running"));
             else if (singboxCount == 1)
-                results.Add(new(Level.Ok, $"1 sing-box process running (PID {singboxPids})"));
+                results.Add(new(Finding.Running, Level.Ok, $"1 sing-box process running (PID {singboxPids})"));
             else
-                results.Add(new(Level.Warn,
+                results.Add(new(Finding.MultipleProcesses, Level.Warn,
                     $"{singboxCount} sing-box processes running (PIDs {singboxPids}) — multiple owners is unusual; one of them is likely orphaned"));
 
             if (OperatingSystem.IsWindows())
@@ -359,7 +386,7 @@ public static class HealthCheck
         }
         catch (Exception ex)
         {
-            results.Add(new(Level.Warn, $"process inventory check failed: {ex.Message}"));
+            results.Add(new(Finding.ProcessCheck, Level.Warn, $"process inventory check failed: {ex.Message}"));
         }
     }
 
@@ -369,8 +396,8 @@ public static class HealthCheck
         {
             if (!Directory.Exists(dir))
                 results.Add(firstLaunch
-                    ? new(Level.Info, "Not configured yet: add a subscription or a server")
-                    : new(Level.Warn, $"directory missing: {dir} (will be created on first launch)"));
+                    ? new(Finding.FirstRun, Level.Info, "Not configured yet: add a subscription or a server")
+                    : new(Finding.Folder, Level.Warn, $"directory missing: {dir} (will be created on first launch)"));
         }
     }
 
@@ -550,13 +577,13 @@ public static class HealthCheck
             if (timeoutCount >= 3)
             {
                 var sample = string.Join(", ", endpoints.Take(3));
-                results.Add(new(Level.Warn,
+                results.Add(new(Finding.Timeouts, Level.Warn,
                     $"recent sing-box log has {timeoutCount} timeout(s) dialing VPN endpoint {sample}. Games such as Roblox can disconnect; switch server/transport before tuning app lists or MTU."));
             }
         }
         catch (Exception ex)
         {
-            results.Add(new(Level.Warn, $"proxy timeout log check failed: {ex.Message}"));
+            results.Add(new(Finding.LogCheck, Level.Warn, $"proxy timeout log check failed: {ex.Message}"));
         }
     }
 
@@ -644,7 +671,7 @@ public static class HealthCheck
             var probe = ProbePathMtuPayload();
             if (probe.SkippedTunnelUp)
             {
-                results.Add(new(Level.Ok, "MTU path probe skipped: the VPN tunnel is up and would be measured instead of the network. Disconnect to measure."));
+                results.Add(new(Finding.MtuSkipped, Level.Ok, "MTU path probe skipped: the VPN tunnel is up and would be measured instead of the network. Disconnect to measure."));
                 return;
             }
             var warning = BuildPathMtuWarning(configuredMtu, probe.BestPayload, probe.PlainPingBlocked);
@@ -653,7 +680,7 @@ public static class HealthCheck
         }
         catch (Exception ex)
         {
-            results.Add(new(Level.Warn, $"MTU probe failed: {ex.Message}"));
+            results.Add(new(Finding.MtuProbe, Level.Warn, $"MTU probe failed: {ex.Message}"));
         }
     }
 
@@ -719,20 +746,20 @@ public static class HealthCheck
     internal static Result? BuildPathMtuWarning(int configuredMtu, int? bestPayload, bool plainPingBlocked)
     {
         if (plainPingBlocked)
-            return new(Level.Warn,
+            return new(Finding.MtuProbe, Level.Warn,
                 "plain ping to 8.8.8.8 fails. If this says 'General failure', fix True Split/WFP driver state before measuring MTU.");
 
         if (bestPayload == null)
-            return new(Level.Warn,
+            return new(Finding.MtuProbe, Level.Warn,
                 "IPv4 DF ping to 8.8.8.8 got no successful payload; ICMP may be blocked on this route.");
 
         var ipMtu = bestPayload.Value + 28;
         if (configuredMtu > ipMtu)
-            return new(Level.Warn,
+            return new(Finding.MtuLimit, Level.Warn,
                 $"TUN MTU {configuredMtu} is above the IPv4 DF-ping result to 8.8.8.8, about {ipMtu} (largest payload {bestPayload}). This fixed target does not measure the VPN server path or IPv6. For Roblox disconnects try TUN MTU {bestPayload}, then 1320.");
 
         if (configuredMtu >= ipMtu - 8)
-            return new(Level.Warn,
+            return new(Finding.MtuLimit, Level.Warn,
                 $"TUN MTU {configuredMtu} is close to the IPv4 DF-ping result to 8.8.8.8, about {ipMtu} (largest payload {bestPayload}). This fixed target does not measure the VPN server path or IPv6. If Roblox disconnects, try {bestPayload}, then 1320.");
 
         return null;
@@ -757,13 +784,13 @@ public static class HealthCheck
             if (proc == null) return;
             if (!BoundedProcessOutput.TryWaitAndRead(proc, 3000, out var stdout, out _))
             {
-                results.Add(new(Level.Warn, "could not query Windows Service: sc.exe timed out"));
+                results.Add(new(Finding.ServiceCheck, Level.Warn, "could not query Windows Service: sc.exe timed out"));
                 return;
             }
 
             if (proc.ExitCode != 0)
             {
-                results.Add(new(Level.Ok, "Windows Service not installed (running in user mode)"));
+                results.Add(new(Finding.UserMode, Level.Ok, "Windows Service not installed (running in user mode)"));
                 return;
             }
 
@@ -772,24 +799,24 @@ public static class HealthCheck
 
             if (running)
             {
-                results.Add(new(Level.Ok, "Windows Service installed: RUNNING"));
+                results.Add(new(Finding.ServiceOn, Level.Ok, "Windows Service installed: RUNNING"));
                 if (singboxCount > 0 && appCount > 0)
-                    results.Add(new(Level.Warn,
+                    results.Add(new(Finding.ServiceConflict, Level.Warn,
                         "multi-owner state: Windows Service + GUI both running — disconnect button in GUI may not stop the tunnel; use 'sc stop VPNRouter' or restart the GUI (r20+ stops the Service automatically)"));
             }
             else if (stopped)
             {
-                results.Add(new(Level.Ok, "Windows Service installed: STOPPED"));
+                results.Add(new(Finding.ServiceOff, Level.Ok, "Windows Service installed: STOPPED"));
             }
             else
             {
-                results.Add(new(Level.Warn,
+                results.Add(new(Finding.ServiceCheck, Level.Warn,
                     "Windows Service installed but state is neither RUNNING nor STOPPED — see 'sc query VPNRouter'"));
             }
         }
         catch (Exception ex)
         {
-            results.Add(new(Level.Warn, $"could not query Windows Service: {ex.Message}"));
+            results.Add(new(Finding.ServiceCheck, Level.Warn, $"could not query Windows Service: {ex.Message}"));
         }
     }
 
@@ -807,33 +834,33 @@ public static class HealthCheck
                     path,
                     Path.Combine(AppContext.BaseDirectory, "driver", "mullvad-split-tunnel.sys"));
                 if (action == SplitTunnelDriverProtocol.ServiceCollisionAction.BailForeign)
-                    results.Add(new(Level.Warn,
+                    results.Add(new(Finding.SplitConflict, Level.Warn,
                         $"True Split service name is owned by another install: {path}. VPNRouter will not take it over."));
                 else if (ownQuery.Output.Contains("WIN32_EXIT_CODE", StringComparison.OrdinalIgnoreCase)
                          && ownQuery.Output.Contains("183", StringComparison.Ordinal))
-                    results.Add(new(Level.Warn,
+                    results.Add(new(Finding.SplitConflict, Level.Warn,
                         "True Split driver service reports Win32ExitCode=183. Windows still has a driver object; close other VPNs and reboot before retrying True Split."));
             }
 
             var amneziaDriver = RunSc("query", "AmneziaVPNSplitTunnel");
             if (amneziaDriver.Running)
-                results.Add(new(Level.Warn,
+                results.Add(new(Finding.SplitAmnezia, Level.Warn,
                     "Amnezia split-tunnel kernel driver is RUNNING. True Split will not start until Amnezia split tunneling is disabled and Windows is rebooted."));
             else if (amneziaDriver.Exists)
-                results.Add(new(Level.Ok,
+                results.Add(new(Finding.SplitIdle, Level.Ok,
                     "Amnezia split-tunnel driver is installed but not running"));
 
             var amneziaService = RunSc("query", "AmneziaVPN-service");
             if (amneziaService.Running)
-                results.Add(new(Level.Warn,
+                results.Add(new(Finding.SplitAmnezia, Level.Warn,
                     "AmneziaVPN-service is RUNNING. If it auto-starts its split driver, stop it in Amnezia before retrying True Split."));
 
-            results.Add(new(Level.Ok,
+            results.Add(new(Finding.SplitNote, Level.Ok,
                 "True Split note: if ping says 'General failure', this is a local Windows WFP/driver block, not MTU. Test MTU only after plain ping works, with True Split off or ordinary split."));
         }
         catch (Exception ex)
         {
-            results.Add(new(Level.Warn, $"True Split readiness check failed: {ex.Message}"));
+            results.Add(new(Finding.SplitCheck, Level.Warn, $"True Split readiness check failed: {ex.Message}"));
         }
     }
 

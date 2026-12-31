@@ -11,6 +11,9 @@ public partial class FreeConfigsPage : UserControl
     public FreeConfigsPage()
     {
         InitializeComponent();
+        var options = this.FindControl<ScrollViewer>("PublicSearchOptions")!;
+        this.FindControl<Grid>("PublicSearch")!.SizeChanged += (_, e) =>
+            options.MaxHeight = e.NewSize.Height * 0.6;
         SizeChanged += (s, e) =>
         {
             Classes.Set("narrow", e.NewSize.Width < 420);

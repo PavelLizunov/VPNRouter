@@ -2,6 +2,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using VPNRouter.App.Views;
 using Avalonia.Media;
 using VPNRouter.App.Localization;
 using VPNRouter.Core;
@@ -115,9 +118,11 @@ public partial class MainWindowViewModel
     private async Task<bool> ShowFreeConfigSecurityWarningAsync()
     {
         var owner = GetMainWindow();
-        if (owner == null) return true;
+        return owner is { IsVisible: true } && await CreatePublicProxyWarning(owner).ShowDialog<bool>(owner);
+    }
 
-        var tcs = new TaskCompletionSource<bool>();
+    internal static Window CreatePublicProxyWarning(Window owner)
+    {
 
         IBrush Tok(string key, IBrush fallback)
             => owner.TryFindResource(key, owner.ActualThemeVariant, out var v)
@@ -141,87 +146,94 @@ public partial class MainWindowViewModel
             CornerRadius = new CornerRadius(4),
         };
 
+        var details = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock
+                {
+                    [Controls.PictogramText.IconsProperty] = "warning",
+                    [Controls.PictogramText.TextProperty] = "\u26a0 " + Strings.FcSecWarnHeader,
+                    FontSize = 15,
+                    FontWeight = FontWeight.Bold,
+                    Foreground = Tok("WarningFgBrush", Avalonia.Media.Brushes.DarkOrange),
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                new TextBlock
+                {
+                    Text = Strings.FcSecWarnBody,
+                    FontSize = 11,
+                    TextWrapping = TextWrapping.Wrap,
+                },
+                new Border
+                {
+                    Padding = new Thickness(10, 8),
+                    Background = Tok("WarningBgBrush", Avalonia.Media.Brushes.LightYellow),
+                    BorderBrush = Tok("WarningBorderBrush", Avalonia.Media.Brushes.Goldenrod),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Child = new TextBlock
+                    {
+                        [Controls.PictogramText.IconsProperty] = "error",
+                        [Controls.PictogramText.TextProperty] = Strings.FcSecWarnDontUseList,
+                        FontSize = 11,
+                        TextWrapping = TextWrapping.Wrap,
+                        Foreground = Tok("WarningFgBrush", Avalonia.Media.Brushes.SaddleBrown),
+                    },
+                },
+                new Border
+                {
+                    Padding = new Thickness(10, 8),
+                    Background = Tok("SuccessBgBrush", Avalonia.Media.Brushes.Honeydew),
+                    BorderBrush = Tok("SuccessBorderBrush", Avalonia.Media.Brushes.SeaGreen),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Child = new TextBlock
+                    {
+                        [Controls.PictogramText.IconsProperty] = "check",
+                        [Controls.PictogramText.TextProperty] = Strings.FcSecWarnGoodFor,
+                        FontSize = 11,
+                        TextWrapping = TextWrapping.Wrap,
+                        Foreground = Tok("SuccessFgBrush", Avalonia.Media.Brushes.DarkGreen),
+                    },
+                },
+            },
+        };
+        var actions = new WrapPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 6, 0, 0),
+            Children = { cancelBtn, proceedBtn },
+        };
+        cancelBtn.Margin = new Thickness(0, 0, 8, 4);
+        Grid.SetRow(actions, 1);
         var dialog = new Window
         {
             Title = Strings.FcSecWarnTitle,
             Width = 520,
             Height = 440,
+            MinWidth = 300,
+            MinHeight = 250,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            CanResize = false,
+            CanResize = true,
             ShowInTaskbar = false,
-            Content = new Border
+            Content = new Grid
             {
-                Padding = new Thickness(20),
-                Child = new StackPanel
-                {
-                    Spacing = 10,
-                    Children =
-                    {
-                        new TextBlock
-                        {
-                            [Controls.PictogramText.IconsProperty] = "warning",
-                            [Controls.PictogramText.TextProperty] = "\u26a0 " + Strings.FcSecWarnHeader,
-                            FontSize = 15,
-                            FontWeight = FontWeight.Bold,
-                            Foreground = Tok("WarningFgBrush", Avalonia.Media.Brushes.DarkOrange),
-                            TextWrapping = TextWrapping.Wrap,
-                        },
-                        new TextBlock
-                        {
-                            Text = Strings.FcSecWarnBody,
-                            FontSize = 11,
-                            TextWrapping = TextWrapping.Wrap,
-                        },
-                        new Border
-                        {
-                            Padding = new Thickness(10, 8),
-                            Background = Tok("WarningBgBrush", Avalonia.Media.Brushes.LightYellow),
-                            BorderBrush = Tok("WarningBorderBrush", Avalonia.Media.Brushes.Goldenrod),
-                            BorderThickness = new Thickness(1),
-                            CornerRadius = new CornerRadius(4),
-                            Child = new TextBlock
-                            {
-                                [Controls.PictogramText.IconsProperty] = "error",
-                                [Controls.PictogramText.TextProperty] = Strings.FcSecWarnDontUseList,
-                                FontSize = 11,
-                                TextWrapping = TextWrapping.Wrap,
-                                Foreground = Tok("WarningFgBrush", Avalonia.Media.Brushes.SaddleBrown),
-                            },
-                        },
-                        new Border
-                        {
-                            Padding = new Thickness(10, 8),
-                            Background = Tok("SuccessBgBrush", Avalonia.Media.Brushes.Honeydew),
-                            BorderBrush = Tok("SuccessBorderBrush", Avalonia.Media.Brushes.SeaGreen),
-                            BorderThickness = new Thickness(1),
-                            CornerRadius = new CornerRadius(4),
-                            Child = new TextBlock
-                            {
-                                [Controls.PictogramText.IconsProperty] = "check",
-                                [Controls.PictogramText.TextProperty] = Strings.FcSecWarnGoodFor,
-                                FontSize = 11,
-                                TextWrapping = TextWrapping.Wrap,
-                                Foreground = Tok("SuccessFgBrush", Avalonia.Media.Brushes.DarkGreen),
-                            },
-                        },
-                        new StackPanel
-                        {
-                            Orientation = Orientation.Horizontal,
-                            HorizontalAlignment = HorizontalAlignment.Right,
-                            Spacing = 8,
-                            Margin = new Thickness(0, 10, 0, 0),
-                            Children = { cancelBtn, proceedBtn },
-                        },
-                    },
-                },
+                Margin = new Thickness(16),
+                RowDefinitions = new RowDefinitions("*,Auto"),
+                Children = { new ScrollViewer { Content = details }, actions },
             },
         };
-
-        proceedBtn.Click += (_, _) => { tcs.TrySetResult(true); dialog.Close(); };
-        cancelBtn.Click += (_, _) => { tcs.TrySetResult(false); dialog.Close(); };
-        dialog.Closed += (_, _) => tcs.TrySetResult(false);
-
-        await dialog.ShowDialog(owner);
-        return await tcs.Task;
+        _ = new WindowWorkArea(dialog);
+        proceedBtn.Click += (_, _) => dialog.Close(true);
+        cancelBtn.Click += (_, _) => dialog.Close(false);
+        dialog.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            dialog.Close(false);
+        }, RoutingStrategies.Tunnel);
+        return dialog;
     }
 }

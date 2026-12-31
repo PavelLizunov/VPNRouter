@@ -264,7 +264,8 @@
         <vm:MainWindowViewModel/>
     </Design.DataContext>
 
-    <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+    <ScrollViewer Name="WindowViewport" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
+    <Grid Name="WindowLayout" MinWidth="380" MinHeight="520" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
         <StackPanel Grid.Row="0" Orientation="Vertical">
             <Border IsVisible="{Binding HasSettingsRecoveryNotice}"
                     Background="{DynamicResource WarningBgBrush}"
@@ -1133,4 +1134,5 @@
                        Foreground="{DynamicResource SuccessFgBrush}"/>
         </Border>
     </Grid>
+    </ScrollViewer>
 </Window>

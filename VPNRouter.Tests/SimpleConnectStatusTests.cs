@@ -498,6 +498,51 @@ public sealed class SimpleConnectStatusTests
         }
     }
 
+    [AvaloniaTheory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task EmptySubscriptionHomeActionOnlyRetiresItsOwnErrorAfterSuccess(bool succeeds, bool otherError)
+    {
+        const string url = "https://feed.invalid/empty";
+        var settings = new AppSettings();
+        settings.App.UiMode = "simple";
+        settings.App.ConfigMode = "subscribe";
+        settings.App.Subscriptions = [new SubscriptionEntry { Url = url }];
+        using var vm = CreateVm(settings, out _);
+        using var view = new OpenPage(vm);
+        var original = SubscriptionFetcher.Http;
+        var error = otherError ? Strings.ApplyFailed : Strings.SyncEmpty;
+        vm.SmpErrorText = vm.StatusText = error;
+        var pending = new DeferredSubscriptionResponse();
+        try
+        {
+            SubscriptionFetcher.Http = pending;
+            Dispatcher.UIThread.RunJobs();
+            var refresh = view.Page.FindControl<Button>("RefreshEmptySubscription")!;
+            Assert.True(refresh.IsEffectivelyVisible && refresh.IsEnabled);
+            Assert.Same(vm.RefreshAllSubscriptionsCommand, refresh.Command);
+            var updating = vm.RefreshAllSubscriptionsCommand.ExecuteAsync(null);
+            var token = TestContext.Current.CancellationToken;
+            await pending.Started.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(refresh.IsEnabled);
+            var link = $"vless://{Guid.NewGuid()}@fresh.invalid:443?security=none#refreshed";
+            pending.Response.TrySetResult(SubscriptionResponse(succeeds ? link : "", succeeds ? 200 : 503));
+            await updating.WaitAsync(TimeSpan.FromSeconds(5), token);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(!succeeds, refresh.IsEffectivelyVisible);
+            Assert.Equal(succeeds && !otherError ? string.Empty : error, vm.SmpErrorText);
+            if (succeeds && !otherError) Assert.Equal(Strings.SyncComplete(1), vm.StatusText);
+            else Assert.Equal(error, vm.StatusText);
+        }
+        finally
+        {
+            pending.Response.TrySetCanceled();
+            SubscriptionFetcher.Http = original;
+        }
+    }
+
     private static HttpResponse SubscriptionResponse(string body, int statusCode = 200) =>
         new(statusCode, new Dictionary<string, string>(), System.Text.Encoding.UTF8.GetBytes(body), TimeSpan.Zero);
 

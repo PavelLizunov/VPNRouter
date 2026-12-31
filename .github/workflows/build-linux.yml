@@ -236,11 +236,12 @@ jobs:
           sudo chown 0:0 /opt
           sudo chmod 0755 /opt
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool "$deb"
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool libharfbuzz0b "$deb"
           setcap -v cap_net_admin,cap_net_bind_service=+eip /opt/vpnrouter/sing-box
           test "$(stat -c '%u:%a:%h' /opt/vpnrouter/sing-box)" = 0:755:1
           test -x /usr/libexec/vpnrouter-update-helper
           /opt/vpnrouter/sing-box version > /dev/null
+          bash packaging/linux/tests/check-font-startup.sh /opt/vpnrouter/VPNRouter.App
           smoke=$(mktemp -d)
           tar --numeric-owner -tvzf "$prefix.tar.gz" | awk '$2 != "0/0" { bad = 1 } END { exit bad || !NR }'
           tar -xzf "$prefix.tar.gz" -C "$smoke"
