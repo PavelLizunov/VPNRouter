@@ -28,12 +28,12 @@
       <ListBoxItem Content="{Binding LblServerModeCustom}"/>
     </ListBox>
 
-    <Grid Grid.Row="1"
+    <Grid Name="ServerArea" Grid.Row="1"
           IsVisible="{Binding IsVlessMode}"
-          RowDefinitions="Auto,*,Auto,Auto"
+          RowDefinitions="*,Auto,Auto"
           Margin="10,8,10,4">
 
-      <Border Grid.Row="0" Grid.RowSpan="2" Classes="list-card" MinHeight="170">
+      <Border Name="ServerCard" Grid.Row="0" Classes="list-card">
         <DockPanel>
           <Border DockPanel.Dock="Top" Classes="list-head" IsVisible="{Binding Servers.Count}">
             <Grid ColumnDefinitions="22,26,*,Auto,70" ColumnSpacing="10">
@@ -133,12 +133,12 @@
         </DockPanel>
       </Border>
 
-      <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Row="2"
+      <TextBlock Name="ServerHint" Foreground="{DynamicResource TextMutedBrush}" Grid.Row="1"
                  Text="{Binding LblTcpUdpHint}"
                  FontSize="10" TextWrapping="Wrap"
                  Margin="4,6,0,0"/>
 
-      <Border Grid.Row="3"
+      <Border Name="ServerEditor" Grid.Row="2"
               IsVisible="{Binding DetailServer, Converter={x:Static ObjectConverters.IsNotNull}}"
               BorderBrush="{DynamicResource BorderDefaultBrush}"
               BorderThickness="1" CornerRadius="{StaticResource RadiusSm}" Padding="10,8" Margin="0,6,0,0">
@@ -148,23 +148,25 @@
                   Background="Transparent" BorderThickness="0"
                   Padding="6,0" MinHeight="0" FontSize="11" Opacity="0.6"
                   ToolTip.Tip="{Binding L_TipCloseServerDetail}" AutomationProperties.Name="{Binding L_TipCloseServerDetail}"/>
-          <Grid ColumnDefinitions="80,*"
-                RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto"
-                DataContext="{Binding DetailServer}"
-                x:DataType="vm:ServerViewModel">
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblName}"      VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-            <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Name}"      FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
-            <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblServer}"    VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-            <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Server}"    FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
-            <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblPort}"      VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-            <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Port}"      FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
-            <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblUuid}"      VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-            <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Uuid}"      FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
-            <TextBlock Grid.Row="4" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblPublicKey}" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-            <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding PublicKey}" FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
-            <TextBlock Grid.Row="5" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblShortId}"   VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
-            <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding ShortId}"   FontSize="11" Padding="8,5" CornerRadius="{StaticResource RadiusSm}"/>
-          </Grid>
+          <ScrollViewer Name="ServerEditorViewport" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8"
+                  RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto"
+                  DataContext="{Binding DetailServer}"
+                  x:DataType="vm:ServerViewModel">
+              <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblName}"      VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+              <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Name}"      FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
+              <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblServer}"    VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+              <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Server}"    FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
+              <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblPort}"      VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+              <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Port}"      FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
+              <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblUuid}"      VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+              <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Uuid}"      FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
+              <TextBlock Grid.Row="4" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblPublicKey}" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+              <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding PublicKey}" FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
+              <TextBlock Grid.Row="5" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblShortId}"   VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+              <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding ShortId}"   FontSize="11" Padding="8,5" CornerRadius="{StaticResource RadiusSm}"/>
+            </Grid>
+          </ScrollViewer>
         </DockPanel>
       </Border>
     </Grid>

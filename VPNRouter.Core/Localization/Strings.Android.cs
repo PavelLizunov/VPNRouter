@@ -5,7 +5,11 @@ public static partial class Strings
     internal static string AndroidProfileSaveFailed => Ru
         ? "Не удалось сохранить изменения. Повторите попытку."
         : "Could not save changes. Try again.";
-    internal static string AndroidResetSelection => Ru ? "Сбросить" : "Reset";
+    internal static string AndroidResetTitle => Ru ? "Сброс и удаление" : "Reset and removal";
+    internal static string AndroidDeleteList => Ru ? "Удалить список" : "Delete list";
+    internal static string AndroidDeleteListConfirm => Ru
+        ? "Все серверы из этого списка исчезнут с устройства. Чтобы добавить их заново, нужны исходные ссылки на серверы."
+        : "This removes every server in this list from this device. You will need the original server links to add them again.";
     internal static string AndroidRemoveSubscriptionConfirm => Ru
         ? "Ссылка и серверы этой подписки исчезнут с устройства. Чтобы вернуть подписку, понадобится ссылка от провайдера."
         : "This will remove the link and its servers from this device. You will need the provider’s link to add it again.";

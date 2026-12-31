@@ -147,6 +147,7 @@
             BorderBrush="{DynamicResource BorderDefaultBrush}"
             Background="{DynamicResource SurfaceSunkenBrush}">
       <ListBox SelectedIndex="{Binding SelectedSettingsIndex}"
+               SelectionChanged="OnSettingsSectionChanged"
                Background="Transparent"
                BorderThickness="0"
                Padding="6"
@@ -161,7 +162,7 @@
       </ListBox>
     </Border>
 
-    <ScrollViewer Grid.Row="0" Grid.Column="1"
+    <ScrollViewer Name="SettingsViewport" Grid.Row="0" Grid.Column="1"
                   HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto"
                   AllowAutoHide="False"
@@ -1421,7 +1422,7 @@
                 </StackPanel>
 
                 <TextBlock Text="{Binding L_CustomRulesEmpty}"
-                           FontSize="11" FontStyle="Italic"
+                           FontSize="11" FontStyle="Italic" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextMutedBrush}"
                            Padding="14,8"
                            IsVisible="{Binding !CustomRulesList.Count}"/>
@@ -1714,11 +1715,13 @@
                 <TextBlock Text="{Binding AppVersionShortText}"
                            FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"/>
               </StackPanel>
-              <Button Content="{Binding UpdateVm.CheckLinkText}"
-                      Command="{Binding UpdateVm.CheckManuallyCommand}"
+              <Button Command="{Binding UpdateVm.CheckManuallyCommand}"
+                      AutomationProperties.Name="{Binding UpdateVm.CheckLinkText}"
                       FontSize="10" Padding="10,5" MinHeight="0"
                       CornerRadius="{StaticResource RadiusSm}"
-                      HorizontalAlignment="Left"/>
+                      HorizontalAlignment="Left">
+                <TextBlock Text="{Binding UpdateVm.CheckLinkText}" TextWrapping="Wrap"/>
+              </Button>
             </StackPanel>
           </Border>
 

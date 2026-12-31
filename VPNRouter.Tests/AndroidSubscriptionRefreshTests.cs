@@ -693,6 +693,26 @@ public class AndroidSubscriptionRefreshTests
         Assert.Equal(before, prefs.Contents);
     }
 
+    [Fact]
+    public void ResetKeepsManualAndProviderListsUntilExplicitListRemoval()
+    {
+        var manual = new SubscriptionEntry { Name = "Manual", Url = "", Servers = [VlessUriParser.Parse(ManualUri)] };
+        var provider = new SubscriptionEntry { Url = Feed, Servers = [VlessUriParser.Parse(FreshUri)] };
+        using var prefs = new PreferenceFile(new()
+        {
+            [AndroidSubscriptionRefresh.Subscriptions] = JsonSerializer.Serialize(new[] { manual, provider }),
+            [AndroidSubscriptionRefresh.StandaloneServers] = JsonSerializer.Serialize(new[] { VlessUriParser.Parse(OldTargetUri) }),
+            [AndroidSubscriptionRefresh.CustomJson] = "{}"
+        });
+        AndroidSubscriptionRefresh.ResetServerSelection(prefs.Standalone, prefs.Read, prefs.Commit, JsonSerializerOptions.Default);
+        Assert.Null(prefs.Read(AndroidSubscriptionRefresh.CustomJson));
+        Assert.Empty(prefs.Standalone);
+        var kept = Assert.Single(prefs.Feeds, AndroidSubscriptionRefresh.IsManualServerList);
+        Assert.Equal("manual.invalid", Assert.Single(kept.Servers).Server);
+        Assert.True(prefs.Change(rows => rows.RemoveAll(s => s.Id == kept.Id && s.Url == kept.Url) == 1));
+        Assert.Equal("fresh.invalid", Assert.Single(Assert.Single(prefs.Feeds).Servers).Server);
+    }
+
     [Theory]
     [InlineData(ManualUri, true)]
     [InlineData(ManualUri, false)]

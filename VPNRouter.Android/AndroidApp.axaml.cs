@@ -149,7 +149,7 @@ public partial class AndroidApp : Avalonia.Application
     private Avalonia.Controls.TextBlock? _settingsSuperStrictStatus;
     private Avalonia.Controls.Border? _settingsSuperStrictGuideCard;
     private Avalonia.Controls.ComboBox? _settingsDpiBypassMode;
-    private Avalonia.Controls.ComboBox? _settingsDnsStrategy;
+    private AndroidBackComboBox? _settingsDnsStrategy;
     private Avalonia.Controls.CheckBox? _settingsBlockAds;
 #if !VPNROUTER_PLAY
     private Avalonia.Controls.CheckBox? _settingsReceivePrereleases;

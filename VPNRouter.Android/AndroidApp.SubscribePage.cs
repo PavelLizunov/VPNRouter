@@ -772,8 +772,8 @@ public partial class AndroidApp
         refreshBtn.IsEnabled = !_refreshingIds.Contains(sub.Id);
         refreshBtn.Click += async (s, e) => await RefreshOneAsync(sub);
 
-        var deleteBtn = StyledRowActionButton(UiIcons.Trash, Localization.TipRemoveSubscription, sourceName);
-        deleteBtn.Click += (s, e) => OnDeleteSubClicked(sub);
+        var deleteBtn = StyledRowActionButton(UiIcons.Trash, DeleteSourceLabel(sub), sourceName);
+        deleteBtn.Click += (s, e) => OnDeleteSubClicked(sub, sourceName);
 
         var topGrid = AndroidActionLayout.SubscriptionRow(enabledChk, openServers, editBtn, refreshBtn, deleteBtn);
 
@@ -919,12 +919,18 @@ public partial class AndroidApp
         RebuildSubsList();
     }
 
-    private void OnDeleteSubClicked(SubscriptionEntry sub)
+    private static string DeleteSourceLabel(SubscriptionEntry sub) =>
+        IsManualServerList(sub) ? CoreStrings.AndroidDeleteList : Localization.TipRemoveSubscription;
+
+    private void OnDeleteSubClicked(SubscriptionEntry sub, string sourceName)
     {
         var id = sub.Id;
         var url = sub.Url;
-        MainActivity.Instance?.ConfirmProfileChange(Localization.TipRemoveSubscription,
-            CoreStrings.AndroidRemoveSubscriptionConfirm, Localization.CustomRulesDelete, () =>
+        var warning = IsManualServerList(sub)
+            ? CoreStrings.AndroidDeleteListConfirm : CoreStrings.AndroidRemoveSubscriptionConfirm;
+        MainActivity.Instance?.ConfirmProfileChange(DeleteSourceLabel(sub),
+            $"{sourceName}\n\n{warning}",
+            Localization.CustomRulesDelete, () =>
         {
             if (!SaveSubscriptionEdits(feeds => feeds.RemoveAll(s => s.Id == id && s.Url == url) == 1))
                 ReloadServerListFromStorage();

@@ -14,12 +14,32 @@ public partial class ServersPage : UserControl
     public ServersPage()
     {
         InitializeComponent();
+        ServerArea.SizeChanged += (_, _) => FitEditor();
+        ServerEditor.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty)
+            {
+                ServerEditorViewport.Offset = default;
+                FitEditor();
+            }
+        };
         AttachedToVisualTree += (_, _) => Bind(DataContext as MainWindowViewModel);
         DetachedFromVisualTree += (_, _) => Bind(null);
         DataContextChanged += (_, _) =>
         {
             if (this.IsAttachedToVisualTree()) Bind(DataContext as MainWindowViewModel);
         };
+    }
+
+    private void FitEditor()
+    {
+        // Keep a useful list above the six fields only when both can fit.
+        // In a short window the close button stays outside the scrolling form.
+        var editorOnly = ServerEditor.IsVisible && ServerArea.Bounds.Height < 400;
+        ServerCard.IsVisible = ServerHint.IsVisible = !editorOnly;
+        var rows = ServerArea.RowDefinitions;
+        rows[0].Height = editorOnly ? GridLength.Auto : GridLength.Star;
+        rows[2].Height = editorOnly ? GridLength.Star : GridLength.Auto;
     }
 
     private void Bind(MainWindowViewModel? vm)
