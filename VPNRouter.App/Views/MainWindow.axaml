@@ -251,13 +251,6 @@
         </Style>
 
 
-        <!-- Narrow window: only the selected main tab keeps its label, the others show their icon (the label is the tooltip), so all six stay reachable. -->
-        <Style Selector="ListBox.compact ListBoxItem.main-tab:not(:selected) TextBlock">
-            <Setter Property="IsVisible" Value="False"/>
-        </Style>
-        <Style Selector="ListBox.compact ListBoxItem.main-tab:not(:selected) StackPanel">
-            <Setter Property="Spacing" Value="0"/>
-        </Style>
     </Window.Styles>
 
     <Design.DataContext>
@@ -708,8 +701,8 @@
 
                                                 <Border Classes="menu-divider"/>
 
-                                                <TextBlock Classes="section-label"
-                                                           Text="{Binding L_SmpMenuDiagnosticsSection}"/>
+                                                <Expander Header="{Binding L_SmpMenuDiagnosticsSection}" HorizontalAlignment="Stretch">
+                                                    <StackPanel>
 
                                                 <Button Classes="menu-item icon-label"
                                                         Tag="file-text"
@@ -743,11 +736,13 @@
                                                         Command="{Binding OpenLeakTestCommand}"
                                                         Content="{Binding L_SmpMenuCheckLeaks}"
                                                         ToolTip.Tip="{Binding L_TipIpLeak}"/>
+                                                    </StackPanel>
+                                                </Expander>
 
                                                 <Border Classes="menu-divider"/>
 
-                                                <TextBlock Classes="section-label"
-                                                           Text="{Binding L_SmpMenuTroubleshootingSection}"/>
+                                                <Expander Header="{Binding L_SmpMenuTroubleshootingSection}" HorizontalAlignment="Stretch">
+                                                    <StackPanel>
 
                                                 <Button Classes="menu-item icon-label"
                                                         Tag="compass"
@@ -757,8 +752,7 @@
                                                 <Button Classes="menu-item icon-label"
                                                         Tag="layout-grid"
                                                         Click="OnResetWindowSizeClick"
-                                                        Content="{Binding L_SmpMenuResetWindowSize}"
-                                                        ToolTip.Tip="{Binding L_TipSmpMenuResetWindowSize}"/>
+                                                        Content="{Binding L_SmpMenuResetWindowSize}"/>
                                                 <Button Classes="menu-item icon-label"
                                                         Tag="activity"
                                                         Command="{Binding RunHealthCheckCommand}"
@@ -776,11 +770,24 @@
                                                         Content="{Binding ResetConfigMenuHeader}"
                                                         ToolTip.Tip="{Binding L_TipSmpMenuResetConfig}"
                                                         Foreground="{DynamicResource DangerSolidBrush}"/>
+                                                    </StackPanel>
+                                                </Expander>
 
                                                 <Border Classes="menu-divider"/>
 
                                                 <TextBlock Name="MenuAppSectionLabel" Classes="section-label"
                                                            Text="{Binding L_SmpMenuAppSection}"/>
+
+                                                <Button Classes="menu-item icon-label"
+                                                        Tag="power"
+                                                        AutomationProperties.AutomationId="AssistantAction.OpenAutostartSettings"
+                                                        Command="{Binding OpenAutostartSettingsCommand}"
+                                                        Content="{Binding L_SmpAutostartCardTitle}"
+                                                        ToolTip.Tip="{Binding L_SmpTipAutostart}"/>
+                                                <Button Classes="menu-item icon-label"
+                                                        Tag="play"
+                                                        Command="{Binding OpenHelpVideosCommand}"
+                                                        Content="{Binding L_HelpVideosTitle}"/>
 
                                                 <Button Classes="menu-item"
                                                         Command="{Binding UpdateVm.CheckManuallyCommand}"
@@ -937,18 +944,18 @@
                     Background="{DynamicResource SurfaceBaseBrush}"
                     BorderThickness="0,0,0,1"
                     BorderBrush="{DynamicResource BorderDefaultBrush}">
-            <ScrollViewer HorizontalScrollBarVisibility="Hidden"
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Disabled"
                           HorizontalAlignment="Stretch">
                 <ListBox x:Name="MainTabs"
                          SelectedIndex="{Binding SelectedTabIndex}"
                          Background="Transparent"
                          BorderThickness="0"
-                         HorizontalAlignment="Left"
+                         HorizontalAlignment="Stretch"
                          Padding="8,6">
                     <ListBox.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" Spacing="4"/>
+                            <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4"/>
                         </ItemsPanelTemplate>
                     </ListBox.ItemsPanel>
                     <ListBoxItem Classes="main-tab" AutomationProperties.AutomationId="AssistantAction.ServerSettings" AutomationProperties.Name="{Binding LblTabManual}" ToolTip.Tip="{Binding LblTabManual}">

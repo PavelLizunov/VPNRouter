@@ -244,7 +244,7 @@
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="2">
                             <Button Classes="category"
                                     Click="ToggleServerCategory"
-                                    ToolTip.Tip="{Binding SelectionHint}"
+                                    ToolTip.Tip="{Binding DisclosureLabel}"
                                     AutomationProperties.Name="{Binding DisclosureLabel}">
                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
                                     <icons:ProtocolDisc Width="22" Height="22" GlyphSize="12" CornerRadius="11"
@@ -255,8 +255,7 @@
                                                        Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                                             <TextBlock Text="{Binding Protocols}" FontSize="11"
                                                        Foreground="{DynamicResource TextMutedBrush}"
-                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                                       ToolTip.Tip="{Binding Protocols}"/>
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                         </StackPanel>
                                         <TextBlock Classes="hint" Text="{Binding SelectionHint}"
                                                    IsVisible="{Binding !HasSelectableServers}" TextWrapping="Wrap"/>

@@ -13,6 +13,20 @@ public class PageScreenshotTests
         new(new InMemorySettingsStore());
 
     [AvaloniaFact]
+    public void DesktopSimpleAndSubscription_NarrowAndDefault()
+    {
+        using var vm = GetVm();
+        vm.SetLanguageRussianCommand.Execute(null);
+        foreach (var width in new[] { 380, 520 })
+        {
+            ScreenshotHelper.CapturePage(new SimplePage { DataContext = vm },
+                $"simple-clean-{width}", width: width, height: 720, appBackground: true);
+            ScreenshotHelper.CapturePage(new SubscribePage { DataContext = vm },
+                $"subscribe-compact-{width}", width: width, height: 720, appBackground: true);
+        }
+    }
+
+    [AvaloniaFact]
     public void NetworkPage_SuperStrict_Russian()
     {
         var previousLanguage = VPNRouter.App.Localization.Strings.Lang;
