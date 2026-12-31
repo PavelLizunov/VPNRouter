@@ -91,8 +91,8 @@ public partial class AndroidApp
         var closeBtn = _quickAddClose = new Avalonia.Controls.Button
         {
             Content = IconContent(UiIcons.X, 18),
-            Width = 40,
-            Height = 40,
+            Width = 48,
+            Height = 48,
             Padding = new Thickness(0),
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
@@ -158,7 +158,7 @@ public partial class AndroidApp
         _quickAddInput = new TextBox
         {
             FontSize = UiScale.Fs(12),
-            MinHeight = 44,
+            MinHeight = 48,
             Padding = new Thickness(10, 8),
             AcceptsReturn = true,
             MaxLines = 3,
@@ -199,7 +199,7 @@ public partial class AndroidApp
         {
             Content = QuickAddPasteText,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            MinHeight = 44,
+            MinHeight = 48,
             Padding = new Thickness(12, 0),
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.SemiBold,
@@ -216,7 +216,7 @@ public partial class AndroidApp
         {
             Content = QuickAddSubmitText,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            MinHeight = 44,
+            MinHeight = 48,
             Padding = new Thickness(20, 0),
             FontSize = UiScale.Fs(12),
             FontWeight = FontWeight.SemiBold,

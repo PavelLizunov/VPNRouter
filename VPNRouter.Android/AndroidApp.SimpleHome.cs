@@ -231,7 +231,7 @@ public partial class AndroidApp
         _homeSourceName!.Text = sources.HasRetiredSelection ? Localization.RetiredTransport :
             sources.EmptyCustomProfile ? Strings.AndroidChooseServer :
             sources.Server is { } server ? ServerDisplayName(server) :
-            custom ? (customName is null or "" or "custom" ? Strings.SmpKindCustom : customName) :
+            custom ? (customName is null or "" or "custom" ? "sing-box JSON" : customName) :
             subscription ? (sources.HasOnlyHops ? Strings.SmpTurnRelayOnlyHopsTitle :
                 sources.Rows.Count > 0 ? Strings.SmpSelectionUnavailableTitle : Strings.SmpEmptySubTitle) :
             Strings.SmpHeroAddConfigTitle;
@@ -274,6 +274,7 @@ public partial class AndroidApp
             ? !string.IsNullOrWhiteSpace(_serverInput?.Text)
             : _homeSources?.EmptyCustomProfile != true);
         _ctaConnect.IsEnabled = canStart;
+        _statusCard?.SetConnectEnabled(canStart);
         if (_advFooterConnectBtn != null) _advFooterConnectBtn.IsEnabled = canStart || MainActivity.IntendedConnected;
     }
 

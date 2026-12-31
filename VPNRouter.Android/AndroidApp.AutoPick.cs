@@ -78,7 +78,7 @@ public partial class AndroidApp
         }, home ? "AccentBgSubtleBrush" : null);
         button.Classes.Add("home-row");
         button.Classes.Add("home-auto-pick");
-        button.MinHeight = home ? 48 : HomePickerTouchTarget;
+        button.MinHeight = HomePickerTouchTarget;
         button.Padding = new Thickness(8, 5);
         button.IsVisible = false;
         button.BindToken(Button.CornerRadiusProperty, "RadiusMd");

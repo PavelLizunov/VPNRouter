@@ -12,7 +12,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
-using Orientation = Avalonia.Layout.Orientation;
 using CoreStrings = VPNRouter.Core.Localization.Strings;
 
 namespace VPNRouter.Android;
@@ -138,13 +137,12 @@ public partial class AndroidApp
             Background = GetBrush("SurfaceAppBrush"),
         };
 
-        // Two stacked rows instead of four cramped columns: name, then the address with its scan button, then Add as a
-        // full-width button. Every control is at least 44 dp high.
+        // Use separate rows for the name, address with its scan button and the full-width Add action.
         _subsNewName = new TextBox
         {
             Watermark = Localization.AdvSubscribeNameLabel,
             FontSize = UiScale.Fs(12),
-            MinHeight = 44,
+            MinHeight = 48,
             Padding = new Thickness(10, 8),
             VerticalContentAlignment = VerticalAlignment.Center,
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
@@ -156,7 +154,7 @@ public partial class AndroidApp
         {
             Watermark = Localization.AdvSubscribeUrlLabel,
             FontSize = UiScale.Fs(12),
-            MinHeight = 44,
+            MinHeight = 48,
             Padding = new Thickness(10, 8),
             VerticalContentAlignment = VerticalAlignment.Center,
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
@@ -186,7 +184,7 @@ public partial class AndroidApp
             Content = IconContent(UiIcons.ScanQrCode, UiScale.Ic(22)),
             Padding = new Thickness(0),
             Width = 48,
-            MinHeight = 44,
+            MinHeight = 48,
             Background = GetBrush("AccentBgSubtleBrush"),
             Foreground = GetBrush("AccentFgBrush"),
             BorderThickness = new Thickness(0),
@@ -397,7 +395,7 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(10),
             FontWeight = FontWeight.SemiBold,
             Padding = new Thickness(12, 6),
-            MinHeight = 44,
+            MinHeight = 48,
             VerticalContentAlignment = VerticalAlignment.Center,
             Background = GetBrush("AccentBgMutedBrush"),
             Foreground = GetBrush("AccentFgBrush"),
@@ -413,7 +411,7 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(10),
             FontWeight = FontWeight.SemiBold,
             Padding = new Thickness(12, 6),
-            MinHeight = 44,
+            MinHeight = 48,
             VerticalContentAlignment = VerticalAlignment.Center,
             Background = GetBrush("AccentBgMutedBrush"),
             Foreground = GetBrush("AccentFgBrush"),
@@ -438,7 +436,7 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(10),
             FontWeight = FontWeight.SemiBold,
             Padding = new Thickness(12, 6),
-            MinHeight = 44,
+            MinHeight = 48,
             VerticalContentAlignment = VerticalAlignment.Center,
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
             Background = GetBrush("AccentBgMutedBrush"),
@@ -447,27 +445,14 @@ public partial class AndroidApp
         };
         _subsRefreshAllBtn.Click += OnSubsRefreshAllClicked;
 
-        var grid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"),
-            ColumnSpacing = 6,
-        };
-        Grid.SetColumn(_subsAggTestAllBtn, 0);
-        Grid.SetColumn(_subsAggDeepVerifyBtn, 1);
-        Grid.SetColumn(_subsAggStatusText, 2);
-        Grid.SetColumn(_subsRefreshAllBtn, 3);
-        grid.Children.Add(_subsAggTestAllBtn);
-        grid.Children.Add(_subsAggDeepVerifyBtn);
-        grid.Children.Add(_subsAggStatusText);
-        grid.Children.Add(_subsRefreshAllBtn);
-
         return new Border
         {
             BorderBrush = GetBrush("BorderDefaultBrush"),
             BorderThickness = new Thickness(0, 1, 0, 0),
             Background = GetBrush("SurfaceBaseBrush"),
             Padding = new Thickness(10, 6, 10, 6),
-            Child = grid,
+            Child = AndroidActionLayout.Wrap(6, default, _subsAggTestAllBtn, _subsAggDeepVerifyBtn,
+                _subsRefreshAllBtn, _subsAggStatusText),
         };
     }
 
@@ -677,7 +662,7 @@ public partial class AndroidApp
         Control? editing = null;
         foreach (var sub in _subs)
         {
-            var card = BuildSubCard(sub);
+            var card = BuildSubCard(sub, _subsListStack.Children.Count + 1);
             if (_editing?.Matches(sub) == true) editing = card;
             _subsListStack.Children.Add(card);
         }
@@ -685,14 +670,13 @@ public partial class AndroidApp
         RebuildAggregatedServerList();
     }
 
-    private Control BuildSubCard(SubscriptionEntry sub)
+    private Control BuildSubCard(SubscriptionEntry sub, int position)
     {
         var enabledChk = new Avalonia.Controls.CheckBox
         {
             IsChecked = sub.Enabled,
-            MinHeight = 0,
-            MinWidth = 0,
             Padding = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
         enabledChk.IsCheckedChanged += (s, e) =>
@@ -716,7 +700,9 @@ public partial class AndroidApp
             Foreground = GetBrush("TextPrimaryBrush"),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
-        AutomationProperties.SetLabeledBy(enabledChk, nameText);
+        // Distinguish identically named subscriptions without including their addresses.
+        var sourceName = $"{position}. {nameText.Text}";
+        AutomationProperties.SetName(enabledChk, sourceName);
         var metadataText = new TextBlock
         {
             Text = FormatSubMetadata(sub),
@@ -751,13 +737,18 @@ public partial class AndroidApp
                 });
             }
         }
-        var nameStack = new Border
+        var openServers = new Avalonia.Controls.Button
         {
             Background = Brushes.Transparent,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = infoPanel,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Content = infoPanel,
         };
-        nameStack.PointerReleased += (s, e) => OpenServerListOverlay(sub);
+        AutomationProperties.SetName(openServers, $"{Localization.AdvServersSubTabServers} · {sourceName}");
+        openServers.Click += (_, _) => OpenServerListOverlay(sub);
 
         var spinner = new Avalonia.Controls.ProgressBar
         {
@@ -770,36 +761,21 @@ public partial class AndroidApp
             Foreground = GetBrush("AccentSolidBrush"),
         };
 
-        var editBtn = StyledRowActionButton(UiIcons.Pencil, Localization.TipEditSubscription);
+        infoPanel.Children.Add(spinner);
+
+        var editBtn = StyledRowActionButton(UiIcons.Pencil, Localization.TipEditSubscription, sourceName);
         editBtn.IsVisible = !IsManualServerList(sub);
         editBtn.Click += (s, e) => StartEditUrl(sub);
 
-        var refreshBtn = StyledRowActionButton(UiIcons.RefreshCw, Localization.TipRefreshSubscription);
+        var refreshBtn = StyledRowActionButton(UiIcons.RefreshCw, Localization.TipRefreshSubscription, sourceName);
         refreshBtn.IsVisible = !IsManualServerList(sub);
         refreshBtn.IsEnabled = !_refreshingIds.Contains(sub.Id);
         refreshBtn.Click += async (s, e) => await RefreshOneAsync(sub);
 
-        var deleteBtn = StyledRowActionButton(UiIcons.Trash, Localization.TipRemoveSubscription);
+        var deleteBtn = StyledRowActionButton(UiIcons.Trash, Localization.TipRemoveSubscription, sourceName);
         deleteBtn.Click += (s, e) => OnDeleteSubClicked(sub);
 
-        var topGrid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("24,*,Auto,Auto,Auto,Auto"),
-            ColumnSpacing = 8,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        Grid.SetColumn(enabledChk, 0);
-        Grid.SetColumn(nameStack, 1);
-        Grid.SetColumn(spinner, 2);
-        Grid.SetColumn(editBtn, 3);
-        Grid.SetColumn(refreshBtn, 4);
-        Grid.SetColumn(deleteBtn, 5);
-        topGrid.Children.Add(enabledChk);
-        topGrid.Children.Add(nameStack);
-        topGrid.Children.Add(spinner);
-        topGrid.Children.Add(editBtn);
-        topGrid.Children.Add(refreshBtn);
-        topGrid.Children.Add(deleteBtn);
+        var topGrid = AndroidActionLayout.SubscriptionRow(enabledChk, openServers, editBtn, refreshBtn, deleteBtn);
 
         Control? editorRow = null;
         if (_editing is { } draft && draft.Matches(sub))
@@ -808,7 +784,7 @@ public partial class AndroidApp
             {
                 Text = draft.Name,
                 FontSize = UiScale.Fs(12),
-                MinHeight = 44,
+                MinHeight = 48,
                 Padding = new Thickness(10, 8),
                 VerticalContentAlignment = VerticalAlignment.Center,
                 CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
@@ -821,7 +797,7 @@ public partial class AndroidApp
                 Text = draft.Url,
                 FontSize = UiScale.Fs(11),
                 FontFamily = new FontFamily("monospace"),
-                MinHeight = 44,
+                MinHeight = 48,
                 Padding = new Thickness(10, 8),
                 VerticalContentAlignment = VerticalAlignment.Center,
                 CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
@@ -838,7 +814,7 @@ public partial class AndroidApp
                 FontSize = UiScale.Fs(12),
                 FontWeight = FontWeight.SemiBold,
                 Padding = new Thickness(16, 7),
-                MinHeight = 44,
+                MinHeight = 48,
                 VerticalContentAlignment = VerticalAlignment.Center,
                 CornerRadius = new CornerRadius(GetRadius("RadiusXs")),
                 BorderThickness = new Thickness(0),
@@ -865,21 +841,15 @@ public partial class AndroidApp
                 })) _editing = draft;
             };
             var cancelBtn = StyledSecondaryButton(Localization.SubsCancelEdit);
-            cancelBtn.MinHeight = 44;
+            cancelBtn.MinHeight = 48;
             cancelBtn.VerticalContentAlignment = VerticalAlignment.Center;
             cancelBtn.Click += (s, e) =>
             {
                 _editing = null;
                 RebuildSubsList();
             };
-            var btnRow = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(0, 6, 0, 0),
-                Children = { cancelBtn, saveBtn },
-            };
+            var btnRow = AndroidActionLayout.Wrap(8, new Thickness(0, 6, 0, 0), cancelBtn, saveBtn);
+            btnRow.HorizontalAlignment = HorizontalAlignment.Right;
             editorRow = new StackPanel
             {
                 Spacing = 8,
@@ -923,15 +893,13 @@ public partial class AndroidApp
         return $"{url} · {nFmt} · {time}";
     }
 
-    private Avalonia.Controls.Button StyledRowActionButton(string icon, string? tooltip)
+    private Avalonia.Controls.Button StyledRowActionButton(string icon, string tooltip, string sourceName)
     {
         var btn = new Avalonia.Controls.Button
         {
             Content = IconContent(icon, UiScale.Ic(18)),
             FontSize = UiScale.Fs(11),
             Padding = new Thickness(2),
-            MinWidth = 44,
-            MinHeight = 44,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
@@ -939,11 +907,8 @@ public partial class AndroidApp
             BorderThickness = new Thickness(0),
             Foreground = GetBrush("TextMutedBrush"),
         };
-        if (!string.IsNullOrEmpty(tooltip))
-        {
-            ToolTip.SetTip(btn, tooltip);
-            AutomationProperties.SetName(btn, tooltip);
-        }
+        ToolTip.SetTip(btn, tooltip);
+        AutomationProperties.SetName(btn, $"{tooltip} · {sourceName}");
         return btn;
     }
 

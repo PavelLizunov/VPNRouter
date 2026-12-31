@@ -322,21 +322,16 @@ public partial class AndroidApp
         var fresh = BuildAdvancedShellOverlay();
         rootPanel.Children[idx] = fresh;
         _advShellOverlay = fresh;
-        // The new header and tab strip start without the status-bar and gesture-bar room: give it to them again.
-        ApplySafeArea(_currentSafeArea);
-
-        if (advancedWasOpen)
+        try
         {
-            try { OpenAdvancedShell(advancedTab); }
-            catch (Exception ex)
-            {
-                try
-                {
-                    global::Android.Util.Log.Warn("VpnRouter.Theme",
-                        $"Restore Advanced shell after theme rebuild failed: {ex.GetType().Name}: {ex.Message}");
-                }
-                catch { }
-            }
+            ApplySafeArea(_currentSafeArea);
+            RefreshHomeConnectEnabled();
+            if (advancedWasOpen) OpenAdvancedShell(advancedTab);
+        }
+        catch
+        {
+            SetAdvancedVisible(false);
+            throw;
         }
     }
 

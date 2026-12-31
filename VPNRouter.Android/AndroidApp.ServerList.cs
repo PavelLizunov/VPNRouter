@@ -94,6 +94,8 @@ public partial class AndroidApp
     {
         _srvSubTabServersBtn = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = Localization.AdvServersSubTabServers,
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.SemiBold,
@@ -105,6 +107,8 @@ public partial class AndroidApp
 
         _srvSubTabCustomJsonBtn = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = Localization.AdvServersSubTabCustomJson,
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.SemiBold,
@@ -132,6 +136,8 @@ public partial class AndroidApp
 
         _srvSortToggle = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = SortToggleContent(false),
             FontSize = UiScale.Fs(10),
             Padding = new Thickness(8, 5),
@@ -185,7 +191,7 @@ public partial class AndroidApp
         ToolTip.SetTip(_srvColPing, Localization.ColPingTooltip);
         var headerGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("14,*,Auto,40"),
+            ColumnDefinitions = new ColumnDefinitions("14,*,Auto,48"),
             ColumnSpacing = 8,
             Margin = new Thickness(8, 2, 8, 4),
         };
@@ -280,6 +286,8 @@ public partial class AndroidApp
 
         _srvCustomJsonValidateBtn = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = Localization.CcValidateButton,
             FontSize = UiScale.Fs(11),
             Padding = new Thickness(12, 6),
@@ -293,6 +301,8 @@ public partial class AndroidApp
 
         _srvCustomJsonSaveBtn = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = Localization.CcSaveButton,
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.SemiBold,
@@ -306,6 +316,8 @@ public partial class AndroidApp
 
         _srvCustomJsonClearBtn = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = Localization.CcClearButton,
             FontSize = UiScale.Fs(11),
             Padding = new Thickness(12, 6),
@@ -349,7 +361,7 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(10),
             FontWeight = FontWeight.SemiBold,
             Padding = new Thickness(12, 6),
-            MinHeight = 44,
+            MinHeight = 48,
             VerticalContentAlignment = VerticalAlignment.Center,
             Background = GetBrush("AccentBgMutedBrush"),
             Foreground = GetBrush("AccentFgBrush"),
@@ -365,7 +377,7 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(10),
             FontWeight = FontWeight.SemiBold,
             Padding = new Thickness(12, 6),
-            MinHeight = 44,
+            MinHeight = 48,
             VerticalContentAlignment = VerticalAlignment.Center,
             Background = GetBrush("AccentBgMutedBrush"),
             Foreground = GetBrush("AccentFgBrush"),
@@ -379,7 +391,7 @@ public partial class AndroidApp
         {
             Watermark = Localization.WmVlessUri,
             FontSize = UiScale.Fs(12),
-            MinHeight = 44,
+            MinHeight = 48,
             Padding = new Thickness(10, 8),
             VerticalContentAlignment = VerticalAlignment.Center,
             AcceptsReturn = false,
@@ -423,12 +435,7 @@ public partial class AndroidApp
         };
         _srvAddBtn.Click += (_, _) => OnSrvAddClicked();
 
-        var actionTopRow = new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 6,
-            Children = { _srvTestAllBtn, _srvDeepVerifyBtn },
-        };
+        var actionTopRow = AndroidActionLayout.Wrap(6, default, _srvTestAllBtn, _srvDeepVerifyBtn);
         // The address gets a full-width row of its own (a narrow field next to two buttons could not hold a link),
         // then Remove and Add side by side.
         var actionButtons = new Grid
@@ -875,8 +882,8 @@ public partial class AndroidApp
         var testBtn = new Avalonia.Controls.Button
         {
             Content = IconContent(UiIcons.RefreshCw, 18),
-            Width = 44,
-            Height = 44,
+            Width = 48,
+            Height = 48,
             Padding = new Thickness(0),
             MinHeight = 0,
             HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -905,7 +912,7 @@ public partial class AndroidApp
         {
             Content = rowContent,
             Padding = new Thickness(0),
-            MinHeight = 44,
+            MinHeight = 48,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -936,7 +943,7 @@ public partial class AndroidApp
         Grid.SetColumn(testBtn, 1);
         var grid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,44"),
+            ColumnDefinitions = new ColumnDefinitions("*,48"),
             ColumnSpacing = 8,
             Children = { rowAction, testBtn },
         };

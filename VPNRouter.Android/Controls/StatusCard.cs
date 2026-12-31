@@ -6,12 +6,11 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Automation;
-using Avalonia.Automation.Peers;
-using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using VPNRouter.Core.Services;
+using Button = Avalonia.Controls.Button;
 
 namespace VPNRouter.UI.Controls;
 
@@ -60,7 +59,7 @@ public class StatusCard : UserControl
     // The arc stops after about 45 s even if the state never leaves "connecting" (it stays visible, standing still).
     private const ulong SpinTurns = 40;
 
-    private readonly Grid _ringHost;
+    private readonly Button _ringHost;
     private readonly Ellipse _ringFill;
     private readonly Ellipse _ringTrack;
     private readonly Arc _spinner;
@@ -69,7 +68,7 @@ public class StatusCard : UserControl
     private readonly Border _emblemDisc;
     private readonly Border _badge;
     private readonly IconView _badgeGlyph;
-    private bool _pressed;
+    private bool _canStart;
     private readonly TextBlock _titleText;
     private readonly TextBlock _subtitleText;
     private CancellationTokenSource? _spinCts;
@@ -131,21 +130,27 @@ public class StatusCard : UserControl
 
         BindBrush(_badge, Border.BorderBrushProperty, "SurfaceAppBrush");
 
-        _ringHost = new Grid
+        _ringHost = new Button
         {
             Width = RingSize,
             Height = RingSize,
             HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Stretch,
+            Padding = new Thickness(0),
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(RingSize / 2),
             Background = Brushes.Transparent,
             Margin = new Thickness(0, 0, 0, 6),
             RenderTransformOrigin = RelativePoint.Center,
             RenderTransform = new ScaleTransform(1, 1),
-            Children = { _ringFill, _ringTrack, _spinner, _glyph, _emblemDisc, _badge },
+            Content = new Grid { Children = { _ringFill, _ringTrack, _spinner, _glyph, _emblemDisc, _badge } },
         };
-        AutomationProperties.SetControlTypeOverride(_ringHost, AutomationControlType.Button);
-        _ringHost.PointerPressed += OnRingPressed;
-        _ringHost.PointerReleased += OnRingReleased;
-        _ringHost.PointerCaptureLost += (_, _) => SetPressed(false);
+        _ringHost.Click += (_, _) => Clicked?.Invoke(this, System.EventArgs.Empty);
+        _ringHost.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Button.IsPressedProperty) SetPressed(_ringHost.IsPressed);
+        };
         if (VPNRouter.Android.UiMotion.Enabled)
         {
             var fade = System.TimeSpan.FromMilliseconds(250);
@@ -248,8 +253,18 @@ public class StatusCard : UserControl
         _wasOn = IsOn;
     }
 
-    internal void RefreshActionName() => AutomationProperties.SetName(_ringHost,
-        IsOn ? VPNRouter.Android.Localization.ButtonDisconnect : VPNRouter.Android.Localization.ButtonConnect);
+    internal void SetConnectEnabled(bool canStart)
+    {
+        _canStart = canStart;
+        RefreshActionName();
+    }
+
+    internal void RefreshActionName()
+    {
+        _ringHost.IsEnabled = !IsWarn && (IsOn || _canStart);
+        AutomationProperties.SetName(_ringHost, UiIcons.StripSymbols(
+            IsOn ? VPNRouter.Android.Localization.StopVPN : VPNRouter.Android.Localization.StartVPN));
+    }
 
     private void ApplyEmblem()
     {
@@ -261,28 +276,8 @@ public class StatusCard : UserControl
         _glyph.IsVisible = !has;
     }
 
-    private void OnRingPressed(object? sender, PointerPressedEventArgs e)
-    {
-        if (IsWarn) return;
-        SetPressed(true);
-        e.Pointer.Capture(_ringHost);
-        e.Handled = true;
-    }
-
-    private void OnRingReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        if (!_pressed) return;
-        SetPressed(false);
-        e.Pointer.Capture(null);
-        var p = e.GetPosition(_ringHost);
-        if (p.X >= 0 && p.Y >= 0 && p.X <= _ringHost.Bounds.Width && p.Y <= _ringHost.Bounds.Height)
-            Clicked?.Invoke(this, System.EventArgs.Empty);
-        e.Handled = true;
-    }
-
     private void SetPressed(bool pressed)
     {
-        _pressed = pressed;
         if (_ringHost.RenderTransform is ScaleTransform scale)
         {
             var s = pressed ? 0.95 : 1.0;

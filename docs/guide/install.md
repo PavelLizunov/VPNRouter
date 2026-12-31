@@ -46,6 +46,8 @@ Download VPNRouter-v{version}-android-arm64.apk from Releases
 ```
 Android 6.0+ (API 23), ARM64. Install the APK outside the Play Store. Supports QR scanning, subscription paste and an in-app update prompt. Permissions cover VPN operation, network state, notifications, app enumeration, APK installation, camera and power management; see the [Android manifest](../../VPNRouter.Android/AndroidManifest.xml).
 
+On Home, tap **+** to add a server or subscription. Paste a link or scan a QR code, review it and tap **Add**. Cancelling a scan keeps the draft. Adding a link keeps your current selection and leaves the VPN connection unchanged. If a subscription fails to download, you can refresh the saved entry in Advanced.
+
 **Updating from 2.51.3.** The old updater can miss the renamed APK.
 Download the ARM64 APK from the [latest stable release](https://github.com/PavelLizunov/VPNRouter/releases/latest)
 and choose **Update**. Keep the app installed and retain its data. If Android blocks the installation,
@@ -101,6 +103,8 @@ The scheduled pool job publishes this separate artifact when it succeeds:
 | [`free-pool-latest/pool.json`](https://github.com/PavelLizunov/VPNRouter/releases/tag/free-pool-latest) | Public VLESS configurations and GeoIP metadata; pool size varies. Consumed by the in-app Free Configs tab. |
 
 Run `VPNRouter.App.exe` as Administrator on Windows (required for TUN adapter + ETW process monitor + Firewall rules). On macOS, open the app and click Connect; approve the one-time privileged-helper prompt so TUN comes up without a password prompt each time. On Linux, the `.deb` applies `setcap cap_net_admin,cap_net_bind_service` to the bundled sing-box so TUN comes up without root or a password (no systemd service is installed); an unsandboxed read-only `AppImage` falls back to a host `pkexec` password prompt. AppImages wrapped in bubblewrap or a user namespace (including NixOS `appimageTools.wrapType2`) cannot acquire permission to create the host TUN interface even when `getcap` shows the file capability. Use a native distro package outside that sandbox.
+
+For Debian package updates, use APT. If you installed the `.deb` directly without adding a repository, download the new package and install it with the same APT command. For a manual system-wide installation from a `.tar.gz` archive, an older installation without a trusted update helper needs one manual update from the new archive. Keep a copy of your settings, profiles and subscriptions before updating.
 
 ## Requirements
 

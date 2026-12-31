@@ -16,7 +16,7 @@ namespace VPNRouter.Android;
 
 public partial class AndroidApp
 {
-    private const double HomePickerTouchTarget = 44;
+    private const double HomePickerTouchTarget = 48;
 
     private ToggleButton? _homeSearchToggle;
     private IconLabel? _homeSearchToggleLabel;

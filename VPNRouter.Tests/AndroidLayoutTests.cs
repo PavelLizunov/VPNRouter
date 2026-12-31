@@ -11,9 +11,9 @@ public sealed class AndroidLayoutTests
     [AvaloniaFact]
     public void EditorActionsAndFooterStayInsideTheViewportWhenLabelsGrow()
     {
-        var validate = new Border { Width = 130, Height = 44 };
-        var save = new Border { Width = 122, Height = 44 };
-        var clear = new Border { Width = 106, Height = 44 };
+        var validate = new Border { Width = 130, Height = 48 };
+        var save = new Border { Width = 122, Height = 48 };
+        var clear = new Border { Width = 106, Height = 48 };
         var buttons = AndroidActionLayout.Wrap(8, default, validate, save, clear);
         var status = new TextBlock { Text = "Disconnected from the selected server", FontSize = 22 };
         var connect = new Border { Width = 160, Height = 48 };
@@ -35,6 +35,39 @@ public sealed class AndroidLayoutTests
             Assert.Equal(160, connect.Bounds.Width);
             if (width < 374) Assert.True(clear.Bounds.Top > save.Bounds.Bottom);
             else Assert.Equal(save.Bounds.Top, clear.Bounds.Top);
+        }
+    }
+
+    [AvaloniaFact]
+    public void SubscriptionActionsLeaveRoomForTheSourceAndManualRowsReuseHiddenColumns()
+    {
+        var source = new Button
+        {
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            Content = new Border { Width = 500 },
+        };
+        var edit = new Button();
+        var refresh = new Button();
+        var row = AndroidActionLayout.SubscriptionRow(new CheckBox(), source, edit, refresh, new Button());
+        foreach (var width in new[] { 280, 370 })
+        {
+            double previous = 0;
+            foreach (var manual in new[] { false, true })
+            {
+                edit.IsVisible = refresh.IsVisible = !manual;
+                row.Measure(new Size(width, double.PositiveInfinity));
+                row.Arrange(new Rect(0, 0, width, row.DesiredSize.Height));
+                double right = 0;
+                foreach (var action in row.Children.Where(c => c.IsVisible))
+                {
+                    Assert.True(action.Bounds.Width >= 48 && action.Bounds.Height >= 48);
+                    Assert.InRange(action.Bounds.Left, right, width);
+                    Assert.True(action.Bounds.Right <= width);
+                    right = action.Bounds.Right;
+                }
+                Assert.True(source.Bounds.Width >= previous + (manual ? 96 : 72));
+                previous = source.Bounds.Width;
+            }
         }
     }
 

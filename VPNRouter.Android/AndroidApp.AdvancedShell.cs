@@ -153,7 +153,7 @@ public partial class AndroidApp
 
     private static void StyleAdvShellTabLayout(Avalonia.Controls.Button btn, bool compact)
     {
-        btn.MinHeight = compact ? 44 : 56;
+        btn.MinHeight = compact ? 48 : 56;
         btn.Padding = compact ? new Thickness(2, 4) : new Thickness(2, 6);
         if (btn.Content is StackPanel stack)
         {
@@ -225,7 +225,8 @@ public partial class AndroidApp
         {
             Content = IconText(UiIcons.House, Localization.SmpHomeButton, 16),
             Padding = new Thickness(12, 8),
-            MinHeight = 40,
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             FontSize = UiScale.Fs(12),
             FontWeight = FontWeight.Bold,
             BorderThickness = new Thickness(0),
@@ -241,8 +242,8 @@ public partial class AndroidApp
         _advKebabMenuBtn = new Avalonia.Controls.Button
         {
             Content = IconContent(UiIcons.EllipsisVertical, 22),
-            Width = 44,
-            Height = 44,
+            Width = 48,
+            Height = 48,
             Margin = new Thickness(0, -6, -8, -6),
             Padding = new Thickness(0),
             Background = Brushes.Transparent,
@@ -306,8 +307,9 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.Bold,
             Padding = new Thickness(14, 5),
-            MinHeight = 0,
+            MinHeight = 48,
             HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
         };
@@ -337,7 +339,7 @@ public partial class AndroidApp
             Background = raised,
             BorderBrush = defaultB,
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(12, 7),
+            Padding = new Thickness(12, 3),
             Child = footerStack,
         };
     }
@@ -361,6 +363,13 @@ public partial class AndroidApp
         _kebabPopup.IsOpen = true;
     }
 
+    private void SetAdvancedVisible(bool visible)
+    {
+        // The two pages are siblings. Keep only the active one in the accessibility tree.
+        if (_advShellOverlay is not null) _advShellOverlay.IsVisible = visible;
+        if (_homeLayout is not null) _homeLayout.IsVisible = !visible;
+    }
+
     private void OpenAdvancedShell(AdvancedTab? tab = null)
     {
         if (_advShellOverlay is null) return;
@@ -375,7 +384,7 @@ public partial class AndroidApp
             }
         }
         SelectAdvancedTab(tab.Value);
-        _advShellOverlay.IsVisible = true;
+        SetAdvancedVisible(true);
         if (_advFooterStatusText is not null && _connectionStartedAt is DateTime startUtc)
         {
             var elapsed = DateTime.UtcNow - startUtc;
@@ -389,8 +398,7 @@ public partial class AndroidApp
     {
         CancelAutoPick(home: false);
         _subscribeAutoPickStatus = AutoPickStatus.Idle;
-        if (_advShellOverlay is not null)
-            _advShellOverlay.IsVisible = false;
+        SetAdvancedVisible(false);
 
         _pendingDeleteLabel = null;
         StopServersTabBackgroundWork();

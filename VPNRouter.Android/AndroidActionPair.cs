@@ -12,6 +12,23 @@ internal static class AndroidActionLayout
         return panel;
     }
 
+    internal static Grid SubscriptionRow(Control enabled, Control source, Control edit, Control refresh, Control remove)
+    {
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"),
+            ColumnSpacing = 2,
+            Children = { enabled, source, edit, refresh, remove },
+        };
+        for (var i = 0; i < row.Children.Count; i++)
+        {
+            var action = row.Children[i];
+            Grid.SetColumn(action, i);
+            action.MinWidth = action.MinHeight = 48;
+        }
+        return row;
+    }
+
     internal static Grid ConnectionRow(Control dot, TextBlock status, Control action)
     {
         status.TextWrapping = Avalonia.Media.TextWrapping.Wrap;

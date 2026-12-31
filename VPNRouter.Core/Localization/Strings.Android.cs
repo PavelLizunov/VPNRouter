@@ -195,9 +195,7 @@ public static partial class Strings
         ? "Вставьте полный JSON-конфиг sing-box (например Hysteria2 + obfs, цепочки DNS, несколько outbounds). Перед сохранением нажмите «Проверить»."
         : "Paste a full sing-box JSON config (e.g. Hysteria2 + obfs, DNS chains, multiple outbounds). Tap «Validate» before saving.";
 
-    public static string CcCustomWatermark => Ru
-        ? "{ \"log\": {…}, \"dns\": {…}, \"inbounds\": […], \"outbounds\": […], \"route\": {…} }"
-        : "{ \"log\": {…}, \"dns\": {…}, \"inbounds\": […], \"outbounds\": […], \"route\": {…} }";
+    public static string CcCustomWatermark => "{ \"outbounds\": […] }";
 
     public static string CcValidateButton => Ru ? "Проверить" : "Validate";
 
@@ -360,11 +358,11 @@ public static partial class Strings
 
     public static string AndroidToolsCheckLeak => Ru ? "Проверить IP-утечку" : "Check IP leak";
 
-    public static string AdvServersSubTabServers => Ru ? "Серверы" : "Servers";
+    public static string AdvServersSubTabServers => Ru ? "Список серверов" : "Server list";
 
     public static string AdvServersSubTabCustomJson => Ru ? "Свой конфиг (JSON)" : "Custom Config (JSON)";
 
-    public static string AdvServersTestAll => Ru ? "Тест все" : "Test all";
+    public static string AdvServersTestAll => Ru ? "Проверить все" : "Test all";
 
     public static string AdvServersDeepVerify => Ru ? "Глубокая проверка" : "Deep verify";
 

@@ -48,18 +48,23 @@ package. Fail closed on unsafe ownership, links and capability errors.
 
 ## Verification
 
-1. Build - pending the Release solution on a preflighted worker.
-2. Tests - pending focused cases, full suite and exact revision CI.
-3. Documentation - pending final PR disposition and release evidence.
-4. Review - independent review and source verification in progress.
-5. UI - pending isolated captures, fixed WINBRAT and post-ship checks.
-6. Characterization - no mechanical split. Compare Windows rule enumeration
-   with the accepted implementation and check cleanup.
+1. Build - Release solution on WINBRAT and Android packages in CI passed
+   on the reviewed heads below. Repeat the full gate on accepted main.
+2. Tests - focused and full results below. Recheck the final UI changes.
+3. Documentation - record the new Android and Linux flows and release evidence.
+4. Review - independent findings on the first integration were addressed.
+   The lead owns the subsequent UI review. No independent sign-off is
+   claimed for the final revision.
+5. UI - isolated desktop captures and a dedicated Android emulator are
+   covered below. Check the published Windows build on WINBRAT.
+6. Characterization - no mechanical split. Rule enumeration was measured
+   against the accepted baseline and resource cleanup checked.
 
 ## Outcome
 
-Base CI passed all 15 checks. The release ledger had no open P0/P1 entries.
-The last public stable is v2.54.1. No new release has been prepared yet.
+Base CI passed all 15 checks. PR #900 merged after 19 green checks.
+PR #901 covers the remaining desktop and Android flows. The last public
+stable before this work was v2.54.1. Publication evidence follows verification.
 
 ## Integration review
 
@@ -380,3 +385,66 @@ Allow the JSON actions to wrap, keep validation in view, constrain the
 footer status and disable the background during Quick Add. Show manual
 list counts without provider metadata. Manual update checks from Advanced
 must indicate where to find the offer without dismissing any open work.
+
+### Follow-up tests at 6f70a30c
+
+The Linux test archive in run 52991949585 matched its CI digest and
+the accepted changes under test (merge tree 1e6e5724). It recorded
+6,383 general and six isolated passes, 135 not executed and zero failures.
+All 17 desktop screenshot cases passed. Reviewed the empty and populated
+subscription layouts, public results, warning and Simple screen. All four
+first-link combinations, the existing route case and the three-width
+action layout passed.
+
+On WINBRAT lease 535 the eight CPUs had 5 percent load, free RAM 7,755
+MiB, no swap in use, no active jobs and 13.5 GiB free disk. The Release
+solution build used SDK 10.0.404 with 24 percent load, 8,691 MiB free
+RAM, 13.4 GiB free disk and no swap or other jobs. It passed with 512
+warnings and zero errors. Deferred the test at 100 percent CPU after
+the build. The new preflight reported 0 percent, free RAM 8,873 MiB,
+54 MiB swap used, 12.1 GiB free disk and no active jobs. All 721 focused
+tests passed. The checkout and test output were removed and the worker
+released.
+
+Rechecked the API 36 lab at 420 dpi, default font size and portrait.
+The controller had 32 CPUs, load 1.71, 41,161 MiB available RAM, 157 MiB
+swap used, 316 GiB free disk and no dotnet process. Verified the CI archive
+from 52991949653 at 1e6e5724 against the 6f70a30c tree. The x86_64 APK
+SHA-256 was 6be81c1245ff2791c9b41e99274d4ee24d8c494262f389afcfeff1f4373d4671.
+
+Invalid Save showed a localized error. Saving and then clearing the only
+custom profile disabled Connect. The first server added through Quick Add
+appeared immediately and survived relaunch. A new valid custom profile
+stayed selected while adding a second server. Clear then required an
+explicit choice among the saved routes. The second choice persisted through
+a restart, duplicate rejection and failed subscription refresh. The retry
+message was explicit. Home was disabled behind the sheet and focus returned
+to Add. The manual list showed the correct singular and plural counts in
+Russian. Manual update check from Advanced reported the current version.
+No fatal signal, unhandled exception, ANR or Back handling error was found.
+
+Follow up on the enabled accessibility ring when Connect is disabled,
+the duplicated name of an unnamed custom profile and the empty editor's
+long placeholder. Recheck the ring on a clean profile and after selecting
+a server. Preserve disconnect, access to the editor and QR input.
+
+The normal-size accessibility audit found a second enabled Home menu and
+Connect actions behind Advanced. Keep the active page independent from
+the hidden one and explicitly restore Home on Back or rebuild failure.
+The overview also identified a 26 dp connection button, 26 to 31 dp
+JSON controls, 40 to 44 dp Quick Add controls and two indistinguishable
+Delete actions. Increase the touch area for these actions. Use semantic
+buttons for named subscriptions and keep the labels available to assistive
+tools. Verify narrow layout separately from normal-size device input.
+
+With the real Gboard IME selected on the lab, typed a test draft on the
+on-screen keyboard. Both actions were visible above the keyboard. The
+first Back dismissed the keyboard and kept the sheet and text. Granted
+one-time virtual camera access, opened the scanner and cancelled. It
+returned to the draft with the same text. Invalid Add showed a localized
+message and allowed editing. No QR payload was captured.
+
+The macOS 15 hosted job for 6f70a30c expired twice without a runner.
+GitHub reported capacity constraints on both attempts. Retried only the
+unassigned job. All 18 checks passed without skips or tolerance on the
+third attempt. Use the same coverage for the final accessibility changes.
