@@ -448,3 +448,36 @@ The macOS 15 hosted job for 6f70a30c expired twice without a runner.
 GitHub reported capacity constraints on both attempts. Retried only the
 unassigned job. All 18 checks passed without skips or tolerance on the
 third attempt. Use the same coverage for the final accessibility changes.
+
+## Android accessibility verification
+
+All 18 checks passed for 84557ee9. The emulator and Linux artifacts were
+bound to the same tree (merge ec108d5d). The Linux test records contain
+6,384 general and six isolated passes, 135 not executed. The 17 screenshot
+tests were separate. All 28 captures were available. Of those, 23 matched
+the prior captures byte for byte. Reviewed all five changed images in
+English and Russian, including the bottom of the public controls and the
+menu. No displaced controls were found.
+
+The Release x86_64 APK ran on the dedicated API 36 emulator at its original
+display and text size. On a clean profile both connection actions were
+disabled. Home disappeared from the accessible tree on Advanced. Switching
+English to Russian and switching to the dark theme kept the editor open.
+Back returned to Home. The JSON editor, Quick Add and the populated
+subscription page had zero reported accessibility issues in the tool,
+down from 17, four and 28 respectively. The audit estimates accessibility
+from the Android view tree. It does not exercise a live screen reader.
+
+The unnamed custom profile retained its selection after two manual saves
+and a failed feed refresh. Clearing it disabled both actions until an
+explicit selection. The two subscriptions had distinct actions. Cancelling
+an inline edit, opening the manual list and choosing the second server
+worked. The selection and both enabled connection actions survived restart.
+No tunnel was started on the emulator.
+
+One related empty-field problem remains on the ordinary Home screen.
+The protocol list produces a horizontal bar before the user types.
+Shorten the examples on Android while keeping every parser and the
+desktop labels intact. Also keep private subscription addresses out of
+the summary. Use the host and server count. Preserve the actual address
+in the editor and storage. Repeat the normal-size checks after the fix.

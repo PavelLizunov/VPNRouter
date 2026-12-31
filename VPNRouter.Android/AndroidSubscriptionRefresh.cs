@@ -108,10 +108,13 @@ internal static class AndroidSubscriptionRefresh
         return removed == 0 ? null : JsonSerializer.Serialize(standalone, options);
     }
 
-    internal static bool IsSubscriptionUrl(string? url) =>
+    internal static bool IsSubscriptionUrl(string? url) => SubscriptionHost(url) is not null;
+
+    internal static string? SubscriptionHost(string? url) =>
         !string.IsNullOrWhiteSpace(url) && !url.Any(char.IsWhiteSpace) &&
         Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
-        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) && uri.Host.Length != 0;
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) && uri.Host.Length != 0
+            ? uri.Host : null;
 
     // Only the explicit first-entry draft may reappear in the editor. It is
     // never an active source and has no authority to start a tunnel on its own.

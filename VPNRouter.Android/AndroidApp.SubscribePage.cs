@@ -712,7 +712,7 @@ public partial class AndroidApp
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextWrapping = TextWrapping.NoWrap,
         };
-        ToolTip.SetTip(metadataText, Localization.TipSubscriptionMetadata);
+        if (!IsManualServerList(sub)) ToolTip.SetTip(metadataText, Localization.TipSubscriptionMetadata);
         var infoPanel = new StackPanel
         {
             Spacing = 1,
@@ -878,7 +878,7 @@ public partial class AndroidApp
     private static string FormatSubMetadata(SubscriptionEntry sub)
     {
         if (IsManualServerList(sub)) return Localization.SmpKindServers(sub.Servers?.Count ?? 0);
-        var url = sub.Url ?? string.Empty;
+        var host = AndroidSubscriptionRefresh.SubscriptionHost(sub.Url);
         var n = sub.LastServerCount;
         string time;
         if (sub.LastRefreshedAt is null || sub.LastRefreshedAt.Value.Year < 2000)
@@ -890,7 +890,7 @@ public partial class AndroidApp
             time = sub.LastRefreshedAt.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
         }
         var nFmt = Localization.SmpKindServers(n);
-        return $"{url} · {nFmt} · {time}";
+        return host is null ? $"{nFmt} · {time}" : $"{nFmt} · {host} · {time}";
     }
 
     private Avalonia.Controls.Button StyledRowActionButton(string icon, string tooltip, string sourceName)

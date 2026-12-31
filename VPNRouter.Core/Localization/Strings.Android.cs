@@ -18,6 +18,11 @@ public static partial class Strings
     internal static string AndroidInvalidSubscriptionUrl => Ru
         ? "Вставьте ссылку на подписку, которая начинается с https:// или http://."
         : "Enter a subscription link starting with https:// or http://.";
+    internal static string AndroidLinkExample => Ru ? "vless://… или https://…" : "vless://… or https://…";
+    internal static string AndroidServerLinkExample => "vless://…  hy2://…  awg://…";
+    internal static string AndroidSubscriptionSummaryHint => Ru
+        ? "Число серверов, адрес сайта и время последнего обновления."
+        : "Server count, host and last refresh time.";
 
     internal static string AndroidHomeDisconnecting => Ru ? "Отключение…" : "Disconnecting…";
     internal static string AndroidSubscriptionsOff => Ru ? "Нет активных подписок" : "No active subscriptions";

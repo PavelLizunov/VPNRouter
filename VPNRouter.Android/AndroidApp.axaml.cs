@@ -866,7 +866,7 @@ public partial class AndroidApp : Avalonia.Application
         _serverInput = new TextBox
         {
             FontSize = UiScale.Fs(10),
-            MinHeight = 40,
+            MinHeight = 48,
             Padding = new Thickness(8, 10, 12, 10),
             VerticalContentAlignment = VerticalAlignment.Center,
             InnerLeftContent = linkIcon,

@@ -264,8 +264,16 @@ public class AndroidSubscriptionRefreshTests
     public void RegistrationRequiresASingleWebAddress(string? invalid)
     {
         Assert.False(AndroidSubscriptionRefresh.IsSubscriptionUrl(invalid));
+        Assert.Null(AndroidSubscriptionRefresh.SubscriptionHost(invalid));
         Assert.True(AndroidSubscriptionRefresh.IsSubscriptionUrl(Feed));
         Assert.True(AndroidSubscriptionRefresh.IsSubscriptionUrl(Feed.Replace("https:", "HTTP:")));
+    }
+
+    [Fact]
+    public void CollapsedSubscriptionShowsOnlyTheHostOfTheSavedAddress()
+    {
+        var link = new UriBuilder(Feed) { UserName = "demo", Port = 8443, Query = "page=2", Fragment = "lab" };
+        Assert.Equal("fixture.invalid", AndroidSubscriptionRefresh.SubscriptionHost(link.Uri.AbsoluteUri));
     }
 
     [Theory]
