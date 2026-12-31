@@ -18,7 +18,11 @@ the ledger even when the cut has a waiver. Keep entries to one line.
 
 ## Open
 
-- [ ] **P1** - 2026-12-31. UI-2542-CONSENT-TEST. Run 52982260967 could not build the new no-owner test on Linux or Windows. Keep the concrete disposable logger type in the fixture and repeat the checks. [Integration](phase-integration-2542-2026-12-31.md).
+- [ ] **P1** - 2026-12-31. UI-2542-PUBLIC-FIXTURE. The first public page test expected a visible result list while its input was empty. Populate an isolated fake search result before asserting its size. The empty hint also clips at 380 by 520. [Integration](phase-integration-2542-2026-12-31.md).
+- [ ] **P1** - 2026-12-31. UI-2542-PICKER-REDRAW. On WINBRAT d512921a the grouped list accepted the replacement row on one stationary click. The case passed in isolation and on Linux. Preserve the last physical pixel during a redraw and repeat the combined Windows suite. [Integration](phase-integration-2542-2026-12-31.md).
+- [ ] **P2** - 2026-12-31. ANDROID-2542-SEGMENTS. The API 36 lab with 320 dp width and double-size text clips both Home routing labels. Make both options readable without reducing the chosen text size. [Integration](phase-integration-2542-2026-12-31.md).
+
+- [x] **P1** - 2026-12-31. UI-2542-CONSENT-TEST. Run 52982260967 could not build the new no-owner test on Linux or Windows. Keep the concrete disposable logger type in the fixture and repeat the checks. [Integration](phase-integration-2542-2026-12-31.md). RESOLVED in #901 at d512921a. Linux and Windows compiled the corrected fixture and the no-owner scenario passed.
 
 - [ ] **P1** - 2026-12-31. UI-2542-CONSENT. Without a main window the public proxy warning returns approval. Reject a missing owner, Escape or a dismissed dialog. Persist acknowledgement only after explicit acceptance and a successful apply. [Integration](phase-integration-2542-2026-12-31.md).
 

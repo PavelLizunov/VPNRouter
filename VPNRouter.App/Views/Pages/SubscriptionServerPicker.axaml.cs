@@ -32,7 +32,7 @@ public partial class SubscriptionServerPicker : UserControl
     private readonly TextBlock _serverCount;
     private MainWindowViewModel? _viewModel;
     private bool _refreshQueued;
-    private Point? _pointerPosition;
+    private PixelPoint? _pointerPosition;
     private ServerViewModel? _hoveredRow;
     private IPointer? _ignoredPress;
     private bool _homeLayout;
@@ -62,7 +62,13 @@ public partial class SubscriptionServerPicker : UserControl
         AddHandler(PointerPressedEvent, CheckHoveredRow, RoutingStrategies.Tunnel);
         AddHandler(PointerReleasedEvent, ReleaseIgnoredPress, RoutingStrategies.Tunnel);
         AddHandler(PointerWheelChangedEvent, (_, _) => ClearHover(), RoutingStrategies.Tunnel);
-        PointerExited += (_, _) => ClearHover();
+        PointerExited += (_, e) =>
+        {
+            // Removing a realized item can briefly leave the pointer over no visual.
+            // Only a move outside this persistent control invalidates the remembered row.
+            if (e.Pointer.Type == PointerType.Mouse && !new Rect(Bounds.Size).Contains(e.GetPosition(this)))
+                ClearHover();
+        };
         PointerCaptureLost += (_, _) => _ignoredPress = null;
         _serverSearch.TextChanging += (_, _) => RefreshServerPicker();
         this.FindControl<StackPanel>("SimpleServerPanel")!.KeyDown += OnPickerKeyDown;
@@ -87,11 +93,11 @@ public partial class SubscriptionServerPicker : UserControl
     }
 
     // Replacing a group or the flat search results can generate another move at the
-    // same physical position. Keep the row the user actually moved to until then.
+    // same physical position. Keep the last deliberate hover across the redraw.
     private void TrackHoveredRow(object? sender, PointerEventArgs e)
     {
         if (e.Pointer.Type != PointerType.Mouse) return;
-        var position = e.GetPosition(TopLevel.GetTopLevel(this));
+        var position = this.PointToScreen(e.GetPosition(this));
         if (position == _pointerPosition) return;
         _pointerPosition = position;
         _hoveredRow = RowAt(e);
@@ -101,7 +107,7 @@ public partial class SubscriptionServerPicker : UserControl
     {
         if (e.Pointer.Type != PointerType.Mouse || e.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
             return;
-        var position = e.GetPosition(TopLevel.GetTopLevel(this));
+        var position = this.PointToScreen(e.GetPosition(this));
         var previous = _hoveredRow;
         var row = RowAt(e);
         var stationary = _pointerPosition == position;

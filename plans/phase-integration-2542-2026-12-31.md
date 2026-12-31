@@ -251,3 +251,18 @@ Changed AXAML, workflow YAML, shell syntax and whitespace checks passed.
 At 3adddd2a the new consent test attempted to dispose an ILogger
 interface. Linux and Windows reported CS1674 in the same fixture.
 Use a concrete logger and repeat both builds before further changes.
+
+At d512921a Linux passed the cold font and system binding check, the
+general suite and 15 of 17 desktop interactions. The two public page
+fixtures expected results from an empty list. Exercise both the empty
+state and a synthetic result under an isolated data root. At 380 by
+520 the region switch was visible but the empty hint was clipped.
+
+WINBRAT used eight CPUs, SDK 10.0.404, no concurrent jobs and an
+interactive session. Build, combined focus and isolated picker checks
+respectively used 4/1/0 percent CPU, 8,699/8,768/9,067 MiB free RAM,
+0/0/239 MiB swap used and 13.4/12.1/12.1 GiB free disk. Release built
+without errors. Of 174 focused cases 171 passed. Besides the two empty
+fixtures, the grouped stationary press selected a replacement once.
+All four picker cases passed alone. Use physical pixels and retain hover
+through temporary visual removal, then repeat combined scenarios.

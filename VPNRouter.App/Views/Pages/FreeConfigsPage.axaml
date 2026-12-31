@@ -285,17 +285,17 @@
                         </Grid>
 
                         <TextBlock Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding FreeConfigsVm.IsEmpty}"
-                                   Text="{Binding L_FcSearchListEmptyHint}"
+                                   Name="PublicEmptyHint" Text="{Binding L_FcSearchListEmptyHint}"
                                    FontSize="10" TextWrapping="Wrap"
                                    HorizontalAlignment="Center" TextAlignment="Center"
                                    VerticalAlignment="Center"
-                                   MaxWidth="320" Margin="20"/>
+                                   MaxWidth="320" Margin="10,4"/>
                         <TextBlock Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding FreeConfigsVm.IsFilteredEmpty}"
                                    Text="{Binding L_FcFilteredEmpty}"
                                    FontSize="10" TextWrapping="Wrap"
                                    HorizontalAlignment="Center" TextAlignment="Center"
                                    VerticalAlignment="Center"
-                                   MaxWidth="360" Margin="20"/>
+                                   MaxWidth="360" Margin="10,4"/>
                     </Grid>
                 </Border>
             </Grid>

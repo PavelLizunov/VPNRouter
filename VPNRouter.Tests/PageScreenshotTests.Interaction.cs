@@ -10,7 +10,9 @@ using Avalonia.VisualTree;
 using VPNRouter.App.ViewModels;
 using VPNRouter.App.Views;
 using VPNRouter.App.Views.Pages;
+using VPNRouter.Core;
 using VPNRouter.Core.Models;
+using VPNRouter.Core.Services.FreeConfigs;
 using VPNRouter.Core.Services;
 using VPNRouter.Tests.Fakes;
 using Strings = VPNRouter.Core.Localization.Strings;
@@ -19,6 +21,20 @@ namespace VPNRouter.Tests;
 
 public partial class PageScreenshotTests
 {
+    private sealed class PublicSearchData : IDisposable
+    {
+        private readonly string _original = AppPaths.DataDir;
+        private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("public-results-");
+
+        public PublicSearchData() => AppPaths.OverrideDataDir(_folder.FullName);
+
+        public void Dispose()
+        {
+            AppPaths.OverrideDataDir(_original);
+            _folder.Delete(recursive: true);
+        }
+    }
+
     private static MainWindowViewModel ThreeServers(out InMemorySettingsStore store)
     {
         store = new InMemorySettingsStore();
@@ -72,8 +88,11 @@ public partial class PageScreenshotTests
 
             var before = vm.SelectedSubscriptionServer;
             var target = RowPosition("Bravo");
+            window.MouseMove(new Point(1, 1));
             window.MouseMove(target);
             Dispatcher.UIThread.RunJobs();
+            Assert.Contains(picker.GetVisualDescendants().OfType<ListBoxItem>(),
+                item => item.IsPointerOver && ReferenceEquals(item.DataContext, vm.SubscriptionServers[1]));
             vm.SubscriptionServers.Move(2, 1);
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(target, RowPosition("Delta"));
@@ -134,6 +153,7 @@ public partial class PageScreenshotTests
     public async Task ExpandedPublicOptionsAndConsentRemainReachable(string language)
     {
         using var restore = new RestoreLanguage();
+        using var data = new PublicSearchData();
         using var vm = GetVm();
         if (language == "ru") vm.SetLanguageRussianCommand.Execute(null);
         else vm.SetLanguageEnglishCommand.Execute(null);
@@ -150,10 +170,28 @@ public partial class PageScreenshotTests
             var filter = page.FindControl<CheckBox>("ExcludeRegion")!;
             var apply = page.FindControl<Button>("ApplyPublicServer")!;
             options.ScrollToEnd();
+            CaptureVisible(window, $"interaction-public-empty-{language}");
+            var hint = page.FindControl<TextBlock>("PublicEmptyHint")!;
+            Assert.True(hint.IsEffectivelyVisible && hint.Bounds.Height > 12);
+            await vm.FreeConfigsVm.RunSearchAsync((found, _, _, _) =>
+            {
+                found.Add(new FreeConfigEntry
+                {
+                    Id = "example", Host = "example.invalid", Port = 443, LatencyMs = 42,
+                    Status = FreeConfigStatus.Verified, LastTestedAt = DateTime.UtcNow,
+                    LastDeepVerifyAt = DateTime.UtcNow,
+                });
+                return Task.FromResult(found.Count);
+            });
+            Dispatcher.UIThread.RunJobs();
+            options.ScrollToEnd();
             CaptureVisible(window, $"interaction-public-{language}");
             AssertInside(filter, options);
             AssertInside(apply, window);
-            Assert.True(page.FindControl<ListBox>("ConfigsList")!.Bounds.Height > 0);
+            var results = page.FindControl<ListBox>("ConfigsList")!;
+            Assert.Single(results.Items);
+            Assert.True(results.IsEffectivelyVisible && results.Bounds.Height >= 22);
+            AssertInside(results, window);
             var point = filter.TranslatePoint(new Point(filter.Bounds.Width * 0.6, filter.Bounds.Height / 2), window)!.Value;
             var previous = vm.FreeConfigsVm.ExcludeRu;
             window.MouseMove(point);
