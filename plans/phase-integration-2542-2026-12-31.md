@@ -596,3 +596,29 @@ isolated English and Russian interactions. Use the usual 520 by 820
 window as well as a constrained 380 by 520 window. Do not fetch a real
 update or install it in a UI test. Check the message, consequence and
 action after the update offer changes the available height.
+
+### Follow-up on the removal boundary and compact navigation
+
+At 51e13772 all 17 checks passed. Verified 42 desktop captures in
+artifact 18356909718 from 53033228989 against the CI digest and merge
+tree 3a20dd00. The key field and its label fit at 520 by 820. At both
+sizes the reader, manual update button, keyboard-triggered update offer
+and install action were readable in both languages. The offer was a test
+fixture. The 380 by 520 transition from a scrolled reader to Updates
+started partway through Updates and hid the channel controls. Return
+to the top on a section change, but leave in-section scrolling intact.
+
+At 004e90b6 the native confirmation on a manual list claimed that a
+provider could restore its contents. Cancel kept the synthetic row.
+Separately, the menu reset preserved the same row after relaunch. The
+standalone store and the Manual list are different. Describe both
+operations without changing storage. Cover keeping both lists and
+removing only the requested one. Keep the existing stale-edit checks.
+The API 36 lab controller had 32 CPUs, load 6.21, 42,615 MiB available
+RAM, 3,257 MiB swap used, 298 GiB free disk and no competing build.
+
+A 520 px tall shell cannot fit all six editor fields below the original
+minimum list height plus fixed controls. Exercise opening, scrolling,
+keyboard focus, closing and resizing with isolated data. On short
+displays give the editor the space normally shared with the list and
+keep the close button in view. Leave the normal combined view intact.

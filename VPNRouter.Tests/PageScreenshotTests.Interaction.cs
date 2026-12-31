@@ -173,9 +173,40 @@ public partial class PageScreenshotTests
             AssertInside(field, window);
             Assert.True(label.Bounds.Right <= field.Bounds.Left);
             Assert.True(field.Focus());
-            vm.CloseServerDetailCommand.Execute(null);
+            var page = Assert.Single(window.GetVisualDescendants().OfType<ServersPage>());
+            var list = page.FindControl<ListBox>("ServerList")!;
+            var editor = page.FindControl<ScrollViewer>("ServerEditorViewport")!;
+            var close = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
+                b => b.Command == vm.CloseServerDetailCommand);
+            Assert.True(list.IsEffectivelyVisible);
+
+            window.Width = 380;
+            window.Height = 520;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(list.IsEffectivelyVisible);
+            var last = form.Children.OfType<TextBox>().Last();
+            Assert.True(last.Focus());
+            last.BringIntoView();
+            CaptureVisible(window, $"interaction-server-bottom-{language}");
+            AssertInside(last, editor);
+            AssertInside(editor, page);
+            AssertInside(close, page);
+            Assert.True(close.Focus());
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
             Dispatcher.UIThread.RunJobs();
             Assert.False(label.IsEffectivelyVisible);
+            Assert.True(list.IsEffectivelyVisible);
+            AssertInside(list, page);
+            vm.OpenServerDetailCommand.Execute(server);
+            CaptureVisible(window, $"interaction-server-top-{language}");
+            AssertInside(form.Children.OfType<TextBox>().First(), editor);
+            window.Width = 520;
+            window.Height = 820;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(list.IsEffectivelyVisible);
+            Assert.True(label.IsEffectivelyVisible);
+            AssertInside(editor, page);
         }
         finally { window.Close(); }
     }
@@ -206,7 +237,15 @@ public partial class PageScreenshotTests
             window.Show();
             VisibleLabel(window, vm.L_CustomRulesEmpty);
             CaptureVisible(window, $"interaction-rules-{width}-{language}");
+            var page = Assert.Single(window.GetVisualDescendants().OfType<NetworkPage>());
+            var viewer = page.FindControl<ScrollViewer>("SettingsViewport")!;
+            viewer.ScrollToEnd();
+            Dispatcher.UIThread.RunJobs();
+            if (height == 520) Assert.True(viewer.Offset.Y > 0);
             vm.SelectedSettingsIndex = 4;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, viewer.Offset.Y);
+            AssertInside(VisibleLabel(window, vm.UpdateChannelHeader), viewer);
             var label = VisibleLabel(window, vm.UpdateVm.CheckLinkText);
             var check = label.GetVisualAncestors().OfType<Button>().First();
             Assert.Same(vm.UpdateVm.CheckManuallyCommand, check.Command);

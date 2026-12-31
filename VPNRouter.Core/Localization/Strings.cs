@@ -1298,15 +1298,15 @@ public static partial class Strings
         ? "Не удалось запустить установщик."
         : "Failed to launch installer.";
 
-    public static string MenuItemResetSettings => Ru ? "Удалить серверы вне подписок и JSON" : "Remove standalone servers and JSON";
+    public static string MenuItemResetSettings => Ru ? "Удалить JSON и серверы вне списков" : "Remove JSON and servers outside lists";
 
     public static string MenuItemResetConfirm => Ru
-        ? "Удалить серверы вне подписок и профиль JSON? Подписки и выбор приложений сохранятся."
-        : "Remove standalone servers and the custom JSON profile? Your subscriptions and app rules will stay.";
+        ? "Выбор сервера сбросится. Профиль JSON и серверы вне списков удалятся. Список «Ручной», подписки и выбор приложений сохранятся."
+        : "This resets the server selection and removes the JSON profile and any servers outside lists. Your Manual list, subscriptions and app rules will stay.";
 
     public static string MenuItemResetDone => Ru
-        ? "Серверы вне подписок и профиль JSON удалены. Подписки сохранены."
-        : "Standalone servers and the JSON profile removed. Subscriptions kept.";
+        ? "JSON и серверы вне списков удалены. Списки сохранены."
+        : "JSON and servers outside lists removed. Your lists were kept.";
 
     public static string MenuItemExportConfig => Ru ? "Экспорт конфига" : "Export config";
 

@@ -147,6 +147,7 @@
             BorderBrush="{DynamicResource BorderDefaultBrush}"
             Background="{DynamicResource SurfaceSunkenBrush}">
       <ListBox SelectedIndex="{Binding SelectedSettingsIndex}"
+               SelectionChanged="OnSettingsSectionChanged"
                Background="Transparent"
                BorderThickness="0"
                Padding="6"
@@ -161,7 +162,7 @@
       </ListBox>
     </Border>
 
-    <ScrollViewer Grid.Row="0" Grid.Column="1"
+    <ScrollViewer Name="SettingsViewport" Grid.Row="0" Grid.Column="1"
                   HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto"
                   AllowAutoHide="False"

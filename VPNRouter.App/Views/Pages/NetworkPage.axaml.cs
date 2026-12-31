@@ -22,6 +22,12 @@ public partial class NetworkPage : UserControl
         UpdateNarrowState();
     }
 
+    private void OnSettingsSectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (ReferenceEquals(sender, e.Source) && SettingsViewport is { } viewport)
+            viewport.Offset = default;
+    }
+
     private void UpdateNarrowState()
     {
         if (DataContext is not MainWindowViewModel vm) return;
