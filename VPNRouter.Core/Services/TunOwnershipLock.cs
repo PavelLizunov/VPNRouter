@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using Serilog;
+using VPNRouter.Core.Platform.Linux;
 
 namespace VPNRouter.Core.Services;
 
@@ -170,13 +171,20 @@ public sealed class TunOwnershipLock : IDisposable
         }
     }
 
-    internal static void RegisterExecutablePath(string executablePath)
+    internal static void RegisterExecutablePath(string executablePath, int? launchedPid = null)
     {
         lock (InstanceGate)
         {
             var instance = _instance;
             if (instance is null || !instance._owned || instance._disposed) return;
-            instance.StartOwnerRecordMonitor(executablePath);
+            // A packaged image is shared with other users and test probes.
+            // Wait for the launch handle instead of searching by image name.
+            if (OperatingSystem.IsLinux() && executablePath == LinuxDesktopPackage.Runtime && launchedPid == null)
+            {
+                instance.StopOwnerRecordMonitor();
+                return;
+            }
+            instance.StartOwnerRecordMonitor(executablePath, launchedPid);
         }
     }
 
@@ -185,7 +193,7 @@ public sealed class TunOwnershipLock : IDisposable
     private static readonly TimeSpan SteadyOwnerPollInterval = TimeSpan.FromSeconds(5);
     private const int FastOwnerPollAttemptsBeforeBackoff = 50;
 
-    private void StartOwnerRecordMonitor(string executablePath)
+    private void StartOwnerRecordMonitor(string executablePath, int? launchedPid)
     {
         CancellationTokenSource cts;
         lock (_ownerRecordMonitorGate)
@@ -212,7 +220,9 @@ public sealed class TunOwnershipLock : IDisposable
                         {
                             var ownerRecordPath = Path.Combine(AppPaths.DataDir, "runtime-owner.json");
                             OwnedProcessIdentity? liveChild = null;
-                            if (publishedChild is { } known)
+                            if (launchedPid is { } pid)
+                                liveChild = ProcessOwnership.ReadPackagedChild(pid, Environment.ProcessId);
+                            else if (publishedChild is { } known)
                             {
                                 var byPid = ProcessOwnership.TryReadIdentityByPid(known.Pid);
                                 if (byPid is { } current && ProcessOwnership.IsSameProcessIdentity(known, current))
@@ -226,12 +236,13 @@ public sealed class TunOwnershipLock : IDisposable
                                 }
                             }
 
-                            liveChild ??= ProcessOwnership.FindProcessAtPath(
-                                executablePath,
-                                notBeforeUtcTicks,
-                                Environment.ProcessId);
+                            if (launchedPid == null)
+                                liveChild ??= ProcessOwnership.FindProcessAtPath(
+                                    executablePath,
+                                    notBeforeUtcTicks,
+                                    Environment.ProcessId);
 
-                            if (liveChild is { } identity)
+                            if (!cts.IsCancellationRequested && liveChild is { } identity)
                             {
                                 var existing = ProcessOwnership.ReadRuntimeOwnerRecord(ownerRecordPath);
                                 var alreadyPublished = existing.Kind == RuntimeOwnerRecordKind.CurrentV2

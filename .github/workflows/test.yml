@@ -56,6 +56,21 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
               env.write(f"VPNROUTER_TEST_VERIFIER_RUNTIME={core}\n")
 
+      - name: Verify the packaged child and elevated stop on a disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          sudo mkdir /opt/vpnrouter
+          trap 'sudo rm -f /opt/vpnrouter/sing-box; sudo rmdir /opt/vpnrouter' EXIT
+          sudo install -o root -g root -m 0755 "$VPNROUTER_TEST_VERIFIER_RUNTIME" /opt/vpnrouter/sing-box
+          sudo setcap cap_net_admin,cap_net_bind_service=+eip /opt/vpnrouter/sing-box
+          export VPNROUTER_TEST_PACKAGED_HOST="$PWD/VPNRouter.App/bin/Release/net10.0/VPNRouter.App.dll"
+          export VPNROUTER_TEST_DOTNET="$(command -v dotnet)"
+          test -f "$VPNROUTER_TEST_PACKAGED_HOST"
+          dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build \
+            --filter "FullyQualifiedName~PackagedChildRetainsOwnership" -- RunConfiguration.TreatNoTestsAsError=true
+
       - name: Test
         env:
           VPNROUTER_STRICT_FIXTURE: ${{ runner.temp }}/strict-generated.json

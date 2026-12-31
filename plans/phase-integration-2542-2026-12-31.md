@@ -141,3 +141,34 @@ registered feed still need to materialize. Hide the picker only if both
 lists are empty and retain the original protocol and viewport assertions.
 The packaged process signal helper checks the invoking user's private
 directory even when the administrator also has a current configuration.
+
+### Second review and additional UI reports
+
+All 19 checks passed on 7ea5f507. Hosted Linux ran 6,338 general tests,
+six isolated tests and eight screenshot scenarios successfully. The synthetic
+images confirm a visible first link and Add button and a reachable bottom.
+Keep the explicit launch PID for the protected Linux child. Do not authorize
+an orphan or a signal by shared image name or command line alone. Test the
+real packaged child in a disposable hosted runner with no network inbounds
+and only its own temporary config. Keep direct stop by process handle.
+
+Recheck the additional December 29 desktop and Android lab reports for
+2.54.1 against current source. Scope is the Standard applications. The
+separately distributed Omarchy plugin and unrelated test utilities stay
+untouched. Keep active connections, manual profiles, consent, keyboard
+navigation, accessibility and existing Play distribution restrictions.
+Use synthetic profiles and headless desktop windows. Exercise a reordered
+server list, short work areas, public filters, first-run setup, localized
+selection and refresh after a failed subscription load. Check Android
+large text, keyboard, Back, invalid JSON, camera denial and save-only Add.
+Keep the existing connection flow on an explicit Connect action.
+
+Before the first Android lab run the controller had 32 CPUs, load 3.09,
+47,738 MiB available RAM, zero swap used, 318 GiB free disk and no dotnet
+jobs. The dedicated API 36 x86_64 virtual device used the CI build from
+run 52972391735. Its archive digest and merge tree matched 735918c8.
+The older lab-only build used another test key and was removed before
+installing the fixture. The new menu exposes one copy of each action.
+In both languages Back from Reports left the app. A rejected camera
+request dismissed a typed draft. The ring retained its English name after
+the language change. No VPN permissions or reporting consent were granted.

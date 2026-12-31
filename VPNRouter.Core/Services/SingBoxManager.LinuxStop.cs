@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using VPNRouter.Core.Platform.Linux;
 
 namespace VPNRouter.Core.Services;
 
@@ -14,7 +15,13 @@ public partial class SingBoxManager
 
     private bool LinuxStopEscalationChain()
     {
-        var target = ProcessOwnership.FindOwnedSingBox(ProcessOwnership.ConfiguredExePath);
+        // pkexec replaces the launcher via exec. Its live handle still pins
+        // the child before the owner monitor publishes the first record.
+        var packaged = AppPaths.IsLinuxDesktopPackage && _linuxUsedPkexec;
+        if (packaged && _handle?.QueryHasExited() == true) return true;
+        var target = packaged
+            ? ProcessOwnership.ReadPackagedChild(_handle?.Pid ?? 0, Environment.ProcessId)
+            : ProcessOwnership.FindOwnedSingBox(ProcessOwnership.ConfiguredExePath);
         if (target is not { } owned)
         {
             _logger.Error(
@@ -147,7 +154,9 @@ public partial class SingBoxManager
         {
             using var process = Process.GetProcessById(expected.Pid);
             if (process.HasExited) return OwnedTargetState.GoneOrReplaced;
-            var current = ProcessOwnership.TryReadOwnedSingBoxIdentity(process);
+            var current = expected.ExecutablePath == LinuxDesktopPackage.Runtime
+                ? ProcessOwnership.ReadPackagedChild(expected.Pid, Environment.ProcessId)
+                : ProcessOwnership.TryReadOwnedSingBoxIdentity(process);
             if (current is null) return OwnedTargetState.IdentityUnavailable;
             return ProcessOwnership.IsSameProcessIdentity(expected, current.Value)
                 ? OwnedTargetState.Matching

@@ -187,7 +187,7 @@ internal static class ProcessOwnership
             if (liveOwner is not { } ownerIdentity || !MatchesOwnerIdentity(v2, ownerIdentity))
                 return null;
 
-            var liveChild = TryReadIdentityByPid(v2.ChildPid);
+            var liveChild = ReadRecordedChild(v2);
             if (liveChild is { } child && MatchesCurrentRecord(v2, child))
                 return child;
 
@@ -482,7 +482,7 @@ internal static class ProcessOwnership
         if (owner.Record is not { } record || record.ChildPid != childPid)
             return false;
 
-        var live = TryReadIdentityByPid(childPid);
+        var live = ReadRecordedChild(record);
         if (live is not { } identity) return false;
         return owner.Kind switch
         {
@@ -490,6 +490,35 @@ internal static class ProcessOwnership
             RuntimeOwnerRecordKind.LegacyV1 => MatchesLegacyRecord(record, identity, ReadCommandLine),
             _ => false
         };
+    }
+
+    private static OwnedProcessIdentity? ReadRecordedChild(RuntimeOwnerRecord record) =>
+        OperatingSystem.IsLinux() && record.SchemaVersion == CurrentOwnerSchema &&
+        record.ExecutablePath == LinuxDesktopPackage.Runtime
+            ? ReadPackagedChild(record.ChildPid, record.OwnerPid)
+            : TryReadIdentityByPid(record.ChildPid);
+
+    // A file-capability or pkexec child can hide /proc/PID/exe from its
+    // parent. Only follow the specific child we launched or recorded. This
+    // is never the executable identity check used by the signal helper.
+    internal static OwnedProcessIdentity? ReadPackagedChild(int pid, int parentPid)
+    {
+        if (!OperatingSystem.IsLinux() || pid <= 0 || parentPid <= 0) return null;
+        try
+        {
+            using var child = Process.GetProcessById(pid);
+            var started = child.StartTime.ToUniversalTime().Ticks;
+            if (TryGetParentPid(child) != parentPid ||
+                !LinuxDesktopPackage.IsTunnelCommand(ReadCommandLine(pid), AppPaths.CurrentConfigPath) ||
+                ImagePathOf(child) is { } path && path != LinuxDesktopPackage.Runtime ||
+                child.HasExited) return null;
+            return new OwnedProcessIdentity(pid, started, LinuxDesktopPackage.Runtime, parentPid);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or
+            System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     internal static OwnedProcessIdentity? FindProcessAtPath(

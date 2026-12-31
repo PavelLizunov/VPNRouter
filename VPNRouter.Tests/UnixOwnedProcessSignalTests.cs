@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Text.Json;
 using VPNRouter.Core;
+using VPNRouter.Core.Platform.Linux;
 using VPNRouter.Core.Platform.macOS;
 using VPNRouter.Core.Services;
 using VPNRouter.Tests.Fakes;
@@ -10,6 +11,72 @@ namespace VPNRouter.Tests;
 
 public sealed class UnixOwnedProcessSignalTests
 {
+    [Fact]
+    public void PackagedChildRetainsOwnershipAndOnlyAcceptsAnExactElevatedStop()
+    {
+        var host = Environment.GetEnvironmentVariable("VPNROUTER_TEST_PACKAGED_HOST");
+        Assert.SkipUnless(OperatingSystem.IsLinux() && !string.IsNullOrEmpty(host),
+            "Requires the isolated hosted Linux package fixture.");
+        Assert.True(LinuxDesktopPackage.IsRuntimeTrusted(LinuxDesktopPackage.Runtime));
+        var oldDir = AppPaths.DataDir;
+        var root = Directory.CreateTempSubdirectory("vpnrouter-package-");
+        try
+        {
+            AppPaths.OverrideDataDir(Path.Combine(root.FullName, "vpnrouter"));
+            AppPaths.EnsureDirectories();
+            // No inbounds, TUN device, user credentials or outbound traffic.
+            AppPaths.WritePrivateText(AppPaths.CurrentConfigPath, """{"log":{"disabled":true}}""");
+            using var child = Process.Start(new ProcessStartInfo(LinuxDesktopPackage.Runtime)
+            {
+                UseShellExecute = false, WorkingDirectory = root.FullName,
+                ArgumentList = { "run", "-c", AppPaths.CurrentConfigPath }
+            })!;
+            try
+            {
+                Assert.Null(ProcessOwnership.ReadPackagedChild(child.Id, Environment.ProcessId + 1));
+                var owned = ProcessOwnership.ReadPackagedChild(child.Id, Environment.ProcessId);
+                Assert.NotNull(owned);
+                ProcessOwnership.WriteRuntimeOwnerRecord(owned.Value);
+                Assert.Equal(owned, ProcessOwnership.FindOwnedSingBox(null));
+                Assert.True(ProcessOwnership.PersistedChildIsAlive(child.Id));
+
+                int Signal(OwnedProcessIdentity target)
+                {
+                    var start = new ProcessStartInfo("/usr/bin/sudo")
+                    {
+                        UseShellExecute = false,
+                        ArgumentList = { "-n", "--", Environment.GetEnvironmentVariable("VPNROUTER_TEST_DOTNET")! }
+                    };
+                    foreach (var arg in SingBoxManager.BuildLinuxOwnedSignalHelperArguments(host!, target, 15))
+                        start.ArgumentList.Add(arg);
+                    using var helper = Process.Start(start)!;
+                    Assert.True(helper.WaitForExit(15000));
+                    return helper.ExitCode;
+                }
+
+                // A stale request is a no-op, a non-private config is refused.
+                Assert.Equal(0, Signal(owned.Value with { StartedAtUtcTicks = owned.Value.StartedAtUtcTicks + 1 }));
+                Assert.False(child.HasExited);
+                File.SetUnixFileMode(AppPaths.ConfigDir, AppPaths.PrivateUnixDirectoryMode | UnixFileMode.GroupRead);
+                Assert.Equal(74, Signal(owned.Value));
+                Assert.False(child.HasExited);
+                File.SetUnixFileMode(AppPaths.ConfigDir, AppPaths.PrivateUnixDirectoryMode);
+                Assert.Equal(0, Signal(owned.Value));
+                Assert.True(child.WaitForExit(5000));
+                Assert.Null(ProcessOwnership.FindOwnedSingBox(null));
+            }
+            finally
+            {
+                if (!child.HasExited) { child.Kill(); child.WaitForExit(5000); }
+            }
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(oldDir);
+            root.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void LinuxHelperArguments_PreserveExactIdentityAsSeparateTokens()
     {

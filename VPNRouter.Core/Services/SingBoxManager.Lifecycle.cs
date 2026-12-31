@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Serilog;
 using VPNRouter.Core.Localization;
 using VPNRouter.Core.Models;
+using VPNRouter.Core.Platform.Linux;
 using VPNRouter.Core.Platform.macOS;
 
 namespace VPNRouter.Core.Services;
@@ -858,6 +859,8 @@ public partial class SingBoxManager
         }
 
         var startedHandle = _handle;
+        if (OperatingSystem.IsLinux() && exePath == LinuxDesktopPackage.Runtime)
+            TunOwnershipLock.RegisterExecutablePath(exePath, startedHandle.Pid);
         startedHandle.OutputLine += (_, line) =>
         {
             if (!string.IsNullOrEmpty(line))

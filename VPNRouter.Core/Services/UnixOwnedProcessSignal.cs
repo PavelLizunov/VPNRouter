@@ -48,7 +48,7 @@ internal static class UnixOwnedProcessSignal
         }
 
         var expected = new OwnedProcessIdentity(pid, startedAtUtcTicks, args[3]);
-        var result = SignalLinux(expected, signal, elevatedHelper: true);
+        var result = SignalLinux(expected, signal, elevatedHelper: Environment.IsPrivilegedProcess);
         exitCode = result switch
         {
             UnixOwnedSignalResult.Signaled => 0,
