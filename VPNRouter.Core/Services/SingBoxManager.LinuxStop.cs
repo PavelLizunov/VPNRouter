@@ -17,10 +17,10 @@ public partial class SingBoxManager
     {
         // pkexec replaces the launcher via exec. Its live handle still pins
         // the child before the owner monitor publishes the first record.
-        var packaged = AppPaths.IsLinuxDesktopPackage && _linuxUsedPkexec;
-        if (packaged && _handle?.QueryHasExited() == true) return true;
-        var target = packaged
-            ? ProcessOwnership.ReadPackagedChild(_handle?.Pid ?? 0, Environment.ProcessId)
+        var launched = _linuxUsedPkexec && _handle != null;
+        if (launched && _handle?.QueryHasExited() == true) return true;
+        var target = launched
+            ? ProcessOwnership.ReadLinuxChild(_handle?.Pid ?? 0, Environment.ProcessId, AppPaths.SingBoxExePath)
             : ProcessOwnership.FindOwnedSingBox(ProcessOwnership.ConfiguredExePath);
         if (target is not { } owned)
         {
@@ -36,6 +36,8 @@ public partial class SingBoxManager
                 return true;
             if (direct == UnixOwnedSignalResult.IdentityMismatch)
             {
+                if (launched && _handle?.QueryHasExited() != true)
+                    return RefuseUnknownIdentity(owned.Pid);
                 _logger.Warning(
                     "[SingBoxManager] Linux stop: owned PID {Pid} was replaced; refusing to signal its replacement",
                     owned.Pid);
@@ -73,7 +75,7 @@ public partial class SingBoxManager
                 return false;
             }
 
-            var hostPath = ResolveSignalHelperHost();
+            var hostPath = ResolveSignalHelperHost(Environment.ProcessPath);
             if (hostPath is null)
             {
                 _logger.Error(
@@ -148,14 +150,20 @@ public partial class SingBoxManager
         return false;
     }
 
-    private static OwnedTargetState InspectOwnedTarget(OwnedProcessIdentity expected)
+    private OwnedTargetState InspectOwnedTarget(OwnedProcessIdentity expected)
     {
         try
         {
+            if (_handle is { } handle && handle.Pid == expected.Pid && handle.QueryHasExited() == true)
+                return OwnedTargetState.GoneOrReplaced;
             using var process = Process.GetProcessById(expected.Pid);
             if (process.HasExited) return OwnedTargetState.GoneOrReplaced;
-            var current = expected.ExecutablePath == LinuxDesktopPackage.Runtime
-                ? ProcessOwnership.ReadPackagedChild(expected.Pid, Environment.ProcessId)
+            if (ProcessOwnership.StartTicks(process) != expected.StartedAtUtcTicks)
+                return _handle?.Pid == expected.Pid && _handle.QueryHasExited() != true
+                    ? OwnedTargetState.IdentityUnavailable
+                    : OwnedTargetState.GoneOrReplaced;
+            var current = _linuxUsedPkexec && LinuxDesktopPackage.IsKnownRuntime(expected.ExecutablePath)
+                ? ProcessOwnership.ReadLinuxChild(expected.Pid, Environment.ProcessId, expected.ExecutablePath)
                 : ProcessOwnership.TryReadOwnedSingBoxIdentity(process);
             if (current is null) return OwnedTargetState.IdentityUnavailable;
             return ProcessOwnership.IsSameProcessIdentity(expected, current.Value)
@@ -193,13 +201,12 @@ public partial class SingBoxManager
         return args;
     }
 
-    private static string? ResolveSignalHelperHost()
+    internal static string? ResolveSignalHelperHost(string? path)
     {
-        var path = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
             return null;
 
-        var name = Path.GetFileNameWithoutExtension(path);
+        var name = Path.GetFileName(path);
         return name is "VPNRouter.App" or "VPNRouter.CLI" ? path : null;
     }
 

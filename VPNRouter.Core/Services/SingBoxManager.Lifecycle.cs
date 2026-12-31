@@ -859,7 +859,7 @@ public partial class SingBoxManager
         }
 
         var startedHandle = _handle;
-        if (OperatingSystem.IsLinux() && exePath == LinuxDesktopPackage.Runtime)
+        if (OperatingSystem.IsLinux() && LinuxDesktopPackage.IsKnownRuntime(exePath))
             TunOwnershipLock.RegisterExecutablePath(exePath, startedHandle.Pid);
         startedHandle.OutputLine += (_, line) =>
         {

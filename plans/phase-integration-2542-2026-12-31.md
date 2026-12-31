@@ -186,3 +186,23 @@ exact elevated stop returned zero without stopping the child. In .NET
 wall-clock estimate. Use kernel boot and start fields for Linux identities
 across the CLI, desktop, helper and reclaimer. Compare exact identities
 and re-run the isolated child scenario, including the one-tick negative.
+
+The second WINBRAT session used commit 40330005 on eight CPUs with
+SDK 10.0.404, no concurrent build or test jobs and an interactive desktop.
+Build, focus and full run preflights respectively showed 1/0/1 percent
+load, 8,770/8,922/8,941 MiB free RAM, 0/143/143 MiB swap used, and
+13.4/12.1/12.1 GiB disk free. Release built with no errors. Focused
+tests passed 170, skipped four. Full tests passed 6,529, skipped 55.
+The isolated 380-pixel English and Russian images show the complete
+subscription controls and header. Temporary files were removed and
+the worker was released.
+
+All 19 checks passed on c130f2d5. Run 52976722639 completed the
+installed child fixture, 6,340 general tests, six isolated tests and
+eight screenshot cases. Another review found that the real Unix
+apphost lookup removes part of the name. Exercise the executable,
+record monitor and user-owned path with the same hosted fixture. Avoid
+keeping an obsolete boot time across clock changes, classify a confirmed
+exit before reading a reused PID, and keep an unreadable live orphan
+out of the free state. Closed the incompatible dependency update #808
+after confirming the Avalonia 12.2.2 host's upper version bound.

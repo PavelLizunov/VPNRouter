@@ -52,6 +52,15 @@ internal static class LinuxDesktopPackage
     internal static bool IsRuntimeTrusted(string path) =>
         path == Runtime && IsProtectedDirectory(InstallRoot) && IsProtectedPath(Runtime, directory: false);
 
+    internal static bool IsKnownRuntime(string path) =>
+        path is Runtime or SingBoxRuntimePolicy.PackagedExecutablePath ||
+        path == Path.Combine(AppPaths.BinDir, "sing-box");
+
+    internal static bool IsLaunchedTunnel(string? command, string executable, string config) =>
+        IsKnownRuntime(executable) && Path.IsPathFullyQualified(config) &&
+        command?.Split('\0') is [var image, "run", "-c", var path, ""] &&
+        image == executable && path == config;
+
     // The executable is shared by all users and by short-lived verification
     // processes. Only a tunnel using this user's exact config may be adopted.
     internal static bool IsTunnelCommand(string? command, string currentConfig, Func<string, bool>? callerOwnsConfig = null)
@@ -62,6 +71,18 @@ internal static class LinuxDesktopPackage
         // An elevated helper's own profile belongs to the administrator.
         // Only the invoking user's directory can authorize that path.
         return callerOwnsConfig is null ? config == currentConfig : callerOwnsConfig(config);
+    }
+
+    // For an elevated stop the verified process image must be either the
+    // installed runtime or the caller's own binary next to its private config.
+    internal static bool IsCallerTunnel(string? command, string image, Func<string, bool> callerOwns)
+    {
+        if (image == Runtime) return IsTunnelCommand(command, AppPaths.CurrentConfigPath, callerOwns);
+        if (command?.Split('\0') is not [var exe, "run", "-c", var config, ""] ||
+            exe != image || !Path.IsPathFullyQualified(config) || Path.GetFullPath(config) != config ||
+            !config.EndsWith("/vpnrouter/config/current.json", StringComparison.Ordinal)) return false;
+        var dataDir = Path.GetDirectoryName(Path.GetDirectoryName(config))!;
+        return image == Path.Combine(dataDir, "bin", "sing-box") && callerOwns(config) && callerOwns(image);
     }
 
     // The signal helper runs with a different HOME. Check the original user's

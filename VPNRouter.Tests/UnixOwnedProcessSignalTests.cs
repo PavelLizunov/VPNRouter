@@ -35,43 +35,80 @@ public sealed class UnixOwnedProcessSignalTests
         finally { StopControlledChild(child, path); }
     }
 
-    [Fact]
-    public void PackagedChildRetainsOwnershipAndOnlyAcceptsAnExactElevatedStop()
+    [Theory]
+    [InlineData("/opt/vpnrouter/VPNRouter.App", true)]
+    [InlineData("/opt/vpnrouter/VPNRouter.CLI", true)]
+    [InlineData("/opt/vpnrouter/VPNRouter.App.dll", false)]
+    [InlineData("/tmp/VPNRouter.App.bak", false)]
+    [InlineData("VPNRouter.App", false)]
+    public void LinuxSignalHost_RequiresTheExactUnixApphost(string path, bool supported)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        Assert.Equal(supported ? path : null, SingBoxManager.ResolveSignalHelperHost(path));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void PackagedChildRetainsOwnershipAndOnlyAcceptsAnExactStop(bool portable, bool delegated)
     {
         var host = Environment.GetEnvironmentVariable("VPNROUTER_TEST_PACKAGED_HOST");
         if (!OperatingSystem.IsLinux() || string.IsNullOrEmpty(host))
             Assert.Skip("Requires the isolated hosted Linux package fixture.");
+        Assert.Equal(host, SingBoxManager.ResolveSignalHelperHost(host));
         Assert.True(LinuxDesktopPackage.IsRuntimeTrusted(LinuxDesktopPackage.Runtime));
         var oldDir = AppPaths.DataDir;
+        var oldRuntime = LinuxTunOwnership.OverrideRuntimeDirectory;
         var root = Directory.CreateTempSubdirectory("vpnrouter-package-");
         try
         {
             AppPaths.OverrideDataDir(Path.Combine(root.FullName, "vpnrouter"));
             AppPaths.EnsureDirectories();
+            LinuxTunOwnership.OverrideRuntimeDirectory = root.FullName;
+            using var ownership = TunOwnershipLock.Instance();
+            Assert.True(ownership.TryAcquire());
+            var executable = LinuxDesktopPackage.Runtime;
+            if (portable)
+            {
+                executable = Path.Combine(AppPaths.BinDir, "sing-box");
+                File.Copy(LinuxDesktopPackage.Runtime, executable);
+                File.SetUnixFileMode(executable, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            }
+            TunOwnershipLock.RegisterExecutablePath(executable);
             // No inbounds, TUN device, user credentials or outbound traffic.
             AppPaths.WritePrivateText(AppPaths.CurrentConfigPath, """{"log":{"disabled":true}}""");
-            using var child = Process.Start(new ProcessStartInfo(LinuxDesktopPackage.Runtime)
+            using var child = Process.Start(new ProcessStartInfo(executable)
             {
                 UseShellExecute = false, WorkingDirectory = root.FullName,
                 ArgumentList = { "run", "-c", AppPaths.CurrentConfigPath }
             })!;
             try
             {
-                Assert.Null(ProcessOwnership.ReadPackagedChild(child.Id, Environment.ProcessId + 1));
-                var owned = ProcessOwnership.ReadPackagedChild(child.Id, Environment.ProcessId);
+                Assert.Null(ProcessOwnership.ReadLinuxChild(child.Id, Environment.ProcessId + 1, executable));
+                Assert.Null(ProcessOwnership.ReadLinuxChild(child.Id, Environment.ProcessId, executable + ".backup"));
+                var owned = ProcessOwnership.ReadLinuxChild(child.Id, Environment.ProcessId, executable);
                 Assert.NotNull(owned);
-                ProcessOwnership.WriteRuntimeOwnerRecord(owned.Value);
+                TunOwnershipLock.RegisterExecutablePath(executable, child.Id);
+                Assert.True(SpinWait.SpinUntil(() => ProcessOwnership.PersistedChildIsAlive(child.Id), 5000));
                 Assert.Equal(owned, ProcessOwnership.FindOwnedSingBox(null));
-                Assert.True(ProcessOwnership.PersistedChildIsAlive(child.Id));
 
                 int Signal(OwnedProcessIdentity target)
                 {
-                    var start = new ProcessStartInfo("/usr/bin/sudo")
+                    var start = new ProcessStartInfo(delegated ? "/usr/bin/sudo" : host!)
                     {
-                        UseShellExecute = false,
-                        ArgumentList = { "-n", "--", Environment.GetEnvironmentVariable("VPNROUTER_TEST_DOTNET")! }
+                        UseShellExecute = false
                     };
-                    foreach (var arg in SingBoxManager.BuildLinuxOwnedSignalHelperArguments(host!, target, 15))
+                    if (delegated)
+                    {
+                        start.ArgumentList.Add("-n");
+                        start.ArgumentList.Add("--");
+                        start.ArgumentList.Add("/usr/bin/env");
+                        start.ArgumentList.Add("DOTNET_ROOT=" + Environment.GetEnvironmentVariable("DOTNET_ROOT"));
+                    }
+                    else start.Environment["XDG_CONFIG_HOME"] = root.FullName;
+                    var args = SingBoxManager.BuildLinuxOwnedSignalHelperArguments(host!, target, 15);
+                    foreach (var arg in args.Skip(delegated ? 0 : 1))
                         start.ArgumentList.Add(arg);
                     using var helper = Process.Start(start)!;
                     Assert.True(helper.WaitForExit(15000));
@@ -81,10 +118,13 @@ public sealed class UnixOwnedProcessSignalTests
                 // A stale request is a no-op, a non-private config is refused.
                 Assert.Equal(0, Signal(owned.Value with { StartedAtUtcTicks = owned.Value.StartedAtUtcTicks + 1 }));
                 Assert.False(child.HasExited);
-                File.SetUnixFileMode(AppPaths.ConfigDir, AppPaths.PrivateUnixDirectoryMode | UnixFileMode.GroupRead);
-                Assert.Equal(74, Signal(owned.Value));
-                Assert.False(child.HasExited);
-                File.SetUnixFileMode(AppPaths.ConfigDir, AppPaths.PrivateUnixDirectoryMode);
+                if (delegated)
+                {
+                    File.SetUnixFileMode(AppPaths.ConfigDir, AppPaths.PrivateUnixDirectoryMode | UnixFileMode.GroupRead);
+                    Assert.Equal(74, Signal(owned.Value));
+                    Assert.False(child.HasExited);
+                    File.SetUnixFileMode(AppPaths.ConfigDir, AppPaths.PrivateUnixDirectoryMode);
+                }
                 Assert.Equal(0, Signal(owned.Value));
                 Assert.True(child.WaitForExit(5000));
                 Assert.Null(ProcessOwnership.FindOwnedSingBox(null));
@@ -96,6 +136,7 @@ public sealed class UnixOwnedProcessSignalTests
         }
         finally
         {
+            LinuxTunOwnership.OverrideRuntimeDirectory = oldRuntime;
             AppPaths.OverrideDataDir(oldDir);
             root.Delete(recursive: true);
         }

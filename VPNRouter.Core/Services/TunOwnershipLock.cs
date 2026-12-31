@@ -179,7 +179,7 @@ public sealed class TunOwnershipLock : IDisposable
             if (instance is null || !instance._owned || instance._disposed) return;
             // A packaged image is shared with other users and test probes.
             // Wait for the launch handle instead of searching by image name.
-            if (OperatingSystem.IsLinux() && executablePath == LinuxDesktopPackage.Runtime && launchedPid == null)
+            if (OperatingSystem.IsLinux() && LinuxDesktopPackage.IsKnownRuntime(executablePath) && launchedPid == null)
             {
                 instance.StopOwnerRecordMonitor();
                 return;
@@ -223,7 +223,7 @@ public sealed class TunOwnershipLock : IDisposable
                             var ownerRecordPath = Path.Combine(AppPaths.DataDir, "runtime-owner.json");
                             OwnedProcessIdentity? liveChild = null;
                             if (launchedPid is { } pid)
-                                liveChild = ProcessOwnership.ReadPackagedChild(pid, Environment.ProcessId);
+                                liveChild = ProcessOwnership.ReadLinuxChild(pid, Environment.ProcessId, executablePath);
                             else if (publishedChild is { } known)
                             {
                                 var byPid = ProcessOwnership.TryReadIdentityByPid(known.Pid);

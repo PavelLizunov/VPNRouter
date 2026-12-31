@@ -48,7 +48,11 @@ internal static class UnixOwnedProcessSignal
         }
 
         var expected = new OwnedProcessIdentity(pid, startedAtUtcTicks, args[3]);
-        var result = SignalLinux(expected, signal, elevatedHelper: Environment.IsPrivilegedProcess);
+        // A direct administrative launch still uses its own profile.
+        var delegated = Environment.IsPrivilegedProcess &&
+            (Environment.GetEnvironmentVariable("PKEXEC_UID") != null ||
+             Environment.GetEnvironmentVariable("SUDO_UID") != null);
+        var result = SignalLinux(expected, signal, elevatedHelper: delegated);
         exitCode = result switch
         {
             UnixOwnedSignalResult.Signaled => 0,

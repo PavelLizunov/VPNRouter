@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using Serilog;
 using VPNRouter.Core;
+using VPNRouter.Core.Platform.Linux;
 using VPNRouter.Core.Services;
 
 namespace VPNRouter.Headless.Lifecycle;
@@ -104,16 +105,17 @@ internal static class LinuxStaleRuntimeReclaimer
     private static List<ProcInfo> ReadProcesses()
     {
         var result = new List<ProcInfo>();
+        var bootTicks = LinuxProcessClock.ReadBootTicks();
         foreach (var dir in Directory.EnumerateDirectories("/proc"))
         {
             if (!int.TryParse(Path.GetFileName(dir), NumberStyles.None, CultureInfo.InvariantCulture, out var pid))
                 continue;
-            if (TryReadProcess(pid) is { } info) result.Add(info);
+            if (TryReadProcess(pid, bootTicks) is { } info) result.Add(info);
         }
         return result;
     }
 
-    private static ProcInfo? TryReadProcess(int pid)
+    private static ProcInfo? TryReadProcess(int pid, long? bootTicks = null)
     {
         try
         {
@@ -129,8 +131,7 @@ internal static class LinuxStaleRuntimeReclaimer
             }
             if (uid is null || parent is null) return null;
 
-            using var process = Process.GetProcessById(pid);
-            var startedAt = ProcessOwnership.StartTicks(process);
+            var startedAt = LinuxProcessClock.Read(pid, bootTicks).Start;
             var args = File.ReadAllText($"{dir}/cmdline").Split('\0', StringSplitOptions.RemoveEmptyEntries);
             // File-capability sing-box is non-dumpable; its exe link can be unreadable.
             string? executable = null;

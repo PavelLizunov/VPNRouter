@@ -52,6 +52,21 @@ public sealed class RuntimeStatusAdoptionTests
     }
 
     [Fact]
+    public void ElevatedPortableStopRequiresTheSameProfileAndBothPrivateDirectories()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        const string exe = "/home/a/vpnrouter/bin/sing-box";
+        const string config = "/home/a/vpnrouter/config/current.json";
+        var tunnel = $"{exe}\0run\0-c\0{config}\0";
+        Assert.True(LinuxDesktopPackage.IsCallerTunnel(tunnel, exe, path => path is config or exe));
+        Assert.False(LinuxDesktopPackage.IsCallerTunnel(tunnel, exe, path => path == exe));
+        Assert.False(LinuxDesktopPackage.IsCallerTunnel(tunnel, exe, path => path == config));
+        Assert.False(LinuxDesktopPackage.IsCallerTunnel(tunnel.Replace(config, config.Replace("/a/", "/b/")), exe, _ => true));
+        Assert.False(LinuxDesktopPackage.IsCallerTunnel(tunnel, exe + ".backup", _ => true));
+        Assert.False(LinuxDesktopPackage.IsCallerTunnel(tunnel.Replace("run", "check"), exe, _ => true));
+    }
+
+    [Fact]
     public void CandidateProcessNames_RenamedCustomExecutable_IsDiscoveredWithoutHardcodingSingBox()
     {
         var root = Path.Combine(Path.GetTempPath(), "vpnrouter-name-tests");
