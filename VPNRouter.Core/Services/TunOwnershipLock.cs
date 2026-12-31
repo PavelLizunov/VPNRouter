@@ -203,7 +203,9 @@ public sealed class TunOwnershipLock : IDisposable
             _ownerRecordMonitorCts = cts;
         }
 
-        var notBeforeUtcTicks = DateTime.UtcNow.Ticks;
+        var notBeforeUtcTicks = OperatingSystem.IsLinux() && launchedPid == null
+            ? LinuxProcessClock.LaunchCutoff()
+            : DateTime.UtcNow.Ticks;
         _ = Task.Run(async () =>
         {
             try

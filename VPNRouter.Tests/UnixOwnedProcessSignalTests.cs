@@ -12,11 +12,35 @@ namespace VPNRouter.Tests;
 public sealed class UnixOwnedProcessSignalTests
 {
     [Fact]
+    public void LinuxProcessClock_UsesKernelStartAndParentWithAnUnusualCommandName()
+    {
+        const string stat = "77 (user ) task) S 32 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 345 23";
+        Assert.Equal((34_500_001L, 32), LinuxProcessClock.Parse(stat, 1, 100));
+        Assert.Throws<IOException>(() => LinuxProcessClock.Parse("77 (user) S", 1, 100));
+        Assert.Throws<IOException>(() => LinuxProcessClock.Parse(stat, 1, 0));
+    }
+
+    [Fact]
+    public void LinuxProcessClock_UsesSameTimeBaseForRegistrationAndChild()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux process clock only");
+        var cutoff = LinuxProcessClock.LaunchCutoff();
+        var (child, path) = StartControlledChild();
+        try
+        {
+            var start = ProcessOwnership.StartTicks(child);
+            Assert.InRange(start, cutoff, DateTime.UtcNow.Ticks);
+            Assert.Equal(start, ProcessOwnership.TryReadIdentityByPid(child.Id)?.StartedAtUtcTicks);
+        }
+        finally { StopControlledChild(child, path); }
+    }
+
+    [Fact]
     public void PackagedChildRetainsOwnershipAndOnlyAcceptsAnExactElevatedStop()
     {
         var host = Environment.GetEnvironmentVariable("VPNROUTER_TEST_PACKAGED_HOST");
-        Assert.SkipUnless(OperatingSystem.IsLinux() && !string.IsNullOrEmpty(host),
-            "Requires the isolated hosted Linux package fixture.");
+        if (!OperatingSystem.IsLinux() || string.IsNullOrEmpty(host))
+            Assert.Skip("Requires the isolated hosted Linux package fixture.");
         Assert.True(LinuxDesktopPackage.IsRuntimeTrusted(LinuxDesktopPackage.Runtime));
         var oldDir = AppPaths.DataDir;
         var root = Directory.CreateTempSubdirectory("vpnrouter-package-");

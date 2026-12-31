@@ -130,7 +130,7 @@ internal static class LinuxStaleRuntimeReclaimer
             if (uid is null || parent is null) return null;
 
             using var process = Process.GetProcessById(pid);
-            var startedAt = process.StartTime.ToUniversalTime().Ticks;
+            var startedAt = ProcessOwnership.StartTicks(process);
             var args = File.ReadAllText($"{dir}/cmdline").Split('\0', StringSplitOptions.RemoveEmptyEntries);
             // File-capability sing-box is non-dumpable; its exe link can be unreadable.
             string? executable = null;

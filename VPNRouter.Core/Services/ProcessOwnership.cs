@@ -507,8 +507,8 @@ internal static class ProcessOwnership
         try
         {
             using var child = Process.GetProcessById(pid);
-            var started = child.StartTime.ToUniversalTime().Ticks;
-            if (TryGetParentPid(child) != parentPid ||
+            var (started, parent) = LinuxProcessClock.Read(pid);
+            if (parent != parentPid ||
                 !LinuxDesktopPackage.IsTunnelCommand(ReadCommandLine(pid), AppPaths.CurrentConfigPath) ||
                 ImagePathOf(child) is { } path && path != LinuxDesktopPackage.Runtime ||
                 child.HasExited) return null;
@@ -617,6 +617,10 @@ internal static class ProcessOwnership
         }
     }
 
+    internal static long StartTicks(Process process) => OperatingSystem.IsLinux()
+        ? LinuxProcessClock.Read(process.Id).Start
+        : process.StartTime.ToUniversalTime().Ticks;
+
     private static OwnedProcessIdentity? TryReadIdentity(Process process)
     {
         try
@@ -624,9 +628,14 @@ internal static class ProcessOwnership
             if (process.HasExited) return null;
             var path = ImagePathOf(process);
             if (string.IsNullOrWhiteSpace(path)) return null;
+            if (OperatingSystem.IsLinux())
+            {
+                var (started, parent) = LinuxProcessClock.Read(process.Id);
+                return new OwnedProcessIdentity(process.Id, started, path, parent);
+            }
             return new OwnedProcessIdentity(
                 process.Id,
-                process.StartTime.ToUniversalTime().Ticks,
+                StartTicks(process),
                 path,
                 TryGetParentPid(process));
         }
@@ -665,17 +674,6 @@ internal static class ProcessOwnership
                 return parent is > 0 and <= int.MaxValue ? (int)parent : null;
             }
 #endif
-            if (OperatingSystem.IsLinux())
-            {
-                var stat = File.ReadAllText($"/proc/{process.Id}/stat");
-                var commandEnd = stat.LastIndexOf(')');
-                if (commandEnd < 0 || commandEnd + 2 >= stat.Length) return null;
-                var fields = stat[(commandEnd + 2)..]
-                    .Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                return fields.Length > 1 && int.TryParse(fields[1], out var parent)
-                    ? parent
-                    : null;
-            }
         }
         catch
         {

@@ -58,7 +58,7 @@ public class StatusCommand : Command
             {
                 using var process = Process.GetProcessById(runtime.Pid);
                 if (!process.HasExited
-                    && process.StartTime.ToUniversalTime().Ticks
+                    && ProcessOwnership.StartTicks(process)
                        == runtime.StartedAt.ToUniversalTime().Ticks)
                 {
                     process.Refresh();

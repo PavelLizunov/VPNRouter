@@ -177,3 +177,12 @@ The new hosted package smoke test at da68a68c failed its initial runtime
 trust assertion. Report each directory's numeric metadata, establish the
 normal root-owned /opt permissions for the duration of hosted test steps,
 and restore the previous metadata on exit. Keep the product checks intact.
+
+Run 52975471736 confirmed that the hosted /opt started at 0777. The
+controlled child now passes the trust and ownership checks. A stale
+request and a non-private configuration were both rejected, but an
+exact elevated stop returned zero without stopping the child. In .NET
+10 Process.Linux and SystemNative_GetBootTimeTicks cache a per-process
+wall-clock estimate. Use kernel boot and start fields for Linux identities
+across the CLI, desktop, helper and reclaimer. Compare exact identities
+and re-run the isolated child scenario, including the one-tick negative.
