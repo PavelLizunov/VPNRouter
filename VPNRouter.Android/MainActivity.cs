@@ -447,18 +447,45 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     {
         if (!ReferenceEquals(Instance, this) || IsFinishing || IsDestroyed || _profileConfirmation != null) return;
         var revision = AndroidStorage.SubscriptionImportRevision;
-        var dialog = new AlertDialog.Builder(this)
-            .SetTitle(title)
-            ?.SetMessage(message)
+        var builder = new AlertDialog.Builder(this);
+        var context = builder.Context ?? this;
+        var density = context.Resources?.DisplayMetrics?.Density ?? 1f;
+        int Dp(int value) => (int)Math.Ceiling(value * density);
+
+        // The native title is line-limited and the native pair of actions
+        // can scroll independently. Keep Cancel in the fixed action area.
+        var body = new global::Android.Widget.LinearLayout(context)
+        {
+            Orientation = global::Android.Widget.Orientation.Vertical,
+        };
+        body.SetPadding(Dp(20), Dp(16), Dp(20), Dp(8));
+        var heading = new global::Android.Widget.TextView(context) { Text = title, TextSize = 20 };
+        heading.SetTypeface(heading.Typeface, global::Android.Graphics.TypefaceStyle.Bold);
+        if (OperatingSystem.IsAndroidVersionAtLeast(28)) heading.AccessibilityHeading = true;
+        var details = new global::Android.Widget.TextView(context) { Text = message, TextSize = 16 };
+        details.SetPadding(0, Dp(12), 0, Dp(16));
+        var button = new global::Android.Widget.Button(context) { Text = label, Enabled = false };
+        button.SetAllCaps(false);
+        button.SetSingleLine(false);
+        button.SetMinimumHeight(Dp(48));
+        body.AddView(heading);
+        body.AddView(details);
+        body.AddView(button);
+        var scroll = new global::Android.Widget.ScrollView(context);
+        scroll.AddView(body);
+        var dialog = builder.SetView(scroll)
             ?.SetNegativeButton(Localization.SmpCtaCancel, (_, _) => { })
-            ?.SetPositiveButton(label, (_, _) =>
-            {
-                if (ReferenceEquals(Instance, this) && !IsFinishing && !IsDestroyed &&
-                    revision == AndroidStorage.SubscriptionImportRevision)
-                    confirm();
-            })
             ?.Create();
         if (dialog == null) return;
+        button.Click += (_, _) =>
+        {
+            if (!button.Enabled || !dialog.IsShowing || !ReferenceEquals(_profileConfirmation, dialog)) return;
+            button.Enabled = false;
+            dialog.Dismiss();
+            if (ReferenceEquals(Instance, this) && !IsFinishing && !IsDestroyed &&
+                revision == AndroidStorage.SubscriptionImportRevision)
+                confirm();
+        };
         dialog.DismissEvent += (_, _) =>
         {
             if (ReferenceEquals(_profileConfirmation, dialog)) _profileConfirmation = null;
@@ -470,11 +497,11 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             return;
         }
         _profileConfirmation = dialog;
-        if (dialog.GetButton((int)DialogButtonType.Positive) is { } button)
+        button.PostDelayed(() =>
         {
-            button.Enabled = false;
-            button.PostDelayed(() => button.Enabled = true, ViewConfiguration.DoubleTapTimeout);
-        }
+            if (ReferenceEquals(_profileConfirmation, dialog) && dialog.IsShowing)
+                button.Enabled = true;
+        }, ViewConfiguration.DoubleTapTimeout);
     }
 
     protected override void OnDestroy()

@@ -481,3 +481,90 @@ Shorten the examples on Android while keeping every parser and the
 desktop labels intact. Also keep private subscription addresses out of
 the summary. Use the host and server count. Preserve the actual address
 in the editor and storage. Repeat the normal-size checks after the fix.
+
+## Accepted interface changes
+
+PR #901 passed all 18 checks on c187ae75 after two macOS 15 queue
+timeouts. The final attempt ran on a hosted Mac. Both the test merge
+a8d44ac5 and accepted main dc15d3b0 have the same tree as that head.
+The Android x86_64 APK from run 52999742553, artifact 18344896234, had
+SHA-256 16158bab1199090e6e842ee5f96ecd75865ab4ff8c552cb637b8a29e2ea260f6.
+The archive matched the published CI digest.
+
+At 420 dpi in portrait with the default font scale on the API 36 lab,
+the empty link hint fit the field. Home in Russian and English, JSON,
+Quick Add, Servers and Subscriptions had no reported accessibility issues.
+The collapsed subscription exposed the host and count. Only Edit showed
+the full synthetic address. Cancel hid it, and removing the subscription
+kept the explicitly selected manual server. Invalid input showed the
+error from the status action. No VPN was started by adding a server.
+The lab exercised the Android view tree, not TalkBack, a real QR code
+or an ARM64 device.
+
+### Main verification
+
+All 13 checks passed on the accepted commit
+`dc15d3b0a3b3902180ddb6a90101d733e24018c3`. Run 53014497393 used the
+allowed SDK patch 10.0.405. The Release solution built on a four-CPU
+Linux worker with load 1.36, 14 GiB available RAM, no swap use or other
+builds and 87,852 MiB free disk. Test records contained 6,385 general
+and six isolated passes with 135 cases not executed. Three packaged
+child checks and 17 screenshot cases passed separately. All 28 images
+were present. Of these, 23 matched the reviewed PR captures exactly.
+The other five showed small differences in shades or chevron positions
+without displaced controls.
+
+The four hosted Windows workers each had four CPUs, 1 to 4 percent
+load, at least 13,923,372 KiB free RAM, no pagefile use and at least
+150,465 MiB free disk. They passed 141 report, 210 archive, 51 reload
+and 6,165 other cases with 58 skips. These counts exclude the separate
+desktop screenshot suite.
+
+## Follow-up on the screen inventory
+
+- Branch: dsh/atlas-2542-20261231
+- Base: dc15d3b0a3b3902180ddb6a90101d733e24018c3
+- Goal: keep the topmost interaction reversible and the current choice
+  understandable at the normal and enlarged system text sizes.
+- Preserve the selected DNS strategy, saved credentials, manual servers,
+  subscriptions and app choices on Back, Cancel, rotation or stale actions.
+  Keep the platform's system text size and physical Escape behavior.
+- Check the Release Android package and the dedicated API 36 emulator,
+  narrow desktop interaction in both languages, and the accepted revision
+  on CI. Verify release files and update boundaries before promotion.
+- Recovery: revert the affected change through a PR. Leave the first tag,
+  previous stable and user data intact. Use a new candidate for fixes.
+
+The private inventory covers 124 UI states, not 124 live product screens.
+It distinguishes 76 live states, 35 component or test cases, two archival
+cases, six code-only paths and five hidden sections. Of the 113 illustrated
+cases, 28 fit, 50 require scrolling, 12 lose information in at least one
+variant and 23 need a targeted check. This is an expert review, not an
+error rate. Source images and private deployment addresses stay local.
+Do not apply observations from the separate Omarchy panel to the client.
+Two high-impact panel observations concern ambiguous status on service
+loss and indistinguishable filenames near delete actions. The service was
+simulated and no actual loss of connectivity or data was established.
+
+The 2.54.1 Linux capture of the narrow public filter predates #901.
+The current headless image has a clear checkbox. Check both the square
+and its label with an empty list and with a result. The old update banner
+capture does not establish a current overlap. Reproduce the actual offer.
+The unlocated tooltip is still unconfirmed. Avoid changing routing,
+consent decisions or the external service based on the review.
+
+### Proposed changes and verification targets
+
+Keep the native cancellation area independent of the scrolling title,
+consequences and final removal button. Reuse the visible subscription row
+label. Keep the existing identity, revision and tap checks. Let system Back
+dismiss the DNS popup on dispatch and physical Escape dismiss on key-down.
+At larger text sizes let the tab bar scroll and bring the active tab into
+view. Hide empty column headers and irrelevant selection guidance. Do not
+change which public results qualify for use. In the desktop app wrap the
+update action and rule guidance, size the server form to its labels and
+describe rule order as implemented by ApplyCustomRules.
+
+Checked XML parsing, source references and whitespace before submission.
+Behavioral acceptance requires exact-head CI and device checks. No new
+release tag is authorized by this record alone.

@@ -169,6 +169,29 @@ public partial class PageScreenshotTests
             var options = page.FindControl<ScrollViewer>("PublicSearchOptions")!;
             var filter = page.FindControl<CheckBox>("ExcludeRegion")!;
             var apply = page.FindControl<Button>("ApplyPublicServer")!;
+
+            void CheckBothTargets()
+            {
+                AssertInside(filter, options);
+                var label = Assert.IsType<TextBlock>(filter.Content);
+                var before = vm.FreeConfigsVm.ExcludeRu;
+                Click(filter, new Point(14, filter.Bounds.Height / 2));
+                Assert.NotEqual(before, vm.FreeConfigsVm.ExcludeRu);
+                Click(label, new Point(label.Bounds.Width / 2, label.Bounds.Height / 2));
+                Assert.Equal(before, vm.FreeConfigsVm.ExcludeRu);
+            }
+
+            void Click(Control target, Point position)
+            {
+                var point = target.TranslatePoint(position, window)!.Value;
+                var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point));
+                Assert.True(ReferenceEquals(hit, filter) || hit.GetVisualAncestors().Contains(filter));
+                window.MouseMove(point);
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+
             options.ScrollToEnd();
             CaptureVisible(window, $"interaction-public-empty-{language}");
             var hint = page.FindControl<TextBlock>("PublicEmptyHint")!;
@@ -176,6 +199,7 @@ public partial class PageScreenshotTests
             Assert.InRange(hint.TextLayout.Width, 1, hint.Bounds.Width + 1);
             Assert.InRange(hint.TextLayout.Height, 1, hint.Bounds.Height + 1);
             AssertInside(hint, page);
+            CheckBothTargets();
             await vm.FreeConfigsVm.RunSearchAsync((found, _, _, _) =>
             {
                 found.Add(new FreeConfigEntry
@@ -189,20 +213,13 @@ public partial class PageScreenshotTests
             Dispatcher.UIThread.RunJobs();
             options.ScrollToEnd();
             CaptureVisible(window, $"interaction-public-{language}");
-            AssertInside(filter, options);
             AssertInside(apply, window);
             var results = page.FindControl<ListBox>("ConfigsList")!;
             Assert.Single(results.Items);
             Assert.True(results.IsEffectivelyVisible);
             Assert.InRange(results.Bounds.Height, 22, page.Bounds.Height);
             AssertInside(results, window);
-            var point = filter.TranslatePoint(new Point(filter.Bounds.Width * 0.6, filter.Bounds.Height / 2), window)!.Value;
-            var previous = vm.FreeConfigsVm.ExcludeRu;
-            window.MouseMove(point);
-            window.MouseDown(point, MouseButton.Left);
-            window.MouseUp(point, MouseButton.Left);
-            Dispatcher.UIThread.RunJobs();
-            Assert.NotEqual(previous, vm.FreeConfigsVm.ExcludeRu);
+            CheckBothTargets();
 
             var warning = MainWindowViewModel.CreatePublicProxyWarning(window);
             warning.Width = 320;

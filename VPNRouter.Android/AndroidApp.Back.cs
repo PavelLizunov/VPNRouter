@@ -18,6 +18,7 @@ public partial class AndroidApp
 
     private bool CloseTopmostLayer()
     {
+        if (_settingsDnsStrategy?.DismissForBack() == true) return true;
         if (_kebabPopup is { IsOpen: true }) { _kebabPopup.IsOpen = false; return true; }
         if (CloseQualityReportsSheet()) return true;
         if (_quickAddOverlay is { IsVisible: true }) { HideQuickAddOverlay(); return true; }

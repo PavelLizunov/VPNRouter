@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 
 namespace VPNRouter.Android;
 
@@ -11,6 +13,16 @@ internal static class AndroidActionLayout
         foreach (var action in actions) panel.Children.Add(action);
         return panel;
     }
+
+    // Equal targets when they fit. Measure the entire label before allowing horizontal overflow.
+    internal static ScrollViewer TabStrip(UniformGrid tabs) => new()
+    {
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        IsScrollChainingEnabled = false,
+        Content = tabs,
+    };
 
     internal static Grid SubscriptionRow(Control enabled, Control source, Control edit, Control refresh, Control remove)
     {

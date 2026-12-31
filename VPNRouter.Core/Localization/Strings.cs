@@ -800,8 +800,8 @@ public static partial class Strings
         : "Custom routing rules for specific domains / IPs / ports / processes. ⓘ The toggles «Russian traffic via real IP» and «Block ads» have HIGHEST priority — if enabled, their rules fire before yours. Private network ranges (10.0.0.0/8, 192.168.0.0/16, 172.16.0.0/12) already go direct automatically.";
 
     public static string CustomRulesEmpty => Ru
-        ? "Правил пока нет. Добавьте правило формой выше или впишите правила текстом на вкладке «Текст»."
-        : "No rules yet. Add one with the form above, or type them as text on the «Edit» tab.";
+        ? "Правил пока нет. Добавьте их на вкладке «Карточки» или «Текст»."
+        : "No rules yet. Add rules in Cards or Edit.";
 
     public static string CustomRulesAddTitle => Ru ? "Добавить правило:" : "Add rule:";
     public static string CustomRulesAddBtn => Ru ? "+ Добавить" : "+ Add";
@@ -938,14 +938,14 @@ public static partial class Strings
     public static string RulesHelpB2Suf  => Ru ? " автоматически." : " automatically.";
 
     public static string RulesHelpB3Pre  => Ru ? "Порядок правил " : "Rule order ";
-    public static string RulesHelpB3Bold => Ru ? "не важен" : "does not matter";
+    public static string RulesHelpB3Bold => Ru ? "важен" : "matters";
     public static string RulesHelpB3Suf  => Ru
-        ? " — для каждого адреса выбирается первое совпавшее."
-        : " — first match wins per address.";
+        ? " — срабатывает первое подходящее правило."
+        : " — the first matching rule wins.";
 
     public static string RulesHelpBanner => Ru
-        ? "Тумблеры «Российский трафик через реальный IP» и «Блокировать рекламу» срабатывают РАНЬШЕ ваших правил.   Локальные сети (10.0.0.0/8, 192.168.0.0/16, 172.16.0.0/12) уже идут direct автоматически.   Порядок правил не важен — для каждого адреса выбирается первое совпавшее."
-        : "The toggles «Russian traffic via real IP» and «Block ads» fire BEFORE your rules.   Private network ranges (10.0.0.0/8, 192.168.0.0/16, 172.16.0.0/12) already go direct automatically.   Rule order does not matter — first match wins per address.";
+        ? "Тумблеры «Российский трафик через реальный IP» и «Блокировать рекламу» срабатывают РАНЬШЕ ваших правил.   Локальные сети (10.0.0.0/8, 192.168.0.0/16, 172.16.0.0/12) уже идут direct автоматически.   Порядок правил важен — срабатывает первое подходящее правило."
+        : "The toggles «Russian traffic via real IP» and «Block ads» fire BEFORE your rules.   Private network ranges (10.0.0.0/8, 192.168.0.0/16, 172.16.0.0/12) already go direct automatically.   Rule order matters — the first matching rule wins.";
 
     public static string SelectCategoryHint => Ru
         ? "← Выберите категорию"
@@ -1298,7 +1298,7 @@ public static partial class Strings
         ? "Не удалось запустить установщик."
         : "Failed to launch installer.";
 
-    public static string MenuItemResetSettings => Ru ? "Сбросить выбор сервера" : "Reset server selection";
+    public static string MenuItemResetSettings => Ru ? "Удалить отдельные серверы и JSON" : "Remove standalone servers and JSON";
 
     public static string MenuItemResetConfirm => Ru
         ? "Удалить отдельные серверы и JSON-конфигурацию? Подписки и выбор приложений сохранятся."
@@ -1662,8 +1662,8 @@ public static partial class Strings
     public static string FcColStatus => Ru ? "Статус" : "Status";
 
     public static string FcSavedEmptyHint => Ru
-        ? "Сохранённых конфигов пока нет. Нажмите «Найти» для добавления проверенных серверов."
-        : "No saved configs yet. Run «Find» — results will be saved here.";
+        ? "Откройте «Поиск» и найдите серверы. Проверенные серверы появятся здесь."
+        : "Open Search and find servers. Verified servers will appear here.";
 
     public static string FcSavedClearAll => Ru ? "Удалить всё" : "Clear all";
 

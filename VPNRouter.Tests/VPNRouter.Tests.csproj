@@ -91,6 +91,7 @@
     <Compile Include="..\VPNRouter.Android\AndroidReportConsent.cs" Link="Linked\AndroidReportConsent.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeSources.cs" Link="Linked\AndroidSimpleHomeSources.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidMenuPopup.cs" Link="Linked\AndroidMenuPopup.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidBackComboBox.cs" Link="Linked\AndroidBackComboBox.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidActionPair.cs" Link="Linked\AndroidActionPair.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidTextScale.cs" Link="Linked\AndroidTextScale.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidServerPickerList.cs" Link="Linked\AndroidServerPickerList.cs" />

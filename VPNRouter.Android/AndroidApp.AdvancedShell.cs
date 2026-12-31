@@ -84,8 +84,9 @@ public partial class AndroidApp
             Background = GetBrush("SurfaceBaseBrush"),
             BorderBrush = defaultB,
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Child = tabPanel,
+            Child = AndroidActionLayout.TabStrip(tabPanel),
         };
+        tabPanel.SizeChanged += (_, _) => RevealActiveTab();
         _advTabStripBorder = tabStripBorder;
 
         _advShellContentHost = new Grid
@@ -410,6 +411,12 @@ public partial class AndroidApp
         UpdateConfigSummary();
     }
 
+    private void RevealActiveTab()
+    {
+        if (_advShellTabButtons.TryGetValue(_advShellSelectedTab, out var selected))
+            selected.BringIntoView();
+    }
+
     private void SelectAdvancedTab(AdvancedTab tab)
     {
         if (_advShellContentHost is null) return;
@@ -429,6 +436,7 @@ public partial class AndroidApp
 
         foreach (var kv in _advShellTabButtons)
             StyleAdvShellTab(kv.Value, kv.Key == tab);
+        RevealActiveTab();
 
         SetAdvancedFooterActions(null);
 
@@ -511,7 +519,6 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(9),
             FontWeight = FontWeight.SemiBold,
             TextAlignment = TextAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
             TextWrapping = TextWrapping.NoWrap,
             HorizontalAlignment = HorizontalAlignment.Center,
         };

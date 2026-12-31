@@ -1,6 +1,10 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using VPNRouter.Android;
 
@@ -8,6 +12,77 @@ namespace VPNRouter.Tests;
 
 public sealed class AndroidLayoutTests
 {
+    [AvaloniaFact]
+    public void DnsBackClosesOnlyTheListWithoutWritingASelection()
+    {
+        var choice = new AndroidBackComboBox { ItemsSource = new[] { "A", "B", "C" }, SelectedIndex = 1 };
+        var window = new Window { Width = 360, Height = 500, Content = choice };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            int changes = 0;
+            choice.SelectionChanged += (_, _) => changes++;
+            Assert.True(choice.Focus());
+            choice.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            // The logical key-down must leave Back for the activity on release.
+            window.KeyPress(Key.Escape, RawInputModifiers.None, default, null);
+            window.KeyRelease(Key.Escape, RawInputModifiers.None, default, null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(choice.IsDropDownOpen);
+            Assert.True(choice.DismissForBack());
+            Assert.False(choice.IsDropDownOpen);
+            Assert.False(choice.DismissForBack());
+
+            // A gesture has no preceding key-down.
+            choice.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(choice.DismissForBack());
+            Assert.False(choice.IsDropDownOpen);
+
+            choice.Focus();
+            choice.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(choice.IsDropDownOpen);
+            Assert.Equal(1, choice.SelectedIndex);
+            Assert.Equal(0, changes);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void NarrowTabStripRevealsEveryActionWithoutShrinkingTargets()
+    {
+        var tabs = new UniformGrid { Columns = 5, Rows = 1 };
+        var targets = Enumerable.Range(0, 5)
+            .Select(i => new Button { MinHeight = 48, MinWidth = 92, Content = i.ToString() }).ToArray();
+        foreach (var button in targets) tabs.Children.Add(button);
+        var scroll = AndroidActionLayout.TabStrip(tabs);
+        var window = new Window { Width = 320, Height = 90, Content = scroll };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(scroll.Extent.Width > scroll.Viewport.Width);
+            foreach (var button in targets.Reverse())
+            {
+                button.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                var left = button.TranslatePoint(default, scroll)!.Value.X;
+                Assert.True(button.Bounds.Width >= 92 && button.Bounds.Height >= 48);
+                Assert.InRange(left, -1, scroll.Bounds.Width - button.Bounds.Width + 1);
+            }
+            window.Width = 600;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(scroll.Extent.Width <= scroll.Viewport.Width + 1);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public void EditorActionsAndFooterStayInsideTheViewportWhenLabelsGrow()
     {

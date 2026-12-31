@@ -212,7 +212,7 @@ public partial class AndroidApp
             Child = greenCardStack,
         };
 
-        var headerRow = BuildFcListHeader(textM, sunken);
+        var headerRow = BuildFcListHeader(textS, sunken);
 
         _fcSearchList = new ListBox
         {
@@ -225,13 +225,13 @@ public partial class AndroidApp
                 supportsRecycling: true),
         };
         _fcSearchList.SelectionChanged += OnFreeConfigsSelectionChanged;
+        headerRow.Bind(Visual.IsVisibleProperty, _fcSearchList.GetObservable(Visual.IsVisibleProperty));
 
         _fcSearchEmptyHint = new TextBlock
         {
             Text = Localization.FcSearchListEmptyHint,
             FontSize = UiScale.Fs(10),
-            Opacity = 0.55,
-            Foreground = textM,
+            Foreground = textS,
             TextWrapping = TextWrapping.Wrap,
             HorizontalAlignment = HorizontalAlignment.Center,
             TextAlignment = TextAlignment.Center,
@@ -303,7 +303,7 @@ public partial class AndroidApp
         savedToolbar.Children.Add(_fcRecheckButton);
         savedToolbar.Children.Add(_fcClearAllButton);
 
-        var savedHeaderRow = BuildFcListHeader(textM, sunken);
+        var savedHeaderRow = BuildFcListHeader(textS, sunken);
 
         _fcSavedList = new ListBox
         {
@@ -315,13 +315,13 @@ public partial class AndroidApp
                 supportsRecycling: false),
         };
         _fcSavedList.SelectionChanged += OnFreeConfigsSelectionChanged;
+        savedHeaderRow.Bind(Visual.IsVisibleProperty, _fcSavedList.GetObservable(Visual.IsVisibleProperty));
 
         _fcSavedEmptyHint = new TextBlock
         {
             Text = Localization.FcSavedEmptyHint,
             FontSize = UiScale.Fs(10),
-            Opacity = 0.55,
-            Foreground = textM,
+            Foreground = textS,
             TextWrapping = TextWrapping.Wrap,
             HorizontalAlignment = HorizontalAlignment.Center,
             TextAlignment = TextAlignment.Center,
@@ -403,8 +403,7 @@ public partial class AndroidApp
         {
             Text = Localization.FcConnectHintTouch,
             FontSize = UiScale.Fs(10),
-            Opacity = 0.55,
-            Foreground = textM,
+            Foreground = textS,
             HorizontalAlignment = HorizontalAlignment.Center,
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
@@ -543,12 +542,12 @@ public partial class AndroidApp
         };
     }
 
-    private Grid BuildFcListHeader(IBrush textM, IBrush sunken)
+    private Grid BuildFcListHeader(IBrush labelBrush, IBrush sunken)
     {
         var header = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("44,*,72,68"),
-            Height = 22,
+            MinHeight = 22,
             Background = sunken,
         };
         var col0 = new TextBlock
@@ -556,8 +555,8 @@ public partial class AndroidApp
             Text = Localization.FcColCountry,
             FontWeight = FontWeight.SemiBold,
             FontSize = UiScale.Fs(9),
-            Opacity = 0.55,
-            Foreground = textM,
+            Foreground = labelBrush,
+            TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
@@ -566,8 +565,8 @@ public partial class AndroidApp
             Text = Localization.FcColEndpoint,
             FontWeight = FontWeight.SemiBold,
             FontSize = UiScale.Fs(9),
-            Opacity = 0.55,
-            Foreground = textM,
+            Foreground = labelBrush,
+            TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(8, 0, 0, 0),
         };
@@ -576,8 +575,8 @@ public partial class AndroidApp
             Text = Localization.FcColLatency,
             FontWeight = FontWeight.SemiBold,
             FontSize = UiScale.Fs(9),
-            Opacity = 0.55,
-            Foreground = textM,
+            Foreground = labelBrush,
+            TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(0, 0, 4, 0),
@@ -587,8 +586,8 @@ public partial class AndroidApp
             Text = Localization.FcColTransport,
             FontWeight = FontWeight.SemiBold,
             FontSize = UiScale.Fs(9),
-            Opacity = 0.55,
-            Foreground = textM,
+            Foreground = labelBrush,
+            TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
@@ -902,6 +901,7 @@ public partial class AndroidApp
         var excludeRu = _fcExcludeRu?.IsChecked == true;
 
         _fcSearchResults.Clear();
+        UpdateSearchListVisibility();
         SetFcBusy(true);
 
         try
@@ -970,10 +970,20 @@ public partial class AndroidApp
             _fcAdvancedToggleText.Text = _fcAdvancedExpanded ? Localization.SectionHide : Localization.SectionShow;
     }
 
+    private void UpdateSearchListVisibility()
+    {
+        if (_fcSearchEmptyHint is not null)
+            _fcSearchEmptyHint.IsVisible = _fcSearchResults.Count == 0;
+        if (_fcSearchList is not null)
+            _fcSearchList.IsVisible = _fcSearchResults.Count > 0;
+    }
+
     private void ApplyFcConnectGate(bool? operationBusy = null)
     {
         var busy = operationBusy ?? (_fcOrchestrator?.IsBusy == true);
         var selected = _fcSelectedEntry;
+        if (_fcConnectHint is not null)
+            _fcConnectHint.IsVisible = (_fcSelectedTab == 1 ? _fcSavedResults : _fcSearchResults).Count > 0;
         if (_fcUseButton is not null)
             _fcUseButton.IsEnabled = !busy && selected?.Status == FreeConfigStatus.Verified;
         if (_fcRecheckButton is not null)
@@ -1085,6 +1095,11 @@ public partial class AndroidApp
                     return;
             }
             _fcSearchResults.Add(entry);
+            if (_fcSearchResults.Count == 1)
+            {
+                UpdateSearchListVisibility();
+                ApplyFcConnectGate();
+            }
             if (_fcSelectedTab == 0 && _fcSearchList is { SelectedItem: null })
             {
                 _fcSearchList.SelectedItem = entry;
@@ -1184,10 +1199,7 @@ public partial class AndroidApp
         if (_fcClearAllButton is not null)
             _fcClearAllButton.IsVisible = _fcSavedResults.Count > 0;
 
-        if (_fcSearchEmptyHint is not null)
-            _fcSearchEmptyHint.IsVisible = _fcSearchResults.Count == 0;
-        if (_fcSearchList is not null)
-            _fcSearchList.IsVisible = _fcSearchResults.Count > 0;
+        UpdateSearchListVisibility();
 
         if (_fcTabSaved is not null)
             _fcTabSaved.Content = SavedTabHeaderText();

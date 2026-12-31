@@ -429,7 +429,7 @@ public partial class AndroidApp
             }
         };
 
-        _settingsDnsStrategy = new Avalonia.Controls.ComboBox
+        _settingsDnsStrategy = new AndroidBackComboBox
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             FontSize = UiScale.Fs(12),

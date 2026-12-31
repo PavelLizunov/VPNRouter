@@ -406,9 +406,11 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(subscriptions, "private void OnDeleteSubClicked(", "var id = sub.Id;", "var url = sub.Url;",
                 "MainActivity.Instance?.ConfirmProfileChange(", "feeds.RemoveAll(s => s.Id == id && s.Url == url)");
         requireOrdered(activity, "internal void ConfirmProfileChange(", "var revision = AndroidStorage.SubscriptionImportRevision;",
-                "SetNegativeButton(Localization.SmpCtaCancel", "SetPositiveButton(label", "ReferenceEquals(Instance, this)",
+                "Enabled = false", "SetNegativeButton(Localization.SmpCtaCancel", "button.Click +=",
+                "!button.Enabled", "!dialog.IsShowing", "!ReferenceEquals(_profileConfirmation, dialog)",
+                "button.Enabled = false;", "dialog.Dismiss();", "ReferenceEquals(Instance, this)",
                 "revision == AndroidStorage.SubscriptionImportRevision", "confirm();", "dialog.Show();",
-                "button.Enabled = false;", "ViewConfiguration.DoubleTapTimeout", "protected override void OnDestroy()",
+                "button.Enabled = true;", "ViewConfiguration.DoubleTapTimeout", "protected override void OnDestroy()",
                 "_profileConfirmation?.Dismiss();");
         requireOrdered(subscriptions, "private async void OnSubsAddClicked(", "if (!SaveSubscriptionEdits(",
                 "_subsNewUrl.Text = string.Empty;", "await RefreshOneAsync(entry);",
