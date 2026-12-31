@@ -59,6 +59,7 @@ public static partial class Strings
         ? "Настройки, тема, язык и диагностика"
         : "Settings, theme, language and diagnostics";
     internal static string AndroidUnnamedSubscription => Ru ? "Подписка без названия" : "Unnamed subscription";
+    internal static string AndroidChooseServer => Ru ? "Выберите сервер" : "Choose a server";
     internal static string AndroidAssistantScope => Ru
         ? "Попросите открыть настройки или подключить VPN."
         : "Ask to open settings or connect the VPN.";
@@ -380,8 +381,8 @@ public static partial class Strings
     public static string AdvSubscribeUrlLabel => Ru ? "URL подписки" : "Subscription URL";
 
     public static string AdvServersCustomJsonExplainer => Ru
-        ? "Свой sing-box JSON для нестандартных протоколов (Hysteria2, TUIC, Reality+gRPC и т.п.). Вставь конфиг ниже и сохрани — VPNRouter подменит routing рулы автоматически."
-        : "Custom sing-box JSON for non-standard protocols (Hysteria2, TUIC, Reality+gRPC, etc.). Paste a config below and save — VPNRouter injects the routing rules automatically.";
+        ? "Вставьте конфигурацию sing-box в формате JSON. VPNRouter добавит правила маршрутизации автоматически."
+        : "Paste a sing-box configuration in JSON format. VPNRouter will add the routing rules automatically.";
 
     public static string AdvServersDeepVerifyAndroidNote => Ru
         ? "На Android Deep verify эквивалентен расширенному TCP+TLS пробу — отдельный sing-box процесс из приложения недоступен."

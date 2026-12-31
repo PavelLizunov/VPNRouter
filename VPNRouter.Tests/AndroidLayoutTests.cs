@@ -9,6 +9,36 @@ namespace VPNRouter.Tests;
 public sealed class AndroidLayoutTests
 {
     [AvaloniaFact]
+    public void EditorActionsAndFooterStayInsideTheViewportWhenLabelsGrow()
+    {
+        var validate = new Border { Width = 130, Height = 44 };
+        var save = new Border { Width = 122, Height = 44 };
+        var clear = new Border { Width = 106, Height = 44 };
+        var buttons = AndroidActionLayout.Wrap(8, default, validate, save, clear);
+        var status = new TextBlock { Text = "Disconnected from the selected server", FontSize = 22 };
+        var connect = new Border { Width = 160, Height = 48 };
+        var footer = AndroidActionLayout.ConnectionRow(new Border { Width = 8, Height = 8 }, status, connect);
+        foreach (var width in new[] { 400, 296, 500 })
+        {
+            foreach (var panel in new Panel[] { buttons, footer })
+            {
+                panel.Measure(new Size(width, double.PositiveInfinity));
+                panel.Arrange(new Rect(0, 0, width, panel.DesiredSize.Height));
+                foreach (var child in panel.Children)
+                {
+                    Assert.True(child.Bounds.Width > 0);
+                    Assert.True(child.Bounds.Right <= width);
+                    Assert.True(child.Bounds.Bottom <= panel.Bounds.Height);
+                }
+            }
+            Assert.True(status.Bounds.Right < connect.Bounds.Left);
+            Assert.Equal(160, connect.Bounds.Width);
+            if (width < 374) Assert.True(clear.Bounds.Top > save.Bounds.Bottom);
+            else Assert.Equal(save.Bounds.Top, clear.Bounds.Top);
+        }
+    }
+
+    [AvaloniaFact]
     public void PairedActionsReflowWithoutTruncatingEitherLabel()
     {
         var left = new Border { MinWidth = 160, MinHeight = 48 };

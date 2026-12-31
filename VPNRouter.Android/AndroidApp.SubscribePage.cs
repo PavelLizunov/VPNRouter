@@ -708,7 +708,8 @@ public partial class AndroidApp
 
         var nameText = new TextBlock
         {
-            Text = string.IsNullOrWhiteSpace(sub.Name) ? VPNRouter.Core.Localization.Strings.AndroidUnnamedSubscription : sub.Name,
+            Text = string.IsNullOrWhiteSpace(sub.Name) ? VPNRouter.Core.Localization.Strings.AndroidUnnamedSubscription
+                : SubscriptionDisplayName(sub),
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.SemiBold,
             FontFamily = new FontFamily("monospace"),
@@ -906,6 +907,7 @@ public partial class AndroidApp
 
     private static string FormatSubMetadata(SubscriptionEntry sub)
     {
+        if (IsManualServerList(sub)) return Localization.SmpKindServers(sub.Servers?.Count ?? 0);
         var url = sub.Url ?? string.Empty;
         var n = sub.LastServerCount;
         string time;

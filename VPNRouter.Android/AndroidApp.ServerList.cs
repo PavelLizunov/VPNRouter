@@ -31,7 +31,6 @@ public partial class AndroidApp
     private string _srvSubTab = "servers";
     private Avalonia.Controls.Button? _srvSubTabServersBtn;
     private Avalonia.Controls.Button? _srvSubTabCustomJsonBtn;
-    private StackPanel? _srvSubTabRow;
     private DockPanel? _srvServersSubPanel;
     private StackPanel? _srvCustomJsonSubPanel;
     private Border? _srvFooterActionsRow;
@@ -63,7 +62,7 @@ public partial class AndroidApp
 
     private Control BuildServersTabContent()
     {
-        _srvSubTabRow = BuildServersSubTabBar();
+        var subTabRow = BuildServersSubTabBar();
 
         _srvServersSubPanel = BuildServersListSubPanel();
 
@@ -76,9 +75,9 @@ public partial class AndroidApp
         contentHost.Children.Add(_srvCustomJsonSubPanel);
 
         var dock = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(_srvSubTabRow, Dock.Top);
+        DockPanel.SetDock(subTabRow, Dock.Top);
         DockPanel.SetDock(_srvFooterActionsRow, Dock.Bottom);
-        dock.Children.Add(_srvSubTabRow);
+        dock.Children.Add(subTabRow);
         dock.Children.Add(_srvFooterActionsRow);
         dock.Children.Add(contentHost);
 
@@ -91,7 +90,7 @@ public partial class AndroidApp
         };
     }
 
-    private StackPanel BuildServersSubTabBar()
+    private WrapPanel BuildServersSubTabBar()
     {
         _srvSubTabServersBtn = new Avalonia.Controls.Button
         {
@@ -115,14 +114,7 @@ public partial class AndroidApp
         };
         _srvSubTabCustomJsonBtn.Click += (_, _) => SetServersSubTab("custom");
 
-        var row = new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 4,
-            Margin = new Thickness(6, 4, 6, 4),
-            Children = { _srvSubTabServersBtn, _srvSubTabCustomJsonBtn },
-        };
-        return row;
+        return AndroidActionLayout.Wrap(4, new Thickness(6, 4), _srvSubTabServersBtn, _srvSubTabCustomJsonBtn);
     }
 
     private DockPanel BuildServersListSubPanel()
@@ -278,6 +270,7 @@ public partial class AndroidApp
             AcceptsTab = true,
             TextWrapping = TextWrapping.NoWrap,
             MinHeight = 200,
+            MaxHeight = 360,
             Padding = new Thickness(8, 6),
             Background = GetBrush("SurfaceSunkenBrush"),
             BorderBrush = GetBrush("BorderSubtleBrush"),
@@ -324,13 +317,8 @@ public partial class AndroidApp
         };
         _srvCustomJsonClearBtn.Click += OnSrvCustomJsonClearClicked;
 
-        var btnRow = new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 8,
-            Margin = new Thickness(0, 8, 0, 0),
-            Children = { _srvCustomJsonValidateBtn, _srvCustomJsonSaveBtn, _srvCustomJsonClearBtn },
-        };
+        var btnRow = AndroidActionLayout.Wrap(8, new Thickness(0, 8, 0, 0),
+            _srvCustomJsonValidateBtn, _srvCustomJsonSaveBtn, _srvCustomJsonClearBtn);
 
         _srvCustomJsonStatus = new TextBlock
         {
@@ -482,6 +470,9 @@ public partial class AndroidApp
         _srvSubTab = sub;
         ApplyServersSubTabVisuals();
         if (sub == "custom") ReseedCustomJsonSubPanel();
+        SizeAdvTabPages();
+        if (_advShellTabContent.TryGetValue(AdvancedTab.Servers, out var page) && page is ScrollViewer scroll)
+            scroll.ScrollToHome();
     }
 
     private void ApplyServersSubTabVisuals()
@@ -508,11 +499,21 @@ public partial class AndroidApp
         }
     }
 
+    private void RevealCustomJsonStatus()
+    {
+        if (_srvCustomJsonStatus is not { } status) return;
+        status.IsVisible = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (status.IsEffectivelyVisible) status.BringIntoView();
+        }, DispatcherPriority.Background);
+    }
+
     private void OnSrvCustomJsonValidateClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_srvCustomJsonInput is null || _srvCustomJsonStatus is null) return;
         var raw = (_srvCustomJsonInput.Text ?? string.Empty).Trim();
-        _srvCustomJsonStatus.IsVisible = true;
+        RevealCustomJsonStatus();
 
         if (string.IsNullOrEmpty(raw))
         {
@@ -551,7 +552,7 @@ public partial class AndroidApp
     {
         if (_srvCustomJsonInput is null || _srvCustomJsonStatus is null) return;
         var raw = (_srvCustomJsonInput.Text ?? string.Empty).Trim();
-        _srvCustomJsonStatus.IsVisible = true;
+        RevealCustomJsonStatus();
 
         if (string.IsNullOrEmpty(raw))
         {
@@ -561,12 +562,10 @@ public partial class AndroidApp
             return;
         }
 
-        var (isValid, errors) = VPNRouter.Core.Services.CustomConfigInjector.Validate(raw);
+        var (isValid, _) = VPNRouter.Core.Services.CustomConfigInjector.Validate(raw);
         if (!isValid)
         {
-            _srvCustomJsonStatus.Text = string.Format(
-                Localization.CcSaveStatusInvalid + " ({0})",
-                string.Join("; ", errors));
+            _srvCustomJsonStatus.Text = Localization.CcSaveStatusInvalid;
             _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
             SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
             return;
@@ -593,7 +592,7 @@ public partial class AndroidApp
         {
             if (_srvCustomJsonStatus is not null)
             {
-                _srvCustomJsonStatus.IsVisible = true;
+                RevealCustomJsonStatus();
                 _srvCustomJsonStatus.Text = VPNRouter.Core.Localization.Strings.AndroidProfileSaveFailed;
                 _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
                 SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
@@ -916,7 +915,7 @@ public partial class AndroidApp
         Control rowAction;
         if (selectBtn is not null)
         {
-            AutomationProperties.SetName(selectBtn, $"{displayName} · {source.Name}");
+            AutomationProperties.SetName(selectBtn, $"{displayName} · {SubscriptionDisplayName(source)}");
             ToolTip.SetTip(selectBtn, Localization.SrvTipSelectServer);
             selectBtn.Click += (_, _) => ApplyServerSelection(source, srv);
             rowAction = selectBtn;

@@ -128,6 +128,7 @@ public partial class AndroidApp
                 content.Height = tab switch
                 {
                     AdvancedTab.Subscribe => double.NaN,
+                    AdvancedTab.Servers when _srvSubTab == "custom" => double.NaN,
                     // This page scrolls its options and its list separately, keeping Done in view.
                     AdvancedTab.Applications => Math.Max(h, 220),
                     _ => Math.Max(h, AdvMinPageHeight),
@@ -296,17 +297,8 @@ public partial class AndroidApp
             Text = Localization.SimpleStatusTitleOff,
             FontSize = UiScale.Fs(11),
             VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
         };
         _advFooterStatusText.BindToken(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-
-        var statusStack = new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 7,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { _advFooterStatusDot, _advFooterStatusText },
-        };
 
         _advFooterConnectBtn = new Avalonia.Controls.Button
         {
@@ -323,15 +315,8 @@ public partial class AndroidApp
         _advFooterConnectBtn.BindToken(Avalonia.Controls.Button.ForegroundProperty, "AccentOnSolidBrush");
         _advFooterConnectBtn.Click += OnConnectClicked;
 
-        var connectRow = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 10,
-        };
-        Grid.SetColumn(statusStack, 0);
-        Grid.SetColumn(_advFooterConnectBtn, 1);
-        connectRow.Children.Add(statusStack);
-        connectRow.Children.Add(_advFooterConnectBtn);
+        var connectRow = AndroidActionLayout.ConnectionRow(
+            _advFooterStatusDot, _advFooterStatusText, _advFooterConnectBtn);
 
         _advFooterActionsHost = new Border
         {
@@ -385,7 +370,8 @@ public partial class AndroidApp
             if (tab == AdvancedTab.Servers)
             {
                 _srvCurrentSub = null;
-                SetServersSubTab(AndroidStorage.GetConfigMode() == "custom" ? "custom" : "servers");
+                SetServersSubTab(AndroidStorage.GetConfigMode() == "custom" &&
+                    !string.IsNullOrWhiteSpace(AndroidStorage.GetCustomConfigJson()) ? "custom" : "servers");
             }
         }
         SelectAdvancedTab(tab.Value);

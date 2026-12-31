@@ -337,3 +337,46 @@ WINBRAT used eight CPUs, SDK 10.0.404 and no concurrent jobs at
 layout, custom config and relay tests the load was 1/1 percent, free
 RAM 8,771/8,735 MiB, swap used zero and disk 13.4/12.1 GiB. The build
 finished with 512 warnings and no errors. All 516 focused cases passed.
+
+For the full Windows run at 75d2d4ba load was 1 percent, RAM 8,841 MiB
+free, swap 54 MiB used, disk 12.1 GiB free, no other jobs and the same
+SDK. SSH terminated with 143. The worker's completed test log recorded a
+successful run of 6,634 cases, 6,576 passed, 58 skipped and zero failed.
+No test process remained. Removed this checkout and released lease 534.
+All 18 checks passed on b9c43fb1 after a GitHub-hosted macos-15 queue
+timeout in run 52988119634 and a successful repeat of that job.
+
+### API 36 lab, initial result and remaining fixes
+
+The controller had 32 CPUs, load 8.77, free RAM 36,807 MiB, swap 157 MiB
+used, disk 316 GiB free and no dotnet process. Verified the CI archive
+from 52987330700 and matched the merge tree at 61640237 with 75d2d4ba.
+The x86_64 APK SHA-256 was
+058c80b0df2916b88d88345ef57aea40231d07d3af652b7623bbaad204f0eac4.
+Used a dedicated emulator with synthetic data. Changing CI debug keys
+required replacing the lab app. No user device was updated.
+
+Back closed just the current Reports sheet in English and Russian. Quick
+Add retained text after camera denial, live text size changes and rotation.
+The landscape sheet scrolled to its buttons. Both routing labels fit at
+large size and returned to a single row at normal size. The application
+list changed from 9 to 251 rows and back. Done retained the test selection
+across a tab switch. The menu scrolled independently and exposed switch
+labels in both languages. These checks used an attached hardware keyboard,
+without a physical camera, speech reader or production software keyboard.
+
+A malformed profile was rejected. An invalid outbound could not replace
+a saved SOCKS profile. Restored portrait, 420 dpi and the default text
+size. Two manual links survived restart. A duplicate was rejected and a
+failed subscription request left a saved row and an explicit retry message.
+After an explicit selection the chosen manual server survived these edits.
+No VPN consent was requested by Add.
+
+After clearing a sole custom profile the first added server was stored but
+Home still offered an empty profile. Cover both link types, retain a saved
+custom profile and never silently activate an old alternative on Clear.
+Check the normal-size screen again. Cover smaller sizes with layout tests.
+Allow the JSON actions to wrap, keep validation in view, constrain the
+footer status and disable the background during Quick Add. Show manual
+list counts without provider metadata. Manual update checks from Advanced
+must indicate where to find the offer without dismissing any open work.

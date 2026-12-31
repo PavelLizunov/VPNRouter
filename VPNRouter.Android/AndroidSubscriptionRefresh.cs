@@ -689,7 +689,10 @@ internal static class AndroidSubscriptionRefresh
         }
         // Advanced Add saves before the network request. An empty first response
         // must still leave Connect with a source to retry, even after a restart.
-        if (mode != "custom" && string.IsNullOrEmpty(read(SubscriptionUrl)) &&
+        // Clear leaves the mode in place so an older route cannot silently take over.
+        // A subsequent first registration may replace that empty profile.
+        if ((mode != "custom" || string.IsNullOrWhiteSpace(read(CustomJson))) &&
+            string.IsNullOrEmpty(read(SubscriptionUrl)) &&
             string.IsNullOrEmpty(read(ManualUri)) && string.IsNullOrEmpty(read(SelectedName)) &&
             !previous.Any(feed => feed is { Enabled: true } &&
                 (!IsManualServerList(feed) || feed.Servers?.Any(IsSupportedExit) == true)) &&

@@ -3,6 +3,31 @@ using Avalonia.Controls;
 
 namespace VPNRouter.Android;
 
+internal static class AndroidActionLayout
+{
+    internal static WrapPanel Wrap(double gap, Thickness margin, params Control[] actions)
+    {
+        var panel = new WrapPanel { ItemSpacing = gap, LineSpacing = gap, Margin = margin };
+        foreach (var action in actions) panel.Children.Add(action);
+        return panel;
+    }
+
+    internal static Grid ConnectionRow(Control dot, TextBlock status, Control action)
+    {
+        status.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        status.MaxLines = 2;
+        status.TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis;
+        Grid.SetColumn(status, 1);
+        Grid.SetColumn(action, 2);
+        return new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            ColumnSpacing = 8,
+            Children = { dot, status, action },
+        };
+    }
+}
+
 // Keep two actions side by side only while both full labels fit at the current text size.
 internal sealed class AndroidActionPair : Panel
 {

@@ -24,6 +24,7 @@ public partial class AndroidApp
     private ScrollViewer? _quickAddScroller;
     private Avalonia.Controls.Button? _quickAddClose;
     private int _quickAddSession;
+    private bool _quickAddHomeEnabled;
     private TextBlock? _quickAddTitle;
     private Avalonia.Controls.Button? _quickAddQrButton;
     private TextBlock? _quickAddOrLabel;
@@ -197,6 +198,7 @@ public partial class AndroidApp
         _quickAddPasteButton = new Avalonia.Controls.Button
         {
             Content = QuickAddPasteText,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             MinHeight = 44,
             Padding = new Thickness(12, 0),
             FontSize = UiScale.Fs(11),
@@ -213,6 +215,7 @@ public partial class AndroidApp
         _quickAddSaveButton = new Avalonia.Controls.Button
         {
             Content = QuickAddSubmitText,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             MinHeight = 44,
             Padding = new Thickness(20, 0),
             FontSize = UiScale.Fs(12),
@@ -280,7 +283,8 @@ public partial class AndroidApp
     private void OpenQuickAddOverlay()
     {
         if (_kebabPopup is not null) _kebabPopup.IsOpen = false;
-        if (_quickAddOverlay is null) return;
+        if (_quickAddOverlay is not { IsVisible: false }) return;
+        HideAndroidSoftKeyboard();
         _quickAddSession++;
         RefreshQuickAddLocalization();
         _quickAddScroller?.ScrollToHome();
@@ -290,14 +294,29 @@ public partial class AndroidApp
             _quickAddError.Text = string.Empty;
             _quickAddError.IsVisible = false;
         }
+        if (_homeLayout is not null)
+        {
+            _quickAddHomeEnabled = _homeLayout.IsEnabled;
+            _homeLayout.IsEnabled = false;
+        }
         _quickAddOverlay.IsVisible = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_quickAddOverlay?.IsVisible == true) _quickAddClose?.Focus();
+        }, DispatcherPriority.Loaded);
     }
 
     private void HideQuickAddOverlay()
     {
         if (_quickAddOverlay is null || !_quickAddOverlay.IsVisible) return;
         _quickAddOverlay.IsVisible = false;
+        if (_homeLayout is not null) _homeLayout.IsEnabled = _quickAddHomeEnabled;
         HideAndroidSoftKeyboard();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_quickAddOverlay?.IsVisible != true && _quickAddButton is { IsEffectivelyVisible: true })
+                _quickAddButton.Focus();
+        }, DispatcherPriority.Loaded);
     }
 
     private void ApplyQuickAddSafeArea(Thickness insets)

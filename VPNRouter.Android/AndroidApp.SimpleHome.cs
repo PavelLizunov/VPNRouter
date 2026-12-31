@@ -98,7 +98,7 @@ public partial class AndroidApp
         if (_homeSources is not { } sources) return;
         if (sources.Rows.Count == 0 && !sources.HasRefreshableSubscriptions)
         {
-            OpenServersFromHome(sources.Mode == "custom");
+            OpenServersFromHome(sources.Mode == "custom" && !sources.EmptyCustomProfile);
             return;
         }
 
@@ -221,7 +221,7 @@ public partial class AndroidApp
             _openSavedSubscriptions.IsVisible = !hasConfig && sources.DisabledSubscriptionCount > 0;
             _openSavedSubscriptions.Content = Strings.AndroidOpenSavedSubscriptions(sources.DisabledSubscriptionCount);
         }
-        var custom = sources.Mode == "custom";
+        var custom = sources.Mode == "custom" && !sources.EmptyCustomProfile;
         var subscription = sources.HasSubscription;
         _homeSourceKind!.Text = sources.AutoPickedServer != null ? Strings.SmpAutoPick : custom ? Strings.SmpKindCustom :
             subscription && !IsManualServerList(sources.Selected?.Feed)
@@ -229,6 +229,7 @@ public partial class AndroidApp
             Strings.SmpKindServer;
         var customName = custom ? AndroidStorage.GetCustomConfigName() : null;
         _homeSourceName!.Text = sources.HasRetiredSelection ? Localization.RetiredTransport :
+            sources.EmptyCustomProfile ? Strings.AndroidChooseServer :
             sources.Server is { } server ? ServerDisplayName(server) :
             custom ? (customName is null or "" or "custom" ? Strings.SmpKindCustom : customName) :
             subscription ? (sources.HasOnlyHops ? Strings.SmpTurnRelayOnlyHopsTitle :
@@ -269,8 +270,11 @@ public partial class AndroidApp
         if (_ctaConnect == null || _inputCard == null) return;
         var loading = LoadingSubscription;
         _ctaConnect.Content = loading ? Localization.SmpQrSubscriptionFetching : Localization.ButtonConnect;
-        _ctaConnect.IsEnabled = !loading && (!_inputCard.IsVisible || !string.IsNullOrWhiteSpace(_serverInput?.Text));
-        if (_advFooterConnectBtn != null) _advFooterConnectBtn.IsEnabled = !loading || MainActivity.IntendedConnected;
+        var canStart = !loading && (_inputCard.IsVisible
+            ? !string.IsNullOrWhiteSpace(_serverInput?.Text)
+            : _homeSources?.EmptyCustomProfile != true);
+        _ctaConnect.IsEnabled = canStart;
+        if (_advFooterConnectBtn != null) _advFooterConnectBtn.IsEnabled = canStart || MainActivity.IntendedConnected;
     }
 
     private Control BuildHomeSecondaryRows()

@@ -149,6 +149,15 @@ public partial class AndroidApp
             else
             {
                 PromptUpdateAvailable(info);
+                if (check.Manual)
+                {
+                    if (_advShellOverlay is { IsVisible: true } || _imeVisible)
+                        ShowMenuFeedback(Localization.Ru
+                            ? $"Доступна версия {info.Version}. Обновить можно на главном экране."
+                            : $"Version {info.Version} is available. Update from the Home screen.");
+                    else
+                        _mainScroller?.ScrollToHome();
+                }
             }
         }).GetTask().ConfigureAwait(false);
     }
