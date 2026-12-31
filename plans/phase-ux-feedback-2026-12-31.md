@@ -22,17 +22,17 @@ Use current XAML and bindings as the source of truth; retain all commands and au
 
 ## Verification
 
-1. Build: PASS on initial PR CI for App/tests; recheck after follow-up commit. No workstation build.
-2. Tests: PASS at 9cc1bbe after correcting four menu-action tests to expand the new section. The new screenshot test was excluded by the CI filter and is now added to the screenshot step; recheck pending.
-3. Docs: PASS for scope and tracking; screenshots are not added to the repository.
-4. Review: PENDING; independent review not yet run, inspect CI feedback.
-5. UI: PENDING headless screenshot CI after workflow inclusion; live Windows server hover requires authorized WINBRAT session and a sanitized fixture, not a real user subscription.
+1. Build: PASS in GitHub CI at 72b108d; no workstation build.
+2. Tests: PASS in GitHub CI at 72b108d (all 11 checks green); four old direct-menu-control tests now expand the diagnostics section before invoking its commands. Linux headless captures run at 380/520 px.
+3. Docs: PASS for scope, ledger and outcome; screenshots remain CI artifacts, not repository files.
+4. Review: BLOCKED; no independent bug-hunt was run. Source reviewed locally and CI checked, but neither substitutes for independent review.
+5. UI: PASS for headless Simple, Subscribe and MainWindow advanced tabs at 380/520 px (isolated empty-fixture captures inspected); live Windows server hover and real subscription layout remain BLOCKED pending approved WINBRAT scenario with a sanitized fixture.
 6. Characterization: N/A; no mechanical split.
 
 ## Outcome
 
-- Status: PARTIAL pending exact-SHA CI and Windows hover confirmation.
+- Status: PARTIAL: CI green, Windows hover and independent review not yet verified.
 - Changed files: desktop Simple, subscription picker/page, main window shell, headless page captures, defect ledger.
-- Verified now: all touched AXAML parses as XML; diff has no whitespace errors; commands/IDs retained in source. CI at 9cc1bbe passed all 11 checks after correcting four old direct-menu-control tests. Headless screenshots for this PR were not exercised until the CI filter was extended.
-- Unverified: actual rendered menu/tab/subscription layout and exact empty-tooltip origin. Headless captures will be reviewed after CI.
-- Follow-up: inspect the selected-server tooltip under a sanitized fixture on the approved Windows worker before marking the user's popup fixed. Do not release based on this static assessment.
+- Verified now: all touched AXAML parses as XML; diff has no whitespace errors; commands/IDs retained in source. CI at 72b108d passed all 11 checks after correcting four old direct-menu-control tests. Headless screenshots at 380 and 520 px show named advanced tabs and reduced blank space in empty subscriptions.
+- Unverified: rendered open/expanded menu, subscription layout with a populated sanitized fixture on Windows, and exact empty-tooltip origin. Tabs were captured only on Linux, where the Windows-only Tools tab is hidden.
+- Follow-up: inspect the selected-server tooltip and six-tab layout under a sanitized fixture on the approved Windows worker; complete independent review before treating this as fully verified. No release authorized.
