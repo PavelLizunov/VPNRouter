@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -771,6 +772,7 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(11),
             Foreground = GetBrush("TextPrimaryBrush"),
         };
+        AutomationProperties.SetLabeledBy(radio, titleText);
         var subText = new TextBlock
         {
             Text = subtitle,
@@ -815,6 +817,7 @@ public partial class AndroidApp
             Foreground = GetBrush("TextPrimaryBrush"),
             TextWrapping = TextWrapping.Wrap,
         };
+        AutomationProperties.SetLabeledBy(cb, titleText);
         var subText = new TextBlock
         {
             Text = subtitle,

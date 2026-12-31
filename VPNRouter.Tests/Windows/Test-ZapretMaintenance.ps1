@@ -18,7 +18,7 @@ foreach ($name in @('Test-LegacyImage','Test-ReferencesRoot','Assert-PrepareOwne
 
 $stopScript = [IO.Path]::Combine($repo, 'packaging/windows/installer/stop-vpnrouter.ps1')
 $stopAst = [Management.Automation.Language.Parser]::ParseFile($stopScript, [ref]$null, [ref]$null)
-foreach ($name in @('Get-InstallProcessImages','Test-ProcessImage','Test-ServiceImage','Test-DesktopZapretHelper','Stop-InstallProcess')) {
+foreach ($name in @('Get-InstallProcessImages','Test-ProcessImage','Test-ServiceImage','Test-DesktopZapretHelper','Stop-InstallProcess','Start-OwnMainService')) {
     $fn = $stopAst.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true)
     if (!$fn) { throw "Missing installer decision $name" }
     . ([scriptblock]::Create($fn.Extent.Text))
@@ -91,6 +91,42 @@ function Test-DesktopStop {
     Check (Stop-InstallProcess $target) 'Desktop can be stopped when no helper is active'
     Check ($state.Kills -eq 2 -and !$state.LockHeld -and $state.Disposals -eq 8) 'stop and handle disposal are scoped to verified Desktop'
 }
+
+function Test-MainServiceStart {
+    function Get-OwnMainService { return $controller }
+    function Start-Service {
+        param($InputObject)
+        if ($InputObject.Status -ne 'Stopped') { throw 'Unexpected start request.' }
+        $InputObject.Starts++
+    }
+    $controller = $null
+    $failed = $false
+    try { Start-OwnMainService } catch { $failed = $true }
+    Check $failed 'A missing or foreign service must not be started.'
+    foreach ($state in @('StopPending', 'Stopped', 'Running', 'StartPending', 'Timeout')) {
+        $controller = [pscustomobject]@{
+            Status = $state; Starts = 0; Waited = @(); Disposed = $false; SimulateTimeout = ($state -eq 'Timeout')
+        }
+        if ($state -eq 'Timeout') { $controller.Status = 'Stopped' }
+        $controller | Add-Member ScriptMethod WaitForStatus {
+            param($status, $timeout)
+            if ($timeout -ne [TimeSpan]::FromSeconds(10)) { throw 'Unexpected service timeout.' }
+            $this.Waited += $status
+            if ($this.SimulateTimeout) { throw 'Simulated timeout.' }
+            $this.Status = $status
+        }
+        $controller | Add-Member ScriptMethod Dispose { $this.Disposed = $true }
+        $failed = $false
+        try { Start-OwnMainService } catch { $failed = $true }
+        Check ($failed -eq ($state -eq 'Timeout')) "Service start failure propagation for $state"
+        Check ($controller.Starts -eq [int]($state -notin @('Running', 'StartPending'))) "Start count for $state"
+        $expected = if ($state -eq 'StopPending') { 'Stopped,Running' } else { 'Running' }
+        Check (($controller.Waited -join ',') -eq $expected) "Service wait order for $state"
+        Check $controller.Disposed "Service handle leaked for $state"
+    }
+}
+
+Test-MainServiceStart
 
 function Test-MainServiceStop {
     $DataDir = 'D:\Program Data\VPNRouter'

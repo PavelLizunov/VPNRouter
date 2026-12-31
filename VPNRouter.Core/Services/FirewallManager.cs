@@ -39,6 +39,8 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
 
     private readonly ILogger _logger;
     private readonly IProcessRunner _runner;
+    // A profile update, cleanup and disposal must never use the same rule store concurrently.
+    private readonly object _opsLock = new();
     private IFirewallRuleStore? _store;
     private readonly bool _resolveInProcess;
     private readonly Func<string, string?>? _resolvePath;
@@ -137,7 +139,13 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
     // DNS lockdown has its own reconciliation. Rebuilding the app scope must leave those rules alone.
     internal void UpdateCommittedProfile(IEnumerable<string> processNames, bool enabled)
     {
-        RemoveRules(FindRulesByPrefixes([RulePrefix]).Union(_managedRules, StringComparer.OrdinalIgnoreCase).ToList());
+        lock (_opsLock)
+            if (!_disposed) UpdateCommittedProfileLocked(processNames, enabled);
+    }
+
+    private void UpdateCommittedProfileLocked(IEnumerable<string> processNames, bool enabled)
+    {
+        RemoveRules(FindRulesByPrefixesLocked([RulePrefix]).Union(_managedRules, StringComparer.OrdinalIgnoreCase).ToList());
         _managedRules.Clear();
 
         List<string> exact = enabled
@@ -182,6 +190,12 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
 
     public void EnableBlockRules()
     {
+        lock (_opsLock)
+            if (!_disposed) EnableBlockRulesLocked();
+    }
+
+    private void EnableBlockRulesLocked()
+    {
         var unresolved = 0;
         foreach (var name in _requestedNames)
         {
@@ -214,6 +228,12 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
 
     public void DisableBlockRules()
     {
+        lock (_opsLock)
+            if (!_disposed) DisableBlockRulesLocked();
+    }
+
+    private void DisableBlockRulesLocked()
+    {
         var ok = SetManagedRulesEnabled(false);
         if (ok == _managedRules.Count)
             _logger.Information("[Firewall] Disabled {Count} block rules (VPN up — TUN handles routing)", ok);
@@ -233,7 +253,7 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
             catch (Exception ex)
             {
                 _logger.Warning(ex, "[Firewall] COM enable/disable failed - falling back to netsh");
-                _store = null;
+                DisposeStore();
             }
         }
 
@@ -260,7 +280,7 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
             catch (Exception ex)
             {
                 _logger.Warning(ex, "[Firewall] COM delete failed - falling back to netsh");
-                _store = null;
+                DisposeStore();
             }
         }
 
@@ -272,6 +292,12 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
     }
 
     public void DeleteAllRules()
+    {
+        lock (_opsLock)
+            if (!_disposed) DeleteAllRulesLocked();
+    }
+
+    private void DeleteAllRulesLocked()
     {
         RemoveRules(_managedRules.ToList());
         _managedRules.Clear();
@@ -295,7 +321,7 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
             catch (Exception ex)
             {
                 _logger.Warning(ex, "[Firewall] COM add failed for '{Rule}' - falling back to netsh", ruleName);
-                _store = null;
+                DisposeStore();
             }
         }
 
@@ -345,7 +371,13 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
 
     public void CleanupOrphanedRules()
     {
-        var orphaned = FindRulesByPrefixes(AllPrefixes);
+        lock (_opsLock)
+            if (!_disposed) CleanupOrphanedRulesLocked();
+    }
+
+    private void CleanupOrphanedRulesLocked()
+    {
+        var orphaned = FindRulesByPrefixesLocked(AllPrefixes);
 
         if (orphaned.Count == 0)
         {
@@ -358,10 +390,19 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
         _logger.Information("[Firewall] Cleaned up {Count} orphaned rules", orphaned.Count);
     }
 
-    internal bool DeleteRuleByName(string ruleName) =>
-        RunNetsh($"advfirewall firewall delete rule name=\"{ruleName}\"");
+    internal bool DeleteRuleByName(string ruleName)
+    {
+        lock (_opsLock)
+            return !_disposed && RunNetsh($"advfirewall firewall delete rule name=\"{ruleName}\"");
+    }
 
     internal List<string> FindRulesByPrefixes(IEnumerable<string> prefixes)
+    {
+        lock (_opsLock)
+            return _disposed ? [] : FindRulesByPrefixesLocked(prefixes);
+    }
+
+    private List<string> FindRulesByPrefixesLocked(IEnumerable<string> prefixes)
     {
         var prefixList = (prefixes ?? Enumerable.Empty<string>())
             .Where(p => !string.IsNullOrWhiteSpace(p))
@@ -378,7 +419,7 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
             catch (Exception ex)
             {
                 _logger.Warning(ex, "[Firewall] COM enumeration failed - falling back to netsh");
-                _store = null;
+                DisposeStore();
             }
         }
 
@@ -489,11 +530,23 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
         return result.ToArray();
     }
 
+    private void DisposeStore()
+    {
+        var store = _store;
+        _store = null;
+        try { store?.Dispose(); }
+        catch (Exception ex) { _logger.Debug(ex, "[Firewall] COM release failed"); }
+    }
+
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        DeleteAllRules();
+        lock (_opsLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try { DeleteAllRulesLocked(); }
+            finally { DisposeStore(); }
+        }
     }
 
     internal static readonly string[] DnsLockdownRuleNames =
@@ -557,7 +610,7 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
             await Task.Run(() =>
             {
                 var specs = BuildDnsLockdownSpecs(blockExclusionRange);
-                var store = TryStaticStore(log);
+                using var store = TryStaticStore(log);
                 if (store is not null)
                 {
                     try
@@ -607,7 +660,7 @@ public class FirewallManager : IFirewallManager, ISuperStrictFirewall
         {
             await Task.Run(() =>
             {
-                var store = TryStaticStore(log);
+                using var store = TryStaticStore(log);
                 if (store is not null)
                 {
                     try

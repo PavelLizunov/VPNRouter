@@ -279,6 +279,7 @@ public partial class AndroidApp
             MinHeight = 0,
             Padding = new Thickness(0),
         };
+        AutomationProperties.SetLabeledBy(checkbox, label);
         var draft = _appPickerDraft;
         var scan = draft.Scan;
         checkbox.IsCheckedChanged += (_, __) =>

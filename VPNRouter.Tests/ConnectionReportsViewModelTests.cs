@@ -65,6 +65,9 @@ public sealed class ConnectionReportsViewModelTests
             flyout.ShowAt(menu);
             Dispatcher.UIThread.RunJobs();
             var panel = Assert.IsType<Border>(flyout.Content);
+            panel.GetVisualDescendants().OfType<Expander>()
+                .Single(e => e.Name == "MenuDiagnosticsSection").IsExpanded = true;
+            Dispatcher.UIThread.RunJobs();
             var menuItem = panel.GetVisualDescendants().OfType<Button>()
                 .Single(b => b.Name == "ConnectionReportsMenuItem");
             menuItem.Command!.Execute(null);

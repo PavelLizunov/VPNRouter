@@ -188,6 +188,13 @@ public partial class MainWindowViewModel
         ? Core.Localization.Strings.SmpActiveMode(FormatConfigMode(tunnel.ConfigMode, tunnel.RoutingMode == "split"))
         : IsConnected ? Core.Localization.Strings.SmpModeUnknown : FormatConfigMode(_settings.App.ConfigMode, IsSplitTunnel);
 
+    // Hide the repeated caption only if the editor actually describes the running tunnel.
+    public bool ShowSimpleActiveMode => IsConnected &&
+        (HasPendingAppChanges || SuperStrictMode || DisplayedTunnel is not { } tunnel ||
+         tunnel.ConfigMode is not ("generated" or "subscribe") ||
+         tunnel.ConfigMode != _settings.App.ConfigMode ||
+         tunnel.RoutingMode != (IsSplitTunnel ? "split" : "full"));
+
     public string SimplePendingSummary
     {
         get
@@ -2055,7 +2062,8 @@ public partial class MainWindowViewModel
         nameof(SmpHasRefreshableSubscriptions), nameof(SmpSubscriptionsRefreshing), nameof(SmpCanRefreshSubscriptions),
         nameof(SmpHeroIsError), nameof(SmpHeroIsWarn), nameof(SmpHeroIsOn), nameof(SmpHeroIsBusy), nameof(SmpHeroIsIdle),
         nameof(SmpHomeTitle), nameof(SmpHomeSubline), nameof(SmpConfigName), nameof(SmpConfigKind),
-        nameof(SmpConfigServer), nameof(SmpHasConfigServer), nameof(SimpleConfigModeSummary), nameof(SimplePendingSummary),
+        nameof(SmpConfigServer), nameof(SmpHasConfigServer), nameof(SimpleConfigModeSummary), nameof(ShowSimpleActiveMode),
+        nameof(SimplePendingSummary),
         nameof(CanCancelSimpleConnect), nameof(SmpWaitCtaText),
     };
 
@@ -2082,6 +2090,7 @@ public partial class MainWindowViewModel
                 case nameof(IsDeepTestingServers):
                 case nameof(HasPendingAppChanges):
                 case nameof(IsSplitTunnel):
+                case nameof(SuperStrictMode):
                 case nameof(SimpleStatusTitle):
                 case nameof(SimpleStatusDescription):
                 case nameof(SmpErrorText):

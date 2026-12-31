@@ -49,7 +49,7 @@ public sealed class FreeConfigDeepVerifier
                 return;
             }
         }
-        else if (!File.Exists(_singBoxPath))
+        else if (!AppPaths.IsPackageRuntimeAllowed(_singBoxPath) || !File.Exists(_singBoxPath))
         {
             _logger.Warning("DeepVerify: sing-box binary not found at {path}", _singBoxPath);
             return;
@@ -107,7 +107,7 @@ public sealed class FreeConfigDeepVerifier
 
             var startInfo = new ProcessStartInfo
             {
-                FileName = policy != null ? policy.SelectedExecutablePath! : _singBoxPath,
+                FileName = policy != null ? policy.SelectedExecutablePath! : AppPaths.VerifySingBoxExecutable(_singBoxPath),
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,

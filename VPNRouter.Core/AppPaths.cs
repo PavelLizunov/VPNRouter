@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using VPNRouter.Core.Platform.Linux;
 
 namespace VPNRouter.Core;
 
@@ -44,22 +45,31 @@ public static class AppPaths
     public static string SingBoxLogPath => Path.Combine(LogsDir, "singbox.log");
     public static string StatePath => Path.Combine(DataDir, "state.json");
     public static string ConfigYamlPath => Path.Combine(DataDir, "config.yaml");
-    public static string SingBoxExePath => Path.Combine(BinDir,
-        OperatingSystem.IsWindows() ? "sing-box.exe" : "sing-box");
+    // Keep passive lookups available to settings, diagnostics and stop even if
+    // the package needs repair. Validate the executable before use instead.
+    internal static bool IsLinuxDesktopPackage => LinuxDesktopPackage.IsPackageDirectory(AppContext.BaseDirectory);
+    public static string SingBoxExePath => IsLinuxDesktopPackage
+        ? LinuxDesktopPackage.Runtime
+        : Path.Combine(BinDir, OperatingSystem.IsWindows() ? "sing-box.exe" : "sing-box");
 
-    internal static string BundledSingBoxExePath => Path.Combine(AppContext.BaseDirectory,
-        OperatingSystem.IsWindows() ? "sing-box.exe" : "sing-box");
+    internal static string BundledSingBoxExePath =>
+        Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "sing-box.exe" : "sing-box");
+
+    internal static bool IsPackageRuntimeAllowed(string path) =>
+        !IsLinuxDesktopPackage || LinuxDesktopPackage.IsRuntimeTrusted(path);
 
     internal static string DeployedSingBoxExePath(Models.SingBoxSettings? settings)
     {
         var path = OperatingSystem.IsWindows() && settings != null
             ? Environment.ExpandEnvironmentVariables(settings.ExecutablePath)
             : SingBoxExePath;
-        return VerifyLocalSystemSingBoxPath(path);
+        return VerifySingBoxExecutable(path);
     }
 
-    internal static string VerifyLocalSystemSingBoxPath(string path)
+    internal static string VerifySingBoxExecutable(string path)
     {
+        if (!IsPackageRuntimeAllowed(path))
+            throw new InvalidOperationException(Localization.Strings.LinuxRuntimeNeedsRepair);
         if (!OperatingSystem.IsWindows() || !IsWindowsLocalSystem) return path;
 
         // Program Files may grant the Windows servicing identity access to bundled binaries.
@@ -72,7 +82,7 @@ public static class AppPaths
     // Startup keeps a same-size deployment and copies the bundle when the deployment is absent or differs.
     internal static string SingBoxDeploymentSource(string bundled, string deployed)
     {
-        bundled = VerifyLocalSystemSingBoxPath(bundled);
+        bundled = VerifySingBoxExecutable(bundled);
         var bundle = new FileInfo(bundled);
         var installed = new FileInfo(deployed);
         return bundle.Exists && (!installed.Exists || installed.Length != bundle.Length) ? bundled : deployed;

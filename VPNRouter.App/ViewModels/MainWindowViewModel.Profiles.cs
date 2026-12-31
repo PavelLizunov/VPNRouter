@@ -820,7 +820,7 @@ public partial class MainWindowViewModel
             }
         }
 
-        if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
+        if (OperatingSystem.IsMacOS() || (OperatingSystem.IsLinux() && !AppPaths.IsLinuxDesktopPackage))
         {
             var destSingBox = AppPaths.SingBoxExePath;
             var bundledSingBox = Path.Combine(AppContext.BaseDirectory, "sing-box");

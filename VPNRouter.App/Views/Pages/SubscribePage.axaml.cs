@@ -27,6 +27,17 @@ public partial class SubscribePage : UserControl
         };
     }
 
+    private void OnPickerContentSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        // A short list gives unused space back to the form. A long one stays scrollable.
+        var content = (StackPanel)sender!;
+        var card = this.FindControl<Border>("PickerCard")!;
+        var margin = content.Margin;
+        var border = card.BorderThickness;
+        this.FindControl<Grid>("SubscriptionLayout")!.RowDefinitions[0].MaxHeight =
+            Math.Ceiling(e.NewSize.Height + margin.Top + margin.Bottom + border.Top + border.Bottom);
+    }
+
     private void Bind(MainWindowViewModel? vm)
     {
         if (ReferenceEquals(_viewModel, vm)) return;

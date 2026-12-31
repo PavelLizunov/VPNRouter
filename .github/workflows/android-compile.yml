@@ -159,13 +159,46 @@ jobs:
           fi
           gh attestation verify VPNRouter.Android/Lib/libbox.aar --repo "$LIBBOX_SOURCE_REPO"
 
-      - name: dotnet build (android-arm64, unsigned)
+      - name: Build unsigned arm64 distributions in isolated output trees
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          dotnet build VPNRouter.Android/VPNRouter.Android.csproj \
-            -c Release \
-            -p:RuntimeIdentifier=android-arm64 \
-            -nologo
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          PROJECT=VPNRouter.Android/VPNRouter.Android.csproj
+          DEFAULT_ASSETS=VPNRouter.Android/obj/project.assets.json
+          PLAY_ASSETS=VPNRouter.Android/obj/Play/project.assets.json
+          test ! -e VPNRouter.Android/bin/Release
+          test ! -e VPNRouter.Android/bin/Play
+          dotnet restore "$PROJECT" -p:Configuration=Release -p:RuntimeIdentifier=android-arm64
+          test -s "$DEFAULT_ASSETS"
+          test ! -e "$PLAY_ASSETS"
+          sha256sum "$DEFAULT_ASSETS" > "$RUNNER_TEMP/default-assets.sha256"
+
+          # Play has its own obj/Play and bin/Play. Keep debug signing state
+          # separate too, without uploading intermediate packages or keys.
+          build_play() {
+            XDG_DATA_HOME="$RUNNER_TEMP/play-data" ANDROID_USER_HOME="$RUNNER_TEMP/play-android" \
+              dotnet build "$PROJECT" -c Release -p:RuntimeIdentifier=android-arm64 \
+                -p:VpnRouterDistribution=Play -nologo
+          }
+          build_default() {
+            dotnet build "$PROJECT" -c Release -p:RuntimeIdentifier=android-arm64 --no-restore -nologo
+          }
+          if (( $(nproc) >= 4 && $(awk '/^MemAvailable:/ {print $2}' /proc/meminfo) >= 12000000 )); then
+            echo "Building APK and Play bundle concurrently"
+            build_play &
+            play_pid=$!
+            apk_status=0
+            build_default || apk_status=$?
+            wait "$play_pid"
+            test "$apk_status" = 0
+          else
+            build_default
+            build_play
+          fi
+          test -s "$PLAY_ASSETS"
+          sha256sum --check "$RUNNER_TEMP/default-assets.sha256"
 
       - name: Verify the arm64 APK core transport profile
         run: |
@@ -206,7 +239,7 @@ jobs:
       - name: Test the Android distribution verifier
         run: python -B -m unittest discover -s .github/scripts/tests -p 'test_android_*.py'
 
-      - name: Build Play AAB and verify packaged distribution contracts
+      - name: Verify packaged distribution contracts
         id: distribution
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -215,7 +248,6 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           WORK="$(mktemp -d "$RUNNER_TEMP/android-distribution.XXXXXX")"
           trap 'rm -rf "$WORK"' EXIT
-          PROJECT=VPNRouter.Android/VPNRouter.Android.csproj
           APKANALYZER="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
 
           mapfile -t DEFAULT_APKS < <(find VPNRouter.Android/bin/Release -type f \
@@ -225,16 +257,6 @@ jobs:
             exit 1
           fi
           DEFAULT_APK="${DEFAULT_APKS[0]}"
-
-          DEFAULT_ASSETS=VPNRouter.Android/obj/project.assets.json
-          PLAY_ASSETS=VPNRouter.Android/obj/Play/project.assets.json
-          test -s "$DEFAULT_ASSETS"
-          test ! -e "$PLAY_ASSETS"
-          sha256sum "$DEFAULT_ASSETS" > "$WORK/default-assets.sha256"
-          dotnet build "$PROJECT" -c Release -p:RuntimeIdentifier=android-arm64 \
-            -p:VpnRouterDistribution=Play -nologo
-          test -s "$PLAY_ASSETS"
-          sha256sum --check "$WORK/default-assets.sha256"
 
           mapfile -t BUNDLES < <(find VPNRouter.Android/bin/Play -type f -name 'com.ninitux.vpnrouter.aab')
           if [ "${#BUNDLES[@]}" -eq 0 ]; then

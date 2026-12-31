@@ -18,6 +18,11 @@ public sealed class FirewallManagerRuleStoreTests
         public List<string> Existing { get; } = new();
         public bool Throw { get; set; }
 
+        public int DisposeCount { get; private set; }
+        public bool DisposedBeforeRemove { get; private set; }
+        public Action? OnFind { get; set; }
+        public void Dispose() => DisposeCount++;
+
         public bool AddOutboundBlockRule(string name, string programPath, bool enabled, string description)
         {
             if (Throw) throw new InvalidOperationException("com down");
@@ -43,6 +48,7 @@ public sealed class FirewallManagerRuleStoreTests
 
         public int Remove(IReadOnlyCollection<string> names)
         {
+            if (DisposeCount > 0) DisposedBeforeRemove = true;
             if (Throw) throw new InvalidOperationException("com down");
             Removed.Add(names.ToList());
             return names.Count;
@@ -50,6 +56,7 @@ public sealed class FirewallManagerRuleStoreTests
 
         public List<string> FindByPrefixes(IReadOnlyList<string> prefixes)
         {
+            OnFind?.Invoke();
             if (Throw) throw new InvalidOperationException("com down");
             return Existing.Where(n => prefixes.Any(p => n.StartsWith(p, StringComparison.OrdinalIgnoreCase))).ToList();
         }
@@ -66,6 +73,110 @@ public sealed class FirewallManagerRuleStoreTests
         var fake = new FakeProcessRunner();
         fake.OnRun(_ => true, new ProcessResult(0, "", "", TimeSpan.FromMilliseconds(2), false));
         return fake;
+    }
+
+    [Fact]
+    public void DisposalCleansOnlyOwnedRulesAndStopsEveryRuleOperation()
+    {
+        var store = new FakeStore();
+        var runner = OkRunner();
+        var firewall = new FirewallManager(null, runner, store, name => $"fixture/{name}");
+        firewall.UpdateCommittedProfile(["Editor.exe"], enabled: true);
+        firewall.Dispose();
+        firewall.Dispose();
+
+        store.Existing.Add("VPNRouter_Block_NextSession");
+        firewall.CleanupOrphanedRules();
+        firewall.CreateBlockRules(["NextSession.exe"]);
+        firewall.EnableBlockRules();
+        firewall.DisableBlockRules();
+        firewall.DeleteAllRules();
+        Assert.False(firewall.DeleteRuleByName("VPNRouter_Block_NextSession"));
+        Assert.Empty(firewall.FindRulesByPrefixes(["VPNRouter_Block_"]));
+        Assert.Single(store.Added);
+        Assert.Equal("VPNRouter_Block_Editor", Assert.Single(Assert.Single(store.Removed)));
+        Assert.Empty(store.Toggled);
+        Assert.Empty(runner.RunCalls);
+        Assert.False(store.DisposedBeforeRemove);
+        Assert.Equal(1, store.DisposeCount);
+    }
+
+    [Fact]
+    public async Task DisposalCannotRetireAnInFlightRuleStore()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disposing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var proceed = new ManualResetEventSlim();
+        var store = new FakeStore();
+        store.Existing.Add("VPNRouter_Block_Editor");
+        store.OnFind = () =>
+        {
+            entered.SetResult();
+            if (!proceed.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+        };
+        var runner = OkRunner();
+        using var firewall = new FirewallManager(null, runner, store);
+        var token = TestContext.Current.CancellationToken;
+        var read = Task.Run(() => firewall.FindRulesByPrefixes(["VPNRouter_"]), token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+        var dispose = Task.Run(() =>
+        {
+            disposing.SetResult();
+            firewall.Dispose();
+        }, token);
+        try
+        {
+            await disposing.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.NotSame(dispose, await Task.WhenAny(dispose, Task.Delay(100, token)));
+            Assert.Equal(0, store.DisposeCount);
+        }
+        finally { proceed.Set(); }
+        Assert.Equal(store.Existing, await read);
+        await dispose;
+        Assert.Equal(1, store.DisposeCount);
+        Assert.Empty(runner.RunCalls);
+    }
+
+    [Fact]
+    public void BrokenStoreIsDisposedOnceBeforeTheNextOperationUsesNetsh()
+    {
+        var store = new FakeStore { Throw = true };
+        var runner = OkRunner();
+        var firewall = new FirewallManager(null, runner, store);
+        Assert.Empty(firewall.FindRulesByPrefixes(["VPNRouter_"]));
+        Assert.Equal(1, store.DisposeCount);
+        store.Throw = false;
+        firewall.CleanupOrphanedRules();
+        firewall.Dispose();
+        Assert.Equal(2, runner.RunCalls.Count);
+        Assert.Equal(1, store.DisposeCount);
+    }
+
+    [Fact]
+    public void RepeatedNativeScansKeepRuleNamesAndBoundThreadAllocations()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows Firewall is Windows-only");
+        if (!OperatingSystem.IsWindows()) return;
+        using var store = Assert.IsType<ComFirewallRuleStore>(ComFirewallRuleStore.TryCreate(Serilog.Log.Logger));
+        string[] all = [string.Empty];
+        var names = store.FindByPrefixes(all);
+        Assert.True(store.LastScanUsedNativeSnapshot);
+        string[] none = ["VPNRouter_nonexistent_scan_fixture_"];
+        for (int i = 0; i < 3; i++) Assert.Empty(store.FindByPrefixes(none));
+
+        // The rejected dynamic visitor allocated over 20 KiB per rule. Measure
+        // only this thread so concurrent tests and GC cannot mask regressions.
+        const int scans = 8;
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < scans; i++)
+            Assert.Empty(store.FindByPrefixes(none));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.InRange(allocated, 0L, scans * (65536L + 2048L * names.Count));
+        Assert.True(store.LastScanUsedNativeSnapshot);
+        store.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => store.FindByPrefixes(none));
+        Assert.Throws<ObjectDisposedException>(() => store.SetEnabled([], true));
+        Assert.Throws<ObjectDisposedException>(() => store.Remove([]));
     }
 
     [Fact]
@@ -156,7 +267,7 @@ public sealed class FirewallManagerRuleStoreTests
         Assert.SkipUnless(new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
             .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator), "needs an elevated process");
 
-        var store = ComFirewallRuleStore.TryCreate(Serilog.Log.Logger);
+        using var store = ComFirewallRuleStore.TryCreate(Serilog.Log.Logger);
         Assert.NotNull(store);
         var name = "VPNRouter_Block_TestRule_" + Guid.NewGuid().ToString("N");
         try

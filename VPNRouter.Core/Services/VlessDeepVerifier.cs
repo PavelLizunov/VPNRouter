@@ -82,7 +82,8 @@ public sealed class VlessDeepVerifier
         _runner = runner ?? Runner;
     }
 
-    public bool IsAvailable => EffectivePolicy != null ? EffectivePolicy.IsAvailable : File.Exists(_singBoxPath);
+    public bool IsAvailable => EffectivePolicy?.IsAvailable ??
+        (AppPaths.IsPackageRuntimeAllowed(_singBoxPath) && File.Exists(_singBoxPath));
 
     public async Task VerifyBatchAsync(
         IReadOnlyList<VlessServerEntry> servers,
@@ -205,7 +206,7 @@ public sealed class VlessDeepVerifier
             overallCts.Token.ThrowIfCancellationRequested();
 
             var request = new ProcessRequest(
-                ExecutablePath: policy?.SelectedExecutablePath ?? _singBoxPath,
+                ExecutablePath: policy?.SelectedExecutablePath ?? AppPaths.VerifySingBoxExecutable(_singBoxPath),
                 Arguments: new[] { "run", "-c", tmpConfigPath },
                 CaptureStdout: true,
                 CaptureStderr: true,
@@ -461,7 +462,7 @@ public sealed class VlessDeepVerifier
                 await writer.WriteAsync(configJson.AsMemory(), overallCts.Token);
 
             var request = new ProcessRequest(
-                ExecutablePath: policy?.SelectedExecutablePath ?? _singBoxPath,
+                ExecutablePath: policy?.SelectedExecutablePath ?? AppPaths.VerifySingBoxExecutable(_singBoxPath),
                 Arguments: new[] { "run", "-c", tmpConfigPath },
                 CaptureStdout: true,
                 CaptureStderr: true,

@@ -79,11 +79,13 @@ public sealed class UnixOwnedProcessSignalTests
         var path = Path.Combine(Path.GetTempPath(), $"vpnrouter-helper-{Guid.NewGuid():N}");
         try
         {
-            Assert.False(UpdateChecker.HelperSupportsExactOwnedSignal(path));
+            Assert.False(UpdateChecker.HelperSupportsStagedUpdate(path));
             File.WriteAllText(path, "#!/bin/sh\n# legacy helper\n");
-            Assert.False(UpdateChecker.HelperSupportsExactOwnedSignal(path));
+            Assert.False(UpdateChecker.HelperSupportsStagedUpdate(path));
             File.AppendAllText(path, "# --owned-signal-v1\n");
-            Assert.True(UpdateChecker.HelperSupportsExactOwnedSignal(path));
+            Assert.False(UpdateChecker.HelperSupportsStagedUpdate(path));
+            File.AppendAllText(path, "# vpnrouter-staged-update-v1\n");
+            Assert.True(UpdateChecker.HelperSupportsStagedUpdate(path));
         }
         finally
         {

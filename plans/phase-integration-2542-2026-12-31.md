@@ -1,0 +1,98 @@
+# VPNRouter 2.54.2 integration and release
+
+- Branch: dsh/integrate-2542-20261231
+- Accepted base: afa00ba8b44858eb8a34ed634face8250e3d0c50
+- Risk: desktop interaction, Windows resource lifetime and release distribution.
+- Recovery: revert the affected change through a checked PR before tagging.
+  Keep 2.54.1 and immutable tags, settings and profiles for recovery. If a
+  published package needs correction, use a new version.
+
+## Why
+
+Reconcile the remaining work from multiple sessions with the last Standard
+release. Preserve newer behavior and finish the reported desktop UI work.
+
+## What
+
+Review the open changes against current main, including Devin's desktop
+PR #899 and the incomplete Windows fix in #894. Preserve the supported
+platforms, actual connection state, manual choices, pending changes, access
+to every menu action and the existing 18-file Standard release contract.
+Do not mix the separate business client or its feeds into Standard. Check
+superseded drafts by behavior before deciding their disposition. Keep all
+other local working copies and their uncommitted changes intact.
+
+Port the still-relevant Android popup and switch labels from #715, installer
+service status checks from #729, and Linux package paths from #714 only
+where current ownership, permissions and update behavior can be preserved.
+Keep the current Avalonia, the shared Play restrictions, both Zapret
+implementations, the package-manager update boundary and the current TLS
+validation. Check the CI proposals against today's workflows. Do not ship
+an external preview engine, change the provider protocol or downgrade
+testing dependencies to force a stale branch through.
+
+## How
+
+Resolve changes against the accepted tree. Exercise narrow and short windows,
+both languages, populated lists and collapsed and expanded controls with
+isolated settings. Check the Windows resource fix against the baseline for
+correctness, allocations and dispatch time. Require exact revision CI and a
+clean accepted main before preparing the next tag. Publish the verified
+candidate first. Stable requires the requested channel and live update.
+
+Check Android menu labels in both languages and both modes, touch routing,
+reopening, rotation and the package build. Exercise the successful, pending,
+foreign and failed service cases without touching a real service in unit
+tests. For Linux keep custom and portable installs separate from a managed
+package. Fail closed on unsafe ownership, links and capability errors.
+
+## Verification
+
+1. Build - pending the Release solution on a preflighted worker.
+2. Tests - pending focused cases, full suite and exact revision CI.
+3. Documentation - pending final PR disposition and release evidence.
+4. Review - independent review and source verification in progress.
+5. UI - pending isolated captures, fixed WINBRAT and post-ship checks.
+6. Characterization - no mechanical split. Compare Windows rule enumeration
+   with the accepted implementation and check cleanup.
+
+## Outcome
+
+Base CI passed all 15 checks. The release ledger had no open P0/P1 entries.
+The last public stable is v2.54.1. No new release has been prepared yet.
+
+## Integration review
+
+- #899 keeps its history. Review found that the original short-window grid
+  could hide the lower panel. It also hid an unknown active tunnel mode and
+  the initial entry field. Keep the two regions scrollable, preserve the
+  running-state caption when relevant and defer flyout dismissal until the
+  command runs. Use an isolated synthetic feed, never a live desktop image.
+- #894's first assistant fix is in #895. Its initial COM cleanup was too
+  expensive. Use the revised typed enumeration, serialize cleanup and measure
+  the result against the accepted baseline without revealing rule names.
+- #714 keeps the dpkg and verified capability gates. Passive path lookups
+  remain available for recovery. Check permissions before executing the
+  packaged core. Verify a staged system update before stopping an owned
+  process and roll back failed publication. A manually installed protected
+  archive includes the compatible helper. Older root installations without a
+  trusted helper need a manual refresh. User-owned archives stay independent.
+- #715 keeps the current Android framework, screen insets and distribution
+  restrictions. Expose the overlay once, label switches and dismiss on rotation.
+- #729 contributes service startup checks. The installer helper digests match
+  normalized script bytes. Inno Setup 6.5.4 processes ordinary Run entries
+  before ssPostInstall. The staging switch also guards the optional security
+  task. The external NINA preview still needs its separate package and server.
+- Keep the TLS checks, dual-stack identity and newer selection semantics
+  from #810, #820 and #890 instead of merging the incompatible #768 snapshot.
+  #778 was replaced by #819. #870 and #874 were replaced by #880-882. Closed
+  those three superseded requests without deleting their branches.
+- #808 requires a test framework incompatible with the current Avalonia test
+  host. #816 targets business and #817 expects a different release inventory.
+  Neither corporate delivery nor changes to the corporate feed are part of
+  this Standard release.
+- Apply the targeted #872 and #877 CI changes while retaining separate
+  distribution outputs and all existing checks. Hosted CI is the first
+  build worker while the shared Windows worker is queued. Before submission,
+  the diff, changed AXAML, workflow YAML, shell, Python and PowerShell syntax
+  and all four installer helper digests passed static checks.

@@ -66,6 +66,8 @@ public sealed class WindowsInstallerContractTests
         Assert.Contains("WorkingDir: \"{app}\\app\"", icons);
         // A staging or scratch install must not overwrite the shared Start Menu shortcut of a real install.
         Assert.Matches(new Regex(@"\{commonprograms\}\\VPNRouter[^\r\n]*Check: SystemChangesAllowed"), icons);
+        foreach (var section in new[] { "Registry", "Run" })
+            Assert.Contains("Tasks: defender; Check: SystemChangesAllowed", Section(section));
     }
 
     [Fact]
@@ -142,10 +144,11 @@ public sealed class WindowsInstallerContractTests
         Assert.True(desktopStop >= 0 && desktopStop < guard && guard < serviceStop);
         Assert.Contains("if SystemChangesAllowed then", prepare);
         Assert.Contains("Code = 11 then Result := CustomMessage('QuitForZapret')", prepare);
-        var service = Assert.Single(Section("Run").Split('\n'), line => line.Contains("Tasks: service"));
-        Assert.Contains("Check: SystemChangesAllowed", service);
-        Assert.Contains("-InstallService", service);
-        Assert.Contains("FinishZapretUpgrade;", prepare);
+        Assert.DoesNotContain("Tasks: service", Section("Run"));
+        Assert.Matches(@"(?s)WizardIsTaskSelected\('service'\).*?-InstallService.*?else if ServiceWasRunning.*?-RestartService.*?else\s+Exit;", prepare);
+        Assert.Matches(@"(?s)ssPostInstall\) and SystemChangesAllowed.*?FinishZapretUpgrade;\s+StartVpnrouterService;", prepare);
+        Assert.Matches(@"(?s)ewWaitUntilTerminated, Code\)\) or \(Code <> 0\).*?ServiceStartFailed := True;", prepare);
+        Assert.Contains("if ServiceStartFailed then Result := 20", prepare);
         if (!OperatingSystem.IsWindows()) return;
         var ps = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
         var info = new System.Diagnostics.ProcessStartInfo(ps) { UseShellExecute = false };

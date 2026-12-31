@@ -21,15 +21,21 @@ First-time setup:
 
 Elevation (passwordless since v2.28.0)
 --------------------------------------
-If you installed via the .deb package or the apt repository, the
-post-install hook already applied POSIX capabilities to the bundled
-sing-box binary:
+The .deb package runs /opt/vpnrouter/sing-box directly. Its
+post-install hook applies and checks these POSIX capabilities:
 
     cap_net_admin + cap_net_bind_service
 
-That lets sing-box create a TUN adapter and bind low ports without
-running as root, and without any password prompt. Same approach as
-tcpdump, wireshark, ping. No pkexec round-trip every time you connect.
+These let sing-box create a TUN adapter and bind low ports as your
+usual user. Update a package managed by dpkg through APT. Reinstall
+the package if the program reports that it cannot verify sing-box.
+The installed directory and executable must remain owned by root.
+
+Manual installations under /opt/vpnrouter or /usr/local/vpnrouter
+require an administrator-approved update helper. The archive includes
+it. If a previous manual installation is missing the helper, extract the
+current archive as administrator into the same directory. Updates in
+your own writable directory do not need this helper.
 
 tar.gz users: run setcap once to unlock passwordless mode —
 
@@ -63,9 +69,9 @@ the VPNRouter tray icon. KDE / XFCE / Cinnamon work out of the box.
 
 sing-box binary
 ---------------
-sing-box-linux-amd64 ships bundled next to VPNRouter.App (and inside the
-.deb), so there is no first-connect download — it is provisioned into
-~/.config/vpnrouter/bin/ on first run.
+All Linux packages include sing-box next to VPNRouter.App. The portable
+tar.gz and AppImage builds deploy it into ~/.config/vpnrouter/bin/ on
+first run. The .deb keeps the protected copy in /opt/vpnrouter.
 
 
 What's not in this BETA
@@ -75,8 +81,8 @@ What's not in this BETA
   * systemd service / boot autostart — the .deb does NOT install a systemd
     unit; session autostart via the .desktop entry works
   * DNS-leak lockdown / firewall kill-switch (Windows + macOS only; not on Linux)
-  * AppImage self-update — the .deb and tar.gz installs auto-update in place;
-    the AppImage is read-only, so update it by downloading a new one
+  * AppImage self-update - download a new AppImage to replace the old one.
+    Use APT for the .deb package. A writable tar.gz install can update in place.
 
 The bundled Linux core supports TrustTunnel, Mieru, and the native DNSTT and
 Soar DNS transports.

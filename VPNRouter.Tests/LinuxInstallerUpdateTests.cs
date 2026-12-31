@@ -35,15 +35,31 @@ public sealed class LinuxInstallerUpdateTests
     {
         var updater = Read("VPNRouter.Core/Services/UpdateChecker.Apply.cs");
         AssertBefore(updater, "EnsureDpkgAllowsSelfUpdate(exit)", "ProcessOwnership.FindOwnedSingBox");
-        AssertBefore(updater, "EnsureDpkgAllowsSelfUpdate(exit)", "RunLegacyPrivilegedSteps(");
+        AssertBefore(updater, "EnsureDpkgAllowsSelfUpdate(exit)", "UpdatePortableLinuxInstall(");
         var helper = Read("packaging/linux/vpnrouter-update-helper");
         AssertBefore(helper, "dpkg-query --search -- \"${DST%/}/VPNRouter.App\"", "--vpnrouter-internal-signal-owned-v1");
-        AssertBefore(helper, "Update it through APT.\" >&2; exit 7", "cp -rfT");
+        AssertBefore(helper, "Update it through APT.\" >&2; exit 7", "stage=$(mktemp");
+        AssertBefore(helper, "setcap -v \"$capabilities\" \"$stage/payload/sing-box\"", "--vpnrouter-internal-signal-owned-v1");
+        AssertBefore(helper, "setcap -v \"$capabilities\" \"$DST/sing-box\"", "committed=yes");
+    }
+
+    [Theory]
+    [InlineData("/opt/vpnrouter")]
+    [InlineData("/usr/local/vpnrouter")]
+    public void ProtectedUpdatesRequireACompatibleInstalledHelper(string installDir)
+    {
+        const string system = "/usr/libexec/vpnrouter-update-helper";
+        var bundled = installDir + "/vpnrouter-update-helper";
+        Assert.Equal(system, UpdateChecker.ResolveLinuxUpdateHelper(installDir, _ => true));
+        Assert.Equal(bundled, UpdateChecker.ResolveLinuxUpdateHelper(installDir, path => path == bundled));
+        Assert.Throws<InvalidOperationException>(() => UpdateChecker.ResolveLinuxUpdateHelper(installDir, _ => false));
+        Assert.Throws<InvalidOperationException>(() => UpdateChecker.ResolveLinuxUpdateHelper(installDir + ".old", _ => true));
+        Assert.Null(UpdateChecker.ResolveLinuxUpdateHelper("/home/user/VPNRouter", _ => throw new InvalidOperationException()));
     }
 
     [Theory]
     [InlineData("postinst", "$SINGBOX", 1)]
-    [InlineData("vpnrouter-update-helper", "$DST/sing-box", 8)]
+    [InlineData("vpnrouter-update-helper", "$stage/payload/sing-box", 8)]
     public void CapabilitiesMustBeAppliedAndVerifiedBeforeSuccess(string file, string binary, int failureExit)
     {
         var script = Read("packaging/linux/" + file);

@@ -75,7 +75,7 @@ public sealed class FirewallDnsLockdownSpecTests
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows Firewall is Windows-only");
         Assert.SkipUnless(new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator), "needs an elevated process");
 
-        var store = ComFirewallRuleStore.TryCreate(Serilog.Log.Logger);
+        using var store = ComFirewallRuleStore.TryCreate(Serilog.Log.Logger);
         Assert.NotNull(store);
         var name = "VPNRouter_Block_SpecTest_" + Guid.NewGuid().ToString("N");
         try

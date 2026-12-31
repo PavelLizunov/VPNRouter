@@ -10,18 +10,13 @@
              x:CompileBindings="True"
              x:DataType="vm:MainWindowViewModel">
 
-  <!-- The server list takes about 60 % of the page (at least 150 px); the rest (test buttons, subscriptions, the add form) scrolls in its own area,
-       so a short window never hides the list and a tall one shows everything. -->
-  <Grid RowSpacing="8" Margin="10,8,10,10">
-    <Grid.RowDefinitions>
-      <RowDefinition Height="3*" MinHeight="150"/>
-      <RowDefinition Height="2*" MinHeight="110"/>
-    </Grid.RowDefinitions>
+  <!-- Reserve space for both scroll regions even at the minimum window height. -->
+  <Grid Name="SubscriptionLayout" RowDefinitions="3*,2*" RowSpacing="8" Margin="10,8,10,10">
 
-    <Border Grid.Row="0" Classes="list-card">
+    <Border Name="PickerCard" Grid.Row="0" Classes="list-card">
       <ScrollViewer Name="ServerPickerViewport" HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollBarVisibility="Auto" AllowAutoHide="False">
-        <StackPanel Margin="12" Spacing="8">
+        <StackPanel Margin="12" Spacing="8" VerticalAlignment="Top" SizeChanged="OnPickerContentSizeChanged">
           <pages:SubscriptionLinkEditor Name="AdvancedLink" IsVisible="{Binding !!Subscriptions.Count}"/>
           <pages:SubscriptionServerPicker Name="AdvancedPicker" Classes="advanced"/>
           <StackPanel Classes="empty-state" IsVisible="{Binding !SubscriptionServers.Count}">
@@ -37,9 +32,9 @@
       </ScrollViewer>
     </Border>
 
-    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <ScrollViewer Name="SubscriptionControls" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="8" Margin="0,0,10,0">
-    <StackPanel Spacing="6">
+    <StackPanel Spacing="6" IsVisible="{Binding !!Subscriptions.Count}">
       <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="6">
         <Button Grid.Column="0" Classes="solid" Content="{Binding ServerTestButtonText}"
                 Command="{Binding TestAllSubscriptionServersCommand}"
@@ -180,21 +175,23 @@
       </ScrollViewer>
     </StackPanel>
 
-    <Border Classes="form-card" Padding="10">
+    <Expander Name="AddSubscriptionSection" Header="{Binding L_AddSubscriptionTitle}"
+              IsExpanded="{Binding !Subscriptions.Count, Mode=OneWay}" HorizontalAlignment="Stretch"
+              Padding="10" Background="{DynamicResource SurfaceBaseBrush}"
+              BorderBrush="{DynamicResource BorderSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}">
       <StackPanel Spacing="8">
-        <TextBlock Classes="form-title" Text="{Binding L_AddSubscriptionTitle}"/>
         <TextBox Text="{Binding NewSubName}"
                  PlaceholderText="{Binding L_SubscriptionNameHint}"
                  FontSize="11" Padding="8,6" MinHeight="32" VerticalContentAlignment="Center"
                  AutomationProperties.Name="{Binding L_SubscriptionNameHint}"/>
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-          <TextBox Grid.Column="0"
+          <TextBox Name="NewSubscriptionUrl" Grid.Column="0"
                    Text="{Binding NewSubUrl}"
                    PlaceholderText="{Binding LblSubscriptionUrlHint}"
                    FontFamily="Consolas, 'SF Mono', 'Cascadia Code', 'Ubuntu Mono', monospace"
                    FontSize="11" Padding="8,6" MinHeight="32" VerticalContentAlignment="Center"
                    AutomationProperties.Name="{Binding LblSubscriptionUrlHint}"/>
-          <Button Classes="solid" Grid.Column="1"
+          <Button Name="AddSubscriptionButton" Classes="solid" Grid.Column="1"
                   icons:PictogramText.Icons="add" icons:PictogramText.Content="{Binding L_AddSubscription}"
                   Command="{Binding AddSubscriptionCommand}"
                   Background="{DynamicResource AccentSolidBrush}" Foreground="{DynamicResource AccentOnSolidBrush}"
@@ -204,7 +201,7 @@
                   AutomationProperties.Name="{Binding L_AddSubscription}"/>
         </Grid>
       </StackPanel>
-    </Border>
+    </Expander>
       </StackPanel>
     </ScrollViewer>
   </Grid>

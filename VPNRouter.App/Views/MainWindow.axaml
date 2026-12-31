@@ -68,6 +68,15 @@
             <Setter Property="BoxShadow" Value="{DynamicResource ShadowXs}"/>
         </Style>
 
+        <Style Selector="Expander.menu-section">
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="0,2"/>
+            <Setter Property="FontSize" Value="{StaticResource FsSm}"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+        </Style>
         <Style Selector="Button.menu-item">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -248,15 +257,6 @@
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="CornerRadius" Value="0"/>
-        </Style>
-
-
-        <!-- Narrow window: only the selected main tab keeps its label, the others show their icon (the label is the tooltip), so all six stay reachable. -->
-        <Style Selector="ListBox.compact ListBoxItem.main-tab:not(:selected) TextBlock">
-            <Setter Property="IsVisible" Value="False"/>
-        </Style>
-        <Style Selector="ListBox.compact ListBoxItem.main-tab:not(:selected) StackPanel">
-            <Setter Property="Spacing" Value="0"/>
         </Style>
     </Window.Styles>
 
@@ -708,79 +708,104 @@
 
                                                 <Border Classes="menu-divider"/>
 
-                                                <TextBlock Classes="section-label"
-                                                           Text="{Binding L_SmpMenuDiagnosticsSection}"/>
-
-                                                <Button Classes="menu-item icon-label"
-                                                        Tag="file-text"
-                                                        Command="{Binding OpenLogsCommand}"
-                                                        Content="{Binding L_SmpMenuOpenLogs}"
-                                                        ToolTip.Tip="{Binding L_TipOpenLogs}"/>
-                                                <Button Classes="menu-item icon-label"
-                                                        Tag="upload"
-                                                        Command="{Binding ExportDiagnosticsCommand}"
-                                                        IsEnabled="{Binding !IsExportingDiagnostics}"
-                                                        Content="{Binding L_DiagExportButton}"
-                                                        ToolTip.Tip="{Binding L_DiagExportHint}"/>
-                                                <Button Name="ConnectionReportsMenuItem"
-                                                        Classes="menu-item icon-label"
-                                                        Tag="activity"
-                                                        Command="{Binding ShowConnectionReportsCommand}"
-                                                        Content="{Binding ReportsStatus}"
-                                                        ToolTip.Tip="{Binding ReportsTitle}"
-                                                        AutomationProperties.AutomationId="ConnectionReports.MenuItem"
-                                                        AutomationProperties.Name="{Binding ReportsStatus}"/>
-                                                <Button Name="BackgroundProbesMenuItem"
-                                                        Classes="menu-item icon-label"
-                                                        Tag="globe"
-                                                        Command="{Binding ShowBackgroundProbesCommand}"
-                                                        Content="{Binding ProbesStatus}"
-                                                        ToolTip.Tip="{Binding ProbesTitle}"
-                                                        AutomationProperties.AutomationId="BackgroundProbes.MenuItem"
-                                                        AutomationProperties.Name="{Binding ProbesStatus}"/>
-                                                <Button Classes="menu-item icon-label"
-                                                        Tag="shield-check"
-                                                        Command="{Binding OpenLeakTestCommand}"
-                                                        Content="{Binding L_SmpMenuCheckLeaks}"
-                                                        ToolTip.Tip="{Binding L_TipIpLeak}"/>
+                                                <Expander Classes="menu-section" Name="MenuDiagnosticsSection"
+                                                          Header="{Binding L_SmpMenuDiagnosticsSection}">
+                                                    <StackPanel>
+                                                        <Button Classes="menu-item icon-label"
+                                                                Tag="file-text"
+                                                                Command="{Binding OpenLogsCommand}"
+                                                                Content="{Binding L_SmpMenuOpenLogs}"
+                                                                ToolTip.Tip="{Binding L_TipOpenLogs}"/>
+                                                        <Button Classes="menu-item icon-label"
+                                                                Tag="upload"
+                                                                Command="{Binding ExportDiagnosticsCommand}"
+                                                                IsEnabled="{Binding !IsExportingDiagnostics}"
+                                                                Content="{Binding L_DiagExportButton}"
+                                                                ToolTip.Tip="{Binding L_DiagExportHint}"/>
+                                                        <Button Name="ConnectionReportsMenuItem"
+                                                                Classes="menu-item icon-label"
+                                                                Tag="activity"
+                                                                Command="{Binding ShowConnectionReportsCommand}"
+                                                                Content="{Binding ReportsStatus}"
+                                                                ToolTip.Tip="{Binding ReportsTitle}"
+                                                                AutomationProperties.AutomationId="ConnectionReports.MenuItem"
+                                                                AutomationProperties.Name="{Binding ReportsStatus}"/>
+                                                        <Button Name="BackgroundProbesMenuItem"
+                                                                Classes="menu-item icon-label"
+                                                                Tag="globe"
+                                                                Command="{Binding ShowBackgroundProbesCommand}"
+                                                                Content="{Binding ProbesStatus}"
+                                                                ToolTip.Tip="{Binding ProbesTitle}"
+                                                                AutomationProperties.AutomationId="BackgroundProbes.MenuItem"
+                                                                AutomationProperties.Name="{Binding ProbesStatus}"/>
+                                                        <Button Classes="menu-item icon-label"
+                                                                Tag="shield-check"
+                                                                Command="{Binding OpenLeakTestCommand}"
+                                                                Content="{Binding L_SmpMenuCheckLeaks}"
+                                                                ToolTip.Tip="{Binding L_TipIpLeak}"/>
+                                                    </StackPanel>
+                                                </Expander>
 
                                                 <Border Classes="menu-divider"/>
 
-                                                <TextBlock Classes="section-label"
-                                                           Text="{Binding L_SmpMenuTroubleshootingSection}"/>
-
-                                                <Button Classes="menu-item icon-label"
-                                                        Tag="compass"
-                                                        Command="{Binding OpenSetupWizardCommand}"
-                                                        Content="{Binding L_SmpMenuSetupWizard}"
-                                                        ToolTip.Tip="{Binding L_TipSmpMenuSetupWizard}"/>
-                                                <Button Classes="menu-item icon-label"
-                                                        Tag="layout-grid"
-                                                        Click="OnResetWindowSizeClick"
-                                                        Content="{Binding L_SmpMenuResetWindowSize}"
-                                                        ToolTip.Tip="{Binding L_TipSmpMenuResetWindowSize}"/>
-                                                <Button Classes="menu-item icon-label"
-                                                        Tag="activity"
-                                                        Command="{Binding RunHealthCheckCommand}"
-                                                        Content="{Binding L_SmpMenuHealthCheck}"
-                                                        ToolTip.Tip="{Binding L_TipSmpMenuHealthCheck}"/>
-                                                <Button Classes="menu-item icon-label"
-                                                        Tag="life-buoy"
-                                                        Command="{Binding RestartInSafeModeCommand}"
-                                                        Content="{Binding L_SmpMenuSafeMode}"
-                                                        ToolTip.Tip="{Binding L_TipSmpMenuSafeMode}"/>
-                                                <Button Classes="menu-item icon-label"
-                                                        Classes.armed="{Binding ResetConfigArmed}"
-                                                        Tag="delete"
-                                                        Command="{Binding ResetConfigCommand}"
-                                                        Content="{Binding ResetConfigMenuHeader}"
-                                                        ToolTip.Tip="{Binding L_TipSmpMenuResetConfig}"
-                                                        Foreground="{DynamicResource DangerSolidBrush}"/>
+                                                <Expander Classes="menu-section" Name="MenuTroubleshootingSection"
+                                                          Header="{Binding L_SmpMenuTroubleshootingSection}">
+                                                    <StackPanel>
+                                                        <Button Classes="menu-item icon-label"
+                                                                Tag="compass"
+                                                                Command="{Binding OpenSetupWizardCommand}"
+                                                                Content="{Binding L_SmpMenuSetupWizard}"
+                                                                ToolTip.Tip="{Binding L_TipSmpMenuSetupWizard}"/>
+                                                        <Button Classes="menu-item icon-label"
+                                                                Tag="layout-grid"
+                                                                Click="OnResetWindowSizeClick"
+                                                                Content="{Binding L_SmpMenuResetWindowSize}"/>
+                                                        <Button Classes="menu-item icon-label"
+                                                                Tag="activity"
+                                                                Command="{Binding RunHealthCheckCommand}"
+                                                                Content="{Binding L_SmpMenuHealthCheck}"
+                                                                ToolTip.Tip="{Binding L_TipSmpMenuHealthCheck}"/>
+                                                        <Button Classes="menu-item icon-label"
+                                                                Tag="life-buoy"
+                                                                Command="{Binding RestartInSafeModeCommand}"
+                                                                Content="{Binding L_SmpMenuSafeMode}"
+                                                                ToolTip.Tip="{Binding L_TipSmpMenuSafeMode}"/>
+                                                        <Button Classes="menu-item icon-label"
+                                                                Classes.armed="{Binding ResetConfigArmed}"
+                                                                Tag="delete"
+                                                                Command="{Binding ResetConfigCommand}"
+                                                                Content="{Binding ResetConfigMenuHeader}"
+                                                                ToolTip.Tip="{Binding L_TipSmpMenuResetConfig}"
+                                                                Foreground="{DynamicResource DangerSolidBrush}"/>
+                                                    </StackPanel>
+                                                </Expander>
 
                                                 <Border Classes="menu-divider"/>
 
                                                 <TextBlock Name="MenuAppSectionLabel" Classes="section-label"
                                                            Text="{Binding L_SmpMenuAppSection}"/>
+
+                                                <Button Name="AutostartMenuItem" Classes="menu-item"
+                                                        AutomationProperties.AutomationId="AssistantAction.OpenAutostartSettings"
+                                                        AutomationProperties.Name="{Binding L_SmpAutostartCardTitle}"
+                                                        Click="OnMenuNavigationClick"
+                                                        Command="{Binding OpenAutostartSettingsCommand}"
+                                                        ToolTip.Tip="{Binding L_SmpTipAutostart}">
+                                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                                        <icons:Pictogram Classes="menu-icon" Id="power"/>
+                                                        <StackPanel Grid.Column="1" Spacing="1">
+                                                            <TextBlock Text="{Binding L_SmpAutostartCardTitle}"/>
+                                                            <TextBlock Text="{Binding L_SmpAutostartCardStatus}" TextWrapping="Wrap"
+                                                                       FontSize="{StaticResource FsXs}" Foreground="{DynamicResource TextMutedBrush}"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Button>
+                                                <Button Classes="menu-item icon-label"
+                                                        Tag="play"
+                                                        Click="OnMenuNavigationClick"
+                                                        AutomationProperties.Name="{Binding L_HelpVideosTitle}"
+                                                        Command="{Binding OpenHelpVideosCommand}"
+                                                        Content="{Binding L_HelpVideosTitle}"/>
 
                                                 <Button Classes="menu-item"
                                                         Command="{Binding UpdateVm.CheckManuallyCommand}"
@@ -811,6 +836,7 @@
                                                 </Button>
 
                                                 <Button Classes="primary-cta"
+                                                        Click="OnMenuNavigationClick"
                                                         Command="{Binding ToggleUiModeCommand}"
                                                         icons:PictogramText.Icons="chevron-left,chevron-right" icons:PictogramText.Content="{Binding UiModeToggleText}"/>
                                             </StackPanel>
@@ -937,18 +963,18 @@
                     Background="{DynamicResource SurfaceBaseBrush}"
                     BorderThickness="0,0,0,1"
                     BorderBrush="{DynamicResource BorderDefaultBrush}">
-            <ScrollViewer HorizontalScrollBarVisibility="Hidden"
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Disabled"
                           HorizontalAlignment="Stretch">
                 <ListBox x:Name="MainTabs"
                          SelectedIndex="{Binding SelectedTabIndex}"
                          Background="Transparent"
                          BorderThickness="0"
-                         HorizontalAlignment="Left"
+                         HorizontalAlignment="Stretch"
                          Padding="8,6">
                     <ListBox.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" Spacing="4"/>
+                            <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4"/>
                         </ItemsPanelTemplate>
                     </ListBox.ItemsPanel>
                     <ListBoxItem Classes="main-tab" AutomationProperties.AutomationId="AssistantAction.ServerSettings" AutomationProperties.Name="{Binding LblTabManual}" ToolTip.Tip="{Binding LblTabManual}">

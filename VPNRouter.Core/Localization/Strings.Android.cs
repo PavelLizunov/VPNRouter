@@ -55,6 +55,10 @@ public static partial class Strings
     internal static string AndroidHomeManageSubscriptions => Ru ? "Управлять подписками" : "Manage subscriptions";
     internal static string AndroidHomeBrowserUnavailable => Ru ? "Браузер не найден." : "No browser is available.";
     internal static string AndroidHomeMenu => Ru ? "Меню" : "Menu";
+    internal static string AndroidMenuDescription => Ru
+        ? "Настройки, тема, язык и диагностика"
+        : "Settings, theme, language and diagnostics";
+    internal static string AndroidUnnamedSubscription => Ru ? "Подписка без названия" : "Unnamed subscription";
     internal static string AndroidAssistantScope => Ru
         ? "Попросите открыть настройки или подключить VPN."
         : "Ask to open settings or connect the VPN.";

@@ -1,5 +1,9 @@
 #!/bin/bash
+# vpnrouter-staged-update-v1
 set -e
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 022
 
 SRC="${1:-}"
 DST="${2:-}"
@@ -21,7 +25,6 @@ case "$DST" in
         exit 3
         ;;
 esac
-
 if [ -x /usr/bin/dpkg-query ]; then
     owner_status=0
     /usr/bin/dpkg-query --search -- "${DST%/}/VPNRouter.App" >/dev/null 2>&1 || owner_status=$?
@@ -32,19 +35,143 @@ if [ -x /usr/bin/dpkg-query ]; then
     esac
 fi
 
-if [ ! -d "$SRC" ]; then
+DST="${DST%/}"
+SRC="${SRC%/}"
+
+root_owned_and_protected() {
+    local metadata
+    metadata=$(stat -c '%u:%a' -- "$1") || return 1
+    [[ "${metadata%%:*}" = 0 ]] && (( (0${metadata#*:} & 022) == 0 ))
+}
+
+trusted_directory() {
+    [[ ! -L "$1" && -d "$1" ]] && root_owned_and_protected "$1"
+}
+
+trusted_file() {
+    [[ ! -L "$1" && -f "$1" ]] && root_owned_and_protected "$1"
+}
+
+tree_is_valid() {
+    local path="$1"
+    shift
+    find -P "$path" \( ! -type f ! -type d -o -perm /6000 -o -type f -links +1 "$@" \) -exec /bin/false {} + -quit
+}
+
+installed_tree_is_valid() {
+    tree_is_valid "$1" -o ! -uid 0 -o -perm /022 \
+        -o -type d ! -perm -0555 -o -type f ! -perm -0444
+}
+
+directory="$DST"
+if [[ ! -e "$DST" && ! -L "$DST" && "$#" -eq 2 ]]; then
+    directory="${DST%/*}"
+fi
+while true; do
+    if ! trusted_directory "$directory"; then
+        echo "Refusing to update through an untrusted directory: $directory" >&2
+        exit 3
+    fi
+    [[ "$directory" != / ]] || break
+    directory="${directory%/*}"
+    directory="${directory:-/}"
+done
+
+# Lock the trusted parent across staging and both renames. The installation
+# directory itself changes identity when we publish the new tree.
+exec 9<"${DST%/*}"
+if ! flock -n 9; then
+    echo "Another installation is in progress or the update lock is unavailable" >&2
+    exit 3
+fi
+
+if [[ "$SRC" != /* || "$SRC" == */ || ! -d "$SRC" || -L "$SRC" ]]; then
     echo "Source is not a directory: $SRC" >&2
     exit 4
 fi
 
-if [ ! -f "$SRC/VPNRouter.App" ] && [ ! -f "$SRC/VPNRouter.App.dll" ]; then
-    echo "Source does not contain a VPNRouter.App binary: $SRC" >&2
+if ! tree_is_valid "$SRC"; then
+    echo "Source contains unsupported entries or could not be verified" >&2
     exit 5
+fi
+if [[ -d "$DST" ]] && ! installed_tree_is_valid "$DST"; then
+    echo "Refusing to update an untrusted or unreadable installation tree" >&2
+    exit 3
+fi
+
+if [[ ! -f "$SRC/VPNRouter.App" || ! -f "$SRC/sing-box" ]]; then
+    echo "Source does not contain the desktop and runtime binaries: $SRC" >&2
+    exit 5
+fi
+
+for filename in VPNRouter.App VPNRouter.App.dll sing-box; do
+    if [[ -e "$SRC/$filename" || -L "$SRC/$filename" ]] &&
+        [[ -L "$SRC/$filename" || ! -f "$SRC/$filename" ]]; then
+        echo "Source does not contain a regular $filename file" >&2
+        exit 5
+    fi
+    if [[ -e "$DST/$filename" || -L "$DST/$filename" ]] && ! trusted_file "$DST/$filename"; then
+        echo "Refusing to replace an untrusted file: $DST/$filename" >&2
+        exit 3
+    fi
+done
+
+stage=$(mktemp -d "${DST%/*}/.vpnrouter-update.XXXXXXXX")
+committed=no
+switching=no
+cleanup() {
+    local status=$?
+    trap - EXIT
+    trap '' HUP INT TERM
+    if [[ "$switching" == yes && "$committed" != yes ]]; then
+        if [[ ! -d "$stage/payload" && -d "$DST" ]]; then
+            mv -T -- "$DST" "$stage/rejected" || {
+                echo "Could not move the rejected update. Recovery files retained in $stage" >&2
+                exit 9
+            }
+        fi
+        if [[ -d "$stage/previous" ]]; then
+            mv -T -- "$stage/previous" "$DST" || {
+                echo "Could not restore the previous installation. Recovery files retained in $stage" >&2
+                exit 9
+            }
+        fi
+    fi
+    rm -rf -- "$stage"
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+# Manual installations can contain local files that are not in the archive.
+# Preserve those as before, but never copy into the live application.
+if [[ -d "$DST" ]]; then
+    cp -rPT -- "$DST" "$stage/payload"
+fi
+cp -rPT --remove-destination -- "$SRC" "$stage/payload"
+if [[ ! -f "$stage/payload/VPNRouter.App" || ! -f "$stage/payload/sing-box" ]] ||
+    ! tree_is_valid "$stage/payload" -o ! -uid 0 -o -perm /022; then
+    echo "Staged payload contains unsupported entries or could not be verified" >&2
+    exit 5
+fi
+chmod -R u=rwX,go=rX -- "$stage/payload"
+chmod 0755 -- "$stage/payload/VPNRouter.App" "$stage/payload/sing-box"
+if [[ -f "$stage/payload/vpnrouter-update-helper" ]]; then
+    chmod 0755 -- "$stage/payload/vpnrouter-update-helper"
+fi
+if ! installed_tree_is_valid "$stage/payload"; then
+    echo "Staged payload is not readable by the desktop user" >&2
+    exit 5
+fi
+
+capabilities=cap_net_admin,cap_net_bind_service=+eip
+if ! setcap "$capabilities" "$stage/payload/sing-box" || ! setcap -v "$capabilities" "$stage/payload/sing-box"; then
+    echo "Could not apply and verify sing-box capabilities. Check libcap2-bin and filesystem capability support." >&2
+    exit 8
 fi
 
 if [ "$#" -eq 6 ]; then
     CURRENT_HOST="$DST/VPNRouter.App"
-    if [ ! -x "$CURRENT_HOST" ]; then
+    if ! trusted_file "$CURRENT_HOST" || [ ! -x "$CURRENT_HOST" ]; then
         echo "Current VPNRouter helper executable is unavailable: $CURRENT_HOST" >&2
         exit 6
     fi
@@ -54,17 +181,15 @@ if [ "$#" -eq 6 ]; then
     fi
 fi
 
-cp -rfT "$SRC" "$DST"
-
-[ -f "$DST/VPNRouter.App" ] && chmod +x "$DST/VPNRouter.App"
-[ -f "$DST/sing-box" ]       && chmod +x "$DST/sing-box"
-
-if [ -f "$DST/sing-box" ]; then
-    capabilities=cap_net_admin,cap_net_bind_service=+eip
-    if ! setcap "$capabilities" "$DST/sing-box" || ! setcap -v "$capabilities" "$DST/sing-box"; then
-        echo "Could not apply and verify sing-box capabilities. Check libcap2-bin and filesystem capability support." >&2
-        exit 8
-    fi
+switching=yes
+if [[ -d "$DST" ]]; then
+    mv -T -- "$DST" "$stage/previous"
 fi
-
+mv -T -- "$stage/payload" "$DST"
+if ! trusted_directory "$DST" || ! installed_tree_is_valid "$DST" ||
+    ! setcap -v "$capabilities" "$DST/sing-box"; then
+    echo "Could not verify the installed runtime. Reverting the update." >&2
+    exit 8
+fi
+committed=yes
 exit 0
