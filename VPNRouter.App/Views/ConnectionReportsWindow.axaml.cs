@@ -14,6 +14,7 @@ public partial class ConnectionReportsWindow : Window
     public ConnectionReportsWindow()
     {
         InitializeComponent();
+        _ = new WindowWorkArea(this);
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         Opened += (_, _) =>
         {

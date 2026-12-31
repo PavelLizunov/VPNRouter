@@ -561,6 +561,7 @@ sealed class Program
 #elif AVALONIA_NATIVE
         builder.UseAvaloniaNative().UseSkia().UseHarfBuzz();
 #elif AVALONIA_X11
+        Services.LinuxFontShaper.Prepare();
         builder.UseX11().UseSkia().UseHarfBuzz();
 #endif
 #if PLATFORM_WINDOWS && AVALONIA_WIN32

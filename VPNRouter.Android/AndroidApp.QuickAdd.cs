@@ -4,12 +4,15 @@ using System;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
+using Strings = VPNRouter.Core.Localization.Strings;
 using VPNRouter.UI.Controls;
 
 namespace VPNRouter.Android;
@@ -18,6 +21,10 @@ public partial class AndroidApp
 {
     private Grid? _quickAddOverlay;
     private Border? _quickAddSheet;
+    private ScrollViewer? _quickAddScroller;
+    private Avalonia.Controls.Button? _quickAddClose;
+    private int _quickAddSession;
+    private bool _quickAddHomeEnabled;
     private TextBlock? _quickAddTitle;
     private Avalonia.Controls.Button? _quickAddQrButton;
     private TextBlock? _quickAddOrLabel;
@@ -81,11 +88,11 @@ public partial class AndroidApp
         };
         _quickAddTitle.BindToken(TextBlock.ForegroundProperty, "TextPrimaryBrush");
 
-        var closeBtn = new Avalonia.Controls.Button
+        var closeBtn = _quickAddClose = new Avalonia.Controls.Button
         {
             Content = IconContent(UiIcons.X, 18),
-            Width = 40,
-            Height = 40,
+            Width = 48,
+            Height = 48,
             Padding = new Thickness(0),
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
@@ -122,11 +129,7 @@ public partial class AndroidApp
         _quickAddQrButton.BindToken(Avalonia.Controls.Button.BackgroundProperty, "AccentBgSubtleBrush");
         _quickAddQrButton.BindToken(Avalonia.Controls.Button.BorderBrushProperty, "AccentBorderBrush");
         _quickAddQrButton.BindToken(Avalonia.Controls.Button.ForegroundProperty, "AccentFgBrush");
-        _quickAddQrButton.Click += (s, e) =>
-        {
-            HideQuickAddOverlay();
-            OnSimpleQrScanClicked(s, e);
-        };
+        _quickAddQrButton.Click += OnQuickAddScanClicked;
 
         var leftLine = new Border { Height = 1, VerticalAlignment = VerticalAlignment.Center };
         leftLine.BindToken(Border.BackgroundProperty, "BorderDefaultBrush");
@@ -155,7 +158,7 @@ public partial class AndroidApp
         _quickAddInput = new TextBox
         {
             FontSize = UiScale.Fs(12),
-            MinHeight = 44,
+            MinHeight = 48,
             Padding = new Thickness(10, 8),
             AcceptsReturn = true,
             MaxLines = 3,
@@ -172,7 +175,7 @@ public partial class AndroidApp
         };
         _quickAddInput.KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape)
+            if (e.PhysicalKey == PhysicalKey.Escape)
             {
                 HideQuickAddOverlay();
                 e.Handled = true;
@@ -195,7 +198,8 @@ public partial class AndroidApp
         _quickAddPasteButton = new Avalonia.Controls.Button
         {
             Content = QuickAddPasteText,
-            MinHeight = 44,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MinHeight = 48,
             Padding = new Thickness(12, 0),
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.SemiBold,
@@ -211,7 +215,8 @@ public partial class AndroidApp
         _quickAddSaveButton = new Avalonia.Controls.Button
         {
             Content = QuickAddSubmitText,
-            MinHeight = 44,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            MinHeight = 48,
             Padding = new Thickness(20, 0),
             FontSize = UiScale.Fs(12),
             FontWeight = FontWeight.SemiBold,
@@ -224,15 +229,7 @@ public partial class AndroidApp
         _quickAddSaveButton.BindToken(Avalonia.Controls.Button.ForegroundProperty, "AccentOnSolidBrush");
         _quickAddSaveButton.Click += OnQuickAddSaveClicked;
 
-        var actionsRow = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-            ColumnSpacing = 8,
-        };
-        Grid.SetColumn(_quickAddPasteButton, 0);
-        Grid.SetColumn(_quickAddSaveButton, 2);
-        actionsRow.Children.Add(_quickAddPasteButton);
-        actionsRow.Children.Add(_quickAddSaveButton);
+        var actionsRow = new AndroidActionPair(_quickAddPasteButton, _quickAddSaveButton);
 
         var sheetContent = new StackPanel
         {
@@ -249,6 +246,15 @@ public partial class AndroidApp
             },
         };
 
+        _quickAddScroller = new ScrollViewer
+        {
+            Content = sheetContent,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Focusable = true,
+        };
+        _quickAddScroller.SizeChanged += (_, _) => RevealHomeFocusedTextBox();
+        AttachTouchScrolling(_quickAddScroller);
         _quickAddSheet = new Border
         {
             MaxWidth = 440,
@@ -257,7 +263,7 @@ public partial class AndroidApp
             CornerRadius = new CornerRadius(20, 20, 0, 0),
             BorderThickness = new Thickness(0, 1, 0, 0),
             Padding = new Thickness(16, 10, 16, 18),
-            Child = sheetContent,
+            Child = _quickAddScroller,
         };
         _quickAddSheet.BindToken(Border.BackgroundProperty, "SurfaceBaseBrush");
         _quickAddSheet.BindToken(Border.BorderBrushProperty, "BorderDefaultBrush");
@@ -277,33 +283,55 @@ public partial class AndroidApp
     private void OpenQuickAddOverlay()
     {
         if (_kebabPopup is not null) _kebabPopup.IsOpen = false;
-        if (_quickAddOverlay is null) return;
+        if (_quickAddOverlay is not { IsVisible: false }) return;
+        HideAndroidSoftKeyboard();
+        _quickAddSession++;
         RefreshQuickAddLocalization();
+        _quickAddScroller?.ScrollToHome();
         if (_quickAddInput is not null) _quickAddInput.Text = string.Empty;
         if (_quickAddError is not null)
         {
             _quickAddError.Text = string.Empty;
             _quickAddError.IsVisible = false;
         }
+        if (_homeLayout is not null)
+        {
+            _quickAddHomeEnabled = _homeLayout.IsEnabled;
+            _homeLayout.IsEnabled = false;
+        }
         _quickAddOverlay.IsVisible = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_quickAddOverlay?.IsVisible == true) _quickAddClose?.Focus();
+        }, DispatcherPriority.Loaded);
     }
 
     private void HideQuickAddOverlay()
     {
         if (_quickAddOverlay is null || !_quickAddOverlay.IsVisible) return;
         _quickAddOverlay.IsVisible = false;
+        if (_homeLayout is not null) _homeLayout.IsEnabled = _quickAddHomeEnabled;
         HideAndroidSoftKeyboard();
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_quickAddOverlay?.IsVisible != true && _quickAddButton is { IsEffectivelyVisible: true })
+                _quickAddButton.Focus();
+        }, DispatcherPriority.Loaded);
     }
 
     private void ApplyQuickAddSafeArea(Thickness insets)
     {
         if (_quickAddSheet is not null)
+        {
+            _quickAddSheet.Margin = new Thickness(insets.Left, insets.Top, insets.Right, 0);
             _quickAddSheet.Padding = new Thickness(16, 10, 16, Math.Max(18.0, insets.Bottom + 16.0));
+        }
     }
 
     private void RefreshQuickAddLocalization()
     {
         var title = QuickAddTitleText;
+        if (_quickAddClose is not null) AutomationProperties.SetName(_quickAddClose, Localization.AboutCloseBtn);
         if (_quickAddButton is not null)
         {
             ToolTip.SetTip(_quickAddButton, title);
@@ -349,68 +377,78 @@ public partial class AndroidApp
         }
     }
 
-    private async void OnQuickAddSaveClicked(object? sender, RoutedEventArgs e)
+    private void OnQuickAddScanClicked(object? sender, RoutedEventArgs e)
     {
-        var raw = (_quickAddInput?.Text ?? string.Empty).Trim();
-        if (string.IsNullOrEmpty(raw))
+        if (MainActivity.Instance is not { } activity || MainActivity.PendingQrScanCallback != null) return;
+        HideAndroidSoftKeyboard();
+        int session = _quickAddSession;
+        MainActivity.PendingQrScanCallback = (success, text) => Dispatcher.UIThread.Post(() =>
         {
-            ShowQuickAddError(Localization.SaveStatusUnknown);
-            return;
-        }
-
-        var lowered = raw.ToLowerInvariant();
-        if (lowered.StartsWith("naive://") ||
-            lowered.StartsWith("naive+https://") ||
-            lowered.StartsWith("naive+quic://"))
-        {
-            ShowQuickAddError(Localization.SmpQrNaiveUnsupportedAndroid);
-            return;
-        }
-
-        if (lowered.StartsWith("http://") || lowered.StartsWith("https://"))
-        {
-            if (!AndroidSubscriptionRefresh.IsSubscriptionUrl(raw))
+            if (_quickAddOverlay is not { IsVisible: true } || session != _quickAddSession || _quickAddInput == null)
+                return;
+            if (!success)
             {
-                ShowQuickAddError(Localization.SaveStatusUnknown);
+                if (text != "cancelled") ShowQuickAddError(text == "permission_denied"
+                    ? Localization.SmpQrPermissionDenied : Localization.SmpQrNotRecognized);
                 return;
             }
-            HideQuickAddOverlay();
-            try
+            if (AndroidQuickAdd.Parse(text, out var error) == null)
             {
-                await ApplyScannedSubscriptionUrlAsync(raw);
+                ShowQuickAddError(QuickAddMessage(error));
+                return;
             }
-            catch (Exception ex)
-            {
-                global::Android.Util.Log.Warn("VpnRouter.QuickAdd",
-                    $"OnQuickAddSaveClicked: subscription apply failed — {ex.GetType().Name}");
-                ShowMenuFeedback(Localization.SmpQrSubscriptionFailed);
-            }
-            UpdateInputCardVisibility();
-            RefreshHomeConnectEnabled();
+            // Only a valid scan replaces the draft. The user still decides whether to add it.
+            _quickAddInput.Text = text!.Trim();
+            _quickAddInput.BringIntoView();
+        });
+        activity.RequestQrCodeScan();
+    }
+
+    private static string QuickAddMessage(AndroidQuickAdd.Error error) => error switch
+    {
+        AndroidQuickAdd.Error.Retired => Localization.RetiredTransport,
+        AndroidQuickAdd.Error.Unsupported => Localization.SmpQrNaiveUnsupportedAndroid,
+        AndroidQuickAdd.Error.Placeholder => Localization.PlaceholderCredentialRejected,
+        AndroidQuickAdd.Error.MissingHop => Strings.SmpTurnRelayChainRequired,
+        AndroidQuickAdd.Error.Duplicate => Strings.AndroidQuickAddDuplicate,
+        AndroidQuickAdd.Error.Disabled => Strings.AndroidQuickAddDisabled,
+        AndroidQuickAdd.Error.ConflictingHop => Strings.AndroidQuickAddConflict,
+        _ => Localization.SaveStatusUnknown,
+    };
+
+    private async void OnQuickAddSaveClicked(object? sender, RoutedEventArgs e)
+    {
+        if (_quickAddOverlay is not { IsVisible: true }) return;
+        var item = AndroidQuickAdd.Parse(_quickAddInput?.Text, out var error);
+        if (item == null)
+        {
+            ShowQuickAddError(QuickAddMessage(error));
             return;
         }
 
-        if (_serverInput is null) return;
-        var previousInput = _serverInput.Text;
-        var command = ReserveConnectCommand();
-        if (command is null) return;
-        _serverInput.Text = raw;
-        if (!TrySaveServerInput(command))
+        SubscriptionEntry? added = null;
+        AndroidQuickAdd.Error? failure = null;
+        if (!AndroidStorage.EditSubscriptions(feeds => (failure = item.AddTo(feeds, out added)) == null)
+            || added == null)
         {
-            var err = _serverInputError?.Text;
-            _serverInput.Text = previousInput;
-            if (_serverInputError is not null) _serverInputError.IsVisible = false;
-            ShowQuickAddError(string.IsNullOrWhiteSpace(err) ? Localization.SaveStatusUnknown : err);
+            ShowQuickAddError(failure is { } reason ? QuickAddMessage(reason) : Strings.AndroidProfileSaveFailed);
             return;
         }
 
         HideQuickAddOverlay();
-        UpdateInputCardVisibility();
-        ShowMenuFeedback(Localization.SmpQrConnecting);
-        Dispatcher.UIThread.Post(() =>
+        PublishSubscriptionEdits();
+        RefreshHomeConnectEnabled();
+        if (item.Url == null)
         {
-            MainActivity.Instance?.RequestConnect(command);
-        }, DispatcherPriority.Background);
+            ShowMenuFeedback(Localization.SmpSavedAsServerToast);
+            return;
+        }
+
+        ShowMenuFeedback(Localization.SmpQrSubscriptionFetching);
+        var session = _quickAddSession;
+        var loaded = await RefreshOneAsync(added);
+        if (session == _quickAddSession && _subs.Any(s => s.Id == added.Id && s.Url == added.Url))
+            ShowMenuFeedback(loaded ? Localization.SmpSavedAsSubscriptionToast : Strings.AndroidQuickAddPending);
     }
 
     private void ShowQuickAddError(string message)
@@ -418,5 +456,6 @@ public partial class AndroidApp
         if (_quickAddError is null) return;
         _quickAddError.Text = message;
         _quickAddError.IsVisible = true;
+        Dispatcher.UIThread.Post(() => _quickAddError.BringIntoView(), DispatcherPriority.Background);
     }
 }

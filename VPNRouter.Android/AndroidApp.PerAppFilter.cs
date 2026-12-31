@@ -439,30 +439,10 @@ public partial class AndroidApp
         addCategoryRow.Children.Add(_advAppsNewCategoryInput);
         addCategoryRow.Children.Add(_advAppsAddCategoryBtn);
 
-        var scopeBody = BuildAppPickerScopeBody();
-        _advAppsRightPaneScopeContainer = new Border
-        {
-            Child = scopeBody,
-            IsVisible = true,
-        };
-
-        var dock = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(chipWrapHost, Dock.Top);
-        DockPanel.SetDock(addCategoryRow, Dock.Top);
-        dock.Children.Add(chipWrapHost);
-        dock.Children.Add(addCategoryRow);
-        dock.Children.Add(_advAppsRightPaneScopeContainer);
-
-        var body = new Border { Child = dock };
-        body.BindToken(Border.BackgroundProperty, "SurfaceAppBrush");
-        return body;
-    }
-
-    private Control BuildAppPickerScopeBody()
-    {
         _appPickerModeLabel = new TextBlock
         {
             Text = Localization.PerAppPickerModeLabel,
+            TextWrapping = TextWrapping.Wrap,
             FontSize = UiScale.Fs(10),
             FontWeight = FontWeight.SemiBold,
             Foreground = GetBrush("TextMutedBrush"),
@@ -476,16 +456,10 @@ public partial class AndroidApp
             Localization.PerAppModeExclude,
             _appPickerMode == "exclude",
             OnAppPickerModeExcludeClicked);
-        var modeRow = new Grid
+        var modeRow = new AndroidActionPair(_appPickerModeIncludeBtn, _appPickerModeExcludeBtn)
         {
-            ColumnDefinitions = new ColumnDefinitions("*,*"),
-            ColumnSpacing = 4,
             Margin = new Thickness(8, 0, 8, 4),
         };
-        Grid.SetColumn(_appPickerModeIncludeBtn, 0);
-        Grid.SetColumn(_appPickerModeExcludeBtn, 1);
-        modeRow.Children.Add(_appPickerModeIncludeBtn);
-        modeRow.Children.Add(_appPickerModeExcludeBtn);
         _appPickerModeHint = new TextBlock
         {
             FontSize = UiScale.Fs(9),
@@ -555,14 +529,12 @@ public partial class AndroidApp
 
         var togglesRow = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
             ColumnSpacing = 8,
             Margin = new Thickness(8, 4, 8, 4),
+            Children = { _appPickerSystemToggle, _appPickerShowingCount },
         };
-        Grid.SetColumn(_appPickerSystemToggle, 0);
-        Grid.SetColumn(_appPickerShowingCount, 2);
-        togglesRow.Children.Add(_appPickerSystemToggle);
-        togglesRow.Children.Add(_appPickerShowingCount);
+        Grid.SetColumn(_appPickerShowingCount, 1);
 
         _appPickerList = new ListBox
         {
@@ -587,21 +559,29 @@ public partial class AndroidApp
         _appPickerSaveBtn.BindToken(Avalonia.Controls.Button.ForegroundProperty, "AccentOnSolidBrush");
         _appPickerSaveBtn.Click += OnAppPickerSaveClicked;
 
-        var dock = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(filterRow, Dock.Top);
-        DockPanel.SetDock(_appPickerModeLabel!, Dock.Top);
-        DockPanel.SetDock(modeRow, Dock.Top);
-        DockPanel.SetDock(_appPickerModeHint!, Dock.Top);
-        DockPanel.SetDock(togglesRow, Dock.Top);
-        DockPanel.SetDock(_appPickerSaveBtn!, Dock.Bottom);
-        dock.Children.Add(filterRow);
-        dock.Children.Add(_appPickerModeLabel!);
-        dock.Children.Add(modeRow);
-        dock.Children.Add(_appPickerModeHint!);
-        dock.Children.Add(togglesRow);
-        dock.Children.Add(_appPickerSaveBtn!);
-        dock.Children.Add(_appPickerList!);
-        return dock;
+        // A large font, a long policy hint or extra categories must not consume
+        // the list viewport. Keep the list virtualized and the save action pinned.
+        var options = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Children = { chipWrapHost, addCategoryRow, filterRow, _appPickerModeLabel,
+                             modeRow, _appPickerModeHint, togglesRow },
+            },
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Focusable = true,
+        };
+        AttachTouchScrolling(options);
+        Grid.SetRow(_appPickerList, 1);
+        Grid.SetRow(_appPickerSaveBtn, 2);
+        var body = new Grid
+        {
+            RowDefinitions = new RowDefinitions("4*,5*,Auto"),
+            Children = { options, _appPickerList, _appPickerSaveBtn },
+        };
+        body.BindToken(Grid.BackgroundProperty, "SurfaceAppBrush");
+        return body;
     }
 
     private void RebuildAppCategorySidebar()

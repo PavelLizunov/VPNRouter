@@ -81,10 +81,14 @@
                      Foreground="{DynamicResource TextMutedBrush}"
                      TextTrimming="CharacterEllipsis"
                      VerticalAlignment="Center"/>
-          <ComboBox Grid.Column="1" ItemsSource="{Binding ConnectionIntentChoices}"
-                    SelectedIndex="{Binding ConnectionIntentIndex}"
-                    FontSize="11"
-                    Padding="8,5"/>
+          <ComboBox Grid.Column="1" Name="ConnectionIntent" ItemsSource="{Binding ConnectionIntentChoices}"
+                    SelectedIndex="{Binding ConnectionIntentIndex, Mode=TwoWay}" FontSize="11" Padding="8,5">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ConnectionIntentChoice">
+                <TextBlock Text="{Binding Label}"/>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
         </Grid>
       </StackPanel>
     </StackPanel>

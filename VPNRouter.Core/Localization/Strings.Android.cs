@@ -18,6 +18,11 @@ public static partial class Strings
     internal static string AndroidInvalidSubscriptionUrl => Ru
         ? "Вставьте ссылку на подписку, которая начинается с https:// или http://."
         : "Enter a subscription link starting with https:// or http://.";
+    internal static string AndroidLinkExample => Ru ? "vless://… или https://…" : "vless://… or https://…";
+    internal static string AndroidServerLinkExample => "vless://…  hy2://…  awg://…";
+    internal static string AndroidSubscriptionSummaryHint => Ru
+        ? "Число серверов, адрес сайта и время последнего обновления."
+        : "Server count, host and last refresh time.";
 
     internal static string AndroidHomeDisconnecting => Ru ? "Отключение…" : "Disconnecting…";
     internal static string AndroidSubscriptionsOff => Ru ? "Нет активных подписок" : "No active subscriptions";
@@ -59,6 +64,7 @@ public static partial class Strings
         ? "Настройки, тема, язык и диагностика"
         : "Settings, theme, language and diagnostics";
     internal static string AndroidUnnamedSubscription => Ru ? "Подписка без названия" : "Unnamed subscription";
+    internal static string AndroidChooseServer => Ru ? "Выберите сервер" : "Choose a server";
     internal static string AndroidAssistantScope => Ru
         ? "Попросите открыть настройки или подключить VPN."
         : "Ask to open settings or connect the VPN.";
@@ -194,9 +200,7 @@ public static partial class Strings
         ? "Вставьте полный JSON-конфиг sing-box (например Hysteria2 + obfs, цепочки DNS, несколько outbounds). Перед сохранением нажмите «Проверить»."
         : "Paste a full sing-box JSON config (e.g. Hysteria2 + obfs, DNS chains, multiple outbounds). Tap «Validate» before saving.";
 
-    public static string CcCustomWatermark => Ru
-        ? "{ \"log\": {…}, \"dns\": {…}, \"inbounds\": […], \"outbounds\": […], \"route\": {…} }"
-        : "{ \"log\": {…}, \"dns\": {…}, \"inbounds\": […], \"outbounds\": […], \"route\": {…} }";
+    public static string CcCustomWatermark => "{ \"outbounds\": […] }";
 
     public static string CcValidateButton => Ru ? "Проверить" : "Validate";
 
@@ -226,9 +230,25 @@ public static partial class Strings
         ? "Сохранено. Нажмите «Подключить»."
         : "Saved. Tap Connect.";
 
+    internal static string AndroidQuickAddDuplicate => Ru
+        ? "Эта ссылка уже сохранена."
+        : "This link is already saved.";
+
+    internal static string AndroidQuickAddDisabled => Ru
+        ? "Список отключён. Включите его в разделе «Подписки»."
+        : "This list is disabled. Enable it in Subscriptions.";
+
+    internal static string AndroidQuickAddConflict => Ru
+        ? "Идентификатор узла уже занят другим сервером."
+        : "Another server already uses this outbound ID.";
+
+    internal static string AndroidQuickAddPending => Ru
+        ? "Подписка сохранена. Загрузить серверы не удалось. Попробуйте обновить список позже."
+        : "Subscription saved. Could not load servers. Try refreshing the list later.";
+
     public static string CcSaveStatusInvalid => Ru
-        ? "JSON некорректен — сохраняю как есть, но sing-box может его отвергнуть."
-        : "JSON is invalid — saving as-is, but sing-box may reject it.";
+        ? "Ошибка в JSON. Настройки не изменены."
+        : "Invalid JSON. Your settings are unchanged.";
 
     public static string AutostartZapretNotPorted => Ru
         ? "Zapret пока не портирован на Android"
@@ -343,11 +363,11 @@ public static partial class Strings
 
     public static string AndroidToolsCheckLeak => Ru ? "Проверить IP-утечку" : "Check IP leak";
 
-    public static string AdvServersSubTabServers => Ru ? "Серверы" : "Servers";
+    public static string AdvServersSubTabServers => Ru ? "Список серверов" : "Server list";
 
     public static string AdvServersSubTabCustomJson => Ru ? "Свой конфиг (JSON)" : "Custom Config (JSON)";
 
-    public static string AdvServersTestAll => Ru ? "Тест все" : "Test all";
+    public static string AdvServersTestAll => Ru ? "Проверить все" : "Test all";
 
     public static string AdvServersDeepVerify => Ru ? "Глубокая проверка" : "Deep verify";
 
@@ -364,8 +384,8 @@ public static partial class Strings
     public static string AdvSubscribeUrlLabel => Ru ? "URL подписки" : "Subscription URL";
 
     public static string AdvServersCustomJsonExplainer => Ru
-        ? "Свой sing-box JSON для нестандартных протоколов (Hysteria2, TUIC, Reality+gRPC и т.п.). Вставь конфиг ниже и сохрани — VPNRouter подменит routing рулы автоматически."
-        : "Custom sing-box JSON for non-standard protocols (Hysteria2, TUIC, Reality+gRPC, etc.). Paste a config below and save — VPNRouter injects the routing rules automatically.";
+        ? "Вставьте конфигурацию sing-box в формате JSON. VPNRouter добавит правила маршрутизации автоматически."
+        : "Paste a sing-box configuration in JSON format. VPNRouter will add the routing rules automatically.";
 
     public static string AdvServersDeepVerifyAndroidNote => Ru
         ? "На Android Deep verify эквивалентен расширенному TCP+TLS пробу — отдельный sing-box процесс из приложения недоступен."

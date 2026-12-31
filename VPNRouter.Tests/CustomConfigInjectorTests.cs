@@ -118,6 +118,33 @@ public class CustomConfigInjectorTests
         Assert.Contains(errors, e => e.Contains("Invalid JSON"));
     }
 
+    [Theory]
+    [InlineData("""{"outbounds":[{}]}""")]
+    [InlineData("""{"outbounds":[null]}""")]
+    [InlineData("""{"outbounds":["vless"]}""")]
+    [InlineData("""{"outbounds":[{"type":" "}]}""")]
+    [InlineData("""{"outbounds":[{"type":3}]}""")]
+    [InlineData("""{"outbounds":[{"type":"vless","tag":13}]}""")]
+    [InlineData("""{"outbounds":[{"type":"vless","type":"trojan"}]}""")]
+    [InlineData("""{"outbounds":[{"type":"vless","transport":false}]}""")]
+    [InlineData("""{"outbounds":[{"type":"vless"}],"endpoints":[{}]}""")]
+    [InlineData("""{"outbounds":[{"type":"vless"}],"endpoints":"bad"}""")]
+    [InlineData("""{"outbounds":{},"endpoints":[{"type":"wireguard"}]}""")]
+    [InlineData("""{"outbounds":[{"type":"vless","tag":"x"}],"endpoints":[{"type":"wireguard","tag":"x"}]}""")]
+    public void Validate_MalformedRouteReturnsErrorsWithoutThrowing(string json)
+    {
+        var result = CustomConfigInjector.Validate(json);
+        Assert.False(result.IsValid);
+        Assert.NotEmpty(result.Errors);
+    }
+
+    [Fact]
+    public void Validate_StandaloneWireGuardEndpointIsAValidRoute()
+    {
+        var result = CustomConfigInjector.Validate("""{"endpoints":[{"type":"wireguard","tag":"wg"}]}""");
+        Assert.True(result.IsValid, string.Join("; ", result.Errors));
+    }
+
     [Fact]
     public void Validate_NoOutbounds_Fails()
     {

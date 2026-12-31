@@ -484,6 +484,19 @@
                           </Grid>
                         </ToggleButton>
 
+                        <Button Name="RefreshEmptySubscription" Classes="outline"
+                                IsVisible="{Binding SmpShowSubscriptionRefresh}"
+                                Command="{Binding RefreshAllSubscriptionsCommand}"
+                                Content="{Binding L_SmpRefreshSubscriptions}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                Margin="12,0,12,10" Padding="8,6">
+                            <Button.IsEnabled>
+                                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                    <Binding Path="SmpCanRefreshSubscriptions"/>
+                                    <Binding Path="!SmpSubscriptionsRefreshing"/>
+                                </MultiBinding>
+                            </Button.IsEnabled>
+                        </Button>
                         <pages:SubscriptionServerPicker Name="SimplePicker" Margin="12,0,12,6"
                                                         IsVisible="False"/>
 

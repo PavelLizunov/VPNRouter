@@ -91,8 +91,11 @@
     <Compile Include="..\VPNRouter.Android\AndroidReportConsent.cs" Link="Linked\AndroidReportConsent.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeSources.cs" Link="Linked\AndroidSimpleHomeSources.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidMenuPopup.cs" Link="Linked\AndroidMenuPopup.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidActionPair.cs" Link="Linked\AndroidActionPair.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidTextScale.cs" Link="Linked\AndroidTextScale.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidServerPickerList.cs" Link="Linked\AndroidServerPickerList.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSubscriptionRefresh.cs" Link="Linked\AndroidSubscriptionRefresh.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidQuickAdd.cs" Link="Linked\AndroidQuickAdd.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidServerProbeBatch.cs" Link="Linked\AndroidServerProbeBatch.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSettingsApply.cs" Link="Linked\AndroidSettingsApply.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidExternalControl.cs" Link="Linked\AndroidExternalControl.cs" />

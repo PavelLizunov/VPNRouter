@@ -31,7 +31,6 @@ public partial class AndroidApp
     private string _srvSubTab = "servers";
     private Avalonia.Controls.Button? _srvSubTabServersBtn;
     private Avalonia.Controls.Button? _srvSubTabCustomJsonBtn;
-    private StackPanel? _srvSubTabRow;
     private DockPanel? _srvServersSubPanel;
     private StackPanel? _srvCustomJsonSubPanel;
     private Border? _srvFooterActionsRow;
@@ -63,7 +62,7 @@ public partial class AndroidApp
 
     private Control BuildServersTabContent()
     {
-        _srvSubTabRow = BuildServersSubTabBar();
+        var subTabRow = BuildServersSubTabBar();
 
         _srvServersSubPanel = BuildServersListSubPanel();
 
@@ -76,9 +75,9 @@ public partial class AndroidApp
         contentHost.Children.Add(_srvCustomJsonSubPanel);
 
         var dock = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(_srvSubTabRow, Dock.Top);
+        DockPanel.SetDock(subTabRow, Dock.Top);
         DockPanel.SetDock(_srvFooterActionsRow, Dock.Bottom);
-        dock.Children.Add(_srvSubTabRow);
+        dock.Children.Add(subTabRow);
         dock.Children.Add(_srvFooterActionsRow);
         dock.Children.Add(contentHost);
 
@@ -91,10 +90,12 @@ public partial class AndroidApp
         };
     }
 
-    private StackPanel BuildServersSubTabBar()
+    private WrapPanel BuildServersSubTabBar()
     {
         _srvSubTabServersBtn = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = Localization.AdvServersSubTabServers,
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.SemiBold,
@@ -106,6 +107,8 @@ public partial class AndroidApp
 
         _srvSubTabCustomJsonBtn = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = Localization.AdvServersSubTabCustomJson,
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.SemiBold,
@@ -115,14 +118,7 @@ public partial class AndroidApp
         };
         _srvSubTabCustomJsonBtn.Click += (_, _) => SetServersSubTab("custom");
 
-        var row = new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 4,
-            Margin = new Thickness(6, 4, 6, 4),
-            Children = { _srvSubTabServersBtn, _srvSubTabCustomJsonBtn },
-        };
-        return row;
+        return AndroidActionLayout.Wrap(4, new Thickness(6, 4), _srvSubTabServersBtn, _srvSubTabCustomJsonBtn);
     }
 
     private DockPanel BuildServersListSubPanel()
@@ -140,6 +136,8 @@ public partial class AndroidApp
 
         _srvSortToggle = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = SortToggleContent(false),
             FontSize = UiScale.Fs(10),
             Padding = new Thickness(8, 5),
@@ -193,7 +191,7 @@ public partial class AndroidApp
         ToolTip.SetTip(_srvColPing, Localization.ColPingTooltip);
         var headerGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("14,*,Auto,40"),
+            ColumnDefinitions = new ColumnDefinitions("14,*,Auto,48"),
             ColumnSpacing = 8,
             Margin = new Thickness(8, 2, 8, 4),
         };
@@ -278,6 +276,7 @@ public partial class AndroidApp
             AcceptsTab = true,
             TextWrapping = TextWrapping.NoWrap,
             MinHeight = 200,
+            MaxHeight = 360,
             Padding = new Thickness(8, 6),
             Background = GetBrush("SurfaceSunkenBrush"),
             BorderBrush = GetBrush("BorderSubtleBrush"),
@@ -287,6 +286,8 @@ public partial class AndroidApp
 
         _srvCustomJsonValidateBtn = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = Localization.CcValidateButton,
             FontSize = UiScale.Fs(11),
             Padding = new Thickness(12, 6),
@@ -300,6 +301,8 @@ public partial class AndroidApp
 
         _srvCustomJsonSaveBtn = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = Localization.CcSaveButton,
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.SemiBold,
@@ -313,6 +316,8 @@ public partial class AndroidApp
 
         _srvCustomJsonClearBtn = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Content = Localization.CcClearButton,
             FontSize = UiScale.Fs(11),
             Padding = new Thickness(12, 6),
@@ -324,13 +329,8 @@ public partial class AndroidApp
         };
         _srvCustomJsonClearBtn.Click += OnSrvCustomJsonClearClicked;
 
-        var btnRow = new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 8,
-            Margin = new Thickness(0, 8, 0, 0),
-            Children = { _srvCustomJsonValidateBtn, _srvCustomJsonSaveBtn, _srvCustomJsonClearBtn },
-        };
+        var btnRow = AndroidActionLayout.Wrap(8, new Thickness(0, 8, 0, 0),
+            _srvCustomJsonValidateBtn, _srvCustomJsonSaveBtn, _srvCustomJsonClearBtn);
 
         _srvCustomJsonStatus = new TextBlock
         {
@@ -361,7 +361,7 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(10),
             FontWeight = FontWeight.SemiBold,
             Padding = new Thickness(12, 6),
-            MinHeight = 44,
+            MinHeight = 48,
             VerticalContentAlignment = VerticalAlignment.Center,
             Background = GetBrush("AccentBgMutedBrush"),
             Foreground = GetBrush("AccentFgBrush"),
@@ -377,7 +377,7 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(10),
             FontWeight = FontWeight.SemiBold,
             Padding = new Thickness(12, 6),
-            MinHeight = 44,
+            MinHeight = 48,
             VerticalContentAlignment = VerticalAlignment.Center,
             Background = GetBrush("AccentBgMutedBrush"),
             Foreground = GetBrush("AccentFgBrush"),
@@ -391,7 +391,7 @@ public partial class AndroidApp
         {
             Watermark = Localization.WmVlessUri,
             FontSize = UiScale.Fs(12),
-            MinHeight = 44,
+            MinHeight = 48,
             Padding = new Thickness(10, 8),
             VerticalContentAlignment = VerticalAlignment.Center,
             AcceptsReturn = false,
@@ -435,12 +435,7 @@ public partial class AndroidApp
         };
         _srvAddBtn.Click += (_, _) => OnSrvAddClicked();
 
-        var actionTopRow = new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 6,
-            Children = { _srvTestAllBtn, _srvDeepVerifyBtn },
-        };
+        var actionTopRow = AndroidActionLayout.Wrap(6, default, _srvTestAllBtn, _srvDeepVerifyBtn);
         // The address gets a full-width row of its own (a narrow field next to two buttons could not hold a link),
         // then Remove and Add side by side.
         var actionButtons = new Grid
@@ -482,6 +477,9 @@ public partial class AndroidApp
         _srvSubTab = sub;
         ApplyServersSubTabVisuals();
         if (sub == "custom") ReseedCustomJsonSubPanel();
+        SizeAdvTabPages();
+        if (_advShellTabContent.TryGetValue(AdvancedTab.Servers, out var page) && page is ScrollViewer scroll)
+            scroll.ScrollToHome();
     }
 
     private void ApplyServersSubTabVisuals()
@@ -508,11 +506,21 @@ public partial class AndroidApp
         }
     }
 
+    private void RevealCustomJsonStatus()
+    {
+        if (_srvCustomJsonStatus is not { } status) return;
+        status.IsVisible = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (status.IsEffectivelyVisible) status.BringIntoView();
+        }, DispatcherPriority.Background);
+    }
+
     private void OnSrvCustomJsonValidateClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_srvCustomJsonInput is null || _srvCustomJsonStatus is null) return;
         var raw = (_srvCustomJsonInput.Text ?? string.Empty).Trim();
-        _srvCustomJsonStatus.IsVisible = true;
+        RevealCustomJsonStatus();
 
         if (string.IsNullOrEmpty(raw))
         {
@@ -551,7 +559,7 @@ public partial class AndroidApp
     {
         if (_srvCustomJsonInput is null || _srvCustomJsonStatus is null) return;
         var raw = (_srvCustomJsonInput.Text ?? string.Empty).Trim();
-        _srvCustomJsonStatus.IsVisible = true;
+        RevealCustomJsonStatus();
 
         if (string.IsNullOrEmpty(raw))
         {
@@ -561,7 +569,14 @@ public partial class AndroidApp
             return;
         }
 
-        var (isValid, errors) = VPNRouter.Core.Services.CustomConfigInjector.Validate(raw);
+        var (isValid, _) = VPNRouter.Core.Services.CustomConfigInjector.Validate(raw);
+        if (!isValid)
+        {
+            _srvCustomJsonStatus.Text = Localization.CcSaveStatusInvalid;
+            _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
+            SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
+            return;
+        }
         try { AndroidStorage.SaveCustomProfile(raw); }
         catch (Exception)
         {
@@ -573,15 +588,6 @@ public partial class AndroidApp
         RefreshConfigModeUiFromStorage();
         UpdateConfigSummary();
 
-        if (!isValid)
-        {
-            _srvCustomJsonStatus.Text = string.Format(
-                Localization.CcSaveStatusInvalid + " ({0})",
-                string.Join("; ", errors));
-            _srvCustomJsonStatus.Foreground = GetBrush("WarningFgBrush");
-            SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleAlert);
-            return;
-        }
         _srvCustomJsonStatus.Text = Localization.CcSaveStatusOk;
         _srvCustomJsonStatus.Foreground = GetBrush("SuccessFgBrush");
         SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleCheck);
@@ -593,7 +599,7 @@ public partial class AndroidApp
         {
             if (_srvCustomJsonStatus is not null)
             {
-                _srvCustomJsonStatus.IsVisible = true;
+                RevealCustomJsonStatus();
                 _srvCustomJsonStatus.Text = VPNRouter.Core.Localization.Strings.AndroidProfileSaveFailed;
                 _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
                 SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
@@ -876,8 +882,8 @@ public partial class AndroidApp
         var testBtn = new Avalonia.Controls.Button
         {
             Content = IconContent(UiIcons.RefreshCw, 18),
-            Width = 44,
-            Height = 44,
+            Width = 48,
+            Height = 48,
             Padding = new Thickness(0),
             MinHeight = 0,
             HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -906,7 +912,7 @@ public partial class AndroidApp
         {
             Content = rowContent,
             Padding = new Thickness(0),
-            MinHeight = 44,
+            MinHeight = 48,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -916,7 +922,7 @@ public partial class AndroidApp
         Control rowAction;
         if (selectBtn is not null)
         {
-            AutomationProperties.SetName(selectBtn, $"{displayName} · {source.Name}");
+            AutomationProperties.SetName(selectBtn, $"{displayName} · {SubscriptionDisplayName(source)}");
             ToolTip.SetTip(selectBtn, Localization.SrvTipSelectServer);
             selectBtn.Click += (_, _) => ApplyServerSelection(source, srv);
             rowAction = selectBtn;
@@ -937,7 +943,7 @@ public partial class AndroidApp
         Grid.SetColumn(testBtn, 1);
         var grid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,44"),
+            ColumnDefinitions = new ColumnDefinitions("*,48"),
             ColumnSpacing = 8,
             Children = { rowAction, testBtn },
         };

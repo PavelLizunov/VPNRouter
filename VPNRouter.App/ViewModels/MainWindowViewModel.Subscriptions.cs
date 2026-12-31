@@ -356,6 +356,13 @@ public partial class MainWindowViewModel
             StatusText = SmpErrorText = Core.Localization.Strings.UnsupportedServerOption(rejectedOption);
 
         var selectableAfter = SmpSelectableServerCount;
+        if (succeededCount == targets.Count && selectableAfter > 0 && rejectedOption == null)
+        {
+            if (Core.Localization.Strings.IsEmptySubscriptionMessage(SmpErrorText))
+                SmpErrorText = string.Empty;
+            if (Core.Localization.Strings.IsEmptySubscriptionMessage(StatusText))
+                StatusText = Strings.SyncComplete(selectableAfter);
+        }
         var routeChanged = sameSelection && previousRoute != null && previousRoute != SelectedSubscriptionRoute();
         var willReconnect = routeChanged && !MissingManualSubscriptionServer && !_deferSubscriptionRefreshApply &&
             generation == _connectionGeneration && IsConnected && IsSubscribeConfig(_settings.App.ConfigMode) &&

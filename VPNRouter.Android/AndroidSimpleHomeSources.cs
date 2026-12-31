@@ -6,6 +6,7 @@ namespace VPNRouter.Android;
 
 internal sealed record AndroidSimpleHomeSources(
     string Mode,
+    bool EmptyCustomProfile,
     bool HasSubscription,
     VlessServerEntry? Server,
     AndroidSubscriptionRefresh.FeedRow? Selected,
@@ -39,7 +40,8 @@ internal sealed record AndroidSimpleHomeSources(
         var rows = AndroidSubscriptionRefresh.EnabledFeedExits(feeds)
             .Where(row => !string.IsNullOrWhiteSpace(row.Row.Server)).ToArray();
         var eligible = feeds.Where(IsAssistantEligible).ToArray();
-        return new(mode, hasSubscription || (mode == "subscribe" && server == null), server, selected,
+        var emptyCustom = mode == "custom" && string.IsNullOrWhiteSpace(read(AndroidSubscriptionRefresh.CustomJson));
+        return new(mode, emptyCustom, hasSubscription || (mode == "subscribe" && server == null), server, selected,
             autoPickSelected, autoPickedServer, rows,
             feeds.Any(feed => feed is { Enabled: true } && !string.IsNullOrWhiteSpace(feed.Url)),
             feeds.Count(feed => feed is { Enabled: false } && !string.IsNullOrWhiteSpace(feed.Url)),

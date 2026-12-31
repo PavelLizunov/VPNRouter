@@ -17,6 +17,26 @@ public class FreeConfigsApplyGateTests
 {
     private static ILogger SilentLogger => new LoggerConfiguration().CreateLogger();
 
+    [AvaloniaFact]
+    public async Task MissingConsentOwnerCannotApproveAFirstConnection()
+    {
+        var store = new InMemorySettingsStore();
+        using var logger = new LoggerConfiguration().CreateLogger();
+        using var vm = new MainWindowViewModel(store, logger, new FakeUpdateSource());
+        var attempted = false;
+        var applied = await vm.ApplyFreeConfigAsync(new FreeConfigEntry
+        {
+            Status = FreeConfigStatus.Verified, Host = "192.0.2.41", Port = 443,
+        }, (_, _, _, _) =>
+        {
+            attempted = true;
+            return Task.FromResult(true);
+        });
+        Assert.False(applied);
+        Assert.False(attempted);
+        Assert.False(store.Load(AppPaths.ConfigYamlPath).App.FreeConfigSecurityWarningAcked);
+    }
+
     private static FreeConfigsPageViewModel MakeVm(out bool[] applyCalledBox)
     {
         var called = new bool[1];

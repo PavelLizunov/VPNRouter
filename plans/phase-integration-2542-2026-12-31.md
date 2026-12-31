@@ -48,18 +48,23 @@ package. Fail closed on unsafe ownership, links and capability errors.
 
 ## Verification
 
-1. Build - pending the Release solution on a preflighted worker.
-2. Tests - pending focused cases, full suite and exact revision CI.
-3. Documentation - pending final PR disposition and release evidence.
-4. Review - independent review and source verification in progress.
-5. UI - pending isolated captures, fixed WINBRAT and post-ship checks.
-6. Characterization - no mechanical split. Compare Windows rule enumeration
-   with the accepted implementation and check cleanup.
+1. Build - Release solution on WINBRAT and Android packages in CI passed
+   on the reviewed heads below. Repeat the full gate on accepted main.
+2. Tests - focused and full results below. Recheck the final UI changes.
+3. Documentation - record the new Android and Linux flows and release evidence.
+4. Review - independent findings on the first integration were addressed.
+   The lead owns the subsequent UI review. No independent sign-off is
+   claimed for the final revision.
+5. UI - isolated desktop captures and a dedicated Android emulator are
+   covered below. Check the published Windows build on WINBRAT.
+6. Characterization - no mechanical split. Rule enumeration was measured
+   against the accepted baseline and resource cleanup checked.
 
 ## Outcome
 
-Base CI passed all 15 checks. The release ledger had no open P0/P1 entries.
-The last public stable is v2.54.1. No new release has been prepared yet.
+Base CI passed all 15 checks. PR #900 merged after 19 green checks.
+PR #901 covers the remaining desktop and Android flows. The last public
+stable before this work was v2.54.1. Publication evidence follows verification.
 
 ## Integration review
 
@@ -206,3 +211,273 @@ keeping an obsolete boot time across clock changes, classify a confirmed
 exit before reading a reused PID, and keep an unreadable live orphan
 out of the free state. Closed the incompatible dependency update #808
 after confirming the Avalonia 12.2.2 host's upper version bound.
+
+### Accepted integration and next UI checks
+
+PR #900 merged into main at 7b2b9a99a2ba5f2bb160bd3ee7008c919b614088.
+The full head 5ade660b passed all 19 checks. Run 52978547497 passed
+6,346 general, six isolated and eight screenshot cases and the real
+apphost signal fixture. The accepted history includes #899. The API 36
+lab also reproduced a saved malformed custom configuration and a missing
+Applications list with 320 dp width and double-size text.
+
+Continue on dsh/ui-2542-20261231 from that accepted commit. Use the same
+why, scope, verification and recovery requirements above. Resolve the
+December 29 reports with synthetic interaction tests, real Android input
+on the isolated emulator, and an exact revision Windows build and suite.
+Protect a stationary pointer when results change, retain a keyboard path,
+support the available work area, and preserve selection and refresh state
+across language changes. Require explicit public proxy consent even if
+the window is unavailable. Keep Android Back local to an open sheet, keep
+the draft on cancellation, distinguish saving from connecting and reject
+invalid replacement profiles. Verify cold font cache handling in a Linux
+package job. Review the follow-up locally without additional delegation.
+Treat untested hardware, spoken feedback and real screen changes separately
+from verified code and lab behavior. Append actual results before release.
+
+### Desktop implementation
+
+Accepted main passed all 14 checks. Added a press/release guard on the
+persistent subscription control. Both the grouped and filtered lists need
+a real click after a swap, with and without subsequent mouse movement.
+The choice list keeps item identity across localization, and a successful
+nonempty refresh retires only the specific empty-feed error. The public
+proxy dialog now refuses a missing owner, dismissal and Escape. Added
+work area constraints with negative coordinates, frame size and scale,
+a short-window fallback and checks for accessible scroll regions.
+
+The December report showed mixed system and bundled HarfBuzz calls.
+The bundled library has a dynamically resolved shape plan call. On Linux
+x64, bind its own symbols locally first. Simulate a preloaded system copy
+and a private cold font cache, verify the specific runtime binding and
+require a visible X11 window. Repeat on the installed Debian package.
+Changed AXAML, workflow YAML, shell syntax and whitespace checks passed.
+
+At 3adddd2a the new consent test attempted to dispose an ILogger
+interface. Linux and Windows reported CS1674 in the same fixture.
+Use a concrete logger and repeat both builds before further changes.
+
+At d512921a Linux passed the cold font and system binding check, the
+general suite and 15 of 17 desktop interactions. The two public page
+fixtures expected results from an empty list. Exercise both the empty
+state and a synthetic result under an isolated data root. At 380 by
+520 the region switch was visible but the empty hint was clipped.
+
+WINBRAT used eight CPUs, SDK 10.0.404, no concurrent jobs and an
+interactive session. Build, combined focus and isolated picker checks
+respectively used 4/1/0 percent CPU, 8,699/8,768/9,067 MiB free RAM,
+0/0/239 MiB swap used and 13.4/12.1/12.1 GiB free disk. Release built
+without errors. Of 174 focused cases 171 passed. Besides the two empty
+fixtures, the grouped stationary press selected a replacement once.
+All four picker cases passed alone. Use physical pixels and retain hover
+through temporary visual removal, then repeat combined scenarios.
+
+WINBRAT checked out 4cd26489. Its Release log confirmed zero errors
+after a transport interruption. Two consecutive runs passed all 174
+focused tests, including the combined picker and consent cases. Preflight
+for the build and repeats on eight CPUs, SDK 10.0.404, no concurrent
+jobs: load 2/0/0 percent, available RAM 9,252/9,233/9,235 MiB, swap used
+427 MiB, disk 12.0/10.7/10.7 GiB. Inspected both public states, warning
+actions, Reports, Home and the last wizard step. The worker was cleaned
+and released. Linux 52983891365 failed the new hard-coded font height
+for both languages. Compare actual glyph layout to available bounds, as
+in the existing Simple tests, and retain isolated captures on failure.
+
+At 2b9dda13 all 16 checks passed. Run 52984760723 reported 6,350
+general and six isolated passes, 135 unexecuted tests and all 17
+desktop captures. Inspected both Russian public layouts, the short
+warning and Reports. The X11 launch with a cold font cache and a
+preloaded distribution HarfBuzz resolved the shaping symbol from the
+shipped implementation. This models the Arch report on Ubuntu. A
+physical display handoff and a native Arch session remain untested.
+
+The integration preserved #899 through #900. Accepted portions of
+#714, #715, #872, #877 and #894 are on main. Closed superseded #768,
+#778, #870 and #874, and the incompatible xUnit 4 proposal #808.
+Keep #816 and #817 together on the separate Business track. #729
+still needs its external runtime, routing and reconciliation with
+the current Zapret implementation. Retain the compatible installer
+work in Standard.
+
+## Android interaction follow-up
+
+Reproduced Back leaving Reports in both languages on the API 36
+x86_64 lab using 735918c8. Denying the camera lost the Quick Add
+draft. Invalid JSON could replace a saved configuration. At 320 dp
+and 200 percent system text both routing choices truncated, the
+application picker lost its list and the Add action clipped. The
+status action retained English after a Russian switch.
+
+Exercise save-only registration and selection, validation before
+writing, language, large text, narrow portrait, landscape, camera
+denial and one-layer Back. Preserve existing explicit Connect and
+direct QR actions. On failure retain the editable input and previous
+selection. Use only disposable data on the lab and restore the
+display settings afterwards. Recheck the application menu from #900.
+
+Quick Add validates links and relay pairs, then edits registrations
+under the existing preference lock. It never requests VPN consent or
+replaces an active choice. An initial manual exit stays pinned and
+skips provider refresh. Disabled and duplicate sources are unchanged.
+The camera now fills the editor only on a valid result. Dismissing a
+camera request leaves the editor open. Invalid custom JSON fails before
+profile persistence, including malformed entries and duplicate tags.
+
+The Applications list and options have separate scroll ranges. Paired
+actions reflow when their measured labels no longer fit. The update
+offer is inside Home content and the activity handles Android Back.
+Reapply local type sizes in place to keep typed input across live changes.
+Added linked registration and layout tests, relay coverage, and JSON
+shape fixtures. Local checks covered the diff, XML, scripts and installer
+digests. The APK, on-device scenarios and remote suites are pending.
+
+Run 52987330667 on 75d2d4ba stopped before compilation. Its existing
+assistant lifecycle assertion still required logical Escape, which on
+Android also means system Back. Keep the existing activity assertion
+and require physical Escape for a keyboard dismissal. Check Reports,
+Quick Add and the assistant through the device where available.
+
+WINBRAT used eight CPUs, SDK 10.0.404 and no concurrent jobs at
+75d2d4ba. For the Release build and the combined UI, Android storage,
+layout, custom config and relay tests the load was 1/1 percent, free
+RAM 8,771/8,735 MiB, swap used zero and disk 13.4/12.1 GiB. The build
+finished with 512 warnings and no errors. All 516 focused cases passed.
+
+For the full Windows run at 75d2d4ba load was 1 percent, RAM 8,841 MiB
+free, swap 54 MiB used, disk 12.1 GiB free, no other jobs and the same
+SDK. SSH terminated with 143. The worker's completed test log recorded a
+successful run of 6,634 cases, 6,576 passed, 58 skipped and zero failed.
+No test process remained. Removed this checkout and released lease 534.
+All 18 checks passed on b9c43fb1 after a GitHub-hosted macos-15 queue
+timeout in run 52988119634 and a successful repeat of that job.
+
+### API 36 lab, initial result and remaining fixes
+
+The controller had 32 CPUs, load 8.77, free RAM 36,807 MiB, swap 157 MiB
+used, disk 316 GiB free and no dotnet process. Verified the CI archive
+from 52987330700 and matched the merge tree at 61640237 with 75d2d4ba.
+The x86_64 APK SHA-256 was
+058c80b0df2916b88d88345ef57aea40231d07d3af652b7623bbaad204f0eac4.
+Used a dedicated emulator with synthetic data. Changing CI debug keys
+required replacing the lab app. No user device was updated.
+
+Back closed just the current Reports sheet in English and Russian. Quick
+Add retained text after camera denial, live text size changes and rotation.
+The landscape sheet scrolled to its buttons. Both routing labels fit at
+large size and returned to a single row at normal size. The application
+list changed from 9 to 251 rows and back. Done retained the test selection
+across a tab switch. The menu scrolled independently and exposed switch
+labels in both languages. These checks used an attached hardware keyboard,
+without a physical camera, speech reader or production software keyboard.
+
+A malformed profile was rejected. An invalid outbound could not replace
+a saved SOCKS profile. Restored portrait, 420 dpi and the default text
+size. Two manual links survived restart. A duplicate was rejected and a
+failed subscription request left a saved row and an explicit retry message.
+After an explicit selection the chosen manual server survived these edits.
+No VPN consent was requested by Add.
+
+After clearing a sole custom profile the first added server was stored but
+Home still offered an empty profile. Cover both link types, retain a saved
+custom profile and never silently activate an old alternative on Clear.
+Check the normal-size screen again. Cover smaller sizes with layout tests.
+Allow the JSON actions to wrap, keep validation in view, constrain the
+footer status and disable the background during Quick Add. Show manual
+list counts without provider metadata. Manual update checks from Advanced
+must indicate where to find the offer without dismissing any open work.
+
+### Follow-up tests at 6f70a30c
+
+The Linux test archive in run 52991949585 matched its CI digest and
+the accepted changes under test (merge tree 1e6e5724). It recorded
+6,383 general and six isolated passes, 135 not executed and zero failures.
+All 17 desktop screenshot cases passed. Reviewed the empty and populated
+subscription layouts, public results, warning and Simple screen. All four
+first-link combinations, the existing route case and the three-width
+action layout passed.
+
+On WINBRAT lease 535 the eight CPUs had 5 percent load, free RAM 7,755
+MiB, no swap in use, no active jobs and 13.5 GiB free disk. The Release
+solution build used SDK 10.0.404 with 24 percent load, 8,691 MiB free
+RAM, 13.4 GiB free disk and no swap or other jobs. It passed with 512
+warnings and zero errors. Deferred the test at 100 percent CPU after
+the build. The new preflight reported 0 percent, free RAM 8,873 MiB,
+54 MiB swap used, 12.1 GiB free disk and no active jobs. All 721 focused
+tests passed. The checkout and test output were removed and the worker
+released.
+
+Rechecked the API 36 lab at 420 dpi, default font size and portrait.
+The controller had 32 CPUs, load 1.71, 41,161 MiB available RAM, 157 MiB
+swap used, 316 GiB free disk and no dotnet process. Verified the CI archive
+from 52991949653 at 1e6e5724 against the 6f70a30c tree. The x86_64 APK
+SHA-256 was 6be81c1245ff2791c9b41e99274d4ee24d8c494262f389afcfeff1f4373d4671.
+
+Invalid Save showed a localized error. Saving and then clearing the only
+custom profile disabled Connect. The first server added through Quick Add
+appeared immediately and survived relaunch. A new valid custom profile
+stayed selected while adding a second server. Clear then required an
+explicit choice among the saved routes. The second choice persisted through
+a restart, duplicate rejection and failed subscription refresh. The retry
+message was explicit. Home was disabled behind the sheet and focus returned
+to Add. The manual list showed the correct singular and plural counts in
+Russian. Manual update check from Advanced reported the current version.
+No fatal signal, unhandled exception, ANR or Back handling error was found.
+
+Follow up on the enabled accessibility ring when Connect is disabled,
+the duplicated name of an unnamed custom profile and the empty editor's
+long placeholder. Recheck the ring on a clean profile and after selecting
+a server. Preserve disconnect, access to the editor and QR input.
+
+The normal-size accessibility audit found a second enabled Home menu and
+Connect actions behind Advanced. Keep the active page independent from
+the hidden one and explicitly restore Home on Back or rebuild failure.
+The overview also identified a 26 dp connection button, 26 to 31 dp
+JSON controls, 40 to 44 dp Quick Add controls and two indistinguishable
+Delete actions. Increase the touch area for these actions. Use semantic
+buttons for named subscriptions and keep the labels available to assistive
+tools. Verify narrow layout separately from normal-size device input.
+
+With the real Gboard IME selected on the lab, typed a test draft on the
+on-screen keyboard. Both actions were visible above the keyboard. The
+first Back dismissed the keyboard and kept the sheet and text. Granted
+one-time virtual camera access, opened the scanner and cancelled. It
+returned to the draft with the same text. Invalid Add showed a localized
+message and allowed editing. No QR payload was captured.
+
+The macOS 15 hosted job for 6f70a30c expired twice without a runner.
+GitHub reported capacity constraints on both attempts. Retried only the
+unassigned job. All 18 checks passed without skips or tolerance on the
+third attempt. Use the same coverage for the final accessibility changes.
+
+## Android accessibility verification
+
+All 18 checks passed for 84557ee9. The emulator and Linux artifacts were
+bound to the same tree (merge ec108d5d). The Linux test records contain
+6,384 general and six isolated passes, 135 not executed. The 17 screenshot
+tests were separate. All 28 captures were available. Of those, 23 matched
+the prior captures byte for byte. Reviewed all five changed images in
+English and Russian, including the bottom of the public controls and the
+menu. No displaced controls were found.
+
+The Release x86_64 APK ran on the dedicated API 36 emulator at its original
+display and text size. On a clean profile both connection actions were
+disabled. Home disappeared from the accessible tree on Advanced. Switching
+English to Russian and switching to the dark theme kept the editor open.
+Back returned to Home. The JSON editor, Quick Add and the populated
+subscription page had zero reported accessibility issues in the tool,
+down from 17, four and 28 respectively. The audit estimates accessibility
+from the Android view tree. It does not exercise a live screen reader.
+
+The unnamed custom profile retained its selection after two manual saves
+and a failed feed refresh. Clearing it disabled both actions until an
+explicit selection. The two subscriptions had distinct actions. Cancelling
+an inline edit, opening the manual list and choosing the second server
+worked. The selection and both enabled connection actions survived restart.
+No tunnel was started on the emulator.
+
+One related empty-field problem remains on the ordinary Home screen.
+The protocol list produces a horizontal bar before the user types.
+Shorten the examples on Android while keeping every parser and the
+desktop labels intact. Also keep private subscription addresses out of
+the summary. Use the host and server count. Preserve the actual address
+in the editor and storage. Repeat the normal-size checks after the fix.

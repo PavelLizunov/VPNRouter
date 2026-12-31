@@ -538,7 +538,7 @@ public final class AndroidTunnelLifecycleTest {
 
     private static void assistantDraftStaysWithTheOwningFeed(Path root, String assistant) throws IOException {
         requireOrdered(assistant, "_homeAssistantClose.Click += (_, _) => CloseHomeAssistant();",
-                "e.Key != Key.Escape || !HandleHomeAssistantBack()");
+                "e.PhysicalKey != PhysicalKey.Escape || !HandleHomeAssistantBack()");
         String open = assistant.substring(assistant.indexOf("private void OpenHomeAssistant()"),
                 assistant.indexOf("private bool HandleHomeAssistantBack()"));
         requireOrdered(open, "RefreshHomeAssistantEligibility(AndroidStorage.ReadSimpleHomeSources());",

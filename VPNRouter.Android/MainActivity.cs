@@ -523,10 +523,17 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         base.OnPause();
     }
 
+    public override void OnConfigurationChanged(global::Android.Content.Res.Configuration newConfig)
+    {
+        base.OnConfigurationChanged(newConfig);
+        AndroidApp.RefreshTextScale();
+    }
+
     protected override void OnResume()
     {
         _isActivityPaused = false;
         base.OnResume();
+        AndroidApp.RefreshTextScale();
         LaunchRecovery.MarkResumed();
         AndroidApp.RefreshHomeAutostartOnResume();
         if (_consentGate.ClaimPending(ReferenceEquals(Instance, this) && !IsFinishing, AndroidStorage.IsCurrentUiCommand) is { } pending)

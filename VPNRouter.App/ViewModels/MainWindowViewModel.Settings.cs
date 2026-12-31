@@ -35,7 +35,7 @@ public partial class MainWindowViewModel
                 TunMtu,
                 IsSplitTunnel,
                 ApplySetupWizardSettings,
-                VPNRouter.Core.Services.HealthCheck.RunAll,
+                () => VPNRouter.Core.Services.HealthCheck.RunAll(firstLaunchAsInfo: true),
                 ExportDiagnosticsAsync);
             var dialog = new VPNRouter.App.Views.SetupWizardWindow(viewModel);
 

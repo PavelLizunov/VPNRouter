@@ -47,8 +47,8 @@ public partial class AndroidApp
     private Border? _advTabStripBorder;
     private bool _advNavCompact;
 
-    // A tab page is never laid out lower than this. Below it (landscape, small phones, an open keyboard) the page scrolls
-    // as a whole instead of squeezing its lists to nothing and drawing rows over each other.
+    // Give fixed-layout pages enough room to scroll as a whole on small screens.
+    // Subscriptions and Applications manage their own content height.
     private const double AdvMinPageHeight = 520;
     // Below this shell height (landscape) the navigation bar puts the label next to the icon and gets 20 dp lower.
     private const double AdvCompactNavBelow = 600;
@@ -125,7 +125,14 @@ public partial class AndroidApp
         if (h <= 0) return;
         foreach (var (tab, page) in _advShellTabContent)
             if (page is ScrollViewer { Content: Control content })
-                content.Height = tab == AdvancedTab.Subscribe ? double.NaN : Math.Max(h, AdvMinPageHeight);
+                content.Height = tab switch
+                {
+                    AdvancedTab.Subscribe => double.NaN,
+                    AdvancedTab.Servers when _srvSubTab == "custom" => double.NaN,
+                    // This page scrolls its options and its list separately, keeping Done in view.
+                    AdvancedTab.Applications => Math.Max(h, 220),
+                    _ => Math.Max(h, AdvMinPageHeight),
+                };
         // When the keyboard makes the page scroll, keep the field being typed into in view.
         var host = _advShellContentHost;
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -146,7 +153,7 @@ public partial class AndroidApp
 
     private static void StyleAdvShellTabLayout(Avalonia.Controls.Button btn, bool compact)
     {
-        btn.MinHeight = compact ? 44 : 56;
+        btn.MinHeight = compact ? 48 : 56;
         btn.Padding = compact ? new Thickness(2, 4) : new Thickness(2, 6);
         if (btn.Content is StackPanel stack)
         {
@@ -218,7 +225,8 @@ public partial class AndroidApp
         {
             Content = IconText(UiIcons.House, Localization.SmpHomeButton, 16),
             Padding = new Thickness(12, 8),
-            MinHeight = 40,
+            MinHeight = 48,
+            VerticalContentAlignment = VerticalAlignment.Center,
             FontSize = UiScale.Fs(12),
             FontWeight = FontWeight.Bold,
             BorderThickness = new Thickness(0),
@@ -234,8 +242,8 @@ public partial class AndroidApp
         _advKebabMenuBtn = new Avalonia.Controls.Button
         {
             Content = IconContent(UiIcons.EllipsisVertical, 22),
-            Width = 44,
-            Height = 44,
+            Width = 48,
+            Height = 48,
             Margin = new Thickness(0, -6, -8, -6),
             Padding = new Thickness(0),
             Background = Brushes.Transparent,
@@ -290,17 +298,8 @@ public partial class AndroidApp
             Text = Localization.SimpleStatusTitleOff,
             FontSize = UiScale.Fs(11),
             VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
         };
         _advFooterStatusText.BindToken(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-
-        var statusStack = new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 7,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { _advFooterStatusDot, _advFooterStatusText },
-        };
 
         _advFooterConnectBtn = new Avalonia.Controls.Button
         {
@@ -308,8 +307,9 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.Bold,
             Padding = new Thickness(14, 5),
-            MinHeight = 0,
+            MinHeight = 48,
             HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
         };
@@ -317,15 +317,8 @@ public partial class AndroidApp
         _advFooterConnectBtn.BindToken(Avalonia.Controls.Button.ForegroundProperty, "AccentOnSolidBrush");
         _advFooterConnectBtn.Click += OnConnectClicked;
 
-        var connectRow = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 10,
-        };
-        Grid.SetColumn(statusStack, 0);
-        Grid.SetColumn(_advFooterConnectBtn, 1);
-        connectRow.Children.Add(statusStack);
-        connectRow.Children.Add(_advFooterConnectBtn);
+        var connectRow = AndroidActionLayout.ConnectionRow(
+            _advFooterStatusDot, _advFooterStatusText, _advFooterConnectBtn);
 
         _advFooterActionsHost = new Border
         {
@@ -346,7 +339,7 @@ public partial class AndroidApp
             Background = raised,
             BorderBrush = defaultB,
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Padding = new Thickness(12, 7),
+            Padding = new Thickness(12, 3),
             Child = footerStack,
         };
     }
@@ -370,6 +363,13 @@ public partial class AndroidApp
         _kebabPopup.IsOpen = true;
     }
 
+    private void SetAdvancedVisible(bool visible)
+    {
+        // The two pages are siblings. Keep only the active one in the accessibility tree.
+        if (_advShellOverlay is not null) _advShellOverlay.IsVisible = visible;
+        if (_homeLayout is not null) _homeLayout.IsVisible = !visible;
+    }
+
     private void OpenAdvancedShell(AdvancedTab? tab = null)
     {
         if (_advShellOverlay is null) return;
@@ -379,11 +379,12 @@ public partial class AndroidApp
             if (tab == AdvancedTab.Servers)
             {
                 _srvCurrentSub = null;
-                SetServersSubTab(AndroidStorage.GetConfigMode() == "custom" ? "custom" : "servers");
+                SetServersSubTab(AndroidStorage.GetConfigMode() == "custom" &&
+                    !string.IsNullOrWhiteSpace(AndroidStorage.GetCustomConfigJson()) ? "custom" : "servers");
             }
         }
         SelectAdvancedTab(tab.Value);
-        _advShellOverlay.IsVisible = true;
+        SetAdvancedVisible(true);
         if (_advFooterStatusText is not null && _connectionStartedAt is DateTime startUtc)
         {
             var elapsed = DateTime.UtcNow - startUtc;
@@ -397,8 +398,7 @@ public partial class AndroidApp
     {
         CancelAutoPick(home: false);
         _subscribeAutoPickStatus = AutoPickStatus.Idle;
-        if (_advShellOverlay is not null)
-            _advShellOverlay.IsVisible = false;
+        SetAdvancedVisible(false);
 
         _pendingDeleteLabel = null;
         StopServersTabBackgroundWork();

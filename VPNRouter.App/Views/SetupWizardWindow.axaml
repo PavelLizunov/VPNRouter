@@ -57,7 +57,7 @@
       </Grid>
     </Border>
 
-    <ScrollViewer Grid.Row="1"
+    <ScrollViewer Name="WizardScroll" Grid.Row="1"
                   HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto">
       <Grid Margin="22,18">

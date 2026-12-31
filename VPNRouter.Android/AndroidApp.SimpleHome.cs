@@ -98,7 +98,7 @@ public partial class AndroidApp
         if (_homeSources is not { } sources) return;
         if (sources.Rows.Count == 0 && !sources.HasRefreshableSubscriptions)
         {
-            OpenServersFromHome(sources.Mode == "custom");
+            OpenServersFromHome(sources.Mode == "custom" && !sources.EmptyCustomProfile);
             return;
         }
 
@@ -221,15 +221,17 @@ public partial class AndroidApp
             _openSavedSubscriptions.IsVisible = !hasConfig && sources.DisabledSubscriptionCount > 0;
             _openSavedSubscriptions.Content = Strings.AndroidOpenSavedSubscriptions(sources.DisabledSubscriptionCount);
         }
-        var custom = sources.Mode == "custom";
+        var custom = sources.Mode == "custom" && !sources.EmptyCustomProfile;
         var subscription = sources.HasSubscription;
         _homeSourceKind!.Text = sources.AutoPickedServer != null ? Strings.SmpAutoPick : custom ? Strings.SmpKindCustom :
-            subscription ? $"{Strings.SmpKindSubscription} · {Strings.SmpKindServers(sources.Rows.Count)}" :
+            subscription && !IsManualServerList(sources.Selected?.Feed)
+                ? $"{Strings.SmpKindSubscription} · {Strings.SmpKindServers(sources.Rows.Count)}" :
             Strings.SmpKindServer;
         var customName = custom ? AndroidStorage.GetCustomConfigName() : null;
         _homeSourceName!.Text = sources.HasRetiredSelection ? Localization.RetiredTransport :
+            sources.EmptyCustomProfile ? Strings.AndroidChooseServer :
             sources.Server is { } server ? ServerDisplayName(server) :
-            custom ? (customName is null or "" or "custom" ? Strings.SmpKindCustom : customName) :
+            custom ? (customName is null or "" or "custom" ? "sing-box JSON" : customName) :
             subscription ? (sources.HasOnlyHops ? Strings.SmpTurnRelayOnlyHopsTitle :
                 sources.Rows.Count > 0 ? Strings.SmpSelectionUnavailableTitle : Strings.SmpEmptySubTitle) :
             Strings.SmpHeroAddConfigTitle;
@@ -268,8 +270,12 @@ public partial class AndroidApp
         if (_ctaConnect == null || _inputCard == null) return;
         var loading = LoadingSubscription;
         _ctaConnect.Content = loading ? Localization.SmpQrSubscriptionFetching : Localization.ButtonConnect;
-        _ctaConnect.IsEnabled = !loading && (!_inputCard.IsVisible || !string.IsNullOrWhiteSpace(_serverInput?.Text));
-        if (_advFooterConnectBtn != null) _advFooterConnectBtn.IsEnabled = !loading || MainActivity.IntendedConnected;
+        var canStart = !loading && (_inputCard.IsVisible
+            ? !string.IsNullOrWhiteSpace(_serverInput?.Text)
+            : _homeSources?.EmptyCustomProfile != true);
+        _ctaConnect.IsEnabled = canStart;
+        _statusCard?.SetConnectEnabled(canStart);
+        if (_advFooterConnectBtn != null) _advFooterConnectBtn.IsEnabled = canStart || MainActivity.IntendedConnected;
     }
 
     private Control BuildHomeSecondaryRows()
@@ -315,6 +321,7 @@ public partial class AndroidApp
 
     private void RefreshHomeStrings()
     {
+        _statusCard?.RefreshActionName();
         if (_homeRoutingLabel == null) return;
         _homeRoutingLabel.Text = Strings.SmpTunnelModeLabel;
         _homeApps!.Content = HomeSegmentLabel(UiIcons.LayoutGrid, Strings.AndroidHomeApps);
@@ -348,12 +355,10 @@ public partial class AndroidApp
 
     private Border HomeSegments(RadioButton left, RadioButton right)
     {
-        Grid.SetColumn(right, 1);
         return new Border
         {
             Padding = new Thickness(3),
-            Child = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"),
-                ColumnSpacing = 4, Children = { left, right } },
+            Child = new AndroidActionPair(left, right),
         }.BindToken(Border.CornerRadiusProperty, "RadiusPill")
          .BindToken(Border.BackgroundProperty, "SurfaceSunkenBrush");
     }

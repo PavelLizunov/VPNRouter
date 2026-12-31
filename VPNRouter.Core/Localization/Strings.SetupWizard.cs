@@ -1,3 +1,5 @@
+using Finding = VPNRouter.Core.Services.HealthCheck.Finding;
+
 namespace VPNRouter.Core.Localization;
 
 public static partial class Strings
@@ -42,6 +44,60 @@ public static partial class Strings
         ? $"Предупреждений: {warnings}, ошибок: {errors}."
         : $"Warnings: {warnings}, errors: {errors}.";
     public static string SetupWizardCheckFailed => Ru ? "Не удалось выполнить проверку." : "The check could not be completed.";
+    public static string SetupWizardCheckInfo => Ru ? "СПРАВКА" : "INFO";
+    internal static string SetupWizardFinding(Finding kind) => kind switch
+    {
+        Finding.Installation => Ru ? "Проверьте установку VPNRouter. Сведения о версии не совпадают." : "Check the VPNRouter installation. The version information differs.",
+        Finding.Settings => Ru ? "Настройки прочитаны." : "Settings loaded.",
+        Finding.Migration => Ru ? "При следующем запуске формат настроек обновится." : "Settings will be upgraded at the next launch.",
+        Finding.NewerSettings => Ru ? "Настройки созданы в более новой версии. Обновите VPNRouter." : "These settings need a newer version of VPNRouter.",
+        Finding.CachedServers => Ru ? "Серверы подписки сохранены на устройстве." : "Subscription servers are available on this device.",
+        Finding.EmptyFeed => Ru ? "Обновите список серверов или проверьте ссылку подписки." : "Refresh the server list or check the subscription link.",
+        Finding.MissingProfile => Ru ? "Выбранный файл недоступен. Выберите другой профиль." : "The selected file is unavailable. Choose another profile.",
+        Finding.Profile => Ru ? "Файл выбранного профиля найден." : "The selected profile is available.",
+        Finding.NoServers => Ru ? "Добавьте сервер, чтобы подключиться." : "Add a server to connect.",
+        Finding.InvalidSettings => Ru ? "Не удалось прочитать настройки. Проверьте файл настроек." : "Could not load settings. Check the settings file.",
+        Finding.FirstRun => Ru ? "Добавьте подписку или сервер." : "Add a subscription or a server.",
+        Finding.InvalidCatalogue => Ru ? "Личный список приложений повреждён или неполон. Проверьте группы приложений." : "The custom application list is damaged or incomplete. Check your app groups.",
+        Finding.Catalogue => Ru ? "Список приложений доступен." : "The application list is available.",
+        Finding.Runtime => Ru ? "Компонент VPN доступен." : "The VPN component is available.",
+        Finding.RuntimeMissing => Ru ? "Компонент VPN недоступен. Переустановите VPNRouter из официального пакета." : "The VPN component is unavailable. Reinstall VPNRouter from the official package.",
+        Finding.RuntimePending => Ru ? "Компонент VPN будет скопирован при первом запуске." : "The VPN component will be copied on first launch.",
+        Finding.Privileges => Ru ? "Для запуска VPN доступны системные разрешения." : "System permissions for starting the VPN are available.",
+        Finding.Restricted => Ru ? "Среда ограничивает создание туннеля. Используйте системный пакет VPNRouter." : "The environment restricts tunnel creation. Use the system package.",
+        Finding.Polkit => Ru ? "Установите polkit для обновления и остановки VPN с правами администратора." : "Install polkit to allow updates and privileged stops.",
+        Finding.Running => Ru ? "Процесс VPN работает." : "The VPN process is running.",
+        Finding.Stale => Ru ? "Предыдущее подключение завершилось некорректно. Подключитесь снова." : "The previous connection ended unexpectedly. Try reconnecting.",
+        Finding.NoState => Ru ? "Активное подключение в приложении не записано." : "The app has no recorded active connection.",
+        Finding.StateUnreadable => Ru ? "Не удалось проверить сохранённое состояние подключения." : "Could not check the saved connection state.",
+        Finding.ActiveOwner => Ru ? "Подключением управляет работающий процесс." : "A running process controls the connection.",
+        Finding.Stopped => Ru ? "Процесс VPN не запущен." : "The VPN process is not running.",
+        Finding.MultipleProcesses => Ru ? "Запущено несколько процессов VPN. Проверьте другие подключения." : "Several VPN processes are running. Check other connections.",
+        Finding.ProcessCheck => Ru ? "Не удалось проверить запущенные процессы VPN." : "Could not check the running VPN processes.",
+        Finding.Folder => Ru ? "Рабочая папка ещё не создана." : "An application folder has not been created yet.",
+        Finding.Timeouts => Ru ? "Сервер долго не отвечает. Попробуйте другой сервер или протокол." : "The server is taking too long to respond. Try another server or protocol.",
+        Finding.LogCheck => Ru ? "Не удалось проверить журнал подключений." : "Could not check the connection log.",
+        Finding.MtuSkipped => Ru ? "Чтобы проверить MTU, сначала отключите VPN." : "Disconnect the VPN before checking the MTU.",
+        Finding.MtuProbe => Ru ? "Не удалось измерить MTU сети. Сеть может блокировать проверку." : "Could not measure the network MTU. The network may block this check.",
+        Finding.MtuLimit => Ru ? "MTU туннеля близок к пределу сети или выше него. При обрывах уменьшите MTU." : "The tunnel MTU is near or above the network limit. Try a lower MTU if connections drop.",
+        Finding.ServiceCheck => Ru ? "Не удалось определить состояние службы Windows." : "Could not determine the Windows service state.",
+        Finding.UserMode => Ru ? "VPNRouter работает без службы Windows." : "VPNRouter runs without a Windows service.",
+        Finding.ServiceOn => Ru ? "Служба Windows запущена." : "The Windows service is running.",
+        Finding.ServiceConflict => Ru ? "Приложение и служба работают одновременно. Проверьте, где запущен VPN." : "Both the app and service are running. Check which started the VPN.",
+        Finding.ServiceOff => Ru ? "Служба Windows остановлена." : "The Windows service is stopped.",
+        Finding.SplitConflict => Ru ? "Драйвер True Split занят. Проверьте другие установки VPN и перезапустите Windows." : "The True Split driver is in use. Check other VPN installations and restart Windows.",
+        Finding.SplitAmnezia => Ru ? "Проверьте раздельное туннелирование Amnezia. Оно может мешать True Split." : "Check Amnezia split tunneling. It may interfere with True Split.",
+        Finding.SplitIdle => Ru ? "Драйвер раздельного туннелирования Amnezia не запущен." : "The Amnezia split tunnel driver is idle.",
+        Finding.SplitNote => Ru ? "Если сеть блокирует проверку MTU, проверьте драйверы VPN в Windows." : "If an MTU check is blocked, check the VPN drivers in Windows.",
+        Finding.SplitCheck => Ru ? "Не удалось проверить готовность True Split." : "Could not check True Split readiness.",
+        Finding.GameTransport => Ru ? "Для игр попробуйте протокол с поддержкой UDP." : "For games, try a protocol that supports UDP.",
+        Finding.TryServer => Ru ? "Соединение было нестабильным. Попробуйте другой сервер." : "The connection was unstable. Try another server.",
+        Finding.Voice => Ru ? "При сбоях голосовой связи в Discord попробуйте другой сервер." : "Try another server if Discord voice calls drop.",
+        Finding.Privacy => Ru ? "В режиме приватности Roblox автоматически не обходит VPN." : "Privacy mode keeps Roblox on the VPN unless you exclude it.",
+        Finding.LowMtu => Ru ? "Низкий MTU может мешать играм. Попробуйте 1350." : "A low MTU can disrupt games. Try 1350.",
+        _ => Ru ? "Подробности есть в отчёте диагностики." : "See the diagnostic report for details.",
+    };
+
     public static string SetupWizardCheckOk => Ru ? "ГОТОВО" : "OK";
     public static string SetupWizardCheckWarning => Ru ? "ВНИМАНИЕ" : "WARN";
     public static string SetupWizardCheckError => Ru ? "ОШИБКА" : "ERROR";

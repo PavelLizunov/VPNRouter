@@ -358,9 +358,14 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ConnectionIntentStatusText))]
     private int _connectionIntentIndex;
-    public IReadOnlyList<string> ConnectionIntentChoices => IsRussian
-        ? new[] { "Сайты и мессенджеры", "Игры и звонки", "Максимум приватности", "Максимальная совместимость" }
-        : new[] { "Sites and messaging", "Games and calls", "Maximum privacy", "Maximum compatibility" };
+    // Keep the item identities stable when the UI language changes.
+    public IReadOnlyList<ConnectionIntentChoice> ConnectionIntentChoices { get; } =
+    [
+        new("Sites and messaging", "Сайты и мессенджеры"),
+        new("Games and calls", "Игры и звонки"),
+        new("Maximum privacy", "Максимум приватности"),
+        new("Maximum compatibility", "Максимальная совместимость"),
+    ];
     public string ConnectionIntentStatusText => ConnectionIntentIndex switch
     {
         1 => IsRussian ? "Авто: игры и звонки" : "Auto: games and calls",
@@ -1105,6 +1110,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         else if (!IsConnected && !IsConnecting)
             StatusText = Strings.NotConnected;
 
+        foreach (var choice in ConnectionIntentChoices) choice.RefreshLabel();
         OnPropertyChanged(string.Empty);
 
         foreach (var group in AppGroups.Concat(BypassAppGroups))
@@ -1124,4 +1130,10 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
             return desktop.MainWindow;
         return null;
     }
+}
+
+public sealed class ConnectionIntentChoice(string english, string russian) : ObservableObject
+{
+    public string Label => Core.Localization.Strings.Ru ? russian : english;
+    internal void RefreshLabel() => OnPropertyChanged(nameof(Label));
 }

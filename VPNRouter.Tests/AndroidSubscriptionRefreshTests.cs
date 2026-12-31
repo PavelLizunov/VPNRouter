@@ -264,8 +264,16 @@ public class AndroidSubscriptionRefreshTests
     public void RegistrationRequiresASingleWebAddress(string? invalid)
     {
         Assert.False(AndroidSubscriptionRefresh.IsSubscriptionUrl(invalid));
+        Assert.Null(AndroidSubscriptionRefresh.SubscriptionHost(invalid));
         Assert.True(AndroidSubscriptionRefresh.IsSubscriptionUrl(Feed));
         Assert.True(AndroidSubscriptionRefresh.IsSubscriptionUrl(Feed.Replace("https:", "HTTP:")));
+    }
+
+    [Fact]
+    public void CollapsedSubscriptionShowsOnlyTheHostOfTheSavedAddress()
+    {
+        var link = new UriBuilder(Feed) { UserName = "demo", Port = 8443, Query = "page=2", Fragment = "lab" };
+        Assert.Equal("fixture.invalid", AndroidSubscriptionRefresh.SubscriptionHost(link.Uri.AbsoluteUri));
     }
 
     [Theory]
@@ -657,6 +665,133 @@ public class AndroidSubscriptionRefreshTests
         Assert.Null(prefs.Resolve("qr-command"));
         Assert.Equal(AndroidSubscriptionRefresh.RowIdentity(pinned), prefs.Read(AndroidSubscriptionRefresh.SelectedFeedRow));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void QuickAddBindsTheFirstManualExitAndNeverDownloadsTheManualList(bool emptyListExists)
+    {
+        using var prefs = new PreferenceFile(new());
+        if (emptyListExists) Assert.True(prefs.Add(new SubscriptionEntry { Name = "Manual" }));
+        var item = Assert.IsType<AndroidQuickAdd>(AndroidQuickAdd.Parse(ManualUri, out _));
+        Assert.True(prefs.Change(feeds => item.AddTo(feeds, out _) == null));
+        var manual = Assert.Single(prefs.Feeds);
+        Assert.True(AndroidSubscriptionRefresh.IsManualServerList(manual));
+        Assert.Single(manual.Servers);
+        Assert.Empty(prefs.Standalone);
+        Assert.False(AndroidSubscriptionRefresh.ShouldRefreshOnConnect(manual, default, DateTimeOffset.UtcNow));
+        var home = AndroidSimpleHomeSources.Read([], prefs.Feeds, prefs.Read, JsonSerializerOptions.Default);
+        Assert.Equal("manual.invalid", home.Server?.Server);
+        Assert.False(home.AutoPickSelected);
+        Assert.False(home.HasRefreshableSubscriptions);
+        Assert.Equal(manual.Id, home.Selected?.Feed.Id);
+        Assert.Equal("qr-command", prefs.Read(AndroidSubscriptionRefresh.UiCommand));
+        Assert.Equal("manual.invalid", prefs.Resolve()?.Server);
+        var before = prefs.Contents;
+        var alias = Assert.IsType<AndroidQuickAdd>(AndroidQuickAdd.Parse(ManualUri.Replace("#manual", "#alias"), out _));
+        Assert.False(prefs.Change(feeds => alias.AddTo(feeds, out _) == null));
+        Assert.Equal(before, prefs.Contents);
+    }
+
+    [Theory]
+    [InlineData(ManualUri, true)]
+    [InlineData(ManualUri, false)]
+    [InlineData(Feed, true)]
+    [InlineData(Feed, false)]
+    public void QuickAddReplacesOnlyAnEmptyFirstCustomProfile(string input, bool clear)
+    {
+        const string custom = """{"outbounds":[{"type":"socks","server":"fixture.invalid","server_port":1080}]}""";
+        using var prefs = new PreferenceFile(new());
+        AndroidSubscriptionRefresh.SaveCustomProfile(custom, prefs.Read, prefs.Commit, JsonSerializerOptions.Default);
+        if (clear) prefs.Commit(AndroidSubscriptionRefresh.ClearCustomProfile(null, prefs.Read));
+        var item = Assert.IsType<AndroidQuickAdd>(AndroidQuickAdd.Parse(input, out _));
+        Assert.True(prefs.Change(feeds => item.AddTo(feeds, out _) == null));
+
+        var home = AndroidSimpleHomeSources.Read(prefs.Standalone, prefs.Feeds, prefs.Read, JsonSerializerOptions.Default);
+        Assert.False(home.EmptyCustomProfile);
+        Assert.Equal("qr-command", prefs.Read(AndroidSubscriptionRefresh.UiCommand));
+        Assert.Single(prefs.Feeds);
+        if (!clear)
+        {
+            Assert.Equal("custom", home.Mode);
+            Assert.Equal(custom, prefs.Read(AndroidSubscriptionRefresh.CustomJson));
+            Assert.Null(home.Server);
+            Assert.Null(home.Selected);
+            return;
+        }
+
+        Assert.Equal("subscribe", home.Mode);
+        Assert.Null(prefs.Read(AndroidSubscriptionRefresh.CustomJson));
+        Assert.Equal(Assert.Single(prefs.Feeds).Id, prefs.Read(AndroidSubscriptionRefresh.SelectedFeedId));
+        if (input == Feed) Assert.Equal(Feed, prefs.SimpleInput);
+        else Assert.Equal("manual.invalid", home.Server?.Server);
+    }
+
+    [Fact]
+    public void ClearingCustomDoesNotActivateAnExistingRouteOrHideItFromThePicker()
+    {
+        using var prefs = new PreferenceFile(new());
+        Assert.True(prefs.Add(new SubscriptionEntry { Url = Feed, Servers = [VlessUriParser.Parse(OldTargetUri)] }));
+        AndroidSubscriptionRefresh.SaveCustomProfile("{}", prefs.Read, prefs.Commit, JsonSerializerOptions.Default);
+        prefs.Commit(AndroidSubscriptionRefresh.ClearCustomProfile(null, prefs.Read));
+        var item = Assert.IsType<AndroidQuickAdd>(AndroidQuickAdd.Parse(ManualUri, out _));
+        Assert.True(prefs.Change(feeds => item.AddTo(feeds, out _) == null));
+        var home = AndroidSimpleHomeSources.Read(prefs.Standalone, prefs.Feeds, prefs.Read, JsonSerializerOptions.Default);
+        Assert.True(home.EmptyCustomProfile);
+        Assert.Null(home.Server);
+        Assert.Null(home.Selected);
+        Assert.Equal(2, home.Rows.Count);
+        Assert.Null(prefs.Resolve());
+
+        var selected = home.Rows.Single(row => row.Row.Server == "manual.invalid");
+        prefs.Select(selected.Feed, selected.Row);
+        Assert.Equal("manual.invalid", prefs.Resolve()?.Server);
+    }
+
+    [Fact]
+    public void QuickAddPreservesActiveChoiceAndKeepsSameNameExitsDistinct()
+    {
+        using var prefs = new PreferenceFile(new());
+        var active = new SubscriptionEntry { Url = Feed, Servers = [VlessUriParser.Parse(OldTargetUri)] };
+        Assert.True(prefs.Add(active));
+        prefs.Select(active, active.Servers[0]);
+        var previous = prefs.Read(AndroidSubscriptionRefresh.SelectedFeedRow);
+        foreach (var input in new[] { ManualUri, FreshUri.Replace("#fresh", "#manual"), Feed + "/other" })
+        {
+            var item = Assert.IsType<AndroidQuickAdd>(AndroidQuickAdd.Parse(input, out _));
+            Assert.True(prefs.Change(feeds => item.AddTo(feeds, out _) == null));
+            Assert.Equal(previous, prefs.Read(AndroidSubscriptionRefresh.SelectedFeedRow));
+            Assert.Equal("exit.invalid", prefs.Resolve()?.Server);
+        }
+        Assert.Equal(3, prefs.Feeds.Count);
+        Assert.Equal(2, prefs.Feeds.Single(AndroidSubscriptionRefresh.IsManualServerList).Servers.Count);
+        Assert.Equal("qr-command", prefs.Read(AndroidSubscriptionRefresh.UiCommand));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void QuickAddCannotDuplicateOrReenableASavedFeed(bool enabled)
+    {
+        using var prefs = new PreferenceFile(new());
+        var item = Assert.IsType<AndroidQuickAdd>(AndroidQuickAdd.Parse(Feed, out _));
+        Assert.True(prefs.Add(new SubscriptionEntry { Url = Feed, Enabled = enabled }));
+        var before = prefs.Contents;
+        AndroidQuickAdd.Error? error = null;
+        Assert.False(prefs.Change(feeds => (error = item.AddTo(feeds, out _)) == null));
+        Assert.Equal(enabled ? AndroidQuickAdd.Error.Duplicate : AndroidQuickAdd.Error.Disabled, error);
+        Assert.Equal(before, prefs.Contents);
+    }
+
+    [Theory]
+    [InlineData("  ")]
+    [InlineData("https://bad host.invalid")]
+    [InlineData("not a link")]
+    [InlineData(RetiredUri)]
+    [InlineData("naive+https://example.invalid")]
+    [InlineData(ManualUri + "\n" + FreshUri)]
+    public void QuickAddRejectsInvalidOrIncompleteInput(string text) =>
+        Assert.Null(AndroidQuickAdd.Parse(text, out _));
 
     [Fact]
     public void ColdConnect_does_not_reuse_a_freshness_timestamp_from_an_earlier_app_process()

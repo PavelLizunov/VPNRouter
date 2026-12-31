@@ -108,10 +108,13 @@ internal static class AndroidSubscriptionRefresh
         return removed == 0 ? null : JsonSerializer.Serialize(standalone, options);
     }
 
-    internal static bool IsSubscriptionUrl(string? url) =>
+    internal static bool IsSubscriptionUrl(string? url) => SubscriptionHost(url) is not null;
+
+    internal static string? SubscriptionHost(string? url) =>
         !string.IsNullOrWhiteSpace(url) && !url.Any(char.IsWhiteSpace) &&
         Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
-        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) && uri.Host.Length != 0;
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) && uri.Host.Length != 0
+            ? uri.Host : null;
 
     // Only the explicit first-entry draft may reappear in the editor. It is
     // never an active source and has no authority to start a tunnel on its own.
@@ -689,13 +692,19 @@ internal static class AndroidSubscriptionRefresh
         }
         // Advanced Add saves before the network request. An empty first response
         // must still leave Connect with a source to retry, even after a restart.
-        if (mode != "custom" && string.IsNullOrEmpty(read(SubscriptionUrl)) &&
+        // Clear leaves the mode in place so an older route cannot silently take over.
+        // A subsequent first registration may replace that empty profile.
+        if ((mode != "custom" || string.IsNullOrWhiteSpace(read(CustomJson))) &&
+            string.IsNullOrEmpty(read(SubscriptionUrl)) &&
             string.IsNullOrEmpty(read(ManualUri)) && string.IsNullOrEmpty(read(SelectedName)) &&
-            !previous.Any(feed => feed is { Enabled: true }) &&
-            next.Find(feed => feed is { Enabled: true } && IsSubscriptionUrl(feed.Url)) is { } first &&
+            !previous.Any(feed => feed is { Enabled: true } &&
+                (!IsManualServerList(feed) || feed.Servers?.Any(IsSupportedExit) == true)) &&
+            next.Find(feed => feed is { Enabled: true } && (IsSubscriptionUrl(feed.Url) ||
+                IsManualServerList(feed) && feed.Servers?.Any(IsSupportedExit) == true)) is { } first &&
             ReadStandalone(read, options).Count == 0)
         {
-            SelectFeedRow(changes, first, first.Servers?.FirstOrDefault(IsSupportedExit));
+            SelectFeedRow(changes, first, first.Servers?.FirstOrDefault(IsSupportedExit),
+                IsManualServerList(first) ? ManualSelection : DefaultSelection);
             changes[SupersededSelection] = read(UiCommand);
         }
         else if (mode == "subscribe")
@@ -1074,8 +1083,8 @@ internal static class AndroidSubscriptionRefresh
     }
 
     internal static bool ShouldRefreshOnConnect(SubscriptionEntry feed, DateTimeOffset sessionStart, DateTimeOffset now) =>
-        feed.Servers is not { Count: > 0 } || feed.LastRefreshedAt is not { } last ||
-        last < sessionStart || now - last >= TimeSpan.FromMinutes(5);
+        !IsManualServerList(feed) && (feed.Servers is not { Count: > 0 } || feed.LastRefreshedAt is not { } last ||
+        last < sessionStart || now - last >= TimeSpan.FromMinutes(5));
 
     internal static bool IsAutoPickSelected(SubscriptionEntry? feed, FeedRow? selected, Func<string, string?> read,
         bool legacyPin) =>

@@ -38,6 +38,15 @@ jobs:
       - name: Build
         run: dotnet build VPNRouter.sln -c Release --no-restore
 
+      - name: Verify the Linux desktop with a cold font cache
+        run: |
+          set -euo pipefail
+          if ! command -v xdotool || ! command -v xvfb-run || ! command -v xauth; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends xvfb xauth xdotool libharfbuzz0b
+          fi
+          bash packaging/linux/tests/check-font-startup.sh VPNRouter.App/bin/Release/net10.0/VPNRouter.App
+
       - name: Provision the pinned core for loopback verification
         working-directory: packaging/arch
         shell: python
@@ -94,8 +103,10 @@ jobs:
             "$VPNROUTER_TEST_VERIFIER_RUNTIME" "$RUNNER_TEMP/strict-generated.json"
 
       - name: Capture routing settings and desktop navigation with isolated data
+        id: desktop_captures
         run: dotnet test VPNRouter.Tests/VPNRouter.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~PageScreenshotTests"
       - name: Upload isolated desktop screenshots
+        if: success() || (failure() && steps.desktop_captures.outcome == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: routing-settings-${{ github.sha }}
@@ -106,6 +117,7 @@ jobs:
             VPNRouter.Tests/screenshots/advanced-tabs-*.png
             VPNRouter.Tests/screenshots/subscribe-bottom-*.png
             VPNRouter.Tests/screenshots/overflow-*.png
+            VPNRouter.Tests/screenshots/interaction-*.png
           if-no-files-found: error
           retention-days: 14
 

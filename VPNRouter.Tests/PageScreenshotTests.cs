@@ -17,7 +17,7 @@ using VPNRouter.Tests.Fakes;
 namespace VPNRouter.Tests;
 
 [Collection(SafeModeStateCollection.Name)]
-public class PageScreenshotTests
+public partial class PageScreenshotTests
 {
     private static MainWindowViewModel GetVm() =>
         new(new InMemorySettingsStore());

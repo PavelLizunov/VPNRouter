@@ -123,7 +123,7 @@ internal static class Localization
     public static string AutostartStatusNoBoot => global::VPNRouter.Core.Localization.Strings.AutostartStatusNoBoot;
     public static string BtnInstallServiceInlineCta => global::VPNRouter.Core.Localization.Strings.BtnInstallServiceInlineCta;
     public static string TipInstallServiceInlineCta => global::VPNRouter.Core.Localization.Strings.TipInstallServiceInlineCta;
-    public static string TipSubscriptionMetadata => global::VPNRouter.Core.Localization.Strings.TipSubscriptionMetadata;
+    public static string TipSubscriptionMetadata => global::VPNRouter.Core.Localization.Strings.AndroidSubscriptionSummaryHint;
     public static string AutostartLoginSectionTitle => global::VPNRouter.Core.Localization.Strings.AutostartLoginSectionTitle;
     public static string AutostartLoginAppDescription => global::VPNRouter.Core.Localization.Strings.AutostartLoginAppDescription;
     public static string ServiceRunningLine(int pid) => global::VPNRouter.Core.Localization.Strings.ServiceRunningLine(pid);
@@ -525,7 +525,7 @@ internal static class Localization
     public static string SmpPlaceholderBody => global::VPNRouter.Core.Localization.Strings.SmpPlaceholderBody;
     public static string SmpPlaceholderSwitchToAdvanced => global::VPNRouter.Core.Localization.Strings.SmpPlaceholderSwitchToAdvanced;
     public static string SmpInputLabel => global::VPNRouter.Core.Localization.Strings.SmpInputLabel;
-    public static string SmpInputWatermark => global::VPNRouter.Core.Localization.Strings.SmpInputWatermark;
+    public static string SmpInputWatermark => global::VPNRouter.Core.Localization.Strings.AndroidLinkExample;
     public static string SmpInputHint => global::VPNRouter.Core.Localization.Strings.SmpInputHint;
     public static string SmpInputDetectedServer => global::VPNRouter.Core.Localization.Strings.SmpInputDetectedServer;
     public static string SmpInputDetectedSubscription => global::VPNRouter.Core.Localization.Strings.SmpInputDetectedSubscription;
@@ -643,7 +643,7 @@ internal static class Localization
     public static string LblAddSubscriptionHint => global::VPNRouter.Core.Localization.Strings.LblAddSubscriptionHint;
     public static string LblCustomBadge => global::VPNRouter.Core.Localization.Strings.LblCustomBadge;
     public static string WmZapretCustomArgs => global::VPNRouter.Core.Localization.Strings.WmZapretCustomArgs;
-    public static string WmVlessUri => global::VPNRouter.Core.Localization.Strings.WmVlessUri;
+    public static string WmVlessUri => global::VPNRouter.Core.Localization.Strings.AndroidServerLinkExample;
     public static string WmTgProxyPort => global::VPNRouter.Core.Localization.Strings.WmTgProxyPort;
     public static string WmTgProxySecret => global::VPNRouter.Core.Localization.Strings.WmTgProxySecret;
     public static string StatusStopped => global::VPNRouter.Core.Localization.Strings.StatusStopped;

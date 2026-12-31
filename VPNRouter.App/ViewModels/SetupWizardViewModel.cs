@@ -228,7 +228,8 @@ public sealed record SetupWizardCheckItem(string Level, string Message)
         {
             HealthCheck.Level.Ok => Strings.SetupWizardCheckOk,
             HealthCheck.Level.Warn => Strings.SetupWizardCheckWarning,
+            HealthCheck.Level.Info => Strings.SetupWizardCheckInfo,
             _ => Strings.SetupWizardCheckError,
         },
-        result.Message);
+        Strings.SetupWizardFinding(result.Kind));
 }

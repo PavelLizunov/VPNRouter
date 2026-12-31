@@ -1,0 +1,94 @@
+using Avalonia;
+using Avalonia.Controls;
+
+namespace VPNRouter.Android;
+
+internal static class AndroidActionLayout
+{
+    internal static WrapPanel Wrap(double gap, Thickness margin, params Control[] actions)
+    {
+        var panel = new WrapPanel { ItemSpacing = gap, LineSpacing = gap, Margin = margin };
+        foreach (var action in actions) panel.Children.Add(action);
+        return panel;
+    }
+
+    internal static Grid SubscriptionRow(Control enabled, Control source, Control edit, Control refresh, Control remove)
+    {
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto,Auto"),
+            ColumnSpacing = 2,
+            Children = { enabled, source, edit, refresh, remove },
+        };
+        for (var i = 0; i < row.Children.Count; i++)
+        {
+            var action = row.Children[i];
+            Grid.SetColumn(action, i);
+            action.MinWidth = action.MinHeight = 48;
+        }
+        return row;
+    }
+
+    internal static Grid ConnectionRow(Control dot, TextBlock status, Control action)
+    {
+        status.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        status.MaxLines = 2;
+        status.TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis;
+        Grid.SetColumn(status, 1);
+        Grid.SetColumn(action, 2);
+        return new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            ColumnSpacing = 8,
+            Children = { dot, status, action },
+        };
+    }
+}
+
+// Keep two actions side by side only while both full labels fit at the current text size.
+internal sealed class AndroidActionPair : Panel
+{
+    private const double Gap = 6;
+    private bool _stack;
+
+    internal AndroidActionPair(Control first, Control second)
+    {
+        Children.Add(first);
+        Children.Add(second);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var first = Children[0];
+        var second = Children[1];
+        var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        first.Measure(unconstrained);
+        second.Measure(unconstrained);
+        var width = Math.Max(first.DesiredSize.Width, second.DesiredSize.Width);
+        _stack = 2 * width + Gap > availableSize.Width;
+        if (!_stack)
+            return new Size(2 * width + Gap, Math.Max(first.DesiredSize.Height, second.DesiredSize.Height));
+
+        var row = new Size(availableSize.Width, double.PositiveInfinity);
+        first.Measure(row);
+        second.Measure(row);
+        return new Size(availableSize.Width, first.DesiredSize.Height + Gap + second.DesiredSize.Height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (_stack)
+        {
+            double height = Children[0].DesiredSize.Height;
+            Children[0].Arrange(new Rect(0, 0, finalSize.Width, height));
+            Children[1].Arrange(new Rect(0, height + Gap, finalSize.Width, Children[1].DesiredSize.Height));
+        }
+        else
+        {
+            double width = Math.Max(0, (finalSize.Width - Gap) / 2);
+            Children[0].Arrange(new Rect(0, 0, width, finalSize.Height));
+            Children[1].Arrange(new Rect(width + Gap, 0, width, finalSize.Height));
+        }
+        return finalSize;
+    }
+}

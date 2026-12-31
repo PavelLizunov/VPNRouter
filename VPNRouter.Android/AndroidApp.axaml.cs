@@ -127,8 +127,6 @@ public partial class AndroidApp : Avalonia.Application
     private double _imeBottom;
     private bool _imeVisible;
 #if !VPNROUTER_PLAY
-    private Grid? _updateBannerFloating;
-
     private Border? _updateBanner;
     private TextBlock? _updateBannerTitle;
     private TextBlock? _updateBannerSubtitle;
@@ -205,7 +203,6 @@ public partial class AndroidApp : Avalonia.Application
     private WrapPanel? _advAppsCategoryWrapHost;
     private TextBox? _advAppsNewCategoryInput;
     private Avalonia.Controls.Button? _advAppsAddCategoryBtn;
-    private Border? _advAppsRightPaneScopeContainer;
     private List<VPNRouter.Core.Models.CustomCategory> _advAppsCustomCategories = new();
     private readonly Dictionary<string, Border> _advAppsCategoryRowMap = new(System.StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, TextBlock> _advAppsCategoryCountMap = new(System.StringComparer.OrdinalIgnoreCase);
@@ -328,6 +325,11 @@ public partial class AndroidApp : Avalonia.Application
         Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplySafeArea(insets));
     }
 
+    internal static void RefreshTextScale() => Dispatcher.UIThread.Post(() =>
+    {
+        if (Current is AndroidApp { _pageRoot: { } root }) UiScale.Refresh(root);
+    });
+
     /// <summary>
     /// Makes room for the on-screen keyboard: the whole page ends above it, and the bottom system-bar inset (which the
     /// keyboard covers) is not added on top of that.
@@ -347,6 +349,11 @@ public partial class AndroidApp : Avalonia.Application
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (!_imeVisible || _advShellOverlay is { IsVisible: true }) return;
+            if (_quickAddOverlay is { IsVisible: true } && _quickAddInput is { IsFocused: true })
+            {
+                _quickAddInput.BringIntoView();
+                return;
+            }
             var scroller = _mainScroller;
             if (scroller is null) return;
             if (TopLevel.GetTopLevel(scroller)?.FocusManager?.GetFocusedElement() is TextBox focused &&
@@ -365,14 +372,8 @@ public partial class AndroidApp : Avalonia.Application
             _mainContentGrid.Margin = new Thickness(16 + insets.Left, 10, 16 + insets.Right, insets.Bottom);
 
 #if !VPNROUTER_PLAY
-        if (_updateBannerFloating is not null)
-        {
-            // While typing, both modes show active reports in the header under this layer.
-            // Hide the container so the offer and its download state survive the transition.
-            _updateBannerFloating.IsVisible = !_imeVisible;
-            var top = Math.Max(16.0, insets.Top + 8.0);
-            _updateBannerFloating.Margin = new Thickness(16, top, 16, 0);
-        }
+        if (_updateBanner is not null)
+            _updateBanner.IsVisible = !_imeVisible && _updates.PendingOffer is not null;
 #endif
 
         if (_menuFeedbackFloating is not null)
@@ -483,6 +484,9 @@ public partial class AndroidApp : Avalonia.Application
             Margin = new Thickness(0, 8, 0, 16),
             Children = { inputCard, connection, assistant, secondary },
         };
+#if !VPNROUTER_PLAY
+        body.Children.Insert(0, _updateBanner!);
+#endif
         _mainScroller = new ScrollViewer
         {
             Content = body,
@@ -529,17 +533,6 @@ public partial class AndroidApp : Avalonia.Application
         RefreshHomeStrings();
         RefreshQualityReportsStrings();
 
-#if !VPNROUTER_PLAY
-        _updateBannerFloating = new Grid
-        {
-            VerticalAlignment = VerticalAlignment.Top,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(16, 16, 16, 0),
-            Background = Brushes.Transparent,
-            Children = { _updateBanner! },
-        };
-#endif
-
         _menuFeedbackFloating = new Grid
         {
             VerticalAlignment = VerticalAlignment.Bottom,
@@ -558,9 +551,6 @@ public partial class AndroidApp : Avalonia.Application
         {
             Children = { _homeLayout, _advShellOverlay, _logOverlay, _aboutOverlay,
                          _cfgExportOverlay, _cfgImportOverlay, _profilesOverlay, _quickAddOverlay,
-#if !VPNROUTER_PLAY
-                         _updateBannerFloating,
-#endif
                          _menuFeedbackFloating, assistantOverlay, _qualityReportsOverlay }
         };
         _pageRoot.BindToken(Grid.BackgroundProperty, "SurfaceAppBrush");
@@ -876,7 +866,7 @@ public partial class AndroidApp : Avalonia.Application
         _serverInput = new TextBox
         {
             FontSize = UiScale.Fs(10),
-            MinHeight = 40,
+            MinHeight = 48,
             Padding = new Thickness(8, 10, 12, 10),
             VerticalContentAlignment = VerticalAlignment.Center,
             InnerLeftContent = linkIcon,
