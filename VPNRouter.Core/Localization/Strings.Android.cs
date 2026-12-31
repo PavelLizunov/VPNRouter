@@ -5,6 +5,7 @@ public static partial class Strings
     internal static string AndroidProfileSaveFailed => Ru
         ? "Не удалось сохранить изменения. Повторите попытку."
         : "Could not save changes. Try again.";
+    internal static string AndroidResetTitle => Ru ? "Серверы и JSON" : "Servers and JSON";
     internal static string AndroidRemoveSubscriptionConfirm => Ru
         ? "Ссылка и серверы этой подписки исчезнут с устройства. Чтобы вернуть подписку, понадобится ссылка от провайдера."
         : "This will remove the link and its servers from this device. You will need the provider’s link to add it again.";

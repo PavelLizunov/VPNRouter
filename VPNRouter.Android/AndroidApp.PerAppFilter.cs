@@ -835,7 +835,7 @@ public partial class AndroidApp
 
     private void OnMenuResetSettingsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        MainActivity.Instance?.ConfirmProfileChange(Localization.MenuItemResetSettings,
+        MainActivity.Instance?.ConfirmProfileChange(Core.Localization.Strings.AndroidResetTitle,
             Localization.MenuItemResetConfirm, Localization.CustomRulesDelete, () =>
         {
             try

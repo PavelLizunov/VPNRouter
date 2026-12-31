@@ -568,3 +568,31 @@ describe rule order as implemented by ApplyCustomRules.
 Checked XML parsing, source references and whitespace before submission.
 Behavioral acceptance requires exact-head CI and device checks. No new
 release tag is authorized by this record alone.
+
+### Review of PR #902 at 004e90b6
+
+All 17 checks passed with no tolerances or pending jobs. The test merge
+1293ce30 had the same tree. Verified both artifact digests. The desktop
+archive from run 53029785910 held 28 images. The five differences from
+the first candidate concerned the populated public results, the English
+and Russian menu, and a populated subscription. The filter square and
+label both toggled the setting with zero and one result in each language.
+A partly visible row above the filter is the top edge of its own scroller.
+
+The x86_64 Release APK from 53029785945 had SHA-256
+de1b6503ce6e567e83c31d09bece4243dfb7ba7f1320f8debf0ead5b59550c80.
+On the API 36 lab, system Back dismissed only the open DNS list, kept
+the selected strategy and returned Home on the next press. Repeated twice.
+Cancel kept a synthetic server across restart. At font scale 3.2, Cancel
+was visible both before and after scrolling to the destructive action.
+The font scale was restored. With normal text all five navigation labels
+fit. With enlarged text the labels can be reached by scrolling.
+
+The enlarged heading repeated the warning and split a word. Shorten it
+without shrinking text. Keep the menu explicit, name what is removed
+and what stays, and make the result equally clear. Cover the empty rule
+reader, public key field, manual update action and update notice with
+isolated English and Russian interactions. Use the usual 520 by 820
+window as well as a constrained 380 by 520 window. Do not fetch a real
+update or install it in a UI test. Check the message, consequence and
+action after the update offer changes the available height.

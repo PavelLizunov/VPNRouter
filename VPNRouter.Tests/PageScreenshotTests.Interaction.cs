@@ -150,6 +150,104 @@ public partial class PageScreenshotTests
     [AvaloniaTheory]
     [InlineData("ru")]
     [InlineData("en")]
+    public void ServerDetailsKeepLabelsBesideEditableFields(string language)
+    {
+        using var restore = new RestoreLanguage();
+        using var vm = GetVm();
+        if (language == "ru") vm.SetLanguageRussianCommand.Execute(null);
+        else vm.SetLanguageEnglishCommand.Execute(null);
+        vm.IsSimpleMode = false;
+        var server = new ServerViewModel { Name = "Example", Server = "example.invalid" };
+        vm.Servers.Add(server);
+        vm.SelectedTabIndex = 0;
+        vm.SelectedServerModeIndex = 0;
+        var window = new MainWindow { DataContext = vm, Width = 520, Height = 820 };
+        try
+        {
+            window.Show();
+            vm.OpenServerDetailCommand.Execute(server);
+            CaptureVisible(window, $"interaction-server-detail-{language}");
+            var label = VisibleLabel(window, vm.L_LblPublicKey);
+            var form = Assert.IsType<Grid>(label.Parent);
+            var field = Assert.Single(form.Children.OfType<TextBox>(), t => Grid.GetRow(t) == Grid.GetRow(label));
+            AssertInside(field, window);
+            Assert.True(label.Bounds.Right <= field.Bounds.Left);
+            Assert.True(field.Focus());
+            vm.CloseServerDetailCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(label.IsEffectivelyVisible);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(380, 520, "ru")]
+    [InlineData(380, 520, "en")]
+    [InlineData(520, 820, "ru")]
+    [InlineData(520, 820, "en")]
+    public void RuleReaderAndUpdateOfferStayReachable(int width, int height, string language)
+    {
+        using var restore = new RestoreLanguage();
+        var source = new FakeUpdateSource
+        {
+            CheckResult = new("2.55.0", "https://example.invalid/", "test.zip",
+                "https://example.invalid/test.zip", 98_000_000, null, false, "")
+        };
+        using var vm = new MainWindowViewModel(new InMemorySettingsStore(), null, source);
+        if (language == "ru") vm.SetLanguageRussianCommand.Execute(null);
+        else vm.SetLanguageEnglishCommand.Execute(null);
+        vm.IsSimpleMode = false;
+        vm.SelectedTabIndex = 2;
+        vm.SelectedSettingsIndex = 1;
+        vm.SetRulesViewReadCommand.Execute(null);
+        var window = new MainWindow { DataContext = vm, Width = width, Height = height };
+        try
+        {
+            window.Show();
+            VisibleLabel(window, vm.L_CustomRulesEmpty);
+            CaptureVisible(window, $"interaction-rules-{width}-{language}");
+            vm.SelectedSettingsIndex = 4;
+            var label = VisibleLabel(window, vm.UpdateVm.CheckLinkText);
+            var check = label.GetVisualAncestors().OfType<Button>().First();
+            Assert.Same(vm.UpdateVm.CheckManuallyCommand, check.Command);
+            Assert.True(check.Focus());
+            CaptureVisible(window, $"interaction-updates-{width}-{language}");
+            AssertInside(check, window);
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, source.CheckCallCount);
+            Assert.True(vm.UpdateVm.IsVisible);
+            var message = VisibleLabel(window, vm.UpdateVm.Message);
+            VisibleLabel(window, vm.UpdateVm.UpdateBannerDetails);
+            var install = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+                b => b.IsEffectivelyVisible && b.Command == vm.UpdateVm.DownloadAndApplyCommand);
+            AssertInside(install, window);
+            Assert.True(message.TranslatePoint(new Point(message.Bounds.Width, 0), install)!.Value.X <= 1);
+            VisibleLabel(window, vm.UpdateVm.CheckLinkText);
+            CaptureVisible(window, $"interaction-offer-{width}-{language}");
+            AssertInside(check, window);
+            Assert.Equal(0, source.DownloadCallCount);
+        }
+        finally { window.Close(); }
+    }
+
+    private static TextBlock VisibleLabel(Window window, string text)
+    {
+        Dispatcher.UIThread.RunJobs();
+        var label = Assert.Single(window.GetVisualDescendants().OfType<TextBlock>(),
+            t => t.IsEffectivelyVisible && t.Text == text);
+        label.BringIntoView();
+        Dispatcher.UIThread.RunJobs();
+        AssertInside(label, window);
+        Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
+        Assert.InRange(label.TextLayout.Height, 1, label.Bounds.Height + 1);
+        return label;
+    }
+
+    [AvaloniaTheory]
+    [InlineData("ru")]
+    [InlineData("en")]
     public async Task ExpandedPublicOptionsAndConsentRemainReachable(string language)
     {
         using var restore = new RestoreLanguage();
