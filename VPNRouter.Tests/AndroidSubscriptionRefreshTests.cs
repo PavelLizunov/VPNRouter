@@ -8,6 +8,7 @@ using VPNRouter.Tests.Fakes;
 namespace VPNRouter.Tests;
 
 [Collection(SubscriptionFetcherCollection.Name)]
+[Trait("Category", "Unit")]
 public class AndroidSubscriptionRefreshTests
 {
     private const string Feed = "https://fixture.invalid/feed";

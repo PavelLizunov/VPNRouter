@@ -28,7 +28,7 @@
   <img src="https://img.shields.io/badge/platform-Win%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-lightgrey" alt="Платформы"/>
 </p>
 
-[Stable v2.54.1](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.1) · [Release channels](CURRENT_STATE.md#releases)
+[Stable v2.54.2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.2) · [Release channels](CURRENT_STATE.md#releases)
 
 ## Установка
 

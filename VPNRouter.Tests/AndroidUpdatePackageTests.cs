@@ -2,6 +2,7 @@ using VPNRouter.Android;
 
 namespace VPNRouter.Tests;
 
+[Trait("Category", "Unit")]
 public sealed class AndroidUpdatePackageTests
 {
     private const string PackageName = "com.ninitux.vpnrouter";

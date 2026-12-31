@@ -6,21 +6,31 @@ When release or platform facts change, update this file.
 
 ## Releases
 
-- **Current stable** [v2.54.1](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.1)
-  became Latest on 2026-12-30 at 21:37:18 UTC. The release and its verified
-  [r5 candidate](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.1-r5)
-  share `4aad49a0b3611db19c8791e1046b4e5f88d17d98`. No candidate is pending.
-  Desktop startup and server list refreshes are faster. The app preserves
-  distinct AmneziaWG profiles and protects saved Android profiles after a
-  failed write. The Android 6 launch fix and macOS 12 helper target are included.
-  All 18 files passed verification for each release. Windows 10 passed the
-  update from 2.54.0 to r5 and from r5 to stable. APT and Homebrew serve 2.54.1.
-  [Compatibility and release checks](plans/phase-stable-2541-2026-12-30.md#release-results).
+- **Current stable** [v2.54.2](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.2)
+  became Latest on 2026-12-31 at 23:17:39 UTC. The release and its verified
+  [r2 candidate](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.2-r2)
+  share `bab96bfe8a7c74d94ff986efe9dcb1418f205d7b`. No candidate is pending.
+  The desktop editor and settings fit shorter windows. Android keeps Cancel
+  visible during a reset and distinguishes manual lists from subscriptions.
+  Each release passed verification of 18 files, including both True Split
+  bundles. Windows 11 passed updates from 2.54.1 to r2 and from r2 to stable.
+  APT and Homebrew serve 2.54.2.
+  [Release verification](plans/phase-integration-2542-2026-12-31.md#release-results).
 - **Omarchy Quattro** distributes its panel and Headless package through
   [separate releases](https://github.com/PavelLizunov/omarchy-vpnrouter/releases/latest).
   [Check both installed versions](docs/guide/install.md#omarchy-quattro)
   before replacing the service.
-- **Previous stable** [v2.54.0](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0)
+- **Previous stable** [v2.54.1](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.1)
+  became Latest on 2026-12-30 at 21:37:18 UTC. The release and its verified
+  [r5 candidate](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.1-r5)
+  share `4aad49a0b3611db19c8791e1046b4e5f88d17d98`.
+  Desktop startup and server list refreshes are faster. The app preserves
+  distinct AmneziaWG profiles and protects saved Android profiles after a
+  failed write. The Android 6 launch fix and macOS 12 helper target are included.
+  All 18 files passed verification for each release. Windows 10 passed the
+  update from 2.54.0 to r5 and from r5 to stable. APT and Homebrew served 2.54.1.
+  [Compatibility and release checks](plans/phase-stable-2541-2026-12-30.md#release-results).
+- **Earlier stable** [v2.54.0](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0)
   became Latest on 2026-12-26 at 21:45:56 UTC. Stable and the verified
   [r5 candidate](https://github.com/PavelLizunov/VPNRouter/releases/tag/v2.54.0-r5)
   share `e1de67e7ae0302d0da71f795f9c159c62cdf4f54`.

@@ -10,6 +10,7 @@ using VPNRouter.Android;
 
 namespace VPNRouter.Tests;
 
+[Trait("Category", "UI")]
 public sealed class AndroidLayoutTests
 {
     [AvaloniaFact]

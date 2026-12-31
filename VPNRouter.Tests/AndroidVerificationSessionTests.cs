@@ -2,6 +2,7 @@ using VPNRouter.Android;
 
 namespace VPNRouter.Tests;
 
+[Trait("Category", "Unit")]
 public class AndroidVerificationSessionTests
 {
     [Fact]
