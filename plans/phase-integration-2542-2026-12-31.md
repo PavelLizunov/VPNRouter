@@ -325,3 +325,15 @@ Reapply local type sizes in place to keep typed input across live changes.
 Added linked registration and layout tests, relay coverage, and JSON
 shape fixtures. Local checks covered the diff, XML, scripts and installer
 digests. The APK, on-device scenarios and remote suites are pending.
+
+Run 52987330667 on 75d2d4ba stopped before compilation. Its existing
+assistant lifecycle assertion still required logical Escape, which on
+Android also means system Back. Keep the existing activity assertion
+and require physical Escape for a keyboard dismissal. Check Reports,
+Quick Add and the assistant through the device where available.
+
+WINBRAT used eight CPUs, SDK 10.0.404 and no concurrent jobs at
+75d2d4ba. For the Release build and the combined UI, Android storage,
+layout, custom config and relay tests the load was 1/1 percent, free
+RAM 8,771/8,735 MiB, swap used zero and disk 13.4/12.1 GiB. The build
+finished with 512 warnings and no errors. All 516 focused cases passed.
