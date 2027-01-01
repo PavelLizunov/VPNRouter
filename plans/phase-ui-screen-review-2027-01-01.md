@@ -1,5 +1,69 @@
 # Screen review and interaction fixes - 2027-01-01
 
+## Resume here - paused on 1 January 2027
+
+This is a handoff. No merge or new release was requested for this pass.
+Stable 2.54.2 predates these changes. The two open pull requests use
+`dsh/ui-screen-review-20270101` in **separate repositories**.
+
+| Repository | Pull request | Last product revision tested | Hosted checks at that revision |
+| --- | --- | --- | --- |
+| VPNRouter | [904](https://github.com/PavelLizunov/VPNRouter/pull/904) | `af82a4dec631a9519b0d6ace197257fec3c23617` | 19 passed |
+| omarchy-vpnrouter | [17](https://github.com/PavelLizunov/omarchy-vpnrouter/pull/17) | `4a67abdcd84c0c956a9143cf6a8aba8c429ca15b` | 1 passed |
+
+Use the current pull request heads. This handoff only changes documentation.
+Check for subsequent work, review comments and CI before editing. Follow
+each repository's instructions and use its own plan. No chat history,
+local credentials, previous working copy or emulator state is required.
+
+### Agreed behavior already implemented
+
+- Desktop 006 uses two separate unframed rows. Diagnostics and Troubleshooting
+  each open a list with Back. Do not combine them or restore inline panels.
+- Wizard 038 and 040 show all three modes. Resetting MTU is a separate,
+  optional action. Preserve the existing lists, profile and MTU by default.
+- Desktop 018, 021, 030, 053, 057, 062 and 063 clarify priority, DNS, search
+  failures, hosts state and Telegram actions without changing settings.
+- Android 087, 093-094, 097, 103-105 and 107 clarify permission refusal,
+  deletion, discard and when saved settings take effect. See limits below.
+- Omarchy 067, 071, 072 and 077 explain service loss, rule and link errors,
+  DNS settings and keep the last setting clear of the footer. No restart.
+- Shared forms address hint and selection contrast, vertical alignment of
+  single-line fields and buttons, and disclosure arrows. The measurements
+  below describe samples, not every combination of platform and font.
+
+### Evidence and next steps
+
+The Linux non-render run at the app revision above reported 6,474 passed
+and 135 not executed. Artifact checks covered 345 Linux and five Windows
+frames. The Android emulator used the verified debug-signed test APK from
+[run 53137072604](https://github.com/PavelLizunov/VPNRouter/actions/runs/53137072604).
+Independent review is still unverified.
+
+On an isolated Android 16 emulator with large text, refusing the system VPN
+request left the reason visible after 34 seconds and in Advanced. Retrying
+requested permission again. Refusing again and dismissing the notice worked.
+Cancelling both server removal and reset preserved the selected test server.
+System Back asked about the edited subscription. Keep editing retained the
+draft and Discard kept the original subscription. No VPN permission was
+granted. Manual update check returned up to date. The 088 offer was tested
+only in an isolated layout. A real offer on Android remains unverified.
+
+1. Start with ANDROID-083-MENU below and in the [ledger](OPEN-DEFECTS.md).
+   No implementation of that follow-up is included. Check the reset divider
+   in AndroidApp.KebabMenu.cs and AndroidApp.axaml.cs with empty and populated
+   profiles. Compare both routes into Advanced, return to Home, and check
+   accessible names, server list and report example arrows at large text.
+2. Recheck 107 with selection only, saved JSON, standalone entries and a
+   legacy subscription. The dialog currently describes all possible removals.
+   Never count the retained Manual list as removed. Check 103-105 persistence
+   on the current APK and 088 on an available offer without installing it.
+3. Keep the remaining review items for discussion. The separate private
+   report contains 223 findings on 115 images of 113 states. Those are not
+   223 verified defects. The original 124-state inventory, historical fixes
+   and this later report have different counts. Keep raw images and the
+   report private. Do not upload them to the public repositories.
+
 ## Why
 
 The owner asked for a screen-by-screen review and concrete fixes to hierarchy,
@@ -617,3 +681,22 @@ The jobs ran on private external storage.
    both destinations and complete theme labels at both widths.
 6. Characterization. No mechanical split or change to a public contract.
    No candidate shipped. Live post-ship verification does not apply.
+
+## Pending follow-up - Android overflow and disclosure states
+
+On af82a4de the isolated API 36 menu has two adjacent rules when reset is
+unavailable. The mode switch reads out a triangle and has a different name
+from the destination on Home. Match the destination and its accessible name
+in both directions. Keep a single divider between visible groups. Align the
+server list and the example report with the shared disclosure convention.
+Preserve the Android menu structure, consent, data, and all action handlers.
+
+Check empty and populated profiles, Home and Advanced, language changes,
+large type, scroll access to the last row and both directions of disclosure.
+Use synthetic data and refuse the system prompt. Check that the reason
+survives a delay, a page switch and a retry until explicitly dismissed.
+Check cancellation in the editors and the reset dialog. Run the Android
+test slice, both Java harnesses, reference builds and hosted checks. Record
+the exact device build in the PR. Revert the presentation changes as a unit
+if any destination is lost or a hidden action consumes space. The same six
+gates and distribution boundary apply.
