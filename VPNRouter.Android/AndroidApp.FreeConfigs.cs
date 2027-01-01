@@ -16,6 +16,8 @@ using UiIcons = VPNRouter.Core.Services.UiIcons;
 using Strings = VPNRouter.Core.Localization.Strings;
 using Button = Avalonia.Controls.Button;
 using CheckBox = Avalonia.Controls.CheckBox;
+using ProgressBar = Avalonia.Controls.ProgressBar;
+using Orientation = Avalonia.Layout.Orientation;
 
 namespace VPNRouter.Android;
 

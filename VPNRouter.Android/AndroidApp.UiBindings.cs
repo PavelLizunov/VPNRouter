@@ -9,6 +9,7 @@ using VPNRouter.Core.Models;
 using Strings = VPNRouter.Core.Localization.Strings;
 using UiIcons = VPNRouter.Core.Services.UiIcons;
 using IconView = VPNRouter.UI.Controls.IconView;
+using ToggleButton = Avalonia.Controls.Primitives.ToggleButton;
 
 namespace VPNRouter.Android;
 

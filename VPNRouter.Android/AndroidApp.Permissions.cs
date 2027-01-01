@@ -14,7 +14,7 @@ public partial class AndroidApp
 {
     internal static void RefreshHomeAutostartOnResume() => Dispatcher.UIThread.Post(() =>
     {
-        var app = Application.Current as AndroidApp;
+        var app = Avalonia.Application.Current as AndroidApp;
         app?.RefreshHomeAutostartStatus();
 #if !VPNROUTER_PLAY
         app?.RecheckUpdateAccess();

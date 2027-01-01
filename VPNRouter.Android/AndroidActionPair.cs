@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using ToggleButton = Avalonia.Controls.Primitives.ToggleButton;
 
 namespace VPNRouter.Android;
 

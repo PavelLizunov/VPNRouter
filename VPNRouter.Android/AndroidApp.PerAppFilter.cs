@@ -314,7 +314,7 @@ public partial class AndroidApp
         bool Checked() => membership
             ? ActiveUserCategory()?.Apps?.Contains(app.PackageName, StringComparer.OrdinalIgnoreCase) == true
             : draft.Packages.Contains(app.PackageName);
-        var checkbox = new CheckBox
+        var checkbox = new Avalonia.Controls.CheckBox
         {
             Content = grid,
             IsChecked = Checked(),

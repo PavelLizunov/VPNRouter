@@ -118,6 +118,28 @@ public partial class PageScreenshotTests
             Assert.Equal(string.Empty, input.Text);
             Assert.Equal(2, target.Apps.Count);
             Assert.False(page.FindControl<Button>("AddCustomAppButton")!.IsEffectivelyEnabled);
+
+            // External callers must not navigate away from the open preset. An
+            // explicit submission from this page should reveal its destination.
+            vm.SelectedActiveAppGroup = group;
+            vm.AddCustomAppCommand.Execute("PinnedGame");
+            Assert.Same(group, vm.SelectedActiveAppGroup);
+            var custom = Assert.Single(vm.ActiveAppGroups, g => g.Name == "Custom Apps");
+            foreach (var process in new[] { "PinnedGame", "OtherGame", "OtherGame" })
+            {
+                vm.SelectedActiveAppGroup = group;
+                Dispatcher.UIThread.RunJobs();
+                input.Text = process;
+                var add = page.FindControl<Button>("AddCustomAppButton")!;
+                add.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                ClickCenter(add);
+                var expected = OperatingSystem.IsWindows() ? process + ".exe" : process;
+                Assert.Same(custom, vm.SelectedActiveAppGroup);
+                Assert.True(Assert.Single(custom.Apps, a => a.ProcessName == expected).IsChecked);
+                Assert.DoesNotContain(group.Apps, a => a.ProcessName == expected);
+                Assert.Equal(string.Empty, input.Text);
+            }
             vm.IsSplitTunnel = false;
             Dispatcher.UIThread.RunJobs();
             Assert.False(button.IsEffectivelyEnabled);

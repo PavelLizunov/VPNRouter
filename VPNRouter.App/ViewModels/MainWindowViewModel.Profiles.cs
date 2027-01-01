@@ -523,13 +523,14 @@ public partial class MainWindowViewModel
     }
 
     [RelayCommand]
-    private void AddCustomApp(string? processName)
-    {
-        if (string.IsNullOrWhiteSpace(processName)) return;
+    private void AddCustomApp(string? processName) => AddProcessToGroup(processName);
 
+    // Let the caller decide whether to navigate to the destination.
+    internal AppGroupViewModel? AddProcessToGroup(string? processName)
+    {
         var name = VPNRouter.Core.Services.RoutingAppListEditor.NormalizeManualProcessName(
             processName, OperatingSystem.IsWindows());
-        if (name == null) return;
+        if (string.IsNullOrWhiteSpace(name)) return null;
 
         var selected = SelectedActiveAppGroup;
         var target = selected != null &&
@@ -546,9 +547,8 @@ public partial class MainWindowViewModel
         if (existing != null)
         {
             existing.IsChecked = true;
-            SelectedActiveAppGroup = target;
             SaveSettings();
-            return;
+            return target;
         }
 
         var newItem = IsAppsListEditorExclude
@@ -556,14 +556,13 @@ public partial class MainWindowViewModel
             : CreateIncludeAppItem(name, legacyChecked: false, isCustom: true);
         target.Apps.Add(newItem);
         newItem.IsChecked = true;
-        SelectedActiveAppGroup = target;
 
         // Standalone bypass entries live in the bypass list. Named categories
         // are shared and need their membership saved even before migration.
         if (IsAppsListEditorExclude && PendingInclude != null && !target.IsCustomCategory)
         {
             SaveSettings();
-            return;
+            return target;
         }
 
         var mirrorGroups = IsAppsListEditorExclude ? AppGroups : BypassAppGroups;
@@ -588,6 +587,7 @@ public partial class MainWindowViewModel
                 : CreateExcludeAppItem(name, legacyChecked: false, isCustom: true));
         }
         SaveSettings();
+        return target;
     }
 
     [RelayCommand]

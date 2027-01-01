@@ -203,3 +203,38 @@ bbaf7faaa9 and the snapshot above apart from one declared platform skip.
 If a regression is specific to a platform, revert that interaction with its
 associated state and tests. Preserve the user's saved data, do not roll back
 the installed version and do not change ownership or consent to recover.
+
+### Hosted follow-up
+
+The first hosted run on e79a5d43 exposed an Android implicit-namespace
+collision and a Windows-only assertion about the selected app group. Recheck
+both source sets with the SDK-style imports and the actual hosted APK build.
+Keep the existing Windows assertion. Test additions from a built-in selection,
+including repeat additions, through both the page and the direct command.
+
+The Windows rest shard recorded one failure. Its aggregate check failed on
+the same result. The command now preserves selection. The page uses the
+returned destination for its own navigation and has coverage for a new
+process, an existing entry and a repeat of the new entry. The Windows test
+remains unchanged.
+
+With the implicit Android widget namespace, the reference harness reproduced
+the hosted errors. The affected code now selects the Avalonia controls,
+orientation and application explicitly. During harness calibration, adding
+Android.OS and Android.Views also caused unrelated collisions in unmodified
+code. These extra imports were removed from the temporary harness only.
+Both reference configurations completed on 7ca1dd5a2e. No project imports
+or build checks were disabled.
+
+Mac preflights used the same worker, SDK versions and swap as above. The
+three reference runs had loads 2.40/2.05/2.09, 2.08/2.07/2.09 and
+2.82/2.43/2.23, with 57/59/59 percent free memory and 22645, 22640 and
+22638 MiB free disk respectively. No competing jobs were admitted. A busy
+probe deferred the next test run until the previous process exited.
+
+The admitted Release test run on `7ca1dd5a2eeb259fce646175b39ecc9899b3bf7c`
+had load 3.58/2.77/2.38, 59 percent free memory, 22616 MiB free disk and
+no competing jobs. All 2196 runnable focused cases passed again, with the
+same one macOS skip and 306 frames. The page interaction now checks new and
+repeat additions from the preset at both sizes, including English at the small
+size. Only this evidence and the ledger were changed after that snapshot.

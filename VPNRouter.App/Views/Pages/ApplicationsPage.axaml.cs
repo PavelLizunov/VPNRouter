@@ -12,7 +12,6 @@ using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using VPNRouter.App.Localization;
 using VPNRouter.App.ViewModels;
-using VPNRouter.Core.Services;
 
 namespace VPNRouter.App.Views.Pages;
 
@@ -136,8 +135,9 @@ public partial class ApplicationsPage : UserControl
     private bool TryAddProcess(string? name)
     {
         if (!CanEdit(_pickerRevision)) return false;
-        var normalized = RoutingAppListEditor.NormalizeManualProcessName(name, OperatingSystem.IsWindows());
-        if (string.IsNullOrWhiteSpace(normalized))
+        var vm = _subscribedVm!;
+        var destination = vm.AddProcessToGroup(name);
+        if (destination == null)
         {
             AppPickerError.Text = Strings.AppInvalidName;
             AppPickerError.IsVisible = true;
@@ -145,7 +145,8 @@ public partial class ApplicationsPage : UserControl
             return false;
         }
         AppPickerError.IsVisible = false;
-        _subscribedVm!.AddCustomAppCommand.Execute(name);
+        if (vm.SelectedActiveAppGroup != destination)
+            vm.SelectedActiveAppGroup = destination;
         return true;
     }
 
