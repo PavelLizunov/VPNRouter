@@ -28,6 +28,11 @@ public partial class ConnectionReportsWindow : Window
     {
         _exampleExpanded = !_exampleExpanded;
         UpdateExampleVisibility();
+        if (_exampleExpanded)
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (_exampleExpanded && IsVisible) ReportsViewport.ScrollToEnd();
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     private void UpdateExampleVisibility()

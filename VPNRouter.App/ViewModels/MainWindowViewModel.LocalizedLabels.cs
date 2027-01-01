@@ -50,9 +50,7 @@ public partial class MainWindowViewModel
     public string StrictDnsLabel => Strings.StrictDnsLabel;
     public string DnsLeakLockdownLabel => Strings.DnsLeakLockdownLabel;
     public string BlockAdsLabel => IsRussian ? "Блокировать рекламу и трекеры" : "Block ads & trackers";
-    public string BlockAdsHint => IsRussian
-        ? "AdGuard DNS + adblock rule_set (~300K доменов)"
-        : "AdGuard DNS + adblock rule_set (~300K domains)";
+    public string BlockAdsHint => Strings.AdBlockExplanation;
     public string L_AutoSelectBest => global::VPNRouter.Core.Localization.Strings.AutoSelectBestServer;
     public string L_AutoSelectBestTip => global::VPNRouter.Core.Localization.Strings.AutoSelectBestServerTip
         + (IsRussian ? " Применяется при следующем подключении." : " Applies on next connect.");
@@ -112,8 +110,8 @@ public partial class MainWindowViewModel
         : "Bypass ISP blocking. Works with Discord, YouTube, and other blocked services. If a strategy doesn't work — try another.";
     public string LblDpiStrategy => IsRussian ? "Стратегия" : "Strategy";
     public string LblUpdateZapret => IsRussian
-        ? (VPNRouter.Core.Services.ZapretUpdater.IsInstalled() ? "Обновить" : "Скачать")
-        : (VPNRouter.Core.Services.ZapretUpdater.IsInstalled() ? "Update" : "Download");
+        ? (VPNRouter.Core.Services.ZapretUpdater.IsInstalled() ? "Обновить пакет" : "Скачать пакет")
+        : (VPNRouter.Core.Services.ZapretUpdater.IsInstalled() ? "Update package" : "Download package");
     public string LblDpiWarning => IsRussian
         ? "⚠ Только Windows. Можно использовать без VPN и вместе с VPN."
         : "⚠ Windows only. Can be used without VPN and alongside VPN.";
@@ -121,11 +119,11 @@ public partial class MainWindowViewModel
         ? (ZapretEnabled ? "Остановить обход DPI" : "Запустить обход DPI")
         : (ZapretEnabled ? "Stop DPI Bypass" : "Start DPI Bypass");
     public string LblDiscordHosts => IsRussian
-        ? (DiscordHostsInstalled ? "Удалить Discord hosts" : "Добавить Discord hosts")
-        : (DiscordHostsInstalled ? "Remove Discord hosts" : "Add Discord hosts");
+        ? (DiscordHostsInstalled ? "Убрать записи Discord" : "Добавить записи Discord")
+        : (DiscordHostsInstalled ? "Remove Discord entries" : "Add Discord entries");
     public string LblDiscordHostsDesc => IsRussian
-        ? "Перенаправляет Discord voice серверы (finland*.discord.media) на рабочий Cloudflare IP. Фиксит голосовые каналы."
-        : "Redirects Discord voice servers (finland*.discord.media) to working Cloudflare IP. Fixes voice channels.";
+        ? "Меняет адрес для голосовых серверов Discord (finland*.discord.media)."
+        : "Changes the address for Discord voice servers (finland*.discord.media).";
     public string ReceivePrereleasesLabel => IsRussian
         ? "Получать пре-релизы (экспериментальный канал)"
         : "Receive prereleases (experimental channel)";

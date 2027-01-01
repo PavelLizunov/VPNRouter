@@ -174,6 +174,9 @@ public partial class SubscriptionServerPicker : UserControl
     private void RefreshLabels()
     {
         _serverSearch.PlaceholderText = Strings.SmpSearchHint;
+        var clear = this.FindControl<Button>("ClearServerSearch")!;
+        AutomationProperties.SetName(clear, Strings.SmpClearSearch);
+        ToolTip.SetTip(clear, Strings.SmpClearSearch);
         AutomationProperties.SetName(_serverSearch, Strings.SmpSearchLabel);
         SetActionLabel(_searchButton, "SimpleServerSearchButtonLabel", Strings.SmpSearchServers);
         this.FindControl<TextBlock>("SimpleServerSearchLabel")!.Text = Strings.SmpSearchLabel;
@@ -322,6 +325,12 @@ public partial class SubscriptionServerPicker : UserControl
             _expandedByUser = null;
             ResetSearch();
         }
+    }
+
+    private void ClearServerSearchClicked(object? sender, RoutedEventArgs args)
+    {
+        _serverSearch.Text = string.Empty;
+        _serverSearch.Focus();
     }
 
     private void ResetSearch()

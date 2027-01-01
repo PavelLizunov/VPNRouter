@@ -12,6 +12,8 @@ using VPNRouter.Core.Services;
 
 namespace VPNRouter.App.ViewModels;
 
+internal sealed class SetupWizardSelectionChangedException : InvalidOperationException { }
+
 public sealed partial class SetupWizardViewModel : ObservableObject
 {
     private readonly int _initialMtu;
@@ -34,17 +36,24 @@ public sealed partial class SetupWizardViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SelectedFullTunnel))]
+    [NotifyPropertyChangedFor(nameof(RestoreText))]
+    [NotifyPropertyChangedFor(nameof(RestoreHint))]
+    [NotifyPropertyChangedFor(nameof(ShowResetOnly))]
     private bool _selectedSplitTunnel;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(MtuText))]
     [NotifyPropertyChangedFor(nameof(MtuHint))]
+    [NotifyPropertyChangedFor(nameof(RestoreText))]
+    [NotifyPropertyChangedFor(nameof(RestoreHint))]
+    [NotifyPropertyChangedFor(nameof(ShowResetOnly))]
     private int _currentMtu;
 
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _checkSummary;
     [ObservableProperty] private string _operationStatus = string.Empty;
     [ObservableProperty] private bool _canUndo;
+    [ObservableProperty] private bool _operationFailed;
 
     public SetupWizardViewModel(
         int initialMtu,
@@ -64,6 +73,8 @@ public sealed partial class SetupWizardViewModel : ObservableObject
     public event Action? CloseRequested;
 
     public ObservableCollection<SetupWizardCheckItem> CheckResults { get; } = new();
+    public DiagnosticsExportState ExportStatus { get; init; } = new();
+    public bool SplitExcludesSelected { get; init; }
 
     public bool IsStepOne => CurrentStep == 0;
     public bool IsStepTwo => CurrentStep == 1;
@@ -90,9 +101,10 @@ public sealed partial class SetupWizardViewModel : ObservableObject
     public string TitleText => Strings.SetupWizardTitle;
     public string SubtitleText => Strings.SetupWizardSubtitle;
     public string RoutingTitle => Strings.SetupWizardRoutingTitle;
-    public string RoutingBody => Strings.SetupWizardRoutingBody;
-    public string SplitTitle => Strings.SetupWizardSplitTitle;
-    public string SplitHint => Strings.SetupWizardSplitHint;
+    public string RoutingBody => Strings.SetupWizardOpeningMode(_initialSplitTunnel ? SplitTitle : FullTitle)
+                                 + " " + Strings.SetupWizardRoutingBody;
+    public string SplitTitle => SplitExcludesSelected ? Strings.SetupWizardExcludeTitle : Strings.SetupWizardSplitTitle;
+    public string SplitHint => SplitExcludesSelected ? Strings.SetupWizardExcludeHint : Strings.SetupWizardSplitHint;
     public string FullTitle => Strings.SetupWizardFullTitle;
     public string FullHint => Strings.SetupWizardFullHint;
     public string KillSwitchTitle => Strings.SetupWizardKillSwitchTitle;
@@ -103,8 +115,14 @@ public sealed partial class SetupWizardViewModel : ObservableObject
     public string RepairTitle => Strings.SetupWizardRepairTitle;
     public string RepairBody => Strings.SetupWizardRepairBody;
     public string ResetMtuText => Strings.SetupWizardResetMtu;
-    public string RestoreText => Strings.SetupWizardRestore;
-    public string RestoreHint => Strings.SetupWizardRestoreHint;
+    private bool ChangesMode => SelectedSplitTunnel != _appliedSplitTunnel;
+    private bool ChangesMtu => CurrentMtu != TunSettings.DefaultMtu;
+    private string SelectedMode => SelectedSplitTunnel ? SplitTitle : FullTitle;
+    public bool ShowResetOnly => ChangesMtu && ChangesMode;
+    public string RestoreText => ChangesMode ? Strings.SetupWizardRestoreMode(SelectedMode, ChangesMtu)
+        : ChangesMtu ? Strings.SetupWizardSetMtu : Strings.SetupWizardKeep;
+    public string RestoreHint => ChangesMtu || ChangesMode
+        ? Strings.SetupWizardRestoreHint(SelectedMode) : Strings.SetupWizardUnchanged;
     public string SafeModeDifference => Strings.SetupWizardSafeModeDifference;
     public string ResultTitle => Strings.SetupWizardResultTitle;
     public string UndoText => Strings.SetupWizardUndo;
@@ -117,14 +135,14 @@ public sealed partial class SetupWizardViewModel : ObservableObject
     [RelayCommand]
     private void Next()
     {
-        if (CurrentStep < 2)
+        if (!IsBusy && CurrentStep < 2)
             CurrentStep++;
     }
 
     [RelayCommand]
     private void Back()
     {
-        if (CurrentStep > 0)
+        if (!IsBusy && IsBackVisible)
             CurrentStep--;
     }
 
@@ -133,11 +151,15 @@ public sealed partial class SetupWizardViewModel : ObservableObject
 
     [RelayCommand]
     private async Task ResetMtuAsync()
-        => await ApplyAndCheckAsync(TunSettings.DefaultMtu, _appliedSplitTunnel, Strings.SetupWizardMtuResetApplied);
+    {
+        if (ChangesMtu)
+            await ApplyAndCheckAsync(TunSettings.DefaultMtu, _appliedSplitTunnel, Strings.SetupWizardMtuResetApplied);
+    }
 
     [RelayCommand]
-    private async Task RestoreSafeSettingsAsync()
-        => await ApplyAndCheckAsync(TunSettings.DefaultMtu, SelectedSplitTunnel, Strings.SetupWizardApplied);
+    private async Task RestoreSafeSettingsAsync() =>
+        await ApplyAndCheckAsync(TunSettings.DefaultMtu, SelectedSplitTunnel,
+            ChangesMode ? Strings.SetupWizardApplied : Strings.SetupWizardMtuResetApplied);
 
     [RelayCommand]
     private async Task UndoAsync()
@@ -160,19 +182,30 @@ public sealed partial class SetupWizardViewModel : ObservableObject
             return;
 
         IsBusy = true;
+        OperationFailed = false;
         try
         {
-            _applySettings(mtu, splitTunnel);
+            bool changes = mtu != _appliedMtu || splitTunnel != _appliedSplitTunnel;
+            if (changes) _applySettings(mtu, splitTunnel);
             _appliedMtu = CurrentMtu = mtu;
             _appliedSplitTunnel = splitTunnel;
             SelectedSplitTunnel = splitTunnel;
+            OnPropertyChanged(nameof(ShowResetOnly));
+            OnPropertyChanged(nameof(RestoreHint));
+            OnPropertyChanged(nameof(RestoreText));
             CanUndo = _appliedMtu != _initialMtu || _appliedSplitTunnel != _initialSplitTunnel;
-            OperationStatus = successMessage;
+            OperationStatus = changes ? successMessage : Strings.SetupWizardUnchanged;
             CurrentStep = 3;
             await RefreshChecksCoreAsync();
         }
+        catch (SetupWizardSelectionChangedException)
+        {
+            OperationFailed = true;
+            OperationStatus = Strings.SetupWizardStateChanged;
+        }
         catch
         {
+            OperationFailed = true;
             OperationStatus = Strings.SetupWizardApplyFailed;
         }
         finally
@@ -200,18 +233,21 @@ public sealed partial class SetupWizardViewModel : ObservableObject
     private async Task RefreshChecksCoreAsync()
     {
         CheckSummary = Strings.SetupWizardChecksRunning;
+        CheckResults.Clear();
         try
         {
             var results = await Task.Run(_runChecks);
-            CheckResults.Clear();
             foreach (var result in results)
                 CheckResults.Add(SetupWizardCheckItem.From(result));
 
             var warnings = results.Count(r => r.Severity == HealthCheck.Level.Warn);
             var errors = results.Count(r => r.Severity == HealthCheck.Level.Err);
-            CheckSummary = warnings == 0 && errors == 0
-                ? Strings.SetupWizardChecksPassed
-                : Strings.SetupWizardChecksSummary(warnings, errors);
+            var profileMissing = results.Any(r => r.Kind is HealthCheck.Finding.NoServers
+                or HealthCheck.Finding.FirstRun or HealthCheck.Finding.MissingProfile);
+            var summary = warnings + errors > 0 ? Strings.SetupWizardChecksSummary(warnings, errors)
+                : results.Count == 0 ? Strings.SetupWizardNoResults
+                : profileMissing ? string.Empty : Strings.SetupWizardChecksPassed;
+            CheckSummary = profileMissing ? (Strings.SetupWizardNeedsProfile + " " + summary).TrimEnd() : summary;
         }
         catch
         {
@@ -223,6 +259,9 @@ public sealed partial class SetupWizardViewModel : ObservableObject
 
 public sealed record SetupWizardCheckItem(string Level, string Message)
 {
+    public bool IsWarning { get; init; }
+    public bool IsError { get; init; }
+
     public static SetupWizardCheckItem From(HealthCheck.Result result) => new(
         result.Severity switch
         {
@@ -231,5 +270,9 @@ public sealed record SetupWizardCheckItem(string Level, string Message)
             HealthCheck.Level.Info => Strings.SetupWizardCheckInfo,
             _ => Strings.SetupWizardCheckError,
         },
-        Strings.SetupWizardFinding(result.Kind));
+        Strings.SetupWizardFinding(result.Kind))
+    {
+        IsWarning = result.Severity == HealthCheck.Level.Warn,
+        IsError = result.Severity == HealthCheck.Level.Err,
+    };
 }

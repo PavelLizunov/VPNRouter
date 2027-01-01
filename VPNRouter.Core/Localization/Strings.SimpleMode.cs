@@ -19,9 +19,15 @@ public static partial class Strings
         : "Switch to Advanced";
 
     public static string SmpInputLabel => Ru ? "Ссылка подписки или сервера" : "Subscription or server link";
-    public static string SmpInputWatermark => Ru
-        ? "vless:// / trusttunnel:// / mieru:// или https://..."
-        : "vless:// / trusttunnel:// / mieru:// or https://...";
+    public static string SmpInputWatermark => Ru ? "vless://… или https://…" : "vless://… or https://…";
+    public static string SmpPasteLink => Ru ? "Вставить" : "Paste";
+    public static string SmpClearSearch => Ru ? "Очистить поиск" : "Clear search";
+    internal static string SmpPasteFailed => Ru
+        ? "Не удалось вставить ссылку. Скопируйте её ещё раз или введите вручную."
+        : "Could not paste the link. Copy it again or enter it manually.";
+    internal static string SmpIncompleteChain => Ru
+        ? "Ссылке нужен промежуточный сервер. Вставьте обе ссылки TurnRelay и VLESS или импортируйте подписку целиком."
+        : "This link needs an upstream server. Paste both TurnRelay and VLESS links or import the entire subscription.";
     public static string SmpInputHint => Ru
         ? "Вставьте ссылку, которую получили от провайдера."
         : "Paste the link provided by your VPN provider.";
@@ -57,9 +63,7 @@ public static partial class Strings
     public static string SmpAutostartLabel => Ru
         ? $"Запускать вместе с {OsDisplayName}"
         : $"Start with {OsDisplayName}";
-    public static string SmpTipAutostart => Ru
-        ? "Установит VPNRouter как службу Windows — VPN поднимется при старте системы, до входа пользователя."
-        : "Installs VPNRouter as a Windows Service so the VPN comes up at boot, before you log in.";
+    public static string SmpTipAutostart => Ru ? "Открыть настройки автозапуска" : "Open startup settings";
     public static string SmpStartVpn => Ru ? "▶  Запустить VPN" : "▶  Start VPN";
     public static string SmpStopVpn => Ru ? "⏹  Остановить VPN" : "⏹  Stop VPN";
     public static string SmpActiveThrough => Ru ? "Через:" : "Through:";
@@ -82,8 +86,8 @@ public static partial class Strings
 
     public static string SmpScanQrButton => Ru ? "Сканировать QR" : "Scan QR";
     public static string SmpQrPermissionDenied => Ru
-        ? "Камера недоступна — разрешите доступ в настройках Android"
-        : "Camera permission denied — grant in Android Settings";
+        ? "Нет доступа к камере. Вставьте ссылку или разрешите доступ к камере для VPNRouter в настройках Android."
+        : "No camera access. Paste a link or allow camera access for VPNRouter in Android settings.";
     public static string SmpQrNotRecognized => Ru
         ? "QR-код не распознан. Повторите сканирование."
         : "QR not recognized, try again";
@@ -191,12 +195,18 @@ public static partial class Strings
         ? "Выбранный сервер или категория недоступны. Выберите другой вариант."
         : "The selected server or category is unavailable. Choose another option.";
     public static string SmpCurrentServer           => Ru ? "Активен" : "Active";
-    public static string SmpSubscriptionLink => Ru ? "Изменить ссылку" : "Change link";
-    public static string SmpDirectLink => Ru ? "Изменить ссылку" : "Change link";
+    public static string SmpSubscriptionLink => Ru ? "Ссылка подписки" : "Subscription link";
+    public static string SmpDirectLink => Ru ? "Ссылка сервера" : "Server link";
+    public static string SmpLinkDestination => Ru
+        ? "Новая ссылка станет активной. Прежние серверы и подписки останутся в списке."
+        : "The new link becomes active. Existing servers and subscriptions stay on the list.";
     public static string SmpSaveLink => Ru ? "Сохранить ссылку" : "Save link";
     public static string SmpLinkInputInvalid => Ru ? "Вставьте действительную ссылку подписки или сервера." : "Enter a valid subscription or server link.";
+    internal static string SmpLinkConflict => Ru
+        ? "Этот идентификатор уже занят другим сервером. Проверьте ссылку и список серверов."
+        : "Another server already uses this ID. Check the link and the server list.";
     public static string SmpLinkSaved => Ru ? "Ссылка сохранена для следующего подключения." : "Link saved for the next connection.";
-    public static string SmpLinkSaving => Ru ? "Сохраняем и загружаем список…" : "Saving and loading list…";
+    public static string SmpLinkSaving => Ru ? "Сохраняем ссылку…" : "Saving link…";
     public static string SmpLinkSaveBusy => Ru ? "Дождитесь завершения подключения или применения настроек." : "Wait for the connection or settings change to finish.";
     public static string SmpLinkSaveStale => Ru ? "Состояние VPN изменилось. Повторите сохранение." : "The VPN state changed. Save the link again.";
     public static string SmpCheckServers => Ru ? "Проверить серверы" : "Test servers";
@@ -306,12 +316,17 @@ public static partial class Strings
 
     public static string SmpHeroAddConfigTitle => Ru ? "Добавьте ссылку VPN" : "Add a VPN link";
     public static string SmpHeroAddConfigHint  => Ru
-        ? "Вставьте ссылку на сервер или URL подписки, затем подключитесь."
-        : "Paste a server link or a subscription URL, then connect.";
+        ? "Используйте ссылку от вашего VPN-провайдера."
+        : "Use the link from your VPN provider.";
     public static string SmpHeroErrorTitle     => Ru ? "Не удалось подключиться" : "Couldn't connect";
     public static string SmpHeroWarnTitle      => Ru ? "Проблема с подключением" : "Connection problem";
     public static string SmpCtaWait            => Ru ? "Подождите…" : "Please wait…";
-    public static string SmpSegSplit           => Ru ? "Приложения"       : "Selected apps";
+    public static string SmpSegSplit           => Ru ? "Приложения"       : "By app";
+    internal static string SplitDirection(bool exclude) => exclude
+        ? Ru ? "Отмеченные приложения идут напрямую, остальные — через VPN."
+            : "Checked apps connect directly. Other apps use VPN."
+        : Ru ? "Отмеченные приложения идут через VPN, остальные — напрямую."
+            : "Checked apps use VPN. Other apps connect directly.";
     public static string SmpSegFull            => Ru ? "Весь трафик"      : "All traffic";
     public static string SmpKindServer         => Ru ? "Ссылка на сервер" : "Server link";
     public static string SmpKindSubscription   => Ru ? "Подписка"         : "Subscription";
@@ -351,8 +366,8 @@ public static partial class Strings
     public static string DiagExportButton     => Ru ? "Собрать диагностику"    : "Export diagnostics";
     public static string DiagExporting        => Ru ? "Собираю…"               : "Collecting…";
     public static string DiagExportHint       => Ru
-        ? "Соберёт логи и настройки в один ZIP на рабочем столе. Пароли, ключи и токены удаляются. Проверьте архив перед отправкой."
-        : "Collects your logs and settings into one ZIP on the Desktop. Passwords, keys and tokens are removed. Review the archive before sharing.";
+        ? "Сохранит журналы и настройки в ZIP на этом устройстве. VPNRouter скрывает пароли, ключи и токены. Проверьте архив перед отправкой."
+        : "Saves logs and settings to a ZIP file on this device. VPNRouter redacts passwords, keys and tokens. Review the archive before sharing.";
     public static string SmpMenuHealthCheck   => Ru ? "Проверить состояние"    : "Run Health Check";
     public static string SmpMenuSafeMode      => Ru ? "Перезапустить в безопасном режиме" : "Restart in Safe Mode";
     public static string SmpMenuResetConfig   => Ru ? "Сбросить настройки"     : "Reset config to defaults";
@@ -399,5 +414,7 @@ public static partial class Strings
     public static string AboutRepoLabel      => Ru ? "Репозиторий"               : "Repository";
     public static string AboutCloseBtn       => Ru ? "Закрыть"                   : "Close";
     public static string AboutVersionUnknown => Ru ? "неизвестно"                : "unknown";
+    internal static string AboutVersionMissing => Ru ? "не установлен" : "not installed";
+    internal static string AboutVersionLoading => Ru ? "Проверяю версию…" : "Checking version…";
 
 }

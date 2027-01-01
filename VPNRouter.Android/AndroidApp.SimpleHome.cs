@@ -29,6 +29,8 @@ public partial class AndroidApp
     private TextBlock? _homeSourceAction;
     private StackPanel? _homePicker;
     private AndroidSimpleHomeSources? _homeSources;
+    private bool _homeNeedsApps;
+    private AndroidHomeAction _homeAction;
     private bool _homePickerOpen;
     private RadioButton? _homeApps;
     private RadioButton? _homeAll;
@@ -194,20 +196,27 @@ public partial class AndroidApp
         {
             var pending = _appPickerDraft.NeedsConfirmation || _appPickerMode != savedMode;
             var shared = AppListLoader.FindSharedUidPackages(_appPickerMode, pending ? _appPickerSelected : packages);
-            _appPickerModeHint.Text = pending
-                ? policy + "\n" + (_appPickerDraft.SaveFailed ? Localization.PerAppSaveFailed : Localization.PerAppSaveModeHint)
+            var direction = AndroidStorage.GetSuperStrictMode() ? Strings.AndroidPickerStrict :
+                _appPickerMode == "exclude" ? Strings.AppsOthersVia : Strings.AppsOthersDirect;
+            _appPickerModeHint.Text = direction + "\n" + (pending
+                ? policy + "\n" + (_appPickerDraft.SaveFailed ? Localization.PerAppSaveFailed : Strings.AndroidPickerPending)
                     + Strings.PerAppSharedUidSummary(_appPickerMode, shared)
-                : Strings.PerAppPolicySummary(active, savedMode, packages, shared);
+                : Strings.PerAppPolicySummary(active, savedMode, packages, shared));
         }
         if (_homeApps == null || _homeAll == null) return;
 
         var split = PerAppFilterMode.IsSplit(savedMode);
-        StyleHomeSegment(_homeApps, split);
-        StyleHomeSegment(_homeAll, !split);
-        _homeAppRules!.IsVisible = split;
-        _homeRoutingHint!.Text = AndroidSimpleHomeState.RoutingHint(savedMode, packages.Count);
+        var strict = AndroidStorage.GetSuperStrictMode();
+        _homeNeedsApps = AndroidSimpleHomeState.NeedsApps(savedMode, packages.Count, strict);
+        _homeApps.IsEnabled = _homeAll.IsEnabled = !strict;
+        StyleHomeSegment(_homeApps, split && !strict);
+        StyleHomeSegment(_homeAll, strict || !split);
+        _homeAppRules!.IsVisible = split && !strict;
+        _homeRoutingHint!.Text = strict ? Strings.AndroidHomeStrictSummary :
+            AndroidSimpleHomeState.RoutingHint(savedMode, packages.Count);
         _homeRoutingSummary!.Text = policy;
         _homeRoutingSummary.IsVisible = active is not null;
+        RefreshHomeConnectEnabled();
     }
 
     private void UpdateConfigSummary()
@@ -269,13 +278,31 @@ public partial class AndroidApp
     {
         if (_ctaConnect == null || _inputCard == null) return;
         var loading = LoadingSubscription;
-        _ctaConnect.Content = loading ? Localization.SmpQrSubscriptionFetching : Localization.ButtonConnect;
-        var canStart = !loading && (_inputCard.IsVisible
+        var hasSource = _inputCard.IsVisible
             ? !string.IsNullOrWhiteSpace(_serverInput?.Text)
-            : _homeSources?.EmptyCustomProfile != true);
-        _ctaConnect.IsEnabled = canStart;
-        _statusCard?.SetConnectEnabled(canStart);
-        if (_advFooterConnectBtn != null) _advFooterConnectBtn.IsEnabled = canStart || MainActivity.IntendedConnected;
+            : _homeSources?.EmptyCustomProfile != true;
+        _homeAction = AndroidSimpleHomeState.PrimaryAction(_homeHeroState, loading, hasSource, _homeNeedsApps);
+        _ctaConnect.Content = _homeAction switch
+        {
+            AndroidHomeAction.Loading => Localization.SmpQrSubscriptionFetching,
+            AndroidHomeAction.ChooseApps => Strings.AndroidHomeSelectApps,
+            _ => Localization.ButtonConnect
+        };
+        _ctaConnect.IsVisible = _homeAction != AndroidHomeAction.Hidden;
+        _ctaConnect.IsEnabled = _homeAction is AndroidHomeAction.Connect or AndroidHomeAction.ChooseApps;
+        _statusCard?.SetConnectEnabled(_homeAction == AndroidHomeAction.Connect);
+        RefreshAdvancedAction();
+    }
+
+    private void OnHomeAction(object? sender, RoutedEventArgs e)
+    {
+        if (_homeAction == AndroidHomeAction.ChooseApps)
+        {
+            HideAndroidSoftKeyboard();
+            ShowAppPicker();
+        }
+        else if (_homeAction == AndroidHomeAction.Connect)
+            OnConnectClicked(sender, e);
     }
 
     private Control BuildHomeSecondaryRows()

@@ -133,6 +133,7 @@
                       Link="Assets\CountryData\%(Filename)%(Extension)" />
     <AvaloniaResource Include="..\VPNRouter.App\Assets\CountryData\SOURCE.txt"
                       Link="Assets\CountryData\SOURCE.txt" />
+    <Compile Include="..\VPNRouter.App\Controls\TabRows.cs" Link="Controls\TabRows.cs" />
     <Compile Include="..\VPNRouter.App\ViewModels\Internals\ServerCountryFlags.cs"
              Link="Shared\ServerCountryFlags.cs" />
     <Compile Include="..\VPNRouter.App\ViewModels\Internals\BundledServerIpCountry.cs"

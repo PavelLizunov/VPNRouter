@@ -7,6 +7,50 @@ namespace VPNRouter.Tests;
 [Trait("Category", "Unit")]
 public sealed class AndroidSimpleHomeStateTests
 {
+    [Fact]
+    public void AdvancedConnectionActionsDoNotConsumeHiddenDraftsOrCompeteWithPublicConnect()
+    {
+        AndroidFooterAction Footer(VpnConnectionState state = VpnConnectionState.Disconnected,
+            bool active = false, bool cancel = false, bool saved = true, bool picker = false,
+            bool apps = false, AndroidHomeAction home = AndroidHomeAction.Connect) =>
+            AndroidSimpleHomeState.FooterAction(state, active, cancel, home, saved, picker, apps);
+        Assert.Equal(AndroidFooterAction.Start, Footer());
+        Assert.Equal(AndroidFooterAction.Hidden, Footer(saved: false));
+        Assert.Equal(AndroidFooterAction.Hidden, Footer(picker: true));
+        Assert.Equal(AndroidFooterAction.Hidden, Footer(home: AndroidHomeAction.Loading));
+        Assert.Equal(AndroidFooterAction.ChooseApps, Footer(home: AndroidHomeAction.ChooseApps));
+        Assert.Equal(AndroidFooterAction.Hidden, Footer(home: AndroidHomeAction.ChooseApps, apps: true));
+        Assert.Equal(AndroidFooterAction.Cancel, Footer(VpnConnectionState.Connecting, cancel: true));
+        Assert.Equal(AndroidFooterAction.Waiting, Footer(VpnConnectionState.Connecting));
+        Assert.Equal(AndroidFooterAction.Waiting, Footer(VpnConnectionState.Disconnecting, active: true));
+        Assert.Equal(AndroidFooterAction.Stop, Footer(VpnConnectionState.Connected, active: true, saved: false, picker: true));
+    }
+
+    [Fact]
+    public void OnlyOneOptionalOfferPerSessionAndNoActionForAStaleSession()
+    {
+        var offers = new AndroidHomeTips();
+        offers.Update(null, true, true, true);
+        Assert.Equal(AndroidHomeTip.None, offers.Current);
+        offers.Update("a", true, true, true);
+        Assert.Equal(AndroidHomeTip.Notifications, offers.Current);
+        Assert.False(offers.Dismiss("a", AndroidHomeTip.Battery));
+        Assert.False(offers.Dismiss("other", AndroidHomeTip.Notifications));
+        Assert.True(offers.Dismiss("a", AndroidHomeTip.Notifications));
+        Assert.False(offers.Dismiss("a", AndroidHomeTip.Notifications));
+        offers.Update("a", false, true, true);
+        Assert.Equal(AndroidHomeTip.None, offers.Current);
+        offers.Update("b", false, true, true);
+        Assert.Equal(AndroidHomeTip.AlwaysOn, offers.Current);
+        offers.Update("b", false, false, true);
+        Assert.Equal(AndroidHomeTip.None, offers.Current);
+        offers.Update("c", false, false, true);
+        Assert.Equal(AndroidHomeTip.Battery, offers.Current);
+        offers.Update(null, true, true, true);
+        Assert.Equal(AndroidHomeTip.None, offers.Current);
+        Assert.False(offers.Dismiss("c", AndroidHomeTip.Battery));
+    }
+
     [Theory]
     [InlineData(100)]
     [InlineData(115)]
@@ -103,8 +147,11 @@ public sealed class AndroidSimpleHomeStateTests
             Strings.Lang = language;
             Assert.Equal((Strings.SimpleStatusTitleOff, Strings.SmpStatusDisconnectedHint),
                 AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnected, true, false));
-            Assert.Equal((Strings.SmpHeroAddConfigTitle, Strings.SmpHeroAddConfigHint),
+            Assert.Equal((Strings.SmpHeroAddConfigTitle, Strings.AndroidHomeSourceHint),
                 AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnected, false, false));
+            Assert.Contains("QR", Strings.AndroidHomeSourceHint);
+            Assert.DoesNotContain("error", Strings.AndroidVpnPermissionCancelled, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("ошиб", Strings.AndroidVpnPermissionCancelled, StringComparison.OrdinalIgnoreCase);
             Assert.Equal((Strings.AndroidSubscriptionsOff, Strings.AndroidSubscriptionsOffHint),
                 AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnected, false, false, disabledSubscriptions: 2));
             Assert.Equal((Strings.SimpleStatusTitleOff, Strings.SmpStatusDisconnectedHint),
@@ -128,6 +175,61 @@ public sealed class AndroidSimpleHomeStateTests
         {
             Strings.Lang = previous;
         }
+    }
+
+    [Theory]
+    [InlineData("ru")]
+    [InlineData("en")]
+    public void AndroidReportDoesNotPresentDesktopProcessesAsAnAndroidConnection(string language)
+    {
+        var previous = Strings.Lang;
+        try
+        {
+            Strings.Lang = language;
+            HealthCheck.Result[] desktopStatus =
+            [
+                new(HealthCheck.Finding.Stopped, HealthCheck.Level.Ok, "no process"),
+                new(HealthCheck.Finding.NoState, HealthCheck.Level.Ok, "absent on disk"),
+            ];
+            Assert.Equal(Strings.SetupWizardNoResults, AndroidHealthSummary.Describe(desktopStatus));
+            HealthCheck.Result[] local =
+            [
+                .. desktopStatus,
+                new(HealthCheck.Finding.Runtime, HealthCheck.Level.Ok, "raw runtime data"),
+                new(HealthCheck.Finding.Folder, HealthCheck.Level.Warn, "/private/path"),
+                new(HealthCheck.Level.Err, "private marker"),
+            ];
+            var report = AndroidHealthSummary.Describe(local);
+            Assert.StartsWith(Strings.SetupWizardChecksSummary(1, 1), report);
+            Assert.Contains(Strings.AndroidChecksScope, report);
+            Assert.Contains(Strings.SetupWizardFinding(HealthCheck.Finding.Runtime), report);
+            Assert.Contains(Strings.AndroidHealthUnknown, report);
+            Assert.DoesNotContain("private", report);
+            Assert.DoesNotContain(Strings.SetupWizardFinding(HealthCheck.Finding.NoState), report);
+            Assert.DoesNotContain(Strings.SetupWizardFinding(HealthCheck.Finding.Stopped), report);
+            Assert.Contains("/private/path", HealthCheck.FormatReport(local));
+        }
+        finally { Strings.Lang = previous; }
+    }
+
+    [Theory]
+    [InlineData("include", 0, false, true)]
+    [InlineData("include", 1, false, false)]
+    [InlineData("include", 0, true, false)]
+    [InlineData("exclude", 0, false, false)]
+    [InlineData("off", 0, false, false)]
+    public void HomeOffersTheMissingStepOnlyForAnActiveEmptyAllowlist(
+        string mode, int count, bool strict, bool needsApps)
+    {
+        Assert.Equal(needsApps, AndroidSimpleHomeState.NeedsApps(mode, count, strict));
+        const VpnConnectionState idle = VpnConnectionState.Disconnected;
+        Assert.Equal(AndroidHomeAction.Hidden, AndroidSimpleHomeState.PrimaryAction(idle, false, false, needsApps));
+        Assert.Equal(AndroidHomeAction.Loading, AndroidSimpleHomeState.PrimaryAction(idle, true, false, needsApps));
+        Assert.Equal(needsApps ? AndroidHomeAction.ChooseApps : AndroidHomeAction.Connect,
+            AndroidSimpleHomeState.PrimaryAction(idle, false, true, needsApps));
+        foreach (var state in new[] { VpnConnectionState.Connecting, VpnConnectionState.Connected, VpnConnectionState.Disconnecting })
+            foreach (bool loading in new[] { false, true })
+                Assert.Equal(AndroidHomeAction.Hidden, AndroidSimpleHomeState.PrimaryAction(state, loading, true, needsApps));
     }
 
     [Theory]

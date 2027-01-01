@@ -89,6 +89,28 @@ public sealed class TurnRelayUriParserTests : IDisposable
             $"{hop}\n{exit.Replace("detour=turnrelay-relay-1", "detour=other", StringComparison.Ordinal)}", out _));
     }
 
+    [Avalonia.Headless.XUnit.AvaloniaFact]
+    public async Task DesktopPairSharesOnlyAnIdenticalUpstream()
+    {
+        var exit = $"vless://{Guid.NewGuid()}@exit.invalid:443?security=none&outbound=exit-1&detour=turnrelay-relay-1#Exit";
+        var second = exit.Replace("exit.invalid", "second.invalid").Replace("exit-1", "exit-2");
+        var store = new InMemorySettingsStore();
+        using var vm = new VPNRouter.App.ViewModels.MainWindowViewModel(store);
+        Assert.Null(await vm.SaveSimpleLinkAsync($"{Link()}\n{exit}", () => true));
+        Assert.Null(await vm.SaveSimpleLinkAsync($"{second}\n{Link()}", () => true));
+        var writes = store.SaveCount;
+        Assert.Equal(3, vm.Servers.Count);
+        Assert.Single(vm.Servers, row => row.SourceEntry.IsTurnRelay);
+        Assert.Equal("second.invalid", vm.SelectedServer?.Server);
+        // A pasted exit alone must not silently bind to an older hop with the same ID.
+        Assert.NotNull(await vm.SaveSimpleLinkAsync(exit, () => true));
+        Assert.Equal(3, vm.Servers.Count);
+        var other = Link(overrides: new() { ["server"] = "203.0.113.42" });
+        Assert.NotNull(await vm.SaveSimpleLinkAsync($"{other}\n{exit}", () => true));
+        Assert.Equal(writes, store.SaveCount);
+        Assert.Equal("second.invalid", vm.SelectedServer?.Server);
+    }
+
     [Fact]
     public void QuickAddStoresOneSharedHopAndRejectsAnAmbiguousReplacement()
     {

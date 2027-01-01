@@ -19,6 +19,8 @@ public partial class MainWindowViewModel
         _exitCheck is { } check && OwnsExitCheck(check);
 
     public string ExitRecoveryText => string.Format(Strings.ExitCheckUnverified, _exitCheckedAt.ToLocalTime());
+    public string FooterStatus => ShowExitRecovery ? Strings.ExitUnverifiedShort : StatusText;
+    public string FooterConnectionText => ShowExitRecovery ? Strings.StopVPN : ConnectButtonText;
     public string ExitRetryLabel => RetryExitCheckCommand.IsRunning ? Strings.Checking : Strings.ExitCheckRetry;
     public string ExitPickerLabel => Strings.ExitChooseServer;
 
@@ -124,7 +126,7 @@ public partial class MainWindowViewModel
         if (_exitCheck is { } check && !OwnsExitCheck(check)) ClearExitRecovery();
     }
 
-    private void NotifyExitRecovery()
+    private void NotifyExitRecovery(bool updateTitle = true)
     {
         OnPropertyChanged(nameof(ShowExitRecovery));
         OnPropertyChanged(nameof(ShowExitPicker));
@@ -134,6 +136,14 @@ public partial class MainWindowViewModel
         OnPropertyChanged(nameof(SmpHeroIsWarn));
         OnPropertyChanged(nameof(SmpHeroIsOn));
         OnPropertyChanged(nameof(SmpHomeTitle));
+        OnPropertyChanged(nameof(SimpleStatusIsOn));
+        OnPropertyChanged(nameof(SimpleStatusIsWarn));
+        OnPropertyChanged(nameof(SimpleStatusIsOff));
+        OnPropertyChanged(nameof(VpnBadgeTooltip));
+        OnPropertyChanged(nameof(FooterStatus));
+        OnPropertyChanged(nameof(FooterConnectionText));
+        // The title itself triggers a refresh of the home projections.
+        if (updateTitle) OnPropertyChanged(nameof(SimpleStatusTitle));
     }
 
     [RelayCommand]

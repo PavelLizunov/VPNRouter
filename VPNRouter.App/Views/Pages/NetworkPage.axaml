@@ -49,6 +49,14 @@
   </UserControl.Resources>
 
   <UserControl.Styles>
+    <Style Selector="TextBox.rule-value.invalid">
+      <Setter Property="BorderBrush" Value="{DynamicResource DangerBorderBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.rule-caption">
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+    </Style>
 
     <Style Selector="Border.rule-card">
       <Setter Property="Background" Value="{DynamicResource SurfaceBaseBrush}"/>
@@ -117,8 +125,8 @@
       <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
     <Style Selector="TextBlock.card-sub">
-      <Setter Property="FontSize" Value="9"/>
-      <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
       <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
 
@@ -177,15 +185,12 @@
                      TextWrapping="Wrap"/>
 
           <Border Classes="checkbox-card" Classes.active="{Binding SuperStrictMode}">
-            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
-              <CheckBox Grid.Column="0"
-                        IsChecked="{Binding SuperStrictMode}"
-                        IsEnabled="{Binding CanToggleConnection}"
-                        AutomationProperties.Name="{Binding SuperStrictModeLabel}"
-                        VerticalAlignment="Top"
-                        MinWidth="0" MinHeight="0" Padding="0"
-                        Margin="0,1,0,0"/>
-              <StackPanel Grid.Column="1" Spacing="4">
+            <icons:PreferenceCheckBox Name="SuperStrictModeOption" IsChecked="{Binding SuperStrictMode}"
+                         AutomationProperties.Name="{Binding SuperStrictModeLabel}"
+                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                         IsEnabled="{Binding CanToggleConnection}"
+                         MinWidth="0" MinHeight="32" Padding="0">
+              <StackPanel Margin="8,0,0,0" Spacing="4">
                 <TextBlock Classes="card-title"
                            Text="{Binding SuperStrictModeLabel}"/>
                 <TextBlock Classes="card-sub"
@@ -206,58 +211,51 @@
                            Foreground="{DynamicResource WarningFgBrush}"
                            TextWrapping="Wrap"/>
               </StackPanel>
-            </Grid>
+            </icons:PreferenceCheckBox>
           </Border>
 
           <Border Classes="radio-card" IsEnabled="{Binding !SuperStrictMode}" Classes.active="{Binding IsSplitTunnel}">
-            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
-              <RadioButton Grid.Column="0"
-                           IsChecked="{Binding IsSplitTunnel}"
-                           GroupName="RoutingMode"
-                           VerticalAlignment="Top"
-                           MinWidth="0" MinHeight="0"
-                           Margin="0,1,0,0"/>
-              <StackPanel Grid.Column="1" Spacing="2">
+            <RadioButton Name="IsSplitTunnelOption" IsChecked="{Binding IsSplitTunnel}"
+                         AutomationProperties.Name="{Binding L_SplitTunnelTitle}"
+                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                         GroupName="RoutingMode"
+                         MinWidth="0" MinHeight="32" Padding="0">
+              <StackPanel Margin="8,0,0,0" Spacing="2">
                 <TextBlock Classes="card-title"
                            Text="{Binding L_SplitTunnelTitle}"/>
-                <TextBlock Classes="card-sub"
-                           Text="{Binding L_SplitTunnelSubtitle}"/>
+                <TextBlock Name="SplitSummary" Classes="card-sub"
+                           Text="{Binding SplitDirectionHint}"/>
               </StackPanel>
-            </Grid>
+            </RadioButton>
           </Border>
 
           <Border Classes="radio-card" IsEnabled="{Binding !SuperStrictMode}" Classes.active="{Binding IsFullTunnel}">
-            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
-              <RadioButton Grid.Column="0"
-                           IsChecked="{Binding IsFullTunnel}"
-                           GroupName="RoutingMode"
-                           VerticalAlignment="Top"
-                           MinWidth="0" MinHeight="0"
-                           Margin="0,1,0,0"/>
-              <StackPanel Grid.Column="1" Spacing="2">
+            <RadioButton Name="IsFullTunnelOption" IsChecked="{Binding IsFullTunnel}"
+                         AutomationProperties.Name="{Binding L_FullTunnelTitle}"
+                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                         GroupName="RoutingMode"
+                         MinWidth="0" MinHeight="32" Padding="0">
+              <StackPanel Margin="8,0,0,0" Spacing="2">
                 <TextBlock Classes="card-title"
                            Text="{Binding L_FullTunnelTitle}"/>
                 <TextBlock Classes="card-sub"
                            Text="{Binding L_FullTunnelSubtitle}"/>
               </StackPanel>
-            </Grid>
+            </RadioButton>
           </Border>
 
           <Border Classes="checkbox-card" IsEnabled="{Binding !SuperStrictMode}" Classes.active="{Binding BypassRussianTraffic}">
-            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
-              <CheckBox Grid.Column="0"
-                        IsChecked="{Binding BypassRussianTraffic}"
-                        AutomationProperties.Name="{Binding BypassRuLabel}"
-                        VerticalAlignment="Top"
-                        MinWidth="0" MinHeight="0" Padding="0"
-                        Margin="0,1,0,0"/>
-              <StackPanel Grid.Column="1" Spacing="2">
+            <icons:PreferenceCheckBox Name="BypassRussianTrafficOption" IsChecked="{Binding BypassRussianTraffic}"
+                         AutomationProperties.Name="{Binding BypassRuLabel}"
+                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                         MinWidth="0" MinHeight="32" Padding="0">
+              <StackPanel Margin="8,0,0,0" Spacing="2">
                 <TextBlock Classes="card-title"
                            Text="{Binding BypassRuLabel}"/>
                 <TextBlock Classes="card-sub"
                            Text="{Binding BypassRuHint}"/>
               </StackPanel>
-            </Grid>
+            </icons:PreferenceCheckBox>
           </Border>
 
         </StackPanel>
@@ -328,75 +326,46 @@
             </WrapPanel>
           </StackPanel>
 
-          <Border IsVisible="{Binding !IsRulesHelpBannerDismissed}"
-                  Padding="12,10"
-                  CornerRadius="{StaticResource RadiusMd}"
-                  Background="{DynamicResource InfoBgBrush}"
-                  BorderBrush="{DynamicResource InfoBorderBrush}"
-                  BorderThickness="1">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-              <TextBlock Grid.Column="0"
-                         icons:PictogramText.Icons="info" icons:PictogramText.Text="ⓘ"
-                         FontSize="14" FontWeight="Bold"
-                         Foreground="{DynamicResource InfoFgBrush}"
-                         VerticalAlignment="Top" Margin="0,1,0,0"/>
-              <StackPanel Grid.Column="1" Spacing="4">
-                <TextBlock Text="{Binding L_RulesHelpHeader}"
-                           FontSize="10" FontWeight="SemiBold" TextWrapping="Wrap"
-                           Foreground="{DynamicResource InfoFgBrush}"/>
-                <TextBlock FontSize="10"
+          <TextBlock Text="{Binding RuleFileFeedback}" FontSize="11"
+                     IsVisible="{Binding RuleFileFeedback, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     Foreground="{Binding RuleFileOperationFailed, Converter={x:Static conv:BoolToBrushConverter.Instance},
+                                  ConverterParameter=DangerFgBrush|SuccessFgBrush}"
+                     TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+          <Expander Name="RulesHelp" Header="{Binding L_RulesHelpHeader}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+            <StackPanel Spacing="6">
+                <TextBlock Text="{Binding RulePriorityExplanation}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"/>
+                <TextBlock FontSize="11"
                            TextWrapping="Wrap" LineHeight="15"
-                           Foreground="{DynamicResource InfoFgBrush}">
-                  <Run Text="•  "/>
-                  <Run Text="{Binding L_RulesHelpB1Pre}"/>
-                  <Run Text="{Binding L_RulesHelpB1T1}" FontWeight="SemiBold"/>
-                  <Run Text="{Binding L_RulesHelpB1Mid}"/>
-                  <Run Text="{Binding L_RulesHelpB1T2}" FontWeight="SemiBold"/>
-                  <Run Text="{Binding L_RulesHelpB1Suf}"/>
-                </TextBlock>
-                <TextBlock FontSize="10"
-                           TextWrapping="Wrap" LineHeight="15"
-                           Foreground="{DynamicResource InfoFgBrush}">
-                  <Run Text="•  "/>
+                           Foreground="{DynamicResource TextSecondaryBrush}">
                   <Run Text="{Binding L_RulesHelpB2Pre}"/>
                   <Run Text="10.0.0.0/8"
                        FontFamily="Consolas, 'SF Mono', monospace"
-                       FontSize="10"/>
+                       FontSize="11"/>
                   <Run Text=", "/>
                   <Run Text="192.168.0.0/16"
                        FontFamily="Consolas, 'SF Mono', monospace"
-                       FontSize="10"/>
+                       FontSize="11"/>
                   <Run Text=", "/>
                   <Run Text="172.16.0.0/12"
                        FontFamily="Consolas, 'SF Mono', monospace"
-                       FontSize="10"/>
+                       FontSize="11"/>
                   <Run Text="{Binding L_RulesHelpB2Mid}"/>
                   <Run Text="direct"
                        FontFamily="Consolas, 'SF Mono', monospace"
-                       FontSize="10"/>
+                       FontSize="11"/>
                   <Run Text="{Binding L_RulesHelpB2Suf}"/>
                 </TextBlock>
-                <TextBlock FontSize="10"
+                <TextBlock FontSize="11"
                            TextWrapping="Wrap" LineHeight="15"
-                           Foreground="{DynamicResource InfoFgBrush}">
-                  <Run Text="•  "/>
+                           Foreground="{DynamicResource TextSecondaryBrush}">
                   <Run Text="{Binding L_RulesHelpB3Pre}"/>
                   <Run Text="{Binding L_RulesHelpB3Bold}" FontWeight="SemiBold"/>
                   <Run Text="{Binding L_RulesHelpB3Suf}"/>
                 </TextBlock>
-              </StackPanel>
-              <Button Grid.Column="2"
-                      icons:PictogramText.Icons="close" icons:PictogramText.Content="✕"
-                      Command="{Binding DismissRulesHelpBannerCommand}" AutomationProperties.Name="{Binding L_TipDismiss}"
-                      FontSize="11"
-                      Padding="4,1" MinHeight="0"
-                      Background="Transparent"
-                      BorderThickness="0"
-                      Foreground="{DynamicResource InfoFgBrush}"
-                      Opacity="0.6"
-                      VerticalAlignment="Top"/>
-            </Grid>
-          </Border>
+            </StackPanel>
+          </Expander>
 
           <StackPanel Spacing="10" IsVisible="{Binding IsRulesViewCards}">
 
@@ -414,7 +383,7 @@
               <StackPanel Grid.Column="1" Spacing="2">
                 <TextBlock Text="{Binding L_RulesCustomAboveToggles}"
                            FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                <TextBlock Text="{Binding L_RulesCustomAboveTogglesHint}"
+                <TextBlock Text="{Binding RulePriorityExplanation}"
                            FontSize="10"
                            Foreground="{DynamicResource TextMutedBrush}"
                            TextWrapping="Wrap"/>
@@ -446,7 +415,7 @@
                   <TextBlock Text="{Binding L_RulesAddLabelAction}" FontSize="9"
                              FontWeight="SemiBold"
                              Foreground="{DynamicResource TextMutedBrush}"/>
-                  <ComboBox ItemsSource="{Binding AvailableRuleActions}"
+                  <ComboBox ItemsSource="{Binding AvailableRuleActions}" AutomationProperties.Name="{Binding L_RulesAddLabelAction}"
                             SelectedItem="{Binding NewRuleAction}"
                             HorizontalAlignment="Stretch"
                             FontSize="11" Padding="8,5"
@@ -461,7 +430,7 @@
                   <TextBlock Text="{Binding L_RulesAddLabelType}" FontSize="9"
                              FontWeight="SemiBold"
                              Foreground="{DynamicResource TextMutedBrush}"/>
-                  <ComboBox ItemsSource="{Binding AvailableRuleTypes}"
+                  <ComboBox ItemsSource="{Binding AvailableRuleTypes}" AutomationProperties.Name="{Binding L_RulesAddLabelType}"
                             SelectedItem="{Binding NewRuleType}"
                             HorizontalAlignment="Stretch"
                             FontSize="11" Padding="8,5"
@@ -476,14 +445,14 @@
                   <TextBlock Text="{Binding L_RulesAddLabelValue}" FontSize="9"
                              FontWeight="SemiBold"
                              Foreground="{DynamicResource TextMutedBrush}"/>
-                  <TextBox Text="{Binding NewRuleValue}"
+                  <TextBox Classes="rule-value" Classes.invalid="{Binding !NewRuleValueIsValid}"
+                           AutomationProperties.Name="{Binding L_RulesAddLabelValue}" Text="{Binding NewRuleValue}"
                            PlaceholderText="{Binding NewRuleValuePlaceholder}"
                            FontSize="11" Padding="8,5"
-                           FontFamily="Consolas, 'SF Mono', monospace"
-                           BorderBrush="{Binding NewRuleValueBorderColor,
-                                         Converter={x:Static conv:BoolToBrushConverter.Instance},
-                                         ConverterParameter=DangerBorderBrush|SuccessBorderBrush}"/>
+                           FontFamily="Consolas, 'SF Mono', monospace"/>
                   <TextBlock icons:PictogramText.Icons="check,error" icons:PictogramText.PrefixOnly="True" icons:PictogramText.Text="{Binding NewRuleValueHint}"
+                             IsVisible="{Binding NewRuleValueHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                             TextWrapping="Wrap"
                              FontSize="9"
                              FontFamily="Consolas, 'SF Mono', monospace"
                              MinHeight="11" TextTrimming="CharacterEllipsis"
@@ -500,7 +469,7 @@
                          Foreground="{DynamicResource TextMutedBrush}"
                          FontWeight="Normal"/>
                   </TextBlock>
-                  <TextBox Text="{Binding NewRuleComment}"
+                  <TextBox Text="{Binding NewRuleComment}" AutomationProperties.Name="{Binding L_RulesAddLabelComment}"
                            PlaceholderText="{Binding L_CustomRulesCommentLabel}"
                            FontSize="11" Padding="8,5"/>
                   <TextBlock Text=" " FontSize="9" MinHeight="11"/>
@@ -537,36 +506,37 @@
               <TextBlock Text="{Binding L_CustomRulesAddTitle}"
                          FontSize="9" FontWeight="SemiBold"
                          Foreground="{DynamicResource TextMutedBrush}"/>
-              <!-- Stacked: side by side each box was ~85 px wide at 360 px and clipped "domain_suffix". -->
-              <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
-                <ComboBox Grid.Row="0"
-                          ItemsSource="{Binding AvailableRuleActions}"
-                          SelectedItem="{Binding NewRuleAction}"
-                          HorizontalAlignment="Stretch"
-                          FontSize="11" Padding="8,5"
-                          ToolTip.Tip="{Binding NewRuleActionHint}"/>
-                <ComboBox Grid.Row="1"
-                          ItemsSource="{Binding AvailableRuleTypes}"
-                          SelectedItem="{Binding NewRuleType}"
-                          HorizontalAlignment="Stretch"
-                          FontSize="11" Padding="8,5"
-                          ToolTip.Tip="{Binding NewRuleTypeHint}"/>
-              </Grid>
-              <TextBox Text="{Binding NewRuleValue}"
+              <StackPanel Spacing="3">
+                <TextBlock Classes="rule-caption" Text="{Binding L_RulesAddLabelAction}"/>
+                <ComboBox Name="RuleAction" ItemsSource="{Binding AvailableRuleActions}"
+                          SelectedItem="{Binding NewRuleAction}" AutomationProperties.Name="{Binding L_RulesAddLabelAction}"
+                          HorizontalAlignment="Stretch" FontSize="12" Padding="8,5"/>
+                <TextBlock Text="{Binding NewRuleActionHint}" Classes="card-sub" TextWrapping="Wrap"/>
+              </StackPanel>
+              <StackPanel Spacing="3">
+                <TextBlock Classes="rule-caption" Text="{Binding L_RulesAddLabelType}"/>
+                <ComboBox Name="RuleType" ItemsSource="{Binding AvailableRuleTypes}" MaxDropDownHeight="240"
+                          SelectedItem="{Binding NewRuleType}" AutomationProperties.Name="{Binding L_RulesAddLabelType}"
+                          HorizontalAlignment="Stretch" FontSize="12" Padding="8,5"/>
+                <TextBlock Text="{Binding NewRuleTypeHint}" Classes="card-sub" TextWrapping="Wrap"/>
+              </StackPanel>
+              <TextBlock Classes="rule-caption" Text="{Binding L_RulesAddLabelValue}"/>
+              <TextBox Classes="rule-value" Classes.invalid="{Binding !NewRuleValueIsValid}"
+                           AutomationProperties.Name="{Binding L_RulesAddLabelValue}" Text="{Binding NewRuleValue}"
                        PlaceholderText="{Binding NewRuleValuePlaceholder}"
                        FontSize="11" Padding="8,5"
-                       FontFamily="Consolas, 'SF Mono', monospace"
-                       BorderBrush="{Binding NewRuleValueBorderColor,
-                                     Converter={x:Static conv:BoolToBrushConverter.Instance},
-                                     ConverterParameter=DangerBorderBrush|SuccessBorderBrush}"/>
+                       FontFamily="Consolas, 'SF Mono', monospace"/>
               <TextBlock icons:PictogramText.Icons="check,error" icons:PictogramText.PrefixOnly="True" icons:PictogramText.Text="{Binding NewRuleValueHint}"
+                             IsVisible="{Binding NewRuleValueHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                             TextWrapping="Wrap"
                          FontSize="9"
                          FontFamily="Consolas, 'SF Mono', monospace"
                          MinHeight="11" TextTrimming="CharacterEllipsis"
                          Foreground="{Binding NewRuleValueIsValid,
                                       Converter={x:Static conv:BoolToBrushConverter.Instance},
                                       ConverterParameter=SuccessFgBrush|DangerFgBrush}"/>
-              <TextBox Text="{Binding NewRuleComment}"
+              <TextBlock Classes="rule-caption" Text="{Binding L_RulesAddLabelComment}"/>
+              <TextBox Text="{Binding NewRuleComment}" AutomationProperties.Name="{Binding L_RulesAddLabelComment}"
                        PlaceholderText="{Binding L_CustomRulesCommentLabel}"
                        FontSize="11" Padding="8,5"/>
               <Button Classes="solid" icons:PictogramText.Icons="add" icons:PictogramText.Content="{Binding L_CustomRulesAddBtn}"
@@ -1183,13 +1153,6 @@
           </ListBox>
         </StackPanel>
 
-          <TextBlock Text="{Binding L_CustomRulesEmpty}"
-                     FontSize="11"
-                     FontStyle="Italic"
-                     TextWrapping="Wrap"
-                     Foreground="{DynamicResource TextMutedBrush}"
-                     IsVisible="{Binding !CustomRulesList.Count}"/>
-
           </StackPanel>
 
           <StackPanel Spacing="4" IsVisible="{Binding IsRulesViewRead}">
@@ -1446,18 +1409,17 @@
                         BorderThickness="0,0,1,0"
                         Padding="10,8,8,8"
                         IsHitTestVisible="False">
-                  <ScrollViewer VerticalScrollBarVisibility="Hidden"
-                                HorizontalScrollBarVisibility="Hidden">
-                    <TextBlock Text="{Binding RulesEditorLineNumbers}"
-                               FontFamily="Consolas, 'SF Mono', 'Cascadia Code', 'Ubuntu Mono', monospace"
-                               FontSize="11"
-                               LineHeight="18"
-                               TextAlignment="Right"
-                               Foreground="{DynamicResource TextMutedBrush}"
-                               MinWidth="22"/>
-                  </ScrollViewer>
+                  <Border ClipToBounds="True">
+                    <Canvas Width="{Binding #RuleLineNumbers.Bounds.Width}" MinWidth="22">
+                      <TextBlock Name="RuleLineNumbers" Text="{Binding RulesEditorLineNumbers}"
+                                 FontFamily="Consolas, 'SF Mono', 'Cascadia Code', 'Ubuntu Mono', monospace"
+                                 FontSize="11" LineHeight="18" TextAlignment="Right"
+                                 Foreground="{DynamicResource TextMutedBrush}" MinWidth="22"/>
+                    </Canvas>
+                  </Border>
                 </Border>
-                <TextBox Grid.Column="1"
+                <TextBox Grid.Column="1" Name="RuleTextEditor"
+                         AutomationProperties.Name="{Binding L_RulesTextLabel}"
                          Text="{Binding EditedCustomRulesText}"
                          PlaceholderText="{Binding L_CustomRulesPlaceholder}"
                          AcceptsReturn="True"
@@ -1473,36 +1435,33 @@
               </Grid>
             </Border>
 
-            <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
-              <TextBlock Grid.Column="0"
-                         Text="{Binding RulesEditorStatusText}"
-                         FontSize="10"
-                         FontFamily="Consolas, 'SF Mono', monospace"
-                         Foreground="{DynamicResource TextMutedBrush}"
-                         VerticalAlignment="Center"/>
-              <TextBlock Grid.Column="1"
-                         icons:PictogramText.Icons="status" icons:PictogramText.Text="{Binding L_RulesEditorDirty}"
-                         FontSize="10"
-                         FontWeight="SemiBold"
-                         Foreground="{DynamicResource WarningFgBrush}"
-                         IsVisible="{Binding RulesEditorIsDirty}"
-                         VerticalAlignment="Center"
-                         Margin="0,0,4,0"/>
-              <Button Grid.Column="2"
-                      Content="{Binding L_RulesEditorRevert}"
-                      Command="{Binding RevertEditedRulesCommand}"
-                      FontSize="10" Padding="8,3" MinHeight="0"
-                      IsEnabled="{Binding RulesEditorIsDirty}"/>
-              <Button Classes="solid" Grid.Column="3"
-                      Content="{Binding RulesEditorApplyText}"
-                      Command="{Binding ApplyEditedRulesCommand}"
-                      FontSize="10" FontWeight="SemiBold"
-                      Padding="10,3" MinHeight="0"
+            <WrapPanel ItemSpacing="10" LineSpacing="4">
+              <TextBlock Text="{Binding RulesEditorStatusText}" FontSize="11" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextSecondaryBrush}"/>
+              <TextBlock icons:PictogramText.Icons="status" icons:PictogramText.Text="{Binding L_RulesEditorDirty}"
+                         FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource WarningFgBrush}"
+                         IsVisible="{Binding RulesEditorIsDirty}"/>
+            </WrapPanel>
+            <TextBlock IsVisible="{Binding IsRuleDraftStale}" TextWrapping="Wrap" Text="{Binding L_RulesDraftConflict}"
+                       Foreground="{DynamicResource WarningFgBrush}" FontSize="11" AutomationProperties.LiveSetting="Polite"/>
+            <WrapPanel ItemSpacing="6" LineSpacing="4" HorizontalAlignment="Right">
+              <Button Content="{Binding L_RulesEditorRevert}" Command="{Binding RevertEditedRulesCommand}"
+                      Padding="8,5" FontSize="11" VerticalContentAlignment="Center">
+                <Button.IsEnabled>
+                  <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                    <Binding Path="RulesEditorIsDirty"/>
+                    <Binding Path="IsRuleDraftStale"/>
+                  </MultiBinding>
+                </Button.IsEnabled>
+              </Button>
+              <Button Classes="solid" Content="{Binding L_RulesEditorApply}"
+                      Command="{Binding ApplyEditedRulesCommand}" Name="SaveRules"
+                      FontSize="11" FontWeight="SemiBold" Padding="10,5" VerticalContentAlignment="Center"
                       Background="{DynamicResource AccentSolidBrush}"
                       Foreground="{DynamicResource AccentOnSolidBrush}"
                       CornerRadius="{StaticResource RadiusSm}"
-                      IsEnabled="{Binding RulesEditorIsDirty}"/>
-            </Grid>
+                      IsEnabled="{Binding CanApplyRuleDraft}"/>
+            </WrapPanel>
 
             <Border IsVisible="{Binding RulesEditorErrorListText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                     Padding="8,6"
@@ -1551,81 +1510,69 @@
         <StackPanel Spacing="10" IsVisible="{Binding IsSettingsLeakSelected}">
           <TextBlock Text="{Binding LblSettingsLeak}" FontWeight="Bold" FontSize="13"/>
 
-          <Border Padding="8,6" CornerRadius="{StaticResource RadiusSm}"
-                  Background="{DynamicResource SurfaceSunkenBrush}"
-                  BorderBrush="{DynamicResource BorderDefaultBrush}"
-                  BorderThickness="1">
+          <TextBlock Text="{Binding SuperStrictOverrideNotice}" IsVisible="{Binding SuperStrictMode}"
+                     TextWrapping="Wrap" Foreground="{DynamicResource WarningFgBrush}" FontSize="12"/>
+
+          <Border Padding="10,8" CornerRadius="{StaticResource RadiusSm}"
+                  Background="{DynamicResource SurfaceBaseBrush}"
+                  BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
             <StackPanel Spacing="6">
-              <Grid ColumnDefinitions="24,*" ColumnSpacing="6"
-                    ToolTip.Tip="{Binding L_TipLeakStrictMode}">
-                <CheckBox Grid.Column="0"
-                          IsChecked="{Binding StrictMode}"
-                          AutomationProperties.Name="{Binding StrictModeLabel}"
-                          MinHeight="0" Padding="0"
-                          VerticalAlignment="Center"/>
-                <TextBlock Grid.Column="1"
-                           Text="{Binding StrictModeLabel}"
-                           TextWrapping="Wrap"
-                           VerticalAlignment="Center"/>
-              </Grid>
-              <Grid ColumnDefinitions="24,*" ColumnSpacing="6"
-                    ToolTip.Tip="{Binding L_TipLeakForceIpv4}">
-                <CheckBox Grid.Column="0"
-                          IsChecked="{Binding ForceIpv4Only}"
-                          AutomationProperties.Name="{Binding ForceIpv4Label}"
-                          MinHeight="0" Padding="0"
-                          VerticalAlignment="Center"/>
-                <TextBlock Grid.Column="1"
-                           Text="{Binding ForceIpv4Label}"
-                           TextWrapping="Wrap"
-                           VerticalAlignment="Center"/>
-              </Grid>
-              <Grid ColumnDefinitions="24,*" ColumnSpacing="6"
-                    ToolTip.Tip="{Binding L_TipLeakFlushDns}">
-                <CheckBox Grid.Column="0"
-                          AutomationProperties.AutomationId="AssistantAction.FlushDnsOnStart"
-                          IsChecked="{Binding FlushDnsOnStart}"
-                          AutomationProperties.Name="{Binding FlushDnsLabel}"
-                          MinHeight="0" Padding="0"
-                          VerticalAlignment="Center"/>
-                <TextBlock Grid.Column="1"
-                           Text="{Binding FlushDnsLabel}"
-                           TextWrapping="Wrap"
-                           VerticalAlignment="Center"/>
-              </Grid>
-              <Grid ColumnDefinitions="24,*" ColumnSpacing="6"
-                    ToolTip.Tip="{Binding L_TipLeakStrictDns}">
-                <CheckBox Grid.Column="0"
-                          AutomationProperties.AutomationId="AssistantAction.UseStrictDns"
-                          IsChecked="{Binding StrictDns}"
-                          AutomationProperties.Name="{Binding StrictDnsLabel}"
-                          MinHeight="0" Padding="0"
-                          VerticalAlignment="Center"/>
-                <TextBlock Grid.Column="1"
-                           Text="{Binding StrictDnsLabel}"
-                           TextWrapping="Wrap"
-                           VerticalAlignment="Center"/>
-              </Grid>
-              <Grid ColumnDefinitions="24,*" ColumnSpacing="6"
-                    ToolTip.Tip="{Binding L_TipDnsLeakLockdown}">
-                <CheckBox Grid.Column="0"
-                          IsChecked="{Binding IsDnsLeakLockdownEnabled, Mode=TwoWay}"
-                          IsEnabled="{Binding IsDnsLeakLockdownAvailable}"
-                          AutomationProperties.Name="{Binding DnsLeakLockdownLabel}"
-                          MinHeight="0" Padding="0"
-                          VerticalAlignment="Center"/>
-                <TextBlock Grid.Column="1"
-                           Text="{Binding DnsLeakLockdownLabel}"
-                           TextWrapping="Wrap"
-                           IsEnabled="{Binding IsDnsLeakLockdownAvailable}"
-                           VerticalAlignment="Center"/>
-              </Grid>
+              <TextBlock Text="{Binding L_NetworkHealth}" Classes="rule-caption" TextWrapping="Wrap"/>
+              <icons:PreferenceCheckBox Name="StrictModeOption" IsChecked="{Binding StrictMode, Mode=TwoWay}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        MinHeight="32" Padding="0" MinWidth="0"
+                        AutomationProperties.Name="{Binding StrictModeLabel}"
+                        AutomationProperties.HelpText="{Binding L_TipLeakStrictMode}"
+                        ToolTip.Tip="{Binding L_TipLeakStrictMode}">
+                <TextBlock Margin="8,0,0,0" Text="{Binding StrictModeLabel}" TextWrapping="Wrap" FontSize="12"/>
+              </icons:PreferenceCheckBox>
+            </StackPanel>
+          </Border>
+
+          <Border Padding="10,8" CornerRadius="{StaticResource RadiusSm}"
+                  Background="{DynamicResource SurfaceBaseBrush}"
+                  BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{Binding L_NetworkDns}" Classes="rule-caption" TextWrapping="Wrap"/>
+              <icons:PreferenceCheckBox Name="ForceIpv4OnlyOption" IsChecked="{Binding ForceIpv4Only, Mode=TwoWay}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        MinHeight="32" Padding="0" MinWidth="0"
+                        AutomationProperties.Name="{Binding ForceIpv4Label}"
+                        AutomationProperties.HelpText="{Binding L_TipLeakForceIpv4}"
+                        ToolTip.Tip="{Binding L_TipLeakForceIpv4}">
+                <TextBlock Margin="8,0,0,0" Text="{Binding ForceIpv4Label}" TextWrapping="Wrap" FontSize="12"/>
+              </icons:PreferenceCheckBox>
+              <icons:PreferenceCheckBox Name="FlushDnsOnStartOption" IsChecked="{Binding FlushDnsOnStart, Mode=TwoWay}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        MinHeight="32" Padding="0" MinWidth="0"
+                        AutomationProperties.Name="{Binding FlushDnsLabel}"
+                        AutomationProperties.HelpText="{Binding L_TipLeakFlushDns}"
+                        AutomationProperties.AutomationId="AssistantAction.FlushDnsOnStart"
+                        ToolTip.Tip="{Binding L_TipLeakFlushDns}">
+                <TextBlock Margin="8,0,0,0" Text="{Binding FlushDnsLabel}" TextWrapping="Wrap" FontSize="12"/>
+              </icons:PreferenceCheckBox>
+              <icons:PreferenceCheckBox Name="StrictDnsOption" IsChecked="{Binding StrictDns, Mode=TwoWay}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        MinHeight="32" Padding="0" MinWidth="0"
+                        AutomationProperties.Name="{Binding StrictDnsLabel}"
+                        AutomationProperties.HelpText="{Binding L_TipLeakStrictDns}"
+                        AutomationProperties.AutomationId="AssistantAction.UseStrictDns"
+                        ToolTip.Tip="{Binding L_TipLeakStrictDns}">
+                <TextBlock Margin="8,0,0,0" Text="{Binding StrictDnsLabel}" TextWrapping="Wrap" FontSize="12"/>
+              </icons:PreferenceCheckBox>
+              <icons:PreferenceCheckBox Name="IsDnsLeakLockdownEnabledOption" IsChecked="{Binding IsDnsLeakLockdownEnabled, Mode=TwoWay}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        MinHeight="32" Padding="0" MinWidth="0"
+                        AutomationProperties.Name="{Binding DnsLeakLockdownLabel}"
+                        AutomationProperties.HelpText="{Binding DnsLockdownHelp}"
+                        IsEnabled="{Binding IsDnsLeakLockdownAvailable}"
+                        ToolTip.Tip="{Binding DnsLockdownHelp}">
+                <TextBlock Margin="8,0,0,0" Text="{Binding DnsLeakLockdownLabel}" TextWrapping="Wrap" FontSize="12"/>
+              </icons:PreferenceCheckBox>
               <TextBlock Text="{Binding L_DnsLeakLockdownUnavailableNote}"
                          IsVisible="{Binding !IsDnsLeakLockdownAvailable}"
-                         Foreground="{DynamicResource WarningFgBrush}"
-                         FontSize="11"
-                         TextWrapping="Wrap"
-                         Margin="30,-2,0,0"/>
+                         Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"
+                         TextWrapping="Wrap" Margin="30,-2,0,0"/>
             </StackPanel>
           </Border>
 
@@ -1639,14 +1586,22 @@
                            Text="{Binding MtuLabel}"
                            TextWrapping="Wrap"
                            VerticalAlignment="Center"/>
-                <TextBox Grid.Column="1"
-                         Text="{Binding TunMtu}"
+                <TextBox Grid.Column="1" Name="MtuInput"
+                         Text="{Binding MtuDraft, Mode=TwoWay}"
+                         LostFocus="OnMtuInputLostFocus" KeyDown="OnMtuKey"
+                         IsEnabled="{Binding !IsMtuAutoTuneRunning}"
+                         AutomationProperties.HelpText="{Binding MtuInputHint}"
                          Width="90"
                          VerticalAlignment="Center"
                          HorizontalContentAlignment="Right"
                          AutomationProperties.Name="{Binding MtuLabel}"/>
               </Grid>
-              <Button Content="{Binding MtuAutoTuneButton}"
+              <TextBlock Classes="card-sub" Text="{Binding L_MtuRange}" TextWrapping="Wrap"/>
+              <TextBlock Name="MtuError" Text="{Binding MtuIssue}" TextWrapping="Wrap"
+                         Foreground="{DynamicResource DangerFgBrush}" FontSize="12"
+                         AutomationProperties.LiveSetting="Polite"
+                         IsVisible="{Binding MtuIssue, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+              <Button Content="{Binding MtuAutoTuneButton}" IsVisible="{Binding IsWindowsPlatform}"
                       Command="{Binding AutoTuneMtuCommand}"
                       IsEnabled="{Binding !IsMtuAutoTuneRunning}"
                       Padding="10,5"
@@ -1671,18 +1626,15 @@
           <TextBlock Text="{Binding LblSettingsContent}" FontWeight="Bold" FontSize="13"/>
 
           <Border Classes="checkbox-card" Classes.active="{Binding BlockAds}">
-            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
-              <CheckBox Grid.Column="0"
-                        IsChecked="{Binding BlockAds}"
-                        AutomationProperties.Name="{Binding BlockAdsLabel}"
-                        VerticalAlignment="Top"
-                        MinWidth="0" MinHeight="0" Padding="0"
-                        Margin="0,1,0,0"/>
-              <StackPanel Grid.Column="1" Spacing="2">
+            <icons:PreferenceCheckBox Name="BlockAdsOption" IsChecked="{Binding BlockAds}"
+                         AutomationProperties.Name="{Binding BlockAdsLabel}"
+                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                         MinWidth="0" MinHeight="32" Padding="0">
+              <StackPanel Margin="8,0,0,0" Spacing="2">
                 <TextBlock Classes="card-title" Text="{Binding BlockAdsLabel}"/>
                 <TextBlock Classes="card-sub" Text="{Binding BlockAdsHint}"/>
               </StackPanel>
-            </Grid>
+            </icons:PreferenceCheckBox>
           </Border>
         </StackPanel>
 
@@ -1696,11 +1648,12 @@
             <StackPanel Spacing="3">
               <TextBlock Foreground="{DynamicResource TextMutedBrush}" Text="{Binding UpdateChannelHeader}" FontWeight="SemiBold"
                          TextWrapping="Wrap"/>
-              <CheckBox IsChecked="{Binding ReceivePrereleases}"
+              <icons:PreferenceCheckBox IsChecked="{Binding ReceivePrereleases}"
                         AutomationProperties.Name="{Binding ReceivePrereleasesLabel}"
-                        MinHeight="0" Padding="4,0">
-                <TextBlock Text="{Binding ReceivePrereleasesLabel}" TextWrapping="Wrap"/>
-              </CheckBox>
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                          MinWidth="0" MinHeight="32" Padding="0">
+                <TextBlock Margin="8,0,0,0" Text="{Binding ReceivePrereleasesLabel}" TextWrapping="Wrap"/>
+              </icons:PreferenceCheckBox>
             </StackPanel>
           </Border>
 
@@ -1741,8 +1694,14 @@
                   BorderBrush="{DynamicResource BorderDefaultBrush}"
                   BorderThickness="1">
             <StackPanel Spacing="7">
-              <TextBlock Text="{Binding UpdateVm.VersionHistoryMessage}"
-                         Classes="card-sub" TextWrapping="Wrap"/>
+              <TextBlock Text="{Binding UpdateVm.VersionHistoryMessage}" Name="VersionHistoryStatus"
+                         Classes="card-sub" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                         Foreground="{Binding UpdateVm.VersionHistoryFailed,
+                                      Converter={x:Static conv:BoolToBrushConverter.Instance},
+                                      ConverterParameter=WarningFgBrush|TextSecondaryBrush}"/>
+              <Button Classes="outline" Name="RetryVersionHistory" Content="{Binding L_HistoryRetry}"
+                      IsVisible="{Binding UpdateVm.VersionHistoryFailed}" Command="{Binding UpdateVm.RetryVersionHistoryCommand}"
+                      HorizontalAlignment="Left"/>
               <ItemsControl ItemsSource="{Binding UpdateVm.StableVersions}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:RollbackReleaseItemViewModel">
@@ -1918,11 +1877,12 @@
                 <StackPanel Spacing="5">
                   <StackPanel Spacing="2"
                               IsEnabled="{Binding ServiceVm.IsInstalled}">
-                    <CheckBox IsChecked="{Binding AutostartVpn}"
+                    <icons:PreferenceCheckBox IsChecked="{Binding AutostartVpn}"
                               AutomationProperties.Name="{Binding LblAutostartVpn}"
-                              MinHeight="0" Padding="4,0">
-                      <TextBlock Text="{Binding LblAutostartVpn}" TextWrapping="Wrap"/>
-                    </CheckBox>
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                          MinWidth="0" MinHeight="32" Padding="0">
+                      <TextBlock Margin="8,0,0,0" Text="{Binding LblAutostartVpn}" TextWrapping="Wrap"/>
+                    </icons:PreferenceCheckBox>
                     <TextBlock icons:PictogramText.Icons="check" icons:PictogramText.PrefixOnly="True" icons:PictogramText.Text="{Binding LblAutostartVpnStatus}"
                                TextWrapping="Wrap"
                                FontSize="9"
@@ -1944,11 +1904,12 @@
                   </StackPanel>
                   <StackPanel Spacing="2"
                               IsEnabled="{Binding ServiceVm.IsInstalled}">
-                    <CheckBox IsChecked="{Binding AutostartZapret}"
+                    <icons:PreferenceCheckBox IsChecked="{Binding AutostartZapret}"
                               AutomationProperties.Name="{Binding LblAutostartZapret}"
-                              MinHeight="0" Padding="4,0">
-                      <TextBlock Text="{Binding LblAutostartZapret}" TextWrapping="Wrap"/>
-                    </CheckBox>
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                          MinWidth="0" MinHeight="32" Padding="0">
+                      <TextBlock Margin="8,0,0,0" Text="{Binding LblAutostartZapret}" TextWrapping="Wrap"/>
+                    </icons:PreferenceCheckBox>
                     <TextBlock icons:PictogramText.Icons="check" icons:PictogramText.PrefixOnly="True" icons:PictogramText.Text="{Binding LblAutostartZapretStatus}"
                                TextWrapping="Wrap"
                                FontSize="9"
@@ -1970,11 +1931,12 @@
                   </StackPanel>
                   <StackPanel Spacing="2"
                               IsEnabled="{Binding ServiceVm.IsInstalled}">
-                    <CheckBox IsChecked="{Binding AutostartTgProxy}"
+                    <icons:PreferenceCheckBox IsChecked="{Binding AutostartTgProxy}"
                               AutomationProperties.Name="{Binding LblAutostartTgProxy}"
-                              MinHeight="0" Padding="4,0">
-                      <TextBlock Text="{Binding LblAutostartTgProxy}" TextWrapping="Wrap"/>
-                    </CheckBox>
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                          MinWidth="0" MinHeight="32" Padding="0">
+                      <TextBlock Margin="8,0,0,0" Text="{Binding LblAutostartTgProxy}" TextWrapping="Wrap"/>
+                    </icons:PreferenceCheckBox>
                     <TextBlock icons:PictogramText.Icons="check" icons:PictogramText.PrefixOnly="True" icons:PictogramText.Text="{Binding LblAutostartTgProxyStatus}"
                                TextWrapping="Wrap"
                                FontSize="9"
@@ -2027,16 +1989,17 @@
                     BorderBrush="{DynamicResource BorderDefaultBrush}"
                     BorderThickness="1">
               <StackPanel Spacing="5">
-                <CheckBox IsChecked="{Binding AutostartUi}"
+                <icons:PreferenceCheckBox Name="LoginOption" IsChecked="{Binding AutostartUi}"
                           AutomationProperties.Name="{Binding LblAutostartUi}"
-                          MinHeight="0" Padding="4,0">
-                  <TextBlock Text="{Binding LblAutostartUi}" TextWrapping="Wrap"/>
-                </CheckBox>
-                <TextBlock Text="{Binding L_AutostartLoginAppDescription}"
-                           FontSize="10"
-                           TextWrapping="Wrap"
-                           Foreground="{DynamicResource TextMutedBrush}"
-                           Opacity="0.85"/>
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                          MinWidth="0" MinHeight="32" Padding="0">
+                  <TextBlock Margin="8,0,0,0" Text="{Binding LblAutostartUi}" TextWrapping="Wrap"/>
+                </icons:PreferenceCheckBox>
+                <TextBlock Text="{Binding L_AutostartLoginAppDescription}" FontSize="12"
+                           TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <TextBlock Name="LoginError" Text="{Binding LoginIssue}" TextWrapping="Wrap" FontSize="12"
+                           IsVisible="{Binding LoginIssue, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                           AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource DangerFgBrush}"/>
               </StackPanel>
             </Border>
           </StackPanel>
@@ -2046,32 +2009,41 @@
       </Grid>
     </ScrollViewer>
 
-    <Border Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
-            Padding="14,7,14,8"
-            BorderThickness="0,1,0,0"
-            BorderBrush="{DynamicResource BorderDefaultBrush}"
-            Background="{DynamicResource SurfaceSunkenBrush}">
-      <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center" ColumnSpacing="8">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-          <TextBlock icons:PictogramText.Icons="check" icons:PictogramText.Text="✓" FontSize="11"
-                     Foreground="{DynamicResource SuccessSolidBrush}"
-                     VerticalAlignment="Center"/>
-          <TextBlock Text="{Binding L_SettingsAutosaved}"
-                     FontSize="10" FontWeight="SemiBold"
-                     Foreground="{DynamicResource SuccessFgBrush}"
-                     VerticalAlignment="Center"
-                     TextTrimming="CharacterEllipsis"/>
-        </StackPanel>
+    <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
+      <Border Name="NetworkOptionMessage" Padding="12,7" Background="{DynamicResource DangerBgBrush}"
+              IsVisible="{Binding NetworkOptionError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock Text="{Binding NetworkOptionError}" TextWrapping="Wrap" VerticalAlignment="Center"
+                     AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource DangerFgBrush}" FontSize="12"/>
+          <Button Grid.Column="1" Width="32" Height="32" MinHeight="0" MinWidth="0" Padding="0"
+                  Command="{Binding ClearNetworkOptionErrorCommand}" AutomationProperties.Name="{Binding L_TipDismiss}">
+            <icons:Pictogram Id="close" Width="14" Height="14"/>
+          </Button>
+        </Grid>
+      </Border>
+      <Border Name="NetworkPendingBar" Padding="14,7,14,8"
+              BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderDefaultBrush}"
+              Background="{DynamicResource SurfaceSunkenBrush}">
+        <Border.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="IsConnected"/>
+            <Binding Path="HasPendingAppChanges"/>
+          </MultiBinding>
+        </Border.IsVisible>
+        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center" ColumnSpacing="8">
+          <TextBlock Text="{Binding L_NetworkPending}" FontSize="12" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
         <Button Classes="solid" Grid.Column="1"
                 icons:PictogramText.Icons="apply" icons:PictogramText.Content="{Binding L_ApplyNowReloadVpn}"
                 AutomationProperties.AutomationId="AssistantAction.ApplyNetworkSettings"
                 Command="{Binding ApplyPendingChangesCommand}"
-                IsEnabled="{Binding IsConnected}"
-                Padding="10,5" FontSize="10" FontWeight="SemiBold" CornerRadius="{StaticResource RadiusSm}"
+                IsEnabled="{Binding CanApplyAppChanges}"
+                Padding="10,5" MinHeight="34" FontSize="12" FontWeight="SemiBold" CornerRadius="{StaticResource RadiusSm}"
                 Background="{DynamicResource AccentSolidBrush}" Foreground="{DynamicResource AccentOnSolidBrush}"
                 ToolTip.Tip="{Binding L_ApplyNowHint}"
                 AutomationProperties.Name="{Binding L_ApplyNowReloadVpn}"/>
-      </Grid>
-    </Border>
+        </Grid>
+      </Border>
+    </StackPanel>
   </Grid>
 </UserControl>

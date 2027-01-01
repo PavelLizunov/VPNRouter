@@ -21,7 +21,6 @@
         WindowStartupLocation="CenterScreen">
 
     <Window.Resources>
-        <conv:BoolToStatusColorConverter x:Key="StatusColorConverter"/>
         <conv:BoolToLangConverter x:Key="LangConverter"/>
     </Window.Resources>
 
@@ -121,7 +120,8 @@
         </Style>
 
         <Style Selector="ListBoxItem.main-tab">
-            <Setter Property="Padding" Value="11,7"/>
+            <Setter Property="Padding" Value="6,7"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="MinHeight" Value="0"/>
             <Setter Property="FontSize" Value="12"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -131,7 +131,7 @@
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
         </Style>
         <Style Selector="ListBoxItem.main-tab StackPanel">
-            <Setter Property="Spacing" Value="6"/>
+            <Setter Property="Spacing" Value="4"/>
         </Style>
         <Style Selector="icons|Pictogram.tab-icon">
             <Setter Property="Width" Value="16"/>
@@ -265,164 +265,8 @@
     </Design.DataContext>
 
     <ScrollViewer Name="WindowViewport" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
-    <Grid Name="WindowLayout" MinWidth="380" MinHeight="520" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
-        <StackPanel Grid.Row="0" Orientation="Vertical">
-            <Border IsVisible="{Binding HasSettingsRecoveryNotice}"
-                    Background="{DynamicResource WarningBgBrush}"
-                    BorderBrush="{DynamicResource WarningBorderBrush}"
-                    BorderThickness="0,0,0,1"
-                    Padding="12,8">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                    <TextBlock Grid.Column="0"
-                               icons:PictogramText.Icons="warning" icons:PictogramText.Text="⚠"
-                               FontSize="14"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource WarningFgBrush}"/>
-                    <TextBlock Grid.Column="1"
-                               Text="{Binding SettingsRecoveryNoticeText}"
-                               FontSize="11"
-                               TextWrapping="Wrap"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource WarningFgBrush}"/>
-                    <Button Grid.Column="2"
-                            icons:PictogramText.Icons="close" icons:PictogramText.Content="✕"
-                            Command="{Binding DismissSettingsRecoveryNoticeCommand}"
-                            Padding="8,2" MinHeight="0" FontSize="11"
-                            Background="Transparent" BorderThickness="0"
-                            Foreground="{DynamicResource WarningFgBrush}"
-                            ToolTip.Tip="{Binding L_TipDismiss}" AutomationProperties.Name="{Binding L_TipDismiss}"/>
-                </Grid>
-            </Border>
-
-            <Border IsVisible="{Binding HasPlaceholderPruneNotice}"
-                    Background="{DynamicResource WarningBgBrush}"
-                    BorderBrush="{DynamicResource WarningBorderBrush}"
-                    BorderThickness="0,0,0,1"
-                    Padding="12,8">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                    <TextBlock Grid.Column="0"
-                               icons:PictogramText.Icons="shield" icons:PictogramText.Text="🛡"
-                               FontSize="14"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource WarningFgBrush}"/>
-                    <TextBlock Grid.Column="1"
-                               Text="{Binding PlaceholderPruneNoticeText}"
-                               FontSize="11"
-                               TextWrapping="Wrap"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource WarningFgBrush}"/>
-                    <Button Grid.Column="2"
-                            icons:PictogramText.Icons="close" icons:PictogramText.Content="✕"
-                            Command="{Binding DismissPlaceholderPruneNoticeCommand}"
-                            Padding="8,2" MinHeight="0" FontSize="11"
-                            Background="Transparent" BorderThickness="0"
-                            Foreground="{DynamicResource WarningFgBrush}"
-                            ToolTip.Tip="{Binding L_TipDismiss}" AutomationProperties.Name="{Binding L_TipDismiss}"/>
-                </Grid>
-            </Border>
-
-            <Border IsVisible="{Binding HasUpdateWarning}"
-                    Background="{DynamicResource WarningBgBrush}"
-                    BorderBrush="{DynamicResource WarningBorderBrush}"
-                    BorderThickness="0,0,0,1"
-                    Padding="12,8">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                    <TextBlock Grid.Column="0"
-                               icons:PictogramText.Icons="warning" icons:PictogramText.Text="⚠"
-                               FontSize="14"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource WarningFgBrush}"/>
-                    <TextBlock Grid.Column="1"
-                               Text="{Binding UpdateWarningText}"
-                               FontSize="11"
-                               TextWrapping="Wrap"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource WarningFgBrush}"/>
-                    <Button Grid.Column="2"
-                            icons:PictogramText.Icons="close" icons:PictogramText.Content="✕"
-                            Command="{Binding DismissUpdateWarningCommand}"
-                            Padding="8,2" MinHeight="0" FontSize="11"
-                            Background="Transparent" BorderThickness="0"
-                            Foreground="{DynamicResource WarningFgBrush}"
-                            ToolTip.Tip="{Binding L_TipDismiss}" AutomationProperties.Name="{Binding L_TipDismiss}"/>
-                </Grid>
-            </Border>
-
-            <Border IsVisible="{Binding HasConflictingVpnWarning}"
-                    Background="{DynamicResource DangerBgBrush}"
-                    BorderBrush="{DynamicResource DangerBorderBrush}"
-                    BorderThickness="0,0,0,1"
-                    Padding="12,8">
-                <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
-                    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                        <TextBlock Grid.Column="0"
-                                   icons:PictogramText.Icons="blocked" icons:PictogramText.Text="⛔"
-                                   FontSize="14"
-                                   VerticalAlignment="Center"
-                                   Foreground="{DynamicResource DangerFgBrush}"/>
-                        <StackPanel Grid.Column="1" Spacing="2"
-                                    VerticalAlignment="Center">
-                            <TextBlock Text="{Binding L_ConflictOtherVpnDetectedTitle}"
-                                       FontSize="11" FontWeight="Bold"
-                                       TextWrapping="Wrap"
-                                       Foreground="{DynamicResource DangerFgBrush}"/>
-                            <TextBlock Text="{Binding ConflictingVpnWarningText}"
-                                       FontSize="11"
-                                       TextWrapping="Wrap"
-                                       Foreground="{DynamicResource DangerFgBrush}"/>
-                        </StackPanel>
-                        <Button Grid.Column="2"
-                                icons:PictogramText.Icons="close" icons:PictogramText.Content="✕"
-                                Command="{Binding DismissConflictingVpnWarningCommand}"
-                                Padding="8,2" MinHeight="0" FontSize="11"
-                                Background="Transparent" BorderThickness="0"
-                                Foreground="{DynamicResource DangerFgBrush}"
-                                ToolTip.Tip="{Binding L_TipDismiss}" AutomationProperties.Name="{Binding L_TipDismiss}"/>
-                    </Grid>
-                    <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="22,0,0,0">
-                        <Button Classes="solid" Content="{Binding L_ConflictKillButton}"
-                                Command="{Binding KillConflictingVpnCommand}"
-                                ToolTip.Tip="{Binding L_ConflictKillTooltip}"
-                                Padding="10,3" Margin="0,0,6,4" MinHeight="0" FontSize="11"
-                                FontWeight="SemiBold"
-                                CornerRadius="{StaticResource RadiusSm}"
-                                Background="{DynamicResource DangerSolidBrush}"
-                                Foreground="White"
-                                BorderThickness="0"/>
-                        <Button Content="{Binding L_ConflictIgnoreButton}"
-                                Command="{Binding IgnoreVpnConflictAndConnectCommand}"
-                                ToolTip.Tip="{Binding L_ConflictIgnoreTooltip}"
-                                Padding="10,3" Margin="0,0,6,4" MinHeight="0" FontSize="11"
-                                CornerRadius="{StaticResource RadiusSm}"
-                                Background="Transparent"
-                                BorderBrush="{DynamicResource DangerBorderBrush}"
-                                BorderThickness="1"
-                                Foreground="{DynamicResource DangerFgBrush}"/>
-                        <Button Content="{Binding L_ConflictRefreshButton}"
-                                Command="{Binding RefreshConflictingVpnCommand}"
-                                Padding="8,2" Margin="0,0,6,4" MinHeight="0" FontSize="11"
-                                Background="Transparent"
-                                BorderBrush="{DynamicResource DangerBorderBrush}"
-                                BorderThickness="1"
-                                Foreground="{DynamicResource DangerFgBrush}"/>
-                    </WrapPanel>
-                </Grid>
-            </Border>
-            <Border Name="ExitRecoveryNotice" IsVisible="{Binding ShowExitRecovery}"
-                    Background="{DynamicResource WarningBgBrush}" Padding="12,8">
-                <StackPanel Spacing="5">
-                    <TextBlock Text="{Binding ExitRecoveryText}" TextWrapping="Wrap"
-                               Foreground="{DynamicResource WarningFgBrush}" AutomationProperties.LiveSetting="Polite"/>
-                    <WrapPanel>
-                        <Button Content="{Binding ExitRetryLabel}" Command="{Binding RetryExitCheckCommand}" Margin="0,0,8,2"/>
-                        <Button Content="{Binding ExitPickerLabel}" Command="{Binding ChooseExitServerCommand}"
-                                IsVisible="{Binding ShowExitPicker}" Margin="0,0,0,2"/>
-                    </WrapPanel>
-                </StackPanel>
-            </Border>
-        </StackPanel>
-
-        <Border Grid.Row="1" Padding="14,10,10,10" BorderThickness="0,0,0,1"
+    <Grid Name="WindowLayout" MinWidth="380" MinHeight="520" RowDefinitions="Auto,Auto,*,Auto">
+        <Border Grid.Row="0" Padding="14,10,10,10" BorderThickness="0,0,0,1"
                 BorderBrush="{DynamicResource BorderSubtleBrush}"
                 Background="{DynamicResource SurfaceBaseBrush}">
             <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
@@ -532,9 +376,8 @@
                     </WrapPanel>
                 </StackPanel>
 
-                <!-- Simple mode quick-add "+" right next to the overflow menu: add a subscription or server link in one click. -->
+                <!-- Before the first save the same actions live next to the single draft on Home. -->
                 <Button Name="QuickAddButton" Grid.Column="2" Width="32" Height="32" Padding="0"
-                        IsVisible="{Binding IsSimpleMode}"
                         IsEnabled="{Binding !SimpleCtaIsConnecting}"
                         Background="Transparent" BorderThickness="0"
                         CornerRadius="{StaticResource RadiusSm}"
@@ -543,6 +386,12 @@
                         HorizontalContentAlignment="Center"
                         VerticalContentAlignment="Center"
                         Cursor="Hand">
+                    <Button.IsVisible>
+                        <MultiBinding Converter="{x:Static ac:BoolConverters.And}">
+                            <Binding Path="IsSimpleMode"/>
+                            <Binding Path="SmpHasConfig"/>
+                        </MultiBinding>
+                    </Button.IsVisible>
                     <Button.Content><icons:Pictogram Id="add" Width="18" Height="18"/></Button.Content>
                     <Button.Styles>
                         <Style Selector="Button:pointerover /template/ ContentPresenter">
@@ -718,7 +567,7 @@
                                                                 Content="{Binding L_SmpMenuOpenLogs}"
                                                                 ToolTip.Tip="{Binding L_TipOpenLogs}"/>
                                                         <Button Classes="menu-item icon-label"
-                                                                Tag="upload"
+                                                                Tag="folder" Click="OnMenuNavigationClick"
                                                                 Command="{Binding ExportDiagnosticsCommand}"
                                                                 IsEnabled="{Binding !IsExportingDiagnostics}"
                                                                 Content="{Binding L_DiagExportButton}"
@@ -851,7 +700,159 @@
             </Grid>
         </Border>
 
-        <StackPanel Grid.Row="2" Orientation="Vertical">
+        <!-- Keep the app navigable while several notices compete for the same space. -->
+        <ScrollViewer Grid.Row="1" Name="NoticesViewport" MaxHeight="180"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel>
+            <Border IsVisible="{Binding HasSettingsRecoveryNotice}"
+                    Background="{DynamicResource WarningBgBrush}"
+                    BorderBrush="{DynamicResource WarningBorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="12,8">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0"
+                               icons:PictogramText.Icons="warning" icons:PictogramText.Text="⚠"
+                               FontSize="14"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource WarningFgBrush}"/>
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding SettingsRecoveryNoticeText}" AutomationProperties.LiveSetting="Polite"
+                               FontSize="11"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource WarningFgBrush}"/>
+                    <Button Grid.Column="2"
+                            icons:PictogramText.Icons="close" icons:PictogramText.Content="✕"
+                            Command="{Binding DismissSettingsRecoveryNoticeCommand}"
+                            Padding="0" Width="32" Height="32" FontSize="13"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            Background="Transparent" BorderThickness="0"
+                            Foreground="{DynamicResource WarningFgBrush}"
+                            ToolTip.Tip="{Binding L_TipDismiss}" AutomationProperties.Name="{Binding L_TipDismiss}"/>
+                </Grid>
+            </Border>
+
+            <Border IsVisible="{Binding HasPlaceholderPruneNotice}"
+                    Background="{DynamicResource WarningBgBrush}"
+                    BorderBrush="{DynamicResource WarningBorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="12,8">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0"
+                               icons:PictogramText.Icons="shield" icons:PictogramText.Text="🛡"
+                               FontSize="14"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource WarningFgBrush}"/>
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding PlaceholderPruneNoticeText}"
+                               FontSize="11"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource WarningFgBrush}"/>
+                    <Button Grid.Column="2"
+                            icons:PictogramText.Icons="close" icons:PictogramText.Content="✕"
+                            Command="{Binding DismissPlaceholderPruneNoticeCommand}"
+                            Padding="0" Width="32" Height="32" FontSize="13"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            Background="Transparent" BorderThickness="0"
+                            Foreground="{DynamicResource WarningFgBrush}"
+                            ToolTip.Tip="{Binding L_TipDismiss}" AutomationProperties.Name="{Binding L_TipDismiss}"/>
+                </Grid>
+            </Border>
+
+            <Border IsVisible="{Binding HasUpdateWarning}"
+                    Background="{DynamicResource WarningBgBrush}"
+                    BorderBrush="{DynamicResource WarningBorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="12,8">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <TextBlock Grid.Column="0"
+                               icons:PictogramText.Icons="warning" icons:PictogramText.Text="⚠"
+                               FontSize="14"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource WarningFgBrush}"/>
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding UpdateWarningText}"
+                               FontSize="11"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource WarningFgBrush}"/>
+                    <Button Grid.Column="2"
+                            icons:PictogramText.Icons="close" icons:PictogramText.Content="✕"
+                            Command="{Binding DismissUpdateWarningCommand}"
+                            Padding="0" Width="32" Height="32" FontSize="13"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            Background="Transparent" BorderThickness="0"
+                            Foreground="{DynamicResource WarningFgBrush}"
+                            ToolTip.Tip="{Binding L_TipDismiss}" AutomationProperties.Name="{Binding L_TipDismiss}"/>
+                </Grid>
+            </Border>
+
+            <Border IsVisible="{Binding HasConflictingVpnWarning}"
+                    Background="{DynamicResource DangerBgBrush}"
+                    BorderBrush="{DynamicResource DangerBorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="12,8">
+                <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
+                    <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0"
+                                   icons:PictogramText.Icons="blocked" icons:PictogramText.Text="⛔"
+                                   FontSize="14"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource DangerFgBrush}"/>
+                        <StackPanel Grid.Column="1" Spacing="2"
+                                    VerticalAlignment="Center">
+                            <TextBlock Text="{Binding L_ConflictOtherVpnDetectedTitle}"
+                                       FontSize="11" FontWeight="Bold"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource DangerFgBrush}"/>
+                            <TextBlock Text="{Binding ConflictingVpnWarningText}" AutomationProperties.LiveSetting="Polite"
+                                       FontSize="11"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource DangerFgBrush}"/>
+                        </StackPanel>
+                        <Button Grid.Column="2"
+                                icons:PictogramText.Icons="close" icons:PictogramText.Content="✕"
+                                Command="{Binding DismissConflictingVpnWarningCommand}"
+                                Padding="0" Width="32" Height="32" FontSize="13"
+                            HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                Background="Transparent" BorderThickness="0"
+                                Foreground="{DynamicResource DangerFgBrush}"
+                                ToolTip.Tip="{Binding L_TipDismiss}" AutomationProperties.Name="{Binding L_TipDismiss}"/>
+                    </Grid>
+                    <WrapPanel Grid.Row="1" Name="ConflictActions" Margin="22,0,0,0"
+                               ItemSpacing="6" LineSpacing="6" IsEnabled="{Binding !KillConflictingVpnCommand.IsRunning}">
+                        <Button Name="RecheckConflict" Content="{Binding L_ConflictRefreshButton}"
+                                Command="{Binding RefreshConflictingVpnCommand}" Padding="10,5" MinHeight="32"
+                                FontWeight="SemiBold" FontSize="12" CornerRadius="{StaticResource RadiusSm}"/>
+                        <ctrl:ConflictChoiceButton Name="ReviewIgnoreConflict" Content="{Binding L_ConflictIgnoreButton}"
+                                Command="{Binding IgnoreVpnConflictAndConnectCommand}" IsEnabled="{Binding CanResolveVpnConflict}"
+                                ToolTip.Tip="{Binding L_ConflictIgnoreTooltip}" Padding="10,5" MinHeight="32"
+                                FontSize="12" CornerRadius="{StaticResource RadiusSm}"/>
+                        <ctrl:ConflictChoiceButton Name="ReviewStopConflict" Classes="danger-soft"
+                                Command="{Binding KillConflictingVpnCommand}" IsEnabled="{Binding CanResolveVpnConflict}"
+                                IsVisible="{Binding CanReviewConflicts}" Padding="10,5" MinHeight="32"
+                                ToolTip.Tip="{Binding L_ConflictKillTooltip}" AutomationProperties.Name="{Binding L_ConflictKillButton}"
+                                CornerRadius="{StaticResource RadiusSm}" MaxWidth="284">
+                            <TextBlock Text="{Binding L_ConflictKillButton}" FontSize="12" TextWrapping="Wrap"/>
+                        </ctrl:ConflictChoiceButton>
+                    </WrapPanel>
+                </Grid>
+            </Border>
+            <Border Name="ExitRecoveryNotice" IsVisible="{Binding ShowExitRecovery}"
+                    Background="{DynamicResource WarningBgBrush}" Padding="12,8">
+                <StackPanel Spacing="5">
+                    <TextBlock Text="{Binding ExitRecoveryText}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource WarningFgBrush}" AutomationProperties.LiveSetting="Polite"/>
+                    <WrapPanel>
+                        <Button Content="{Binding ExitRetryLabel}" Command="{Binding RetryExitCheckCommand}" Margin="0,0,8,2"/>
+                        <Button Content="{Binding ExitPickerLabel}" Command="{Binding ChooseExitServerCommand}"
+                                IsVisible="{Binding ShowExitPicker}" Margin="0,0,0,2"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <pages:DiagnosticsReceipt DataContext="{Binding ExportStatus}"/>
             <Border Name="ConnectionReportsBanner"
                     IsVisible="{Binding ShowReportsBanner}"
                     Classes="reports-banner"
@@ -922,43 +923,47 @@
                                AutomationProperties.LiveSetting="Assertive"/>
                 </Grid>
             </Border>
-        </StackPanel>
 
-        <Border Grid.Row="3"
-                IsVisible="{Binding UpdateVm.IsVisible}"
-                Background="{DynamicResource WarningBgBrush}"
-                BorderBrush="{DynamicResource WarningBorderBrush}"
-                BorderThickness="0,0,0,1"
-                Padding="16,10">
-            <DockPanel>
-                <Button Classes="warning-action" DockPanel.Dock="Right"
-                        Content="{Binding L_UpdateButton}"
-                        Command="{Binding UpdateVm.DownloadAndApplyCommand}"
-                        IsVisible="{Binding !UpdateVm.IsDownloading}"
-                        FontWeight="Bold" Padding="14,6" CornerRadius="{StaticResource RadiusSm}"
-                        VerticalAlignment="Center"/>
-                <ProgressBar DockPanel.Dock="Right"
-                             Value="{Binding UpdateVm.DownloadProgress}"
-                             Maximum="100"
-                             Width="160" Height="18"
-                             Margin="8,0,0,0"
-                             VerticalAlignment="Center"
-                             IsVisible="{Binding UpdateVm.IsDownloading}"/>
-                <StackPanel Spacing="2" VerticalAlignment="Center" Margin="0,0,10,0">
-                    <TextBlock Text="{Binding UpdateVm.Message}"
-                               Foreground="{DynamicResource WarningFgBrush}"
-                               FontWeight="Bold"
-                               TextWrapping="Wrap"
-                               AutomationProperties.LiveSetting="Polite"/>
-                    <TextBlock Text="{Binding UpdateVm.UpdateBannerDetails}"
-                               FontSize="{StaticResource FsSm}"
-                               Foreground="{DynamicResource WarningFgBrush}"
-                               TextWrapping="Wrap"/>
-                </StackPanel>
-            </DockPanel>
-        </Border>
+            <Border Name="UpdateNotice"
+                    IsVisible="{Binding UpdateVm.IsVisible}"
+                    Background="{DynamicResource WarningBgBrush}"
+                    BorderBrush="{DynamicResource WarningBorderBrush}"
+                    BorderThickness="0,0,0,1"
+                    Padding="16,10">
+                <DockPanel>
+                    <Button Classes="warning-action" DockPanel.Dock="Right"
+                            Content="{Binding L_UpdateButton}"
+                            Command="{Binding UpdateVm.DownloadAndApplyCommand}"
+                            IsVisible="{Binding !UpdateVm.IsDownloading}"
+                            FontWeight="Bold" Padding="14,6" CornerRadius="{StaticResource RadiusSm}"
+                            VerticalAlignment="Center"/>
+                    <StackPanel DockPanel.Dock="Right" Spacing="4" Width="96" VerticalAlignment="Center"
+                                IsVisible="{Binding UpdateVm.IsDownloading}">
+                        <TextBlock Name="DownloadPercentage" Text="{Binding UpdateVm.ProgressText}"
+                                   IsVisible="{Binding !UpdateVm.IsProgressIndeterminate}" TextAlignment="Center"
+                                   FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource WarningFgBrush}"/>
+                        <ProgressBar Name="UpdateProgress" Value="{Binding UpdateVm.DownloadProgress}"
+                                     AutomationProperties.Name="{Binding UpdateVm.Message}"
+                                     IsIndeterminate="{Binding UpdateVm.IsProgressIndeterminate}"
+                                     Maximum="100" MinWidth="0" Width="96" Height="8" ClipToBounds="True"/>
+                    </StackPanel>
+                    <StackPanel Spacing="2" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock Text="{Binding UpdateVm.Message}"
+                                   Foreground="{DynamicResource WarningFgBrush}"
+                                   FontWeight="Bold"
+                                   TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                        <TextBlock Text="{Binding UpdateVm.UpdateBannerDetails}"
+                                   FontSize="{StaticResource FsSm}"
+                                   Foreground="{DynamicResource WarningFgBrush}"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
 
-        <Grid Grid.Row="4" RowDefinitions="Auto,*"
+        <Grid Grid.Row="2" RowDefinitions="Auto,*"
               IsVisible="{Binding !IsSimpleMode}">
             <Border Grid.Row="0"
                     Background="{DynamicResource SurfaceBaseBrush}"
@@ -975,7 +980,7 @@
                          Padding="8,6">
                     <ListBox.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4"/>
+                            <ctrl:TabRows ItemSpacing="4" LineSpacing="4"/>
                         </ItemsPanelTemplate>
                     </ListBox.ItemsPanel>
                     <ListBoxItem Classes="main-tab" AutomationProperties.AutomationId="AssistantAction.ServerSettings" AutomationProperties.Name="{Binding LblTabManual}" ToolTip.Tip="{Binding LblTabManual}">
@@ -1071,9 +1076,9 @@
             </Grid>
         </Grid>
 
-        <ctrl:DeferredPage Grid.Row="4" IsActive="{Binding IsSimpleMode}" PageType="{x:Type pages:SimplePage}"/>
+        <ctrl:DeferredPage Grid.Row="2" IsActive="{Binding IsSimpleMode}" PageType="{x:Type pages:SimplePage}"/>
 
-        <Border Grid.Row="5" Padding="12,7" BorderThickness="0,1,0,0"
+        <Border Grid.Row="3" Padding="12,7" BorderThickness="0,1,0,0"
                 IsVisible="{Binding !IsSimpleMode}"
                 BorderBrush="{DynamicResource BorderDefaultBrush}"
                 Background="{DynamicResource SurfaceRaisedBrush}">
@@ -1083,11 +1088,15 @@
                       ColumnSpacing="7"
                       VerticalAlignment="Center"
                       MinWidth="0">
-                    <icons:Pictogram Id="status" Width="16" Height="16"
-                             Foreground="{Binding IsConnected, Converter={StaticResource StatusColorConverter}}"
+                    <icons:Pictogram Id="status" Width="16" Height="16" IsVisible="{Binding SimpleStatusIsOff}"
+                             Foreground="{DynamicResource TextMutedBrush}"
                              VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="1" ToolTip.Tip="{Binding StatusText}"
-                               icons:PictogramText.Icons="warning,arrow-right" icons:PictogramText.PrefixOnly="True" icons:PictogramText.Text="{Binding StatusText}" FontSize="11"
+                    <icons:Pictogram Id="status" Width="16" Height="16" IsVisible="{Binding SimpleStatusIsOn}"
+                             Foreground="{DynamicResource SuccessSolidBrush}" VerticalAlignment="Center"/>
+                    <icons:Pictogram Id="warning" Width="16" Height="16" IsVisible="{Binding SimpleStatusIsWarn}"
+                             Foreground="{DynamicResource WarningFgBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="1" ToolTip.Tip="{Binding FooterStatus}"
+                               icons:PictogramText.Icons="warning,arrow-right" icons:PictogramText.PrefixOnly="True" icons:PictogramText.Text="{Binding FooterStatus}" FontSize="11"
                                Foreground="{DynamicResource TextSecondaryBrush}"
                                TextTrimming="CharacterEllipsis"
                                VerticalAlignment="Center"/>
@@ -1103,13 +1112,18 @@
                     </Border>
                 </Grid>
 
-                <Button Classes="solid" Grid.Column="1"
-                        icons:PictogramText.Icons="play,stop" icons:PictogramText.Content="{Binding ConnectButtonText}"
+                <Button Name="FooterSetup" Classes="solid" Grid.Column="1"
+                        IsVisible="{Binding OfferSetupInFooter}" IsEnabled="{Binding CanToggleConnection}"
+                        Content="{Binding L_TraySetup}" Click="OnFooterSetupClick"
+                        FontSize="12" FontWeight="SemiBold" MinHeight="32" Padding="12,5"/>
+                <Button Name="FooterConnection" Classes="solid" Grid.Column="1"
+                        IsVisible="{Binding ShowFooterConnection}"
+                        icons:PictogramText.Icons="play,stop" icons:PictogramText.Content="{Binding FooterConnectionText}"
                         AutomationProperties.AutomationId="AssistantAction.ToggleVpn"
                         Command="{Binding ToggleConnectionCommand}"
                         IsEnabled="{Binding CanToggleConnection}"
-                        FontSize="11" FontWeight="Bold"
-                        Padding="14,5" MinHeight="0"
+                        FontSize="12" FontWeight="SemiBold"
+                        Padding="12,5" MinHeight="32"
                         HorizontalContentAlignment="Center"
                         Background="{DynamicResource AccentSolidBrush}"
                         Foreground="{DynamicResource AccentOnSolidBrush}"
@@ -1118,20 +1132,21 @@
             </Grid>
         </Border>
 
-        <Border Grid.Row="0" Grid.RowSpan="6"
+        <Border Grid.Row="0" Grid.RowSpan="4"
                 IsVisible="{Binding RulesToastText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                IsHitTestVisible="False"
                 Padding="10,6"
-                Margin="0,0,16,72"
+                Margin="16,0,16,72"
                 CornerRadius="{StaticResource RadiusSm}"
-                Background="{DynamicResource SuccessBgBrush}"
-                BorderBrush="{DynamicResource SuccessBorderBrush}"
+                Background="{DynamicResource SurfaceRaisedBrush}"
+                BorderBrush="{DynamicResource BorderStrongBrush}"
                 BorderThickness="1"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Bottom"
                 ZIndex="100">
             <TextBlock icons:PictogramText.Icons="check,warning,error" icons:PictogramText.PrefixOnly="True" icons:PictogramText.Text="{Binding RulesToastText}"
-                       FontSize="11" FontWeight="SemiBold"
-                       Foreground="{DynamicResource SuccessFgBrush}"/>
+                       FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                       Foreground="{DynamicResource TextPrimaryBrush}"/>
         </Border>
     </Grid>
     </ScrollViewer>

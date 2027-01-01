@@ -17,6 +17,46 @@ public class FreeConfigsApplyGateTests
 {
     private static ILogger SilentLogger => new LoggerConfiguration().CreateLogger();
 
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task PublicConsentNeverOverwritesAnExternalConnection(bool connectedBefore, bool connectedAfter)
+    {
+        var store = new InMemorySettingsStore();
+        using var owner = new MainWindowViewModel(store);
+        owner.IsConnected = connectedBefore;
+        var saves = store.SaveCount;
+        var prompts = 0;
+        var attempts = 0;
+        using var vm = new FreeConfigsPageViewModel(SilentLogger,
+            entry => owner.ApplyPublicSelectionAsync(entry, (_, _, _, _) =>
+            {
+                attempts++;
+                return Task.FromResult(true);
+            }, () =>
+            {
+                prompts++;
+                // A service may publish a connection while the dialog is open.
+                owner.IsConnected = connectedAfter;
+                return Task.FromResult<bool?>(false);
+            }), null, store);
+        vm.SelectedItem = new FreeConfigItemViewModel(new FreeConfigEntry
+        {
+            Status = FreeConfigStatus.Verified, Host = "192.0.2.41", Port = 443
+        });
+        await vm.ApplySelectedCommand.ExecuteAsync(null);
+        Assert.Equal(0, attempts);
+        Assert.Equal(saves, store.SaveCount);
+        Assert.Equal(connectedBefore ? 0 : 1, prompts);
+        Assert.Equal(connectedAfter, owner.IsConnected);
+        Assert.False(owner.IsConnecting);
+        Assert.False(vm.IsBusy);
+        Assert.Equal(connectedBefore ? Core.Localization.Strings.FcStatusApplyFailed :
+            Core.Localization.Strings.FcApplyDeclined, vm.StatusText);
+        Assert.False(store.Load(AppPaths.ConfigYamlPath).App.FreeConfigSecurityWarningAcked);
+    }
+
     [AvaloniaFact]
     public async Task MissingConsentOwnerCannotApproveAFirstConnection()
     {
@@ -404,7 +444,14 @@ public class FreeConfigsApplyGateTests
             var applied = await vm.ApplyFreeConfigAsync(entry, async (_, commit, _, _) =>
             {
                 if (afterCommit) commit();
-                await Dispatcher.UIThread.InvokeAsync(() => { vm.ReceivePrereleases = prereleases; });
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    var dns = vm.StrictDns;
+                    vm.StrictDns = !dns;
+                    Assert.Equal(dns, vm.StrictDns);
+                    Assert.NotEmpty(vm.NetworkOptionError);
+                    vm.ReceivePrereleases = prereleases;
+                });
                 if (accepted && !afterCommit) commit();
                 published = SettingsLoader.Copy(store.Load(AppPaths.ConfigYamlPath));
                 return accepted;

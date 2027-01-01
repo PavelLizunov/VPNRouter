@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:VPNRouter.App.ViewModels"
+             xmlns:icons="using:VPNRouter.App.Controls"
+             x:Class="VPNRouter.App.Views.Pages.DiagnosticsReceipt"
+             x:CompileBindings="True" x:DataType="vm:DiagnosticsExportState"
+             IsVisible="{Binding IsVisible}">
+  <UserControl.Styles>
+    <Style Selector="Border.receipt">
+      <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
+    </Style>
+    <Style Selector="Border.receipt.warning">
+      <Setter Property="Background" Value="{DynamicResource WarningBgBrush}"/>
+    </Style>
+    <Style Selector="Border.receipt.error">
+      <Setter Property="Background" Value="{DynamicResource DangerBgBrush}"/>
+    </Style>
+  </UserControl.Styles>
+  <Border Classes="receipt" Classes.warning="{Binding HasWarning}" Classes.error="{Binding Failed}"
+          Padding="12,8">
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <ScrollViewer MaxHeight="86" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="3">
+          <TextBlock Name="ArchiveSummary" Text="{Binding Summary}" AutomationProperties.LiveSetting="Polite"
+                     FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"/>
+          <TextBlock Text="{Binding FolderError}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                     IsVisible="{Binding FolderError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}"/>
+          <SelectableTextBlock Name="ArchiveLocation" Text="{Binding Location}" ToolTip.Tip="{Binding FullPath}"
+                               IsVisible="{Binding HasArchive}" FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+        </StackPanel>
+      </ScrollViewer>
+      <Button Name="RevealArchive" Grid.Column="1" IsVisible="{Binding HasArchive}" VerticalAlignment="Center"
+              Command="{Binding OpenFolderCommand}" MinHeight="34" MaxWidth="114" Padding="8,5">
+        <TextBlock Text="{Binding FolderLabel}" TextWrapping="Wrap" FontSize="12" TextAlignment="Center"/>
+      </Button>
+      <Button Name="DismissReceipt" Grid.Column="2" Classes="ghost" Command="{Binding DismissCommand}"
+              Width="34" Height="34" VerticalAlignment="Center" Padding="0"
+              HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+              ToolTip.Tip="{Binding CloseLabel}" AutomationProperties.Name="{Binding CloseLabel}">
+        <icons:Pictogram Id="close" Width="15" Height="15"/>
+      </Button>
+    </Grid>
+  </Border>
+</UserControl>

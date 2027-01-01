@@ -79,19 +79,22 @@ public static partial class CustomConfigInjector
         { "jc", "jmin", "jmax", "s1", "s2", "s3", "s4",
           "h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5" };
 
-    internal static List<string> CheckForkFeatureSupport(JsonObject config)
+    internal static List<string> CheckForkFeatureSupport(JsonObject config, bool display = false)
     {
         var errors = new List<string>();
         var (needsAwg, needsXhttp, needsTurnRelay) = DetectForkOnlyFeatures(config);
         if (needsAwg && !SingBoxFeatures.AwgAvailable)
-            errors.Add("Config uses AmneziaWG obfuscation fields (jc/jmin/jmax/s1-s4/h1-h4) in 'endpoints', "
+            errors.Add(display ? Localization.Strings.JsonFeatureMissing("AmneziaWG") :
+                "Config uses AmneziaWG obfuscation fields (jc/jmin/jmax/s1-s4/h1-h4) in 'endpoints', "
                      + "but this sing-box build lacks with_awg — it would fail to start. "
                      + "Use a VPNRouter build bundling the lx core, or remove the AWG fields.");
         if (needsXhttp && !SingBoxFeatures.XhttpAvailable)
-            errors.Add("Config uses the 'xhttp' transport, but this sing-box build lacks with_xhttp — "
+            errors.Add(display ? Localization.Strings.JsonFeatureMissing("xhttp") :
+                "Config uses the 'xhttp' transport, but this sing-box build lacks with_xhttp — "
                      + "it would fail to start. Use a VPNRouter build bundling the lx core, or switch the transport.");
         if (needsTurnRelay && !SingBoxFeatures.TurnRelayAvailable)
-            errors.Add("Config uses a 'turnrelay' outbound, but this sing-box build lacks with_turnrelay — "
+            errors.Add(display ? Localization.Strings.JsonFeatureMissing("TurnRelay") :
+                "Config uses a 'turnrelay' outbound, but this sing-box build lacks with_turnrelay — "
                      + "it would fail to start. Use a VPNRouter build bundling the turnrelay-capable core.");
         return errors;
     }
@@ -126,9 +129,11 @@ public static partial class CustomConfigInjector
         }
     }
 
-    internal static string ReadImport(string sourcePath)
+    internal static string ReadImport(string sourcePath) =>
+        NormalizeImport(sourcePath, File.ReadAllText(sourcePath));
+
+    internal static string NormalizeImport(string sourcePath, string raw)
     {
-        var raw = File.ReadAllText(sourcePath);
         const string invalid = "Custom config validation failed. Check the selected JSON configuration.";
         JsonObject config;
         try

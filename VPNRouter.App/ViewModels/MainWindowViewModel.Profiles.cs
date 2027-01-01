@@ -482,7 +482,7 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void RemoveCategory(AppGroupViewModel? group)
     {
-        if (group == null || !group.IsCustomCategory) return;
+        if (group == null || !group.IsCustomCategory || !AllAppGroups().Contains(group)) return;
         var peerGroups = AllAppGroups()
             .Where(g => g.IsCustomCategory && g.Name.Equals(group.Name, StringComparison.OrdinalIgnoreCase))
             .ToList();
@@ -546,6 +546,7 @@ public partial class MainWindowViewModel
         if (existing != null)
         {
             existing.IsChecked = true;
+            SelectedActiveAppGroup = target;
             SaveSettings();
             return;
         }
@@ -555,6 +556,7 @@ public partial class MainWindowViewModel
             : CreateIncludeAppItem(name, legacyChecked: false, isCustom: true);
         target.Apps.Add(newItem);
         newItem.IsChecked = true;
+        SelectedActiveAppGroup = target;
 
         // Standalone bypass entries live in the bypass list. Named categories
         // are shared and need their membership saved even before migration.
@@ -780,7 +782,7 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void RemoveCustomApp(AppItemViewModel? app)
     {
-        if (app == null) return;
+        if (app == null || !AllAppGroups().Any(group => group.Apps.Contains(app))) return;
         if (app.IsSavedExclusionOnly)
         {
             BypassAppGroups.FirstOrDefault(group => group.IsCustomGroup)?.Apps.Remove(app);

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -6,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using System;
 using System.Linq;
+using Strings = VPNRouter.Core.Localization.Strings;
 using UiIcons = VPNRouter.Core.Services.UiIcons;
 
 namespace VPNRouter.Android;
@@ -22,7 +24,8 @@ public partial class AndroidApp
         var placeholderCount = AndroidStorage.GetPlaceholderPruneCount();
 
         var parts = new System.Collections.Generic.List<string>(4);
-        if (!string.IsNullOrWhiteSpace(coreNotice)) parts.Add(coreNotice);
+        if (!string.IsNullOrWhiteSpace(coreNotice))
+            parts.Add(Localization.SettingsRecoverySummary(coreNotice));
         if (!string.IsNullOrWhiteSpace(androidNotice)) parts.Add(androidNotice);
         if (placeholderCount > 0)
         {
@@ -46,113 +49,75 @@ public partial class AndroidApp
         ShowMenuFeedback(combined);
     }
 
+    private TextBlock? _checkSummary;
+    private Avalonia.Controls.Button? _checkDetails;
+    private bool _exportingDiagnostics;
+
     private Border BuildLogOverlay()
     {
-        _logViewerTitle = new TextBlock
-        {
-            Text = "singbox.log",
-            FontSize = UiScale.Fs(13),
-            FontWeight = FontWeight.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        _logViewerTitle.BindToken(TextBlock.ForegroundProperty, "TextPrimaryBrush");
-
-        _logViewerCloseBtn = new Avalonia.Controls.Button
-        {
-            Content = IconContent(UiIcons.X, 22),
-            Width = 44,
-            Height = 44,
-            Padding = new Thickness(0),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-        };
-        _logViewerCloseBtn.BindToken(Avalonia.Controls.Button.ForegroundProperty, "TextSecondaryBrush");
-        _logViewerCloseBtn.Click += OnLogViewerCloseClicked;
-
-        _logViewerRefreshBtn = new Avalonia.Controls.Button
-        {
-            Content = IconContent(UiIcons.RefreshCw, 20),
-            Width = 44,
-            Height = 44,
-            Padding = new Thickness(0),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-        };
-        _logViewerRefreshBtn.BindToken(Avalonia.Controls.Button.ForegroundProperty, "TextSecondaryBrush");
-        _logViewerRefreshBtn.Click += OnLogViewerRefreshClicked;
-
-        var titleBar = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
-            Margin = new Thickness(8, 4, 4, 4),
-        };
-        Grid.SetColumn(_logViewerTitle, 0);
-        Grid.SetColumn(_logViewerRefreshBtn, 1);
-        Grid.SetColumn(_logViewerCloseBtn, 2);
-        _logViewerRefreshBtn.HorizontalAlignment = HorizontalAlignment.Right;
-        titleBar.Children.Add(_logViewerTitle);
-        titleBar.Children.Add(_logViewerRefreshBtn);
-        titleBar.Children.Add(_logViewerCloseBtn);
-
-        var titleBarBorder = new Border
-        {
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Padding = new Thickness(8, 4),
-            Child = titleBar,
-        };
-        titleBarBorder.BindToken(Border.BackgroundProperty, "SurfaceRaisedBrush");
-        titleBarBorder.BindToken(Border.BorderBrushProperty, "BorderSubtleBrush");
+        _logViewerTitle = HomeText(Strings.AndroidLogHeading, 13, "TextPrimaryBrush", strong: true);
+        _logViewerCloseBtn = DocumentAction(UiIcons.X, Localization.AboutCloseBtn);
+        _logViewerCloseBtn.Click += (_, _) => CloseDocument();
+        _logViewerRefreshBtn = DocumentAction(UiIcons.RefreshCw, Strings.AndroidReloadLog);
+        _logViewerRefreshBtn.Click += (_, _) => LoadLogContent();
+        var header = DocumentHeader(_logViewerTitle, _logViewerCloseBtn, _logViewerRefreshBtn);
 
         _logViewerContent = new TextBlock
         {
             FontFamily = new FontFamily("monospace"),
-            FontSize = UiScale.Fs(9),
-            TextWrapping = TextWrapping.NoWrap,
-            Padding = new Thickness(8),
-        };
-        _logViewerContent.BindToken(TextBlock.ForegroundProperty, "TextPrimaryBrush");
-
-        _logViewerEmptyState = new TextBlock
-        {
-            FontSize = UiScale.Fs(12),
-            Text = string.Empty,
+            FontSize = UiScale.Fs(10),
             TextWrapping = TextWrapping.Wrap,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            Padding = new Thickness(24),
-            IsVisible = false,
+        }.BindToken(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        _logViewerEmptyState = HomeText(string.Empty, 12, "TextMutedBrush");
+        _logViewerEmptyState.HorizontalAlignment = HorizontalAlignment.Center;
+        _logViewerEmptyState.VerticalAlignment = VerticalAlignment.Center;
+        _logViewerEmptyState.TextAlignment = TextAlignment.Center;
+        _logViewerEmptyState.Padding = new Thickness(24);
+        _logViewerEmptyState.IsVisible = false;
+        AutomationProperties.SetLiveSetting(_logViewerEmptyState, AutomationLiveSetting.Polite);
+        _checkSummary = HomeText(string.Empty, 11, "TextPrimaryBrush");
+        _checkSummary.LineHeight = UiScale.Lh(16);
+        _checkDetails = HomeGhostButton(Strings.AndroidShowDiagnostics);
+        _checkDetails.Click += (_, _) =>
+        {
+            _logViewerContent.IsVisible = !_logViewerContent.IsVisible;
+            _checkDetails.Content = _logViewerContent.IsVisible ? Strings.AndroidHideDiagnostics : Strings.AndroidShowDiagnostics;
         };
-        _logViewerEmptyState.BindToken(TextBlock.ForegroundProperty, "TextMutedBrush");
-
         _logViewerScroller = new ScrollViewer
         {
-            Content = _logViewerContent,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(16), Spacing = 12,
+                Children = { _checkSummary, _checkDetails, _logViewerContent },
+            },
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
-        _logViewerScroller.BindToken(ScrollViewer.BackgroundProperty, "SurfaceAppBrush");
-
-        var contentArea = new Grid
-        {
-            Children = { _logViewerScroller, _logViewerEmptyState }
-        };
-
-        var dock = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(titleBarBorder, Dock.Top);
-        dock.Children.Add(titleBarBorder);
-        dock.Children.Add(contentArea);
-
-        var overlay = new Border
+        AttachTouchScrolling(_logViewerScroller);
+        var body = new Grid { Children = { _logViewerScroller, _logViewerEmptyState } };
+        Grid.SetRow(body, 1);
+        return new Border
         {
             IsVisible = false,
-            Child = dock,
-        };
-        overlay.BindToken(Border.BackgroundProperty, "SurfaceAppBrush");
-        return overlay;
+            Child = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { header, body } },
+        }.BindToken(Border.BackgroundProperty, "SurfaceAppBrush");
+    }
+
+    private bool OpenLogDocument(bool checking)
+    {
+        if (_logOverlay == null || _openDocument != null) return false;
+        _logViewerTitle!.Text = checking ? Localization.MenuItemHealthCheck : Strings.AndroidLogHeading;
+        _logViewerRefreshBtn!.IsVisible = !checking;
+        AutomationProperties.SetName(_logViewerCloseBtn!, Localization.AboutCloseBtn);
+        AutomationProperties.SetName(_logViewerRefreshBtn, Strings.AndroidReloadLog);
+        _logViewerContent!.IsVisible = !checking;
+        _checkSummary!.IsVisible = _checkDetails!.IsVisible = checking;
+        _checkSummary.Text = string.Empty;
+        _checkDetails.Content = Strings.AndroidShowDiagnostics;
+        _logViewerScroller!.Offset = default;
+        if (checking) ShowLogEmptyState(Strings.SetupWizardChecksRunning);
+        OpenDocument(_logOverlay, _logViewerCloseBtn!);
+        return true;
     }
 
     private void OnMenuOpenLogClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -178,13 +143,24 @@ public partial class AndroidApp
         }
         catch (Exception ex)
         {
-            global::Android.Util.Log.Warn("VpnRouter", $"AND-DIAG-SHARE: {ex.GetType().Name}: {ex.Message}");
+            ShowMenuFeedback(Strings.AndroidShareUnavailable);
+            global::Android.Util.Log.Warn("VpnRouter", $"AND-DIAG-SHARE: {ex.GetType().Name}");
         }
     }
 
-    private async void OnMenuExportDiagClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void OnMenuExportDiagClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_kebabPopup is not null) _kebabPopup.IsOpen = false;
+        if (_exportingDiagnostics) return;
+        MainActivity.Instance?.ConfirmProfileChange(Localization.MenuItemExportDiag,
+            Strings.AndroidAssistantExportNotice, Strings.AndroidAssistantChooseShare, ExportAndShareDiagnostics);
+    }
+
+    private async void ExportAndShareDiagnostics()
+    {
+        if (_exportingDiagnostics) return;
+        _exportingDiagnostics = true;
+        if (_menuExportDiagItem != null) _menuExportDiagItem.IsEnabled = false;
         try
         {
             var connected = MainActivity.IntendedConnected;
@@ -196,45 +172,35 @@ public partial class AndroidApp
             if (result.ZipPath is not null)
             {
                 var name = System.IO.Path.GetFileName(result.ZipPath);
-                ShowMenuFeedback($"{result.Entries.Count} files → {name}");
+                ShowMenuFeedback(result.Warnings.Count == 0 ? Strings.DiagnosticsArchiveReady :
+                    Strings.DiagnosticsArchiveIncomplete(result.Warnings.Count));
                 ShareDiagnosticsZip(result.ZipPath, name);
                 global::Android.Util.Log.Info("VpnRouter",
-                    $"AND-DIAG-EXPORT: wrote {result.ZipPath} ({result.Entries.Count} entries, {result.Warnings.Count} warnings)");
+                    $"AND-DIAG-EXPORT: ready ({result.Entries.Count} entries, {result.Warnings.Count} warnings)");
             }
             else
             {
-                ShowMenuFeedback("Diagnostics export failed");
+                ShowMenuFeedback(Strings.DiagnosticsArchiveFailed);
                 global::Android.Util.Log.Warn("VpnRouter",
-                    $"AND-DIAG-EXPORT: failed — {string.Join("; ", result.Warnings)}");
+                    $"AND-DIAG-EXPORT: failed ({result.Warnings.Count} warnings)");
             }
         }
         catch (System.Exception ex)
         {
-            ShowMenuFeedback("Diagnostics export error");
+            ShowMenuFeedback(Strings.DiagnosticsArchiveFailed);
             global::Android.Util.Log.Warn("VpnRouter",
-                $"AND-DIAG-EXPORT: {ex.GetType().Name}: {ex.Message}");
+                $"AND-DIAG-EXPORT: {ex.GetType().Name}");
+        }
+        finally
+        {
+            _exportingDiagnostics = false;
+            if (_menuExportDiagItem != null) _menuExportDiagItem.IsEnabled = true;
         }
     }
 
     private void ShowLogViewer()
     {
-        if (_logOverlay is null) return;
-        if (_logViewerTitle is not null) _logViewerTitle.Text = "singbox.log";
-        if (_logViewerRefreshBtn is not null) _logViewerRefreshBtn.IsVisible = true;
-        LoadLogContent();
-        _logOverlay.IsVisible = true;
-    }
-
-
-
-    private void OnLogViewerCloseClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (_logOverlay is not null) _logOverlay.IsVisible = false;
-    }
-
-    private void OnLogViewerRefreshClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        LoadLogContent();
+        if (OpenLogDocument(checking: false)) LoadLogContent();
     }
 
     private void LoadLogContent()
@@ -281,19 +247,17 @@ public partial class AndroidApp
             if (_logViewerScroller is not null)
             {
                 _logViewerScroller.IsVisible = true;
+                var session = _documentSession;
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (_logViewerScroller is null) return;
-                    _logViewerScroller.Offset = new Vector(
-                        _logViewerScroller.Offset.X,
-                        _logViewerScroller.Extent.Height);
+                    if (_logViewerScroller is null || session != _documentSession) return;
+                    _logViewerScroller.Offset = new Vector(0, _logViewerScroller.Extent.Height);
                 }, DispatcherPriority.Background);
             }
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            ShowLogEmptyState(string.Format(Localization.LogViewerError,
-                ex.GetType().Name, ex.Message));
+            ShowLogEmptyState(Localization.LogViewerError);
         }
     }
 

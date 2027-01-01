@@ -187,9 +187,9 @@ public partial class FreeConfigsPageViewModel
             _logger.Warning("[DV] Main sing-box.exe is running — deep verify will route test traffic through it, results unreliable");
         }
 
-        IsBusy = true;
         using var refreshCts = new CancellationTokenSource();
         _refreshCts = refreshCts;
+        IsBusy = true;
         var ct = refreshCts.Token;
 
         try
@@ -335,7 +335,7 @@ public partial class FreeConfigsPageViewModel
         catch (Exception ex)
         {
             _logger.Warning("DeepVerify failed ({Type})", ex.GetType().Name);
-            StatusText = Strings.FcStatusFailed(ex.Message);
+            StatusText = Strings.FcSearchProblem;
             try { await Dispatcher.UIThread.InvokeAsync(TrimAndReclaim); } catch { }
         }
         finally

@@ -25,6 +25,16 @@ public partial class FreeConfigsPage : UserControl
         AvaloniaXamlLoader.Load(this);
     }
 
+    private void GoToSearch(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm) return;
+        vm.FreeConfigsVm.SelectedFreeTabIndex = 0;
+        var target = this.FindControl<Button>(vm.FreeConfigsVm.CanStopOperation
+            ? "StopPublicOperation" : "FindPublicServers")!;
+        target.Focus();
+        target.BringIntoView();
+    }
+
     private void ConfigsList_DoubleTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is MainWindowViewModel mainVm)

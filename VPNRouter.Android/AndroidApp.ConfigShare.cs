@@ -620,12 +620,16 @@ public partial class AndroidApp
     private void ReloadServerListFromStorage()
     {
         _cachedServers = AndroidStorage.GetServers();
-        _subs = AndroidStorage.GetSubscriptions();
+        ReloadSubscriptions();
         if (_srvCurrentSub is { } previous)
         {
             StopServersTabBackgroundWork();
-            _srvCurrentSub = _subs.Find(s => s.Id == previous.Id && s.Url == previous.Url);
+            _srvCurrentSub = ReferenceEquals(previous, _newManualList)
+                ? _subs.Find(IsManualServerList) ?? _newManualList
+                : _subs.Find(s => s.Id == previous.Id && s.Url == previous.Url);
         }
+        ResetLinkEditorIfTargetChanged();
+        ReseedCustomJsonSubPanel();
         UpdateServerListView();
         RebuildSubsList();
         RebuildServerList();

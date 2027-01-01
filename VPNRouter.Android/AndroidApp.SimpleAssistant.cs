@@ -92,7 +92,7 @@ public partial class AndroidApp
             MinHeight = 52,
             MaxHeight = 96,
             MaxLength = 384,
-            FontSize = UiScale.Fs(10),
+            FontSize = UiScale.Fs(12),
             Padding = new Thickness(10, 6),
             AcceptsReturn = false,
             TextWrapping = TextWrapping.Wrap,
@@ -134,7 +134,7 @@ public partial class AndroidApp
             ConfirmHomeAssistant(Strings.AndroidAssistantExportNotice, Strings.AndroidAssistantChooseShare, () =>
             {
                 CloseHomeAssistant();
-                OnMenuExportDiagClicked(null, new Avalonia.Interactivity.RoutedEventArgs());
+                ExportAndShareDiagnostics();
             }));
         _homeAssistantDiagnostics = new StackPanel
         {
@@ -149,13 +149,7 @@ public partial class AndroidApp
         _homeAssistantConfirmation.Focusable = true;
         _homeAssistantAccept = HomeAssistantAction(() => Strings.AssistantConfirm, ApproveHomeAssistant);
         _homeAssistantDecline = HomeAssistantAction(() => Strings.AssistantCancel, CancelHomeAssistantDecision);
-        var decisionActions = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,*"),
-            ColumnSpacing = 8,
-            Children = { _homeAssistantAccept, _homeAssistantDecline },
-        };
-        Grid.SetColumn(_homeAssistantDecline, 1);
+        var decisionActions = new AndroidActionPair(_homeAssistantDecline, _homeAssistantAccept);
         _homeAssistantDecision = new StackPanel
         {
             Spacing = 6,
@@ -313,7 +307,7 @@ public partial class AndroidApp
         AutomationProperties.SetName(_homeAssistantClose!, Strings.AssistantClose);
         SetHomeSegmentLabel(_homeAssistantSettingsTab!, Strings.AssistantCommands);
         SetHomeSegmentLabel(_homeAssistantDiagnosticsTab!, Strings.AssistantDiagnostics);
-        _homeAssistantGoal.PlaceholderText = Strings.AssistantGoalHint;
+        _homeAssistantGoal.PlaceholderText = Strings.AssistantGoalExample;
         AutomationProperties.SetName(_homeAssistantGoal, Strings.AssistantGoalHint);
         _homeAssistantSend!.Content = Strings.AssistantPlan;
         foreach (var (button, label) in _homeAssistantActions)

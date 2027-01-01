@@ -19,21 +19,78 @@ public partial class MainWindowViewModel
     private SubscriptionViewModel CreateSubscriptionView(SubscriptionEntry entry) => new(entry, sub =>
     {
         if (_isLoadingUI || !Subscriptions.Contains(sub)) return;
-        OnPropertyChanged(nameof(SmpHasRefreshableSubscriptions));
-        NotifySubscriptionRefreshState();
-        var replaceInput = !sub.Enabled && SimpleConnectPolicy.SameUrl(SmpInput, sub.Url);
-        RebuildSubscriptionPool();
-        if (replaceInput)
-            SmpInput = Subscriptions.FirstOrDefault(s => s.Id == SelectedSubscriptionServer?.SubscriptionId)?.Url
-                ?? (SimpleServerPreference == null ? Subscriptions.FirstOrDefault(s => s.Enabled)?.Url : null)
-                ?? string.Empty;
-        SaveSettings();
-        if (IsConnected) HasPendingAppChanges = true;
+        var enabled = sub.Enabled;
+        if (!TryCommitSourceList(ResolveSourceSelection,
+                () => Subscriptions.Contains(sub) && sub.Enabled == enabled))
+        {
+            RestoreControl(() => sub.Enabled = !enabled);
+            return;
+        }
+        PublishSources(!enabled ? sub.Url : null);
+        MarkRoutingSettingsChanged();
     });
 
     private (string? Feed, string Route)? SelectedSubscriptionRoute() => SelectedSubscriptionServer is { } row
         ? (row.SubscriptionId, SubscriptionEntry.RouteKey(row.SourceEntry,
             SubscriptionServers.Where(s => s.SubscriptionId == row.SubscriptionId).Select(s => s.SourceEntry))) : null;
+
+    // Use the same selection rules for the provisional file and the visible pool.
+    // A missing chain or a manual pin must never turn into an arbitrary replacement.
+    private (string? Feed, VlessServerEntry? Server, bool KeepPool, bool KeepSelection) ChooseSubscription(
+        AppSettings settings, List<SubscriptionEntry> enabled)
+    {
+        var app = settings.App;
+        var previous = SelectedSubscriptionServer;
+        var id = previous?.SubscriptionId ?? app.ActiveSubscriptionId;
+        var name = previous?.Name ?? app.ActiveSubscriptionServer;
+        var key = previous == null ? app.ActiveSubscriptionRow : SubscriptionEntry.RowKey(previous.SourceEntry);
+        if (previous == null && VlessServersResolver.HasRetiredSubscriptionSelection(app, settings.Vless.ActiveServer))
+            return (null, null, false, true);
+
+        if (SubscriptionServerPreference.For(app) is { } preference)
+        {
+            var chosen = preference.Preferred(app, enabled);
+            return (chosen?.Feed.Id, chosen?.Server, false, chosen == null);
+        }
+
+        var source = enabled.FirstOrDefault(feed => feed.Id == id);
+        var entries = enabled.SelectMany(feed => feed.Servers).Where(row => !row.IsRetiredDnsTunnel());
+        var selected = SubscriptionRefreshDiff.FindRegisteredServer(source, entries, name, key,
+            previous?.SourceEntry, SelectedSubscriptionRoute()?.Route);
+        if (selected == null && IsSubscribeConfig(app.ConfigMode) && source != null &&
+            SubscriptionChainSelection.RequiresMatchingSuccessor(previous?.SourceEntry))
+            return (null, null, true, true);
+        selected ??= entries.FirstOrDefault(row => !row.IsTurnRelay);
+        var owner = selected == null ? null : enabled.FirstOrDefault(feed => feed.Servers.Contains(selected));
+        return (owner?.Id, selected, false, false);
+    }
+
+    private void ResolveSourceSelection(AppSettings candidate)
+    {
+        var app = candidate.App;
+        var choice = ChooseSubscription(candidate, app.Subscriptions.Where(feed => feed.Enabled).ToList());
+        if (choice.KeepSelection) return;
+        app.ActiveSubscriptionSuggested = SubscriptionServerPreference.For(app) == null && choice.Server?.Awg != null;
+        app.ActiveSubscriptionServer = choice.Server?.Name ?? "";
+        app.ActiveSubscriptionId = choice.Feed;
+        app.ActiveSubscriptionRow = choice.Server == null ? null : SubscriptionEntry.RowKey(choice.Server);
+    }
+
+    private void PublishSources(string? removedUrl)
+    {
+        var replace = removedUrl != null && SimpleConnectPolicy.SameUrl(SmpInput, removedUrl);
+        RebuildSubscriptionPool();
+        if (replace)
+            SmpInput = Subscriptions.FirstOrDefault(s => s.Id == SelectedSubscriptionServer?.SubscriptionId)?.Url
+                ?? (SimpleServerPreference == null ? Subscriptions.FirstOrDefault(s => s.Enabled)?.Url : null)
+                ?? string.Empty;
+        OnPropertyChanged(nameof(SmpHasRefreshableSubscriptions));
+        OnPropertyChanged(nameof(ShowBatchSubscriptionRefresh));
+        OnPropertyChanged(nameof(L_FeedEmptyAction));
+        NotifySubscriptionRefreshState();
+        RefreshBackgroundProbeConfigSnapshot();
+        MarkOrphanServers();
+    }
 
     private void RebuildSubscriptionPool()
     {
@@ -41,21 +98,10 @@ public partial class MainWindowViewModel
         _isLoadingUI = true;
         try
         {
-            var previous = SelectedSubscriptionServer;
-            var id = previous?.SubscriptionId ?? _settings.App.ActiveSubscriptionId;
-            var name = previous?.Name ?? _settings.App.ActiveSubscriptionServer;
-            var key = previous == null ? _settings.App.ActiveSubscriptionRow : SubscriptionEntry.RowKey(previous.SourceEntry);
             RefreshAutomaticExitRoutes();
             var enabled = Subscriptions.Where(s => s.Enabled).ToList();
-            var source = enabled.FirstOrDefault(s => s.Id == id);
-            var entries = enabled.SelectMany(s => s.UnderlyingEntry.Servers).Where(row => !row.IsRetiredDnsTunnel());
-            var preserveRetired = previous == null &&
-                VlessServersResolver.HasRetiredSubscriptionSelection(_settings.App, _settings.Vless.ActiveServer);
-            var selected = SimpleServerPreference != null ? null :
-                SubscriptionRefreshDiff.FindRegisteredServer(source?.UnderlyingEntry, entries, name, key,
-                    previous?.SourceEntry, SelectedSubscriptionRoute()?.Route);
-            if (SimpleServerPreference == null && selected == null && IsSubscribeConfig(_settings.App.ConfigMode) && source != null &&
-                SubscriptionChainSelection.RequiresMatchingSuccessor(previous?.SourceEntry))
+            var choice = ChooseSubscription(_settings, enabled.Select(feed => feed.UnderlyingEntry).ToList());
+            if (choice.KeepPool)
             {
                 foreach (var row in SubscriptionServers.Where(row => enabled.All(feed => feed.Id != row.SubscriptionId)).ToArray())
                     SubscriptionServers.Remove(row);
@@ -79,24 +125,8 @@ public partial class MainWindowViewModel
             ServerViewModel.RefreshProviderRiskFlags(SubscriptionServers, healthRecords);
             ServerViewModel.RefreshChainFlags(SubscriptionServers);
 
-            if (preserveRetired)
-            {
-                SelectedSubscriptionServer = null;
-            }
-            else if (SimpleServerPreference is { } preference)
-            {
-                var chosen = preference.Preferred(_settings.App, enabled.Select(feed => feed.UnderlyingEntry));
-                SelectedSubscriptionServer = chosen is { } registered
-                    ? SubscriptionServers.FirstOrDefault(row => row.SubscriptionId == registered.Feed.Id &&
-                        ReferenceEquals(row.SourceEntry, registered.Server))
-                    : null;
-            }
-            else
-            {
-                SelectedSubscriptionServer = SubscriptionServers.FirstOrDefault(row =>
-                    (source == null || row.SubscriptionId == source.Id) && ReferenceEquals(row.SourceEntry, selected))
-                    ?? SubscriptionServers.FirstOrDefault(row => !row.SourceEntry.IsTurnRelay);
-            }
+            SelectedSubscriptionServer = SubscriptionServers.FirstOrDefault(row =>
+                row.SubscriptionId == choice.Feed && ReferenceEquals(row.SourceEntry, choice.Server));
 
             RefreshActiveIndicator();
         }
@@ -107,65 +137,93 @@ public partial class MainWindowViewModel
         }
     }
 
+    private Func<string>? _subscriptionFormIssue;
+    public string SubscriptionFormIssue => _subscriptionFormIssue?.Invoke() ?? "";
+    public bool CanSubmitSubscription => !string.IsNullOrWhiteSpace(NewSubUrl);
+
+    partial void OnNewSubUrlChanged(string value)
+    {
+        OnPropertyChanged(nameof(CanSubmitSubscription));
+        SetSubscriptionIssue(null);
+    }
+
+    private void SetSubscriptionIssue(Func<string>? message)
+    {
+        _subscriptionFormIssue = message;
+        OnPropertyChanged(nameof(SubscriptionFormIssue));
+    }
+
     [RelayCommand]
     private async Task AddSubscriptionAsync()
     {
+        var draft = (NewSubUrl, NewSubName);
         var url = (NewSubUrl ?? "").Trim();
-        if (string.IsNullOrWhiteSpace(url)) return;
-
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+        if (!CanSubmitSubscription) return;
+        if (url.Any(char.IsControl) || !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https") || string.IsNullOrWhiteSpace(uri.Host))
         {
             StatusText = Strings.SubscriptionEnterUrl;
+            SetSubscriptionIssue(() => Strings.SourceFeedUrlHint);
+            return;
+        }
+        if (Subscriptions.FirstOrDefault(s => SimpleConnectPolicy.SameUrl(s.Url, url)) is { } known)
+        {
+            SetSubscriptionIssue(() => known.Enabled ? Strings.SourceFeedExists : SubscriptionDisabledMessage);
+            StatusText = SubscriptionFormIssue;
             return;
         }
 
         var name = (NewSubName ?? "").Trim();
         if (string.IsNullOrEmpty(name)) name = $"Sub {Subscriptions.Count + 1}";
-
-        if (Subscriptions.Any(s => !s.Enabled && SimpleConnectPolicy.SameUrl(s.Url, url))
-            && !Subscriptions.Any(s => s.Enabled && SimpleConnectPolicy.SameUrl(s.Url, url)))
+        var entry = new SubscriptionEntry { Name = name, Url = url, Enabled = true };
+        if (!TryCommitSourceList(candidate =>
+            {
+                candidate.App.Subscriptions.Add(entry);
+                candidate.App.ConfigMode = "subscribe";
+                ResolveSourceSelection(candidate);
+            }, () => draft == (NewSubUrl, NewSubName)))
         {
-            StatusText = SubscriptionDisabledMessage;
+            if (draft == (NewSubUrl, NewSubName))
+            {
+                var readOnly = StatusText == Strings.SourceListReadOnly;
+                var stale = StatusText == Strings.SourceListChanged;
+                SetSubscriptionIssue(() => readOnly ? Strings.SourceListReadOnly :
+                    stale ? Strings.SourceListChanged : Strings.SourceListWriteFailed);
+            }
             return;
         }
-        var entry = new SubscriptionEntry { Name = name, Url = url, Enabled = true };
-        _settings.App.Subscriptions.Add(entry);
+
         var svm = CreateSubscriptionView(entry);
         Subscriptions.Add(svm);
-
         NewSubName = string.Empty;
         NewSubUrl = string.Empty;
-
-        _settings.App.ConfigMode = "subscribe";
         if (!IsSubscribeMode)
         {
             IsSubscribeMode = true;
             IsVlessMode = false;
             SelectedTabIndex = 1;
         }
-
+        PublishSources(null);
+        // Registration is durable before the first network request. A failed
+        // refresh can be retried on that row without submitting the URL again.
         await RefreshSubscriptionAsync(svm);
-
-        RebuildSubscriptionPool();
-        SaveSettings();
     }
 
     [RelayCommand]
     private void RemoveSubscription(SubscriptionViewModel? sub)
     {
-        if (sub == null) return;
-        bool removedInput = IsSubscribeMode && SimpleConnectPolicy.SameUrl(SmpInput, sub.Url);
-        Subscriptions.Remove(sub);
-        _settings.App.Subscriptions.RemoveAll(e => e.Id == sub.Id);
-        RebuildSubscriptionPool();
-        if (removedInput)
-        {
-            var selected = Subscriptions.FirstOrDefault(s => s.Id == SelectedSubscriptionServer?.SubscriptionId);
-            SmpInput = selected?.Url ??
-                (SimpleServerPreference == null ? Subscriptions.FirstOrDefault(s => s.Enabled)?.Url : null) ?? string.Empty;
-        }
-        SaveSettings();
+        if (sub == null || !Subscriptions.Contains(sub)) return;
+        var index = Subscriptions.IndexOf(sub);
+        var removedInput = IsSubscribeMode ? sub.Url : null;
+        var wasSelected = SelectedSubscriptionServer?.SubscriptionId == sub.Id && CanPickSimpleSubscriptionServer;
+        if (!TryCommitSourceList(candidate =>
+            {
+                candidate.App.Subscriptions.RemoveAt(index);
+                ResolveSourceSelection(candidate);
+            }, () => index < Subscriptions.Count && ReferenceEquals(Subscriptions[index], sub))) return;
+        Subscriptions.RemoveAt(index);
+        PublishSources(removedInput);
+        if (wasSelected) MarkRoutingSettingsChanged();
     }
 
     [RelayCommand]
@@ -293,7 +351,7 @@ public partial class MainWindowViewModel
             succeededCount = updates.Count(u => !u.Failed);
             var failedFeeds = targets.Zip(updates)
                 .Where(pair => pair.Second.Failed)
-                .Select(pair => string.IsNullOrWhiteSpace(pair.First.Name) ? pair.First.Url : pair.First.Name)
+                .Select(pair => pair.First.DisplayName)
                 .ToList();
             failedNames = string.Join(", ", failedFeeds);
 
@@ -346,7 +404,21 @@ public partial class MainWindowViewModel
                 .Select(row => ((string?)s.Id, SubscriptionEntry.RowKey(row), row.DirectIpv6)));
         if (!shown.SequenceEqual(refreshed)) RebuildSubscriptionPool();
         else RefreshAutomaticExitRoutes();
-        if (!_deferSubscriptionRefreshApply) SaveSettings();
+        if (!_deferSubscriptionRefreshApply)
+        {
+            try
+            {
+                if (SafeMode.Enabled) { StatusText = Strings.SourceListReadOnly; return; }
+                SaveSettings();
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning("[VM] Failed to save refreshed sources ({ErrorType})", ex.GetType().Name);
+                StatusText = Strings.SourceFeedPending;
+                SetSubscriptionRefreshFeedback(null);
+                return;
+            }
+        }
         else RefreshBackgroundProbeConfigSnapshot();
         if (generatedGrant != null)
             _generatedDnsttRefreshKey = DnsttSelectionRefresh.KeyOf(DnsttSelectionRefresh.Capture(_settings));

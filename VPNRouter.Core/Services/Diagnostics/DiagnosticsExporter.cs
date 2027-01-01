@@ -82,15 +82,44 @@ public static class DiagnosticsExporter
 
             var destDir = ResolveDestination(destinationDir);
             Directory.CreateDirectory(destDir);
-            var zipPath = Path.Combine(destDir, $"VPNRouter-diagnostics-{stamp}.zip");
-            if (File.Exists(zipPath)) File.Delete(zipPath);
-            ZipFile.CreateFromDirectory(staging, zipPath, CompressionLevel.Optimal, includeBaseDirectory: false);
+            var zipPath = SaveArchive(staging, destDir, stamp);
 
             return new Result(zipPath, entries, warnings);
         }
         finally
         {
             try { Directory.Delete(staging, recursive: true); } catch { }
+        }
+    }
+
+    private static string SaveArchive(string staging, string destination, string stamp)
+    {
+        // Build on the destination volume. Only publish complete files, and never
+        // replace a previous export when two requests have the same timestamp.
+        var partial = Path.Combine(destination, $".vpnrouter-{Guid.NewGuid():N}.tmp");
+        var stream = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (stream)
+                ZipFile.CreateFromDirectory(staging, stream, CompressionLevel.Optimal, includeBaseDirectory: false);
+
+            for (int attempt = 1; ; attempt++)
+            {
+                var suffix = attempt == 1 ? string.Empty : $"-{attempt}";
+                var path = Path.Combine(destination, $"VPNRouter-diagnostics-{stamp}{suffix}.zip");
+                try
+                {
+                    File.Move(partial, path);
+                    return path;
+                }
+                catch (IOException) when (attempt < 1000 && File.Exists(path)) { }
+            }
+        }
+        catch
+        {
+            try { File.Delete(partial); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
         }
     }
 

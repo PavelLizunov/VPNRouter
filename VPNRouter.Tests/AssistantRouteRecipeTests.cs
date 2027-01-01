@@ -97,6 +97,10 @@ public sealed class AssistantRouteRecipeTests
             Assert.Contains("Chat.exe", plan.Preview);
             Assert.DoesNotContain("unused*.exe", plan.Preview);
             Assert.Contains("Все, кроме выбранных", plan.Preview);
+            Assert.Contains("по умолчанию", plan.Preview);
+            Assert.True(plan.Preview.IndexOf("по умолчанию", StringComparison.Ordinal)
+                < plan.Preview.IndexOf("gameA.exe", StringComparison.Ordinal));
+            Assert.Contains("Steam (3)", plan.Preview);
         }
         finally { Strings.Lang = previous; }
     }
@@ -125,6 +129,8 @@ public sealed class AssistantRouteRecipeTests
             Assert.Contains("Old.exe", plan.Preview);
             Assert.Contains("профиль раздельной маршрутизации", plan.Preview);
             Assert.Contains(Strings.AssistantRecipeRestartNotice, plan.Preview);
+            Assert.True(plan.Preview.IndexOf(Strings.AssistantRecipeRestartNotice, StringComparison.Ordinal)
+                < plan.Preview.IndexOf("New.exe", StringComparison.Ordinal));
         }
         finally { Strings.Lang = previous; }
     }

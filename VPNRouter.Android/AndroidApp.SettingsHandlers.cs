@@ -21,6 +21,7 @@ using System.Threading.Tasks;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using VPNRouter.UI.Controls;
+using Strings = VPNRouter.Core.Localization.Strings;
 
 namespace VPNRouter.Android;
 
@@ -38,6 +39,12 @@ public partial class AndroidApp
             if (_settingsBypassRu is not null) _settingsBypassRu.IsChecked = AndroidStorage.GetBypassRussianTraffic();
             if (_settingsSuperStrict is not null) _settingsSuperStrict.IsChecked = AndroidStorage.GetSuperStrictMode();
             if (_settingsSuperStrictGuideCard is not null) _settingsSuperStrictGuideCard.IsVisible = AndroidStorage.GetSuperStrictMode();
+            if (_settingsRegularRouting != null) _settingsRegularRouting.IsVisible = !AndroidStorage.GetSuperStrictMode();
+            if (_settingsSplitHint != null && _settingsSplitRadio != null)
+            {
+                _settingsSplitHint.Text = ActiveSplitDescription();
+                AutomationProperties.SetHelpText(_settingsSplitRadio, _settingsSplitHint.Text);
+            }
             RefreshAndroidSuperStrictStatus();
             if (_settingsBlockAds is not null) _settingsBlockAds.IsChecked = AndroidStorage.GetBlockAds();
             if (_settingsDnsStrategy is not null)
@@ -53,6 +60,8 @@ public partial class AndroidApp
             if (_settingsReceivePrereleases is not null)
                 _settingsReceivePrereleases.IsChecked = AndroidStorage.GetUpdateChannel() == "experimental";
             if (_settingsCurrentVersion is not null) _settingsCurrentVersion.Text = VPNRouter.Core.AppVersion.Version;
+            SyncUpdateChannel();
+            RefreshSettingsUpdateResult();
 #endif
             if (_settingsDpiBypassMode is not null)
             {
@@ -82,7 +91,7 @@ public partial class AndroidApp
 
     private void OnSettingsRoutingChanged(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_settingsLoading) return;
+        if (_settingsLoading || AndroidStorage.GetSuperStrictMode()) return;
         var splitOn = _settingsSplitRadio?.IsChecked == true;
         var fullOn = _settingsFullRadio?.IsChecked == true;
         if (!splitOn && !fullOn) return;
@@ -93,7 +102,7 @@ public partial class AndroidApp
 
     private void OnSettingsBypassRuChanged(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_settingsLoading || _settingsBypassRu is null) return;
+        if (_settingsLoading || _settingsBypassRu is null || AndroidStorage.GetSuperStrictMode()) return;
         OnSettingSaved(AndroidStorage.SetBypassRussianTraffic(_settingsBypassRu.IsChecked == true));
     }
 
@@ -104,7 +113,7 @@ public partial class AndroidApp
         if (!AndroidStorage.SetSuperStrictMode(enabled))
         {
             ReseedNetworkTabState();
-            ShowMenuFeedback(Localization.SuperStrictStatusUnverified);
+            ShowMenuFeedback(Strings.AndroidProfileSaveFailed);
             return;
         }
         var activity = MainActivity.Instance;
@@ -118,7 +127,9 @@ public partial class AndroidApp
         }
         if (_settingsSuperStrictGuideCard is not null)
             _settingsSuperStrictGuideCard.IsVisible = enabled;
+        if (_settingsRegularRouting != null) _settingsRegularRouting.IsVisible = !enabled;
         RefreshAndroidSuperStrictStatus();
+        UpdatePerAppSummary();
     }
 
     private void RefreshAndroidSuperStrictStatus()
@@ -169,7 +180,12 @@ public partial class AndroidApp
     private void OnSettingsChannelChanged(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (_settingsLoading || _settingsReceivePrereleases is null) return;
-        AndroidStorage.SetUpdateChannel(_settingsReceivePrereleases.IsChecked == true ? "experimental" : "stable");
+        if (!AndroidStorage.SetUpdateChannel(_settingsReceivePrereleases.IsChecked == true ? "experimental" : "stable"))
+        {
+            ReseedNetworkTabState();
+            ShowMenuFeedback(Strings.AndroidProfileSaveFailed);
+            return;
+        }
         _ = RunUpdateCheckAsync(manual: true);
     }
 
@@ -218,14 +234,23 @@ public partial class AndroidApp
 
     private void UpdateSettingsFooterVisibility()
     {
+        var live = AndroidStorage.HasConfirmedTunnel();
+        var canApply = live && _settingsApply.CanApply;
         if (_settingsAutoSavedBadge is not null)
         {
             var appears = !_settingsAutoSavedBadge.IsVisible && _settingsApply.Saved;
-            _settingsAutoSavedBadge.IsVisible = _settingsApply.Saved;
-            if (appears) _settingsAutoSavedCheck?.PlayReveal();
+            _settingsAutoSavedBadge.IsVisible = !canApply;
+            if (_settingsSavedText != null)
+                _settingsSavedText.Text = _settingsApply.Saved ? Localization.SettingsAutosaved :
+                    _settingsApply.CanApply ? Strings.AndroidSettingsNextStart : Strings.AndroidSettingsApplying;
+            if (_settingsAutoSavedCheck != null)
+            {
+                _settingsAutoSavedCheck.IsVisible = _settingsApply.Saved || _settingsApply.CanApply;
+                if (appears) _settingsAutoSavedCheck.PlayReveal();
+            }
         }
         if (_settingsApplyButton is not null)
-            _settingsApplyButton.IsVisible = _settingsApply.CanApply;
+            _settingsApplyButton.IsVisible = canApply;
     }
 
 }

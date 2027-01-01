@@ -82,7 +82,10 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(LblZapretEditionBadge))]
     [NotifyPropertyChangedFor(nameof(LblZapretMagicButton))]
     [NotifyPropertyChangedFor(nameof(LblZapretHeroLede))]
+    [NotifyPropertyChangedFor(nameof(ToolPackageStatus))]
+    [NotifyPropertyChangedFor(nameof(LblUpdateZapret))]
     private string _zapretVersionText = string.Empty;
+    public string ToolPackageStatus => Core.Localization.Strings.ToolVersionLabel("Zapret 2", ZapretVersionText);
 
     [ObservableProperty]
     private bool _isAdvancedExpanded;
@@ -210,8 +213,8 @@ public partial class Zapret2ViewModel : ViewModelBase, IDisposable
         !Parent.IsRestartReserved && !Parent.IsResolvingZapretConflict && !IsZapretDownloading && !IsZapretProbing && !IsZapretActionRunning;
 
     public string LblUpdateZapret => IsRussian
-        ? (ZapretUpdater.IsInstalled(ZapretEdition.V2) ? "Обновить" : "Скачать")
-        : (ZapretUpdater.IsInstalled(ZapretEdition.V2) ? "Update" : "Download");
+        ? (ZapretUpdater.IsInstalled(ZapretEdition.V2) ? "Обновить пакет" : "Скачать пакет")
+        : (ZapretUpdater.IsInstalled(ZapretEdition.V2) ? "Update package" : "Download package");
 
     public string LblOpenProbeLog =>
         IsRussian ? "Открыть лог проверки" : "Open probe log";

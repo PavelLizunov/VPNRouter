@@ -55,7 +55,7 @@ public partial class FreeConfigsPageViewModel
             poolFile ??= _aggregator.Cache.Load();
             if (poolFile.LastAggregatedAt == DateTime.MinValue)
             {
-                StatusText = Strings.FcStatusEmpty;
+                StatusText = string.Empty;
             }
             else
             {
@@ -180,6 +180,7 @@ public partial class FreeConfigsPageViewModel
         OnPropertyChanged(nameof(SavedRecheckStaleButtonText));
         OnPropertyChanged(nameof(HasStaleSaved));
         OnPropertyChanged(nameof(IsSavedEmpty));
+        OnPropertyChanged(nameof(HasVisibleRows));
     }
 
     private void SaveSavedConfigsToCache(bool updatePool = false)
@@ -235,9 +236,9 @@ public partial class FreeConfigsPageViewModel
 
         var entry = item.Entry;
         item.IsRecheckRunning = true;
-        IsBusy = true;
         using var refreshCts = new CancellationTokenSource();
         _refreshCts = refreshCts;
+        IsBusy = true;
         var ct = refreshCts.Token;
 
         try
@@ -272,7 +273,7 @@ public partial class FreeConfigsPageViewModel
         {
             if (_disposed) return;
             _logger.Warning("[FreeConfigs] Recheck failed ({Type})", ex.GetType().Name);
-            StatusText = Strings.FcStatusFailed(ex.Message);
+            StatusText = Strings.FcSearchProblem;
             if (_savedDirty) SaveSavedConfigsToCache();
         }
         finally
@@ -291,9 +292,9 @@ public partial class FreeConfigsPageViewModel
         var stale = _savedConfigs.Where(c => NeedsSavedRecheck(c, now)).ToList();
         if (stale.Count == 0) return;
 
-        IsBusy = true;
         using var refreshCts = new CancellationTokenSource();
         _refreshCts = refreshCts;
+        IsBusy = true;
         var ct = refreshCts.Token;
         var verified = 0;
         var failed = 0;
@@ -350,7 +351,7 @@ public partial class FreeConfigsPageViewModel
         catch (Exception ex)
         {
             _logger.Warning("[FreeConfigs] Bulk recheck failed ({Type})", ex.GetType().Name);
-            StatusText = Strings.FcStatusFailed(ex.Message);
+            StatusText = Strings.FcSearchProblem;
         }
         finally
         {

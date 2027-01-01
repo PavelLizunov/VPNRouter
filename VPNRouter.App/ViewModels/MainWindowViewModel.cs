@@ -51,7 +51,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     private DateTime _lastSuccessfulConnectAt = DateTime.MinValue;
 
-    [ObservableProperty] private string _statusText = Strings.NotConnected;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FooterStatus))]
+    private string _statusText = Strings.NotConnected;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTrueSplitStatusVisible))]
@@ -87,6 +89,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsTrueSplitStatusVisible))]
     [NotifyPropertyChangedFor(nameof(IsTrueSplitRetryVisible))]
     [NotifyPropertyChangedFor(nameof(CanApplyAppChanges))]
+    [NotifyPropertyChangedFor(nameof(CanResolveVpnConflict))]
     private bool _isConnected;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SimpleStatusIsOn))]
@@ -104,8 +107,11 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(SimpleActiveOutboundSuspectVisible))]
     [NotifyPropertyChangedFor(nameof(CanApplyAppChanges))]
     [NotifyPropertyChangedFor(nameof(CanToggleConnection))]
+    [NotifyPropertyChangedFor(nameof(CanResolveVpnConflict))]
     private bool _isConnecting;
-    [ObservableProperty] private string _connectButtonText = Strings.StartVPN;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FooterConnectionText))]
+    private string _connectButtonText = Strings.StartVPN;
     [ObservableProperty] private bool _isRussian;
 
     [ObservableProperty]
@@ -117,27 +123,34 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void DismissUpdateWarning() => UpdateWarningText = string.Empty;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSettingsRecoveryNotice))]
-    private string _settingsRecoveryNoticeText = string.Empty;
-
-    public bool HasSettingsRecoveryNotice =>
-        !string.IsNullOrWhiteSpace(SettingsRecoveryNoticeText);
-
-    [RelayCommand]
-    private void DismissSettingsRecoveryNotice() =>
-        SettingsRecoveryNoticeText = string.Empty;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasPlaceholderPruneNotice))]
-    private string _placeholderPruneNoticeText = string.Empty;
-
-    public bool HasPlaceholderPruneNotice =>
-        !string.IsNullOrWhiteSpace(PlaceholderPruneNoticeText);
+    // An empty string is a notice without a backup. Null means no notice.
+    private string? _settingsRecoveryFile;
+    public string SettingsRecoveryNoticeText => _settingsRecoveryFile == null
+        ? string.Empty : Core.Localization.Strings.SettingsRecoverySummary(_settingsRecoveryFile);
+    public bool HasSettingsRecoveryNotice => _settingsRecoveryFile != null;
 
     [RelayCommand]
-    private void DismissPlaceholderPruneNotice() =>
-        PlaceholderPruneNoticeText = string.Empty;
+    private void DismissSettingsRecoveryNotice()
+    {
+        _settingsRecoveryFile = null;
+        OnPropertyChanged(nameof(SettingsRecoveryNoticeText));
+        OnPropertyChanged(nameof(HasSettingsRecoveryNotice));
+    }
+
+    private int _prunedServerCount;
+    private bool _hadRemainingServers;
+    public string PlaceholderPruneNoticeText => !HasPlaceholderPruneNotice ? string.Empty
+        : _hadRemainingServers ? string.Format(Strings.PlaceholderPruneBanner, _prunedServerCount)
+        : Strings.PlaceholderPruneBannerAllGone;
+    public bool HasPlaceholderPruneNotice => _prunedServerCount > 0;
+
+    [RelayCommand]
+    private void DismissPlaceholderPruneNotice()
+    {
+        _prunedServerCount = 0;
+        OnPropertyChanged(nameof(PlaceholderPruneNoticeText));
+        OnPropertyChanged(nameof(HasPlaceholderPruneNotice));
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasConflictingVpnWarning))]
@@ -155,9 +168,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         var recovery = _settingsStore.ConsumeRecoveryNotice();
         if (string.IsNullOrWhiteSpace(recovery)) return;
 
-        SettingsRecoveryNoticeText =
-            Strings.SettingsRecoveredFromBadConfig(string.Empty)
-            + " (" + recovery + ")";
+        _settingsRecoveryFile = Core.Localization.Strings.SettingsRecoveryFile(recovery);
     }
 
     private void ConsumePlaceholderPruneNotice()
@@ -165,13 +176,10 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         var consumed = _settingsStore.ConsumePlaceholderPruneNotice(_settings);
         if (consumed.Count == 0) return;
 
-        var hasAnyServerLeft =
+        _prunedServerCount = consumed.Count;
+        _hadRemainingServers =
             (_settings.Vless.GetEffectiveServers().Count > 0) ||
             (_settings.App.Subscriptions?.Any(s => s.Servers?.Count > 0) == true);
-
-        PlaceholderPruneNoticeText = hasAnyServerLeft
-            ? string.Format(Strings.PlaceholderPruneBanner, consumed.Count)
-            : Strings.PlaceholderPruneBannerAllGone;
     }
 
     [ObservableProperty]
@@ -308,9 +316,16 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     partial void OnConnectionIntentIndexChanged(int value)
     {
         if (_isLoadingUI) return;
-        _settings.App.ConnectionIntent = IntentFromIndex(value);
+        if (value < 0 || value >= ConnectionIntentChoices.Count) return;
+        if (!TryWriteOption(s => s.App.ConnectionIntent = IntentFromIndex(value), () => ConnectionIntentIndex == value))
+        {
+            if (ConnectionIntentIndex != value) return;
+            RestoreControl(() => ConnectionIntentIndex = IntentToIndex(_settings.App.ConnectionIntent),
+                nameof(ConnectionIntentIndex));
+            StatusText = SafeMode.Enabled ? Strings.NetworkSaveSkipped : Strings.SourceIntentFailure;
+            return;
+        }
         _autoPickResult = null;
-        SaveSettings();
         RaiseSimpleHomeProps();
     }
 
@@ -363,8 +378,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     [
         new("Sites and messaging", "Сайты и мессенджеры"),
         new("Games and calls", "Игры и звонки"),
-        new("Maximum privacy", "Максимум приватности"),
-        new("Maximum compatibility", "Максимальная совместимость"),
+        new("Prioritize privacy", "Приоритет приватности"),
+        new("Prioritize compatibility", "Приоритет совместимости"),
     ];
     public string ConnectionIntentStatusText => ConnectionIntentIndex switch
     {
@@ -406,6 +421,12 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     private void DisableBadComboRuBypass() => BypassRussianTraffic = false;
 
     public bool CanToggleConnection => !IsConnecting && !IsApplying;
+    public bool CanResolveVpnConflict => CanToggleConnection && !IsConnected;
+    internal string TrayConnectionLabel => !CanToggleConnection ? Strings.TrayBusy
+        : IsConnected ? Strings.TrayStop : NeedsInitialSetup ? Strings.TraySetup
+        : $"{Strings.TrayStart} · {SimpleConfigModeSummary}";
+    internal string TrayQuitLabel => IsConnected && !IsServiceManagedVpn
+        ? Strings.TrayExitAndStop : Strings.TrayExitClient;
 
     public string LblLegendWorking  => IsRussian ? "работает"     : "working";
     public string LblLegendPartial  => IsRussian ? "частично"     : "partial";
@@ -420,6 +441,8 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsAppsTabSelected))]
     [NotifyPropertyChangedFor(nameof(IsToolsTabSelected))]
     [NotifyPropertyChangedFor(nameof(IsFreeConfigsTabSelected))]
+    [NotifyPropertyChangedFor(nameof(OfferSetupInFooter))]
+    [NotifyPropertyChangedFor(nameof(ShowFooterConnection))]
     private int _selectedTabIndex;
 
     public bool IsServersTabSelected => SelectedTabIndex == 0;
@@ -606,7 +629,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         UpdateVm.ActiveConfigIncompatibility = version => RollbackConfigCompatibility.CheckActiveConfig(_settings, version);
         RefreshRollbackAssistance();
         ServiceVm = new ServiceViewModel(_logger);
-        FreeConfigsVm = new FreeConfigsPageViewModel(_logger, ApplyFreeConfigAsync, () => _settings);
+        FreeConfigsVm = new FreeConfigsPageViewModel(_logger, ApplyPublicSelectionAsync, () => _settings, _settingsStore);
         Zapret2Vm = new Zapret2ViewModel(this, _logger);
 
         ServiceVm.PropertyChanged += (_, e) =>
@@ -1105,12 +1128,15 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     {
         ThemeToggleText = IsDarkTheme ? Strings.ThemeLight : Strings.ThemeDark;
         ConnectButtonText = IsConnected ? Strings.StopVPN : Strings.StartVPN;
+        if (TgProxyStatus is "Stopped" or "Остановлен") TgProxyStatus = Strings.Stopped;
+        if (ZapretStatus is "Stopped" or "Остановлен") ZapretStatus = Strings.Stopped;
         if (SmpStopUnconfirmed)
             StatusText = Strings.TunnelStopUnconfirmed;
         else if (!IsConnected && !IsConnecting)
             StatusText = Strings.NotConnected;
 
         foreach (var choice in ConnectionIntentChoices) choice.RefreshLabel();
+        ServerDraft?.NotifyLanguageChanged();
         OnPropertyChanged(string.Empty);
 
         foreach (var group in AppGroups.Concat(BypassAppGroups))

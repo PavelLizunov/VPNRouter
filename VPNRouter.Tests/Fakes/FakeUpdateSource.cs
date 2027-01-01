@@ -39,6 +39,7 @@ public sealed class FakeUpdateSource : IUpdateSource
     public Func<UpdateSourceInfo, Task<string>>? DownloadHandler { get; init; }
 
     public DownloadProgress[] DownloadProgressEmits { get; init; } = Array.Empty<DownloadProgress>();
+    public IProgress<DownloadProgress>? LastProgress { get; private set; }
 
     public bool ApplyReturnValue { get; init; } = true;
 
@@ -93,6 +94,7 @@ public sealed class FakeUpdateSource : IUpdateSource
     {
         DownloadCallCount++;
         LastDownloadInfo = info;
+        LastProgress = progress;
         if (DownloadHandler is not null)
             return DownloadHandler(info);
         if (DownloadException is not null)

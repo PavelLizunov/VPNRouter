@@ -9,12 +9,14 @@ using VPNRouter.Core.Services.FreeConfigs;
 
 namespace VPNRouter.App.ViewModels.FreeConfigs;
 
+internal enum PublicApplyOutcome { Connected, Declined, Failed }
+
 public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
 {
     private readonly FreeConfigAggregator _aggregator;
     private readonly FreeConfigDeepVerifier _deepVerifier;
     private readonly ILogger _logger;
-    private readonly Func<FreeConfigEntry, Task<bool>> _applyAsync;
+    private readonly Func<FreeConfigEntry, Task<PublicApplyOutcome>> _applyAsync;
     private readonly Func<VPNRouter.Core.Models.AppSettings>? _getSettings;
     private readonly VPNRouter.Core.Services.ISettingsStore _settingsStore;
     private readonly FreeConfigCache _savedCache;
@@ -36,6 +38,14 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         Func<FreeConfigEntry, Task<bool>> applyAsync,
         Func<VPNRouter.Core.Models.AppSettings>? getSettings = null,
         VPNRouter.Core.Services.ISettingsStore? settingsStore = null)
+        : this(logger, async entry => await applyAsync(entry) ? PublicApplyOutcome.Connected : PublicApplyOutcome.Failed,
+            getSettings, settingsStore) { }
+
+    internal FreeConfigsPageViewModel(
+        ILogger logger,
+        Func<FreeConfigEntry, Task<PublicApplyOutcome>> applyAsync,
+        Func<VPNRouter.Core.Models.AppSettings>? getSettings,
+        VPNRouter.Core.Services.ISettingsStore? settingsStore)
     {
         _logger = logger;
         _applyAsync = applyAsync;
@@ -43,13 +53,11 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         _settingsStore = settingsStore ?? VPNRouter.Core.Services.RealSettingsStore.Instance;
         _savedCache = new FreeConfigCache(logger, Path.Combine(VPNRouter.Core.AppPaths.DataDir, "free_configs_saved.json"));
         _aggregator = new FreeConfigAggregator(logger);
-        _aggregator.OnStageChanged += OnAggregatorStage;
-        _aggregator.OnTestProgress  += OnAggregatorProgress;
         _deepVerifier = new FreeConfigDeepVerifier(logger);
         ProbeSavedAsync = ProbeServerAsync;
         ReloadUserSources();
 
-        StatusText = Strings.FcStatusEmpty;
+        StatusText = string.Empty;
     }
 
     public void Dispose()
@@ -57,13 +65,6 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         _disposed = true;
         if (_savedDirty) SaveSavedConfigsToCache();
-        try
-        {
-            _aggregator.OnStageChanged -= OnAggregatorStage;
-            _aggregator.OnTestProgress  -= OnAggregatorProgress;
-        }
-        catch { }
-
         var cts = Interlocked.Exchange(ref _refreshCts, null);
         if (cts != null)
         {
@@ -110,6 +111,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsSearchTab))]
     [NotifyPropertyChangedFor(nameof(IsSavedTab))]
+    [NotifyPropertyChangedFor(nameof(HasVisibleRows), nameof(FooterStatus))]
     [NotifyPropertyChangedFor(nameof(SelectedItem), nameof(HasSelection))]
     private int _selectedFreeTabIndex;
 
@@ -134,9 +136,41 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
     public bool IsEmpty => _allConfigs.Count == 0;
     public bool IsFilteredEmpty => _allConfigs.Count > 0 && DisplayedConfigs.Count == 0;
     public bool IsListVisible => !IsEmpty && !IsFilteredEmpty;
+    public bool HasVisibleRows => IsSavedTab ? !IsSavedEmpty : IsSearchTab && IsListVisible;
+    public bool CanStopOperation => IsBusy && _refreshCts != null;
 
-    [ObservableProperty] private string _statusText = string.Empty;
-    [ObservableProperty] private bool _isBusy;
+    // Keep an empty result next to the list it describes. Saving, rechecking and cache
+    // failures still take priority in the shared footer, even on the other tab.
+    private (int Found, int Target, int Tested, bool Cancelled)? _searchOutcome;
+    private string SearchResult => _searchOutcome switch
+    {
+        { Cancelled: true } => Strings.FcStatusCancelled,
+        { Found: 0, Tested: 0 } => Strings.FcNoCandidates,
+        { Found: 0 } empty => Strings.FcNoMatches(empty.Tested),
+        { } result when result.Found >= result.Target => Strings.FcStatusDeepVerifyDone(result.Found),
+        { } result => Strings.FcStatusDeepVerifyExhausted(result.Found, result.Tested),
+        _ => string.Empty
+    };
+    public string EmptySearchText => _removedDuringSearch != null ? Strings.FcSearchInProgress :
+        _searchOutcome is { Found: 0 } ? SearchResult : Strings.FcSearchListEmptyHint;
+    public string FooterStatus => !string.IsNullOrEmpty(StatusText) ? StatusText :
+        IsSearchTab && !IsEmpty ? SearchResult : string.Empty;
+
+    internal void RefreshLabels()
+    {
+        foreach (var item in DisplayedConfigs.Concat(DisplayedSavedConfigs)) item.RefreshLabels();
+        OnPropertyChanged(nameof(EmptySearchText));
+        OnPropertyChanged(nameof(FooterStatus));
+        OnPropertyChanged(nameof(SavedTabHeaderText));
+        OnPropertyChanged(nameof(SavedRecheckStaleButtonText));
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FooterStatus))]
+    private string _statusText = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStopOperation), nameof(EmptySearchText))]
+    private bool _isBusy;
     [ObservableProperty] private int _progressDone;
     [ObservableProperty] private int _progressTotal;
     public bool HasProgress => ProgressTotal > 0;
@@ -151,10 +185,12 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         if (IsBusy || _disposed) return;
         EnsureCacheLoaded();
         if (!_cacheLoaded) return;
-        IsBusy = true;
+        _searchOutcome = null;
+        StatusText = string.Empty;
         _removedDuringSearch = new(StringComparer.OrdinalIgnoreCase);
         using var refreshCts = new CancellationTokenSource();
         _refreshCts = refreshCts;
+        IsBusy = true;
         var ct = refreshCts.Token;
 
         var target = Math.Clamp(LatencyGoalTarget ?? 10, 1, 50);
@@ -181,11 +217,11 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "FreeConfigs RefreshAsync failed");
+            _logger.Warning("FreeConfigs refresh failed ({Type})", ex.GetType().Name);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (_disposed) return;
-                StatusText = Strings.FcStatusFailed(ex.Message);
+                StatusText = Strings.FcSearchProblem;
                 if (_savedDirty) SaveSavedConfigsToCache();
             });
         }
@@ -204,12 +240,9 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _allConfigs = verified;
+        _searchOutcome = (verified.Count, target, processed, cancelled);
+        StatusText = string.Empty;
         ApplyFiltersAndStats();
-        StatusText = cancelled
-            ? Strings.FcStatusCancelled
-            : verified.Count >= target
-                ? Strings.FcStatusDeepVerifyDone(verified.Count)
-                : Strings.FcStatusDeepVerifyExhausted(verified.Count, processed);
 
         // The user can delete saved rows during a search. Only the current saved
         // list is authoritative, never the original pool or the results alone.
@@ -232,7 +265,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
 
             var sources = FreeConfigSources.GetAll(_getSettings?.Invoke());
 
-            var pool = await Task.Run(() => _aggregator.FetchPoolAsync(sources, ct));
+            var pool = await LoadPoolAsync(sources, ct);
             ct.ThrowIfCancellationRequested();
 
             bool CountryAllowed(FreeConfigEntry c) =>
@@ -366,15 +399,26 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task RetestAsync()
     {
-        if (IsBusy) return;
-        IsBusy = true;
+        if (IsBusy || _disposed) return;
         using var refreshCts = new CancellationTokenSource();
         _refreshCts = refreshCts;
+        IsBusy = true;
+        var token = refreshCts.Token;
+        void Report(int done, int total) => Dispatcher.UIThread.Post(() =>
+        {
+            if (!CanReportSearchProgress(token)) return;
+            ProgressDone = Math.Max(ProgressDone, done);
+            ProgressTotal = total;
+        });
+        StatusText = Strings.FcRetesting;
+        _aggregator.OnTestProgress += Report;
         try
         {
-            var fresh = await Task.Run(() => _aggregator.RetestAsync(refreshCts.Token));
+            var fresh = await Task.Run(() => _aggregator.RetestAsync(token));
+            token.ThrowIfCancellationRequested();
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                if (_disposed) return;
                 _allConfigs = fresh;
                 ApplyFiltersAndStats();
                 StatusText = Strings.FcStatusTested(fresh.Count);
@@ -382,15 +426,16 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException)
         {
-            await ReloadFromCacheAsync(Strings.FcStatusCancelled);
+            if (!_disposed) await ReloadFromCacheAsync(Strings.FcStatusCancelled);
         }
         catch (Exception ex)
         {
-            _logger.Warning("FreeConfigs retest failed: {err}", ex.Message);
-            StatusText = Strings.FcStatusFailed(ex.Message);
+            _logger.Warning("FreeConfigs retest failed ({Type})", ex.GetType().Name);
+            StatusText = Strings.FcSearchProblem;
         }
         finally
         {
+            _aggregator.OnTestProgress -= Report;
             Interlocked.CompareExchange(ref _refreshCts, null, refreshCts);
             IsBusy = false;
             ProgressTotal = 0;
@@ -452,11 +497,12 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
             Directory.CreateDirectory(logsDir);
 
             var psi = VPNRouter.App.Services.FileManagerHelper.BuildOpenDirectoryStartInfo(logsDir);
-            System.Diagnostics.Process.Start(psi);
+            System.Diagnostics.Process.Start(psi)?.Dispose();
         }
         catch (Exception ex)
         {
-            StatusText = Strings.FcStatusFailed(ex.Message);
+            _logger.Warning("Could not open logs ({Type})", ex.GetType().Name);
+            StatusText = Strings.FcLogsFailed;
         }
     }
 
@@ -476,7 +522,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
     private async Task ApplySelectedAsync()
     {
         var sel = SelectedItem;
-        if (sel == null) return;
+        if (sel == null || _disposed) return;
         if (IsBusy) return;
 
         if (sel.Entry.Status != FreeConfigStatus.Verified)
@@ -489,15 +535,19 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         StatusText = Strings.FcStatusApplying(sel.Endpoint);
         try
         {
-            var ok = await _applyAsync(sel.Entry);
-            StatusText = ok
-                ? Strings.FcStatusApplied(sel.Endpoint)
-                : Strings.FcStatusApplyFailed;
+            var outcome = await _applyAsync(sel.Entry);
+            if (_disposed) return;
+            StatusText = outcome switch
+            {
+                PublicApplyOutcome.Connected => Strings.FcStatusApplied(sel.Endpoint),
+                PublicApplyOutcome.Declined => Strings.FcApplyDeclined,
+                _ => Strings.FcStatusApplyFailed
+            };
         }
         catch (Exception ex)
         {
-            _logger.Warning("FreeConfigs apply failed: {err}", ex.Message);
-            StatusText = Strings.FcStatusFailed(ex.Message);
+            _logger.Warning("FreeConfigs apply failed ({Type})", ex.GetType().Name);
+            StatusText = Strings.FcStatusApplyFailed;
         }
         finally
         {
@@ -505,18 +555,22 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void OnAggregatorStage(string stage)
+    private async Task<List<FreeConfigEntry>> LoadPoolAsync(IReadOnlyList<FreeConfigSource> sources, CancellationToken ct)
     {
-        Dispatcher.UIThread.Post(() => StatusText = stage);
-    }
-
-    private void OnAggregatorProgress(int done, int total)
-    {
-        Dispatcher.UIThread.Post(() =>
+        // A queued fetch message must not replace the verification stage,
+        // the final result or a later search.
+        var fetching = true;
+        void Report(string stage) => Dispatcher.UIThread.Post(() =>
         {
-            ProgressDone = done;
-            ProgressTotal = total;
+            if (fetching && CanReportSearchProgress(ct)) StatusText = stage;
         });
+        _aggregator.OnStageChanged += Report;
+        try { return await Task.Run(() => _aggregator.FetchPoolAsync(sources, ct)); }
+        finally
+        {
+            fetching = false;
+            _aggregator.OnStageChanged -= Report;
+        }
     }
 
     private void ApplyFiltersAndStats()
@@ -626,6 +680,9 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(IsEmpty));
             OnPropertyChanged(nameof(IsFilteredEmpty));
             OnPropertyChanged(nameof(IsListVisible));
+            OnPropertyChanged(nameof(HasVisibleRows));
+            OnPropertyChanged(nameof(FooterStatus));
+            OnPropertyChanged(nameof(EmptySearchText));
         }
     }
 

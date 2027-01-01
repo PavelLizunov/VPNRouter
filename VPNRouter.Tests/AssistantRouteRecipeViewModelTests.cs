@@ -404,9 +404,10 @@ public sealed class AssistantRouteRecipeViewModelTests
     }
 
     [AvaloniaTheory]
-    [InlineData("Хочу, чтобы игры шли мимо VPN", "games")]
-    [InlineData("Сделать ру сайты вне впн", "russia")]
-    public async Task Home_accepts_free_text_and_previews_the_actual_change(string goal, string scenario)
+    [InlineData("Хочу, чтобы игры шли мимо VPN", "games", 380, 660)]
+    [InlineData("Хочу, чтобы игры шли мимо VPN", "games", 520, 820)]
+    [InlineData("Сделать ру сайты вне впн", "russia", 380, 520)]
+    public async Task Home_accepts_free_text_and_previews_the_actual_change(string goal, string scenario, int width, int height)
     {
         using var scope = new Scope();
         var settings = NewSettings();
@@ -414,7 +415,7 @@ public sealed class AssistantRouteRecipeViewModelTests
         settings.App.RoutingAppsExclude = [];
         settings.App.Subscriptions[0].Servers = [new() { Name = "Stockholm", Server = "test.invalid", Port = 443, Security = "none", Uuid = Guid.Empty.ToString() }];
         SettingsLoader.Save(settings, AppPaths.ConfigYamlPath);
-        var games = Enumerable.Range(1, 16).Select(index => $"synthetic-steam-game-{index}.exe").Prepend("game.exe").ToArray();
+        var games = Enumerable.Range(1, 48).Select(index => $"synthetic-steam-game-{index}.exe").Prepend("game.exe").ToArray();
         using var logger = new Serilog.LoggerConfiguration().CreateLogger();
         using var vm = new MainWindowViewModel(RealSettingsStore.Instance, logger)
         {
@@ -424,7 +425,7 @@ public sealed class AssistantRouteRecipeViewModelTests
             StepAssistantAsync = (_, _, _, _, _) => throw new InvalidOperationException("Unexpected provider call."),
         };
         var page = new SimplePage { DataContext = vm };
-        var window = new Window { Content = page, Width = 380, Height = 660, RequestedThemeVariant = ThemeVariant.Light };
+        var window = new Window { Content = page, Width = width, Height = height, RequestedThemeVariant = ThemeVariant.Light };
         window.Show();
         try
         {
@@ -443,9 +444,17 @@ public sealed class AssistantRouteRecipeViewModelTests
             Assert.False(input.Focus());
             launcher.BringIntoView();
             Click(launcher);
+            if (scenario == "games")
+            {
+                Capture($"interaction-assistant-diagnostics-{width}-ru");
+                scroll.ScrollToEnd();
+                Capture($"interaction-assistant-repair-{width}-ru");
+            }
             Click(panel.FindControl<ListBoxItem>("AssistantSettingsTab")!);
             Assert.True(input.IsAttachedToVisualTree());
             Assert.True(input.IsEffectivelyVisible);
+            Assert.Equal(Strings.AssistantGoalExample, input.PlaceholderText);
+            if (scenario == "games") Capture($"interaction-assistant-empty-{width}-ru");
             input.Text = "Как настроить VPN?";
             Assert.Equal(Strings.AssistantDataNotice, notice.Text);
             Assert.Equal(notice.Text, AutomationProperties.GetHelpText(input));
@@ -467,7 +476,7 @@ public sealed class AssistantRouteRecipeViewModelTests
                 Assert.True(confirm.IsEffectivelyVisible);
                 Assert.Equal(original, File.ReadAllText(AppPaths.ConfigYamlPath));
                 var scrim = page.FindControl<Border>("AssistantScrim")!;
-                var hero = page.FindControl<Grid>("HeroRing")!;
+                var hero = page.FindControl<StackPanel>("SimpleHero")!;
                 var outside = Center(hero);
                 foreach (var decline in new[] { outside, Center(panel.FindControl<Button>("CloseAssistant")!) })
                 {
@@ -494,17 +503,23 @@ public sealed class AssistantRouteRecipeViewModelTests
             {
                 Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
                 Assert.True(scroll.Offset.Y > 0);
+                var start = status.TranslatePoint(default, scroll)!.Value.Y;
+                Assert.InRange(start, -1, 16);
             }
-            var bottom = confirm.TranslatePoint(new Point(0, confirm.Bounds.Height), scroll)!.Value.Y;
-            Assert.InRange(bottom, confirm.Bounds.Height, scroll.Viewport.Height);
-            var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(Center(confirm)));
-            Assert.True(ReferenceEquals(confirm, hit) || hit.GetVisualAncestors().Contains(confirm));
-            if (OperatingSystem.IsWindows())
+            Capture($"simple-home-assistant-{scenario}-preview-ru-{width}");
+            var before = Center(confirm);
+            scroll.ScrollToEnd();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal(before, Center(confirm));
+            var end = scroll.TranslatePoint(new Point(0, scroll.Bounds.Height), panel)!.Value.Y;
+            foreach (var action in new[] { confirm, cancel })
             {
-                using var image = window.CaptureRenderedFrame();
-                Assert.NotNull(image);
-                image.Save(Path.Combine(ScreenshotHelper.ScreenshotsDir, $"simple-home-assistant-{scenario}-preview-ru-380.png"),
-                    PngBitmapEncoderOptions.Default);
+                var point = action.TranslatePoint(default, panel)!.Value;
+                Assert.InRange(point.Y, end, panel.Bounds.Height - action.Bounds.Height);
+                Assert.InRange(point.X, 0, panel.Bounds.Width - action.Bounds.Width);
+                var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(Center(action)));
+                Assert.True(ReferenceEquals(action, hit) || hit.GetVisualAncestors().Contains(action));
             }
             Click(confirm);
             await WaitFor(() => undo.IsEffectivelyVisible, status);
@@ -518,6 +533,15 @@ public sealed class AssistantRouteRecipeViewModelTests
             Assert.Equal(settings.App.RoutingAppsMode, restored.App.RoutingAppsMode);
             Assert.Equal(settings.App.RoutingAppsExclude, restored.App.RoutingAppsExclude);
             Assert.Equal(settings.App.BypassRussianTraffic, restored.App.BypassRussianTraffic);
+
+            void Capture(string name)
+            {
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                using var image = window.CaptureRenderedFrame();
+                Assert.NotNull(image);
+                image.Save(Path.Combine(ScreenshotHelper.ScreenshotsDir, name + ".png"), PngBitmapEncoderOptions.Default);
+            }
 
             void Click(Control control)
             {

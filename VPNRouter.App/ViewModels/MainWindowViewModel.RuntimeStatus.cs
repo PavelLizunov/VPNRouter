@@ -64,6 +64,7 @@ public partial class MainWindowViewModel
 
     public string VpnBadgeTooltip     => SmpStopUnconfirmed
         ? Strings.TunnelStopUnconfirmed
+        : ShowExitRecovery ? ExitRecoveryText
         : FormatTooltip(Strings.BadgeTooltipVpn, VpnRuntimeStatus);
     public string ZapretBadgeTooltip  => _zapretStopPending
         ? Core.Localization.Strings.ZapretStopPending

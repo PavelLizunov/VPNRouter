@@ -176,12 +176,14 @@ public partial class AssistantSetupPanel : UserControl
         DiagnosticsHint.Text = Strings.AssistantDiagnosticsHint;
         AssistantDiagnosticsTab.IsEnabled = canPlan;
         if (!canPlan) AssistantTabs.SelectedIndex = 0;
-        AssistantGoal.Watermark = Strings.AssistantGoalHint;
+        AssistantGoal.PlaceholderText = Strings.AssistantGoalExample;
         AutomationProperties.SetName(AssistantGoal, Strings.AssistantGoalHint);
         AssistantCrashNotice.Text = Strings.AssistantCrashNotice;
         RunAssistant.Content = Strings.AssistantPlan;
         ConfirmAssistant.Content = ConfirmLabel;
-        DiagnoseCrash.Content = Strings.AssistantDiagnoseCrash;
+        DiagnoseCrashLabel.Text = Strings.AssistantDiagnoseCrash;
+        AutomationProperties.SetName(DiagnoseCrash, Strings.AssistantDiagnoseCrash);
+        AutomationProperties.SetHelpText(DiagnoseCrash, Strings.AssistantCrashNotice);
         SourceDiagnosisNotice.Text = Strings.SourceDiagnosisNotice;
         DiagnoseSourceLabel.Text = Strings.SourceDiagnosisPreview;
         AutomationProperties.SetName(DiagnoseSource, Strings.SourceDiagnosisPreview);
@@ -189,6 +191,8 @@ public partial class AssistantSetupPanel : UserControl
         AutomationProperties.SetName(DiagnoseConnection, Strings.SourceConnectionPreview);
         DiagnoseConnection.IsVisible = canPlan && _viewModel?.HasSourceConnection == true;
         RepairVpn.Content = Strings.AssistantRepair;
+        AssistantRepairNotice.Text = Strings.AssistantRepairNotice;
+        AutomationProperties.SetHelpText(RepairVpn, Strings.AssistantRepairNotice);
         CancelAssistant.Content = _confirmation == null ? Strings.AssistantCancel : DeclineLabel;
         UndoAssistant.Content = Strings.AssistantUndo;
         UpdateComposer();
@@ -399,9 +403,6 @@ public partial class AssistantSetupPanel : UserControl
     {
         if (!AssistantFeedbackArea.IsEffectivelyVisible) return;
         var bounds = AssistantFeedbackArea.Bounds;
-        if (CancelAssistant.IsFocused && bounds.Height > AssistantBodyScroll.Viewport.Height)
-            CancelAssistant.BringIntoView();
-        else
-            AssistantFeedbackArea.BringIntoView(new Rect(0, 0, bounds.Width, Math.Min(bounds.Height, AssistantBodyScroll.Viewport.Height)));
+        AssistantFeedbackArea.BringIntoView(new Rect(0, 0, bounds.Width, Math.Min(bounds.Height, AssistantBodyScroll.Viewport.Height)));
     }, DispatcherPriority.Loaded);
 }

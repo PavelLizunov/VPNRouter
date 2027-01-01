@@ -10,6 +10,9 @@ using VPNRouter.Core.Models;
 using VPNRouter.Core.Platform;
 using VPNRouter.Core.Services;
 using VPNRouter.Core.Services.UpdateSources;
+using Step = VPNRouter.Android.AndroidUpdateSession.Offer.Step;
+using Next = VPNRouter.Android.AndroidUpdateSession.Offer.Next;
+using Strings = VPNRouter.Core.Localization.Strings;
 
 namespace VPNRouter.Android;
 
@@ -66,6 +69,7 @@ public partial class AndroidApp
 
         _updateBannerAction = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
             Content = Localization.UpdateButtonDownload,
             FontSize = UiScale.Fs(12),
             FontWeight = FontWeight.SemiBold,
@@ -79,6 +83,7 @@ public partial class AndroidApp
 
         _updateBannerDismiss = new Avalonia.Controls.Button
         {
+            MinHeight = 48,
             Content = Localization.UpdateButtonDismiss,
             FontSize = UiScale.Fs(12),
             Padding = new Thickness(10, 6),
@@ -120,7 +125,9 @@ public partial class AndroidApp
         SyncUpdateChannel();
         if (manual)
             ShowMenuFeedback(Localization.UpdateCheckChecking);
-        if (_updates.BeginCheck(manual) is not { } check) return;
+        var check = _updates.BeginCheck(manual);
+        RefreshSettingsUpdateResult();
+        if (check == null) return;
 
         UpdateSourceInfo? info = null;
         var failed = false;
@@ -136,7 +143,8 @@ public partial class AndroidApp
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             SyncUpdateChannel();
-            if (!_updates.TryCompleteCheck(check)) return;
+            if (!_updates.TryCompleteCheck(check, failed, info?.Version)) return;
+            RefreshSettingsUpdateResult();
             if (failed)
             {
                 if (check.Manual) ShowMenuFeedback(Localization.CheckFailed);
@@ -152,9 +160,7 @@ public partial class AndroidApp
                 if (check.Manual)
                 {
                     if (_advShellOverlay is { IsVisible: true } || _imeVisible)
-                        ShowMenuFeedback(Localization.Ru
-                            ? $"Доступна версия {info.Version}. Обновить можно на главном экране."
-                            : $"Version {info.Version} is available. Update from the Home screen.");
+                        ShowMenuFeedback(string.Format(Strings.AndroidUpdateAvailableHere, info.Version));
                     else
                         _mainScroller?.ScrollToHome();
                 }
@@ -164,7 +170,29 @@ public partial class AndroidApp
 
     private void SyncUpdateChannel()
     {
-        if (_updates.SetChannel(AndroidStorage.GetUpdateChannel())) DismissUpdateOffer();
+        if (!_updates.SetChannel(AndroidStorage.GetUpdateChannel())) return;
+        DismissUpdateOffer();
+        RefreshSettingsUpdateResult();
+    }
+
+    private void RefreshSettingsUpdateResult()
+    {
+        if (_settingsCheckUpdates != null)
+            _settingsCheckUpdates.IsEnabled = !_updates.Checking;
+        if (_settingsUpdateResult == null) return;
+        var latest = _updates.LastCheck;
+        _settingsUpdateResult.IsVisible = _updates.Checking || latest != null;
+        _settingsUpdateResult.Foreground = GetBrush(!_updates.Checking && latest?.Failed == true
+            ? "WarningFgBrush" : "TextSecondaryBrush");
+        if (_updates.Checking || latest == null)
+        {
+            _settingsUpdateResult.Text = _updates.Checking ? Localization.UpdateCheckChecking : "";
+            return;
+        }
+        var message = latest.Failed ? Localization.CheckFailed :
+            latest.Version is { Length: > 0 } version ? string.Format(Strings.AndroidUpdateAvailableHere, version)
+            : Localization.UpdateCheckUpToDate;
+        _settingsUpdateResult.Text = $"{latest.At.ToLocalTime():g} · {message}";
     }
 
     private bool IsCurrentUpdateOffer(AndroidUpdateSession.Offer offer)
@@ -173,192 +201,161 @@ public partial class AndroidApp
         return _updates.IsCurrent(offer);
     }
 
+    private readonly AndroidTapGuard _updateActions = new();
+
     private void PromptUpdateAvailable(UpdateSourceInfo info)
     {
-        if (!_updates.SetOffer(info)) return;
-        if (_updateBannerTitle is not null)
+        _updates.SetOffer(info);
+        PaintUpdateOffer();
+    }
+
+    private void PaintUpdateOffer()
+    {
+        if (_updates.PendingOffer is not { } offer || _updateBanner == null || _updateBannerTitle == null ||
+            _updateBannerSubtitle == null || _updateBannerAction == null || _updateBannerDismiss == null) return;
+        var info = offer.Info;
+        _updateBannerTitle.Text = info.AssetSize > 0
+            ? string.Format(Localization.UpdateBannerTitle, info.Version, info.AssetSize / 1024.0 / 1024.0)
+            : string.Format(Strings.AndroidUpdateTitleOnly, info.Version);
+        _updateBannerSubtitle.Text = offer.State switch
         {
-            var sizeMb = info.AssetSize / 1024.0 / 1024.0;
-            _updateBannerTitle.Text = string.Format(Localization.UpdateBannerTitle,
-                info.Version, sizeMb);
-        }
-        if (_updateBannerSubtitle is not null)
+            Step.Downloading => offer.Percent is { } percent
+                ? string.Format(Localization.UpdateDownloading, percent) : Strings.AndroidUpdateStarted,
+            Step.DownloadFailed => Strings.AndroidUpdateFetchError,
+            Step.SignerMismatch => Localization.UpdateSignerMismatch,
+            Step.InvalidPackage => Localization.UpdateInvalidPackage,
+            Step.NeedsPermission => Localization.UpdateInstallPermissionNeeded,
+            Step.SettingsOpened => Strings.AndroidUpdateCheckAccess,
+            Step.SettingsUnavailable => Strings.AndroidSettingsUnavailable,
+            Step.Ready => Localization.UpdateDownloadDone,
+            Step.LaunchingInstaller => Strings.AndroidUpdateLaunch,
+            Step.LaunchFailed => Localization.UpdateInstallLaunchFailed,
+            Step.SentToInstaller => Strings.AndroidUpdateInstallHandoff,
+            _ => Strings.AndroidUpdateFetchHint,
+        };
+        bool problem = offer.State is Step.DownloadFailed or Step.SignerMismatch or Step.InvalidPackage or
+            Step.SettingsUnavailable or Step.LaunchFailed;
+        _updateBannerSubtitle.BindToken(TextBlock.ForegroundProperty, problem ? "DangerFgBrush" : "TextSecondaryBrush");
+        string action = offer.Action switch
         {
-            _updateBannerSubtitle.Text = Localization.UpdateBannerSubtitle;
-            _updateBannerSubtitle.IsVisible = true;
-        }
-        if (_updateBannerAction is not null)
-        {
-            _updateBannerAction.Content = Localization.UpdateButtonDownload;
-            _updateBannerAction.IsEnabled = !_updateDownloadInFlight;
-        }
-        if (_updateBanner is not null)
-            _updateBanner.IsVisible = !_imeVisible;
+            Next.OpenSettings => Strings.AndroidUpdateSettings,
+            Next.Install when offer.State != Step.Ready => Strings.AndroidUpdateRetryInstall,
+            Next.Install or Next.None when offer.State != Step.Downloading => Localization.UpdateButtonInstall,
+            _ => problem ? Localization.UpdateButtonRetry : Localization.UpdateButtonDownload,
+        };
+        _updateBannerAction.Content = new TextBlock { Text = action, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        Avalonia.Automation.AutomationProperties.SetName(_updateBannerAction, action);
+        _updateBannerAction.IsEnabled = !_updateDownloadInFlight && offer.Action != Next.None;
+        _updateBannerDismiss.Content = Localization.UpdateButtonDismiss;
+        _updateBannerDismiss.IsEnabled = offer.State != Step.LaunchingInstaller;
+        _updateBanner.IsVisible = !_imeVisible;
+    }
+
+    private void RecheckUpdateAccess()
+    {
+        SyncUpdateChannel();
+        if (_updates.PendingOffer is not { ApkPath: { } path } offer) return;
+        offer.UpdateAccess(System.IO.File.Exists(path), AndroidUpdater.CanRequestInstall());
+        PaintUpdateOffer();
     }
 
     private void OnUpdateBannerActionClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         SyncUpdateChannel();
-        if (_updateBannerAction is null || _updates.PendingOffer is not { } offer) return;
-        var label = _updateBannerAction.Content as string;
-
-        if (string.Equals(label, Localization.UpdateButtonGrantPermission, StringComparison.Ordinal))
+        if (_updateDownloadInFlight || _updates.PendingOffer is not { } offer || !AcceptTap(_updateActions)) return;
+        var requested = offer.Action;
+        // An Install tap never becomes a download or a permissions request under the user.
+        if (offer.ApkPath != null) RecheckUpdateAccess();
+        if (!_updates.IsCurrent(offer) || requested != offer.Action) return;
+        switch (requested)
         {
-            if (offer.ApkPath is null) return;
-            if (AndroidUpdater.CanRequestInstall())
-            {
-                if (_updateBannerAction is not null)
-                    _updateBannerAction.Content = Localization.UpdateButtonInstall;
-                if (_updateBannerSubtitle is not null)
-                    _updateBannerSubtitle.IsVisible = false;
-                HandleInstallClick(offer);
-                return;
-            }
-            AndroidUpdater.RequestInstallPermission();
-            if (_updateBannerSubtitle is not null)
-            {
-                _updateBannerSubtitle.Text = Localization.UpdateInstallPermissionGranted;
-                _updateBannerSubtitle.IsVisible = true;
-            }
-            return;
+            case Next.OpenSettings:
+                offer.RequestedAccess(AndroidUpdater.RequestInstallPermission());
+                PaintUpdateOffer();
+                break;
+            case Next.Install:
+                if (offer.ApkPath is { } path && offer.StartInstall()) _ = LaunchInstallAsync(offer, path);
+                break;
+            case Next.Download:
+                _ = DownloadOfferAsync(offer);
+                break;
         }
-
-        if (string.Equals(label, Localization.UpdateButtonInstall, StringComparison.Ordinal))
-        {
-            HandleInstallClick(offer);
-            return;
-        }
-
-        _ = DownloadAndInstallAsync(offer);
     }
 
-    private async Task DownloadAndInstallAsync(AndroidUpdateSession.Offer offer)
+    private async Task DownloadOfferAsync(AndroidUpdateSession.Offer offer)
     {
         if (_updateDownloadInFlight || !IsCurrentUpdateOffer(offer)) return;
         _updateDownloadInFlight = true;
-        offer.ApkPath = null;
-
-        var reportProgress = true;
+        offer.Downloading(null);
+        PaintUpdateOffer();
         string? apkPath = null;
-        var packageStatus = AndroidUpdatePackageStatus.InvalidPackage;
-        Exception? failure = null;
+        AndroidUpdatePackageStatus? status = null;
         try
         {
-            if (_updateBannerAction is not null) _updateBannerAction.IsEnabled = false;
-            if (_updateBannerSubtitle is not null) _updateBannerSubtitle.IsVisible = false;
-
             var progress = new Progress<DownloadProgress>(p =>
             {
-                if (reportProgress && IsCurrentUpdateOffer(offer) && _updateBannerTitle is not null)
-                {
-                    var pct = p.Percent ?? 0;
-                    _updateBannerTitle.Text = string.Format(Localization.UpdateDownloading, pct);
-                }
+                if (offer.State != Step.Downloading || !IsCurrentUpdateOffer(offer) ||
+                    _updateBannerSubtitle == null || offer.Percent == p.Percent) return;
+                offer.Downloading(p.Percent);
+                _updateBannerSubtitle.Text = offer.Percent is { } percent
+                    ? string.Format(Localization.UpdateDownloading, percent) : Strings.AndroidUpdateStarted;
             });
-
             var source = GetOrBuildUpdateSource();
-            apkPath = await source.DownloadAsync(offer.Info, progress).ConfigureAwait(false);
-            packageStatus = AndroidUpdater.CheckPackageCompatibility(apkPath, offer.Info.Version);
+            apkPath = await source.DownloadAsync(offer.Info, progress);
+            status = await Task.Run(() => AndroidUpdater.CheckPackageCompatibility(apkPath, offer.Info.Version));
         }
         catch (Exception ex)
         {
-            failure = ex;
+            global::Android.Util.Log.Warn("VpnRouter", $"Update download failed ({ex.GetType().Name})");
         }
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        finally { _updateDownloadInFlight = false; }
+
+        if (!IsCurrentUpdateOffer(offer))
         {
-            reportProgress = false;
-            _updateDownloadInFlight = false;
-            SyncUpdateChannel();
-            if (_updates.PendingOffer is not null && _updateBannerAction is not null)
-                _updateBannerAction.IsEnabled = true;
-            if (!_updates.IsCurrent(offer))
-            {
-                AndroidUpdatePackage.DeleteDownloadFile(apkPath);
-                return;
-            }
-
-            var error = failure is not null
-                ? string.Format(Localization.UpdateDownloadFailed, failure.Message)
-                : packageStatus switch
-                {
-                    AndroidUpdatePackageStatus.Eligible => null,
-                    AndroidUpdatePackageStatus.SignerMismatch => Localization.UpdateSignerMismatch,
-                    _ => Localization.UpdateInvalidPackage,
-                };
-            if (error is not null)
-            {
-                AndroidUpdatePackage.DeleteDownloadFile(apkPath);
-                if (_updateBannerTitle is not null)
-                    _updateBannerTitle.Text = error;
-                if (_updateBannerAction is not null)
-                    _updateBannerAction.Content = Localization.UpdateButtonRetry;
-                return;
-            }
-
-            if (apkPath is null || !_updates.TryStage(offer, apkPath))
-            {
-                AndroidUpdatePackage.DeleteDownloadFile(apkPath);
-                return;
-            }
-            if (_updateBannerTitle is not null)
-                _updateBannerTitle.Text = Localization.UpdateDownloadDone;
-            if (_updateBannerAction is not null)
-                _updateBannerAction.Content = Localization.UpdateButtonInstall;
-            HandleInstallClick(offer);
-        }).GetTask().ConfigureAwait(false);
-    }
-
-    private void HandleInstallClick(AndroidUpdateSession.Offer offer)
-    {
-        if (!IsCurrentUpdateOffer(offer) || offer.ApkPath is not { } apkPath) return;
-
-        if (!AndroidUpdater.CanRequestInstall())
-        {
-            if (_updateBannerTitle is not null)
-                _updateBannerTitle.Text = Localization.UpdateInstallPermissionNeeded;
-            if (_updateBannerSubtitle is not null)
-            {
-                _updateBannerSubtitle.Text = string.Empty;
-                _updateBannerSubtitle.IsVisible = false;
-            }
-            if (_updateBannerAction is not null)
-                _updateBannerAction.Content = Localization.UpdateButtonGrantPermission;
+            AndroidUpdatePackage.DeleteDownloadFile(apkPath);
+            PaintUpdateOffer();
             return;
         }
-
-        _ = LaunchInstallAsync(offer, apkPath);
+        if (status != AndroidUpdatePackageStatus.Eligible || apkPath == null || !_updates.TryStage(offer, apkPath))
+        {
+            AndroidUpdatePackage.DeleteDownloadFile(apkPath);
+            offer.Failed(status);
+            PaintUpdateOffer();
+            return;
+        }
+        RecheckUpdateAccess();
     }
 
-    private async Task LaunchInstallAsync(AndroidUpdateSession.Offer offer, string apkPath)
+    private async Task LaunchInstallAsync(AndroidUpdateSession.Offer offer, string path)
     {
-        if (!IsCurrentUpdateOffer(offer)) return;
+        PaintUpdateOffer();
         try
         {
-            var source = GetOrBuildUpdateSource();
-            var dispatched = await source.ApplyAsync(offer.Info, apkPath).ConfigureAwait(false);
-            if (!dispatched)
+            var status = await Task.Run(() => AndroidUpdater.CheckPackageCompatibility(path, offer.Info.Version));
+            if (!IsCurrentUpdateOffer(offer) || offer.ApkPath != path) return;
+            if (status != AndroidUpdatePackageStatus.Eligible)
             {
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    if (!IsCurrentUpdateOffer(offer)) return;
-                    if (_updateBannerTitle is not null)
-                        _updateBannerTitle.Text = Localization.UpdateInstallLaunchFailed;
-                    if (_updateBannerAction is not null)
-                        _updateBannerAction.Content = Localization.UpdateButtonRetry;
-                }).GetTask().ConfigureAwait(false);
+                AndroidUpdatePackage.DeleteDownloadFile(path);
+                offer.Failed(status);
+            }
+            else if (!AndroidUpdater.CanRequestInstall() || MainActivity.IsActivityPaused ||
+                _updateBanner?.IsEffectivelyVisible != true)
+            {
+                offer.FinishDispatch(false);
+                RecheckUpdateAccess();
+            }
+            else
+            {
+                var dispatched = await GetOrBuildUpdateSource().ApplyAsync(offer.Info, path);
+                if (IsCurrentUpdateOffer(offer)) offer.FinishDispatch(dispatched);
             }
         }
         catch (Exception ex)
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (!IsCurrentUpdateOffer(offer)) return;
-                if (_updateBannerTitle is not null)
-                    _updateBannerTitle.Text = string.Format(Localization.UpdateDownloadFailed, ex.Message);
-                if (_updateBannerAction is not null)
-                    _updateBannerAction.Content = Localization.UpdateButtonRetry;
-            }).GetTask().ConfigureAwait(false);
+            global::Android.Util.Log.Warn("VpnRouter", $"Installer unavailable ({ex.GetType().Name})");
+            if (IsCurrentUpdateOffer(offer)) offer.FinishDispatch(false);
         }
+        if (IsCurrentUpdateOffer(offer)) PaintUpdateOffer();
     }
 
     private void OnUpdateBannerDismissClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>

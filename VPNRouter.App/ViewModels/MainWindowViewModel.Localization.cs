@@ -16,7 +16,8 @@ public partial class MainWindowViewModel
     public string L_AboutTagline => Strings.AboutTagline;
     public string L_AboutTitle => Strings.AboutTitle;
     public string L_AboutVersionLabel => Strings.AboutVersionLabel;
-    public string L_AddAppHint => Strings.AddAppHint;
+    public string L_AddAppHint => OperatingSystem.IsWindows() ? "Discord.exe" : "firefox";
+    public string L_AppProcessExample => Strings.AppProcessExample;
     public string L_AddCategory => Strings.AddCategory;
     public string L_AddCustomAppBtn => Strings.AddCustomAppBtn;
     public string L_ImportSteamGames => IsRussian ? "Импорт Steam" : "Import Steam";
@@ -62,6 +63,7 @@ public partial class MainWindowViewModel
     public string L_RulesViewCardsTooltip => Strings.RulesViewCardsTooltip;
     public string L_RulesViewReadTooltip => Strings.RulesViewReadTooltip;
     public string L_RulesViewEditTooltip => Strings.RulesViewEditTooltip;
+    public string L_RulesEditorApply => Strings.RulesEditorApply;
     public string L_RulesEditorRevert => Strings.RulesEditorRevert;
     public string L_RulesEditorDirty => Strings.RulesEditorDirty;
     public string L_RulesEditorFormatHint => Strings.RulesEditorFormatHint;
@@ -104,10 +106,10 @@ public partial class MainWindowViewModel
     public string L_ServiceRunningLine =>
         ServiceVm.ServicePid.HasValue ? Strings.ServiceRunningLine(ServiceVm.ServicePid.Value) : Strings.ServiceRunningText;
     public string L_SmpAutostartCardTitle => Strings.SmpAutostartCardTitle;
-    public string L_SmpAutostartCardStatus =>
-        ServiceVm.IsInstalled && ServiceVm.IsRunning
-            ? Strings.SmpAutostartCardOn
-            : Strings.SmpAutostartCardOff;
+    public string L_SmpAutostartCardStatus => OperatingSystem.IsWindows()
+        ? Strings.LaunchWindowsOptions
+        : _loginStateUnknown ? Strings.LaunchAtLoginUnknown
+        : AutostartUi ? Strings.LaunchAtLoginOn : Strings.LaunchAtLoginOff;
     public string L_CategoryNamePrompt => Strings.CategoryNamePrompt;
     public string L_ClearDiscordCache => Strings.ClearDiscordCache;
     public string L_ColIp => Strings.ColIp;
@@ -137,6 +139,9 @@ public partial class MainWindowViewModel
     public string L_FcFilteredEmpty => Strings.FcFilteredEmpty;
     public string L_FcListHeader => Strings.FcListHeader;
     public string L_FcListShown => Strings.FcListShown;
+    public string L_FcGoToSearch => Strings.FcGoToSearch;
+    public string L_FcMaxLatencyLabel => Strings.FcMaxLatencyLabel;
+    public string L_FcTargetLabel => Strings.FcTargetLabel;
     public string L_FcMsUnit => Strings.FcMsUnit;
 
     public string L_FcTabSearch              => Strings.FcTabSearch;
@@ -197,6 +202,8 @@ public partial class MainWindowViewModel
     public string L_SmpInputHint => Strings.SmpInputHint;
     public string L_SmpInputLabel => Strings.SmpInputLabel;
     public string L_SmpInputWatermark => Strings.SmpInputWatermark;
+    public string L_SmpPasteLink => Strings.SmpPasteLink;
+    public string L_SmpSaveLink => Strings.SmpSaveLink;
     public string L_SmpMenuAbout => Strings.SmpMenuAbout;
     public string L_SmpMenuCheckLeaks => Strings.SmpMenuCheckLeaks;
     public string L_SmpMenuCheckUpdates => Strings.SmpMenuCheckUpdates;
@@ -247,6 +254,7 @@ public partial class MainWindowViewModel
     public string L_TgProxySecret => Strings.TgProxySecret;
     public string L_TgProxySetupOnce => Strings.TgProxySetupOnce;
     public string L_TipCloseServerDetail => Strings.TipCloseServerDetail;
+    public string L_TipEditServer => Strings.TipEditServer;
     public string L_TipDismiss => Strings.TipDismiss;
     public string L_TipDeleteServer => Strings.TipDeleteServer;
     public string L_TipDeepVerifyServers => Strings.TipDeepVerifyServers;
@@ -291,9 +299,11 @@ public partial class MainWindowViewModel
 
     public string L_ConflictOtherVpnDetectedTitle => Strings.ConflictOtherVpnDetectedTitle;
     public string L_ConflictRefreshButton => Strings.ConflictRefreshButton;
-    public string L_ConflictKillButton => Strings.ConflictKillButton;
+    public string L_ConflictKillButton => _lastConflicts.Count > 0
+        ? Core.Localization.Strings.ConflictStopTarget(_lastConflicts[0].ProcessName, _lastConflicts.Count)
+        : Strings.ConflictKillButton;
     public string L_ConflictKillTooltip => Strings.ConflictKillTooltip;
-    public string L_ConflictIgnoreButton => Strings.ConflictIgnoreButton;
+    public string L_ConflictIgnoreButton => Strings.ConflictIgnoreChoice;
     public string L_ConflictIgnoreTooltip => Strings.ConflictIgnoreTooltip;
     public string L_ZapretAvBlockCopyPath => Strings.ZapretAvBlockCopyPath;
 
@@ -306,4 +316,27 @@ public partial class MainWindowViewModel
                 OnPropertyChanged(prop.Name);
         }
     }
+
+    public string L_RulesDraftConflict => Strings.RulesDraftConflict;
+    public string L_RulesPriorityCustom => Strings.RulesPriorityCustom;
+    public string L_RulesPriorityDefault => Strings.RulesPriorityDefault;
+    public string L_RulesTextLabel => Strings.RulesTextLabel;
+    public string L_MtuRange => Strings.MtuRange;
+    public string L_HistoryRetry => Strings.HistoryRetry;
+
+    public string L_ToolManage => Strings.ToolManage;
+    public string L_ToolPackage => Strings.ToolPackage;
+    public string L_ToolManualSelection => Strings.ToolManualSelection;
+    public string L_ToolLegend => Strings.ToolLegend;
+    public string L_ToolHostsNotice => Strings.ToolHostsNotice;
+    public string L_ToolCleanup => Strings.ToolCleanup;
+    public string L_ToolServiceQuestion => Strings.ToolServiceQuestion;
+    public string L_ToolServiceImpact => Strings.ToolServiceImpact;
+    public string L_ProxyReplaceQuestion => Strings.ProxyReplaceQuestion;
+    public string L_ProxyReplaceDetails => Strings.ProxyReplaceDetails;
+    public string L_ProxyReplaceAccept => Strings.ProxyReplaceAccept;
+    public string L_ProxyNewKey => Strings.ProxyNewKey;
+
+    public string L_ManualInputLabel => Strings.ManualInputLabel;
+    public string L_ServerProtocolsHelp => Strings.ServerProtocolsHelp;
 }

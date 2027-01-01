@@ -142,6 +142,8 @@ public partial class MainWindowViewModel
         using var sem = new SemaphoreSlim(ServerTestConcurrency);
         using var healthBatch = ServerHealthStore.BeginBatch();
         var done = 0;
+        var responded = 0;
+        var implausible = 0;
         var total = servers.Count;
 
         try
@@ -171,7 +173,10 @@ public partial class MainWindowViewModel
 
                     await Dispatcher.UIThread.InvokeAsync(() =>
                     {
+                        if (ct.IsCancellationRequested) return;
                         server.ApplyProbeResult(result);
+                        if (result.IsVerified) responded++;
+                        if (result.Status == ServerProbeStatus.Implausible) implausible++;
                     });
                 }
                 catch (OperationCanceledException)
@@ -182,6 +187,7 @@ public partial class MainWindowViewModel
                 {
                     await Dispatcher.UIThread.InvokeAsync(() =>
                     {
+                        if (ct.IsCancellationRequested) return;
                         server.ApplyProbeResult(new ServerProbeResult(
                             ServerProbeStatus.Timeout, 0, ex.GetType().Name));
                     });
@@ -192,29 +198,17 @@ public partial class MainWindowViewModel
                     var n = Interlocked.Increment(ref done);
                     await Dispatcher.UIThread.InvokeAsync(() =>
                     {
-                        setProgress($"{labelPrefix}: {n} / {total}");
+                        if (!ct.IsCancellationRequested) setProgress($"{labelPrefix}: {n} / {total}");
                     });
                 }
             });
 
             await Task.WhenAll(tasks);
 
-            var responded = servers.Count(s => s.TestStatus is
-                ServerProbeStatus.Ok or
-                ServerProbeStatus.Slow or
-                ServerProbeStatus.Implausible);
-
-            setProgress(IsRussian
-                ? $"Готово. Пинг прошёл: {responded} / {total} · полная проверка — «Глубокая проверка»"
-                : $"Done. Pinged: {responded} / {total} · full check via Deep verify");
-
-            var implausible = servers.Count(s => s.TestStatus is ServerProbeStatus.Implausible);
-            if (implausible > 0 && implausible >= total / 2)
-            {
-                setWarning(IsRussian
-                    ? "⚠ Активный VPN или прокси перехватывает соединения — реальные пинги недоступны. Отключите VPN для честных результатов или нажмите «Глубокая проверка» (она запускает sing-box отдельно и не зависит от текущего туннеля)."
-                    : "⚠ Active VPN or proxy intercepting connections — real pings unavailable. Disconnect for true results or click Deep verify (it spawns sing-box independently and bypasses the current tunnel).");
-            }
+            ct.ThrowIfCancellationRequested();
+            setProgress(string.Format(Core.Localization.Strings.SrvProgressDoneFmt, responded, total));
+            if (implausible * 2 >= total)
+                setWarning(Core.Localization.Strings.ProbeTimeWarning);
         }
         catch (OperationCanceledException)
         {
@@ -311,7 +305,7 @@ public partial class MainWindowViewModel
                     {
                         Dispatcher.UIThread.Post(() =>
                         {
-                            vm.ApplyDeepResult(result);
+                            if (_serverDeepCts?.Token == ct && !ct.IsCancellationRequested) vm.ApplyDeepResult(result);
                         });
                     }
                 },
@@ -320,7 +314,8 @@ public partial class MainWindowViewModel
                 {
                     Dispatcher.UIThread.Post(() =>
                     {
-                        setProgress($"{labelPrefix}: {p.done} / {p.total}");
+                        if (_serverDeepCts?.Token == ct && !ct.IsCancellationRequested)
+                            setProgress($"{labelPrefix}: {p.done} / {p.total}");
                     });
                 }),
                 ct: ct);
@@ -328,9 +323,8 @@ public partial class MainWindowViewModel
             // Drain queued UI updates before flushing the batched health store once.
             try { await Dispatcher.UIThread.InvokeAsync(() => { }); } catch { }
 
-            setProgress(IsRussian
-                ? $"Готово. Verified: {verified} / {total}"
-                : $"Done. Verified: {verified} / {total}");
+            ct.ThrowIfCancellationRequested();
+            setProgress(Core.Localization.Strings.DeepProbeSummary(verified, total));
             try { ServerViewModel.RefreshProviderRiskFlags(servers); }
             catch (Exception ex) { _logger.Warning(ex, "[DeepVerifyAll] RefreshProviderRiskFlags failed"); }
         }
@@ -347,7 +341,7 @@ public partial class MainWindowViewModel
         {
             try { await Dispatcher.UIThread.InvokeAsync(() => { }); } catch { }
             _logger.Warning(ex, "[DeepVerifyAll] failed");
-            setProgress($"Error: {ex.GetType().Name}");
+            setProgress(Core.Localization.Strings.DeepProbeFailed);
         }
         finally
         {

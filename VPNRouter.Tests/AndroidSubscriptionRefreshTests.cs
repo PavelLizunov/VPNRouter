@@ -667,6 +667,61 @@ public class AndroidSubscriptionRefreshTests
         Assert.Equal(AndroidSubscriptionRefresh.RowIdentity(pinned), prefs.Read(AndroidSubscriptionRefresh.SelectedFeedRow));
     }
 
+    [Fact]
+    public void BulkPasteRejectsARepeatedRouteOrAConflictWithoutPartialRows()
+    {
+        var source = new SubscriptionEntry { Name = "Manual", Servers = [VlessUriParser.Parse(ManualUri)] };
+        var first = VlessUriParser.Parse(FreshUri);
+        var duplicate = VlessUriParser.Parse(ManualUri.Replace("#manual", "#alias"));
+        Assert.Equal(AndroidQuickAdd.Error.Duplicate, AndroidQuickAdd.Append([source], source, [first, duplicate]));
+        Assert.Single(source.Servers);
+        var dependent = VlessUriParser.Parse(OldTargetUri);
+        dependent.DetourVia = "another-hop";
+        Assert.Equal(AndroidQuickAdd.Error.MissingHop, AndroidQuickAdd.Append([source], source, [first, dependent]));
+        Assert.Single(source.Servers);
+        Assert.Null(AndroidQuickAdd.Append([source], source, [first, VlessUriParser.Parse(OldTargetUri)]));
+        Assert.Equal(3, source.Servers.Count);
+        Assert.Equal(3, source.LastServerCount);
+    }
+
+    [Fact]
+    public void EditingAFeedRequiresTheSameRegistrationAndDoesNotExposeAUrlAsItsName()
+    {
+        var source = new SubscriptionEntry { Name = Feed, Url = Feed, Servers = [VlessUriParser.Parse(ManualUri)] };
+        var draft = new AndroidSubscriptionEditor(source, "first");
+        Assert.Equal(new Uri(Feed).Host, draft.Name);
+        Assert.False(draft.Changed);
+        draft.Url = "https://new.invalid/private";
+        Assert.True(draft.ChangesAddress);
+        Assert.Equal(AndroidSubscriptionEditor.Failure.Changed, draft.Save([source], "other"));
+        Assert.Equal(Feed, source.Url);
+        source.Name = "Changed in another window";
+        Assert.Equal(AndroidSubscriptionEditor.Failure.Changed, draft.Save([source], "first"));
+        source.Name = Feed;
+        Assert.Null(draft.Save([source], "first"));
+        Assert.Equal("new.invalid", source.Name);
+        Assert.False(draft.Current([source], "first"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EditedAddressCannotShadowAnExistingSourceEvenWhenDisabled(bool enabled)
+    {
+        var source = new SubscriptionEntry { Url = Feed, Name = "Working" };
+        var other = new SubscriptionEntry { Url = "https://other.invalid/private", Enabled = enabled };
+        var draft = new AndroidSubscriptionEditor(source, null) { Url = other.Url, Name = "New" };
+        Assert.Equal(enabled ? AndroidSubscriptionEditor.Failure.Duplicate : AndroidSubscriptionEditor.Failure.Disabled,
+            draft.Save([source, other], null));
+        Assert.Equal(Feed, source.Url);
+        Assert.Equal("Working", source.Name);
+        draft.Url = "file:///test";
+        Assert.Equal(AndroidSubscriptionEditor.Failure.Invalid, draft.Save([source, other], null));
+        draft.Url = source.Url;
+        Assert.Null(draft.Save([source, other], null));
+        Assert.Equal("New", source.Name);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -85,6 +85,7 @@
     <Compile Include="..\VPNRouter.Android\AndroidLaunchRecovery.cs" Link="Linked\AndroidLaunchRecovery.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidProfileSummary.cs" Link="Linked\AndroidProfileSummary.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSimpleHomeState.cs" Link="Linked\AndroidSimpleHomeState.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidHealthSummary.cs" Link="Linked\AndroidHealthSummary.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidTapGuard.cs" Link="Linked\AndroidTapGuard.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidDnsPreference.cs" Link="Linked\AndroidDnsPreference.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidGeoDataPreparation.cs" Link="Linked\AndroidGeoDataPreparation.cs" />
@@ -93,10 +94,14 @@
     <Compile Include="..\VPNRouter.Android\AndroidMenuPopup.cs" Link="Linked\AndroidMenuPopup.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidBackComboBox.cs" Link="Linked\AndroidBackComboBox.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidActionPair.cs" Link="Linked\AndroidActionPair.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidPickerCategories.cs" Link="Linked\AndroidPickerCategories.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidPublicServers.cs" Link="Linked\AndroidPublicServers.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidCategoryDefaults.cs" Link="Linked\AndroidCategoryDefaults.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidTextScale.cs" Link="Linked\AndroidTextScale.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidServerPickerList.cs" Link="Linked\AndroidServerPickerList.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSubscriptionRefresh.cs" Link="Linked\AndroidSubscriptionRefresh.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidQuickAdd.cs" Link="Linked\AndroidQuickAdd.cs" />
+    <Compile Include="..\VPNRouter.Android\AndroidSubscriptionEditor.cs" Link="Linked\AndroidSubscriptionEditor.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidServerProbeBatch.cs" Link="Linked\AndroidServerProbeBatch.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidSettingsApply.cs" Link="Linked\AndroidSettingsApply.cs" />
     <Compile Include="..\VPNRouter.Android\AndroidExternalControl.cs" Link="Linked\AndroidExternalControl.cs" />

@@ -2292,6 +2292,8 @@ public sealed class SimpleConnectStatusTests
                 var search = FindOnPage<TextBox>(page, "SimpleServerSearch")!;
                 var link = FindOnPage<TextBox>(page, "SimpleConfigLink")!;
                 var transfer = FindOnPage<Button>(page, "SimpleTransferLink")!;
+                var add = page.FindControl<Expander>("AddSubscriptionSection")!;
+                vm.NewSubName = "draft";
                 var groups = FindOnPage<ItemsControl>(page, "SimpleServerGroups")!;
                 var selected = vm.SelectedSubscriptionServer;
                 var before = store.SaveCount;
@@ -2326,6 +2328,7 @@ public sealed class SimpleConnectStatusTests
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(link.IsFocused);
                 Assert.Equal(draft, link.Text);
+                Assert.False(add.IsVisible);
                 Assert.False(Shown(search));
                 Assert.True(string.IsNullOrEmpty(search.Text));
                 Assert.True(link.Bounds.Width < width);
@@ -2349,6 +2352,8 @@ public sealed class SimpleConnectStatusTests
                 Assert.False(Shown(link));
                 Assert.True(linkButton.IsFocused);
                 Assert.Equal(savedLink, link.Text);
+                Assert.True(add.IsVisible);
+                Assert.Equal("draft", vm.NewSubName);
                 Assert.Equal(before, store.SaveCount);
 
                 Toggle(page, "SimpleLinkButton", true);
@@ -2436,6 +2441,17 @@ public sealed class SimpleConnectStatusTests
         Assert.Empty(list.Items);
         Assert.Equal(Strings.SmpNoMatchingServers, count.Text);
         Assert.Same(previous, vm.SelectedSubscriptionServer);
+        var clear = FindOnPage<Button>(view.Page, "ClearServerSearch")!;
+        Assert.True(Shown(clear));
+        clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(search.IsFocused);
+        Assert.True(string.IsNullOrEmpty(search.Text));
+        Assert.False(Shown(clear));
+        Assert.True(Shown(groups));
+        Assert.Same(previous, vm.SelectedSubscriptionServer);
+        Assert.Equal(before, store.SaveCount);
+        search.Text = "no matches";
         vm.OpenConfigPickerCommand.Execute(null);
         Dispatcher.UIThread.RunJobs();
         Assert.True(string.IsNullOrEmpty(search.Text));
@@ -2971,13 +2987,18 @@ public sealed class SimpleConnectStatusTests
     }
 
     [AvaloniaTheory]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task RetainedTunnelOffersOnlyAvailableRecoveryActions(bool simple, bool hasAlternative)
+    [InlineData(true, true, "ru")]
+    [InlineData(false, true, "ru")]
+    [InlineData(true, false, "ru")]
+    [InlineData(true, true, "en")]
+    [InlineData(false, true, "en")]
+    [InlineData(true, false, "en")]
+    public async Task RetainedTunnelOffersOnlyAvailableRecoveryActions(bool simple, bool hasAlternative, string language)
     {
+        var oldLanguage = VPNRouter.App.Localization.Strings.Lang;
         var selected = Entry("primary", "primary.invalid");
         var settings = new AppSettings();
+        settings.App.Language = language;
         settings.App.ConfigMode = "subscribe";
         settings.App.ActiveSubscriptionServer = selected.Name;
         settings.App.Subscriptions = [new() { Url = "https://feed.invalid/recovery", Servers = hasAlternative
@@ -2998,22 +3019,61 @@ public sealed class SimpleConnectStatusTests
         Assert.True(vm.SmpHeroIsWarn);
         Assert.False(vm.SmpHeroIsOn);
         Assert.Equal(hasAlternative, vm.ShowExitPicker);
-        var selectedRow = vm.SelectedSubscriptionServer;
-        if (hasAlternative)
+        Assert.False(vm.SimpleStatusIsOn);
+        Assert.True(vm.SimpleStatusIsWarn);
+        Assert.Equal(Strings.ExitUnverifiedTitle, vm.SimpleStatusTitle);
+        Assert.Equal(Strings.ExitUnverifiedShort, vm.FooterStatus);
+        if (language == "ru")
         {
-            vm.ChooseExitServerCommand.Execute(null);
-            Assert.Same(selectedRow, vm.SelectedSubscriptionServer);
-            if (simple) Assert.True(vm.SmpFormExpanded);
-            else Assert.Equal(1, vm.SelectedTabIndex);
+            Assert.DoesNotContain(" AM", vm.ExitRecoveryText);
+            Assert.DoesNotContain(" PM", vm.ExitRecoveryText);
         }
-        await vm.RetryExitCheckCommand.ExecuteAsync(null);
-        Assert.True(vm.ShowExitRecovery);
-        stillFails = false;
-        await vm.RetryExitCheckCommand.ExecuteAsync(null);
-        Assert.False(vm.ShowExitRecovery);
-        Assert.True(vm.IsConnected);
-        Assert.True(vm.SmpHeroIsOn);
-        Assert.Same(tunnel, Engine(vm).AcceptedTunnel);
+        Assert.Equal(Strings.StopVPN, vm.FooterConnectionText);
+        Assert.Equal(vm.ExitRecoveryText, vm.VpnBadgeTooltip);
+        var window = new VPNRouter.App.Views.MainWindow
+        {
+            DataContext = vm, Width = simple && hasAlternative ? 520 : 380,
+            Height = simple && hasAlternative ? 820 : 520
+        };
+        try
+        {
+            window.Show();
+            PageScreenshotTests.CaptureVisible(window, $"interaction-exit-{(int)window.Width}-{(simple ? "home" : "advanced")}-{language}");
+            var notice = window.FindControl<Border>("ExitRecoveryNotice")!;
+            Assert.True(notice.IsEffectivelyVisible);
+            var controls = notice.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToArray();
+            Assert.Equal(hasAlternative ? 2 : 1, controls.Length);
+            foreach (var control in controls)
+            {
+                var location = control.TranslatePoint(default, window)!.Value;
+                Assert.InRange(location.X, 0, window.ClientSize.Width - control.Bounds.Width + 1);
+                Assert.InRange(location.Y, 0, window.ClientSize.Height - control.Bounds.Height + 1);
+            }
+
+            var selectedRow = vm.SelectedSubscriptionServer;
+            if (hasAlternative)
+            {
+                vm.ChooseExitServerCommand.Execute(null);
+                Assert.Same(selectedRow, vm.SelectedSubscriptionServer);
+                if (simple) Assert.True(vm.SmpFormExpanded);
+                else Assert.Equal(1, vm.SelectedTabIndex);
+            }
+            await vm.RetryExitCheckCommand.ExecuteAsync(null);
+            Assert.True(vm.ShowExitRecovery);
+            stillFails = false;
+            await vm.RetryExitCheckCommand.ExecuteAsync(null);
+            Assert.False(vm.ShowExitRecovery);
+            Assert.True(vm.IsConnected);
+            Assert.True(vm.SmpHeroIsOn);
+            Assert.True(vm.SimpleStatusIsOn);
+            Assert.False(vm.SimpleStatusIsWarn);
+            Assert.Same(tunnel, Engine(vm).AcceptedTunnel);
+        }
+        finally
+        {
+            window.Close();
+            VPNRouter.App.Localization.Strings.Lang = oldLanguage;
+        }
     }
 
     [AvaloniaTheory]

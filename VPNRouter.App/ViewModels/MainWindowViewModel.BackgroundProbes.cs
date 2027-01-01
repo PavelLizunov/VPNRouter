@@ -39,6 +39,10 @@ public partial class MainWindowViewModel
     public string ProbesHideExample => Strings.ReportsHideExample;
     public string ProbesAction => Strings.HelpProjectAction(ProbesIsRevokeAction);
     public string ProbesIntro => Strings.HelpProjectIntro;
+    public string ProbesDetails => Strings.HelpProjectDetails;
+    public string ProbesWhen => Strings.HelpProjectWhen;
+    public string ProbesShared => Strings.HelpProjectShared;
+    public string ProbesStopping => Strings.HelpProjectStopping;
     public string ProbesScope => Strings.HelpProjectScope;
     public string ProbesGuards => Strings.HelpProjectGuards;
     public string ProbesData => Strings.HelpProjectData;

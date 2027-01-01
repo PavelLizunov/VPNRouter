@@ -29,7 +29,7 @@ public static partial class Strings
 
     public static string TabServers => Ru ? "Серверы" : "Servers";
     public static string ExitCheckUnverified => Ru
-        ? "Туннель запущен. В {0:T} не удалось подтвердить передачу трафика через VPN."
+        ? "Туннель запущен. В {0:HH:mm:ss} не удалось подтвердить передачу трафика через VPN."
         : "The tunnel is running. The check at {0:T} could not confirm traffic through the VPN.";
     public static string ExitCheckRetry => Ru ? "Проверить снова" : "Check again";
     public static string AutomaticRecoveryFailed => Ru
@@ -72,7 +72,7 @@ public static partial class Strings
 
     public static string StartVPN => Ru ? "\u25b6  Запустить VPN" : "\u25b6  Start VPN";
     public static string StopVPN => Ru ? "\u2b1b  Остановить VPN" : "\u2b1b  Stop VPN";
-    public static string AddServers => Ru ? "Добавить сервер(ы)" : "Add Server(s)";
+    public static string AddServers => Ru ? "Добавить" : "Add";
     public static string Remove => Ru ? "Удалить" : "Remove";
     public static string AddConfig => Ru ? "Добавить конфиг..." : "Add Config...";
     public static string Apply => Ru ? "\u21bb  Применить" : "\u21bb  Apply";
@@ -89,12 +89,12 @@ public static partial class Strings
         : "Add custom app (process name):";
     public static string AddCustomAppBtn => Ru ? "+ Добавить" : "+ Add";
     public static string BrowseExe => Ru ? "Обзор..." : "Browse...";
-    public static string BrowseExeTooltip => Ru ? "Выбрать исполняемый файл (.exe)" : "Select executable file (.exe)";
+    public static string BrowseExeTooltip => Ru ? "Выбрать файл приложения" : "Select an application file";
     public static string RunningProcesses => Ru ? "Запущенные" : "Running";
     public static string RunningProcessesTooltip => Ru ? "Выбрать из запущенных процессов" : "Select running process";
     public static string SelectExecutableDialogTitle => Ru ? "Выбор исполняемого файла" : "Select Executable";
-    public static string ExecutableFileFilter => Ru ? "Исполняемые файлы (*.exe, *.app)" : "Executables (*.exe, *.app)";
-    public static string AllFilesFilter => Ru ? "Все файлы (*.*)" : "All Files (*.*)";
+    public static string ExecutableFileFilter => Ru ? "Приложения" : "Applications";
+    public static string AllFilesFilter => Ru ? "Все файлы" : "All files";
     public static string RulesImportFileFilter => Ru ? "Файлы правил (CSV, JSON)" : "Rule files (CSV, JSON)";
     public static string ConnStatsUnit => Ru ? "соед." : "conn";
     public static string LoadingProcesses => Ru ? "Загрузка процессов..." : "Loading processes...";
@@ -131,7 +131,7 @@ public static partial class Strings
     public static string ServerTestAll => Ru ? "Проверить все" : "Test all";
     public static string ServerDeepStop => Ru ? "Остановить" : "Stop";
     public static string ServerDeepVerify => Ru ? "Глубокая проверка" : "Deep verify";
-    public static string ServerTestingManual => Ru ? "Проверка Manual-серверов" : "Testing Manual servers";
+    public static string ServerTestingManual => Ru ? "Проверка добавленных серверов" : "Testing manually added servers";
     public static string ServerTestingSubscriptions => Ru ? "Проверка подписочных серверов" : "Testing subscription servers";
     public static string ServerTestNoServers => Ru ? "Нет серверов" : "No servers";
     public static string ServerTestCancelled => Ru ? "Отменено" : "Cancelled";
@@ -166,7 +166,7 @@ public static partial class Strings
     public static string RuleTypeHintPort => Ru ? "порт или список (53,853)" : "port or list (53,853)";
     public static string RuleTypeHintPortRange => Ru ? "диапазон портов (1000-2000)" : "port range (1000-2000)";
     public static string RuleTypeHintNetwork => Ru ? "tcp или udp" : "tcp or udp";
-    public static string RuleTypeHintProcessName => Ru ? "имя процесса (Discord.exe)" : "process name (Discord.exe)";
+    public static string RuleTypeHintProcessName => Ru ? "имя процесса приложения" : "application process name";
     public static string RuleTypeHintProcessPath => Ru ? "полный путь к .exe" : "full .exe path";
     public static string RuleTypeHintGeosite => Ru ? "тег geosite (cn, ads, …)" : "geosite tag (cn, ads, …)";
     public static string RuleTypeHintGeoip => Ru ? "тег geoip (cn, us, private)" : "geoip tag (cn, us, private)";
@@ -353,8 +353,8 @@ public static partial class Strings
         : "Only selected apps. Everything else goes direct.";
     public static string FullTunnelTitle => Ru ? "Полный туннель" : "Full Tunnel";
     public static string FullTunnelSubtitle => Ru
-        ? "Весь трафик ОС через VPN, включая игры и банки."
-        : "All OS traffic through VPN — games and banks included.";
+        ? "Все приложения по умолчанию используют VPN. Отдельные правила могут менять маршрут."
+        : "All apps use VPN by default. Individual rules can change the route.";
 
     public static string ServiceStatusLabel => Ru ? "Служба VPN" : "VPN Service";
     public static string ServiceRunningText => Ru ? "Работает" : "Running";
@@ -390,8 +390,8 @@ public static partial class Strings
         ? "Нужна служба Windows для запуска VPN, Zapret или Telegram-прокси до входа пользователя"
         : "Needs the Windows service to start VPN, Zapret or Telegram proxy before a user signs in";
     public static string AutostartComponentsInfoHint => Ru
-        ? "Эти флаги читает служба при boot. Требуется установленная служба."
-        : "These flags are read by the service at boot. Requires the service to be installed.";
+        ? "Для запуска до входа в Windows нужна установленная служба."
+        : "Starting before Windows sign-in requires the service to be installed.";
     public static string AutostartStatusBoot => Ru
         ? "✓ Через службу Windows (на старте ОС)"
         : "✓ Via Windows Service (at boot)";
@@ -408,8 +408,8 @@ public static partial class Strings
         ? "Установит службу VPNRouter и активирует мастер-тумблер автозапуска выше."
         : "Installs the VPNRouter Windows service and turns on the master autostart toggle above.";
     public static string TipSubscriptionMetadata => Ru
-        ? "URL · число серверов в последнем обновлении · когда был последний рефреш. «—» если ни разу не обновлялась."
-        : "URL · server count from last refresh · time since last refresh. \"—\" means it has never been refreshed.";
+        ? "Адрес источника без приватной части ссылки."
+        : "Source host without the private part of the link.";
     public static string AutostartLoginSectionTitle => Ru
         ? "При входе пользователя"
         : "At user sign-in";
@@ -526,31 +526,29 @@ public static partial class Strings
         ? "VLESS+Reality маршрутизирует TCP. Для UDP (игры, QUIC) используйте свой конфиг с TUIC- или Hysteria2-исходящим."
         : "VLESS+Reality routes TCP only. For UDP (games, QUIC) use a custom config with a TUIC or Hysteria2 outbound.";
 
-    public static string BypassRussianTrafficLabel => Ru
-        ? "Российский трафик через реальный IP"
-        : "Russian traffic via real IP";
+    public static string BypassRussianTrafficLabel => Ru ? "Российские сайты напрямую" : "Route Russian sites directly";
     public static string BypassRussianTrafficHint => Ru
-        ? "Сайты и приложения с российскими доменами/IP идут напрямую, минуя VPN. Защищает VPN-сервер от блокировок российскими сервисами."
-        : "Russian domains and IPs go directly, bypassing VPN. Protects the VPN server from being blocked by Russian services.";
+        ? "Российские домены и IP-адреса обходят VPN. Сайты видят ваш обычный IP-адрес."
+        : "Russian domains and IP addresses bypass the VPN. Sites see your regular IP address.";
     public static string CheckLeaks => Ru ? "Проверить IP-утечку" : "Check IP leak";
     public static string ShowLogs => Ru ? "Логи" : "Logs";
 
     public static string StrictModeLabel => Ru
-        ? "Строгий режим (быстрая реакция на сбои)"
-        : "Strict mode (faster crash detection)";
+        ? "Проверять VPN каждые 5 секунд"
+        : "Check the VPN every 5 seconds";
     public static string StrictModeHint => Ru
-        ? "Health check каждые 5 секунд вместо 30. Уменьшает окно потенциальной утечки трафика при крахе sing-box."
-        : "Health check every 5 seconds instead of 30. Reduces the leak window if sing-box silently hangs.";
+        ? "Позволяет быстрее заметить сбой. Эта проверка сама по себе не блокирует трафик."
+        : "Detects failures sooner. This check by itself does not block traffic.";
 
     public static string SuperStrictModeLabel => Ru
         ? "Суперстрогий режим"
         : "Super-strict mode";
     public static string SuperStrictModeHint => Ru
-        ? "Весь трафик идёт только через VPN; правила direct, обход по странам, исключения приложений и локальная сеть закрыты. Блокирующие правила действуют. При запуске, обрыве, перезапуске и остановке сеть блокируется до выключения режима."
-        : "Routes all traffic exclusively through VPN; direct rules, country bypass, app exclusions, and LAN are closed while block rules stay active. Blocks non-VPN traffic during startup, drops, restarts, and Stop until disabled.";
+        ? "Без VPN сеть блокируется даже после остановки. Недоступны прямые подключения, локальная сеть и исключения. Блокирующие правила остаются в силе."
+        : "Blocks network access without VPN, even after you stop it. Direct connections, local network access and exceptions are disabled. Blocking rules still apply.";
     public static string SuperStrictOverrideNotice => Ru
-        ? "Суперстрогий режим активен: сохранённые правила direct, обход по странам, режим разделения, исключения приложений и доступ к локальной сети сохранены, но временно не действуют до выключения режима."
-        : "Super-strict mode is active: saved direct rules, country bypass, split routing, app exclusions, and LAN access are preserved but temporarily inactive until this mode is turned off.";
+        ? "Сохранённые исключения и раздельный туннель снова заработают после выключения режима."
+        : "Your saved exceptions and split tunneling resume when you turn this mode off.";
     public static string SuperStrictStatusProtected => Ru
         ? "Защищено (суперстрогий)"
         : "Protected (Super-strict)";
@@ -570,8 +568,8 @@ public static partial class Strings
         ? "Системная проверка блокировки без VPN требует Android 10 (API 29) или выше."
         : "Verified OS lockdown requires Android 10 (API 29) or higher.";
     public static string MtuLabel => Ru
-        ? "MTU TUN-интерфейса"
-        : "TUN interface MTU";
+        ? "Размер пакета (MTU)"
+        : "Packet size (MTU)";
     public static string MtuHint => Ru
         ? "Размер пакета TUN-интерфейса (576–1500; при IPv6 минимум 1280). По умолчанию 1420: лучше для Steam SDR и realtime-игр. 1400/1380 — запасные варианты для узких mobile/PPPoE/nested VPN путей. Кнопка Windows проверяет только IPv4 DF ping до 8.8.8.8, а не путь до VPN-сервера или IPv6. Применяется при переподключении."
         : "TUN interface packet size (576–1500; minimum 1280 with IPv6). Default 1420: better for Steam SDR and realtime games. 1400/1380 are fallbacks for narrow mobile/PPPoE/nested VPN paths. The Windows button checks only IPv4 DF ping to 8.8.8.8, not the VPN server path or IPv6. Applied on reconnect.";
@@ -606,20 +604,20 @@ public static partial class Strings
         ? $"До 8.8.8.8 прошёл только IPv4 DF payload {mtu}. Он ниже пола 1332 для Steam SDR, автоматически не сохраняю."
         : $"Only IPv4 DF payload {mtu} reached 8.8.8.8. It is below the 1332 Steam SDR floor, so it was not saved automatically.";
     public static string ForceIpv4Label => Ru
-        ? "Только IPv4 (защита от IPv6-утечек)"
-        : "Force IPv4 only (IPv6 leak protection)";
+        ? "Использовать только IPv4 в VPN"
+        : "Use IPv4 only in the VPN";
     public static string FlushDnsLabel => Ru
-        ? "Очищать DNS кэш при подключении"
-        : "Flush DNS cache on connect";
+        ? "Очищать кэш DNS при подключении"
+        : "Clear the DNS cache on connect";
     public static string StrictDnsLabel => Ru
-        ? "Строгий DNS (весь DNS через VPN — рекомендуется при leak-тестах)"
-        : "Strict DNS (all DNS via VPN — recommended for leak tests)";
+        ? "Направлять DNS через VPN"
+        : "Route DNS through the VPN";
     public static string DnsLeakLockdownLabel => Ru
-        ? "Блокировать DNS вне VPN (защита от утечек)"
-        : "Block DNS outside VPN (leak protection)";
+        ? "Блокировать DNS вне VPN"
+        : "Block DNS outside the VPN";
     public static string DnsLeakLockdownUnavailableNote => Ru
-        ? "Пока недоступно на Linux"
-        : "Not available on Linux yet";
+        ? "Блокировка DNS вне VPN недоступна на Linux."
+        : "Blocking DNS outside the VPN is unavailable on Linux.";
 
     public static string CheckForUpdates => Ru ? "Проверить обновления приложения" : "Check app updates";
     public static string Checking => Ru ? "Проверка..." : "Checking...";
@@ -679,14 +677,14 @@ public static partial class Strings
         : "Downgrade was refused because the target version is invalid.";
 
     public static string SettingsAutosaved => Ru
-        ? "Авто-сохранение"
-        : "Auto-saved";
+        ? "Автосохранение"
+        : "Autosave";
     public static string ApplyNowReloadVpn => Ru
-        ? "↻ Применить"
-        : "↻ Apply";
+        ? "Применить к VPN"
+        : "Apply to VPN";
     public static string ApplyNowHint => Ru
-        ? "Переприменить настройки к работающему VPN (sing-box перезапустится)"
-        : "Re-apply settings to the running VPN (sing-box restarts)";
+        ? "Применяет настройки к текущему соединению. VPN может ненадолго прерваться."
+        : "Applies the settings to your current connection. The VPN may briefly disconnect.";
 
     public static string ChannelStable => Ru ? "● Стабильная" : "● Stable";
     public static string ChannelExperimental => Ru ? "Эксперимент." : "Experimental";
@@ -735,7 +733,7 @@ public static partial class Strings
     public static string SectionRouting => Ru ? "Маршрутизация" : "Routing";
     public static string SectionRules => Ru ? "Правила" : "Rules";
     public static string SectionLeakProtection => Ru ? "Защита от утечек" : "Leak Protection";
-    public static string SectionContent => Ru ? "Контент" : "Content";
+    public static string SectionContent => SettingsSectionContent;
     public static string SectionUpdates => Ru ? "Обновления" : "Updates";
     public static string AutostartSection => Ru ? "Автозапуск" : "Autostart";
     public static string AutostartVpn => Ru
@@ -748,8 +746,8 @@ public static partial class Strings
         ? "Запускать TgProxy при старте системы"
         : "Start TgProxy on system boot";
     public static string AutostartUi => Ru
-        ? $"Запускать интерфейс при входе в {OsDisplayName}"
-        : $"Start UI on {OsDisplayName} logon";
+        ? "Запускать приложение VPNRouter при входе"
+        : "Start the VPNRouter app at sign-in";
 
     public static string AutostartWithWindows => Ru
         ? $"Автозапуск с {OsDisplayName}"
@@ -786,8 +784,8 @@ public static partial class Strings
         ? "Свои правила для определённых доменов / IP / портов / процессов. Действия: direct (мимо VPN), proxy (через VPN), block (блокировать). ⓘ Тумблеры «Российский трафик через реальный IP» и «Блокировать рекламу» имеют ВЫСШИЙ приоритет — если они включены, их правила сработают раньше ваших. Локальные сети (10.0.0.0/8, 192.168.0.0/16, 172.16.0.0/12) уже идут direct автоматически."
         : "Custom rules for specific domains / IPs / ports / processes. Actions: direct (bypass VPN), proxy (force through VPN), block (drop). ⓘ The toggles «Russian traffic via real IP» and «Block ads» have HIGHEST priority — if enabled, their rules fire before yours. Private network ranges (10.0.0.0/8, 192.168.0.0/16, 172.16.0.0/12) already go direct automatically.";
     public static string CustomRulesPlaceholder => Ru
-        ? "# Одно правило на строку.\n# Формат: <action> <type> <value> [# комментарий]\n# Actions: direct / proxy / block\n# Types: domain · domain_suffix · domain_keyword\n#        ip_cidr · port · port_range · network\n#        process_name · geosite · geoip\n# Несколько значений через запятую.\n# Отключить — '!' в начале строки.\n\ndirect ip_cidr 10.0.0.0/8, 192.168.0.0/16  # LAN\nproxy domain_suffix .corp.example          # через VPN\nblock geosite ads                          # реклама\n!block port 53                             # отключено"
-        : "# One rule per line.\n# Format: <action> <type> <value> [# comment]\n# Actions: direct / proxy / block\n# Types: domain · domain_suffix · domain_keyword\n#        ip_cidr · port · port_range · network\n#        process_name · geosite · geoip\n# Multi-value: comma-separated.\n# Disable: prefix '!'.\n\ndirect ip_cidr 10.0.0.0/8, 192.168.0.0/16  # LAN\nproxy domain_suffix .corp.example          # via VPN\nblock geosite ads                          # ads\n!block port 53                             # disabled";
+        ? "По одному правилу в строке"
+        : "One rule per line";
     public static string CustomRulesErrorHeader => Ru
         ? "Ошибки парсинга:"
         : "Parse errors:";
@@ -886,14 +884,18 @@ public static partial class Strings
         ? "Полностью редактируемый текстовый режим: одно правило на строку"
         : "Fully editable text mode: one rule per line";
 
-    public static string RulesEditorApply => Ru ? "Применить" : "Apply";
-    public static string RulesEditorRevert => Ru ? "Откатить" : "Revert";
+    public static string RulesEditorApply => Ru
+        ? "Сохранить правила"
+        : "Save rules";
+    public static string RulesEditorRevert => Ru
+        ? "Сбросить"
+        : "Reset";
     public static string RulesEditorDirty => Ru
-        ? "● несохранённые изменения"
-        : "● unsaved changes";
+        ? "● Есть изменения"
+        : "● Unsaved changes";
     public static string RulesEditorFormatHint => Ru
-        ? "Формат: action  type  value  # comment.   Выключить правило: '!' в начале строки.   Пустые строки игнорируются."
-        : "Format: action  type  value  # comment.   Disable a rule: '!' at start of line.   Empty lines are ignored.";
+        ? "Действие, тип и значение разделите пробелами. Пример\nproxy domain example.org\nДля комментария добавьте # в конце строки. Чтобы отключить правило, поставьте ! в начале."
+        : "Separate action, type and value with spaces. Example\nproxy domain example.org\nUse # for an inline comment and ! at the start to disable a rule.";
 
     public static string RulesFilterAll => Ru ? "Все" : "All";
     public static string RulesBulkActions => Ru ? "Массовые действия" : "Bulk actions";
@@ -907,21 +909,31 @@ public static partial class Strings
     public static string CommonCancel => Ru ? "Отмена" : "Cancel";
 
     public static string RulesCustomAboveToggles => Ru
-        ? "Свои правила важнее тумблеров"
-        : "Custom rules above toggles";
+        ? "Сначала применять свои правила"
+        : "Apply my rules first";
     public static string RulesCustomAboveTogglesHint => Ru
-        ? "По умолчанию «Российский трафик» и «Блокировать рекламу» срабатывают раньше ваших правил. Включите чтобы ваши правила побеждали."
-        : "By default «Russian traffic» and «Block ads» fire before your rules. Enable to make your rules win.";
+        ? "Меняет приоритет относительно настроек российского трафика и блокировки рекламы."
+        : "Changes priority relative to Russian traffic and ad blocking settings.";
 
-    public static string RulesAddLabelAction  => Ru ? "ДЕЙСТВИЕ"    : "ACTION";
-    public static string RulesAddLabelType    => Ru ? "ТИП"         : "TYPE";
-    public static string RulesAddLabelValue   => Ru ? "ЗНАЧЕНИЕ"    : "VALUE";
-    public static string RulesAddLabelComment => Ru ? "КОММЕНТАРИЙ" : "COMMENT";
-    public static string RulesAddLabelOpt     => Ru ? "(опц.)"      : "(opt.)";
+    public static string RulesAddLabelAction  => Ru
+        ? "Действие"
+        : "Action";
+    public static string RulesAddLabelType    => Ru
+        ? "Тип правила"
+        : "Rule type";
+    public static string RulesAddLabelValue   => Ru
+        ? "Значение"
+        : "Value";
+    public static string RulesAddLabelComment => Ru
+        ? "Комментарий"
+        : "Comment";
+    public static string RulesAddLabelOpt     => Ru
+        ? "(необязательно)"
+        : "(optional)";
 
     public static string RulesHelpHeader => Ru
-        ? "Как работают правила."
-        : "How rules work.";
+        ? "Как работают правила"
+        : "How rules work";
 
     public static string RulesHelpB1Pre  => Ru ? "Тумблеры " : "The toggles ";
     public static string RulesHelpB1T1   => Ru
@@ -967,8 +979,8 @@ public static partial class Strings
         ? "Если VPN упал — firewall блокирует выбранные приложения, чтобы трафик не утёк мимо туннеля"
         : "If VPN drops, firewall blocks selected apps so traffic can't leak outside the tunnel";
     public static string TipLeakStrictMode => Ru
-        ? "Жёсткий режим — нет fallback на direct при проблемах VPN"
-        : "Strict mode — no direct fallback when VPN has issues";
+        ? "Проверяет состояние VPN каждые 5 секунд. За блокировку трафика при сбое отвечают другие настройки."
+        : "Checks the VPN every 5 seconds. Separate settings control whether traffic is blocked on failure.";
     public static string TipLeakForceIpv4 => Ru
         ? "Отключить IPv6 на маршруте VPN (избегает DNS-утечек через IPv6)"
         : "Disable IPv6 on the VPN route (avoids DNS leaks via IPv6)";
@@ -1020,6 +1032,7 @@ public static partial class Strings
 
     public static string TipTcpTlsPing       => Ru ? "Пинг через TCP + TLS" : "TCP + TLS ping";
     public static string TipTestTcpTls       => Ru ? "Проверить TCP + TLS" : "Test TCP + TLS";
+    public static string TipEditServer => Ru ? "Изменить параметры сервера" : "Edit server settings";
     public static string TipCloseServerDetail => Ru ? "Закрыть" : "Close";
     public static string TipDismiss => Ru ? "Скрыть" : "Dismiss";
     public static string TipDeleteServer     => Ru ? "Удалить сервер" : "Delete server";
@@ -1050,7 +1063,7 @@ public static partial class Strings
     public static string WmZapretCustomArgs => "--wf-tcp=443 --dpi-desync=…";
     public static string WmVlessUri         => "vless:// / trusttunnel:// / mieru:// / hy2:// / awg://...";
     public static string WmTgProxyPort      => "1443";
-    public static string WmTgProxySecret    => Ru ? "автоген" : "auto-generated";
+    public static string WmTgProxySecret    => Ru ? "Создаётся при запуске" : "Generated on start";
 
     public static string StatusStopped => Ru ? "Остановлен" : "Stopped";
     public static string StatusRunning => Ru ? "Работает"   : "Running";
@@ -1061,8 +1074,8 @@ public static partial class Strings
         ? "Нет добавленных конфигураций"
         : "No custom configs yet";
     public static string CustomConfigsEmptyHint => Ru
-        ? "Свой конфиг — это готовый JSON-файл sing-box для протоколов TUIC, Hysteria2, Reality+gRPC и др. Нажмите «Добавить конфиг…» внизу для импорта."
-        : "A custom config is a ready-made sing-box JSON file for non-standard protocols (TUIC, Hysteria2, Reality+gRPC, etc.). Click \"Add config…\" below to import.";
+        ? "Выберите готовый файл sing-box в формате JSON."
+        : "Choose a sing-box configuration in JSON format.";
 
     public static string SettingsRecoveredFromBadConfig(string backupPath) => Ru
         ? string.IsNullOrEmpty(backupPath)
@@ -1444,13 +1457,11 @@ public static partial class Strings
 
     public static string MenuItemRepoLink => Ru ? "GitHub репозиторий" : "GitHub repository";
 
-    public static string LogViewerEmpty => Ru
-        ? "Лог пуст. Подключи туннель — sing-box начнёт писать сюда."
-        : "Log is empty. Connect the tunnel — sing-box will start writing here.";
+    public static string LogViewerEmpty => Ru ? "В журнале пока нет записей." : "No connection logs yet.";
 
     public static string LogViewerError => Ru
-        ? "Не удалось прочитать лог: {0}: {1}"
-        : "Failed to read log: {0}: {1}";
+        ? "Не удалось прочитать журнал. Попробуйте обновить его."
+        : "Could not read the log. Try refreshing it.";
 
     public static string PerAppTitle => Ru ? "Фильтр по приложениям" : "Per-app filter";
 
@@ -1592,8 +1603,8 @@ public static partial class Strings
         : "Tested {0}/{1}";
 
     public static string SrvProgressDoneFmt => Ru
-        ? "{0} рабочих из {1}"
-        : "{0} reachable of {1}";
+        ? "Отклик подтверждён у {0} из {1}"
+        : "Response confirmed for {0} of {1}";
 
     public static string SrvEmptyHint => Ru
         ? "В этой подписке пока нет серверов. Обнови подписку, чтобы получить список."
@@ -1605,8 +1616,22 @@ public static partial class Strings
 
     public static string SrvEmptyTitle => Ru ? "Серверов пока нет" : "No servers yet";
     public static string SrvEmptyBody => Ru
-        ? "Вставьте ссылку на сервер (vless://, trusttunnel://, mieru://, hy2://, awg://) в поле ниже и нажмите «Добавить сервер(ы)»."
-        : "Paste a server link (vless://, trusttunnel://, mieru://, hy2://, awg://) into the field below and press Add Server(s).";
+        ? "Вставьте одну или несколько ссылок в поле ниже. Каждую ссылку начните с новой строки."
+        : "Paste one or more server links below, one per line.";
+
+    internal static string ManualImportSummary(int added, int duplicates, int failed, int firstLine, bool saveError, bool retired)
+    {
+        if (saveError)
+            return Ru ? "Не удалось сохранить серверы. Проверьте настройки и повторите добавление."
+                : "Could not save servers. Check the settings and try adding them again.";
+
+        var result = Ru ? $"Добавлено серверов — {added}." : $"Servers added — {added}.";
+        if (duplicates > 0) result += Ru ? $" Уже в списке — {duplicates}." : $" Already listed — {duplicates}.";
+        if (failed > 0) result += Ru ? $" Не распознано — {failed}. Проверьте строку {firstLine} в исходном списке. Повторно добавьте только исправленные ссылки."
+            : $" Not recognized — {failed}. Check line {firstLine} in the original list. Add only the corrected links again.";
+        if (retired) result += " " + RetiredDnsTunnelSelection;
+        return result;
+    }
     public static string SubsEmptyTitle => Ru ? "Подписок пока нет" : "No subscriptions yet";
     public static string SubsEmptyBody => Ru
         ? "Подписка — это ссылка от VPN-провайдера со списком серверов. Вставьте её ниже и нажмите «Добавить»."
@@ -1648,10 +1673,10 @@ public static partial class Strings
     public static string FcOverlayTitle => Ru ? "Публичные конфиги" : "Public configs";
 
     public static string FcSearchHint => Ru
-        ? "Соберём список из публичных источников и проверим доступность каждого узла. Нажмите «Найти» для отбора рабочих серверов. Конфигурации сохраняются автоматически во вкладке «Сохранённые»."
-        : "We'll pull the list below from public sources and run TCP+TLS to each. Tap Find — we'll pick the fastest. Verified configs are saved automatically — open the Saved tab to see them.";
+        ? "Проверенные серверы появятся в «Сохранённых». Публичным сервером управляет сторонний оператор."
+        : "Servers that pass the checks appear in Saved. Public servers are run by third parties.";
 
-    public static string FcFindButton => Ru ? "Найти рабочие конфиги" : "Find working configs";
+    public static string FcFindButton => Ru ? "Найти серверы" : "Find servers";
 
     public static string FcStopButton => Ru ? "Остановить" : "Stop";
 
@@ -1669,15 +1694,13 @@ public static partial class Strings
 
     public static string FcSavedRemoveOne => "✕";
 
-    public static string FcStatusFetchingPool => Ru ? "Скачиваю pool.json…" : "Downloading pool.json…";
+    public static string FcStatusFetchingPool => Ru ? "Загружаем список серверов…" : "Loading the server list…";
 
-    public static string FcStatusPoolLoaded => Ru
-        ? "В пуле {0} серверов. Тестирую первые {1}…"
-        : "Pool has {0} servers. Testing first {1}…";
+    public static string FcStatusPoolLoaded => Ru ? "В списке {0}. К проверке {1}." : "Listed {0}. Ready to test {1}.";
 
     public static string FcStatusPoolEmpty => Ru
-        ? "Pool пуст или недоступен. Проверь интернет."
-        : "Pool empty or unreachable. Check internet.";
+        ? "Нет данных для проверки. Проверьте соединение и повторите поиск."
+        : "No data to check. Check your connection and try again.";
 
     public static string FcStatusTesting => Ru
         ? "Найдено {0}/{1} · протестировано {2}/{3}"
@@ -1688,18 +1711,16 @@ public static partial class Strings
         : "Found {0}/{1} working.";
 
     public static string FcStatusDeepVerifying => Ru
-        ? "Deep verify · {0}/{1}…"
-        : "Deep verify · {0}/{1}…";
+        ? "Проверяем соединение. Подходят {0} из {1}…"
+        : "Checking the connection. Matched {0} of {1}…";
 
-    public static string FcStatusDoneOk => Ru
-        ? "Готово. Найдено {0} конфигов."
-        : "Done. Found {0} working configs.";
+    public static string FcStatusDoneOk => Ru ? "Проверку прошли {0}." : "Servers verified: {0}.";
 
     public static string FcStatusDoneExhausted => Ru
         ? "Список источников исчерпан. Найдено {0} из {1}."
         : "Sources exhausted. Found {0} of {1}.";
 
-    public static string FcUseSelected => Ru ? "Подключить к выбранному" : "Connect to selected";
+    public static string FcUseSelected => Ru ? "Подключиться" : "Connect";
 
     public static string FcUsedToast => Ru
         ? "Сервер сохранён. Подключаюсь…"
@@ -1729,14 +1750,388 @@ public static partial class Strings
 
     public static string SettingsSectionAutostart => Ru ? "Автозапуск" : "Autostart";
 
-    public static string SettingsSectionContent => Ru ? "Контент" : "Content";
+    public static string SettingsSectionContent => Ru
+        ? "Реклама"
+        : "Ad blocking";
 
     public static string SettingsBlockAdsLabel => Ru
         ? "Блокировать рекламу и трекеры"
         : "Block ads & trackers";
 
     public static string SettingsBlockAdsHint => Ru
-        ? "Маршрутизирует AdGuard DNS через VPN. Блокирует рекламные домены, трекеры и malware."
-        : "Routes AdGuard DNS through VPN. Blocks ad domains, trackers, and malware.";
+        ? "Когда VPN работает, AdGuard DNS помогает блокировать домены рекламы, трекеров и вредоносных сайтов. Часть рекламы может остаться."
+        : "While the VPN is running, AdGuard DNS helps block advertising, tracking and malicious domains. Some ads may still appear.";
 
+
+    public static string RulesDraftConflict => Ru
+        ? "Пока вы редактировали текст, список правил изменился. Скопируйте нужные правки и нажмите «Сбросить», чтобы загрузить текущие правила."
+        : "The rule list changed while you were editing. Copy your changes, then choose Reset to load the current rules.";
+    public static string RulesPriorityCustom => Ru
+        ? "Сначала действуют ваши правила, затем настройки российского трафика и блокировки рекламы."
+        : "Your rules take priority over Russian traffic and ad blocking settings.";
+    public static string RulesPriorityDefault => Ru
+        ? "Настройки российского трафика и блокировки рекламы имеют приоритет над вашими правилами."
+        : "Russian traffic and ad blocking settings take priority over your rules.";
+    public static string RulesTextLabel => Ru
+        ? "Правила маршрутизации, по одному в строке"
+        : "Routing rules, one per line";
+    public static string MtuRange => Ru
+        ? "576–1500 байт. При IPv6 минимум 1280."
+        : "576–1500 bytes. IPv6 requires at least 1280.";
+    public static string HistoryRetry => Ru
+        ? "Загрузить ещё раз"
+        : "Try loading again";
+
+    public static string AppsMarked => Ru
+        ? "Что делать с отмеченными приложениями"
+        : "How to route checked apps";
+    public static string AppsVia => Ru
+        ? "Через VPN"
+        : "Through VPN";
+    public static string AppsDirect => Ru
+        ? "Напрямую"
+        : "Direct";
+    public static string AppsOthersDirect => Ru
+        ? "Остальные приложения работают напрямую."
+        : "Other apps connect directly.";
+    public static string AppsOthersVia => Ru
+        ? "Остальные приложения используют VPN."
+        : "Other apps use VPN.";
+    public static string AppsMarkGroup => Ru
+        ? "Выбрать группу"
+        : "Select group";
+    public static string AppsUnmarkGroup => Ru
+        ? "Снять отметки"
+        : "Uncheck group";
+    public static string AppProcessExample => Ru
+        ? "Имя процесса"
+        : "Process name";
+    public static string AppProcessSearch => Ru
+        ? "Поиск по имени процесса"
+        : "Search process names";
+    public static string AppProcessScope => Ru
+        ? "Правило охватит все процессы с таким именем."
+        : "The rule will apply to all processes with this name.";
+    public static string AppProcessNoMatch => Ru
+        ? "Нет совпадений. Измените запрос."
+        : "No matches. Edit your search.";
+    public static string AppPickFailure => Ru
+        ? "Не удалось открыть окно выбора. Введите имя процесса вручную."
+        : "Could not open the picker. Enter the process name manually.";
+    public static string AppSelectionCount => Ru
+        ? "Выбрано"
+        : "Selected";
+    public static string FcSlowStatus => Ru
+        ? "медленно"
+        : "slow";
+    public static string FcTimeoutStatus => Ru
+        ? "тайм-аут"
+        : "timeout";
+    public static string FcInvalidStatus => Ru
+        ? "ошибка данных"
+        : "invalid data";
+    public static string FcUnavailableStatus => Ru
+        ? "нет связи"
+        : "unreachable";
+    public static string FcTlsFailure => Ru
+        ? "ошибка TLS"
+        : "TLS error";
+    public static string FcBandwidthUnit => Ru
+        ? "Мбит/с"
+        : "Mbps";
+
+    public static string RemoveCategoryQuestion => Ru
+        ? "Удалить категорию из обоих списков приложений?"
+        : "Remove this category from both application lists?";
+    public static string RemoveProcessQuestion => Ru
+        ? "Удалить приложение из всех своих категорий и списков?"
+        : "Remove this application from all your custom groups and lists?";
+    public static string RemoveExclusionQuestion => Ru
+        ? "Убрать приложение из исключений?"
+        : "Remove this application from the exclusions?";
+    public static string RemoveServerQuestion => Ru
+        ? "Удалить сервер из списка?"
+        : "Remove this server from the list?";
+    public static string RemoveConfigQuestion => Ru
+        ? "Удалить сохранённую конфигурацию JSON?"
+        : "Remove this saved JSON configuration?";
+    public static string RemoveSourceQuestion => Ru
+        ? "Удалить подписку и её серверы?"
+        : "Remove this subscription and its servers?";
+    public static string AppInvalidName => Ru
+        ? "Введите имя процесса без кавычек, * и ?. В Windows можно указать файл .exe."
+        : "Enter a process name without quotes, * or ?. On Windows, you can use an .exe file.";
+
+    public static string DiagnosticsArchiveReady => Ru
+        ? "Архив сохранён"
+        : "Archive saved";
+    public static string DiagnosticsArchiveIncomplete(int count) => Ru
+        ? $"Архив сохранён. Предупреждений при сборе — {count}."
+        : $"Archive saved. Collection warnings — {count}.";
+    public static string DiagnosticsArchiveFailed => Ru
+        ? "Не удалось сохранить архив. Проверьте место на диске и права на запись."
+        : "Could not save the archive. Check disk space and write permissions.";
+    public static string DiagnosticsFolderFailed => Ru
+        ? "Не удалось показать файл. Проверьте путь к архиву."
+        : "Could not show the file. Check the archive location.";
+
+    public static string ConflictForceQuestion => Ru
+        ? "Принудительно завершить эти процессы? Другой VPN может отключиться. Несохранённые данные могут пропасть."
+        : "Force these processes to quit? The other VPN may disconnect and unsaved work could be lost.";
+    public static string ConflictIgnoreQuestion => Ru
+        ? "Попробовать подключиться? До выхода из VPNRouter проверка конфликтов будет пропускаться. Два VPN могут мешать друг другу."
+        : "Try connecting? VPNRouter will skip conflict checks until you quit the app. Two VPNs can interfere with each other.";
+    public static string ConflictForceAccept => Ru
+        ? "Завершить"
+        : "Force quit";
+    public static string ConflictConnectAccept => Ru
+        ? "Подключиться"
+        : "Connect";
+    public static string ConflictIgnoreChoice => Ru
+        ? "Подключиться всё равно…"
+        : "Connect anyway…";
+    public static string ConflictConfirmedClear => Ru
+        ? "Конфликт не обнаружен. Можно повторить подключение."
+        : "No conflict found. You can try connecting again.";
+    public static string ConflictNoLongerValid => Ru
+        ? "Список процессов изменился. Проверьте его снова."
+        : "The process list changed. Check it again.";
+    public static string TraySetup => Ru
+        ? "Настроить VPN…"
+        : "Set up VPN…";
+    public static string TrayExitAndStop => Ru
+        ? "Остановить VPN и выйти"
+        : "Stop VPN and quit";
+    public static string TrayExitClient => Ru
+        ? "Выйти из VPNRouter"
+        : "Quit VPNRouter";
+    internal static string UpdateDownloadingTarget(string version) => Ru
+        ? $"Загружаю версию {version}…" : $"Downloading version {version}…";
+
+    internal static string ConflictStopTarget(string name, int count) => count == 1
+        ? Ru ? $"Завершить {name}…" : $"Force quit {name}…"
+        : Ru ? $"Завершить процессы ({count})…" : $"Force quit processes ({count})…";
+    internal static string ConflictOtherProcesses(string name, int id, int count) => count == 1
+        ? Ru ? $"Закройте {name} (PID {id}) и повторите проверку." : $"Close {name} (PID {id}) and check again."
+        : Ru ? $"Найдено процессов — {count}, в том числе {name} (PID {id}). Закройте другой VPN и проверьте снова."
+            : $"Found {count} processes, including {name} (PID {id}). Close the other VPN and check again.";
+    // Keep only the generated filename across language switches. The notice
+    // may also contain parser details, user names and private paths.
+    internal static string SettingsRecoveryFile(string notice) =>
+        System.Text.RegularExpressions.Regex.Match(notice,
+            @"config\.yaml\.(?:unloadable|invalid)-[0-9]{8}-[0-9]{6}\z").Value;
+
+    public static string SettingsRecoverySummary(string notice)
+    {
+        var name = SettingsRecoveryFile(notice);
+        var message = Ru ? "Не удалось прочитать настройки. Загружены стандартные значения. Перед подключением проверьте сервер и маршруты."
+            : "Settings could not be loaded. Defaults are in use. Check your server and routes before connecting.";
+        if (name.Length > 0) message += Ru ? $" Резервная копия — {name}." : $" Backup file — {name}.";
+        return message;
+    }
+
+    public static string ConflictOtherTunnel => Ru
+        ? "Другой VPN уже направляет весь трафик через свой туннель. Отключите его и проверьте снова."
+        : "Another VPN is already routing all traffic through its tunnel. Disconnect it and check again.";
+
+    public static string TrayShow => Ru
+        ? "Открыть VPNRouter"
+        : "Open VPNRouter";
+    public static string TrayBusy => Ru
+        ? "VPN меняет состояние…"
+        : "VPN status is changing…";
+
+    public static string ToolManage => Ru
+        ? "Обслуживание"
+        : "Maintenance";
+    public static string ToolPackage => Ru
+        ? "Пакет"
+        : "Package";
+    public static string ToolManualSelection => Ru
+        ? "Запуск с выбранной стратегией"
+        : "Run a specific strategy";
+    public static string ToolLegend => Ru
+        ? "Значения значков"
+        : "Icon meanings";
+    public static string ToolHostsNotice => Ru
+        ? "Эти команды меняют системный файл hosts. Повторное нажатие удаляет записи выбранного списка."
+        : "These actions change the system hosts file. Use the same control to remove entries from the selected list.";
+    public static string ToolCleanup => Ru
+        ? "Очистка данных"
+        : "Clear data";
+    public static string ToolServiceQuestion => Ru
+        ? "Удалить службы Zapret и WinDivert, установленные VPNRouter?"
+        : "Remove Zapret and WinDivert services installed by VPNRouter?";
+    public static string ToolServiceImpact => Ru
+        ? "Удаление затрагивает обе версии Zapret. Работа службы и её автозапуск прекратятся."
+        : "This affects both editions of Zapret. Removed services will stop and no longer start automatically.";
+    public static string ProxyReplaceQuestion => Ru
+        ? "Создать новый ключ прокси?"
+        : "Generate a new proxy secret?";
+    public static string ProxyReplaceDetails => Ru
+        ? "Старая ссылка перестанет работать после перезапуска прокси. В Telegram потребуется добавить новую."
+        : "After the proxy restarts, the old link will stop working. Add the new one in Telegram.";
+    public static string ProxyReplaceAccept => Ru
+        ? "Создать"
+        : "Generate";
+    public static string ProxyNewKey => Ru
+        ? "Создать ключ"
+        : "Create secret";
+
+    public static string ManualInputLabel => Ru
+        ? "Ссылки на серверы, по одной в строке"
+        : "Server links, one per line";
+    public static string ServerProtocolsHelp => Ru
+        ? "TCP и UDP"
+        : "TCP and UDP";
+
+    public static string ManualSave => Ru
+        ? "Сохранить"
+        : "Save";
+    public static string ManualEditPort => Ru
+        ? "Укажите порт от 1 до 65535."
+        : "Enter a port between 1 and 65535.";
+    public static string ManualEditHost => Ru
+        ? "Введите адрес сервера без протокола и порта."
+        : "Enter a host name or IP without a scheme or port.";
+    public static string ManualEditId => Ru
+        ? "Введите идентификатор без пробелов."
+        : "Enter an identifier without spaces.";
+    public static string ManualEditKey => Ru
+        ? "Проверьте открытый ключ Reality."
+        : "Check the Reality public key.";
+    public static string ManualEditShort => Ru
+        ? "Короткий ID должен содержать от 0 до 8 пар шестнадцатеричных цифр."
+        : "The short ID can contain up to eight pairs of hexadecimal digits.";
+    public static string ManualEditAlready => Ru
+        ? "Сначала сохраните или отмените открытые изменения."
+        : "Save or cancel the current edits first.";
+    public static string ManualEditStale => Ru
+        ? "Запись изменилась. Скопируйте нужные правки и откройте сервер заново."
+        : "This entry changed. Copy your edits and reopen the server.";
+    public static string ManualEditFailed => Ru
+        ? "Запись не сохранена. Проверьте настройки и повторите попытку."
+        : "Server not saved. Check your settings and try again.";
+
+    public static string FcLoadingPool => Ru
+        ? "Загружаем список серверов…"
+        : "Loading the server list…";
+    public static string FcReadingPool => Ru
+        ? "Читаем параметры серверов…"
+        : "Reading server settings…";
+    public static string FcLookingUpCountries => Ru
+        ? "Определяем страны серверов…"
+        : "Looking up server countries…";
+    public static string FcRetesting => Ru
+        ? "Повторно проверяем соединение…"
+        : "Testing connectivity again…";
+    public static string FcSearchProblem => Ru
+        ? "Не удалось завершить проверку. Повторите попытку."
+        : "The check could not finish. Try again.";
+    public static string FcApplyDeclined => Ru
+        ? "Подключение отменено. Настройки не изменились."
+        : "Connection cancelled. Your settings are unchanged.";
+
+    public static string FcLogsFailed => Ru
+        ? "Не удалось открыть папку журналов."
+        : "Could not open the logs folder.";
+
+    public static string SourceListWriteFailed => Ru
+        ? "Не удалось сохранить список. Изменения не внесены. Проверьте доступ к файлу настроек и повторите попытку."
+        : "Couldn’t save the list. Nothing changed. Check access to the settings file and try again.";
+    public static string SourceListReadOnly => Ru
+        ? "В безопасном режиме список доступен только для чтения."
+        : "The list is read-only in safe mode.";
+    public static string SourceListChanged => Ru
+        ? "Список или выбор изменился. Проверьте запись и повторите действие."
+        : "The list or selection changed. Review the entry and try again.";
+    public static string SourceListInUse => Ru
+        ? "Через этот сервер подключается другой. Сначала уберите зависимый сервер."
+        : "Another server connects through this one. Remove the dependent server first.";
+    public static string SourceFeedExists => Ru
+        ? "Эта подписка уже есть в списке. Чтобы получить новые серверы, обновите её."
+        : "This subscription is already listed. Refresh it to fetch new servers.";
+    public static string SourceFeedPending => Ru
+        ? "Подписка сохранена. Не удалось сохранить результаты обновления. Обновите её ещё раз."
+        : "Subscription saved. Couldn’t save the refreshed servers. Refresh the subscription again.";
+    public static string SourceFeedUrlHint => Ru
+        ? "Укажите полный адрес подписки, начиная с https:// или http://."
+        : "Enter a full subscription address starting with https:// or http://.";
+
+    public static string NetworkSaveFailed => Ru
+        ? "Не удалось сохранить настройку. Оставили прежнее значение. Проверьте доступ к файлу настроек."
+        : "Couldn’t save this setting. The previous value is still in use. Check access to the settings file.";
+    public static string NetworkSaveSkipped => Ru
+        ? "В безопасном режиме настройки доступны только для чтения."
+        : "Settings are read-only in safe mode.";
+    public static string NetworkPending => Ru
+        ? "Изменения ещё не применены к VPN"
+        : "Changes are pending for the VPN";
+    public static string NetworkHealth => Ru
+        ? "Проверка соединения"
+        : "Connection checks";
+    public static string NetworkDns => Ru
+        ? "DNS и адреса"
+        : "DNS and addressing";
+    public static string NetworkMtuRejected => Ru
+        ? "Недопустимый размер. Введите целое число в указанном диапазоне или нажмите Esc для отмены."
+        : "Invalid size. Enter a whole number in the range shown or press Esc to cancel.";
+    public static string NetworkMtuReverted => Ru
+        ? "Размер не сохранён. Проверьте доступ к файлу настроек и повторите ввод."
+        : "Couldn’t save this size. Check access to the settings file and enter the value again.";
+    public static string NetworkMtuNotSaved => Ru
+        ? "Чтобы сохранить размер, нажмите Enter или перейдите в другое поле."
+        : "Press Enter or leave this field to save the new size.";
+    public static string LoginOSFailed => Ru
+        ? "Система не изменила автозапуск. Проверьте список приложений для входа в систему."
+        : "The system didn’t change startup. Check your login items.";
+    public static string LoginOSUnknown => Ru
+        ? "Не удалось проверить автозапуск. Проверьте его в настройках системы."
+        : "Couldn’t verify startup. Check your system’s login settings.";
+    public static string LoginPrefFailed => Ru
+        ? "Система изменила автозапуск, но VPNRouter не смог записать выбор в настройки."
+        : "System startup changed, but VPNRouter couldn’t save your preference.";
+    public static string SourceIntent => Ru
+        ? "Автовыбор сервера"
+        : "Automatic server selection";
+    public static string SourceIntentHelp => Ru
+        ? "При автовыборе VPNRouter учитывает задачу и результаты проверки серверов."
+        : "Automatic selection considers your activity and server test results.";
+    public static string SourceIntentFailure => Ru
+        ? "Выбор не сохранён. Осталось прежнее значение."
+        : "Couldn’t save your selection. The previous value still applies.";
+
+    public static string LaunchAtLoginOn => Ru
+        ? "Запуск приложения при входе включён"
+        : "Launch at login is on";
+    public static string LaunchAtLoginOff => Ru
+        ? "Запуск приложения при входе выключен"
+        : "Launch at login is off";
+    public static string LaunchAtLoginUnknown => Ru
+        ? "Статус запуска при входе неизвестен"
+        : "Launch at login status unknown";
+    public static string LaunchWindowsOptions => Ru
+        ? "Запуск приложения и службы VPN"
+        : "App and VPN service startup";
+
+    public static string FeedsDisabledHint => Ru
+        ? "Включите подписку ниже или добавьте новую."
+        : "Enable a subscription below or add a new one.";
+    public static string FeedEmptyHint => Ru
+        ? "Обновите подписку кнопкой рядом с её названием."
+        : "Use the refresh button next to the subscription name.";
+    public static string AdBlockExplanation => Ru
+        ? "Для VPN используется AdGuard DNS. Если доступен список блокировки, он тоже применяется."
+        : "VPN requests use AdGuard DNS. A blocklist is applied when available.";
+
+    public static string ExitUnverifiedTitle => Ru
+        ? "Выход через VPN не подтверждён"
+        : "VPN traffic unconfirmed";
+
+    public static string ExitUnverifiedShort => Ru
+        ? "Выход не подтверждён"
+        : "Exit unconfirmed";
+    public static string ReportsUnavailable => Ru
+        ? "Настройка отчётов недоступна. Закройте VPNRouter и откройте его снова. Выбор не изменён."
+        : "Reporting settings are unavailable. Quit VPNRouter and open it again. Your choice has not changed.";
 }

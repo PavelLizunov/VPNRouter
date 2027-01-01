@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using VPNRouter.Core.Services;
 using VPNRouter.UI.Controls;
 using Button = Avalonia.Controls.Button;
+using Strings = VPNRouter.Core.Localization.Strings;
 
 namespace VPNRouter.Android;
 
@@ -41,6 +42,9 @@ public partial class AndroidApp
     private Border? _reportsBadgeDot;
     private TextBlock? _reportsStatusText;
     private TextBlock? _reportsIntroText;
+    private TextBlock? _reportsScopeHeading;
+    private TextBlock? _reportsNetworkHeading;
+    private TextBlock? _reportsStopHeading;
     private TextBlock? _reportsScopeText;
     private TextBlock? _reportsNetworkText;
     private TextBlock? _reportsStopText;
@@ -241,10 +245,11 @@ public partial class AndroidApp
             VerticalAlignment = VerticalAlignment.Center,
         };
         AutomationProperties.SetLiveSetting(_reportsStatusText, AutomationLiveSetting.Polite);
-        var badgeRow = new StackPanel
+        Grid.SetColumn(_reportsStatusText, 1);
+        var badgeRow = new Grid
         {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 6,
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnSpacing = 6,
             Children = { _reportsBadgeDot, _reportsStatusText },
         };
         _reportsStateBadge = new Border
@@ -257,13 +262,17 @@ public partial class AndroidApp
         _reportsStateBadge.BindToken(Border.CornerRadiusProperty, "RadiusPill");
 
         _reportsIntroText = ReportsBodyText(Localization.ReportsIntro, 12, "TextPrimaryBrush", 18);
+        _reportsScopeHeading = HomeText(Strings.ReportDataHeading, 11, "TextPrimaryBrush", strong: true);
+        _reportsNetworkHeading = HomeText(Strings.ReportIpHeading, 11, "TextPrimaryBrush", strong: true);
+        _reportsStopHeading = HomeText(Strings.ReportStopHeading, 11, "TextPrimaryBrush", strong: true);
         _reportsScopeText = ReportsBodyText(Localization.ReportsScope, 11, "TextPrimaryBrush", 16);
         _reportsNetworkText = ReportsBodyText(Localization.ReportsNetwork, 11, "TextSecondaryBrush", 16);
         _reportsStopText = ReportsBodyText(Localization.ReportsStop, 11, "TextSecondaryBrush", 16);
         var privacyCard = ReportsCard(new StackPanel
         {
-            Spacing = 8,
-            Children = { _reportsScopeText, _reportsNetworkText, _reportsStopText },
+            Spacing = 6,
+            Children = { _reportsScopeHeading, _reportsScopeText, _reportsNetworkHeading, _reportsNetworkText,
+                _reportsStopHeading, _reportsStopText },
         });
 
         _reportsEndpointText = new TextBlock
@@ -310,7 +319,7 @@ public partial class AndroidApp
 
         _reportsExampleToggle = HomeButton(toggleGrid);
         _reportsExampleToggle.Padding = new Thickness(0, 2);
-        _reportsExampleToggle.MinHeight = 36;
+        _reportsExampleToggle.MinHeight = 48;
         _reportsExampleToggle.Click += (_, _) => SetQualityReportsExampleExpanded(!_reportsExampleExpanded);
         AutomationProperties.SetAutomationId(_reportsExampleToggle, "ConnectionReports.ToggleExample");
 
@@ -595,6 +604,9 @@ public partial class AndroidApp
     {
         if (_reportsTitleText is not null) _reportsTitleText.Text = Localization.ReportsTitle;
         if (_reportsIntroText is not null) _reportsIntroText.Text = Localization.ReportsIntro;
+        if (_reportsScopeHeading != null) _reportsScopeHeading.Text = Strings.ReportDataHeading;
+        if (_reportsNetworkHeading != null) _reportsNetworkHeading.Text = Strings.ReportIpHeading;
+        if (_reportsStopHeading != null) _reportsStopHeading.Text = Strings.ReportStopHeading;
         if (_reportsScopeText is not null) _reportsScopeText.Text = Localization.ReportsScope;
         if (_reportsNetworkText is not null) _reportsNetworkText.Text = Localization.ReportsNetwork;
         if (_reportsStopText is not null) _reportsStopText.Text = Localization.ReportsStop;

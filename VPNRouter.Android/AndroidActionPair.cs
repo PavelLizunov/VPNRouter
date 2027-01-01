@@ -7,6 +7,36 @@ namespace VPNRouter.Android;
 
 internal static class AndroidActionLayout
 {
+    // Keep unsent text (including a deliberate empty edit) only for the same document.
+    // No disk or clipboard copy. A replacement must wait for the new selection to be loaded.
+    internal static bool RestoreEditor(TextBox? previous, TextBox? next, bool sameSource)
+    {
+        if (!sameSource || previous == null || next == null) return false;
+        next.Text = previous.Text;
+        next.CaretIndex = previous.CaretIndex;
+        next.SelectionStart = previous.SelectionStart;
+        next.SelectionEnd = previous.SelectionEnd;
+        return true;
+    }
+
+    // Let the control handle pointer release, capture loss and Space. A press on a scrolling
+    // card must not toggle a setting before Android recognizes the drag.
+    internal static ToggleButton Setting(ToggleButton toggle, TextBlock title, TextBlock hint)
+    {
+        title.TextWrapping = hint.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        toggle.Content = new StackPanel { Spacing = 2, Children = { title, hint } };
+        toggle.MinHeight = 48;
+        toggle.HorizontalAlignment = HorizontalAlignment.Stretch;
+        toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        toggle.VerticalContentAlignment = VerticalAlignment.Center;
+        toggle.VerticalAlignment = VerticalAlignment.Stretch;
+        toggle.Padding = new Thickness(10, 8);
+        toggle.Margin = default;
+        Avalonia.Automation.AutomationProperties.SetLabeledBy(toggle, title);
+        Avalonia.Automation.AutomationProperties.SetHelpText(toggle, hint.Text ?? "");
+        return toggle;
+    }
+
     internal static WrapPanel Wrap(double gap, Thickness margin, params Control[] actions)
     {
         var panel = new WrapPanel { ItemSpacing = gap, LineSpacing = gap, Margin = margin };

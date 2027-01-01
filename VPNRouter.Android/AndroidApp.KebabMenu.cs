@@ -60,7 +60,7 @@ public partial class AndroidApp
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
             VerticalContentAlignment = VerticalAlignment.Center,
-            MinHeight = 44,
+            MinHeight = 48,
             Padding = new Thickness(12, 8),
             FontSize = UiScale.Fs(11),
             Background = Brushes.Transparent,

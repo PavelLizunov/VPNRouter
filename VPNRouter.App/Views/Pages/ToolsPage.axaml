@@ -12,12 +12,14 @@
 
     <Grid RowDefinitions="Auto,*">
 
-        <ListBox Grid.Row="0" Classes="hk-segs"
+        <ListBox Grid.Row="0" Name="ToolTabs" Classes="hk-segs"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Disabled"
                  SelectedIndex="{Binding SelectedToolIndex}"
                  Margin="16,10,16,0">
             <ListBox.ItemsPanel>
                 <ItemsPanelTemplate>
-                    <UniformGrid Rows="1"/>
+                    <ctrl:TabRows ItemSpacing="2" LineSpacing="4"/>
                 </ItemsPanelTemplate>
             </ListBox.ItemsPanel>
             <ListBoxItem Content="{Binding LblToolZapret}"

@@ -22,6 +22,7 @@ public partial class AndroidApp
     private IconLabel? _homeSearchToggleLabel;
     private StackPanel? _homeSearchPanel;
     private TextBox? _homeServerSearch;
+    private Button? _homeClearSearch;
     private TextBlock? _homeSearchLabel;
     private TextBlock? _homePickerSelection;
     private AndroidServerPickerList? _homeServerList;
@@ -46,7 +47,19 @@ public partial class AndroidApp
         _homeSearchToggle.Classes.Add("home-picker-search");
         Grid.SetColumn(_homeSearchToggle, 1);
         _homeSearchLabel = PickerText(string.Empty, 9, "TextSecondaryBrush", strong: true);
-        _homeServerSearch = new TextBox { MinHeight = HomePickerTouchTarget, FontSize = UiScale.Fs(10) };
+        _homeClearSearch = HomeGhostButton(string.Empty);
+        _homeClearSearch.IsVisible = false;
+        _homeClearSearch.Content = IconContent(UiIcons.X, 18);
+        _homeClearSearch.Click += (_, _) =>
+        {
+            _homeServerSearch!.Text = string.Empty;
+            _homeServerSearch.Focus();
+        };
+        _homeServerSearch = new TextBox
+        {
+            MinHeight = HomePickerTouchTarget, FontSize = UiScale.Fs(10),
+            VerticalContentAlignment = VerticalAlignment.Center, InnerRightContent = _homeClearSearch
+        };
         _homeServerSearch.TextChanged += (_, _) => RebuildHomeServerList();
         _homeSearchPanel = new StackPanel { IsVisible = false, Spacing = 6, Children = { _homeSearchLabel, _homeServerSearch } };
         _homeSearchToggle.Click += (_, _) =>
@@ -93,6 +106,7 @@ public partial class AndroidApp
         _homeSearchLabel!.Text = Strings.SmpSearchLabel;
         _homeServerSearch!.PlaceholderText = Strings.SmpSearchHint;
         AutomationProperties.SetName(_homeServerSearch, Strings.SmpSearchLabel);
+        AutomationProperties.SetName(_homeClearSearch!, Strings.SmpClearSearch);
         _homeManageSubscriptions!.Content = Strings.AndroidHomeManageSubscriptions;
     }
 
@@ -103,6 +117,7 @@ public partial class AndroidApp
         _homeSearchPanel!.IsVisible = _homePickerOpen && _homeSearchToggle.IsVisible && _homeSearchToggle.IsChecked == true;
         var query = _homeSearchPanel.IsVisible ? _homeServerSearch!.Text?.Trim() ?? string.Empty : string.Empty;
         var filtering = query.Length > 0;
+        _homeClearSearch!.IsVisible = _homeSearchPanel.IsVisible && _homeServerSearch!.Text is { Length: > 0 };
         if (filtering) CancelAutoPick(home: true);
         RefreshAutoPickRow(_homeAutoPick, home: true, !filtering && _homeSourceButton?.IsVisible == true &&
             sources.Rows.Any(choice => SubscriptionServerPreference.CanAutoSelect(choice.Row)));
@@ -165,7 +180,10 @@ public partial class AndroidApp
             Width = UiScale.Ic(24), Height = UiScale.Ic(18), VerticalAlignment = VerticalAlignment.Center,
             Children = { flag is null ? HomePickerDisc(ProtocolGroups.Of(server), 18) : new Image { Source = flag, Stretch = Stretch.Uniform } },
         };
-        var probe = BuildHomePickerProbe(server);
+        var key = AndroidStorage.BuildServerKey(server);
+        _homeProbeResults.TryGetValue(key, out var result);
+        var probe = BuildProbeBadge(result, _srvTestingKeys.Contains(key) || _subsAggTestingKeys.Contains(key),
+            compact: true, out var probeName);
         Grid.SetColumn(emblem, 1);
         Grid.SetColumn(title, 2);
         Grid.SetColumn(probe, 3);
@@ -187,8 +205,8 @@ public partial class AndroidApp
             button.BindToken(Button.BorderBrushProperty, "AccentBorderBrush");
         }
         AutomationProperties.SetName(button, isSelected
-            ? $"{name.Text} · {subtitle} · {Strings.SmpPickerRowSelected}"
-            : $"{name.Text} · {subtitle}");
+            ? $"{name.Text} · {subtitle} · {Strings.SmpPickerRowSelected} · {probeName}"
+            : $"{name.Text} · {subtitle} · {probeName}");
         button.Click += (_, _) =>
         {
             if (!ApplyServerSelection(choice.Feed, server)) return;
@@ -223,13 +241,12 @@ public partial class AndroidApp
         }.BindToken(Border.BackgroundProperty, prefix + "BgBrush");
     }
 
-    private Border BuildHomePickerProbe(VlessServerEntry server)
+    private static Border BuildProbeBadge(AndroidStorage.ServerTestResultDto? result, bool testing,
+        bool compact, out string description)
     {
-        var key = AndroidStorage.BuildServerKey(server);
-        _homeProbeResults.TryGetValue(key, out var result);
-        var testing = _srvTestingKeys.Contains(key);
-        var (display, _) = ResolveLatencyDisplay(result, testing);
         var status = testing || result is null ? ServerProbeStatus.Unknown : (ServerProbeStatus)result.Status;
+        var display = testing ? "…" : Strings.ProbeLabel(status, result?.LatencyMs ?? 0, result?.Error);
+        description = testing ? Strings.AndroidProbeRunning : Strings.ProbeExplanation(status, result?.LatencyMs ?? 0, result?.Error);
         (string? Background, string Foreground) appearance = status switch
         {
             ServerProbeStatus.Ok => ("SuccessBgBrush", "PillFastFgBrush"),
@@ -237,22 +254,21 @@ public partial class AndroidApp
             ServerProbeStatus.Unreachable or ServerProbeStatus.Timeout or ServerProbeStatus.TlsFailed => ("DangerBgBrush", "PillDangerFgBrush"),
             _ => (null, "PillNeutralFgBrush"),
         };
-        if (!testing && result?.Error == TcpTlsProbe.UdpNoReplyNote)
-        {
-            display = "UDP ?";
+        if (status is ServerProbeStatus.Ok or ServerProbeStatus.Slow && result?.Error == TcpTlsProbe.UdpNoReplyNote)
             appearance = ("WarningBgBrush", "PillSlowFgBrush");
-        }
-        var text = PickerText(display, 8, appearance.Foreground, strong: true);
+        var text = PickerText(display, compact ? 9 : 10, appearance.Foreground, strong: true);
         text.FontFamily = new FontFamily("monospace");
         text.TextAlignment = TextAlignment.Center;
         var badge = new Border
         {
-            MinWidth = appearance.Background is null ? 0 : 42,
-            Padding = appearance.Background is null ? new Thickness(2, 1) : new Thickness(7, 2),
+            MinWidth = compact ? (appearance.Background is null ? 0 : 42) : 54,
+            Padding = appearance.Background is null ? new Thickness(2, 1) : new Thickness(6, 3),
             VerticalAlignment = VerticalAlignment.Center,
             Child = text,
         }.BindToken(Border.CornerRadiusProperty, "RadiusPill");
         if (appearance.Background is { } background) badge.BindToken(Border.BackgroundProperty, background);
+        ToolTip.SetTip(badge, description);
+        AutomationProperties.SetName(badge, description);
         return badge;
     }
 

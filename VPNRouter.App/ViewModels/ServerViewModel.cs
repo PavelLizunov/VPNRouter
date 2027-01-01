@@ -47,7 +47,7 @@ public partial class ServerViewModel : ViewModelBase
     private bool _hasUdpSibling;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PingDisplay))]
+    [NotifyPropertyChangedFor(nameof(PingDisplay), nameof(PingDescription))]
     [NotifyPropertyChangedFor(nameof(StatusDot))]
     [NotifyPropertyChangedFor(nameof(StatusDotBrush))]
     [NotifyPropertyChangedFor(nameof(HasTestResult))]
@@ -68,14 +68,14 @@ public partial class ServerViewModel : ViewModelBase
     public bool IsPingBad => TestStatus is ServerProbeStatus.TlsFailed or ServerProbeStatus.Unreachable or ServerProbeStatus.Timeout;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(PingDisplay))]
+    [NotifyPropertyChangedFor(nameof(PingDisplay), nameof(PingDescription))]
     private int _pingMs;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPingUnverified))]
     [NotifyPropertyChangedFor(nameof(IsPingGood))]
     [NotifyPropertyChangedFor(nameof(IsPingSlow))]
-    [NotifyPropertyChangedFor(nameof(PingDisplay))]
+    [NotifyPropertyChangedFor(nameof(PingDisplay), nameof(PingDescription))]
     private string? _testError;
 
     [ObservableProperty]
@@ -92,15 +92,8 @@ public partial class ServerViewModel : ViewModelBase
 
     public bool HasTestResult => TestStatus != ServerProbeStatus.Unknown;
 
-    public string PingDisplay => IsPingUnverified ? "UDP ?" : TestStatus switch
-    {
-        ServerProbeStatus.Unknown                          => "—",
-        ServerProbeStatus.SkippedNotApplicable             => "—",
-        ServerProbeStatus.Unreachable or ServerProbeStatus.Timeout => "×",
-        ServerProbeStatus.TlsFailed                        => "TLS ×",
-        ServerProbeStatus.Implausible                      => "<5 ms",
-        _                                                  => PingMs > 0 ? $"{PingMs} ms" : "—"
-    };
+    public string PingDisplay => CoreStrings.ProbeLabel(TestStatus, PingMs, TestError);
+    public string PingDescription => CoreStrings.ProbeExplanation(TestStatus, PingMs, TestError);
 
     public string StatusDot => IsTesting ? "…" : TestStatus switch
     {
@@ -155,6 +148,9 @@ public partial class ServerViewModel : ViewModelBase
 
     public void NotifyLocalizationChanged()
     {
+        OnPropertyChanged(nameof(PingDisplay));
+        OnPropertyChanged(nameof(PingDescription));
+        OnPropertyChanged(nameof(DeepDisplay));
         OnPropertyChanged(nameof(ProtocolUseCase));
         OnPropertyChanged(nameof(ProtocolUseCaseTooltip));
         OnPropertyChanged(nameof(HealthVerdictText));
@@ -197,14 +193,16 @@ public partial class ServerViewModel : ViewModelBase
             if (rec != null)
                 sb.Append('\n').Append(CoreStrings.HealthCheckedAgo(DateTimeOffset.UtcNow - rec.RecordedAt));
             if (!string.IsNullOrEmpty(DeepError)) sb.Append('\n').Append(DeepError);
-            if (!string.IsNullOrEmpty(TestError)) sb.Append('\n').Append(TestError);
+            if (HasTestResult) sb.Append('\n').Append(PingDescription);
             return sb.ToString();
         }
     }
 
     private void RecomputeHealthVerdict()
     {
-        var quick = ServerHealthPhaseMapper.FromQuickProbe(TestStatus);
+        // A UDP probe says nothing about whether the TCP port is open.
+        var quick = ServerHealthPhaseMapper.FromQuickProbe(IsPingUnverified ||
+            ProtocolKey.Trim() is "hysteria2" or "hy2" or "tuic" ? ServerProbeStatus.Unknown : TestStatus);
         HealthVerdict = ServerHealthClassifier
             .Classify(ServerHealthPhaseMapper.Merge(quick, _deepPhases))
             .Verdict;
@@ -325,7 +323,7 @@ public partial class ServerViewModel : ViewModelBase
             if (IsDeepVerified)
             {
                 if (BandwidthMbps > 0) return $"✓ {BandwidthMbps}M";
-                if (HttpLatencyMs > 0) return $"✓ {HttpLatencyMs}ms";
+                if (HttpLatencyMs > 0) return $"✓ {HttpLatencyMs} {CoreStrings.FcMsUnit}";
                 return "✓";
             }
             return "—";
@@ -405,9 +403,30 @@ public partial class ServerViewModel : ViewModelBase
         catch { return null; }
     }
 
-    public VlessServerEntry ToEntry()
+    public VlessServerEntry ToEntry() => WriteFields(_originalEntry ?? new VlessServerEntry());
+
+    // A provisional save must not mutate a live row or turn display defaults into
+    // explicit TLS settings. Include any separate, programmatically entered values.
+    internal VlessServerEntry SnapshotEntry()
     {
-        var entry = _originalEntry ?? new VlessServerEntry();
+        var source = _originalEntry;
+        if (Name == source.Name && Server == source.Server && Port == source.Port &&
+            Uuid == source.Uuid && Flow == source.Flow && Security == source.Security)
+        {
+            var reality = string.Equals(Security, "reality", StringComparison.OrdinalIgnoreCase);
+            if (reality && source.Reality is { } config)
+            {
+                if (ServerName == (config.ServerName ?? "yahoo.com") && Fingerprint == (config.Fingerprint ?? "firefox") &&
+                    PublicKey == (config.PublicKey ?? "") && ShortId == (config.ShortId ?? "")) return source;
+            }
+            else if (!string.Equals(Security, "tls", StringComparison.OrdinalIgnoreCase) ||
+                     ServerName == (source.Tls?.ServerName ?? source.Server)) return source;
+        }
+        return WriteFields(SettingsCloner.CloneVlessServerEntry(source));
+    }
+
+    private VlessServerEntry WriteFields(VlessServerEntry entry)
+    {
 
         entry.Name = Name;
         entry.Server = Server;

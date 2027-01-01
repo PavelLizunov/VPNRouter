@@ -11,9 +11,26 @@ public partial class SubscriptionViewModel : ObservableObject
 
     public string Id => _entry.Id;
 
-    [ObservableProperty] private string _name;
-    [ObservableProperty] private string _url;
-    [ObservableProperty] private bool _enabled;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayName), nameof(ShowSourceHost))]
+    private string _name;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SourceHost))]
+    [NotifyPropertyChangedFor(nameof(CanRefresh))]
+    [NotifyPropertyChangedFor(nameof(DisplayName), nameof(ShowSourceHost))]
+    private string _url;
+    // The full address can contain credentials. It belongs in the explicit editor only.
+    public string SourceHost => Uri.TryCreate(Url, UriKind.Absolute, out var address) &&
+        address.Scheme is "http" or "https" ? address.Host : string.Empty;
+    public string DisplayName => !string.IsNullOrWhiteSpace(Name) && Name != Url &&
+        !Name.Contains("://", StringComparison.Ordinal) ? Name :
+        SourceHost is { Length: > 0 } host ? host : VPNRouter.Core.Localization.Strings.SmpKindSubscription;
+    public bool ShowSourceHost => SourceHost.Length != 0 &&
+        !string.Equals(DisplayName.Trim(), SourceHost, StringComparison.OrdinalIgnoreCase);
+    public bool CanRefresh => Enabled && !string.IsNullOrWhiteSpace(Url);
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRefresh))]
+    private bool _enabled;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LastRefreshedDisplay))]
     [NotifyPropertyChangedFor(nameof(HasLastRefreshed))]

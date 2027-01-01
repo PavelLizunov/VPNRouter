@@ -162,12 +162,18 @@ public static class AndroidStorage
         return raw;
     });
 
-    internal static bool ClearCustomProfile()
+    internal static (string? Json, string? Revision) CustomEditorSource() =>
+        WithCommandPreferences(prefs => (prefs.GetString(KeyCustomConfigJson, null),
+            prefs.GetString(AndroidSubscriptionRefresh.ImportRevision, null)));
+
+    internal static bool ClearCustomProfile((string? Json, string? Revision) expected)
     {
         try
         {
             return WithCommandPreferences(prefs =>
             {
+                if (prefs.GetString(KeyCustomConfigJson, null) != expected.Json ||
+                    prefs.GetString(AndroidSubscriptionRefresh.ImportRevision, null) != expected.Revision) return false;
                 CommitUserEdit(prefs, AndroidSubscriptionRefresh.ClearCustomProfile(
                     _customPreparation, key => prefs.GetString(key, null)));
                 _customPreparation = null;
@@ -560,9 +566,11 @@ public static class AndroidStorage
             return true;
         });
 
-    internal static void SaveCustomProfile(string raw) =>
+    internal static bool SaveCustomProfile(string raw, (string? Json, string? Revision) expected) =>
         WithCommandPreferences(prefs =>
         {
+            if (prefs.GetString(KeyCustomConfigJson, null) != expected.Json ||
+                prefs.GetString(AndroidSubscriptionRefresh.ImportRevision, null) != expected.Revision) return false;
             AndroidSubscriptionRefresh.SaveCustomProfile(raw, key => prefs.GetString(key, null),
                 changes => CommitUserEdit(prefs, changes), JsonOptions);
             return true;
@@ -764,15 +772,27 @@ public static class AndroidStorage
     }
 
     internal static AndroidAppPickerDraft ReadAppPickerDraft() => WithCommandPreferences(_ =>
-        new AndroidAppPickerDraft(GetPerAppMode(), GetPerAppLastMode(), GetPerAppPackages()));
+        new AndroidAppPickerDraft(GetPerAppMode(), GetPerAppLastMode(), GetPerAppPackages(), SubscriptionImportRevision));
 
-    public static bool SavePerAppSelection(string mode, IEnumerable<string> packages, bool rememberPickerMode = false)
+    internal static bool IsCurrentPickerDraft(AndroidAppPickerDraft draft) => WithCommandPreferences(prefs =>
+        draft.MatchesSaved(GetPerAppMode(), GetPerAppPackages(), prefs.GetString(AndroidSubscriptionRefresh.ImportRevision, null)));
+
+    internal static bool SavePickerDraft(AndroidAppPickerDraft draft) =>
+        SavePerAppSelectionCore(draft.Mode, draft.Packages, true, draft);
+
+    public static bool SavePerAppSelection(string mode, IEnumerable<string> packages, bool rememberPickerMode = false) =>
+        SavePerAppSelectionCore(mode, packages, rememberPickerMode, null);
+
+    private static bool SavePerAppSelectionCore(string mode, IEnumerable<string> packages, bool rememberPickerMode,
+        AndroidAppPickerDraft? expected)
     {
         try
         {
             var json = JsonSerializer.Serialize(new List<string>(packages), JsonOptions);
             return WithCommandPreferences(prefs =>
             {
+                if (expected != null && !expected.MatchesSaved(GetPerAppMode(), GetPerAppPackages(),
+                    prefs.GetString(AndroidSubscriptionRefresh.ImportRevision, null))) return false;
                 using var editor = prefs.Edit();
                 using var revert = prefs.Edit();
                 if (editor == null || revert == null) return false;
@@ -932,7 +952,7 @@ public static class AndroidStorage
 
     public static string GetUpdateChannel() =>
         ValidateOrDefault(KeyUpdateChannel, GetString(KeyUpdateChannel), AllowedUpdateChannels, "stable");
-    public static bool SetUpdateChannel(string value) => SetString(KeyUpdateChannel, value);
+    public static bool SetUpdateChannel(string value) => CommitSetting(KeyUpdateChannel, value);
 
     public static bool GetAutostartVpn() => GetBool(KeyAutostartVpn, defaultValue: false);
     public static bool SetAutostartVpn(bool value) => SetBool(KeyAutostartVpn, value);
@@ -1023,14 +1043,25 @@ public static class AndroidStorage
         return new List<CustomCategory>();
     }
 
-    public static bool SetCustomCategories(IEnumerable<CustomCategory>? cats)
+    internal static bool SaveCategoryEdit(IReadOnlyList<CustomCategory> expected,
+        IReadOnlyList<CustomCategory> next, string active, string? revision)
     {
         try
         {
-            if (cats is null) return SetString(KeyCustomCategoriesJson, null);
-            var list = new List<CustomCategory>(cats);
-            var json = JsonSerializer.Serialize(list, JsonOptions);
-            return SetString(KeyCustomCategoriesJson, json);
+            return WithCommandPreferences(prefs =>
+            {
+                if (prefs.GetString(AndroidSubscriptionRefresh.ImportRevision, null) != revision) return false;
+                var json = prefs.GetString(KeyCustomCategoriesJson, null);
+                var current = string.IsNullOrWhiteSpace(json) ? new List<CustomCategory>() :
+                    JsonSerializer.Deserialize<List<CustomCategory>>(json, JsonOptions);
+                if (!AndroidPickerCategories.Same(current, expected)) return false;
+                CommitUserEdit(prefs, new Dictionary<string, string?>
+                {
+                    [KeyCustomCategoriesJson] = JsonSerializer.Serialize(next.ToList(), JsonOptions),
+                    [KeyApplicationsActiveCategory] = active,
+                });
+                return true;
+            });
         }
         catch
         {

@@ -6,11 +6,13 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using VPNRouter.App.Localization;
 using VPNRouter.App.ViewModels;
+using VPNRouter.Core.Services;
 
 namespace VPNRouter.App.Views.Pages;
 
@@ -34,6 +36,15 @@ public partial class ApplicationsPage : UserControl
     public ApplicationsPage()
     {
         InitializeComponent();
+        AppGroupEditor.SizeChanged += (_, e) =>
+            AppEntryViewport.MaxHeight = Math.Max(60, Math.Min(e.NewSize.Height * 0.56, e.NewSize.Height - 116));
+        CustomAppInput.TextChanging += (_, _) =>
+        {
+            AddCustomAppButton.IsEnabled = !string.IsNullOrWhiteSpace(CustomAppInput.Text);
+            AppPickerError.IsVisible = false;
+        };
+        AddCustomAppButton.IsEnabled = !string.IsNullOrWhiteSpace(CustomAppInput.Text);
+
         AttachedToVisualTree += (_, _) => Bind(DataContext as MainWindowViewModel);
         DetachedFromVisualTree += (_, _) => Bind(null);
         DataContextChanged += (_, _) =>
@@ -46,6 +57,7 @@ public partial class ApplicationsPage : UserControl
     private void Bind(MainWindowViewModel? vm)
     {
         if (ReferenceEquals(_subscribedVm, vm)) return;
+        InvalidatePickers();
         if (_subscribedVm != null)
         {
             _subscribedVm.PropertyChanged -= OnVmPropertyChanged;
@@ -62,6 +74,11 @@ public partial class ApplicationsPage : UserControl
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(MainWindowViewModel.SelectedActiveAppGroup) or
+            nameof(MainWindowViewModel.IsSplitTunnel) or nameof(MainWindowViewModel.IsApplying) or
+            nameof(MainWindowViewModel.IsAppsTabSelected) or nameof(MainWindowViewModel.IsSimpleMode) or
+            nameof(MainWindowViewModel.AppsListEditorMode)) InvalidatePickers();
+
         if (e.PropertyName == nameof(MainWindowViewModel.IsRussian) ||
             e.PropertyName == nameof(MainWindowViewModel.L_AddCustomAppBtn) ||
             e.PropertyName == nameof(MainWindowViewModel.L_AddAppHint))
@@ -86,70 +103,85 @@ public partial class ApplicationsPage : UserControl
         Avalonia.Automation.AutomationProperties.SetName(button, text);
     }
 
+    private int _pickerRevision;
+    private int _processRevision;
+    private List<string>? _processes;
+    internal Func<Task<List<string>>> QueryRunningProcesses { get; set; } = ReadProcessNamesAsync;
+
+    private void InvalidatePickers()
+    {
+        ++_pickerRevision;
+        _processes = null;
+        RunningProcessesButton.Flyout?.Hide();
+        AppPickerError.IsVisible = false;
+    }
+
+    private bool CanEdit(int revision) => revision == _pickerRevision &&
+        _subscribedVm is { IsSplitTunnel: true, IsApplying: false, SelectedActiveAppGroup: not null } &&
+        this.IsAttachedToVisualTree() && IsEffectivelyVisible;
+
+    private void OnAppInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || !AddCustomAppButton.IsEffectivelyEnabled) return;
+        e.Handled = true;
+        OnAddTypedApp(sender, e);
+    }
+
+    private void OnAddTypedApp(object? sender, RoutedEventArgs e)
+    {
+        if (TryAddProcess(CustomAppInput.Text))
+            CustomAppInput.Text = string.Empty;
+    }
+
+    private bool TryAddProcess(string? name)
+    {
+        if (!CanEdit(_pickerRevision)) return false;
+        var normalized = RoutingAppListEditor.NormalizeManualProcessName(name, OperatingSystem.IsWindows());
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            AppPickerError.Text = Strings.AppInvalidName;
+            AppPickerError.IsVisible = true;
+            AppPickerError.BringIntoView();
+            return false;
+        }
+        AppPickerError.IsVisible = false;
+        _subscribedVm!.AddCustomAppCommand.Execute(name);
+        return true;
+    }
+
     private async void OnBrowseExeClicked(object? sender, RoutedEventArgs e)
     {
         var topLevel = TopLevel.GetTopLevel(this);
         if (topLevel?.StorageProvider == null) return;
-
-        var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        var revision = ++_pickerRevision;
+        AppPickerError.IsVisible = false;
+        try
         {
-            Title = Strings.SelectExecutableDialogTitle,
-            AllowMultiple = false,
-            FileTypeFilter = new[]
+            var files = await topLevel.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                new FilePickerFileType(Strings.ExecutableFileFilter)
-                {
-                    Patterns = new[] { "*.exe", "*.app" }
-                },
-                new FilePickerFileType(Strings.AllFilesFilter)
-                {
-                    Patterns = new[] { "*" }
-                }
-            }
-        });
-
-        if (files.Count > 0)
+                Title = Strings.SelectExecutableDialogTitle,
+                AllowMultiple = false,
+                FileTypeFilter = OperatingSystem.IsWindows()
+                    ? [new FilePickerFileType(Strings.ExecutableFileFilter) { Patterns = ["*.exe"] }, FilePickerFileTypes.All]
+                    : [FilePickerFileTypes.All]
+            });
+            if (files.Count == 0 || !CanEdit(revision)) return;
+            var name = Path.GetFileName(files[0].TryGetLocalPath() ?? files[0].Path.LocalPath);
+            if (!string.IsNullOrWhiteSpace(name)) TryAddProcess(name);
+        }
+        catch (OperationCanceledException) { }
+        catch
         {
-            var localPath = files[0].TryGetLocalPath() ?? files[0].Path.LocalPath;
-            if (string.IsNullOrWhiteSpace(localPath)) return;
-
-            var procName = Path.GetFileName(localPath);
-            if (!string.IsNullOrWhiteSpace(procName))
-            {
-                var input = this.FindControl<TextBox>("CustomAppInput");
-                if (input != null) input.Text = procName;
-
-                if (DataContext is MainWindowViewModel vm)
-                {
-                    vm.AddCustomAppCommand.Execute(procName);
-                }
-            }
+            if (!CanEdit(revision)) return;
+            AppPickerError.Text = Strings.AppPickFailure;
+            AppPickerError.IsVisible = true;
         }
     }
 
-    private async void OnSelectRunningProcessClicked(object? sender, RoutedEventArgs e)
-    {
-        var btn = sender as Button ?? this.FindControl<Button>("RunningProcessesButton");
-        var flyout = btn?.Flyout as MenuFlyout;
-        if (btn == null || flyout == null) return;
-
-        var items = flyout.Items;
-        items.Clear();
-        items.Add(new MenuItem { Header = Strings.LoadingProcesses, IsEnabled = false });
-
-        var procNames = await Task.Run(() =>
+    private static Task<List<string>> ReadProcessNamesAsync() =>
+        Task.Run(() =>
         {
-            Process[] procs;
-            try
-            {
-                procs = Process.GetProcesses();
-            }
-            catch
-            {
-                return new List<string>();
-            }
-
-            return procs
+            return Process.GetProcesses()
                 .Select(p =>
                 {
                     try
@@ -180,30 +212,83 @@ public partial class ApplicationsPage : UserControl
                 .ToList();
         });
 
-        items.Clear();
-        if (procNames.Count == 0)
+    private async void OnProcessPickerOpened(object? sender, EventArgs e)
+    {
+        var revision = _processRevision = ++_pickerRevision;
+        _processes = null;
+        ProcessMatches.ItemsSource = null;
+        ProcessMatches.IsVisible = false;
+        ProcessPickerStatus.IsVisible = true;
+        ProcessPickerStatus.Text = Strings.LoadingProcesses;
+        ProcessScope.Text = Strings.AppProcessScope;
+        AddProcess.Content = Strings.BtnAdd;
+        ProcessQuery.PlaceholderText = Strings.AppProcessSearch;
+        Avalonia.Automation.AutomationProperties.SetName(ProcessQuery, Strings.AppProcessSearch);
+        ProcessQuery.Text = string.Empty;
+        ProcessQuery.Focus();
+        try
         {
-            items.Add(new MenuItem { Header = Strings.NoRunningProcessesFound, IsEnabled = false });
+            var names = await QueryRunningProcesses();
+            if (!CanEdit(revision)) return;
+            _processes = names;
+            FilterProcesses();
         }
-        else
+        catch
         {
-            foreach (var name in procNames)
-            {
-                var menuItem = new MenuItem { Header = name };
-                menuItem.Click += (_, _) =>
-                {
-                    var input = this.FindControl<TextBox>("CustomAppInput");
-                    if (input != null) input.Text = name;
-
-                    if (DataContext is MainWindowViewModel vm)
-                    {
-                        vm.AddCustomAppCommand.Execute(name);
-                    }
-                };
-                items.Add(menuItem);
-            }
+            if (CanEdit(revision)) ProcessPickerStatus.Text = Strings.AppPickFailure;
         }
+    }
 
-        flyout.ShowAt(btn);
+    private void OnProcessPickerClosed(object? sender, EventArgs e)
+    {
+        _pickerRevision++;
+        _processes = null;
+        ProcessMatches.ItemsSource = null;
+        ProcessQuery.Text = string.Empty;
+    }
+
+    private void OnProcessQueryChanged(object? sender, TextChangedEventArgs e) => FilterProcesses();
+
+    private void FilterProcesses()
+    {
+        if (_processes == null) return;
+        var query = ProcessQuery.Text?.Trim() ?? string.Empty;
+        var matches = _processes.Where(name => name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+        ProcessMatches.ItemsSource = matches;
+        ProcessMatches.SelectedIndex = matches.Count == 1 ? 0 : -1;
+        ProcessMatches.IsVisible = matches.Count != 0;
+        ProcessPickerStatus.IsVisible = matches.Count == 0;
+        ProcessPickerStatus.Text = _processes.Count == 0 ? Strings.NoRunningProcessesFound : Strings.AppProcessNoMatch;
+    }
+
+    private void OnProcessPickerKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Down && ProcessQuery.IsFocused && ProcessMatches.IsVisible)
+        {
+            ProcessMatches.SelectedIndex = 0;
+            ProcessMatches.Focus();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter && ProcessMatches.SelectedItem != null)
+        {
+            e.Handled = true;
+            CommitProcess();
+        }
+    }
+
+    private void AddSelectedProcess(object? sender, RoutedEventArgs e) => CommitProcess();
+
+    private void ProcessDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is Control source && source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { } item &&
+            item.DataContext == ProcessMatches.SelectedItem) CommitProcess();
+    }
+
+    private void CommitProcess()
+    {
+        if (_processes == null || !CanEdit(_processRevision) || ProcessMatches.SelectedItem is not string name ||
+            !name.Contains(ProcessQuery.Text?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase)) return;
+        RunningProcessesButton.Flyout?.Hide();
+        TryAddProcess(name);
     }
 }

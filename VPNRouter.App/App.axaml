@@ -105,7 +105,8 @@
             <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
         </Style>
-        <Style Selector="Button.outline:disabled /template/ ContentPresenter#PART_ContentPresenter,
+        <Style Selector="Button.solid:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                         Button.outline:disabled /template/ ContentPresenter#PART_ContentPresenter,
                          ToggleButton.outline:disabled /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>

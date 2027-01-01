@@ -241,7 +241,10 @@ public partial class MainWindowViewModel
     private bool _discordHostsInstalled = false;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LblZapretEditionBadge))]
+    [NotifyPropertyChangedFor(nameof(ToolPackageStatus))]
+    [NotifyPropertyChangedFor(nameof(LblUpdateZapret))]
     private string _zapretVersionText = "";
+    public string ToolPackageStatus => Core.Localization.Strings.ToolVersionLabel("Zapret 1", ZapretVersionText);
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsZapretMagicButtonEnabled))]
     [NotifyPropertyChangedFor(nameof(IsZapretConflictActionEnabled))]
@@ -399,12 +402,8 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void DismissZapretAvBlockToast() => ZapretAvBlockToast = string.Empty;
 
-    partial void OnAutostartZapretChanged(bool value)
-    {
-        if (_isLoadingUI) return;
-        try { SaveSettings(); }
-        catch (Exception ex) { _logger.Warning(ex, "[VM] Auto-save on AutostartZapret change failed"); }
-    }
+    partial void OnAutostartZapretChanged(bool value) => SaveSwitch(value, a => a.AutostartZapret,
+        (a, v) => a.AutostartZapret = v, () => AutostartZapret, v => AutostartZapret = v, affectsTunnel: false);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsZapretStatusSection))]
@@ -431,8 +430,8 @@ public partial class MainWindowViewModel
 #endif
 
     public string LblFlowsealHosts => IsRussian
-        ? (FlowsealHostsInstalled ? "Убрать Flowseal hosts" : "Добавить Flowseal hosts")
-        : (FlowsealHostsInstalled ? "Remove Flowseal hosts" : "Add Flowseal hosts");
+        ? (FlowsealHostsInstalled ? "Убрать записи Flowseal" : "Добавить записи Flowseal")
+        : (FlowsealHostsInstalled ? "Remove Flowseal entries" : "Add Flowseal entries");
 
     public bool IsZapretToolSelected => SelectedToolIndex == 0;
     public bool IsZapret2ToolSelected => SelectedToolIndex == 1;

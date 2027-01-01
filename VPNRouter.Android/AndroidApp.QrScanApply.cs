@@ -12,90 +12,6 @@ namespace VPNRouter.Android;
 
 public partial class AndroidApp
 {
-    private async Task ApplyScannedTextAsync(string? scanned, string command)
-    {
-        if (!AndroidStorage.IsCurrentUiCommand(command) || string.IsNullOrWhiteSpace(scanned)) return;
-        var trimmed = scanned.Trim();
-        var lowered = trimmed.ToLowerInvariant();
-
-        if (AndroidSubscriptionRefresh.IsRetiredUri(trimmed))
-        {
-            ShowMenuFeedback(Localization.RetiredTransport);
-            return;
-        }
-
-        if (lowered.StartsWith("naive://") ||
-            lowered.StartsWith("naive+https://") ||
-            lowered.StartsWith("naive+quic://"))
-        {
-            ShowMenuFeedback(Localization.SmpQrNaiveUnsupportedAndroid);
-            return;
-        }
-
-        if (lowered.StartsWith("vless://") ||
-            lowered.StartsWith("vmess://") ||
-            lowered.StartsWith("hy2://") ||
-            lowered.StartsWith("hysteria2://") ||
-            lowered.StartsWith("tuic://") ||
-            lowered.StartsWith("ss://") ||
-            NativeTransportUriParser.HasScheme(trimmed))
-        {
-            ApplyScannedServerUri(trimmed, command);
-            return;
-        }
-
-        if (lowered.StartsWith("http://") || lowered.StartsWith("https://"))
-        {
-            await ApplyScannedSubscriptionUrlAsync(trimmed, command);
-            return;
-        }
-
-        ShowMenuFeedback(Localization.SmpQrUnsupportedScheme);
-    }
-
-    private void ApplyScannedServerUri(string uri, string command)
-    {
-        VlessServerEntry parsed;
-        try
-        {
-            parsed = ServerUriParser.Parse(uri);
-        }
-        catch (PlaceholderConfigException ex)
-        {
-            global::Android.Util.Log.Warn("VpnRouter.QrScan",
-                $"ApplyScannedServerUri: placeholder rejected — field={ex.OffendingField} value={ex.OffendingValue}");
-            ShowMenuFeedback(Localization.PlaceholderCredentialRejected);
-            return;
-        }
-        catch (Exception ex)
-        {
-            global::Android.Util.Log.Warn("VpnRouter.QrScan",
-                $"ApplyScannedServerUri: parse failed — {ex.GetType().Name}: {ex.Message}");
-            ShowMenuFeedback(Localization.SmpQrUnsupportedScheme);
-            return;
-        }
-
-        try
-        {
-            if (!AndroidStorage.SelectSingleServer(parsed, uri, command)) return;
-        }
-        catch (Exception)
-        {
-            ShowMenuFeedback(Localization.FcApplyFailed);
-            return;
-        }
-
-        RefreshConfigModeUiFromStorage();
-        ShowMenuFeedback(Localization.SmpQrConnecting);
-        CloseAdvancedShell();
-        UpdateConfigSummary();
-
-        Dispatcher.UIThread.Post(() =>
-        {
-            MainActivity.Instance?.RequestConnect(command);
-        }, DispatcherPriority.Background);
-    }
-
     // This download precedes RequestConnect and its consent gate. A second
     // tap on the same input must not supersede it and enqueue another fetch.
     private (string Url, string Command, bool FromInput)? _loadingSubscription;
@@ -108,15 +24,15 @@ public partial class AndroidApp
         _loadingSubscription is { } pending && WantsSubscription(pending.Command) &&
         AndroidStorage.IsCurrentUiCommand(pending.Command);
 
-    private async Task ApplyScannedSubscriptionUrlAsync(string url, string? reserved = null)
+    private async Task ConnectSubscriptionAsync(string url)
     {
         if (!AndroidSubscriptionRefresh.IsSubscriptionUrl(url))
         {
             ShowMenuFeedback(Strings.AndroidInvalidSubscriptionUrl);
             return;
         }
-        if (reserved == null && _loadingSubscription?.Url == url && LoadingSubscription) return;
-        var command = reserved ?? ReserveConnectCommand();
+        if (_loadingSubscription?.Url == url && LoadingSubscription) return;
+        var command = ReserveConnectCommand();
         if (command == null || !AndroidStorage.IsCurrentUiCommand(command)) return;
         if (AndroidStorage.HasRetiredSelection() && url == AndroidStorage.SavedServerInput())
         {
@@ -146,7 +62,7 @@ public partial class AndroidApp
                 return;
             }
             if (retryId != null) _boundServerInput = url;
-            _subs = AndroidStorage.GetSubscriptions();
+            ReloadSubscriptions();
             RebuildSubsList();
         }
 
@@ -200,7 +116,7 @@ public partial class AndroidApp
 
         Dispatcher.UIThread.Post(() =>
         {
-            MainActivity.Instance?.RequestConnect(command);
+            if (AndroidStorage.IsCurrentUiCommand(command)) MainActivity.Instance?.RequestConnect(command);
         }, DispatcherPriority.Background);
     }
 

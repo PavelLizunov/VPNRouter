@@ -173,15 +173,30 @@ public partial class App : Application
     {
         var menu = new NativeMenu();
 
-        var showItem = new NativeMenuItem(Localization.Strings.TraySettings);
+        var showItem = new NativeMenuItem(Localization.Strings.TrayShow);
         // BringToFront also restores a window the tray guard minimized to the taskbar.
         showItem.Click += (_, _) => VPNRouter.App.Services.WindowForegroundHelper.BringToFront(desktop.MainWindow);
 
         var connectItem = new NativeMenuItem(Localization.Strings.TrayStart);
-        connectItem.Click += (_, _) => _viewModel?.ToggleConnectionCommand.Execute(null);
+        connectItem.Click += (_, _) =>
+        {
+            if (_viewModel is not { CanToggleConnection: true } vm) return;
+            if (vm.NeedsInitialSetup)
+            {
+                if (!vm.IsSimpleMode) vm.SelectedTabIndex = 0;
+                Services.WindowForegroundHelper.BringToFront(desktop.MainWindow);
+                return;
+            }
+            if (vm.ToggleConnectionCommand.CanExecute(null)) vm.ToggleConnectionCommand.Execute(null);
+        };
 
         var quitItem = new NativeMenuItem(Localization.Strings.TrayExit);
-        quitItem.Click += (_, _) => _viewModel?.QuitCommand.Execute(null);
+        quitItem.Click += (_, _) =>
+        {
+            _viewModel?.QuitCommand.Execute(null);
+            if (_viewModel is { IsShutdownPrepared: false })
+                Services.WindowForegroundHelper.BringToFront(desktop.MainWindow);
+        };
 
         menu.Items.Add(showItem);
         menu.Items.Add(new NativeMenuItemSeparator());
@@ -214,20 +229,27 @@ public partial class App : Application
             catch { }
         };
 
-        if (_viewModel != null)
+        if (_viewModel is { } vm)
         {
-            _viewModel.PropertyChanged += (_, e) =>
+            void RefreshTray()
             {
-                // The tray menu follows the connection state and the language (a language switch raises "" or IsRussian).
-                if (e.PropertyName is nameof(MainWindowViewModel.IsConnected) or nameof(MainWindowViewModel.IsRussian) or "" or null)
-                {
-                    showItem.Header = Localization.Strings.TraySettings;
-                    quitItem.Header = Localization.Strings.TrayExit;
-                    connectItem.Header = _viewModel.IsConnected ? Localization.Strings.TrayStop : Localization.Strings.TrayStart;
-                    _trayIcon.ToolTipText = _viewModel.IsConnected
-                        ? "VPNRouter - Connected" : "VPNRouter";
-                }
-            };
+                showItem.Header = Localization.Strings.TrayShow;
+                quitItem.Header = vm.TrayQuitLabel;
+                connectItem.Header = vm.TrayConnectionLabel;
+                connectItem.IsEnabled = vm.CanToggleConnection;
+                _trayIcon.ToolTipText = $"VPNRouter · {vm.SimpleStatusTitle}";
+            }
+            void OnStateChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+            {
+                if (e.PropertyName is nameof(MainWindowViewModel.IsConnected) or nameof(MainWindowViewModel.IsRussian)
+                    or nameof(MainWindowViewModel.NeedsInitialSetup) or nameof(MainWindowViewModel.SimpleConfigModeSummary)
+                    or nameof(MainWindowViewModel.CanToggleConnection) or nameof(MainWindowViewModel.SimpleStatusTitle)
+                    or "" or null)
+                    RefreshTray();
+            }
+            RefreshTray();
+            vm.PropertyChanged += OnStateChanged;
+            desktop.Exit += (_, _) => vm.PropertyChanged -= OnStateChanged;
         }
 
         _trayIcon.Clicked += (_, _) => VPNRouter.App.Services.WindowForegroundHelper.BringToFront(desktop.MainWindow);

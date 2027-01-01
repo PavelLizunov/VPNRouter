@@ -13,6 +13,92 @@ namespace VPNRouter.Tests;
 [Trait("Category", "UI")]
 public sealed class AndroidLayoutTests
 {
+    [AvaloniaTheory]
+    [InlineData(true, "new.example/1\nnew.example/2")]
+    [InlineData(true, "")]
+    [InlineData(false, "old.example")]
+    public void RebuildingAnEditorHonorsTheSourceAndKeepsTheSelection(bool same, string draft)
+    {
+        var previous = new TextBox { Text = draft, AcceptsReturn = true };
+        previous.SelectionStart = Math.Min(1, draft.Length);
+        previous.SelectionEnd = Math.Min(6, draft.Length);
+        var next = new TextBox { Text = "current", AcceptsReturn = true };
+        Assert.Equal(same, AndroidActionLayout.RestoreEditor(previous, next, same));
+        Assert.Equal(same ? draft : "current", next.Text);
+        if (same) Assert.Equal(previous.SelectedText, next.SelectedText);
+        Assert.False(AndroidActionLayout.RestoreEditor(null, next, true));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SettingsGestureCommitsOnceOnReleaseAndNeverOnAnAbandonedPress(bool radio)
+    {
+        var title = new TextBlock { Text = "Обработка трафика", FontSize = 17 };
+        var hint = new TextBlock { Text = "Проверьте правила, прежде чем менять режим.", FontSize = 16 };
+        var toggle = AndroidActionLayout.Setting(radio ? new RadioButton() : new CheckBox(), title, hint);
+        var window = new Window
+        {
+            Width = 320, Height = 520,
+            Content = new StackPanel { Children = { toggle } },
+        };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            int changes = 0;
+            toggle.IsCheckedChanged += (_, _) => changes++;
+            Assert.True(toggle.Bounds.Height >= 48);
+            Assert.True(hint.Bounds.Height > 16);
+            var point = hint.TranslatePoint(new Point(18, 8), window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            Assert.Equal(0, changes);
+            var outside = new Point(35, 430);
+            window.MouseMove(outside);
+            window.MouseUp(outside, MouseButton.Left);
+            Assert.Equal(0, changes);
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            Assert.Equal(0, changes);
+            window.MouseUp(point, MouseButton.Left);
+            Assert.Equal(1, changes);
+            Assert.True(toggle.IsChecked);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(320, 11)]
+    [InlineData(390, 14)]
+    [InlineData(700, 11)]
+    public void SettingsTabsUseWholeRowsAndSkipTheUnavailableSection(int width, int font)
+    {
+        var tabs = new App.Controls.TabRows { ItemSpacing = 4, LineSpacing = 4 };
+        foreach (var name in new[] { "Маршрутизация", "Правила", "Защита от утечек", "Реклама", "Обновления", "Автозапуск" })
+            tabs.Children.Add(new Button
+            {
+                Content = name, Padding = new Thickness(8, 4), FontSize = font, MinHeight = 48,
+                IsVisible = name != "Правила",
+            });
+        var window = new Window { Width = width, Height = 520, Content = new StackPanel { Children = { tabs } } };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var shown = tabs.Children.Where(x => x.IsVisible).ToArray();
+            Assert.Equal(5, shown.Length);
+            foreach (var tab in shown)
+            {
+                Assert.True(tab.Bounds.Height >= 48);
+                Assert.True(tab.Bounds.Right <= width + 1);
+                Assert.True(tab.Bounds.Width >= tab.DesiredSize.Width - 1);
+                Assert.DoesNotContain(shown, other => tab != other && tab.Bounds.Intersects(other.Bounds));
+            }
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public void DnsBackClosesOnlyTheListWithoutWritingASelection()
     {

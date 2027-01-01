@@ -33,7 +33,7 @@
             <TextBlock Classes="empty-title" Text="{Binding L_SubsEmptyTitle}" IsVisible="{Binding !Subscriptions.Count}"/>
             <TextBlock Classes="empty-text" Text="{Binding L_SubsEmptyBody}" IsVisible="{Binding !Subscriptions.Count}"/>
             <TextBlock Classes="empty-title" Text="{Binding L_LblNoServers}" IsVisible="{Binding !!Subscriptions.Count}"/>
-            <TextBlock Classes="empty-text" Text="{Binding L_TipRefreshSubscription}" IsVisible="{Binding !!Subscriptions.Count}"/>
+            <TextBlock Classes="empty-text" Text="{Binding L_FeedEmptyAction}" IsVisible="{Binding !!Subscriptions.Count}"/>
           </StackPanel>
         </StackPanel>
       </ScrollViewer>
@@ -42,7 +42,7 @@
     <ScrollViewer Name="SubscriptionControls" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <StackPanel Spacing="8" Margin="0,0,10,0">
     <StackPanel Spacing="6" IsVisible="{Binding !!Subscriptions.Count}">
-      <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="6">
+      <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="6" IsVisible="{Binding !!SubscriptionServers.Count}">
         <Button Grid.Column="0" Classes="solid" Content="{Binding ServerTestButtonText}"
                 Command="{Binding TestAllSubscriptionServersCommand}"
                 IsEnabled="{Binding !!SubscriptionServers.Count}"
@@ -75,21 +75,21 @@
                      Foreground="{DynamicResource WarningFgBrush}"/>
       </Border>
       <StackPanel Spacing="4">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="4,0,0,0">
-          <TextBlock Text="{Binding ConnectionIntentStatusText}"
-                     FontSize="10"
-                     Foreground="{DynamicResource TextMutedBrush}"
-                     TextTrimming="CharacterEllipsis"
-                     VerticalAlignment="Center"/>
-          <ComboBox Grid.Column="1" Name="ConnectionIntent" ItemsSource="{Binding ConnectionIntentChoices}"
-                    SelectedIndex="{Binding ConnectionIntentIndex, Mode=TwoWay}" FontSize="11" Padding="8,5">
-            <ComboBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:ConnectionIntentChoice">
-                <TextBlock Text="{Binding Label}"/>
-              </DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
-        </Grid>
+        <TextBlock Text="{Binding L_SourceIntent}" FontSize="12" FontWeight="SemiBold"
+                   TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}"/>
+        <ComboBox Name="ConnectionIntent" ItemsSource="{Binding ConnectionIntentChoices}"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                  SelectedIndex="{Binding ConnectionIntentIndex, Mode=TwoWay}"
+                  AutomationProperties.Name="{Binding L_SourceIntent}"
+                  AutomationProperties.HelpText="{Binding L_SourceIntentHelp}" FontSize="12" Padding="8,5">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:ConnectionIntentChoice">
+              <TextBlock Text="{Binding Label}" TextWrapping="Wrap"/>
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <TextBlock Text="{Binding L_SourceIntentHelp}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
+                   TextWrapping="Wrap"/>
       </StackPanel>
     </StackPanel>
 
@@ -99,7 +99,7 @@
                    Text="{Binding L_SubscriptionsSection}"
                    FontWeight="Bold" FontSize="12" VerticalAlignment="Center"
                    Foreground="{DynamicResource TextPrimaryBrush}"/>
-        <Button Grid.Column="1" Classes="outline"
+        <Button Grid.Column="1" Classes="outline" Name="RefreshSources" IsVisible="{Binding ShowBatchSubscriptionRefresh}"
                 Command="{Binding RefreshAllSubscriptionsCommand}"
                 FontSize="11" Padding="10,4" CornerRadius="{StaticResource RadiusSm}"
                 AutomationProperties.Name="{Binding L_RefreshAll}">
@@ -126,20 +126,23 @@
             <DataTemplate x:DataType="vm:SubscriptionViewModel">
               <Border Classes="form-card" Padding="10,8" Margin="0,0,0,6">
                 <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="10">
-                  <CheckBox Grid.Column="0"
+                  <icons:PreferenceCheckBox Grid.Column="0"
                             IsChecked="{Binding Enabled}"
-                            AutomationProperties.Name="{Binding Name}"
-                            MinHeight="0" MinWidth="0" Padding="0"
+                            AutomationProperties.Name="{Binding DisplayName}"
+                            MinHeight="32" MinWidth="28" Padding="0"
                             VerticalAlignment="Center"/>
 
                   <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                      <TextBlock Classes="server-name" Text="{Binding Name}"/>
+                      <TextBlock Classes="server-name" Text="{Binding DisplayName}"
+                                 TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                                 ToolTip.Tip="{Binding DisplayName}"/>
                       <Border Grid.Column="1" Classes="chip">
                         <TextBlock Text="{Binding ServerCountText}"/>
                       </Border>
                     </Grid>
-                    <TextBlock Classes="server-endpoint" Text="{Binding Url}"
+                    <TextBlock Classes="server-endpoint" Text="{Binding SourceHost}"
+                               IsVisible="{Binding ShowSourceHost}" TextTrimming="CharacterEllipsis"
                                ToolTip.Tip="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_TipSubscriptionMetadata}"/>
                     <TextBlock Classes="server-endpoint" Text="{Binding LastRefreshedDisplay}" IsVisible="{Binding HasLastRefreshed}"/>
                     <TextBlock Text="{Binding StatusBadge}"
@@ -159,7 +162,7 @@
                                Height="3" Width="40" VerticalAlignment="Center"
                                Foreground="{DynamicResource AccentSolidBrush}"/>
 
-                  <Button Grid.Column="3" Classes="row-icon"
+                  <Button Grid.Column="3" Classes="row-icon" IsVisible="{Binding CanRefresh}"
                           Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).RefreshSubscriptionCommand}"
                           CommandParameter="{Binding}"
                           ToolTip.Tip="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_TipRefreshSubscription}" AutomationProperties.Name="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_TipRefreshSubscription}">
@@ -172,12 +175,12 @@
                     <icons:Pictogram Id="refresh"/>
                   </Button>
 
-                  <Button Grid.Column="4" Classes="row-icon danger"
+                  <icons:RemovalButton Grid.Column="4" Classes="row-icon danger"
                           Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).RemoveSubscriptionCommand}"
                           CommandParameter="{Binding}"
                           ToolTip.Tip="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_TipRemoveSubscription}" AutomationProperties.Name="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_TipRemoveSubscription}">
                     <icons:Pictogram Id="delete"/>
-                  </Button>
+                  </icons:RemovalButton>
                 </Grid>
               </Border>
             </DataTemplate>
@@ -193,16 +196,18 @@
       <StackPanel Spacing="8">
         <TextBox Text="{Binding NewSubName}"
                  PlaceholderText="{Binding L_SubscriptionNameHint}"
-                 FontSize="11" Padding="8,6" MinHeight="32" VerticalContentAlignment="Center"
+                 FontSize="12" Padding="8,6" MinHeight="34" VerticalContentAlignment="Center"
                  AutomationProperties.Name="{Binding L_SubscriptionNameHint}"/>
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
           <TextBox Name="NewSubscriptionUrl" Grid.Column="0"
                    Text="{Binding NewSubUrl}"
                    PlaceholderText="{Binding LblSubscriptionUrlHint}"
                    FontFamily="Consolas, 'SF Mono', 'Cascadia Code', 'Ubuntu Mono', monospace"
-                   FontSize="11" Padding="8,6" MinHeight="32" VerticalContentAlignment="Center"
+                   FontSize="12" Padding="8,6" MinHeight="34" VerticalContentAlignment="Center"
+                   KeyDown="OnNewSubscriptionKey"
                    AutomationProperties.Name="{Binding LblSubscriptionUrlHint}"/>
           <Button Name="AddSubscriptionButton" Classes="solid" Grid.Column="1"
+                  IsEnabled="{Binding CanSubmitSubscription}"
                   icons:PictogramText.Icons="add" icons:PictogramText.Content="{Binding L_AddSubscription}"
                   Command="{Binding AddSubscriptionCommand}"
                   Background="{DynamicResource AccentSolidBrush}" Foreground="{DynamicResource AccentOnSolidBrush}"
@@ -211,6 +216,10 @@
                   CornerRadius="{StaticResource RadiusSm}"
                   AutomationProperties.Name="{Binding L_AddSubscription}"/>
         </Grid>
+        <TextBlock Name="SubscriptionFormIssue" Text="{Binding SubscriptionFormIssue}"
+                   IsVisible="{Binding SubscriptionFormIssue, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                   Foreground="{DynamicResource DangerFgBrush}" TextWrapping="Wrap" FontSize="12"
+                   AutomationProperties.LiveSetting="Polite"/>
       </StackPanel>
     </Expander>
       </StackPanel>

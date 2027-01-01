@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Serilog;
+using VPNRouter.Core.Localization;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 
@@ -65,14 +66,14 @@ public sealed class FreeConfigAggregator : IDisposable
         List<FreeConfigEntry>? poolEntries = null;
         if (UseServerPool)
         {
-            OnStageChanged?.Invoke("Fetching pool.json from GitHub Releases...");
+            OnStageChanged?.Invoke(Strings.FcLoadingPool);
             try
             {
                 poolEntries = await _poolFetcher.FetchPoolAsync(ct);
                 if (poolEntries != null && poolEntries.Count > 1000)
                 {
                     _logger.Information("Pool loaded: {n} entries", poolEntries.Count);
-                    OnStageChanged?.Invoke($"Pool loaded: {poolEntries.Count} configs");
+                    OnStageChanged?.Invoke(Strings.FcStatusRefreshed(poolEntries.Count));
                     return MergeWithCache(poolEntries);
                 }
             }
@@ -84,7 +85,7 @@ public sealed class FreeConfigAggregator : IDisposable
         }
 
         var enabledSources = sources.Where(s => s.Enabled).ToList();
-        OnStageChanged?.Invoke($"Fetching sources (0/{enabledSources.Count})...");
+        OnStageChanged?.Invoke(Strings.FcLoadingSources(0, enabledSources.Count));
 
         var fetchedCount = 0;
         var fetchTasks = enabledSources.Select(async s =>
@@ -93,14 +94,14 @@ public sealed class FreeConfigAggregator : IDisposable
             {
                 var raws = await _fetcher.FetchAsync(s, ct);
                 var done = Interlocked.Increment(ref fetchedCount);
-                OnStageChanged?.Invoke($"Fetching sources ({done}/{enabledSources.Count})...");
+                OnStageChanged?.Invoke(Strings.FcLoadingSources(done, enabledSources.Count));
                 return (s, raws);
             }
             finally { }
         });
         var fetched = await Task.WhenAll(fetchTasks);
 
-        OnStageChanged?.Invoke("Parsing configs...");
+        OnStageChanged?.Invoke(Strings.FcReadingPool);
         var byId = new Dictionary<string, FreeConfigEntry>(StringComparer.OrdinalIgnoreCase);
         foreach (var (src, raws) in fetched)
         {
@@ -116,7 +117,7 @@ public sealed class FreeConfigAggregator : IDisposable
         var needGeo = configs.Where(c => string.IsNullOrEmpty(c.CountryCode)).ToList();
         if (needGeo.Count > 0)
         {
-            OnStageChanged?.Invoke($"Resolving country codes ({needGeo.Count} IPs)...");
+            OnStageChanged?.Invoke(Strings.FcLookingUpCountries);
             try { await _geoIp.EnrichAsync(needGeo, ct); }
             catch (Exception ex) { _logger.Warning("GeoIP enrich failed: {err}", ex.Message); }
         }
@@ -192,12 +193,15 @@ public sealed class FreeConfigAggregator : IDisposable
         var file = _cache.Load();
         if (file.Configs.Count == 0) return file.Configs;
 
-        OnStageChanged?.Invoke("Testing connectivity...");
-        var progress = new Progress<(int done, int total)>(p => OnTestProgress?.Invoke(p.done, p.total));
+        OnStageChanged?.Invoke(Strings.FcRetesting);
+        // Progress callbacks can run after TestAllAsync returns. They belong
+        // to the current observer, never to the next retest.
+        var observer = OnTestProgress;
+        var progress = new Progress<(int done, int total)>(p => observer?.Invoke(p.done, p.total));
         await _tester.TestAllAsync(file.Configs, progress, ct);
 
         _cache.Save(file);
-        OnStageChanged?.Invoke("Done");
+        OnStageChanged?.Invoke(Strings.FcStatusTested(file.Configs.Count));
         return file.Configs;
     }
 

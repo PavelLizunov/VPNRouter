@@ -26,12 +26,18 @@ public partial class MainWindowViewModel
     private int _tgProxyPort = 1443;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTgProxySetUp))]
+    [NotifyPropertyChangedFor(nameof(HasProxySecret))]
     private string _tgProxySecret = "";
+    public bool HasProxySecret => !string.IsNullOrWhiteSpace(TgProxySecret);
+    internal long ProxySecretRevision { get; private set; }
+    partial void OnTgProxySecretChanged(string value) => ProxySecretRevision++;
     [ObservableProperty] private string _tgProxyLink = "";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTgProxySetUp))]
     [NotifyPropertyChangedFor(nameof(LblUpdateTgProxy))]
+    [NotifyPropertyChangedFor(nameof(ProxyPackageStatus))]
     private string _tgProxyVersionText = "";
+    public string ProxyPackageStatus => Core.Localization.Strings.ToolVersionLabel("TgProxy", TgProxyVersionText);
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTgProxySetUp))]
     private bool _isTgProxyDownloading = false;
@@ -66,16 +72,29 @@ public partial class MainWindowViewModel
 
     partial void OnAutostartTgProxyChanged(bool value)
     {
-        if (_isLoadingUI) return;
-
-        if (value && string.IsNullOrWhiteSpace(TgProxySecret))
+        if (_isLoadingUI || _disposed || value == _settings.App.AutostartTgProxy) return;
+        var original = TgProxySecret;
+        var port = TgProxyPort;
+        var secret = value && string.IsNullOrWhiteSpace(original)
+            ? Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16))
+            : original;
+        if (!TryWriteOption(settings =>
+            {
+                settings.App.AutostartTgProxy = value;
+                if (!value) return;
+                settings.App.TgProxyPort = port;
+                settings.App.TgProxySecret = secret;
+            }, () => AutostartTgProxy == value && TgProxySecret == original && TgProxyPort == port))
         {
-            TgProxySecret = Convert.ToHexStringLower(
-                System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
-            TgProxyLink = TgProxyManager.BuildProxyLink("127.0.0.1", TgProxyPort, TgProxySecret);
+            if (_disposed || AutostartTgProxy != value) return;
+            RestoreControl(() => AutostartTgProxy = _settings.App.AutostartTgProxy);
+            ShowOptionError(SafeMode.Enabled ? () => Strings.NetworkSaveSkipped : () => Strings.NetworkSaveFailed);
+            return;
         }
-
-        SaveSettings();
+        ShowOptionError(null);
+        if (secret == original) return;
+        TgProxySecret = secret;
+        TgProxyLink = TgProxyManager.BuildProxyLink("127.0.0.1", port, secret);
     }
 
     public bool IsTgProxyToolSelected => SelectedToolIndex == 2;
@@ -486,12 +505,12 @@ public partial class MainWindowViewModel
         if (wasRunning)
         {
             ShowTgProxyToast(IsRussian
-                ? "Новый secret — перезапусти proxy и Telegram client"
-                : "New secret — restart proxy and re-pair Telegram client");
+                ? "Ключ изменён. Перезапустите прокси и добавьте новую ссылку в Telegram."
+                : "Secret changed. Restart the proxy and add the new link in Telegram.");
         }
         else
         {
-            ShowTgProxyToast(IsRussian ? "Новый secret сгенерирован" : "New secret generated");
+            ShowTgProxyToast(IsRussian ? "Новый ключ создан." : "New secret generated.");
         }
     }
 

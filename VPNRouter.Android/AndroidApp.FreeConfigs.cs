@@ -1,818 +1,321 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
-using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Serilog;
 using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using VPNRouter.Core.Services.FreeConfigs;
 using UiIcons = VPNRouter.Core.Services.UiIcons;
-using IconView = VPNRouter.UI.Controls.IconView;
+using Strings = VPNRouter.Core.Localization.Strings;
+using Button = Avalonia.Controls.Button;
+using CheckBox = Avalonia.Controls.CheckBox;
 
 namespace VPNRouter.Android;
 
 public partial class AndroidApp
 {
     private AndroidFreeConfigsOrchestrator? _fcOrchestrator;
-
+    private readonly ObservableCollection<FreeConfigEntry> _fcSearchResults = new();
+    private readonly ObservableCollection<FreeConfigEntry> _fcSavedResults = new();
     private int _fcSelectedTab;
-    private Avalonia.Controls.Button? _fcTabSearch;
-    private Avalonia.Controls.Button? _fcTabSaved;
-
-    private Control? _fcSearchBody;
-    private Control? _fcSavedBody;
-
-    private Avalonia.Controls.Button? _fcFindButton;
-    private Avalonia.Controls.Button? _fcStopButton;
+    private Button? _fcTabSearch, _fcTabSaved;
+    private Control? _fcSearchBody, _fcSavedBody, _fcSavedEmpty, _fcToolbar, _fcBottomBar;
+    private Button? _fcFindButton, _fcStopButton, _fcUseButton, _fcRecheckButton, _fcReloadButton;
     private int _fcTargetValue = 10;
     private int _fcMaxPingValue = 400;
-    private TextBlock? _fcTargetValueText;
-    private TextBlock? _fcMaxPingValueText;
-    private Avalonia.Controls.CheckBox? _fcExcludeRu;
-    private Border? _fcAdvancedPanel;
-    private Avalonia.Controls.Button? _fcAdvancedToggle;
+    private bool _fcSkipRu = true;
     private bool _fcAdvancedExpanded;
-    private IconView? _fcAdvancedChevron;
-    private TextBlock? _fcAdvancedToggleText;
-    private ListBox? _fcSearchList;
-    private TextBlock? _fcSearchEmptyHint;
-
-    private ListBox? _fcSavedList;
-    private TextBlock? _fcSavedEmptyHint;
-    private Avalonia.Controls.Button? _fcClearAllButton;
-    private Avalonia.Controls.Button? _fcRecheckButton;
-
-    private TextBlock? _fcStatusText;
-    private Avalonia.Controls.ProgressBar? _fcProgress;
-    private TextBlock? _fcProgressLabel;
-    private Avalonia.Controls.Button? _fcUseButton;
-    private TextBlock? _fcConnectHint;
-
+    private Expander? _fcOptions;
+    private ListBox? _fcSearchList, _fcSavedList;
+    private TextBlock? _fcStatusText, _fcConnectHint;
+    private ProgressBar? _fcProgress;
+    private int _fcStatusTab;
+    private FreeConfigEntry? _fcStatusEntry;
+    private bool _fcLoading;
     private FreeConfigEntry? _fcSelectedEntry =>
         (_fcSelectedTab == 1 ? _fcSavedList : _fcSearchList)?.SelectedItem as FreeConfigEntry;
 
-    private readonly ObservableCollection<FreeConfigEntry> _fcSearchResults = new();
-    private readonly ObservableCollection<FreeConfigEntry> _fcSavedResults = new();
+    private Button PublicAction(string text, EventHandler<RoutedEventArgs>? click = null,
+        bool primary = false, bool destructive = false)
+    {
+        var button = new Button
+        {
+            Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center },
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            FontSize = UiScale.Fs(13),
+            FontWeight = FontWeight.SemiBold,
+            MinHeight = 48,
+            Padding = new Thickness(12, 8),
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
+            Background = GetBrush(primary ? "AccentSolidBrush" : destructive ? "DangerBgBrush" : "AccentBgMutedBrush"),
+            Foreground = GetBrush(primary ? "AccentOnSolidBrush" : destructive ? "DangerFgBrush" : "AccentFgBrush"),
+        };
+        AutomationProperties.SetName(button, text);
+        if (click != null) button.Click += click;
+        return button;
+    }
 
-    private int _fcTargetSnapshot = 10;
+    private TextBlock PublicLabel(string text) => new()
+    {
+        Text = text,
+        FontSize = UiScale.Fs(12),
+        Foreground = GetBrush("TextSecondaryBrush"),
+        VerticalAlignment = VerticalAlignment.Center,
+        TextWrapping = TextWrapping.Wrap,
+    };
+
+    private ListBox PublicList(ObservableCollection<FreeConfigEntry> rows, bool saved)
+    {
+        var list = new ListBox
+        {
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            ItemsSource = rows,
+            ItemTemplate = new FuncDataTemplate<FreeConfigEntry>(
+                (entry, _) => BuildFcRow(entry, saved), supportsRecycling: false),
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
+        list.SelectionChanged += (_, _) => ApplyFcConnectGate();
+        return list;
+    }
 
     private Control BuildPublicTabContent()
     {
-        var bg        = GetBrush("SurfaceAppBrush");
-        var card      = GetBrush("SurfaceBaseBrush");
-        var sunken    = GetBrush("SurfaceSunkenBrush");
-        var subtle    = GetBrush("BorderSubtleBrush");
-        var defaultB  = GetBrush("BorderDefaultBrush");
-        var textP     = GetBrush("TextPrimaryBrush");
-        var textS     = GetBrush("TextSecondaryBrush");
-        var textM     = GetBrush("TextMutedBrush");
-        var successBg = GetBrush("SuccessBgBrush");
-        var successFg = GetBrush("SuccessFgBrush");
-        var successSolid = GetBrush("SuccessSolidBrush");
-        var dangerSolid  = GetBrush("DangerSolidBrush");
-        var accentSolid  = GetBrush("AccentSolidBrush");
-        var accentOnSolid = GetBrush("AccentOnSolidBrush");
-        var radiusXs = GetRadius("RadiusXs");
-        var radiusSm = GetRadius("RadiusSm");
-
-        _fcTabSearch = MakeAdvancedSubTabButton(UiIcons.StripSymbols(Localization.FcTabSearch),
-                                                _fcSelectedTab == 0,
-                                                (_, _) => SelectFreeConfigsTab(0));
+        _fcTabSearch = MakeAdvancedSubTabButton(UiIcons.StripSymbols(Strings.FcTabSearch),
+            _fcSelectedTab == 0, (_, _) => SelectFreeConfigsTab(0));
         _fcTabSaved = MakeAdvancedSubTabButton(SavedTabHeaderText(),
-                                               _fcSelectedTab == 1,
-                                               (_, _) => SelectFreeConfigsTab(1));
+            _fcSelectedTab == 1, (_, _) => SelectFreeConfigsTab(1));
+        _fcTabSearch.MinHeight = _fcTabSaved.MinHeight = 48;
+        var tabs = AndroidActionLayout.Wrap(4, new Thickness(8, 4), _fcTabSearch, _fcTabSaved);
 
-        var tabRow = new StackPanel
+        _fcFindButton = PublicAction(Strings.FcFindButton, OnFreeConfigsFindClicked, primary: true);
+        _fcOptions = new Expander
         {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 4,
-            Margin = new Thickness(6, 4, 6, 4),
-            Children = { _fcTabSearch, _fcTabSaved },
-        };
-
-        var searchHint = new TextBlock
-        {
-            Text = Localization.FcSearchHint,
-            FontSize = UiScale.Fs(10),
-            Foreground = successFg,
-            Opacity = 0.85,
-            TextWrapping = TextWrapping.Wrap,
-        };
-
-        _fcFindButton = new Avalonia.Controls.Button
-        {
-            Content = IconText(UiIcons.SearchCheck, Localization.FcFindButton, 18),
-            FontSize = UiScale.Fs(13),
-            FontWeight = FontWeight.Bold,
-            Padding = new Thickness(0, 10),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            MinHeight = 48,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Background = GetBrush("AccentSolidBrush"),
-            Foreground = GetBrush("AccentOnSolidBrush"),
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(radiusSm),
-        };
-        _fcFindButton.Click += OnFreeConfigsFindClicked;
-
-        _fcStopButton = new Avalonia.Controls.Button
-        {
-            Content = IconText(UiIcons.Square, Localization.FcStopButton, 16),
-            FontSize = UiScale.Fs(13),
-            FontWeight = FontWeight.Bold,
-            Padding = new Thickness(0, 10),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            Background = dangerSolid,
-            Foreground = Brushes.White,
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(radiusSm),
-            IsVisible = false,
-        };
-        _fcStopButton.Click += OnFreeConfigsStopClicked;
-
-        // A labelled toggle like the config row of the main screen: "Settings" on the left, a "Show" or "Hide" pill with a
-        // chevron that flips on the right, so the row reads as something that opens and closes.
-        _fcAdvancedChevron = IconContent(UiIcons.ChevronDown, UiScale.Ic(14));
-        _fcAdvancedChevron.Foreground = successFg;
-        _fcAdvancedToggleText = new TextBlock
-        {
-            FontSize = UiScale.Fs(10),
-            FontWeight = FontWeight.SemiBold,
-            Foreground = successFg,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var advPill = new Border
-        {
-            Padding = new Thickness(10, 5, 8, 5),
-            CornerRadius = new CornerRadius(radiusSm),
-            Background = GetBrush("SurfaceBaseBrush"),
-            BorderBrush = GetBrush("SuccessBorderBrush"),
-            BorderThickness = new Thickness(1),
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new StackPanel
-            {
-                Orientation = Avalonia.Layout.Orientation.Horizontal,
-                Spacing = 4,
-                Children = { _fcAdvancedToggleText, _fcAdvancedChevron },
-            },
-        };
-        var advLabel = new TextBlock
-        {
-            Text = UiIcons.StripSymbols(Localization.FcAdvancedSettings),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var advRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        Grid.SetColumn(advPill, 1);
-        advRow.Children.Add(advLabel);
-        advRow.Children.Add(advPill);
-        _fcAdvancedToggle = new Avalonia.Controls.Button
-        {
-            Content = advRow,
-            FontSize = UiScale.Fs(11),
-            FontWeight = FontWeight.SemiBold,
+            Header = PublicLabel(Strings.AndroidPublicSettings),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            MinHeight = 44,
-            Padding = new Thickness(0, 6),
-            Background = Brushes.Transparent,
-            Foreground = successFg,
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            BorderBrush = GetBrush("SuccessBorderBrush"),
-            CornerRadius = new CornerRadius(0),
+            IsExpanded = _fcAdvancedExpanded,
+            MinHeight = 48,
+            Padding = new Thickness(6),
+            Content = BuildPublicSettings(),
         };
-        _fcAdvancedToggle.Click += OnFreeConfigsAdvancedToggle;
-
-        _fcAdvancedPanel = BuildAdvancedSettingsPanel(successFg);
-        _fcAdvancedPanel.IsVisible = _fcAdvancedExpanded;
-        UpdateFcAdvancedToggle();
-
-        var greenCardStack = new StackPanel
+        _fcOptions.Expanded += (_, _) => _fcAdvancedExpanded = true;
+        _fcOptions.Collapsed += (_, _) => _fcAdvancedExpanded = false;
+        var searchHeader = new Border
         {
-            Spacing = 10,
-            Children = { searchHint, _fcFindButton, _fcStopButton, _fcAdvancedToggle, _fcAdvancedPanel }
-        };
-
-        var greenCard = new Border
-        {
-            Padding = new Thickness(14, 12),
-            CornerRadius = new CornerRadius(radiusSm),
-            Background = successBg,
-            BorderBrush = successSolid,
+            Background = GetBrush("SurfaceBaseBrush"),
+            BorderBrush = GetBrush("BorderSubtleBrush"),
             BorderThickness = new Thickness(1),
-            Child = greenCardStack,
-        };
-
-        var headerRow = BuildFcListHeader(textS, sunken);
-
-        _fcSearchList = new ListBox
-        {
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            SelectionMode = SelectionMode.AlwaysSelected,
-            ItemsSource = _fcSearchResults,
-            ItemTemplate = new FuncDataTemplate<FreeConfigEntry>(
-                (entry, _) => BuildFcRow(entry, isSavedTab: false),
-                supportsRecycling: true),
-        };
-        _fcSearchList.SelectionChanged += OnFreeConfigsSelectionChanged;
-        headerRow.Bind(Visual.IsVisibleProperty, _fcSearchList.GetObservable(Visual.IsVisibleProperty));
-
-        _fcSearchEmptyHint = new TextBlock
-        {
-            Text = Localization.FcSearchListEmptyHint,
-            FontSize = UiScale.Fs(10),
-            Foreground = textS,
-            TextWrapping = TextWrapping.Wrap,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            TextAlignment = TextAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            MaxWidth = 320,
-            Margin = new Thickness(20),
-        };
-
-        var searchListBorder = new Border
-        {
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(radiusSm),
-            BorderBrush = subtle,
-            Background = card,
-            ClipToBounds = true,
-            Child = new Grid
-            {
-                Children = { _fcSearchList, _fcSearchEmptyHint }
-            }
-        };
-
-        var searchGrid = new Grid
-        {
-            RowDefinitions = new RowDefinitions("Auto,Auto,*"),
-            Margin = new Thickness(10, 8, 10, 4),
-            RowSpacing = 6,
-        };
-        Grid.SetRow(greenCard, 0);
-        Grid.SetRow(headerRow, 1);
-        Grid.SetRow(searchListBorder, 2);
-        searchGrid.Children.Add(greenCard);
-        searchGrid.Children.Add(headerRow);
-        searchGrid.Children.Add(searchListBorder);
-        _fcSearchBody = searchGrid;
-
-        _fcClearAllButton = new Avalonia.Controls.Button
-        {
-            Content = IconText(UiIcons.Trash, Localization.FcSavedClearAll, 14),
-            FontSize = UiScale.Fs(10),
-            Padding = new Thickness(10, 4),
-            MinHeight = 44,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            CornerRadius = new CornerRadius(radiusSm),
-            Background = Brushes.Transparent,
-            BorderBrush = defaultB,
-            BorderThickness = new Thickness(1),
-            Foreground = dangerSolid,
-            IsVisible = false,
-        };
-        _fcClearAllButton.Click += OnFreeConfigsClearAllClicked;
-
-        _fcRecheckButton = new Avalonia.Controls.Button
-        {
-            Content = IconText(UiIcons.RefreshCw, global::VPNRouter.Core.Localization.Strings.ServerDeepVerify, 14),
-            MinHeight = 44,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            IsEnabled = false,
-        };
-        ToolTip.SetTip(_fcRecheckButton, Localization.FcSavedRecheckOneTooltip);
-        _fcRecheckButton.Click += OnFreeConfigsRecheckClicked;
-
-        var savedToolbar = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 6,
-            Margin = new Thickness(2, 0, 2, 8),
-        };
-        Grid.SetColumn(_fcClearAllButton, 1);
-        savedToolbar.Children.Add(_fcRecheckButton);
-        savedToolbar.Children.Add(_fcClearAllButton);
-
-        var savedHeaderRow = BuildFcListHeader(textS, sunken);
-
-        _fcSavedList = new ListBox
-        {
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            ItemsSource = _fcSavedResults,
-            ItemTemplate = new FuncDataTemplate<FreeConfigEntry>(
-                (entry, _) => BuildFcRow(entry, isSavedTab: true),
-                supportsRecycling: false),
-        };
-        _fcSavedList.SelectionChanged += OnFreeConfigsSelectionChanged;
-        savedHeaderRow.Bind(Visual.IsVisibleProperty, _fcSavedList.GetObservable(Visual.IsVisibleProperty));
-
-        _fcSavedEmptyHint = new TextBlock
-        {
-            Text = Localization.FcSavedEmptyHint,
-            FontSize = UiScale.Fs(10),
-            Foreground = textS,
-            TextWrapping = TextWrapping.Wrap,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            TextAlignment = TextAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            MaxWidth = 320,
-            Margin = new Thickness(20),
-        };
-
-        var savedListBorder = new Border
-        {
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(radiusSm),
-            BorderBrush = subtle,
-            Background = card,
-            ClipToBounds = true,
-            Child = new Grid
-            {
-                Children = { _fcSavedList, _fcSavedEmptyHint }
-            }
-        };
-
-        var savedGrid = new Grid
-        {
-            RowDefinitions = new RowDefinitions("Auto,Auto,*"),
-            Margin = new Thickness(10, 8, 10, 4),
-            RowSpacing = 0,
-        };
-        Grid.SetRow(savedToolbar, 0);
-        Grid.SetRow(savedHeaderRow, 1);
-        Grid.SetRow(savedListBorder, 2);
-        savedGrid.Children.Add(savedToolbar);
-        savedGrid.Children.Add(savedHeaderRow);
-        savedGrid.Children.Add(savedListBorder);
-        savedGrid.IsVisible = false;
-        _fcSavedBody = savedGrid;
-
-        var bodyArea = new Grid
-        {
-            Children = { _fcSearchBody, _fcSavedBody }
-        };
-
-        _fcStatusText = new TextBlock
-        {
-            Text = Localization.FcStatusEmpty,
-            FontSize = UiScale.Fs(10),
-            Opacity = 0.7,
-            Foreground = textS,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        _fcProgressLabel = new TextBlock
-        {
-            FontSize = UiScale.Fs(10),
-            Opacity = 0.7,
-            Foreground = textM,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsVisible = false,
-        };
-        var statusRow = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-        };
-        Grid.SetColumn(_fcStatusText, 0);
-        Grid.SetColumn(_fcProgressLabel, 1);
-        statusRow.Children.Add(_fcStatusText);
-        statusRow.Children.Add(_fcProgressLabel);
-
-        _fcProgress = new Avalonia.Controls.ProgressBar
-        {
-            Height = 4,
-            CornerRadius = new CornerRadius(radiusXs),
-            Minimum = 0,
-            Maximum = 1,
-            Value = 0,
-            IsVisible = false,
-        };
-
-        _fcConnectHint = new TextBlock
-        {
-            Text = Localization.FcConnectHintTouch,
-            FontSize = UiScale.Fs(10),
-            Foreground = textS,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            TextAlignment = TextAlignment.Center,
-            TextWrapping = TextWrapping.Wrap,
-        };
-
-        _fcUseButton = new Avalonia.Controls.Button
-        {
-            Content = Localization.FcUseSelected,
-            FontSize = UiScale.Fs(13),
-            FontWeight = FontWeight.Bold,
-            Padding = new Thickness(0, 10),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            Background = accentSolid,
-            Foreground = accentOnSolid,
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(radiusSm),
-            IsEnabled = false,
-        };
-        _fcUseButton.Click += OnFreeConfigsUseClicked;
-        _fcUseButton.AddHandler(InputElement.TappedEvent, OnFreeConfigsUseClicked,
-            RoutingStrategies.Bubble, handledEventsToo: true);
-
-        var bottomStack = new StackPanel
-        {
-            Spacing = 6,
-            Children = { statusRow, _fcProgress, _fcConnectHint, _fcUseButton }
-        };
-
-        var bottomBar = new Border
-        {
-            Padding = new Thickness(10, 6),
-            BorderThickness = new Thickness(0, 1, 0, 0),
-            BorderBrush = defaultB,
-            Background = bg,
-            Child = bottomStack,
-        };
-
-        var dock = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(tabRow, Dock.Top);
-        DockPanel.SetDock(bottomBar, Dock.Bottom);
-        dock.Children.Add(tabRow);
-        dock.Children.Add(bottomBar);
-        dock.Children.Add(bodyArea);
-
-        return new Border
-        {
-            Background = bg,
-            Child = dock,
-        };
-    }
-
-    private Border BuildAdvancedSettingsPanel(IBrush successFg)
-    {
-        var targetLabel = new TextBlock
-        {
-            Text = Localization.FcTargetNLabel,
-            FontSize = UiScale.Fs(11),
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = successFg,
-        };
-        var targetSpinner = BuildSpinnerControl(
-            initial: _fcTargetValue, min: 1, max: 50, step: 1, successFg,
-            display: out _fcTargetValueText,
-            onChanged: v => _fcTargetValue = v);
-        var configsWord = new TextBlock
-        {
-            Text = Localization.FcConfigsWord,
-            FontSize = UiScale.Fs(11),
-            Opacity = 0.75,
-            Foreground = successFg,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var targetRow = new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 4,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { targetLabel, targetSpinner, configsWord }
-        };
-
-        var pingLabel = new TextBlock
-        {
-            Text = Localization.FcWithPingUnder,
-            FontSize = UiScale.Fs(11),
-            VerticalAlignment = VerticalAlignment.Center,
-            Foreground = successFg,
-        };
-        var pingSpinner = BuildSpinnerControl(
-            initial: _fcMaxPingValue, min: 50, max: 2000, step: 50, successFg,
-            display: out _fcMaxPingValueText,
-            onChanged: v => _fcMaxPingValue = v);
-        var msUnit = new TextBlock
-        {
-            Text = Localization.FcMsUnit,
-            FontSize = UiScale.Fs(11),
-            Opacity = 0.75,
-            Foreground = successFg,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var pingRow = new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 4,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 6, 0, 0),
-            Children = { pingLabel, pingSpinner, msUnit }
-        };
-
-        _fcExcludeRu = new Avalonia.Controls.CheckBox
-        {
-            Content = new TextBlock
-            {
-                Text = Localization.FcExcludeRu,
-                FontSize = UiScale.Fs(11),
-                Foreground = successFg,
-                TextWrapping = TextWrapping.Wrap,
-            },
-            IsChecked = true,
-            MinHeight = 0,
-            Padding = new Thickness(4, 0),
-            Margin = new Thickness(0, 6, 0, 0),
-        };
-
-        var stack = new StackPanel
-        {
-            Spacing = 0,
-            Margin = new Thickness(0, 4, 0, 0),
-            Children = { targetRow, pingRow, _fcExcludeRu }
-        };
-
-        return new Border
-        {
-            Padding = new Thickness(0, 4),
-            Child = stack,
-        };
-    }
-
-    private Grid BuildFcListHeader(IBrush labelBrush, IBrush sunken)
-    {
-        var header = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("44,*,72,68"),
-            MinHeight = 22,
-            Background = sunken,
-        };
-        var col0 = new TextBlock
-        {
-            Text = Localization.FcColCountry,
-            FontWeight = FontWeight.SemiBold,
-            FontSize = UiScale.Fs(9),
-            Foreground = labelBrush,
-            TextWrapping = TextWrapping.Wrap,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
-        var col1 = new TextBlock
-        {
-            Text = Localization.FcColEndpoint,
-            FontWeight = FontWeight.SemiBold,
-            FontSize = UiScale.Fs(9),
-            Foreground = labelBrush,
-            TextWrapping = TextWrapping.Wrap,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
-        };
-        var col2 = new TextBlock
-        {
-            Text = Localization.FcColLatency,
-            FontWeight = FontWeight.SemiBold,
-            FontSize = UiScale.Fs(9),
-            Foreground = labelBrush,
-            TextWrapping = TextWrapping.Wrap,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 0, 4, 0),
-        };
-        var col3 = new TextBlock
-        {
-            Text = Localization.FcColTransport,
-            FontWeight = FontWeight.SemiBold,
-            FontSize = UiScale.Fs(9),
-            Foreground = labelBrush,
-            TextWrapping = TextWrapping.Wrap,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
-        Grid.SetColumn(col0, 0);
-        Grid.SetColumn(col1, 1);
-        Grid.SetColumn(col2, 2);
-        Grid.SetColumn(col3, 3);
-        header.Children.Add(col0);
-        header.Children.Add(col1);
-        header.Children.Add(col2);
-        header.Children.Add(col3);
-        return header;
-    }
-
-    private StackPanel BuildSpinnerControl(
-        int initial, int min, int max, int step, IBrush successFg,
-        out TextBlock display,
-        System.Action<int> onChanged)
-    {
-        var current = initial;
-        display = new TextBlock
-        {
-            Text = current.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            FontSize = UiScale.Fs(13),
-            FontWeight = FontWeight.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            TextAlignment = TextAlignment.Center,
-            MinWidth = 48,
-            Foreground = successFg,
-        };
-        var displayLocal = display;
-        var minus = MakeSpinnerStepButton(UiIcons.Minus);
-        var plus  = MakeSpinnerStepButton(UiIcons.Plus);
-        minus.Click += (_, _) =>
-        {
-            current = System.Math.Max(min, current - step);
-            displayLocal.Text = current.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            onChanged(current);
-        };
-        plus.Click += (_, _) =>
-        {
-            current = System.Math.Min(max, current + step);
-            displayLocal.Text = current.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            onChanged(current);
-        };
-        return new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 2,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { minus, display, plus },
-        };
-    }
-
-    private Avalonia.Controls.Button MakeSpinnerStepButton(string icon)
-    {
-        var btn = new Avalonia.Controls.Button
-        {
-            Content = IconContent(icon, 18),
-            Width = 44,
-            Height = 44,
-            Padding = new Thickness(0),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
-        };
-        btn.BindToken(Avalonia.Controls.Button.BackgroundProperty, "SurfaceSunkenBrush");
-        btn.BindToken(Avalonia.Controls.Button.ForegroundProperty, "TextPrimaryBrush");
-        return btn;
-    }
-
-    private Control BuildFcRow(FreeConfigEntry entry, bool isSavedTab)
-    {
-        var textP = GetBrush("TextPrimaryBrush");
-        var textM = GetBrush("TextMutedBrush");
-        var dangerSolid = GetBrush("DangerSolidBrush");
-
-        var country = new TextBlock
-        {
-            Text = string.IsNullOrEmpty(entry.CountryCode)
-                ? "—"
-                : $"{FlagFor(entry.CountryCode)} {entry.CountryCode}".Trim(),
-            FontSize = UiScale.Fs(10),
-            Foreground = textP,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-        };
-
-        var endpoint = new TextBlock
-        {
-            Text = $"{entry.Host}:{entry.Port}",
-            FontSize = UiScale.Fs(10),
-            Foreground = textP,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-
-        var latencyText = entry.Status switch
-        {
-            FreeConfigStatus.Verified or FreeConfigStatus.Ok when entry.LatencyMs <= 0 => "—",
-            FreeConfigStatus.Verified or FreeConfigStatus.Ok => $"{entry.LatencyMs} ms",
-            FreeConfigStatus.Slow                                => $"{entry.LatencyMs} ms slow",
-            FreeConfigStatus.Implausible                         => "fake (<5ms)",
-            FreeConfigStatus.TlsFailed                           => "TLS failed",
-            FreeConfigStatus.Timeout                             => "timeout",
-            FreeConfigStatus.Unreachable                         => "unreachable",
-            FreeConfigStatus.ParseError                          => "parse error",
-            _                                                     => "—",
-        };
-        var latencyHex = entry.Status switch
-        {
-            FreeConfigStatus.Verified                          => "#059669",
-            FreeConfigStatus.Ok when entry.LatencyMs < 100    => "#22C55E",
-            FreeConfigStatus.Ok when entry.LatencyMs < 300    => "#65A30D",
-            FreeConfigStatus.Ok                                => "#F59E0B",
-            FreeConfigStatus.Slow                              => "#EF4444",
-            FreeConfigStatus.Implausible                       => "#DC2626",
-            FreeConfigStatus.TlsFailed                         => "#F97316",
-            _                                                   => "#9CA3AF",
-        };
-        IBrush latencyBg = TryParseBrush(latencyHex) ?? FallbackLatencyBrush;
-        var latencyBadge = new Border
-        {
-            CornerRadius = new CornerRadius(GetRadius("RadiusXs")),
-            Padding = new Thickness(4, 1),
-            Background = latencyBg,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 0, 4, 0),
-            VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(12, 10),
             Child = new StackPanel
             {
-                Orientation = Avalonia.Layout.Orientation.Horizontal,
-                Spacing = 2,
+                Spacing = 8,
+                Children = { PublicLabel(Strings.FcSearchHint), _fcFindButton, _fcOptions },
+            },
+        };
+        _fcSearchList = PublicList(_fcSearchResults, false);
+        _fcSearchBody = PublicBody(searchHeader, _fcSearchList);
+
+        _fcRecheckButton = PublicAction(Strings.AndroidPublicVerifyButton, OnFreeConfigsRecheckClicked);
+        var clear = PublicAction(Strings.FcSavedClearAll, (_, _) => ConfirmPublicRemoval(null), destructive: true);
+        _fcToolbar = AndroidActionLayout.Wrap(6, default, _fcRecheckButton, clear);
+        _fcSavedList = PublicList(_fcSavedResults, true);
+        _fcSavedEmpty = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Margin = new Thickness(16, 12),
+                Spacing = 12,
                 Children =
                 {
-                    new TextBlock
-                    {
-                        Text = latencyText,
-                        Foreground = Brushes.White,
-                        FontSize = UiScale.Fs(9),
-                        FontWeight = FontWeight.SemiBold,
-                        VerticalAlignment = VerticalAlignment.Center,
-                    },
-                    new IconView
-                    {
-                        Icon = entry.Status == FreeConfigStatus.Verified ? UiIcons.CheckCheck : UiIcons.Check,
-                        Size = UiScale.Ic(12),
-                        Foreground = Brushes.White,
-                        IsVisible = entry.Status is FreeConfigStatus.Verified or FreeConfigStatus.Ok,
-                    },
+                    PublicLabel(Strings.AndroidPublicEmpty),
+                    PublicAction(Strings.FcGoToSearch, (_, _) => SelectFreeConfigsTab(0)),
                 },
             },
         };
+        _fcSavedBody = PublicBody(_fcToolbar, new Grid { Children = { _fcSavedList, _fcSavedEmpty } });
+        _fcSearchBody.IsVisible = _fcSelectedTab == 0;
+        _fcSavedBody.IsVisible = _fcSelectedTab == 1;
+        var body = new Grid { Children = { _fcSearchBody, _fcSavedBody } };
 
-        var transport = new TextBlock
+        _fcStatusText = PublicLabel("");
+        _fcConnectHint = PublicLabel("");
+        _fcProgress = new ProgressBar { MinWidth = 0, Height = 6, IsIndeterminate = true };
+        _fcStopButton = PublicAction(Strings.FcStopButton, (_, _) => StopFreeConfigsBackgroundWork());
+        _fcReloadButton = PublicAction(Strings.AndroidPublicReadRetry, (_, _) => ReseedFreeConfigsTabState());
+        _fcUseButton = PublicAction(Strings.FcUseSelected, OnFreeConfigsUseClicked, primary: true);
+        _fcBottomBar = new Border
         {
-            Text = entry.Transport ?? "tcp",
-            FontSize = UiScale.Fs(9),
-            Opacity = 0.6,
-            Foreground = textM,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            Padding = new Thickness(12, 8),
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            BorderBrush = GetBrush("BorderSubtleBrush"),
+            Background = GetBrush("SurfaceBaseBrush"),
+            Child = new StackPanel
+            {
+                Spacing = 6,
+                Children =
+                {
+                    new ScrollViewer
+                    {
+                        MaxHeight = 92,
+                        Content = new StackPanel { Spacing = 4, Children = { _fcStatusText, _fcConnectHint } },
+                    },
+                    _fcProgress, _fcReloadButton, _fcStopButton, _fcUseButton,
+                },
+            },
         };
-
         var grid = new Grid
         {
-            ColumnDefinitions = isSavedTab
-                ? new ColumnDefinitions("44,*,72,68,48")
-                : new ColumnDefinitions("44,*,72,68"),
-            MinHeight = 48,
+            Background = GetBrush("SurfaceAppBrush"),
+            RowDefinitions = new RowDefinitions("Auto,*,Auto"),
+            Children = { tabs, body, _fcBottomBar },
         };
-        Grid.SetColumn(country, 0);
-        Grid.SetColumn(endpoint, 1);
-        Grid.SetColumn(latencyBadge, 2);
-        Grid.SetColumn(transport, 3);
-        grid.Children.Add(country);
-        grid.Children.Add(endpoint);
-        grid.Children.Add(latencyBadge);
-        grid.Children.Add(transport);
-
-        if (isSavedTab)
-        {
-            var removeBtn = new Avalonia.Controls.Button
-            {
-                Content = IconContent(UiIcons.Trash, UiScale.Ic(18)),
-                FontSize = UiScale.Fs(11),
-                Padding = new Thickness(8),
-                MinWidth = 48,
-                MinHeight = 48,
-                CornerRadius = new CornerRadius(GetRadius("RadiusXs")),
-                Background = Brushes.Transparent,
-                Foreground = dangerSolid,
-                BorderThickness = new Thickness(0),
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            removeBtn.Click += (_, _) =>
-            {
-                _fcOrchestrator?.RemoveSaved(entry);
-                ReloadFreeConfigsLists();
-            };
-            Grid.SetColumn(removeBtn, 4);
-            grid.Children.Add(removeBtn);
-        }
-
+        Grid.SetRow(body, 1);
+        Grid.SetRow(_fcBottomBar, 2);
+        _fcLoading = true;
+        ApplyFcConnectGate();
         return grid;
     }
 
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IBrush> ParsedBrushCache =
-        new(StringComparer.OrdinalIgnoreCase);
-
-    private static readonly IBrush FallbackLatencyBrush =
-        new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse("#9CA3AF"));
-
-    private static IBrush? TryParseBrush(string hex)
+    // Give the results their own bounded viewport, even with large text or expanded filters.
+    private static Grid PublicBody(Control header, Control list)
     {
-        if (ParsedBrushCache.TryGetValue(hex, out var cached))
-            return cached;
-        if (!Color.TryParse(hex, out var color))
-            return null;
-        var brush = new Avalonia.Media.Immutable.ImmutableSolidColorBrush(color);
-        ParsedBrushCache[hex] = brush;
-        return brush;
+        var scroller = new ScrollViewer { Content = header };
+        var panel = new Grid
+        {
+            Margin = new Thickness(8, 0, 8, 6),
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            RowSpacing = 6,
+            Children = { scroller, list },
+        };
+        Grid.SetRow(list, 1);
+        void SizeHeader()
+        {
+            if (panel.Bounds.Height > 0)
+                scroller.MaxHeight = Math.Max(56, panel.Bounds.Height - (list.IsVisible ? 88 : 0));
+        }
+        panel.SizeChanged += (_, _) => SizeHeader();
+        list.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == Visual.IsVisibleProperty) SizeHeader();
+        };
+        return panel;
+    }
+
+    private Control BuildPublicSettings()
+    {
+        var target = PublicStepper(Strings.AndroidPublicTarget, Strings.AndroidPublicTargetStep,
+            _fcTargetValue, 1, 50, 1, v => _fcTargetValue = v);
+        var latency = PublicStepper(Strings.AndroidPublicLimit, Strings.AndroidPublicLatencyStep,
+            _fcMaxPingValue, 50, 2000, 50, v => _fcMaxPingValue = v);
+        var exclude = new CheckBox
+        {
+            Content = PublicLabel(Strings.FcExcludeRu),
+            IsChecked = _fcSkipRu,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            MinHeight = 48,
+        };
+        exclude.IsCheckedChanged += (_, _) => _fcSkipRu = exclude.IsChecked == true;
+        AutomationProperties.SetName(exclude, Strings.FcExcludeRu);
+        return new StackPanel { Spacing = 4, Children = { target, latency, exclude } };
+    }
+
+    private Control PublicStepper(string label, string purpose, int initial, int min, int max,
+        int step, Action<int> changed)
+    {
+        var value = initial;
+        var display = PublicLabel("");
+        display.MinWidth = 44;
+        display.TextAlignment = TextAlignment.Center;
+        display.FontWeight = FontWeight.SemiBold;
+        var minus = PublicAction(Strings.AndroidDecrease);
+        var plus = PublicAction(Strings.AndroidIncrease);
+        minus.Content = IconContent(UiIcons.Minus, UiScale.Ic(18));
+        plus.Content = IconContent(UiIcons.Plus, UiScale.Ic(18));
+        minus.Click += (_, _) => Set(value - step);
+        plus.Click += (_, _) => Set(value + step);
+        minus.MinWidth = plus.MinWidth = 48;
+        void Set(int next)
+        {
+            value = Math.Clamp(next, min, max);
+            display.Text = value.ToString();
+            minus.IsEnabled = value > min;
+            plus.IsEnabled = value < max;
+            AutomationProperties.SetName(minus, $"{Strings.AndroidDecrease}. {purpose}. {value}");
+            AutomationProperties.SetName(plus, $"{Strings.AndroidIncrease}. {purpose}. {value}");
+            changed(value);
+        }
+        Set(initial);
+        var controls = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 2,
+            Children = { minus, display, plus },
+        };
+        return AndroidActionLayout.Wrap(6, default, PublicLabel(label), controls);
+    }
+
+    private static string PublicEndpoint(FreeConfigEntry entry) =>
+        entry.Host.Contains(':') && !entry.Host.StartsWith('[')
+            ? $"[{entry.Host}]:{entry.Port}" : $"{entry.Host}:{entry.Port}";
+
+    private Control BuildFcRow(FreeConfigEntry entry, bool saved)
+    {
+        var verified = AndroidPublicServers.CanConnect(entry);
+        var state = verified ? Strings.AndroidPublicVerified :
+            FreeConfigFreshness.HasFailedLastCheck(entry) ? Strings.AndroidPublicNotVerified : Strings.AndroidPublicNeedsCheck;
+        var latency = verified && entry.LatencyMs > 0 ? $" · {entry.LatencyMs} {Strings.FcMsUnit}" : "";
+        var tag = PublicLabel(state + latency);
+        tag.Foreground = GetBrush(verified ? "PillFastFgBrush" : "PillSlowFgBrush");
+        tag.FontWeight = FontWeight.SemiBold;
+        var badge = new Border
+        {
+            Background = GetBrush(verified ? "SuccessBgBrush" : "WarningBgBrush"),
+            CornerRadius = new CornerRadius(GetRadius("RadiusXs")),
+            Padding = new Thickness(6, 3),
+            Child = tag,
+        };
+        var endpoint = PublicEndpoint(entry);
+        var title = PublicLabel($"{FlagFor(entry.CountryCode)} {entry.CountryCode}  {endpoint}".Trim());
+        title.Foreground = GetBrush("TextPrimaryBrush");
+        var description = new StackPanel
+        {
+            Spacing = 4, VerticalAlignment = VerticalAlignment.Center,
+            Children = { title, AndroidActionLayout.Wrap(6, default, badge, PublicLabel(entry.Transport ?? "tcp")) },
+        };
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 4,
+            MinHeight = 48, Children = { description },
+        };
+        AutomationProperties.SetName(row, $"{title.Text}. {tag.Text}. {entry.Transport}");
+        if (saved)
+        {
+            var remove = new Button
+            {
+                Content = IconContent(UiIcons.Trash, UiScale.Ic(18)),
+                Padding = new Thickness(8), MinWidth = 48, MinHeight = 48,
+                Background = Brushes.Transparent, Foreground = GetBrush("DangerFgBrush"),
+                BorderThickness = default, VerticalAlignment = VerticalAlignment.Center,
+            };
+            AutomationProperties.SetName(remove, $"{Strings.Remove} {endpoint}");
+            remove.Click += (_, _) => ConfirmPublicRemoval(entry);
+            Grid.SetColumn(remove, 1);
+            row.Children.Add(remove);
+        }
+        return row;
     }
 
     private static string FlagFor(string? cc)
@@ -827,382 +330,242 @@ public partial class AndroidApp
 
     private async void ReseedFreeConfigsTabState()
     {
-        if (_fcOrchestrator is null)
+        if (_fcOrchestrator == null)
         {
-            var logger = new LoggerConfiguration()
-                .MinimumLevel.Information()
-                .CreateLogger();
-            _fcOrchestrator = new AndroidFreeConfigsOrchestrator(logger);
-            _fcOrchestrator.OnStatus         += OnFcStatus;
-            _fcOrchestrator.OnProgress       += OnFcProgress;
-            _fcOrchestrator.OnFound          += OnFcFound;
-            _fcOrchestrator.OnFinished       += OnFcFinished;
-            _fcOrchestrator.OnFailed         += OnFcFailed;
-            _fcOrchestrator.OnEntryUpgraded  += OnFcEntryUpgraded;
+            _fcOrchestrator = new AndroidFreeConfigsOrchestrator(new LoggerConfiguration().CreateLogger());
+            _fcOrchestrator.OnStatus += OnFcStatus;
+            _fcOrchestrator.OnProgress += OnFcProgress;
+            _fcOrchestrator.OnFound += OnFcFound;
         }
-
+        var originalList = _fcSavedList;
+        _fcLoading = true;
+        ApplyFcConnectGate();
         await _fcOrchestrator.EnsureCacheLoadedAsync();
-        SetFcBusy(_fcOrchestrator.IsBusy);
+        if (!ReferenceEquals(originalList, _fcSavedList)) return;
+        _fcLoading = false;
         ReloadFreeConfigsLists();
-
-        var persistedSaved = AndroidStorage.GetPublicActiveSubTabIsSaved();
-        if (persistedSaved && _fcSavedResults.Count > 0)
-            SelectFreeConfigsTab(1);
-        else
-            SelectFreeConfigsTab(0);
+        if (_fcOrchestrator.ReadFailed)
+        {
+            OnFcStatus(Strings.AndroidPublicSavedUnavailable);
+            return;
+        }
+        if (_fcStatusText?.Text == Strings.AndroidPublicSavedUnavailable) OnFcStatus("");
+        SelectFreeConfigsTab(AndroidStorage.GetPublicActiveSubTabIsSaved() && _fcSavedResults.Count > 0 ? 1 : 0);
     }
 
-    private void StopFreeConfigsBackgroundWork()
-    {
-        _fcOrchestrator?.Cancel();
-    }
+    private void StopFreeConfigsBackgroundWork() => _fcOrchestrator?.Cancel();
 
     private void SelectFreeConfigsTab(int index)
     {
         _fcSelectedTab = index;
         AndroidStorage.SetPublicActiveSubTabIsSaved(index == 1);
-        if (_fcSearchBody is not null) _fcSearchBody.IsVisible = index == 0;
-        if (_fcSavedBody is not null)  _fcSavedBody.IsVisible  = index == 1;
-        if (_fcTabSearch is not null)
-        {
-            StyleAdvShellTab(_fcTabSearch, index == 0);
-            _fcTabSearch.Content = UiIcons.StripSymbols(Localization.FcTabSearch);
-        }
-        if (_fcTabSaved is not null)
-        {
-            StyleAdvShellTab(_fcTabSaved, index == 1);
-            _fcTabSaved.Content = SavedTabHeaderText();
-        }
-
+        if (_fcSearchBody != null) _fcSearchBody.IsVisible = index == 0;
+        if (_fcSavedBody != null) _fcSavedBody.IsVisible = index == 1;
+        if (_fcTabSearch != null) StyleAdvShellTab(_fcTabSearch, index == 0);
+        if (_fcTabSaved != null) StyleAdvShellTab(_fcTabSaved, index == 1);
         ApplyFcConnectGate();
     }
 
-    private string SavedTabHeaderText()
+    private string SavedTabHeaderText() => _fcSavedResults.Count > 0
+        ? Strings.FcTabSavedWithCount(_fcSavedResults.Count) : Strings.FcTabSaved;
+
+    private async void OnFreeConfigsFindClicked(object? sender, RoutedEventArgs e)
     {
-        var n = _fcSavedResults.Count;
-        if (n <= 0) return Localization.FcTabSaved;
-        return Localization.FcTabSavedWithCount(n);
-    }
-
-    private async void OnFreeConfigsFindClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (_fcOrchestrator is null) return;
-        if (_fcOrchestrator.IsBusy) return;
-
-        var target = _fcTargetValue;
-        if (target < 1) target = 1;
-        if (target > 50) target = 50;
-        _fcTargetSnapshot = target;
-
-        var maxPing = _fcMaxPingValue;
-        if (maxPing < 50) maxPing = 50;
-        if (maxPing > 2000) maxPing = 2000;
-
-        var excludeRu = _fcExcludeRu?.IsChecked == true;
-
+        if (_fcOrchestrator is not { IsBusy: false, ReadFailed: false } orchestrator || _fcLoading) return;
         _fcSearchResults.Clear();
-        UpdateSearchListVisibility();
-        SetFcBusy(true);
-
-        try
-        {
-            await _fcOrchestrator.FindAsync(target, maxPing, excludeRu);
-        }
-        finally
-        {
-            SetFcBusy(false);
-            ReloadFreeConfigsLists();
-        }
+        StartPublicCheck();
+        try { await orchestrator.FindAsync(_fcTargetValue, _fcMaxPingValue, _fcSkipRu); }
+        finally { ReloadFreeConfigsLists(); }
     }
 
     private async void OnFreeConfigsRecheckClicked(object? sender, RoutedEventArgs e)
     {
-        if (_fcOrchestrator is null) return;
-        if (_fcOrchestrator.IsBusy)
-        {
-            _fcOrchestrator.Cancel();
-            return;
-        }
-        if (_fcSelectedTab != 1 || _fcSelectedEntry is not { } entry) return;
-        SetFcBusy(true);
-        try
-        {
-            await _fcOrchestrator.RecheckSavedAsync(entry);
-        }
+        if (_fcOrchestrator is not { IsBusy: false } orchestrator || _fcLoading ||
+            _fcSelectedTab != 1 || _fcSelectedEntry is not { } entry) return;
+        StartPublicCheck(entry);
+        try { await orchestrator.RecheckSavedAsync(entry); }
         finally
         {
+            // Search and Saved can display the same instance. Refresh both static row templates.
+            int index = _fcSearchResults.IndexOf(entry);
+            if (index >= 0)
+            {
+                var selected = _fcSearchList?.SelectedItem;
+                _fcSearchResults[index] = entry;
+                if (_fcSearchList != null) _fcSearchList.SelectedItem = selected;
+            }
             ReloadFreeConfigsLists();
-            SetFcBusy(false);
         }
     }
 
-    private void OnFreeConfigsStopClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void StartPublicCheck(FreeConfigEntry? entry = null)
     {
-        _fcOrchestrator?.Cancel();
-    }
-
-    private void SetFcBusy(bool busy)
-    {
-        if (_fcFindButton is not null) _fcFindButton.IsVisible = !busy;
-        if (_fcStopButton is not null) _fcStopButton.IsVisible = busy;
-        if (_fcProgress is not null) _fcProgress.IsVisible = busy;
-        if (_fcProgressLabel is not null) _fcProgressLabel.IsVisible = busy;
-        if (_fcSavedList is not null) _fcSavedList.IsEnabled = !busy;
-        if (_fcClearAllButton is not null) _fcClearAllButton.IsEnabled = !busy;
-        if (_fcRecheckButton is not null)
-            _fcRecheckButton.Content = busy
-                ? IconText(UiIcons.Square, Localization.FcStopButton, 14)
-                : IconText(UiIcons.RefreshCw, global::VPNRouter.Core.Localization.Strings.ServerDeepVerify, 14);
-        ApplyFcConnectGate(busy);
-    }
-
-    private void OnFreeConfigsAdvancedToggle(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        _fcAdvancedExpanded = !_fcAdvancedExpanded;
-        if (_fcAdvancedPanel is not null) _fcAdvancedPanel.IsVisible = _fcAdvancedExpanded;
-        UpdateFcAdvancedToggle();
-    }
-
-    private void UpdateFcAdvancedToggle()
-    {
-        SetDisclosureChevron(_fcAdvancedChevron, _fcAdvancedExpanded);
-        if (_fcAdvancedToggleText is not null)
-            _fcAdvancedToggleText.Text = _fcAdvancedExpanded ? Localization.SectionHide : Localization.SectionShow;
-    }
-
-    private void UpdateSearchListVisibility()
-    {
-        if (_fcSearchEmptyHint is not null)
-            _fcSearchEmptyHint.IsVisible = _fcSearchResults.Count == 0;
-        if (_fcSearchList is not null)
-            _fcSearchList.IsVisible = _fcSearchResults.Count > 0;
+        _fcStatusTab = _fcSelectedTab;
+        _fcStatusEntry = entry;
+        if (_fcStatusText != null) _fcStatusText.Text = "";
+        if (_fcProgress != null)
+        {
+            _fcProgress.Value = 0;
+            _fcProgress.IsIndeterminate = true;
+        }
+        ApplyFcConnectGate(true);
     }
 
     private void ApplyFcConnectGate(bool? operationBusy = null)
     {
         var busy = operationBusy ?? (_fcOrchestrator?.IsBusy == true);
+        bool readFailed = _fcOrchestrator?.ReadFailed == true;
+        bool hasSaved = _fcSavedResults.Count > 0;
+        bool hasResults = _fcSelectedTab == 1 ? hasSaved : _fcSearchResults.Count > 0;
+        bool enabled = !busy && !_fcLoading && !readFailed;
+        if (_fcReloadButton != null)
+        {
+            _fcReloadButton.IsVisible = readFailed;
+            _fcReloadButton.IsEnabled = !busy && !_fcLoading;
+        }
         var selected = _fcSelectedEntry;
-        if (_fcConnectHint is not null)
-            _fcConnectHint.IsVisible = (_fcSelectedTab == 1 ? _fcSavedResults : _fcSearchResults).Count > 0;
-        if (_fcUseButton is not null)
-            _fcUseButton.IsEnabled = !busy && selected?.Status == FreeConfigStatus.Verified;
-        if (_fcRecheckButton is not null)
-            _fcRecheckButton.IsEnabled = busy || (_fcSelectedTab == 1 && selected != null);
+        bool canUse = enabled && hasResults && AndroidPublicServers.CanConnect(selected);
+        if (_fcFindButton != null)
+        {
+            _fcFindButton.IsVisible = !busy && !readFailed;
+            _fcFindButton.IsEnabled = enabled;
+        }
+        if (_fcOptions != null) _fcOptions.IsEnabled = enabled;
+        if (_fcStopButton != null) _fcStopButton.IsVisible = busy;
+        if (_fcProgress != null) _fcProgress.IsVisible = busy;
+        if (_fcSearchList != null) _fcSearchList.IsVisible = _fcSearchResults.Count > 0;
+        if (_fcSavedList != null)
+        {
+            _fcSavedList.IsVisible = hasSaved;
+            _fcSavedList.IsEnabled = enabled;
+        }
+        if (_fcSavedEmpty != null) _fcSavedEmpty.IsVisible = !hasSaved && !readFailed && !_fcLoading;
+        if (_fcToolbar != null) _fcToolbar.IsVisible = enabled && hasSaved && !readFailed;
+        if (_fcRecheckButton != null) _fcRecheckButton.IsEnabled = selected != null;
+        if (_fcUseButton != null) _fcUseButton.IsVisible = canUse;
+        bool showHint = enabled && hasResults && !canUse;
+        if (_fcConnectHint != null)
+        {
+            _fcConnectHint.IsVisible = showHint;
+            if (showHint)
+                _fcConnectHint.Text = selected == null ? Strings.AndroidPublicNoSelection :
+                    FreeConfigFreshness.HasFailedLastCheck(selected) ? Strings.AndroidPublicNoReply :
+                    Strings.AndroidPublicRecheck;
+        }
+        bool showStatus = (busy || readFailed || _fcStatusTab == _fcSelectedTab &&
+            (_fcStatusEntry == null || ReferenceEquals(selected, _fcStatusEntry))) &&
+            !string.IsNullOrEmpty(_fcStatusText?.Text) && (!showHint || _fcStatusText?.Text != _fcConnectHint?.Text);
+        if (_fcStatusText != null) _fcStatusText.IsVisible = showStatus;
+        if (_fcBottomBar != null) _fcBottomBar.IsVisible = canUse || busy || readFailed || showHint || showStatus;
     }
 
-    private void OnFreeConfigsSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    private bool PublicPageOpen =>
+        _advShellOverlay?.IsVisible == true && _advShellSelectedTab == AdvancedTab.Public;
+
+    private void OnFreeConfigsUseClicked(object? sender, RoutedEventArgs e)
     {
-        if (sender is ListBox { SelectedItem: FreeConfigEntry } box)
+        if (!PublicPageOpen || _fcLoading || _fcOrchestrator is not { IsBusy: false } ||
+            _fcSelectedEntry is not { } entry || !AndroidPublicServers.CanConnect(entry)) return;
+        var tab = _fcSelectedTab;
+        var rawUri = entry.RawUri;
+        MainActivity.Instance?.ConfirmProfileChange(Strings.FcSecWarnHeader,
+            $"{PublicEndpoint(entry)}\n\n{Strings.AndroidPublicWarning}", Strings.FcSecWarnProceed, () =>
         {
-            if (ReferenceEquals(box, _fcSearchList) && _fcSavedList is not null)
-                _fcSavedList.SelectedItem = null;
-            else if (ReferenceEquals(box, _fcSavedList) && _fcSearchList is not null)
-                _fcSearchList.SelectedItem = null;
-        }
-        ApplyFcConnectGate();
+            if (!PublicPageOpen || _fcLoading || _fcOrchestrator is not { IsBusy: false } ||
+                _fcSelectedTab != tab || !ReferenceEquals(_fcSelectedEntry, entry) ||
+                rawUri != entry.RawUri || !AndroidPublicServers.CanConnect(entry))
+            {
+                ShowMenuFeedback(Strings.AndroidRemoveRowChanged);
+                return;
+            }
+
+            var command = ReserveConnectCommand();
+            if (command == null) return;
+            try
+            {
+                var server = VPNRouter.Core.Services.ServerUriParser.Parse(rawUri);
+                if (string.IsNullOrWhiteSpace(server.Name)) server.Name = PublicEndpoint(entry);
+                if (!AndroidStorage.SelectSingleServer(server, rawUri, command)) return;
+            }
+            catch (Exception ex)
+            {
+                global::Android.Util.Log.Warn("VpnRouter.FC", $"Apply public config failed ({ex.GetType().Name})");
+                ShowMenuFeedback(Strings.FcApplyFailed);
+                return;
+            }
+            if (!AndroidStorage.IsCurrentUiCommand(command)) return;
+            RefreshConfigModeUiFromStorage();
+            ShowMenuFeedback(Strings.FcUsedToast);
+            CloseAdvancedShell();
+            UpdateConfigSummary();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (AndroidStorage.IsCurrentUiCommand(command)) MainActivity.Instance?.RequestConnect(command);
+            }, DispatcherPriority.Background);
+        });
     }
 
-    private static DateTime _fcUseClickedAt = DateTime.MinValue;
-
-    private void OnFreeConfigsUseClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void ConfirmPublicRemoval(FreeConfigEntry? entry)
     {
-        var now = DateTime.UtcNow;
-        if ((now - _fcUseClickedAt).TotalMilliseconds < 200) return;
-        _fcUseClickedAt = now;
-
-        var entry = _fcSelectedEntry;
-        if (entry is null) return;
-        if (_fcOrchestrator?.IsBusy == true)
-        {
-            ShowMenuFeedback(Localization.FcConnectBusySearch);
-            return;
-        }
-        if (entry.Status != FreeConfigStatus.Verified)
-        {
-            ShowMenuFeedback(Localization.FcConnectNeedsVerifyTouch);
-            return;
-        }
-        if (string.IsNullOrEmpty(entry.RawUri)) return;
-
-        var command = ReserveConnectCommand();
-        if (command == null) return;
-        try
-        {
-            var vless = VPNRouter.Core.Services.ServerUriParser.Parse(entry.RawUri);
-            if (string.IsNullOrWhiteSpace(vless.Name)) vless.Name = "⚡ free";
-            if (!AndroidStorage.SelectSingleServer(vless, entry.RawUri, command)) return;
-        }
-        catch (System.Exception ex)
-        {
-            // Never wipe the user's server list on a parse or persist failure: keep prior settings, surface the error and abort the apply.
-            global::Android.Util.Log.Warn("VpnRouter.FC",
-                $"Apply public config failed ({ex.GetType().Name})");
-            ShowMenuFeedback(Localization.FcApplyFailed);
-            return;
-        }
-
-        if (!AndroidStorage.IsCurrentUiCommand(command)) return;
-        RefreshConfigModeUiFromStorage();
-        ShowMenuFeedback(Localization.FcUsedToast);
-
-        CloseAdvancedShell();
-
-        UpdateConfigSummary();
-
-        Dispatcher.UIThread.Post(() =>
-        {
-            MainActivity.Instance?.RequestConnect(command);
-        }, DispatcherPriority.Background);
+        if (!PublicPageOpen || _fcSelectedTab != 1 || _fcLoading ||
+            _fcOrchestrator is not { IsBusy: false, ReadFailed: false } orchestrator) return;
+        var expected = orchestrator.Saved.ToArray();
+        if (expected.Length == 0 || entry != null && !expected.Contains(entry)) return;
+        var title = entry == null ? Strings.AndroidPublicClear : Strings.AndroidPublicRemoveOne;
+        var detail = entry == null ? string.Format(Strings.AndroidPublicTotal, expected.Length) : PublicEndpoint(entry);
+        MainActivity.Instance?.ConfirmProfileChange(title, $"{detail}\n\n{Strings.AndroidPublicRemoval}",
+            Strings.Remove, () =>
+            {
+                if (!PublicPageOpen || _fcSelectedTab != 1 || !ReferenceEquals(orchestrator, _fcOrchestrator) ||
+                    !orchestrator.TryRemoveSaved(expected, entry))
+                {
+                    ShowMenuFeedback(Strings.AndroidPublicRemovalFailed);
+                    return;
+                }
+                if (_fcStatusTab == 1) OnFcStatus("");
+                ReloadFreeConfigsLists();
+            });
     }
 
-    private void OnFreeConfigsClearAllClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        _fcOrchestrator?.ClearSaved();
-        ReloadFreeConfigsLists();
-    }
-
+    // The orchestrator resumes on the UI context. Do not enqueue a second callback after completion.
     private void OnFcStatus(string text)
     {
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (_fcStatusText is not null) _fcStatusText.Text = text;
-        });
+        if (_fcStatusText != null) _fcStatusText.Text = text;
+        ApplyFcConnectGate();
     }
 
     private void OnFcProgress(int done, int total)
     {
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (_fcProgress is not null)
-            {
-                _fcProgress.Maximum = Math.Max(1, total);
-                _fcProgress.Value = Math.Clamp(done, 0, total);
-            }
-            if (_fcProgressLabel is not null)
-            {
-                _fcProgressLabel.Text = $"{done}/{total}";
-            }
-        });
+        if (_fcProgress == null) return;
+        _fcProgress.IsIndeterminate = total <= 1;
+        _fcProgress.Maximum = Math.Max(1, total);
+        _fcProgress.Value = Math.Clamp(done, 0, Math.Max(0, total));
     }
 
     private void OnFcFound(FreeConfigEntry entry)
     {
-        Dispatcher.UIThread.Post(() =>
-        {
-            for (int i = 0; i < _fcSearchResults.Count; i++)
-            {
-                if (string.Equals(_fcSearchResults[i].Id, entry.Id, StringComparison.OrdinalIgnoreCase))
-                    return;
-            }
-            _fcSearchResults.Add(entry);
-            if (_fcSearchResults.Count == 1)
-            {
-                UpdateSearchListVisibility();
-                ApplyFcConnectGate();
-            }
-            if (_fcSelectedTab == 0 && _fcSearchList is { SelectedItem: null })
-            {
-                _fcSearchList.SelectedItem = entry;
-            }
-        });
-    }
-
-    private void OnFcFinished(int verifiedCount)
-    {
-        Dispatcher.UIThread.Post(() =>
-        {
-            ReloadFreeConfigsLists();
-        });
-    }
-
-    private void OnFcEntryUpgraded(FreeConfigEntry entry)
-    {
-        if (entry is null || string.IsNullOrEmpty(entry.Id)) return;
-        Dispatcher.UIThread.Post(() =>
-        {
-            for (int i = 0; i < _fcSearchResults.Count; i++)
-            {
-                if (string.Equals(_fcSearchResults[i].Id, entry.Id, StringComparison.OrdinalIgnoreCase))
-                {
-                    var wasSelected = _fcSelectedTab == 0 && ReferenceEquals(_fcSearchList?.SelectedItem, _fcSearchResults[i]);
-                    _fcSearchResults[i] = entry;
-                    if (wasSelected)
-                    {
-                        if (_fcSearchList is not null)
-                            _fcSearchList.SelectedItem = entry;
-                    }
-                    break;
-                }
-            }
-            for (int i = 0; i < _fcSavedResults.Count; i++)
-            {
-                if (string.Equals(_fcSavedResults[i].Id, entry.Id, StringComparison.OrdinalIgnoreCase))
-                {
-                    var wasSelected = _fcSelectedTab == 1 && ReferenceEquals(_fcSavedList?.SelectedItem, _fcSavedResults[i]);
-                    _fcSavedResults[i] = entry;
-                    if (wasSelected)
-                    {
-                        if (_fcSavedList is not null)
-                            _fcSavedList.SelectedItem = entry;
-                    }
-                    break;
-                }
-            }
-
-            var selectedIsConnectable = _fcSelectedEntry is { } sel &&
-                                        sel.Status == FreeConfigStatus.Verified;
-            if (_fcSelectedTab == 0 && !selectedIsConnectable && _fcSearchList is not null &&
-                _fcSearchResults.Contains(entry))
-                _fcSearchList.SelectedItem = entry;
-            else
-                ApplyFcConnectGate();
-        });
-    }
-
-    private void OnFcFailed(string error)
-    {
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (_fcStatusText is not null)
-                _fcStatusText.Text = Localization.FcStatusFailed(error);
-        });
+        var old = _fcSearchResults.FirstOrDefault(e => string.Equals(e.Id, entry.Id, StringComparison.OrdinalIgnoreCase));
+        if (old == null) _fcSearchResults.Add(entry);
+        else _fcSearchResults[_fcSearchResults.IndexOf(old)] = entry;
+        if (_fcSearchList != null && _fcSearchList.SelectedItem == null)
+            _fcSearchList.SelectedItem = entry;
+        ApplyFcConnectGate();
     }
 
     private void ReloadFreeConfigsLists()
     {
-        if (_fcOrchestrator is null) return;
-        var saved = _fcOrchestrator.Saved;
+        if (_fcOrchestrator == null) return;
         var selected = _fcSavedList?.SelectedItem as FreeConfigEntry;
-
         _fcSavedResults.Clear();
-        var ordered = saved
-            .OrderBy(c => c.Status switch
-            {
-                FreeConfigStatus.Verified => 0,
-                FreeConfigStatus.Ok       => 1,
-                FreeConfigStatus.Slow     => 2,
-                _                          => 9,
-            })
-            .ThenBy(c => c.LatencyMs > 0 ? c.LatencyMs : int.MaxValue)
-            .ToList();
-        foreach (var c in ordered)
-            _fcSavedResults.Add(c);
-
-        if (_fcSavedEmptyHint is not null)
-            _fcSavedEmptyHint.IsVisible = _fcSavedResults.Count == 0;
-        if (_fcSavedList is not null)
-        {
-            _fcSavedList.IsVisible = _fcSavedResults.Count > 0;
-            if (_fcSelectedTab == 1 && selected != null && _fcSavedResults.Contains(selected))
-                _fcSavedList.SelectedItem = selected;
-        }
-        if (_fcClearAllButton is not null)
-            _fcClearAllButton.IsVisible = _fcSavedResults.Count > 0;
-
-        UpdateSearchListVisibility();
-
-        if (_fcTabSaved is not null)
-            _fcTabSaved.Content = SavedTabHeaderText();
+        foreach (var row in _fcOrchestrator.Saved.OrderByDescending(AndroidPublicServers.CanConnect)
+            .ThenBy(c => c.LatencyMs > 0 ? c.LatencyMs : int.MaxValue))
+            _fcSavedResults.Add(row);
+        if (_fcSavedList != null)
+            _fcSavedList.SelectedItem = selected != null && _fcSavedResults.Contains(selected)
+                ? selected : _fcSavedResults.FirstOrDefault();
+        if (_fcSearchList != null && _fcSearchList.SelectedItem == null)
+            _fcSearchList.SelectedItem = _fcSearchResults.FirstOrDefault();
+        if (_fcTabSaved != null) _fcTabSaved.Content = SavedTabHeaderText();
         ApplyFcConnectGate();
     }
 }

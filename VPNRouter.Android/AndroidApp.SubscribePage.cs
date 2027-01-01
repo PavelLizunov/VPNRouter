@@ -39,9 +39,9 @@ public partial class AndroidApp
     private TextBlock? _subsAggColServer;
     private TextBlock? _subsAggColPing;
     private Avalonia.Controls.Button? _subsAggTestAllBtn;
-    private Avalonia.Controls.Button? _subsAggDeepVerifyBtn;
     private TextBlock? _subsAggStatusText;
-    private TextBlock? _subsAggSectionHeaderLabel;
+    private Border? _subsHeaders;
+    private Border? _subsProbeActions;
 
     private readonly HashSet<string> _subsAggTestingKeys = new(StringComparer.OrdinalIgnoreCase);
 
@@ -49,30 +49,49 @@ public partial class AndroidApp
         new(StringComparer.OrdinalIgnoreCase);
 
     private CancellationTokenSource? _subsAggTestAllCts;
-    private (int Done, int Total) _subsAggTestAllProgress;
 
     // Coalesces a burst of probe results into one aggregated-list rebuild; Interlocked because up to 4 probes complete concurrently.
     private int _subsAggRebuildScheduled;
 
     private List<SubscriptionEntry> _subs = new();
 
-    private readonly HashSet<string> _refreshingIds = new(StringComparer.OrdinalIgnoreCase);
-    private sealed class SubscriptionEdit(SubscriptionEntry feed)
+    private readonly record struct FeedToken(string Id, string Url, string? Revision)
     {
-        private readonly string _id = feed.Id;
-        private readonly string _originalUrl = feed.Url;
-        private readonly string? _revision = AndroidStorage.SubscriptionImportRevision;
-        public string? Name = feed.Name;
-        public string? Url = feed.Url;
-
-        public bool Matches(SubscriptionEntry current) => _id == current.Id && _originalUrl == current.Url;
-        public bool Current => _revision == AndroidStorage.SubscriptionImportRevision;
+        public bool Present(List<SubscriptionEntry> feeds, string? revision)
+        {
+            if (Revision != revision) return false;
+            foreach (var feed in feeds)
+                if (feed.Id == Id && feed.Url == Url) return true;
+            return false;
+        }
     }
 
-    private SubscriptionEdit? _editing;
+    private readonly HashSet<FeedToken> _refreshing = [];
+    private readonly HashSet<FeedToken> _failedRefreshes = [];
+    private string? _subscribeRevision;
+    private Border? _addFormBorder;
+    private AndroidSubscriptionEditor? _editing;
+    private FeedToken TokenFor(SubscriptionEntry source) => new(source.Id, source.Url, _subscribeRevision);
+
+    private void ResetSubscriptionDraftsIfImported()
+    {
+        var revision = AndroidStorage.SubscriptionImportRevision;
+        if (_subscribeRevision != revision)
+        {
+            _subscribeRevision = revision;
+            _editing = null;
+            if (_subsNewUrl != null) _subsNewUrl.Text = string.Empty;
+            if (_subsNewName != null) _subsNewName.Text = string.Empty;
+            if (_subsRefreshAllStatus != null) _subsRefreshAllStatus.IsVisible = false;
+            ++_subsStatusVersion;
+        }
+        _failedRefreshes.RemoveWhere(token => !token.Present(_subs, revision));
+    }
 
     private Control BuildSubscribeTabContent()
     {
+        var oldName = _subsNewName;
+        var oldUrl = _subsNewUrl;
         var aggServerSection = BuildSubscribeAggregatedServerSection();
 
         var middleActionRow = BuildSubscribeFooterActions();
@@ -140,7 +159,7 @@ public partial class AndroidApp
         // Use separate rows for the name, address with its scan button and the full-width Add action.
         _subsNewName = new TextBox
         {
-            Watermark = Localization.AdvSubscribeNameLabel,
+            PlaceholderText = CoreStrings.AndroidSubscribeNameHint,
             FontSize = UiScale.Fs(12),
             MinHeight = 48,
             Padding = new Thickness(10, 8),
@@ -152,7 +171,7 @@ public partial class AndroidApp
         };
         _subsNewUrl = new TextBox
         {
-            Watermark = Localization.AdvSubscribeUrlLabel,
+            PlaceholderText = Localization.AdvSubscribeUrlLabel,
             FontSize = UiScale.Fs(12),
             MinHeight = 48,
             Padding = new Thickness(10, 8),
@@ -178,6 +197,13 @@ public partial class AndroidApp
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
         };
         _subsAddBtn.Click += OnSubsAddClicked;
+        _subsAddBtn.IsEnabled = false;
+        _subsNewUrl.TextChanging += (_, _) => _subsAddBtn.IsEnabled = !string.IsNullOrWhiteSpace(_subsNewUrl.Text);
+        var sameSource = _subscribeRevision == AndroidStorage.SubscriptionImportRevision;
+        AndroidActionLayout.RestoreEditor(oldName, _subsNewName, sameSource);
+        AndroidActionLayout.RestoreEditor(oldUrl, _subsNewUrl, sameSource);
+        AutomationProperties.SetName(_subsNewUrl, Localization.AdvSubscribeUrlLabel);
+        AutomationProperties.SetName(_subsNewName, CoreStrings.AndroidSubscribeNameHint);
 
         var subsQrBtn = _subsQrButton = new Avalonia.Controls.Button
         {
@@ -192,8 +218,8 @@ public partial class AndroidApp
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
-        ToolTip.SetTip(subsQrBtn, Localization.SmpScanQrButton);
-        AutomationProperties.SetName(subsQrBtn, Localization.SmpScanQrButton);
+        ToolTip.SetTip(subsQrBtn, CoreStrings.AndroidQrForSubscription);
+        AutomationProperties.SetName(subsQrBtn, CoreStrings.AndroidQrForSubscription);
         subsQrBtn.Click += OnSubscribeQrScanClicked;
 
         var urlRow = new Grid
@@ -212,7 +238,7 @@ public partial class AndroidApp
             Children = { _subsNewName, urlRow, _subsAddBtn },
         };
 
-        var addFormBorder = new Border
+        var addFormBorder = _addFormBorder = new Border
         {
             BorderBrush = GetBrush("BorderDefaultBrush"),
             BorderThickness = new Thickness(0, 1, 0, 0),
@@ -294,6 +320,7 @@ public partial class AndroidApp
     private void UpdateSubscribeEmptyState()
     {
         var none = _subs.Count == 0;
+        if (_addFormBorder != null) _addFormBorder.IsVisible = _editing == null;
         if (_subsIntro is not null) _subsIntro.IsVisible = none;
         foreach (var part in _subsListOnlyParts) part.IsVisible = !none;
     }
@@ -302,10 +329,22 @@ public partial class AndroidApp
     private bool CloseSubscriptionEditor()
     {
         if (_advShellOverlay is not { IsVisible: true } || _advShellSelectedTab != AdvancedTab.Subscribe) return false;
-        if (_editing is null) return false;
-        _editing = null;
-        RebuildSubsList();
+        if (_editing is not { } draft) return false;
+        DiscardSubscriptionDraft(draft);
         return true;
+    }
+
+    private void DiscardSubscriptionDraft(AndroidSubscriptionEditor draft)
+    {
+        void Close()
+        {
+            if (!ReferenceEquals(draft, _editing)) return;
+            _editing = null;
+            RebuildSubsList();
+        }
+        if (!draft.Changed) Close();
+        else MainActivity.Instance?.ConfirmProfileChange(CoreStrings.AndroidDraftDiscard,
+            CoreStrings.AndroidDraftDiscardBody, Localization.SubsCancelEdit, Close);
     }
 
     private const double AggregatedListMaxHeight = 440;
@@ -332,16 +371,16 @@ public partial class AndroidApp
         ToolTip.SetTip(_subsAggColPing, Localization.ColPingTooltip);
         var headerGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("14,*,Auto,24"),
+            ColumnDefinitions = new ColumnDefinitions("14,*,54,48"),
             ColumnSpacing = 8,
-            Margin = new Thickness(8, 2, 8, 4),
+            Margin = new Thickness(13, 2, 13, 4),
         };
         Grid.SetColumn(_subsAggColServer, 1);
         Grid.SetColumn(_subsAggColPing, 2);
         headerGrid.Children.Add(_subsAggColServer);
         headerGrid.Children.Add(_subsAggColPing);
 
-        var headerHost = new Border
+        var headerHost = _subsHeaders = new Border
         {
             Margin = new Thickness(12, 8, 12, 0),
             Child = headerGrid,
@@ -402,24 +441,8 @@ public partial class AndroidApp
             BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
         };
-        ToolTip.SetTip(_subsAggTestAllBtn, Localization.SrvTipTestAll);
+        ToolTip.SetTip(_subsAggTestAllBtn, CoreStrings.AndroidProbesOnly);
         _subsAggTestAllBtn.Click += async (_, _) => await OnSubsAggTestAllClicked();
-
-        _subsAggDeepVerifyBtn = new Avalonia.Controls.Button
-        {
-            Content = Localization.AdvServersDeepVerify,
-            FontSize = UiScale.Fs(10),
-            FontWeight = FontWeight.SemiBold,
-            Padding = new Thickness(12, 6),
-            MinHeight = 48,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Background = GetBrush("AccentBgMutedBrush"),
-            Foreground = GetBrush("AccentFgBrush"),
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
-        };
-        ToolTip.SetTip(_subsAggDeepVerifyBtn, Localization.AdvServersDeepVerifyAndroidNote);
-        _subsAggDeepVerifyBtn.Click += async (_, _) => await OnSubsAggDeepVerifyClicked();
 
         _subsAggStatusText = new TextBlock
         {
@@ -427,7 +450,7 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(10),
             Foreground = GetBrush("TextMutedBrush"),
             VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.Wrap,
         };
 
         _subsRefreshAllBtn = new Avalonia.Controls.Button
@@ -445,13 +468,13 @@ public partial class AndroidApp
         };
         _subsRefreshAllBtn.Click += OnSubsRefreshAllClicked;
 
-        return new Border
+        return _subsProbeActions = new Border
         {
             BorderBrush = GetBrush("BorderDefaultBrush"),
             BorderThickness = new Thickness(0, 1, 0, 0),
             Background = GetBrush("SurfaceBaseBrush"),
             Padding = new Thickness(10, 6, 10, 6),
-            Child = AndroidActionLayout.Wrap(6, default, _subsAggTestAllBtn, _subsAggDeepVerifyBtn,
+            Child = AndroidActionLayout.Wrap(6, default, _subsAggTestAllBtn,
                 _subsRefreshAllBtn, _subsAggStatusText),
         };
     }
@@ -471,6 +494,20 @@ public partial class AndroidApp
             feed is { Enabled: true } && feed.Id == choice.Feed.Id && feed.Url == choice.Feed.Url));
         _subsAggServerList.SetRows(rows, selected, _homeSources?.AutoPickSelected == true);
         _subsAggEmptyHint.IsVisible = rows.Length == 0;
+        if (_subsHeaders != null) _subsHeaders.IsVisible = rows.Length != 0;
+        bool canTest = rows.Length != 0 || _subsAggTestAllCts != null;
+        bool canRefresh = _subs.Any(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url));
+        if (_subsProbeActions != null) _subsProbeActions.IsVisible = _subs.Count > 0 && (canTest || canRefresh);
+        if (_subsAggTestAllBtn != null)
+        {
+            _subsAggTestAllBtn.IsVisible = canTest;
+            _subsAggTestAllBtn.IsEnabled = _subsAggTestAllCts != null || _subsAggTestingKeys.Count == 0;
+        }
+        if (_subsRefreshAllBtn != null)
+        {
+            _subsRefreshAllBtn.IsVisible = canRefresh;
+            _subsRefreshAllBtn.IsEnabled = !_subs.Any(s => s.Enabled && _refreshing.Contains(TokenFor(s)));
+        }
         if (rows.Length == 0)
         {
             var onlyDisabled = _subs.Any(feed => !string.IsNullOrWhiteSpace(feed.Url)) &&
@@ -497,6 +534,7 @@ public partial class AndroidApp
             try { _subsAggTestAllCts.Cancel(); } catch { }
             return;
         }
+        if (_subsAggTestingKeys.Count != 0) return;
         var aggregated = AggregatedSubscriptionExits().Select(row => row.Row).ToList();
         if (aggregated.Count == 0) return;
 
@@ -507,52 +545,26 @@ public partial class AndroidApp
         try
         {
             var total = aggregated.Count;
-            var done = 0;
             foreach (var srv in aggregated)
                 _subsAggTestingKeys.Add(AndroidStorage.BuildServerKey(srv));
             RebuildAggregatedServerList();
             UpdateAggregatedProgressText(0, total);
             if (_subsAggTestAllBtn is not null)
-                _subsAggTestAllBtn.Content = Localization.SrvTesting;
+                _subsAggTestAllBtn.Content = Core.Localization.Strings.AndroidStopProbe;
 
-            using var sem = new SemaphoreSlim(4);
-            var tasks = aggregated.Select(async srv =>
-            {
-                await sem.WaitAsync(ct);
-                try
+            var feeds = _subs;
+            var status = _subsAggStatusText;
+            bool Current() => ReferenceEquals(feeds, _subs) && ReferenceEquals(status, _subsAggStatusText);
+            var replies = await AndroidServerProbeBatch.CountRepliesAsync(aggregated, TcpTlsProbe.ProbeServerAsync,
+                Current, (srv, result, done) =>
                 {
-                    var result = await TcpTlsProbe.ProbeServerAsync(srv, ct);
                     ApplyAggregatedResult(srv, result);
-                }
-                catch (OperationCanceledException) { }
-                catch
-                {
-                    ApplyAggregatedResult(srv,
-                        new ServerProbeResult(ServerProbeStatus.Unreachable, 0, "probe error"));
-                }
-                finally
-                {
-                    sem.Release();
-                    var n = Interlocked.Increment(ref done);
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        if (_subsAggTestAllCts?.Token == ct)
-                            UpdateAggregatedProgressText(n, total);
-                    });
-                }
-            });
-            await Task.WhenAll(tasks);
-
-            var reachable = aggregated.Count(srv =>
-            {
-                if (!_subsAggResults.TryGetValue(AndroidStorage.BuildServerKey(srv), out var r)) return false;
-                var s = (ServerProbeStatus)r.Status;
-                return s is ServerProbeStatus.Ok or ServerProbeStatus.Slow;
-            });
-            if (_subsAggStatusText is not null)
-                _subsAggStatusText.Text = string.Format(Localization.SrvProgressDoneFmt, reachable, total);
+                    UpdateAggregatedProgressText(done, total);
+                }, ct);
+            if (Current() && status is not null)
+                status.Text = replies.HasValue ? string.Format(Localization.SrvProgressDoneFmt, replies.Value, total)
+                    : CoreStrings.AndroidProbeStopped;
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         finally
         {
             _subsAggTestingKeys.Clear();
@@ -565,12 +577,10 @@ public partial class AndroidApp
         }
     }
 
-    private async Task OnSubsAggDeepVerifyClicked() => await OnSubsAggTestAllClicked();
-
     private async Task TestSingleAggregatedServerAsync(VlessServerEntry srv)
     {
         var key = AndroidStorage.BuildServerKey(srv);
-        if (_subsAggTestingKeys.Contains(key)) return;
+        if (_subsAggTestAllCts != null || _subsAggTestingKeys.Contains(key)) return;
         _subsAggTestingKeys.Add(key);
         RebuildAggregatedServerList();
         try
@@ -618,26 +628,30 @@ public partial class AndroidApp
 
     private void UpdateAggregatedProgressText(int done, int total)
     {
-        _subsAggTestAllProgress = (done, total);
         if (_subsAggStatusText is null) return;
         _subsAggStatusText.Text = string.Format(Localization.SrvProgressFmt, done, total);
     }
 
+    private void StopAggregateProbe()
+    {
+        _subsAggTestAllCts?.Cancel();
+        if (_subsAggStatusText != null) _subsAggStatusText.Text = string.Empty;
+    }
+
+    private void ReloadSubscriptions()
+    {
+        StopAggregateProbe();
+        _subs = AndroidStorage.GetSubscriptions();
+        ResetSubscriptionDraftsIfImported();
+    }
+
     private void ReseedSubscribeTabState()
     {
-        _subs = AndroidStorage.GetSubscriptions();
-        _editing = null;
+        ReloadSubscriptions();
         if (_subsAggTestingKeys.Count == 0)
             _subsAggResults = AndroidStorage.GetServerTestResults();
-        if (_subsAggTestAllCts is not null)
-        {
-            if (_subsAggTestAllBtn is not null) _subsAggTestAllBtn.Content = Localization.SrvTesting;
-            UpdateAggregatedProgressText(_subsAggTestAllProgress.Done, _subsAggTestAllProgress.Total);
-        }
-        else if (_subsAggStatusText is not null)
-        {
-            _subsAggStatusText.Text = string.Empty;
-        }
+        if (_subsAggTestAllBtn is not null)
+            _subsAggTestAllBtn.Content = _subsAggTestAllCts is null ? Localization.AdvServersTestAll : CoreStrings.AndroidStopProbe;
         RebuildSubsList();
         RebuildAggregatedServerList();
     }
@@ -645,7 +659,11 @@ public partial class AndroidApp
     private void RebuildSubsList()
     {
         if (_subsListStack is null || _subsEmptyHint is null) return;
-        if (_editing is { } draft && (!draft.Current || !_subs.Exists(draft.Matches))) _editing = null;
+        if (_editing is { } draft && !draft.Current(_subs, _subscribeRevision))
+        {
+            _editing = null;
+            ShowMenuFeedback(CoreStrings.AndroidDraftReset);
+        }
         _subsListStack.Children.Clear();
         UpdateSubscribeEmptyState();
 
@@ -658,7 +676,7 @@ public partial class AndroidApp
         _subsEmptyHint.IsVisible = false;
 
         // The inline editor needs more room than a list row: the list grows while it is open and shows it whole.
-        if (_subsListScroller is not null) _subsListScroller.MaxHeight = _editing is null ? 180 : 360;
+        if (_subsListScroller is not null) _subsListScroller.MaxHeight = _editing is null ? 208 : double.PositiveInfinity;
         Control? editing = null;
         foreach (var sub in _subs)
         {
@@ -692,11 +710,9 @@ public partial class AndroidApp
 
         var nameText = new TextBlock
         {
-            Text = string.IsNullOrWhiteSpace(sub.Name) ? VPNRouter.Core.Localization.Strings.AndroidUnnamedSubscription
-                : SubscriptionDisplayName(sub),
+            Text = SubscriptionDisplayName(sub),
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.SemiBold,
-            FontFamily = new FontFamily("monospace"),
             Foreground = GetBrush("TextPrimaryBrush"),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
@@ -707,12 +723,14 @@ public partial class AndroidApp
         {
             Text = FormatSubMetadata(sub),
             FontSize = UiScale.Fs(9),
-            FontFamily = new FontFamily("monospace"),
             Foreground = GetBrush("TextMutedBrush"),
             TextTrimming = TextTrimming.CharacterEllipsis,
-            TextWrapping = TextWrapping.NoWrap,
+            TextWrapping = TextWrapping.Wrap,
+            MaxLines = 2,
         };
         if (!IsManualServerList(sub)) ToolTip.SetTip(metadataText, Localization.TipSubscriptionMetadata);
+        if (!IsManualServerList(sub)) nameText.MaxLines = 2;
+        nameText.TextWrapping = TextWrapping.Wrap;
         var infoPanel = new StackPanel
         {
             Spacing = 1,
@@ -731,8 +749,7 @@ public partial class AndroidApp
                     Text = summary,
                     FontSize = UiScale.Fs(9),
                     FontWeight = FontWeight.SemiBold,
-                    FontFamily = new FontFamily("monospace"),
-                    Foreground = GetBrush("AccentFgBrush"),
+                            Foreground = GetBrush("AccentFgBrush"),
                     TextTrimming = TextTrimming.CharacterEllipsis,
                 });
             }
@@ -747,15 +764,16 @@ public partial class AndroidApp
             VerticalContentAlignment = VerticalAlignment.Center,
             Content = infoPanel,
         };
-        AutomationProperties.SetName(openServers, $"{Localization.AdvServersSubTabServers} · {sourceName}");
+        AutomationProperties.SetName(openServers, $"{Localization.AdvServersSubTabServers} · {sourceName} · {metadataText.Text}");
         openServers.Click += (_, _) => OpenServerListOverlay(sub);
 
         var spinner = new Avalonia.Controls.ProgressBar
         {
-            IsVisible = _refreshingIds.Contains(sub.Id),
+            IsVisible = _refreshing.Contains(TokenFor(sub)),
             IsIndeterminate = true,
             Height = 3,
             Width = 40,
+            MinWidth = 0,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 4, 0),
             Foreground = GetBrush("AccentSolidBrush"),
@@ -764,15 +782,16 @@ public partial class AndroidApp
         infoPanel.Children.Add(spinner);
 
         var editBtn = StyledRowActionButton(UiIcons.Pencil, Localization.TipEditSubscription, sourceName);
-        editBtn.IsVisible = !IsManualServerList(sub);
+        editBtn.IsVisible = !IsManualServerList(sub) && _editing == null;
         editBtn.Click += (s, e) => StartEditUrl(sub);
 
         var refreshBtn = StyledRowActionButton(UiIcons.RefreshCw, Localization.TipRefreshSubscription, sourceName);
         refreshBtn.IsVisible = !IsManualServerList(sub);
-        refreshBtn.IsEnabled = !_refreshingIds.Contains(sub.Id);
+        refreshBtn.IsEnabled = !_refreshing.Contains(TokenFor(sub));
         refreshBtn.Click += async (s, e) => await RefreshOneAsync(sub);
 
         var deleteBtn = StyledRowActionButton(UiIcons.Trash, DeleteSourceLabel(sub), sourceName);
+        deleteBtn.IsVisible = _editing?.Matches(sub) != true;
         deleteBtn.Click += (s, e) => OnDeleteSubClicked(sub, sourceName);
 
         var topGrid = AndroidActionLayout.SubscriptionRow(enabledChk, openServers, editBtn, refreshBtn, deleteBtn);
@@ -796,8 +815,7 @@ public partial class AndroidApp
             {
                 Text = draft.Url,
                 FontSize = UiScale.Fs(11),
-                FontFamily = new FontFamily("monospace"),
-                MinHeight = 48,
+                    MinHeight = 48,
                 Padding = new Thickness(10, 8),
                 VerticalContentAlignment = VerticalAlignment.Center,
                 CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
@@ -805,9 +823,11 @@ public partial class AndroidApp
                 BorderBrush = GetBrush("BorderSubtleBrush"),
                 BorderThickness = new Thickness(1),
             };
+            AutomationProperties.SetName(nameBox, CoreStrings.AndroidSubscribeNameHint);
+            AutomationProperties.SetName(urlBox, Localization.AdvSubscribeUrlLabel);
+            var changeNotice = HomeText(CoreStrings.AndroidSaveNewSource, 10, "WarningFgBrush");
+            changeNotice.TextWrapping = TextWrapping.Wrap;
             // Refresh can rebuild the list while the user is typing.
-            nameBox.TextChanging += (_, _) => draft.Name = nameBox.Text;
-            urlBox.TextChanging += (_, _) => draft.Url = urlBox.Text;
             var saveBtn = new Avalonia.Controls.Button
             {
                 Content = Localization.SubsSaveEdit,
@@ -821,40 +841,55 @@ public partial class AndroidApp
             };
             saveBtn.BindToken(Avalonia.Controls.Button.BackgroundProperty, "AccentSolidBrush");
             saveBtn.BindToken(Avalonia.Controls.Button.ForegroundProperty, "AccentOnSolidBrush");
-            saveBtn.Click += (s, e) =>
+            void Changed()
             {
-                var newUrl = (urlBox.Text ?? string.Empty).Trim();
-                var newName = (nameBox.Text ?? string.Empty).Trim();
-                if (!AndroidSubscriptionRefresh.IsSubscriptionUrl(newUrl))
+                if (!ReferenceEquals(_editing, draft)) return;
+                draft.Name = nameBox.Text;
+                draft.Url = urlBox.Text;
+                changeNotice.IsVisible = draft.ChangesAddress && sub.Servers?.Count > 0;
+                saveBtn.IsEnabled = draft.Changed && !string.IsNullOrWhiteSpace(draft.Url);
+            }
+            nameBox.TextChanging += (_, _) => Changed();
+            urlBox.TextChanging += (_, _) => Changed();
+            Changed();
+            saveBtn.Click += (_, _) =>
+            {
+                if (!ReferenceEquals(_editing, draft)) return;
+                var revision = AndroidStorage.SubscriptionImportRevision;
+                AndroidSubscriptionEditor.Failure? failure = null;
+                if (!AndroidStorage.EditSubscriptions(feeds => (failure = draft.Save(feeds, revision)) == null))
                 {
-                    ShowMenuFeedback(CoreStrings.AndroidInvalidSubscriptionUrl);
+                    ShowMenuFeedback(failure switch
+                    {
+                        AndroidSubscriptionEditor.Failure.Invalid => CoreStrings.AndroidInvalidSubscriptionUrl,
+                        AndroidSubscriptionEditor.Failure.Changed => CoreStrings.AndroidDraftReset,
+                        AndroidSubscriptionEditor.Failure.Duplicate => CoreStrings.AndroidQuickAddDuplicate,
+                        AndroidSubscriptionEditor.Failure.Disabled => CoreStrings.AndroidQuickAddDisabled,
+                        _ => CoreStrings.AndroidProfileSaveFailed,
+                    });
                     return;
                 }
                 _editing = null;
-                if (!SaveSubscriptionEdits(feeds =>
-                {
-                    var current = feeds.Find(feed => feed.Id == sub.Id && feed.Url == sub.Url);
-                    if (current == null) return false;
-                    current.Url = newUrl;
-                    if (!string.IsNullOrEmpty(newName)) current.Name = newName;
-                    return true;
-                })) _editing = draft;
+                PublishSubscriptionEdits();
             };
             var cancelBtn = StyledSecondaryButton(Localization.SubsCancelEdit);
             cancelBtn.MinHeight = 48;
             cancelBtn.VerticalContentAlignment = VerticalAlignment.Center;
-            cancelBtn.Click += (s, e) =>
-            {
-                _editing = null;
-                RebuildSubsList();
-            };
-            var btnRow = AndroidActionLayout.Wrap(8, new Thickness(0, 6, 0, 0), cancelBtn, saveBtn);
-            btnRow.HorizontalAlignment = HorizontalAlignment.Right;
+            cancelBtn.Click += (_, _) => DiscardSubscriptionDraft(draft);
+            var btnRow = new AndroidActionPair(cancelBtn, saveBtn);
+            cancelBtn.HorizontalAlignment = saveBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+            cancelBtn.HorizontalContentAlignment = saveBtn.HorizontalContentAlignment = HorizontalAlignment.Center;
             editorRow = new StackPanel
             {
-                Spacing = 8,
-                Margin = new Thickness(32, 6, 0, 0),
-                Children = { nameBox, urlBox, btnRow },
+                Spacing = 6,
+                Margin = new Thickness(0, 6, 0, 6),
+                Children =
+                {
+                    HomeText($"{CoreStrings.AndroidSubscribeTitle} · {sourceName}", 11, "TextPrimaryBrush", strong: true),
+                    HomeText(CoreStrings.AndroidSubscribeNameHint, 10, "TextSecondaryBrush"), nameBox,
+                    HomeText(Localization.AdvSubscribeUrlLabel, 10, "TextSecondaryBrush"), urlBox,
+                    changeNotice, btnRow,
+                },
             };
         }
 
@@ -863,6 +898,15 @@ public partial class AndroidApp
             Spacing = 0,
             Children = { topGrid },
         };
+        if (_failedRefreshes.Contains(TokenFor(sub)) && !_refreshing.Contains(TokenFor(sub)))
+        {
+            var message = sub.CacheRejected ? CoreStrings.AndroidRefreshUnavailable :
+                sub.Servers is { Count: > 0 } ? CoreStrings.AndroidInlineRefreshCached : CoreStrings.AndroidInlineRefreshFailed;
+            var alert = HomeText(message, 10, "WarningFgBrush");
+            alert.TextWrapping = TextWrapping.Wrap;
+            alert.Margin = new Thickness(4, 2, 4, 6);
+            content.Children.Add(alert);
+        }
         if (editorRow is not null) content.Children.Add(editorRow);
 
         return new Border
@@ -879,7 +923,7 @@ public partial class AndroidApp
     {
         if (IsManualServerList(sub)) return Localization.SmpKindServers(sub.Servers?.Count ?? 0);
         var host = AndroidSubscriptionRefresh.SubscriptionHost(sub.Url);
-        var n = sub.LastServerCount;
+        var n = sub.Servers?.Count ?? 0;
         string time;
         if (sub.LastRefreshedAt is null || sub.LastRefreshedAt.Value.Year < 2000)
         {
@@ -890,7 +934,8 @@ public partial class AndroidApp
             time = sub.LastRefreshedAt.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
         }
         var nFmt = Localization.SmpKindServers(n);
-        return host is null ? $"{nFmt} · {time}" : $"{nFmt} · {host} · {time}";
+        return host is null || host == SubscriptionDisplayName(sub)
+            ? $"{nFmt} · {time}" : $"{nFmt} · {host} · {time}";
     }
 
     private Avalonia.Controls.Button StyledRowActionButton(string icon, string tooltip, string sourceName)
@@ -915,7 +960,12 @@ public partial class AndroidApp
     private void StartEditUrl(SubscriptionEntry sub)
     {
         if (IsManualServerList(sub)) return;
-        _editing = _editing?.Matches(sub) == true ? null : new SubscriptionEdit(sub);
+        if (_editing != null)
+        {
+            ShowMenuFeedback(CoreStrings.AndroidEditPending);
+            return;
+        }
+        _editing = new AndroidSubscriptionEditor(sub, _subscribeRevision);
         RebuildSubsList();
     }
 
@@ -929,7 +979,7 @@ public partial class AndroidApp
         var warning = IsManualServerList(sub)
             ? CoreStrings.AndroidDeleteListConfirm : CoreStrings.AndroidRemoveSubscriptionConfirm;
         MainActivity.Instance?.ConfirmProfileChange(DeleteSourceLabel(sub),
-            $"{sourceName}\n\n{warning}",
+            $"{sourceName} · {CoreStrings.SmpKindServers(sub.Servers?.Count ?? 0)}\n\n{warning}",
             Localization.CustomRulesDelete, () =>
         {
             if (!SaveSubscriptionEdits(feeds => feeds.RemoveAll(s => s.Id == id && s.Url == url) == 1))
@@ -937,11 +987,11 @@ public partial class AndroidApp
         });
     }
 
-    private bool SaveSubscriptionEdits(Func<List<SubscriptionEntry>, bool> edit)
+    private bool SaveSubscriptionEdits(Func<List<SubscriptionEntry>, bool> edit, Func<string>? failure = null)
     {
         if (!AndroidStorage.EditSubscriptions(edit))
         {
-            ShowMenuFeedback(CoreStrings.AndroidProfileSaveFailed);
+            ShowMenuFeedback(failure?.Invoke() ?? CoreStrings.AndroidProfileSaveFailed);
             return false;
         }
         PublishSubscriptionEdits();
@@ -958,34 +1008,37 @@ public partial class AndroidApp
 
     private void OnSubscribeQrScanClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        var activity = MainActivity.Instance;
-        if (activity is null) return;
-        var command = ReserveConnectCommand();
-        if (command == null) return;
-        MainActivity.PendingQrScanCallback = (success, text) =>
+        if (MainActivity.Instance is not { } activity || MainActivity.PendingQrScanCallback != null ||
+            _editing != null || _subsNewUrl is not { } input) return;
+        var before = input.Text;
+        var revision = AndroidStorage.SubscriptionImportRevision;
+        HideAndroidSoftKeyboard();
+        MainActivity.PendingQrScanCallback = (success, text) => Dispatcher.UIThread.Post(() =>
         {
-            Dispatcher.UIThread.Post(async () =>
+            if (_advShellOverlay is not { IsVisible: true } || _advShellSelectedTab != AdvancedTab.Subscribe ||
+                !ReferenceEquals(_subsNewUrl, input) || _editing != null || input.Text != before ||
+                revision != AndroidStorage.SubscriptionImportRevision) return;
+            if (!success)
             {
-                if (!success)
-                {
-                    if (text == "cancelled") return;
-                    var msg = text switch
-                    {
-                        "permission_denied" => Localization.SmpQrPermissionDenied,
-                        _                    => Localization.SmpQrNotRecognized,
-                    };
-                    ShowMenuFeedback(msg);
-                    return;
-                }
-                await ApplyScannedTextAsync(text, command);
-            });
-        };
-        activity.RequestQrCodeScan();
+                if (text != "cancelled") ShowMenuFeedback(ScanFailure(text));
+                return;
+            }
+            var url = text?.Trim();
+            if (!AndroidSubscriptionRefresh.IsSubscriptionUrl(url))
+            {
+                ShowMenuFeedback(CoreStrings.AndroidScanUrlOnly);
+                return;
+            }
+            // This scanner belongs to the add form. It must not select a source or start a connection.
+            input.Text = url;
+            input.BringIntoView();
+        });
+        activity.RequestQrCodeScan(subscriptionOnly: true);
     }
 
     private async void OnSubsAddClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_subsNewUrl is null) return;
+        if (_subsNewUrl is null || _editing != null) return;
         var url = (_subsNewUrl.Text ?? string.Empty).Trim();
         if (!AndroidSubscriptionRefresh.IsSubscriptionUrl(url))
         {
@@ -994,15 +1047,17 @@ public partial class AndroidApp
         }
 
         var name = (_subsNewName?.Text ?? string.Empty).Trim();
-        if (string.IsNullOrEmpty(name)) name = $"Sub {_subs.Count + 1}";
-
-        var entry = new SubscriptionEntry
+        var input = new AndroidQuickAdd(url, []);
+        AndroidQuickAdd.Error? error = null;
+        SubscriptionEntry? entry = null;
+        if (!SaveSubscriptionEdits(feeds =>
         {
-            Name = name,
-            Url = url,
-            Enabled = true,
-        };
-        if (!SaveSubscriptionEdits(feeds => { feeds.Add(entry); return true; })) return;
+            error = input.AddTo(feeds, out entry);
+            if (error != null || entry == null) return false;
+            entry.Name = name.Length != 0 && !name.Contains("://", StringComparison.Ordinal)
+                ? name : AndroidSubscriptionRefresh.SubscriptionHost(url) ?? CoreStrings.SmpKindSubscription;
+            return true;
+        }, () => error.HasValue ? QuickAddMessage(error.Value) : CoreStrings.AndroidProfileSaveFailed) || entry == null) return;
 
         if (_subsNewName is not null) _subsNewName.Text = string.Empty;
         if (_subsNewUrl is not null) _subsNewUrl.Text = string.Empty;
@@ -1020,7 +1075,8 @@ public partial class AndroidApp
             // A provider rejection must still invalidate unsafe cached routes.
             AndroidStorage.SaveSubscriptionRefresh(refreshed, rejected, selectingCommand, revision,
                 selectionWithdrawn: selectingCommand != null && !WantsSubscription(selectingCommand));
-            _subs = AndroidStorage.GetSubscriptions();
+            ReloadSubscriptions();
+            if (!rejected) _failedRefreshes.Remove(new FeedToken(refreshed.Id, refreshed.Url, revision));
             _cachedServers = AndroidStorage.GetServers();
             UpdateServerListView();
             if (_srvCurrentSub is { } open && AndroidSubscriptionRefresh.AppliesTo(open, refreshed, rejected))
@@ -1034,73 +1090,62 @@ public partial class AndroidApp
         }, candidate => _subs.Find(feed => feed.Id == candidate.Id && feed.Url == candidate.Url)?.LastRefreshedAt);
     }
 
+    private async Task<int> RefreshListedSourceAsync(SubscriptionEntry sub, FeedToken token)
+    {
+        int count;
+        try { count = await RefreshStoredSubscriptionAsync(sub, null, token.Revision); }
+        catch (Exception) { count = 0; } // Raw fetch errors can include the subscription link.
+        if (!token.Present(_subs, AndroidStorage.SubscriptionImportRevision)) return 0;
+        if (count > 0) _failedRefreshes.Remove(token);
+        else _failedRefreshes.Add(token);
+        return count;
+    }
+
     private async Task<bool> RefreshOneAsync(SubscriptionEntry sub)
     {
-        if (sub is null || string.IsNullOrWhiteSpace(sub.Url) || !_refreshingIds.Add(sub.Id)) return false;
+        if (sub is null || string.IsNullOrWhiteSpace(sub.Url)) return false;
+        ResetSubscriptionDraftsIfImported();
+        var token = TokenFor(sub);
+        if (!token.Present(_subs, _subscribeRevision) || !_refreshing.Add(token)) return false;
         RebuildSubsList();
         try
         {
-            if (await RefreshStoredSubscriptionAsync(sub) > 0) return true;
-            ShowSubsRefreshAllStatus(CoreStrings.AndroidSubscriptionUnavailable);
-        }
-        catch (Exception ex) when (ex is UnsupportedSubscriptionChainException or UnsupportedServerOptionException)
-        {
-            ShowSubsRefreshAllStatus(string.Format(Localization.SubsRefreshFailed, ex.Message));
-        }
-        catch (Exception)
-        {
-            ShowSubsRefreshAllStatus(Localization.SmpQrSubscriptionFailed);
+            return await RefreshListedSourceAsync(sub, token) > 0;
         }
         finally
         {
-            _refreshingIds.Remove(sub.Id);
+            _refreshing.Remove(token);
             RebuildSubsList();
             UpdateConfigSummary();
         }
-        return false;
     }
 
     private async void OnSubsRefreshAllClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        var importRevision = AndroidStorage.SubscriptionImportRevision;
-        var enabled = _subs.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url) && !_refreshingIds.Contains(s.Id)).ToList();
-        if (enabled.Count == 0) return;
+        var enabled = _subs.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url))
+            .Select(s => (Source: s, Token: TokenFor(s))).ToList();
+        if (enabled.Count == 0 || enabled.Any(row => _refreshing.Contains(row.Token))) return;
 
-        foreach (var s in enabled) _refreshingIds.Add(s.Id);
+        foreach (var row in enabled) _refreshing.Add(row.Token);
         RebuildSubsList();
         ShowSubsRefreshAllStatus(Localization.SubsRefreshing);
-
-        var totalServers = 0;
-        var updated = 0;
-        string? failure = null;
         try
         {
-            await Task.WhenAll(enabled.Select(async s =>
+            var results = await Task.WhenAll(enabled.Select(row => RefreshListedSourceAsync(row.Source, row.Token)));
+            var revision = AndroidStorage.SubscriptionImportRevision;
+            if (enabled.All(row => row.Token.Present(_subs, revision)))
             {
-                try
-                {
-                    var count = await RefreshStoredSubscriptionAsync(s, null, importRevision);
-                    if (count > 0) updated++;
-                    totalServers += count;
-                }
-                catch (Exception ex) when (ex is UnsupportedSubscriptionChainException or UnsupportedServerOptionException)
-                {
-                    failure = ex.Message;
-                }
-                catch (Exception)
-                {
-                    failure ??= Localization.SmpQrSubscriptionFailed;
-                }
-            }));
+                var updated = results.Count(n => n > 0);
+                ShowSubsRefreshAllStatus(updated == enabled.Count
+                    ? string.Format(Localization.SubsRefreshAllDone, results.Sum())
+                    : CoreStrings.AndroidSubscriptionRefreshIncomplete(updated, enabled.Count));
+            }
         }
         finally
         {
-            foreach (var s in enabled) _refreshingIds.Remove(s.Id);
+            foreach (var row in enabled) _refreshing.Remove(row.Token);
             RebuildSubsList();
             UpdateConfigSummary();
-            ShowSubsRefreshAllStatus(failure ?? (updated == enabled.Count
-                ? string.Format(Localization.SubsRefreshAllDone, totalServers)
-                : CoreStrings.AndroidSubscriptionRefreshIncomplete(updated, enabled.Count)));
         }
     }
 
@@ -1125,14 +1170,19 @@ public partial class AndroidApp
     {
         if (_subsQrButton is not null)
         {
-            ToolTip.SetTip(_subsQrButton, Localization.SmpScanQrButton);
-            AutomationProperties.SetName(_subsQrButton, Localization.SmpScanQrButton);
+            ToolTip.SetTip(_subsQrButton, CoreStrings.AndroidQrForSubscription);
+            AutomationProperties.SetName(_subsQrButton, CoreStrings.AndroidQrForSubscription);
         }
         if (_subsSectionLabel is not null) _subsSectionLabel.Text = Localization.SubscriptionsSection;
         if (_subsRefreshAllBtn is not null) _subsRefreshAllBtn.Content = Localization.AdvSubscribeRefreshAll;
         if (_subsAddBtn is not null) _subsAddBtn.Content = IconText(UiIcons.Plus, Localization.AddSubscription, 14);
-        if (_subsNewName is not null) _subsNewName.Watermark = Localization.AdvSubscribeNameLabel;
-        if (_subsNewUrl is not null) _subsNewUrl.Watermark = Localization.AdvSubscribeUrlLabel;
+        if (_subsNewName is not null)
+        {
+            _subsNewName.PlaceholderText = CoreStrings.AndroidSubscribeNameHint;
+            AutomationProperties.SetName(_subsNewName, CoreStrings.AndroidSubscribeNameHint);
+        }
+        if (_subsNewUrl is not null) AutomationProperties.SetName(_subsNewUrl, Localization.AdvSubscribeUrlLabel);
+        if (_subsNewUrl is not null) _subsNewUrl.PlaceholderText = Localization.AdvSubscribeUrlLabel;
         if (_subsEmptyHint is not null) _subsEmptyHint.Text = Localization.LblAddSubscriptionHint;
         if (_subsIntroTitle is not null) _subsIntroTitle.Text = Localization.SubsIntroTitle;
         if (_subsIntroBody is not null) _subsIntroBody.Text = Localization.SubsIntroBody;
@@ -1144,12 +1194,10 @@ public partial class AndroidApp
         }
         if (_subsAggEmptyHint is not null)
             _subsAggEmptyHint.Text = Localization.AdvSubscribeAggregatedEmpty;
-        if (_subsAggTestAllBtn is not null && _subsAggTestAllCts is null)
-            _subsAggTestAllBtn.Content = Localization.AdvServersTestAll;
-        if (_subsAggDeepVerifyBtn is not null)
+        if (_subsAggTestAllBtn is not null)
         {
-            _subsAggDeepVerifyBtn.Content = Localization.AdvServersDeepVerify;
-            ToolTip.SetTip(_subsAggDeepVerifyBtn, Localization.AdvServersDeepVerifyAndroidNote);
+            _subsAggTestAllBtn.Content = _subsAggTestAllCts is null ? Localization.AdvServersTestAll : CoreStrings.AndroidStopProbe;
+            ToolTip.SetTip(_subsAggTestAllBtn, CoreStrings.AndroidProbesOnly);
         }
 
         if (_subsListStack is not null) RebuildSubsList();

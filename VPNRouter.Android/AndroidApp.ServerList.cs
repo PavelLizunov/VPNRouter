@@ -14,6 +14,7 @@ using System.Threading.Tasks;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using IconView = VPNRouter.UI.Controls.IconView;
+using Strings = VPNRouter.Core.Localization.Strings;
 
 namespace VPNRouter.Android;
 
@@ -25,6 +26,7 @@ public partial class AndroidApp
     private TextBlock? _srvStatusText;
     private StackPanel? _srvListStack;
     private TextBlock? _srvEmptyHint;
+    private Border? _srvHeader;
     private TextBlock? _srvColServer;
     private TextBlock? _srvColPing;
 
@@ -34,7 +36,6 @@ public partial class AndroidApp
     private DockPanel? _srvServersSubPanel;
     private StackPanel? _srvCustomJsonSubPanel;
     private Border? _srvFooterActionsRow;
-    private Avalonia.Controls.Button? _srvDeepVerifyBtn;
     private TextBox? _srvVlessUriInput;
     private Avalonia.Controls.Button? _srvAddBtn;
     private Avalonia.Controls.Button? _srvRemoveBtn;
@@ -45,9 +46,16 @@ public partial class AndroidApp
     private Avalonia.Controls.Button? _srvCustomJsonSaveBtn;
     private Avalonia.Controls.Button? _srvCustomJsonClearBtn;
     private Avalonia.Controls.Button? _srvCustomJsonValidateBtn;
+    private (string? Json, string? Revision)? _jsonSource;
+    private (string? Feed, string? Url, string? Revision)? _linkTarget;
     private TextBlock? _srvCustomJsonExplainer;
 
     private SubscriptionEntry? _srvCurrentSub;
+    // Keep the new-list editor's identity across navigation. Only an explicit Add creates a stored list.
+    private readonly SubscriptionEntry _newManualList = new()
+    {
+        Name = "Manual", Url = string.Empty, Enabled = true, Servers = [],
+    };
 
     private Dictionary<string, AndroidStorage.ServerTestResultDto> _srvResults = new(StringComparer.OrdinalIgnoreCase);
 
@@ -62,6 +70,8 @@ public partial class AndroidApp
 
     private Control BuildServersTabContent()
     {
+        var oldLinks = _srvVlessUriInput;
+        var oldJson = _srvCustomJsonInput;
         var subTabRow = BuildServersSubTabBar();
 
         _srvServersSubPanel = BuildServersListSubPanel();
@@ -69,6 +79,10 @@ public partial class AndroidApp
         _srvCustomJsonSubPanel = BuildCustomJsonSubPanel();
 
         _srvFooterActionsRow = BuildServersFooterActions();
+        AndroidActionLayout.RestoreEditor(oldLinks, _srvVlessUriInput, _linkTarget == LinkEditorTarget());
+        if (!AndroidActionLayout.RestoreEditor(oldJson, _srvCustomJsonInput, _jsonSource == AndroidStorage.CustomEditorSource()))
+            _jsonSource = null;
+        RefreshJsonActions();
 
         var contentHost = new Grid();
         contentHost.Children.Add(_srvServersSubPanel);
@@ -156,8 +170,7 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(10),
             Foreground = GetBrush("TextMutedBrush"),
             VerticalAlignment = VerticalAlignment.Center,
-            TextWrapping = TextWrapping.NoWrap,
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.Wrap,
         };
 
         var sortRow = new Grid
@@ -191,16 +204,16 @@ public partial class AndroidApp
         ToolTip.SetTip(_srvColPing, Localization.ColPingTooltip);
         var headerGrid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("14,*,Auto,48"),
+            ColumnDefinitions = new ColumnDefinitions("14,*,54,48"),
             ColumnSpacing = 8,
-            Margin = new Thickness(8, 2, 8, 4),
+            Margin = new Thickness(9, 2, 9, 4),
         };
         Grid.SetColumn(_srvColServer, 1);
         Grid.SetColumn(_srvColPing, 2);
         headerGrid.Children.Add(_srvColServer);
         headerGrid.Children.Add(_srvColPing);
 
-        var headerHost = new Border
+        var headerHost = _srvHeader = new Border
         {
             Margin = new Thickness(12, 4, 12, 0),
             Child = headerGrid,
@@ -269,12 +282,12 @@ public partial class AndroidApp
 
         _srvCustomJsonInput = new TextBox
         {
-            Watermark = Localization.CcCustomWatermark,
+            PlaceholderText = Localization.CcCustomWatermark,
             FontFamily = new FontFamily("monospace"),
             FontSize = UiScale.Fs(10),
             AcceptsReturn = true,
             AcceptsTab = true,
-            TextWrapping = TextWrapping.NoWrap,
+            TextWrapping = TextWrapping.Wrap,
             MinHeight = 200,
             MaxHeight = 360,
             Padding = new Thickness(8, 6),
@@ -282,6 +295,12 @@ public partial class AndroidApp
             BorderBrush = GetBrush("BorderSubtleBrush"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(GetRadius("RadiusXs")),
+        };
+        AutomationProperties.SetName(_srvCustomJsonInput, Localization.CcCustomLabel);
+        _srvCustomJsonInput.TextChanging += (_, _) =>
+        {
+            if (_srvCustomJsonStatus != null) _srvCustomJsonStatus.IsVisible = false;
+            RefreshJsonActions();
         };
 
         _srvCustomJsonValidateBtn = new Avalonia.Controls.Button
@@ -329,8 +348,15 @@ public partial class AndroidApp
         };
         _srvCustomJsonClearBtn.Click += OnSrvCustomJsonClearClicked;
 
-        var btnRow = AndroidActionLayout.Wrap(8, new Thickness(0, 8, 0, 0),
-            _srvCustomJsonValidateBtn, _srvCustomJsonSaveBtn, _srvCustomJsonClearBtn);
+        var btnRow = new AndroidActionPair(_srvCustomJsonValidateBtn, _srvCustomJsonSaveBtn)
+        {
+            Margin = new Thickness(0, 8, 0, 0)
+        };
+        _srvCustomJsonValidateBtn.HorizontalAlignment = _srvCustomJsonSaveBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _srvCustomJsonValidateBtn.HorizontalContentAlignment = _srvCustomJsonSaveBtn.HorizontalContentAlignment =
+            HorizontalAlignment.Center;
+        _srvCustomJsonClearBtn.Margin = new Thickness(0, 12, 0, 0);
+        _srvCustomJsonClearBtn.HorizontalAlignment = HorizontalAlignment.Left;
 
         _srvCustomJsonStatus = new TextBlock
         {
@@ -343,12 +369,13 @@ public partial class AndroidApp
         };
         var customJsonStatusRow = WithStatusIcon(_srvCustomJsonStatus, out var customJsonStatusIcon);
         _srvCustomJsonStatusIcon = customJsonStatusIcon;
+        AutomationProperties.SetLiveSetting(_srvCustomJsonStatus, AutomationLiveSetting.Polite);
 
         var stack = new StackPanel
         {
             Spacing = 0,
             Margin = new Thickness(12, 4, 12, 12),
-            Children = { _srvCustomJsonExplainer, _srvCustomJsonInput, btnRow, customJsonStatusRow },
+            Children = { _srvCustomJsonExplainer, _srvCustomJsonInput, btnRow, customJsonStatusRow, _srvCustomJsonClearBtn },
         };
         return stack;
     }
@@ -368,33 +395,19 @@ public partial class AndroidApp
             BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
         };
-        ToolTip.SetTip(_srvTestAllBtn, Localization.SrvTipTestAll);
+        ToolTip.SetTip(_srvTestAllBtn, Strings.AndroidProbesOnly);
         _srvTestAllBtn.Click += async (_, _) => await OnSrvTestAllClicked();
-
-        _srvDeepVerifyBtn = new Avalonia.Controls.Button
-        {
-            Content = Localization.AdvServersDeepVerify,
-            FontSize = UiScale.Fs(10),
-            FontWeight = FontWeight.SemiBold,
-            Padding = new Thickness(12, 6),
-            MinHeight = 48,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Background = GetBrush("AccentBgMutedBrush"),
-            Foreground = GetBrush("AccentFgBrush"),
-            BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
-        };
-        ToolTip.SetTip(_srvDeepVerifyBtn, Localization.AdvServersDeepVerifyAndroidNote);
-        _srvDeepVerifyBtn.Click += async (_, _) => await OnSrvDeepVerifyClicked();
 
         _srvVlessUriInput = new TextBox
         {
-            Watermark = Localization.WmVlessUri,
+            PlaceholderText = Strings.ManualInputLabel,
             FontSize = UiScale.Fs(12),
             MinHeight = 48,
             Padding = new Thickness(10, 8),
             VerticalContentAlignment = VerticalAlignment.Center,
-            AcceptsReturn = false,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MaxLines = 3,
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
             Background = GetBrush("SurfaceSunkenBrush"),
             BorderBrush = GetBrush("BorderSubtleBrush"),
@@ -434,8 +447,12 @@ public partial class AndroidApp
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
         };
         _srvAddBtn.Click += (_, _) => OnSrvAddClicked();
+        _srvAddBtn.IsEnabled = false;
+        AutomationProperties.SetName(_srvVlessUriInput, Strings.ManualInputLabel);
+        _srvVlessUriInput.TextChanging += (_, _) =>
+            _srvAddBtn.IsEnabled = !string.IsNullOrWhiteSpace(_srvVlessUriInput.Text);
 
-        var actionTopRow = AndroidActionLayout.Wrap(6, default, _srvTestAllBtn, _srvDeepVerifyBtn);
+        var actionTopRow = AndroidActionLayout.Wrap(6, default, _srvTestAllBtn);
         // The address gets a full-width row of its own (a narrow field next to two buttons could not hold a link),
         // then Remove and Add side by side.
         var actionButtons = new Grid
@@ -497,13 +514,38 @@ public partial class AndroidApp
     private void ReseedCustomJsonSubPanel()
     {
         if (_srvCustomJsonInput is null) return;
-        var stored = AndroidStorage.GetCustomConfigJson() ?? string.Empty;
-        _srvCustomJsonInput.Text = stored;
+        var source = AndroidStorage.CustomEditorSource();
+        if (_jsonSource == source) return;
+        _jsonSource = source;
+        _srvCustomJsonInput.Text = source.Json ?? string.Empty;
+        RefreshJsonActions();
         if (_srvCustomJsonStatus is not null)
         {
             _srvCustomJsonStatus.Text = string.Empty;
             _srvCustomJsonStatus.IsVisible = false;
         }
+    }
+
+    private void RefreshJsonActions()
+    {
+        if (_srvCustomJsonClearBtn == null) return;
+        var draft = _srvCustomJsonInput?.Text ?? string.Empty;
+        var saved = _jsonSource?.Json ?? string.Empty;
+        _srvCustomJsonValidateBtn!.IsEnabled = _srvCustomJsonSaveBtn!.IsEnabled = !string.IsNullOrWhiteSpace(draft);
+        var delete = saved.Length > 0 && draft == saved;
+        _srvCustomJsonClearBtn.IsVisible = draft.Length > 0 || saved.Length > 0;
+        _srvCustomJsonClearBtn.Content = delete ? Strings.AndroidRemoveJson :
+            saved.Length > 0 ? Strings.AndroidDiscardJson : Strings.AndroidClearJson;
+        _srvCustomJsonClearBtn.Foreground = GetBrush(delete ? "DangerFgBrush" : "TextSecondaryBrush");
+    }
+
+    private void SetJsonStatus(string message, bool success)
+    {
+        if (_srvCustomJsonStatus == null) return;
+        _srvCustomJsonStatus.Text = message;
+        _srvCustomJsonStatus.Foreground = GetBrush(success ? "SuccessFgBrush" : "DangerFgBrush");
+        SetStatusIcon(_srvCustomJsonStatusIcon, success ? UiIcons.CircleCheck : UiIcons.CircleX);
+        RevealCustomJsonStatus();
     }
 
     private void RevealCustomJsonStatus()
@@ -516,114 +558,126 @@ public partial class AndroidApp
         }, DispatcherPriority.Background);
     }
 
-    private void OnSrvCustomJsonValidateClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private string? ReadValidJson()
     {
-        if (_srvCustomJsonInput is null || _srvCustomJsonStatus is null) return;
-        var raw = (_srvCustomJsonInput.Text ?? string.Empty).Trim();
-        RevealCustomJsonStatus();
-
-        if (string.IsNullOrEmpty(raw))
+        if (_srvCustomJsonInput is null) return null;
+        var raw = _srvCustomJsonInput.Text ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(raw))
         {
-            _srvCustomJsonStatus.Text = Localization.CcSaveStatusEmpty;
-            _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
-            SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
-            return;
+            SetJsonStatus(Localization.CcSaveStatusEmpty, false);
+            return null;
         }
-
         try
         {
-            var (isValid, errors) = VPNRouter.Core.Services.CustomConfigInjector.Validate(raw);
-            if (!isValid)
-            {
-                _srvCustomJsonStatus.Text = string.Format(
-                    Localization.CcValidationFailed,
-                    string.Join("; ", errors));
-                _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
-                SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
-                return;
-            }
-            var (protocols, server) = VPNRouter.Core.Services.CustomConfigInjector.ParseConfigInfo(raw);
-            _srvCustomJsonStatus.Text = string.Format(Localization.CcValidationOk, protocols, server);
-            _srvCustomJsonStatus.Foreground = GetBrush("SuccessFgBrush");
-            SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleCheck);
+            // Validate the untrimmed text so leading newlines count in the error position.
+            if (CustomConfigInjector.ValidationIssue(raw) is not { } issue) return raw.Trim();
+            SetJsonStatus(issue, false);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            _srvCustomJsonStatus.Text = string.Format(Localization.CcValidationParseError, ex.Message);
-            _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
-            SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
+            SetJsonStatus(Strings.JsonCheckSyntax, false);
         }
+        return null;
+    }
+
+    private void OnSrvCustomJsonValidateClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (ReadValidJson() != null) SetJsonStatus(Strings.AndroidJsonValid, true);
     }
 
     private void OnSrvCustomJsonSaveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_srvCustomJsonInput is null || _srvCustomJsonStatus is null) return;
-        var raw = (_srvCustomJsonInput.Text ?? string.Empty).Trim();
-        RevealCustomJsonStatus();
-
-        if (string.IsNullOrEmpty(raw))
+        if (_jsonSource is not { } source || ReadValidJson() is not { } raw) return;
+        try
         {
-            _srvCustomJsonStatus.Text = Localization.CcSaveStatusEmpty;
-            _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
-            SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
-            return;
+            if (!AndroidStorage.SaveCustomProfile(raw, source))
+            {
+                SetJsonStatus(Strings.AndroidJsonStale, false);
+                return;
+            }
         }
-
-        var (isValid, _) = VPNRouter.Core.Services.CustomConfigInjector.Validate(raw);
-        if (!isValid)
-        {
-            _srvCustomJsonStatus.Text = Localization.CcSaveStatusInvalid;
-            _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
-            SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
-            return;
-        }
-        try { AndroidStorage.SaveCustomProfile(raw); }
         catch (Exception)
         {
-            _srvCustomJsonStatus.Text = VPNRouter.Core.Localization.Strings.AndroidProfileSaveFailed;
-            _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
-            SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
+            SetJsonStatus(Strings.AndroidProfileSaveFailed, false);
             return;
         }
+        _jsonSource = (raw, source.Revision);
+        _srvCustomJsonInput!.Text = raw;
+        RefreshJsonActions();
         RefreshConfigModeUiFromStorage();
         UpdateConfigSummary();
-
-        _srvCustomJsonStatus.Text = Localization.CcSaveStatusOk;
-        _srvCustomJsonStatus.Foreground = GetBrush("SuccessFgBrush");
-        SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleCheck);
+        SetJsonStatus(Strings.AndroidJsonSaved, true);
     }
 
     private void OnSrvCustomJsonClearClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (!AndroidStorage.ClearCustomProfile())
+        if (_jsonSource is not { } source || _srvCustomJsonInput is not { } input) return;
+        var draft = input.Text ?? string.Empty;
+        var saved = source.Json ?? string.Empty;
+        var delete = saved.Length > 0 && draft == saved;
+        var label = delete ? Strings.AndroidRemoveJson :
+            saved.Length > 0 ? Strings.AndroidDiscardJson : Strings.AndroidClearJson;
+        var warning = delete ? Strings.AndroidDeleteJsonWarning :
+            saved.Length > 0 ? Strings.AndroidDiscardJsonWarning : Strings.AndroidClearJsonWarning;
+        MainActivity.Instance?.ConfirmProfileChange(label, warning, label, () =>
         {
-            if (_srvCustomJsonStatus is not null)
+            if (_jsonSource != source || !ReferenceEquals(_srvCustomJsonInput, input) ||
+                draft != (input.Text ?? string.Empty) || source != AndroidStorage.CustomEditorSource())
             {
-                RevealCustomJsonStatus();
-                _srvCustomJsonStatus.Text = VPNRouter.Core.Localization.Strings.AndroidProfileSaveFailed;
-                _srvCustomJsonStatus.Foreground = GetBrush("DangerFgBrush");
-                SetStatusIcon(_srvCustomJsonStatusIcon, UiIcons.CircleX);
+                SetJsonStatus(Strings.AndroidJsonStale, false);
+                return;
             }
-            return;
-        }
-        if (_srvCustomJsonInput is not null) _srvCustomJsonInput.Text = string.Empty;
-        if (_srvCustomJsonStatus is not null) _srvCustomJsonStatus.IsVisible = false;
-        UpdateConfigSummary();
+            if (delete && !AndroidStorage.ClearCustomProfile(source))
+            {
+                SetJsonStatus(Strings.AndroidProfileSaveFailed, false);
+                return;
+            }
+            _jsonSource = null;
+            ReseedCustomJsonSubPanel();
+            if (delete)
+            {
+                RefreshConfigModeUiFromStorage(preserveInputEdit: true);
+                UpdateConfigSummary();
+            }
+        });
     }
-
-    private async Task OnSrvDeepVerifyClicked() => await OnSrvTestAllClicked();
 
     private void OnSrvRemoveClicked()
     {
         var sub = _srvCurrentSub;
-        if (sub is null || sub.Servers is null || sub.Servers.Count == 0) return;
         var selection = AndroidStorage.SelectedSubscriptionRow();
-        if (selection == null) return;
-        SaveSubscriptionEdits(feeds =>
-        {
-            var current = feeds.Find(f => f.Id == sub.Id && f.Url == sub.Url);
-            return selection.In(current) is { } row && current!.Servers.Remove(row);
-        });
+        if (sub is null || selection?.In(sub) is not { } row) return;
+        var label = ServerDisplayName(row);
+        var position = sub.Servers.IndexOf(row) + 1;
+        var endpoint = row.Port > 0 ? $"{row.Server}:{row.Port}" : row.Server;
+        var key = AndroidSubscriptionRefresh.RowIdentity(row);
+        MainActivity.Instance?.ConfirmProfileChange(Strings.AndroidConfirmRemoveRow,
+            $"{SubscriptionDisplayName(sub)}\n{label} · {endpoint}\n\n{Strings.AndroidRemoveRowWarning}",
+            Localization.CustomRulesDelete, () =>
+            {
+                if (_srvCurrentSub?.Id != sub.Id || _srvCurrentSub.Url != sub.Url ||
+                    AndroidStorage.SelectedSubscriptionRow()?.In(sub) != row)
+                {
+                    ShowMenuFeedback(Strings.AndroidRemoveRowChanged);
+                    return;
+                }
+                bool used = false;
+                SaveSubscriptionEdits(feeds =>
+                {
+                    var current = feeds.Find(f => f.Id == sub.Id && f.Url == sub.Url);
+                    if (selection.In(current) is not { } same || current!.Servers.IndexOf(same) != position - 1 ||
+                        current.Servers.Count(r => AndroidSubscriptionRefresh.RowIdentity(r) == key) != 1) return false;
+                    if (!string.IsNullOrEmpty(same.OutboundId) && feeds.SelectMany(feed => feed.Servers ?? [])
+                        .Any(other => string.Equals(other.DetourVia, same.OutboundId, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        used = true;
+                        return false;
+                    }
+                    if (!current.Servers.Remove(same)) return false;
+                    current.LastServerCount = current.Servers.Count;
+                    return true;
+                }, () => used ? Strings.AndroidRouteInUse : Strings.AndroidProfileSaveFailed);
+            });
     }
 
     private void OnSrvAddClicked()
@@ -631,18 +685,31 @@ public partial class AndroidApp
         if (_srvVlessUriInput is null) return;
         var raw = (_srvVlessUriInput.Text ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(raw)) return;
-        // Accept one link or a newline-separated hop + target pair.
+        if (_linkTarget != LinkEditorTarget())
+        {
+            ShowMenuFeedback(Strings.AndroidRowUnavailable);
+            return;
+        }
+        // Preserve the paste on any invalid line, orphaned detour or write failure.
         var parsedRows = ServerUriParser.ParseMultiple(raw)
-            .Where(row => !AndroidSubscriptionRefresh.IsRetiredRow(row) && !string.IsNullOrEmpty(row.Server) && row.Port > 0)
+            .Where(row => !AndroidSubscriptionRefresh.IsRetiredRow(row) && !string.IsNullOrEmpty(row.Server) && row.Port is > 0 and <= 65535)
             .ToList();
         if (parsedRows.Count == 0)
         {
             if (raw.Split(['\r', '\n']).Any(AndroidSubscriptionRefresh.IsRetiredUri))
                 ShowMenuFeedback(Localization.RetiredTransport);
+            else ShowMenuFeedback(Strings.AndroidServerInputInvalid);
+            return;
+        }
+        if (!ServerUriParser.IsWireGuardConf(raw) && parsedRows.Count !=
+            raw.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length)
+        {
+            ShowMenuFeedback(Strings.AndroidInputNotSaved);
             return;
         }
 
         var open = _srvCurrentSub;
+        AndroidQuickAdd.Error? error = null;
         if (!SaveSubscriptionEdits(feeds =>
         {
             var manual = open == null || IsManualServerList(open);
@@ -654,13 +721,19 @@ public partial class AndroidApp
                 current = new SubscriptionEntry { Name = "Manual", Url = string.Empty, Enabled = true };
                 feeds.Add(current);
             }
-            current.Servers ??= [];
-            current.Servers.AddRange(parsedRows);
-            return true;
+            error = AndroidQuickAdd.Append(feeds, current, parsedRows);
+            return !error.HasValue;
+        }, () => error switch
+        {
+            AndroidQuickAdd.Error.Duplicate => Strings.AndroidServerDuplicates,
+            { } reason => QuickAddMessage(reason),
+            _ => Strings.AndroidProfileSaveFailed,
         })) return;
 
         _srvCurrentSub ??= _subs.Find(IsManualServerList);
         _srvVlessUriInput.Text = string.Empty;
+        ResetLinkEditorIfTargetChanged();
+        ShowMenuFeedback(string.Format(Strings.AndroidServerAdded, parsedRows.Count(row => !row.IsTurnRelay)));
         RebuildServerList();
     }
 
@@ -674,36 +747,36 @@ public partial class AndroidApp
         OpenAdvancedShell(AdvancedTab.Servers);
     }
 
+    private (string? Feed, string? Url, string? Revision) LinkEditorTarget() =>
+        (_srvCurrentSub?.Id, _srvCurrentSub?.Url, AndroidStorage.SubscriptionImportRevision);
+
     private void ReseedServersTabState()
     {
         StopServersTabBackgroundWork();
         if (_srvCurrentSub is null)
         {
             var subs = AndroidStorage.GetSubscriptions();
-            _srvCurrentSub = subs.Find(IsManualServerList)
-                ?? new SubscriptionEntry
-                {
-                    Name = "Manual",
-                    Url = string.Empty,
-                    Enabled = true,
-                    Servers = new List<VlessServerEntry>(),
-                };
+            _srvCurrentSub = subs.Find(IsManualServerList) ?? _newManualList;
         }
         _srvResults = AndroidStorage.GetServerTestResults();
         _srvTestingKeys.Clear();
         if (_srvSortToggle is not null)
             _srvSortToggle.Content = SortToggleContent(_srvSortByLatency);
-        if (_srvTitle is not null)
-        {
-            _srvTitle.Text = _srvCurrentSub is null
-                ? string.Empty
-                : string.Format(Localization.ServerListTitleFmt, SubscriptionDisplayName(_srvCurrentSub));
-        }
         if (_srvStatusText is not null)
             _srvStatusText.Text = string.Empty;
-        if (_srvVlessUriInput is not null) _srvVlessUriInput.Text = string.Empty;
+        ResetLinkEditorIfTargetChanged();
         ReseedCustomJsonSubPanel();
         RebuildServerList();
+    }
+
+    private void ResetLinkEditorIfTargetChanged()
+    {
+        var target = LinkEditorTarget();
+        if (_srvVlessUriInput != null && target != _linkTarget) _srvVlessUriInput.Text = string.Empty;
+        _linkTarget = target;
+        if (_srvTitle != null)
+            _srvTitle.Text = _srvCurrentSub == null ? string.Empty :
+                string.Format(Localization.ServerListTitleFmt, SubscriptionDisplayName(_srvCurrentSub));
     }
 
     private void StopServersTabBackgroundWork()
@@ -720,9 +793,14 @@ public partial class AndroidApp
         var servers = source?.Servers?.Where(row => !AndroidSubscriptionRefresh.IsRetiredRow(row)).ToList() ?? [];
         var selected = AndroidStorage.SelectedSubscriptionRow()?.In(source);
         if (selected != null && AndroidSubscriptionRefresh.IsRetiredRow(selected)) selected = null;
-        // Nothing to test in an empty list: the test buttons read as disabled instead of doing nothing.
-        if (_srvTestAllBtn is not null && _srvTestAllCts is null) _srvTestAllBtn.IsEnabled = servers.Count > 0;
-        if (_srvDeepVerifyBtn is not null && _srvTestAllCts is null) _srvDeepVerifyBtn.IsEnabled = servers.Count > 0;
+        if (_srvHeader != null) _srvHeader.IsVisible = servers.Count != 0;
+        if (_srvSortToggle != null) _srvSortToggle.IsVisible = servers.Count > 1;
+        if (_srvRemoveBtn != null) _srvRemoveBtn.IsVisible = selected != null;
+        if (_srvTestAllBtn != null)
+        {
+            _srvTestAllBtn.IsVisible = servers.Count > 0 || _srvTestAllCts != null;
+            _srvTestAllBtn.IsEnabled = _srvTestAllCts != null || _srvTestingKeys.Count == 0;
+        }
         if (source == null || servers.Count == 0)
         {
             _srvEmptyHint.Text = SrvEmptyHintFor(_srvCurrentSub);
@@ -751,7 +829,8 @@ public partial class AndroidApp
                 Srv = s,
                 Result = _srvResults.TryGetValue(AndroidStorage.BuildServerKey(s), out var r) ? r : null,
             })
-            .OrderBy(x => StatusPriority((ServerProbeStatus?)x.Result?.Status))
+            .OrderBy(x => x.Result?.Error == TcpTlsProbe.UdpNoReplyNote
+                ? StatusPriority(null) : StatusPriority((ServerProbeStatus?)x.Result?.Status))
             .ThenBy(x => x.Result?.LatencyMs > 0 ? x.Result.LatencyMs : int.MaxValue)
             .Select(x => x.Srv)
             .ToList();
@@ -816,7 +895,7 @@ public partial class AndroidApp
 
         var protocolDisc = BuildProtocolDisc(ProtocolGroups.Of(srv));
 
-        var displayName = string.IsNullOrWhiteSpace(srv.Name) ? srv.Server : srv.Name;
+        var displayName = ServerDisplayName(srv);
 
         var nameText = new TextBlock
         {
@@ -824,12 +903,11 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(11),
             FontWeight = isActive ? FontWeight.Bold : FontWeight.SemiBold,
             Foreground = isActive ? GetBrush("AccentFgBrush") : GetBrush("TextPrimaryBrush"),
-            FontFamily = new FontFamily("monospace"),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         var metaParts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(srv.Server)) metaParts.Add(srv.Server!);
-        if (srv.Port > 0) metaParts.Add(":" + srv.Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (!string.IsNullOrWhiteSpace(srv.Server))
+            metaParts.Add(srv.Port > 0 ? $"{srv.Server}:{srv.Port}" : srv.Server);
         var hostSubtitle = BuildHostSubtitle(srv);
         if (!string.IsNullOrEmpty(hostSubtitle)) metaParts.Add(hostSubtitle);
         var hostText = new TextBlock
@@ -837,7 +915,6 @@ public partial class AndroidApp
             Text = string.Join(" · ", metaParts),
             FontSize = UiScale.Fs(9),
             Foreground = GetBrush("TextMutedBrush"),
-            FontFamily = new FontFamily("monospace"),
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
         hostText.IsVisible = !string.IsNullOrEmpty(hostText.Text);
@@ -853,31 +930,7 @@ public partial class AndroidApp
             },
         };
 
-        var (pingDisplay, _) = ResolveLatencyDisplay(result, isTesting);
-        var pingBgBrush = ResolveLatencyBadgeBackground(result, isTesting);
-        var pingHasData = !isTesting && result is not null;
-        var pingTextInside = new TextBlock
-        {
-            Text = pingDisplay,
-            FontSize = UiScale.Fs(9),
-            FontWeight = FontWeight.Bold,
-            FontFamily = new FontFamily("monospace"),
-            Foreground = pingHasData ? Brushes.White : GetBrush("TextMutedBrush"),
-            TextAlignment = TextAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var pingBadge = new Border
-        {
-            Padding = new Thickness(7, 4),
-            CornerRadius = new CornerRadius(GetRadius("RadiusXs")),
-            Background = pingBgBrush,
-            MinWidth = 44,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = pingTextInside,
-        };
-        if (!string.IsNullOrEmpty(result?.Error))
-            ToolTip.SetTip(pingBadge, result.Error);
+        var pingBadge = BuildProbeBadge(result, isTesting, compact: false, out var probeName);
 
         var testBtn = new Avalonia.Controls.Button
         {
@@ -922,7 +975,8 @@ public partial class AndroidApp
         Control rowAction;
         if (selectBtn is not null)
         {
-            AutomationProperties.SetName(selectBtn, $"{displayName} · {SubscriptionDisplayName(source)}");
+            var rowName = $"{displayName} · {hostText.Text} · {SubscriptionDisplayName(source)} · {probeName}";
+            AutomationProperties.SetName(selectBtn, isActive ? $"{rowName} · {Strings.SmpPickerRowSelected}" : rowName);
             ToolTip.SetTip(selectBtn, Localization.SrvTipSelectServer);
             selectBtn.Click += (_, _) => ApplyServerSelection(source, srv);
             rowAction = selectBtn;
@@ -1053,46 +1107,6 @@ public partial class AndroidApp
         return string.Join(" + ", parts);
     }
 
-    private (string text, IBrush brush) ResolveLatencyDisplay(AndroidStorage.ServerTestResultDto? result, bool isTesting)
-    {
-        if (isTesting)
-            return ("…", GetBrush("TextMutedBrush"));
-        if (result is null)
-            return ("—", GetBrush("TextMutedBrush"));
-
-        var status = (ServerProbeStatus)result.Status;
-        var ms = result.LatencyMs;
-        return status switch
-        {
-            ServerProbeStatus.Ok                   => ($"{ms} ms", GetBrush("SuccessSolidBrush")),
-            ServerProbeStatus.Slow                 => ($"{ms} ms", GetBrush("WarningSolidBrush")),
-            ServerProbeStatus.Implausible          => ("<5 ms", GetBrush("WarningSolidBrush")),
-            ServerProbeStatus.TlsFailed            => ("TLS ×", GetBrush("DangerSolidBrush")),
-            ServerProbeStatus.Unreachable          => ("×", GetBrush("DangerSolidBrush")),
-            ServerProbeStatus.Timeout              => ("×", GetBrush("DangerSolidBrush")),
-            ServerProbeStatus.SkippedNotApplicable => ("—", GetBrush("TextMutedBrush")),
-            _                                      => ("—", GetBrush("TextMutedBrush")),
-        };
-    }
-
-    private IBrush ResolveLatencyBadgeBackground(AndroidStorage.ServerTestResultDto? result, bool isTesting)
-    {
-        if (isTesting || result is null)
-            return GetBrush("SurfaceSunkenBrush");
-        var status = (ServerProbeStatus)result.Status;
-        return status switch
-        {
-            ServerProbeStatus.Ok                   => GetBrush("SuccessSolidBrush"),
-            ServerProbeStatus.Slow                 => GetBrush("WarningSolidBrush"),
-            ServerProbeStatus.Implausible          => GetBrush("WarningSolidBrush"),
-            ServerProbeStatus.TlsFailed            => GetBrush("DangerSolidBrush"),
-            ServerProbeStatus.Unreachable          => GetBrush("DangerSolidBrush"),
-            ServerProbeStatus.Timeout              => GetBrush("DangerSolidBrush"),
-            ServerProbeStatus.SkippedNotApplicable => GetBrush("SurfaceSunkenBrush"),
-            _                                      => GetBrush("SurfaceSunkenBrush"),
-        };
-    }
-
     private bool ApplyServerSelection(SubscriptionEntry source, VlessServerEntry srv,
         (int LatencyMs, AndroidVerifiedNetwork Network, string DpiMode, string? Revision)? verification = null,
         Func<bool>? canCommitVerified = null, string? connectCommand = null)
@@ -1160,6 +1174,7 @@ public partial class AndroidApp
             return;
         }
 
+        if (_srvTestingKeys.Count != 0) return;
         var servers = _srvCurrentSub?.Servers?.Where(row => !AndroidSubscriptionRefresh.IsRetiredRow(row)).ToList() ?? [];
         if (servers.Count == 0) return;
         _srvTestAllCts = new CancellationTokenSource();
@@ -1168,8 +1183,6 @@ public partial class AndroidApp
         try
         {
             var total = servers.Count;
-            var done = 0;
-
             foreach (var srv in servers)
             {
                 _srvTestingKeys.Add(AndroidStorage.BuildServerKey(srv));
@@ -1177,36 +1190,20 @@ public partial class AndroidApp
             RebuildServerList();
             UpdateProgressText(0, total);
             if (_srvTestAllBtn is not null)
-                _srvTestAllBtn.Content = Localization.SrvTesting;
+                _srvTestAllBtn.Content = Core.Localization.Strings.AndroidStopProbe;
 
             var source = _srvCurrentSub;
             var status = _srvStatusText;
             bool SamePage() => ReferenceEquals(_srvCurrentSub, source) && ReferenceEquals(_srvStatusText, status);
-            await AndroidServerProbeBatch.RunAsync(servers, async srv =>
-            {
-                ServerProbeResult result;
-                try { result = await TcpTlsProbe.ProbeServerAsync(srv, ct); }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-                catch { result = new ServerProbeResult(ServerProbeStatus.Unreachable, 0, "probe error"); }
-                if (ct.IsCancellationRequested || !SamePage()) return;
-                ApplyResult(srv, result);
-                UpdateProgressText(++done, total);
-            }, ct);
-
-            if (ct.IsCancellationRequested || !SamePage())
-            {
-                if (status is not null && ReferenceEquals(status, _srvStatusText)) status.Text = string.Empty;
-                return;
-            }
-
-            var reachable = servers.Count(srv =>
-            {
-                if (!_srvResults.TryGetValue(AndroidStorage.BuildServerKey(srv), out var r)) return false;
-                var s = (ServerProbeStatus)r.Status;
-                return s is ServerProbeStatus.Ok or ServerProbeStatus.Slow;
-            });
-            if (_srvStatusText is not null)
-                _srvStatusText.Text = string.Format(Localization.SrvProgressDoneFmt, reachable, total);
+            var replies = await AndroidServerProbeBatch.CountRepliesAsync(servers, TcpTlsProbe.ProbeServerAsync,
+                SamePage, (srv, result, done) =>
+                {
+                    ApplyResult(srv, result);
+                    UpdateProgressText(done, total);
+                }, ct);
+            if (SamePage() && status is not null)
+                status.Text = replies.HasValue ? string.Format(Localization.SrvProgressDoneFmt, replies.Value, total)
+                    : Strings.AndroidProbeStopped;
         }
         finally
         {
@@ -1223,7 +1220,7 @@ public partial class AndroidApp
     private async Task TestSingleServerAsync(VlessServerEntry srv)
     {
         var key = AndroidStorage.BuildServerKey(srv);
-        if (_srvTestingKeys.Contains(key)) return;
+        if (_srvTestAllCts != null || _srvTestingKeys.Contains(key)) return;
         _srvTestingKeys.Add(key);
         RebuildServerList();
         try
@@ -1295,8 +1292,9 @@ public partial class AndroidApp
     /// <summary>The name of a subscription as shown to the user: the built-in "Manual" list follows the language.</summary>
     private static string SubscriptionDisplayName(SubscriptionEntry sub)
     {
-        if (string.IsNullOrWhiteSpace(sub.Name)) return Localization.Ru ? "(без имени)" : "(no name)";
-        return IsManualServerList(sub) ? Localization.ModeManual : sub.Name;
+        if (IsManualServerList(sub)) return Localization.ModeManual;
+        var name = AndroidSubscriptionEditor.SafeName(sub);
+        return name.Length != 0 ? name : Strings.AndroidUnnamedSubscription;
     }
 
     private static bool IsManualServerList(SubscriptionEntry? sub) =>
@@ -1308,8 +1306,11 @@ public partial class AndroidApp
         {
             _srvTitle.Text = string.Format(Localization.ServerListTitleFmt, SubscriptionDisplayName(_srvCurrentSub));
         }
-        if (_srvTestAllBtn is not null && _srvTestAllCts is null)
-            _srvTestAllBtn.Content = Localization.AdvServersTestAll;
+        if (_srvTestAllBtn is not null)
+        {
+            _srvTestAllBtn.Content = _srvTestAllCts is null ? Localization.AdvServersTestAll : Strings.AndroidStopProbe;
+            ToolTip.SetTip(_srvTestAllBtn, Strings.AndroidProbesOnly);
+        }
         if (_srvSortToggle is not null)
         {
             _srvSortToggle.Content = SortToggleContent(_srvSortByLatency);
@@ -1326,13 +1327,11 @@ public partial class AndroidApp
             _srvSubTabServersBtn.Content = Localization.AdvServersSubTabServers;
         if (_srvSubTabCustomJsonBtn is not null)
             _srvSubTabCustomJsonBtn.Content = Localization.AdvServersSubTabCustomJson;
-        if (_srvDeepVerifyBtn is not null)
-        {
-            _srvDeepVerifyBtn.Content = Localization.AdvServersDeepVerify;
-            ToolTip.SetTip(_srvDeepVerifyBtn, Localization.AdvServersDeepVerifyAndroidNote);
-        }
         if (_srvVlessUriInput is not null)
-            _srvVlessUriInput.Watermark = Localization.WmVlessUri;
+        {
+            _srvVlessUriInput.PlaceholderText = Strings.ManualInputLabel;
+            AutomationProperties.SetName(_srvVlessUriInput, Strings.ManualInputLabel);
+        }
         if (_srvRemoveBtn is not null)
         {
             _srvRemoveBtn.Content = Localization.AdvServersRemove;
@@ -1342,13 +1341,13 @@ public partial class AndroidApp
         if (_srvCustomJsonExplainer is not null)
             _srvCustomJsonExplainer.Text = Localization.AdvServersCustomJsonExplainer;
         if (_srvCustomJsonInput is not null)
-            _srvCustomJsonInput.Watermark = Localization.CcCustomWatermark;
+            _srvCustomJsonInput.PlaceholderText = Localization.CcCustomWatermark;
         if (_srvCustomJsonValidateBtn is not null)
             _srvCustomJsonValidateBtn.Content = Localization.CcValidateButton;
         if (_srvCustomJsonSaveBtn is not null)
             _srvCustomJsonSaveBtn.Content = Localization.CcSaveButton;
-        if (_srvCustomJsonClearBtn is not null)
-            _srvCustomJsonClearBtn.Content = Localization.CcClearButton;
+        if (_srvCustomJsonInput != null) AutomationProperties.SetName(_srvCustomJsonInput, Localization.CcCustomLabel);
+        RefreshJsonActions();
 
         if (_srvListStack is not null) RebuildServerList();
     }

@@ -23,6 +23,10 @@ public partial class MainWindowViewModel
     public string ReportsHideExample => Strings.ReportsHideExample;
     public string ReportsAction => Strings.ReportsAction(ReportsIsRevokeAction);
     public string ReportsIntro => Strings.ReportsIntro;
+    public string ReportDataHeading => Strings.ReportDataHeading;
+    public string ReportIpHeading => Strings.ReportIpHeading;
+    public string ReportStopHeading => Strings.ReportStopHeading;
+    public string ReportsUnavailable => Strings.ReportsUnavailable;
     public string ReportsScope => Strings.ReportsScope;
     public string ReportsNetwork => Strings.ReportsNetwork;
     public string ReportsStop => Strings.ReportsStop;

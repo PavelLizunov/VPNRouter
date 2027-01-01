@@ -73,6 +73,7 @@ public partial class AndroidApp
     private void SetSubscriptionConnectProgress(string? progress)
     {
         _subscriptionConnectProgress = progress;
+        RefreshAdvancedAction();
         if (_ctaConnecting == null) return;
         bool canCancel = progress != null;
         _ctaConnecting.Content = canCancel ? $"{progress}  ·  {Strings.SmpCtaCancel}" : Strings.SmpCtaWait;
@@ -108,9 +109,10 @@ public partial class AndroidApp
         else
         {
             if (LoadingSubscription) return;
-            BindSimpleInput(preserveEdit: true);
-            var input = (_serverInput?.Text ?? string.Empty).Trim();
-            var edited = AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput());
+            var homeEditor = _advShellOverlay?.IsVisible != true && _inputCard?.IsVisible == true;
+            if (homeEditor) BindSimpleInput(preserveEdit: true);
+            var input = homeEditor ? (_serverInput?.Text ?? string.Empty).Trim() : AndroidStorage.SavedServerInput();
+            var edited = homeEditor && AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput());
             if (!edited && AndroidStorage.HasRetiredSelection())
             {
                 activity.RequestConnect();
@@ -120,7 +122,7 @@ public partial class AndroidApp
                 AndroidStorage.SubscriptionToRefresh(input) is { } subscriptionUrl)
             {
                 if (_serverInputError != null) _serverInputError.IsVisible = false;
-                await ApplyScannedSubscriptionUrlAsync(subscriptionUrl);
+                await ConnectSubscriptionAsync(subscriptionUrl);
                 return;
             }
 
@@ -141,7 +143,8 @@ public partial class AndroidApp
         PaintCurrentTunnelState(owner, () =>
         {
             if (MainActivity.IsPreparing(owner)) return;
-            if (_settingsApply.Complete(owner, connected)) UpdateSettingsFooterVisibility();
+            _settingsApply.Complete(owner, connected);
+            UpdateSettingsFooterVisibility();
             UpdateConnectionState(connected, owner);
         });
     }
@@ -210,6 +213,7 @@ public partial class AndroidApp
     private void PaintHomeConnecting()
     {
         _homeHeroState = VpnConnectionState.Connecting;
+        if (_connectionTip != null) _connectionTip.IsVisible = false;
         if (_statusCard != null)
         {
             _statusCard.IsOn = false;
@@ -222,6 +226,7 @@ public partial class AndroidApp
         SetVpnChipState(ChipState.Connecting);
         UpdateZapretChipFromState();
         RefreshHomeHero();
+        ApplyAdvancedFooterConnectionState(false);
     }
 
     private void RefreshHomeHero()
@@ -270,9 +275,6 @@ public partial class AndroidApp
             StartDiagnosticsTimer();
             ApplyHealthCheckDisplay();
 
-            var batteryPreviouslyPrompted = AndroidStorage.GetBatteryOptPromptShown();
-            MaybePromptBatteryOptimizationExemption();
-            if (batteryPreviouslyPrompted) MaybePromptAlwaysOnLockdown();
         }
         else
         {
@@ -283,7 +285,6 @@ public partial class AndroidApp
             _statusCard.IsOff = !disconnecting;
             if (_lastErrorOwner != owner || owner.SelectionSuperseded)
                 ClearTunnelError();
-            if (_ctaConnect is not null) _ctaConnect.IsVisible = true;
             if (_ctaConnecting is not null) _ctaConnecting.IsVisible = false;
             if (_ctaDisconnect is not null) _ctaDisconnect.IsVisible = false;
             SetVpnChipState(disconnecting ? ChipState.Connecting : ChipState.Off);

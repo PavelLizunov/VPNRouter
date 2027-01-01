@@ -404,7 +404,6 @@ internal static class Localization
     public static string FcSecWarnHeader => global::VPNRouter.Core.Localization.Strings.FcSecWarnHeader;
     public static string FcSecWarnBody => global::VPNRouter.Core.Localization.Strings.FcSecWarnBody;
     public static string FcSecWarnDontUseList => global::VPNRouter.Core.Localization.Strings.FcSecWarnDontUseList;
-    public static string FcSecWarnGoodFor => global::VPNRouter.Core.Localization.Strings.FcSecWarnGoodFor;
     public static string FcSecWarnProceed => global::VPNRouter.Core.Localization.Strings.FcSecWarnProceed;
     public static string FcSecWarnCancel => global::VPNRouter.Core.Localization.Strings.FcSecWarnCancel;
     public static string FcPageDescription => global::VPNRouter.Core.Localization.Strings.FcPageDescription;
@@ -652,6 +651,7 @@ internal static class Localization
     public static string CustomConfigsEmptyTitle => global::VPNRouter.Core.Localization.Strings.CustomConfigsEmptyTitle;
     public static string CustomConfigsEmptyHint => global::VPNRouter.Core.Localization.Strings.CustomConfigsEmptyHint;
     public static string SettingsRecoveredFromBadConfig(string backupPath) => global::VPNRouter.Core.Localization.Strings.SettingsRecoveredFromBadConfig(backupPath);
+    public static string SettingsRecoverySummary(string notice) => global::VPNRouter.Core.Localization.Strings.SettingsRecoverySummary(notice);
     public static string Title => global::VPNRouter.Core.Localization.Strings.Title;
     public static string Subtitle => global::VPNRouter.Core.Localization.Strings.Subtitle;
     public static string LangToggleLabel => global::VPNRouter.Core.Localization.Strings.LangToggleLabel;
@@ -796,11 +796,11 @@ internal static class Localization
     public static string PerAppModeExclude => global::VPNRouter.Core.Localization.Strings.PerAppModeExclude;
     public static string PerAppSaveModeHint => global::VPNRouter.Core.Localization.Strings.PerAppSaveModeHint;
     public static string PerAppSaveFailed => Ru
-        ? "Не удалось сохранить правила. Нажмите «Готово», чтобы повторить."
-        : "Could not save the app rules. Tap Done to retry.";
+        ? "Выбор не сохранён. Нажмите «Сохранить выбор», чтобы повторить."
+        : "Selection not saved. Tap Save selection to retry.";
     public static string PerAppLoadFailed => Ru
-        ? "Не удалось загрузить приложения. Откройте вкладку ещё раз."
-        : "Could not load apps. Reopen the tab to retry.";
+        ? "Не удалось загрузить приложения."
+        : "Could not load apps.";
     public static string PerAppPickButton => global::VPNRouter.Core.Localization.Strings.PerAppPickButton;
     public static string PerAppCount => global::VPNRouter.Core.Localization.Strings.PerAppCount;
     public static string PerAppShowingCount => global::VPNRouter.Core.Localization.Strings.PerAppShowingCount;

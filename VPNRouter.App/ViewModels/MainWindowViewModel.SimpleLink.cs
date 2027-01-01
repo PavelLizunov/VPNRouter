@@ -100,24 +100,24 @@ public partial class MainWindowViewModel
                 }
             }
 
-            if (!isCurrent() || !CanSaveSimpleLink() || generation != _connectionGeneration || IsConnected != wasConnected ||
-                applyGeneration != _subscriptionRefreshApplyGeneration ||
-                revision != _routingSettingsRevision || !ReferenceEquals(settings, _settings) || !choiceUnchanged())
-                return new(Strings.SmpLinkSaveStale, null);
+            bool Current() => isCurrent() && CanSaveSimpleLink() && generation == _connectionGeneration &&
+                IsConnected == wasConnected && applyGeneration == _subscriptionRefreshApplyGeneration &&
+                revision == _routingSettingsRevision && ReferenceEquals(settings, _settings) && choiceUnchanged();
+            if (!Current()) return new(Strings.SmpLinkSaveStale, null);
             if (refreshFailed) return new(Strings.SyncEmpty, null);
             if (server != null && input == SimpleSavedLink ||
                 feed != null && action == SubscriptionInputAction.KeepCached && SimpleConnectPolicy.SameUrl(input, SimpleSavedLink))
                 return new(null, Strings.SmpLinkAlreadySaved);
 
             var candidate = SnapshotDesktopSettings();
-            var rememberConsumedLink = false;
             if (server != null)
             {
-                var dnsttError = CheckSimpleDnsttLink(server, out var existingRow, out rememberConsumedLink);
-                if (dnsttError != null) return new(dnsttError, null);
+                var conflict = PrepareManualLink(server, pair, out var existingRow, out var newHop);
+                if (conflict != null) return new(conflict, null);
 
                 candidate.App.ConfigMode = "generated";
                 candidate.App.SubscriptionPreference = null;
+                if (newHop != null) candidate.Vless.Servers.Add(newHop);
                 if (existingRow != null)
                 {
                     var pastedName = server.Name;
@@ -126,11 +126,11 @@ public partial class MainWindowViewModel
                         .ElementAt(Servers.IndexOf(existingRow));
                     if (string.IsNullOrWhiteSpace(server.Name)) server.Name = pastedName;
                 }
-                else if (rememberConsumedLink)
-                    candidate.Vless.Servers.Add(server);
                 else
-                    candidate.Vless.Servers = pair?.ToList() ?? [server];
+                    candidate.Vless.Servers.Add(server);
                 candidate.Vless.ActiveServer = server.Name ?? string.Empty;
+                candidate.Vless.ActiveServerRow = candidate.Vless.Servers.Count > 1
+                    ? SubscriptionEntry.RowKey(server) : null;
                 SetLegacyManualServer(candidate.Vless, server);
                 RememberSimpleDirectLink(candidate.App, server, input, pair != null);
             }
@@ -144,11 +144,19 @@ public partial class MainWindowViewModel
                 }
             }
 
+            var before = SettingsLoader.GetSubmittedRevision(settings);
+            var rows = Servers.ToArray();
             BackupConfigFile();
-            _settingsStore.Save(candidate, AppPaths.ConfigYamlPath);
+            if (!_settingsStore.TrySave(candidate, AppPaths.ConfigYamlPath, write =>
+                {
+                    if (SafeMode.Enabled || !Current() || !rows.SequenceEqual(Servers) ||
+                        before != SettingsLoader.GetSubmittedRevision(settings)) return false;
+                    write();
+                    return true;
+                })) return new(SafeMode.Enabled ? Strings.ApplyFailed : Strings.SmpLinkSaveStale, null);
             PublishSavedSimpleLink(candidate, input, server != null);
             ProviderAutoHints.Shared.Publish(hints);
-            if (rememberConsumedLink || pair != null)
+            if (server != null)
             {
                 _consumedServerInput = input;
                 _consumedServerEntry = SelectedServer?.SourceEntry;

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using VPNRouter.Core.Models;
+using Text = VPNRouter.Core.Localization.Strings;
 
 namespace VPNRouter.Core.Services;
 
@@ -249,7 +250,15 @@ public static partial class CustomConfigInjector
         }
     }
 
-    public static (bool IsValid, List<string> Errors) Validate(string rawJson)
+    public static (bool IsValid, List<string> Errors) Validate(string rawJson) => Validate(rawJson, display: false);
+
+    internal static string? ValidationIssue(string rawJson)
+    {
+        var (valid, errors) = Validate(rawJson, display: true);
+        return valid ? null : errors.FirstOrDefault() ?? Text.JsonCheckSyntax;
+    }
+
+    private static (bool IsValid, List<string> Errors) Validate(string rawJson, bool display)
     {
         var errors = new List<string>();
 
@@ -258,11 +267,12 @@ public static partial class CustomConfigInjector
         {
             var options = new JsonDocumentOptions { AllowDuplicateProperties = false };
             if (JsonNode.Parse(rawJson, documentOptions: options) is not JsonObject root)
-                return (false, ["Invalid JSON: root must be a JSON object"]);
+                return (false, [display ? Text.JsonObjectExpected : "Invalid JSON: root must be a JSON object"]);
             config = root;
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
+            if (display) return (false, [JsonLocation(rawJson, ex)]);
             return (false, ["Invalid JSON: check the syntax and duplicate properties"]);
         }
 
@@ -276,41 +286,67 @@ public static partial class CustomConfigInjector
             if (!config.TryGetPropertyValue(section, out var node)) continue;
             if (node is not JsonArray entries)
             {
-                errors.Add($"'{section}' must be an array");
+                errors.Add(display ? Text.JsonArrayExpected(section) : $"'{section}' must be an array");
                 continue;
             }
+            int number = 0;
             foreach (var item in entries)
             {
+                number++;
                 if (item is not JsonObject entry || entry["type"] is not JsonValue kind ||
                     !kind.TryGetValue<string>(out var type) || string.IsNullOrWhiteSpace(type))
                 {
-                    errors.Add($"Each '{section}' entry must be an object with a nonempty string type");
+                    errors.Add(display ? Text.JsonTypeExpected(section, number) :
+                        $"Each '{section}' entry must be an object with a nonempty string type");
                     continue;
                 }
                 if (entry.TryGetPropertyValue("tag", out var tagNode))
                 {
                     if (tagNode is not JsonValue value || !value.TryGetValue<string>(out var tag))
-                        errors.Add($"Each '{section}' tag must be a string");
+                        errors.Add(display ? Text.JsonTagExpected(section, number) : $"Each '{section}' tag must be a string");
                     else if (!string.IsNullOrEmpty(tag) && !tags.Add(tag))
-                        errors.Add("Duplicate outbound tag in outbounds or endpoints");
+                        errors.Add(display ? Text.JsonDuplicateTag : "Duplicate outbound tag in outbounds or endpoints");
                 }
                 if (section == "endpoints")
                     hasWireGuardEndpoint |= type == "wireguard";
                 else
                 {
                     if (entry["transport"] is not (null or JsonObject))
-                        errors.Add("Outbound transport must be an object");
+                        errors.Add(display ? Text.JsonTransportExpected(number) : "Outbound transport must be an object");
                     hasProxy |= type is not ("direct" or "block" or "dns");
                 }
             }
         }
         if (errors.Count != 0) return (false, errors);
-        errors.AddRange(CheckForkFeatureSupport(config));
+        errors.AddRange(CheckForkFeatureSupport(config, display));
         if (!hasProxy && !hasWireGuardEndpoint)
-            errors.Add(config["outbounds"] is JsonArray { Count: > 0 }
+            errors.Add(display ? Text.JsonProxyRequired : config["outbounds"] is JsonArray { Count: > 0 }
                 ? "No proxy outbound found (all outbounds are direct/block/dns)"
                 : "No 'outbounds' array in config");
         return (errors.Count == 0, errors);
+    }
+
+    // The parser counts UTF-8 bytes from zero. The editor displays Unicode
+    // characters from one, including indentation and leading empty lines.
+    private static string JsonLocation(string json, JsonException error)
+    {
+        if (error.LineNumber is not { } line || error.BytePositionInLine is not { } offset)
+            return Text.JsonCheckSyntax;
+        var tail = json.AsSpan();
+        for (long i = 0; i < line; ++i)
+        {
+            int end = tail.IndexOf('\n');
+            if (end < 0) return Text.JsonCheckSyntax;
+            tail = tail[(end + 1)..];
+        }
+        long column = 1;
+        foreach (var rune in tail.EnumerateRunes())
+        {
+            if (rune.Value is '\r' or '\n' || offset < rune.Utf8SequenceLength) break;
+            offset -= rune.Utf8SequenceLength;
+            ++column;
+        }
+        return Text.JsonPosition(line + 1, column);
     }
 
     internal static (bool NeedsAwg, bool NeedsXhttp, bool NeedsTurnRelay) DetectForkOnlyFeatures(JsonObject config)

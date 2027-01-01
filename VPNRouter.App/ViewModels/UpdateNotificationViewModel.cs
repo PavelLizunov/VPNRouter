@@ -46,7 +46,13 @@ public partial class UpdateNotificationViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsRollbackAssistanceChoiceVisible))]
     private bool _isDownloading;
-    [ObservableProperty] private int _downloadProgress;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProgressText))]
+    private int _downloadProgress;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProgressText))]
+    private bool _isProgressIndeterminate = true;
+    public string ProgressText => IsProgressIndeterminate ? string.Empty : $"{DownloadProgress}%";
 
     public enum UpdateCheckState { Default, Checking, UpToDate, Found, Failed }
 
@@ -65,6 +71,7 @@ public partial class UpdateNotificationViewModel : ObservableObject
 
     public void NotifyLangChanged()
     {
+        RefreshBannerMessage();
         OnPropertyChanged(nameof(CheckLinkText));
         OnPropertyChanged(nameof(UpdateBannerDetails));
         OnPropertyChanged(nameof(VersionHistoryButtonText));
@@ -89,6 +96,7 @@ public partial class UpdateNotificationViewModel : ObservableObject
 
     private enum VersionHistoryState { None, Loading, Ready, Empty, Failed }
     private VersionHistoryState _versionHistoryState;
+    public bool VersionHistoryFailed => _versionHistoryState == VersionHistoryState.Failed;
 
     public string VersionHistoryMessage => _versionHistoryState switch
     {
@@ -122,8 +130,9 @@ public partial class UpdateNotificationViewModel : ObservableObject
 
     private UpdateSourceInfo? _pendingUpdate;
 
-    // Once an error is shown, a late async status post must not overwrite it.
-    private volatile bool _errorLocked;
+    private enum BannerStage { None, Offer, Download, Apply, Restart }
+    private BannerStage _bannerStage;
+    private object? _download;
 
     public UpdateNotificationViewModel(UpdateSettings settings, ILogger logger)
         : this(settings, logger, updateSource: null, exitApplication: null, rollbackHistory: null)
@@ -147,14 +156,8 @@ public partial class UpdateNotificationViewModel : ObservableObject
             : static _ => Task.CompletedTask;
         _exitApplication = exitApplication ?? Environment.Exit;
 
-        _updateChecker.DownloadProgress += progress =>
-            Dispatcher.UIThread.Post(() => { if (!_errorLocked) DownloadProgress = progress; });
-
-        _updateChecker.StatusChanged += status =>
-        {
-            _logger.Information("[UpdateVm] {Status}", status);
-            Dispatcher.UIThread.Post(() => { if (!_errorLocked) Message = status; });
-        };
+        // Installer status strings include technical details. Keep the banner localized.
+        _updateChecker.StatusChanged += status => _logger.Information("[UpdateVm] {Status}", status);
     }
 
     internal void InvalidateChannel()
@@ -162,7 +165,9 @@ public partial class UpdateNotificationViewModel : ObservableObject
         // A switch away and back must also invalidate results still in flight.
         using var previous = _channelRequests;
         _channelRequests = new();
-        _errorLocked = true;
+        _download = null;
+        _bannerStage = BannerStage.None;
+        IsProgressIndeterminate = true;
         _pendingUpdate = null;
         IsVisible = false;
         Message = string.Empty;
@@ -279,9 +284,34 @@ public partial class UpdateNotificationViewModel : ObservableObject
     private void ShowUpdateNotification()
     {
         if (_pendingUpdate == null) return;
-        var sizeMb = _pendingUpdate.AssetSize / 1024.0 / 1024.0;
-        Message = string.Format(Strings.UpdateAvailableMessage, _pendingUpdate.Version, sizeMb);
+        _bannerStage = BannerStage.Offer;
+        RefreshBannerMessage();
         IsVisible = true;
+    }
+
+    private void RefreshBannerMessage()
+    {
+        if (_pendingUpdate is not { } target) return;
+        Message = _bannerStage switch
+        {
+            BannerStage.Offer when target.AssetSize > 0 =>
+                string.Format(Strings.UpdateAvailableMessage, target.Version, target.AssetSize / 1024.0 / 1024.0),
+            BannerStage.Offer => CoreStrings.UpdateAvailableWithVersion(target.Version),
+            BannerStage.Download => CoreStrings.UpdateDownloadingTarget(target.Version),
+            BannerStage.Apply => Strings.UpdateApplying,
+            BannerStage.Restart => Strings.UpdateRestarting,
+            _ => Message,
+        };
+    }
+
+    private sealed class DownloadReporter(Action<int?> update) : IProgress<DownloadProgress>
+    {
+        public void Report(DownloadProgress sample)
+        {
+            int? percentage = sample.TotalBytes is > 0 && sample.BytesReceived >= 0
+                ? (int)Math.Min(100m, 100m * sample.BytesReceived / sample.TotalBytes.Value) : null;
+            Dispatcher.UIThread.Post(() => update(percentage));
+        }
     }
 
     [RelayCommand]
@@ -299,6 +329,16 @@ public partial class UpdateNotificationViewModel : ObservableObject
         }
 
         IsVersionHistoryVisible = true;
+        await LoadVersionHistoryAsync();
+    }
+
+    [RelayCommand]
+    private Task RetryVersionHistoryAsync() =>
+        IsVersionHistoryVisible && VersionHistoryFailed && !IsLoadingVersionHistory &&
+        !IsDownloading && !IsRollbackAssistanceBusy ? LoadVersionHistoryAsync() : Task.CompletedTask;
+
+    private async Task LoadVersionHistoryAsync()
+    {
         IsLoadingVersionHistory = true;
         SetVersionHistoryState(VersionHistoryState.Loading);
         StableVersions.Clear();
@@ -355,6 +395,7 @@ public partial class UpdateNotificationViewModel : ObservableObject
         if (_versionHistoryState == state)
             return;
         _versionHistoryState = state;
+        OnPropertyChanged(nameof(VersionHistoryFailed));
         OnPropertyChanged(nameof(VersionHistoryMessage));
     }
 
@@ -433,10 +474,12 @@ public partial class UpdateNotificationViewModel : ObservableObject
                 throw new InvalidOperationException(CoreStrings.RollbackAssistanceIncompatibleBody(reason));
         }
 
-        _errorLocked = false;
+        var download = _download = new object();
+        _bannerStage = BannerStage.Download;
+        IsProgressIndeterminate = true;
         IsDownloading = true;
         DownloadProgress = 0;
-        Message = Strings.UpdateDownloading;
+        Message = CoreStrings.UpdateDownloadingTarget(target.Version);
 
         var handoffStarted = false;
         string? extractedDir = null;
@@ -453,7 +496,13 @@ public partial class UpdateNotificationViewModel : ObservableObject
                 target.Version,
                 target.AssetName,
                 target.AssetSize);
-            extractedDir = await source.DownloadAsync(target, progress: null, ct: channel.Token).ConfigureAwait(false);
+            var reporter = new DownloadReporter(percentage =>
+            {
+                if (!ReferenceEquals(download, _download) || !IsCurrentChannel(channel)) return;
+                IsProgressIndeterminate = !percentage.HasValue;
+                DownloadProgress = percentage ?? 0;
+            });
+            extractedDir = await source.DownloadAsync(target, reporter, channel.Token).ConfigureAwait(false);
             channel.Token.ThrowIfCancellationRequested();
             _logger.Information(
                 "[UpdateVm] Update package downloaded and staged for {TargetVersion}",
@@ -468,6 +517,9 @@ public partial class UpdateNotificationViewModel : ObservableObject
                 if (approved != null && !IsCurrentRecoveryDecision(approved))
                     throw new InvalidOperationException(CoreStrings.RollbackAssistanceExpired);
                 VerifyTarget();
+                _download = null;
+                _bannerStage = BannerStage.Apply;
+                IsProgressIndeterminate = true;
                 Message = Strings.UpdateApplying;
                 return ReserveRestart?.Invoke();
             });
@@ -489,6 +541,7 @@ public partial class UpdateNotificationViewModel : ObservableObject
                     _rollbackHistory?.ClearRollbackChoice();
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
+                    _bannerStage = BannerStage.Restart;
                     Message = Strings.UpdateRestarting;
                     _exitApplication(0);
                 });
@@ -500,10 +553,12 @@ public partial class UpdateNotificationViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            _errorLocked = true;
             _updateChecker.DiscardWindowsStage(extractedDir);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                _download = null;
+                _bannerStage = BannerStage.None;
+                IsProgressIndeterminate = true;
                 if (approved != null)
                 {
                     if (handoffStarted)

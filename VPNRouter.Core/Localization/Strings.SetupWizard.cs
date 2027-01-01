@@ -11,38 +11,51 @@ public static partial class Strings
 
     public static string SetupWizardTitle => Ru ? "Мастер настройки VPN" : "VPN setup wizard";
     public static string SetupWizardSubtitle => Ru
-        ? "Проверит конфигурацию и поможет восстановить безопасные сетевые настройки."
-        : "Checks the configuration and helps restore safe network settings.";
+        ? "Режим подключения, проверка и восстановление MTU"
+        : "Routing mode, checks and MTU recovery";
     public static string SetupWizardProgress(int step) => Ru ? $"Шаг {step} из 4" : $"Step {step} of 4";
 
     public static string SetupWizardRoutingTitle => Ru ? "Как направлять трафик?" : "How should traffic be routed?";
     public static string SetupWizardRoutingBody => Ru
-        ? "Выберите режим. Мастер применит его только после явного восстановления настроек."
-        : "Choose a mode. The wizard applies it only when you explicitly restore settings.";
+        ? "Вы сможете подтвердить изменения на третьем шаге."
+        : "You can confirm changes in step three.";
+    internal static string SetupWizardOpeningMode(string mode) => Ru
+        ? $"При открытии — «{mode}»." : $"When opened — “{mode}”.";
     public static string SetupWizardSplitTitle => Ru ? "Только выбранные приложения" : "Selected apps only";
     public static string SetupWizardSplitHint => Ru
-        ? "Остальной трафик идёт напрямую. Подходит для игр, мессенджеров и банков."
-        : "Other traffic stays direct. Good for games, messengers and banking apps.";
+        ? "Отмеченные приложения идут через VPN. Остальные по умолчанию подключаются напрямую."
+        : "Selected apps use the VPN. Other apps connect directly by default.";
+    internal static string SetupWizardExcludeTitle => Ru ? "Все, кроме выбранных" : "All except selected";
+    internal static string SetupWizardExcludeHint => Ru
+        ? "Отмеченные приложения идут напрямую. Остальные по умолчанию используют VPN."
+        : "Selected apps connect directly. Other apps use the VPN by default.";
     public static string SetupWizardFullTitle => Ru ? "Весь трафик" : "All traffic";
     public static string SetupWizardFullHint => Ru
-        ? "Все приложения используют VPN. Проще, но может увеличить задержку."
-        : "Every app uses the VPN. Simpler, but latency may increase.";
+        ? "Все приложения по умолчанию используют VPN. Задержка может увеличиться."
+        : "All apps use the VPN by default. This can increase latency.";
     public static string SetupWizardKillSwitchTitle => Ru ? "Блокировка при сбое" : "Block on VPN failure";
     public static string SetupWizardKillSwitchBody => Ru
-        ? "Зависит от активного профиля и платформы. Мастер не меняет правила firewall и не имитирует аварию."
-        : "Depends on the active profile and platform. The wizard does not change firewall rules or simulate a failure.";
+        ? "Зависит от профиля и системы. Мастер не меняет правила сетевого экрана и не проверяет блокировку при обрыве связи."
+        : "This depends on your profile and platform. The wizard does not change firewall rules or test blocking during an outage.";
 
-    public static string SetupWizardChecksTitle => Ru ? "Проверка соединения" : "Connection check";
+    public static string SetupWizardChecksTitle => Ru ? "Проверка настроек и сети" : "Settings and network checks";
     public static string SetupWizardChecksBody => Ru
-        ? "Проверим конфиг, TUN, DNS, сервис и доступность сети. Проверку безопасно запускать в подключённом и отключённом состоянии."
-        : "Checks config, TUN, DNS, service and network reachability. It is safe while connected or disconnected.";
+        ? "Проверка не меняет настройки и не подтверждает, что трафик уже идёт через VPN."
+        : "These checks leave your settings unchanged. They do not verify that traffic is already using the VPN.";
     public static string SetupWizardRunChecks => Ru ? "Запустить проверку" : "Run checks";
     public static string SetupWizardChecksNotRun => Ru ? "Проверка ещё не запускалась." : "Checks have not run yet.";
     public static string SetupWizardChecksRunning => Ru ? "Проверяю…" : "Checking…";
     public static string SetupWizardChecksPassed => Ru ? "Критических проблем не найдено." : "No critical problems found.";
-    public static string SetupWizardChecksSummary(int warnings, int errors) => Ru
-        ? $"Предупреждений: {warnings}, ошибок: {errors}."
-        : $"Warnings: {warnings}, errors: {errors}.";
+    public static string SetupWizardChecksSummary(int warnings, int errors) => (warnings, errors) switch
+    {
+        (_, 0) => Ru ? $"Предупреждений — {warnings}." : $"Warnings — {warnings}.",
+        (0, _) => Ru ? $"Ошибок — {errors}." : $"Errors — {errors}.",
+        _ => Ru ? $"Ошибок — {errors}. Предупреждений — {warnings}."
+            : $"Errors — {errors}. Warnings — {warnings}.",
+    };
+    internal static string SetupWizardNeedsProfile => Ru
+        ? "Для подключения нужен сервер или профиль." : "A server or profile is needed to connect.";
+    internal static string SetupWizardNoResults => Ru ? "Проверка не вернула результатов." : "The checks returned no results.";
     public static string SetupWizardCheckFailed => Ru ? "Не удалось выполнить проверку." : "The check could not be completed.";
     public static string SetupWizardCheckInfo => Ru ? "СПРАВКА" : "INFO";
     internal static string SetupWizardFinding(Finding kind) => kind switch
@@ -102,35 +115,44 @@ public static partial class Strings
     public static string SetupWizardCheckWarning => Ru ? "ВНИМАНИЕ" : "WARN";
     public static string SetupWizardCheckError => Ru ? "ОШИБКА" : "ERROR";
 
-    public static string SetupWizardRepairTitle => Ru ? "Безопасное восстановление" : "Safe network repair";
+    public static string SetupWizardRepairTitle => Ru ? "Проверьте изменения" : "Review changes";
     public static string SetupWizardRepairBody => Ru
-        ? "Сбросьте только MTU или примените выбранный режим вместе с безопасным MTU. Остальные настройки мастер не тронет."
-        : "Reset only MTU, or apply the selected routing mode together with a safe MTU. Other settings are untouched.";
+        ? "Мастер сохранит только выбранные изменения. Список приложений останется прежним."
+        : "Only your chosen changes will be saved. The application list stays the same.";
     public static string SetupWizardCurrentMtu(int mtu) => Ru ? $"Текущий MTU: {mtu}" : $"Current MTU: {mtu}";
-    public static string SetupWizardMtuDefault => Ru ? "Стандартное безопасное значение — 1420." : "The safe default is 1420.";
+    public static string SetupWizardMtuDefault => Ru ? "Уже установлено стандартное значение." : "The default is already set.";
     public static string SetupWizardMtuSuspicious => Ru
-        ? "Значение нестандартное. Если связь нестабильна, верните 1420."
-        : "This is a custom value. If the connection is unstable, restore 1420.";
-    public static string SetupWizardResetMtu => Ru ? "Сбросить только MTU" : "Reset MTU only";
-    public static string SetupWizardRestore => Ru ? "Восстановить безопасные настройки" : "Restore safe settings";
-    public static string SetupWizardRestoreHint => Ru
-        ? "Установит MTU 1420 и выбранный выше режим. При активном VPN потребуется переподключение."
-        : "Sets MTU to 1420 and applies the selected mode. An active VPN may need to reconnect.";
+        ? "При обрывах связи можно вернуть стандартный MTU 1420."
+        : "If the connection drops, you can restore the default MTU of 1420.";
+    public static string SetupWizardResetMtu => Ru ? "Вернуть только MTU 1420" : "Restore only MTU 1420";
+    internal static string SetupWizardSetMtu => Ru ? "Вернуть MTU 1420" : "Restore MTU 1420";
+    internal static string SetupWizardRestoreMode(string mode, bool resetMtu) => resetMtu
+        ? (Ru ? $"Сохранить «{mode}» и MTU 1420" : $"Save “{mode}” and MTU 1420")
+        : (Ru ? $"Применить «{mode}»" : $"Apply “{mode}”");
+    internal static string SetupWizardKeep => Ru ? "Проверить без изменений" : "Check without changes";
+    internal static string SetupWizardUnchanged => Ru
+        ? "Настройки уже совпадают. Ничего не изменилось." : "Your settings already match. No changes were made.";
+    internal static string SetupWizardRestoreHint(string mode) => Ru
+        ? $"Выбран режим «{mode}». Если VPN работает, возможно переподключение."
+        : $"Selected mode — “{mode}”. An active VPN may reconnect.";
     public static string SetupWizardSafeModeDifference => Ru
         ? "Безопасный режим — временный аварийный запуск без пользовательских настроек. Этот мастер исправляет выбранные настройки постоянно и позволяет отменить изменение."
         : "Safe Mode is a temporary emergency start without user settings. This wizard repairs selected settings persistently and lets you undo the change.";
 
-    public static string SetupWizardResultTitle => Ru ? "Результат" : "Result";
+    public static string SetupWizardResultTitle => Ru ? "Результат проверки" : "Check results";
     public static string SetupWizardApplied => Ru
-        ? "Настройки сохранены. Переподключите VPN, если он был запущен."
-        : "Settings saved. Reconnect the VPN if it was running.";
+        ? "Настройки сохранены. Если VPN продолжает работать со старыми настройками, переподключитесь."
+        : "Settings saved. If the VPN is still using the old settings, reconnect.";
     public static string SetupWizardMtuResetApplied => Ru
         ? "MTU сброшен до 1420. Режим маршрутизации не изменён."
         : "MTU reset to 1420. Routing mode was not changed.";
     public static string SetupWizardUndone => Ru ? "Исходные настройки восстановлены." : "Original settings restored.";
     public static string SetupWizardApplyFailed => Ru
-        ? "Не удалось сохранить настройки. Исходные значения оставлены без изменений."
-        : "Settings could not be saved. Original values were left unchanged.";
+        ? "Не удалось сохранить настройки. Проверьте права на запись и повторите попытку."
+        : "Could not save your settings. Check write permissions and try again.";
+    internal static string SetupWizardStateChanged => Ru
+        ? "Сохранение недоступно или настройки уже изменились. Проверьте текущий режим и откройте мастер заново."
+        : "Saving is unavailable or your settings changed. Check the current mode and reopen the wizard.";
     public static string SetupWizardUndo => Ru ? "Отменить изменение" : "Undo change";
     public static string SetupWizardExport => Ru ? "Собрать диагностику" : "Export diagnostics";
 

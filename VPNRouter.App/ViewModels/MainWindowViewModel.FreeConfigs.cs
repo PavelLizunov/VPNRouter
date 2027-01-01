@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using VPNRouter.App.Views;
 using Avalonia.Media;
 using VPNRouter.App.Localization;
+using VPNRouter.App.ViewModels.FreeConfigs;
 using VPNRouter.Core;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
@@ -18,28 +19,46 @@ public partial class MainWindowViewModel
 {
     // The engine commits on a worker before the UI can adopt the new settings.
     private AppSettings? _committedFreeConfig;
+    private bool _publishingPublicSelection;
 
-    private Task<bool> ApplyFreeConfigAsync(FreeConfigEntry entry) =>
-        ApplyFreeConfigAsync(entry, _engine.ConnectVerifiedFreeConfigAsync);
+    private Task<PublicApplyOutcome> ApplyPublicSelectionAsync(FreeConfigEntry entry) =>
+        ApplyPublicSelectionAsync(entry, _engine.ConnectVerifiedFreeConfigAsync, ShowFreeConfigSecurityWarningAsync);
 
     internal async Task<bool> ApplyFreeConfigAsync(FreeConfigEntry entry,
-        Func<AppSettings, Action, bool, CancellationToken, Task<bool>> connect)
+        Func<AppSettings, Action, bool, CancellationToken, Task<bool>> connect) =>
+        await ApplyPublicSelectionAsync(entry, connect, ShowFreeConfigSecurityWarningAsync) == PublicApplyOutcome.Connected;
+
+    internal async Task<PublicApplyOutcome> ApplyPublicSelectionAsync(FreeConfigEntry entry,
+        Func<AppSettings, Action, bool, CancellationToken, Task<bool>> connect, Func<Task<bool?>> confirm)
     {
-        if (entry.Status != FreeConfigStatus.Verified || IsConnecting || _isReconnecting || IsServiceManagedVpn)
-            return false;
+        if (_disposed || SafeMode.Enabled || entry.Status != FreeConfigStatus.Verified ||
+            IsConnecting || IsApplying || _isReconnecting || IsServiceManagedVpn)
+            return PublicApplyOutcome.Failed;
 
         var previousPid = _engine.SingBoxPid;
         bool previousConnected = IsConnected;
+        var attempted = false;
         IsConnecting = true;
         try
         {
-            if (!_settings.App.FreeConfigSecurityWarningAcked && !await ShowFreeConfigSecurityWarningAsync())
-                return false;
+            if (!_settings.App.FreeConfigSecurityWarningAcked)
+            {
+                var accepted = await confirm();
+                if (!accepted.HasValue) return PublicApplyOutcome.Failed;
+                if (!accepted.Value) return PublicApplyOutcome.Declined;
+            }
+            if (_disposed || SafeMode.Enabled || entry.Status != FreeConfigStatus.Verified ||
+                _isReconnecting || IsApplying || IsServiceManagedVpn)
+                return PublicApplyOutcome.Failed;
 
+            // Until this handoff completes, other editors still see the previous
+            // profile. Do not let them write that snapshot over the chosen server.
+            _publishingPublicSelection = true;
             var candidate = SnapshotDesktopSettings();
             var index = FreeConfigSelection.SelectOrAdd(candidate.Vless.Servers, entry.ToVlessServerEntry());
             var target = candidate.Vless.Servers[index];
             candidate.Vless.ActiveServer = target.Name;
+            candidate.Vless.ActiveServerRow = null; // SelectOrAdd guarantees a unique name.
             candidate.App.ConfigMode = "generated";
             candidate.App.FreeConfigSecurityWarningAcked = true;
 
@@ -55,11 +74,12 @@ public partial class MainWindowViewModel
                     _committedFreeConfig = candidate;
                 }
             }
+            attempted = true;
             var applied = await Task.Run(() => connect(candidate, CommitSelection, _skipVpnConflictThisSession, cts.Token));
             if (!applied)
             {
                 StatusText = Strings.ApplyFailed;
-                return false;
+                return PublicApplyOutcome.Failed;
             }
 
             _settings = candidate;
@@ -81,22 +101,26 @@ public partial class MainWindowViewModel
             StartSubRefreshTimer();
             RestoreConnectedStatus();
             ConflictingVpnWarningText = string.Empty;
-            return true;
+            return PublicApplyOutcome.Connected;
         }
         catch (Exception ex)
         {
             _logger.Warning("ApplyFreeConfig failed ({Type})", ex.GetType().Name);
             StatusText = Strings.ApplyFailed;
-            return false;
+            return PublicApplyOutcome.Failed;
         }
         finally
         {
             lock (SettingsLoader.FileWriteLock) _committedFreeConfig = null;
+            _publishingPublicSelection = false;
             IsConnecting = false;
-            var currentPid = _engine.SingBoxPid;
-            IsConnected = currentPid.HasValue &&
-                ((previousConnected && currentPid == previousPid) || _engine.DescribeReadiness(currentPid.Value) == null);
-            ConnectButtonText = IsConnected ? Strings.StopVPN : Strings.StartVPN;
+            if (attempted)
+            {
+                var currentPid = _engine.SingBoxPid;
+                IsConnected = currentPid.HasValue &&
+                    ((previousConnected && currentPid == previousPid) || _engine.DescribeReadiness(currentPid.Value) == null);
+                ConnectButtonText = IsConnected ? Strings.StopVPN : Strings.StartVPN;
+            }
         }
     }
 
@@ -106,7 +130,7 @@ public partial class MainWindowViewModel
         try
         {
             _settings = SettingsLoader.Copy(current);
-            ReadSettingsFromControls(refreshProbeSnapshot: false);
+            ReadSettingsFromControls(refreshProbeSnapshot: false, staging: true);
             if (!string.IsNullOrEmpty(CustomRulesErrorText))
                 throw new InvalidOperationException("Invalid custom routing rules");
             // The controls return their backing server objects. Detach those before choosing the candidate.
@@ -115,10 +139,10 @@ public partial class MainWindowViewModel
         finally { _settings = current; }
     }
 
-    private async Task<bool> ShowFreeConfigSecurityWarningAsync()
+    private async Task<bool?> ShowFreeConfigSecurityWarningAsync()
     {
         var owner = GetMainWindow();
-        return owner is { IsVisible: true } && await CreatePublicProxyWarning(owner).ShowDialog<bool>(owner);
+        return owner is { IsVisible: true } ? await CreatePublicProxyWarning(owner).ShowDialog<bool>(owner) : null;
     }
 
     internal static Window CreatePublicProxyWarning(Window owner)
@@ -135,13 +159,14 @@ public partial class MainWindowViewModel
             Content = Strings.FcSecWarnProceed,
             Padding = new Thickness(12, 6),
             FontWeight = FontWeight.SemiBold,
-            Background = Tok("SuccessSolidBrush", Avalonia.Media.Brushes.SeaGreen),
-            Foreground = Tok("AccentOnSolidBrush", Avalonia.Media.Brushes.White),
+            Background = Tok("WarningActionSolidBrush", Avalonia.Media.Brushes.DarkOrange),
+            Foreground = Tok("WarningActionOnSolidBrush", Avalonia.Media.Brushes.Black),
             CornerRadius = new CornerRadius(4),
         };
         var cancelBtn = new Button
         {
             Content = Strings.FcSecWarnCancel,
+            IsCancel = true,
             Padding = new Thickness(12, 6),
             CornerRadius = new CornerRadius(4),
         };
@@ -163,7 +188,7 @@ public partial class MainWindowViewModel
                 new TextBlock
                 {
                     Text = Strings.FcSecWarnBody,
-                    FontSize = 11,
+                    FontSize = 12,
                     TextWrapping = TextWrapping.Wrap,
                 },
                 new Border
@@ -177,25 +202,9 @@ public partial class MainWindowViewModel
                     {
                         [Controls.PictogramText.IconsProperty] = "error",
                         [Controls.PictogramText.TextProperty] = Strings.FcSecWarnDontUseList,
-                        FontSize = 11,
+                        FontSize = 12,
                         TextWrapping = TextWrapping.Wrap,
                         Foreground = Tok("WarningFgBrush", Avalonia.Media.Brushes.SaddleBrown),
-                    },
-                },
-                new Border
-                {
-                    Padding = new Thickness(10, 8),
-                    Background = Tok("SuccessBgBrush", Avalonia.Media.Brushes.Honeydew),
-                    BorderBrush = Tok("SuccessBorderBrush", Avalonia.Media.Brushes.SeaGreen),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(4),
-                    Child = new TextBlock
-                    {
-                        [Controls.PictogramText.IconsProperty] = "check",
-                        [Controls.PictogramText.TextProperty] = Strings.FcSecWarnGoodFor,
-                        FontSize = 11,
-                        TextWrapping = TextWrapping.Wrap,
-                        Foreground = Tok("SuccessFgBrush", Avalonia.Media.Brushes.DarkGreen),
                     },
                 },
             },
@@ -212,7 +221,7 @@ public partial class MainWindowViewModel
         {
             Title = Strings.FcSecWarnTitle,
             Width = 520,
-            Height = 440,
+            Height = 320,
             MinWidth = 300,
             MinHeight = 250,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -226,6 +235,7 @@ public partial class MainWindowViewModel
             },
         };
         _ = new WindowWorkArea(dialog);
+        dialog.Opened += (_, _) => cancelBtn.Focus();
         proceedBtn.Click += (_, _) => dialog.Close(true);
         cancelBtn.Click += (_, _) => dialog.Close(false);
         dialog.AddHandler(InputElement.KeyDownEvent, (_, e) =>

@@ -19,6 +19,45 @@ namespace VPNRouter.Tests;
 [Collection(SubscriptionFetcherCollection.Name)]
 public class UrlValidationSecurityTests
 {
+    [AvaloniaFact]
+    public async Task SubscriptionRegistrationDoesNotFetchOnWriteFailureEditOrDuplicate()
+    {
+        const string url = "https://feed.invalid/example";
+        var fake = new FakeHttpClient();
+        var previous = SubscriptionFetcher.Http;
+        SubscriptionFetcher.Http = fake;
+        try
+        {
+            var store = new InMemorySettingsStore();
+            using var vm = new MainWindowViewModel(store);
+            var saves = store.SaveCount;
+            vm.NewSubName = "Office";
+            vm.NewSubUrl = url;
+            store.FailSaves = true;
+            await vm.AddSubscriptionCommand.ExecuteAsync(null);
+            Assert.Equal(url, vm.NewSubUrl);
+            Assert.Equal("Office", vm.NewSubName);
+            Assert.Equal(Strings.SourceListWriteFailed, vm.SubscriptionFormIssue);
+            Assert.Empty(vm.Subscriptions);
+            store.FailSaves = false;
+            store.BeforeConditionalPublish = () => vm.NewSubUrl = url + "/later";
+            await vm.AddSubscriptionCommand.ExecuteAsync(null);
+            Assert.Equal(url + "/later", vm.NewSubUrl);
+            Assert.Empty(vm.SubscriptionFormIssue);
+            Assert.Empty(vm.Subscriptions);
+            store.BeforeConditionalPublish = null;
+            vm.Subscriptions.Add(new SubscriptionViewModel(new SubscriptionEntry { Name = "Existing", Url = url }));
+            vm.NewSubUrl = " " + url + "  ";
+            await vm.AddSubscriptionCommand.ExecuteAsync(null);
+            Assert.Equal(Strings.SourceFeedExists, vm.SubscriptionFormIssue);
+            Assert.Single(vm.Subscriptions);
+            Assert.Equal(saves, store.SaveCount);
+            Assert.Empty(fake.SentRequests);
+            Assert.Empty(fake.SentStreamingRequests);
+        }
+        finally { SubscriptionFetcher.Http = previous; }
+    }
+
     [AvaloniaTheory]
     [InlineData("file:///C:/Windows/win.ini")]
     [InlineData("file:///etc/passwd")]

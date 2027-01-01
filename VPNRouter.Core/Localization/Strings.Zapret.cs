@@ -19,11 +19,19 @@ public static partial class Strings
     public static string ZapretSecFilters      => Ru ? "Фильтры" : "Filters";
     public static string ZapretSecUpdates      => Ru ? "Обновления" : "Updates";
     public static string ZapretSecDiagnostics  => Ru ? "Диагностика" : "Diagnostics";
-    public static string ZapretSecAdvanced     => Ru ? "Прочее" : "Advanced";
+    public static string ZapretSecAdvanced     => Ru ? "Сервис" : "Service";
 
     public static string ZapretSecStrategyDesc => Ru
         ? "Технология обхода DPI. Если одна не работает — попробуйте другую."
         : "DPI bypass technique. If one doesn't work — try another.";
+
+    internal static string ToolVersionLabel(string component, string? version) => version?.Trim() switch
+    {
+        "Not installed" or "Не установлен" => Ru ? $"Пакет {component} не установлен" : $"{component} is not installed",
+        null or "" or "?" => Ru ? $"Версия {component} неизвестна" : $"{component} version unknown",
+        var text => Ru ? $"Версия {component} — {text}" : $"{component} version — {text}"
+    };
+
     public static string ZapretSecHostsDesc => Ru
         ? "Правки файла hosts: Discord voice + Flowseal-список."
         : "Hosts-file overrides: Discord voice + Flowseal list.";
@@ -81,14 +89,14 @@ public static partial class Strings
         ? $"Zapret 2 · {strategy}"
         : $"Zapret 2 · {strategy}";
     public static string Zapret2LedeStoppedNotInstalled => Ru
-        ? "Движок winws2 + Lua + ускорение YouTube WS. Один клик — скачаем 2.0, настроим и подберём стратегию."
-        : "Next-gen winws2 + Lua + YouTube WS engine. One click to download 2.0, configure, and pick a strategy.";
+        ? "VPNRouter скачает пакет с winws2 и Lua и подберёт стратегию автоматически."
+        : "VPNRouter will download the winws2 and Lua package and select a strategy automatically.";
     public static string Zapret2LedeStoppedInstalled => Ru
-        ? "Движок winws2 + Lua + YouTube WS. Запустится в один клик с рабочей стратегией."
-        : "Next-gen winws2 + Lua + YouTube WS engine. Starts in one click with a working strategy.";
+        ? "Пакет с winws2 и Lua установлен. VPNRouter подберёт стратегию автоматически."
+        : "The winws2 and Lua package is installed. VPNRouter will select a strategy automatically.";
     public static string Zapret2LedeRunning => Ru ? "Zapret 2 запущен." : "Zapret 2 is running.";
-    public static string Zapret2StartButtonNotInstalled => Ru ? "Установить и включить Zapret 2" : "Install & Enable Zapret 2";
-    public static string Zapret2StartButtonInstalled => Ru ? "Включить Zapret 2" : "Enable Zapret 2";
+    public static string Zapret2StartButtonNotInstalled => Ru ? "Установить и запустить" : "Install and start";
+    public static string Zapret2StartButtonInstalled => Ru ? "Подобрать и запустить" : "Auto-select and start";
     public static string Zapret2StopButton => Ru ? "Остановить Zapret 2" : "Stop Zapret 2";
     public static string ZapretOtherEditionRunningNotice(string otherEdition, string thisEdition) => Ru
         ? $"Сейчас работает {otherEdition}. При запуске {thisEdition} он остановится автоматически."
@@ -240,7 +248,7 @@ public static partial class Strings
         ? (Ru ? "HTTPS доступен" : "HTTPS reachable")
         : (Ru ? "Ошибка HTTPS" : "HTTPS failed");
 
-    public static string RemoveServiceLabel => Ru ? "Удалить службу Zapret" : "Remove Zapret service";
+    public static string RemoveServiceLabel => Ru ? "Удалить службы Zapret…" : "Remove Zapret services…";
 
     public static string ApplyChanges => Ru ? "↻  Применить изменения" : "↻  Apply changes";
     public static string ChangesApplied => Ru ? "Изменения применены" : "Changes applied";
