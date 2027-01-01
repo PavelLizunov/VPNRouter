@@ -24,11 +24,40 @@ public static partial class Strings
         ? $"Найдено {found}/{target} · проверено {tested}/{totalQueue}"
         : $"Found {found}/{target} · tested {tested}/{totalQueue}";
     public static string FcStatusDeepVerifyDone(int verified) => Ru
-        ? $"Готово: найдено {verified} реально рабочих (✓✓)"
-        : $"Done: {verified} truly working found (✓✓)";
+        ? $"Прошли проверку: {verified}"
+        : $"Passed verification: {verified}";
     public static string FcStatusDeepVerifyExhausted(int verified, int tested) => Ru
-        ? $"Список исчерпан — протестировано {tested}, найдено {verified} рабочих"
-        : $"Queue exhausted — tested {tested}, found {verified} working";
+        ? $"Проверено: {tested}. Подходят под условия: {verified}."
+        : $"Tested: {tested}. Matched your criteria: {verified}.";
+    public static string FcNoCandidates => Ru
+        ? "Не удалось проверить ни одного сервера."
+        : "No servers could be tested.";
+    public static string FcLoadFailed => Ru
+        ? "Не удалось загрузить список серверов. Проверьте подключение к интернету."
+        : "Could not load the server list. Check your internet connection.";
+    public static string FcShowPrevious => Ru
+        ? "Список не обновился. Показаны прежние результаты."
+        : "Refresh failed. Showing previous results.";
+    public static string FcPartialLoad => Ru
+        ? "Часть списков не загрузилась. В остальных нет серверов для проверки."
+        : "Some lists could not be loaded. The others had no servers to test.";
+    public static string FcSourcesEmpty => Ru
+        ? "В загруженных списках нет серверов для проверки."
+        : "The source lists returned no servers to test.";
+    public static string FcRegionExcluded => Ru
+        ? "В списке только серверы в России. По условиям поиска они пропущены."
+        : "All listed servers are in Russia and were skipped by your search settings.";
+    public static string FcNoResponse(int tested) => Ru
+        ? $"Проверено серверов — {tested}. Ни с одним не удалось установить соединение."
+        : $"Could not connect to any of the {tested} servers tested.";
+    public static string FcRetrySearch => Ru ? "Повторить поиск" : "Retry search";
+    public static string FcNoMatches(int tested) => Ru
+        ? $"Проверено: {tested}. Подходящих серверов нет. Попробуйте изменить условия поиска."
+        : $"Tested: {tested}. No servers matched. Try changing your search criteria.";
+    public static string FcSearchInProgress => Ru ? "Идёт поиск серверов…" : "Searching for servers…";
+    public static string FcGoToSearch => Ru ? "Перейти к поиску" : "Go to search";
+    public static string FcMaxLatencyLabel => Ru ? "Максимальная задержка в миллисекундах" : "Maximum latency in milliseconds";
+    public static string FcTargetLabel => Ru ? "Сколько серверов найти" : "Number of servers to find";
 
     public static string FcStatusBatchedSearchStart(int target, int poolSize) => Ru
         ? $"Поиск {target} рабочих конфигов из пула {poolSize}..."
@@ -50,10 +79,10 @@ public static partial class Strings
         : $"Found {found}/{target} · probing {host}:{port} [{cc}]...";
 
     public static string FcDeepTargetLabel => Ru ? "Цель:" : "Target:";
-    public static string FcDeepExcludeRu   => Ru ? "Пропускать RU" : "Skip RU servers";
+    public static string FcDeepExcludeRu   => Ru ? "Пропускать серверы в России" : "Skip servers in Russia";
     public static string FcDeepHint        => Ru
-        ? "Скачает публичные VLESS-конфиги и проверит каждый реальной попыткой подключения. Остановится когда наберётся достаточно рабочих с пингом ниже порога."
-        : "Downloads public VLESS configs and tries each one with a real connection. Stops once enough working ones meet your ping threshold.";
+        ? "Поиск проверяет публичные серверы VLESS. Для подключения выберите один из результатов."
+        : "Search tests public VLESS servers. Pick a result to connect.";
     public static string FcStatusMainVpnActive => Ru
         ? "Основной VPN активен — результаты проверки могут быть недостоверны. Отключите VPN перед глубокой проверкой."
         : "Main VPN is active — verification results may be unreliable. Disconnect VPN first.";
@@ -113,8 +142,8 @@ public static partial class Strings
     public static string FcSmartRefreshLabel => Ru ? "Smart Refresh (стоп при достижении цели)" : "Smart Refresh (stop when goal reached)";
     public static string FcTargetNLabel      => Ru ? "Найти:" : "Find:";
     public static string FcConfigsWord       => Ru ? "конфигов" : "configs";
-    public static string FcWithPingUnder     => Ru ? "с пингом <" : "with ping <";
-    public static string FcMsUnit            => "ms";
+    public static string FcWithPingUnder     => Ru ? "Пинг до" : "Max ping";
+    public static string FcMsUnit            => Ru ? "мс" : "ms";
     public static string FcSmartRefreshHint  => Ru
         ? "Ускоряет Refresh: остановка как только накопится N конфигов с низким пингом. Отключите для полного сканирования."
         : "Speeds up Refresh: stops once N low-ping configs are found. Uncheck for full scan.";
@@ -144,8 +173,8 @@ public static partial class Strings
     public static string FcSavedClearAllBtn          => Ru ? "✕ Удалить всё"     : "✕ Clear all";
     public static string FcSavedColStatus            => Ru ? "Статус"            : "Status";
     public static string FcSavedEmpty                => Ru
-        ? "Здесь появятся ваши рабочие конфиги. Нажмите «Поиск» чтобы найти первые."
-        : "Your working configs will appear here. Click \"Search\" to find your first ones.";
+        ? "Сохранённых серверов пока нет."
+        : "No saved servers yet.";
     public static string FcSavedRecheckOneTooltip    => Ru
         ? "Перепроверить этот конфиг (полная глубокая проверка)"
         : "Recheck this config (full deep verify)";
@@ -170,8 +199,8 @@ public static partial class Strings
         : $"Rechecked · {verified} working, {failed} failed";
 
     public static string FcSearchListEmptyHint => Ru
-        ? "Нажмите кнопку выше, чтобы найти конфиги."
-        : "Use the button above to find configs.";
+        ? "Здесь появятся результаты поиска."
+        : "Search results will appear here.";
 
     public static string FcFastScanLabel => Ru ? "Fast scan (только TCP, без TLS)" : "Fast scan (TCP only, no TLS)";
     public static string FcFastScanHint  => Ru
@@ -212,8 +241,8 @@ public static partial class Strings
         ? "Перепроверить все ранее найденные конфиги (игнорирует skip-recent). ~15 мин для 25k."
         : "Re-test every cached config (ignores skip-recent filter). ~15 min for 25k.";
     public static string FcDeepVerifyTooltip => Ru
-        ? "Скачивает свежие VLESS-конфиги из 14 источников и проверяет каждый реальным HTTPS-запросом через временный sing-box. Останавливается когда наберётся достаточно рабочих с пингом ниже порога. ~1-3 минуты."
-        : "Fetches fresh VLESS configs from 14 sources and tests each with a real HTTPS request via a temporary sing-box. Stops once enough working configs match the ping threshold. ~1-3 minutes.";
+        ? "Проверяет доступность серверов запросом HTTPS. Поиск остановится, когда найдёт нужное количество серверов с задержкой не выше заданной или закончит проверку списка."
+        : "Tests servers with an HTTPS request. Search stops when enough servers meet your latency limit or all candidates have been checked.";
 
     public static string FcSecWarnTitle => Ru
         ? "Публичный прокси — предупреждение"
@@ -222,14 +251,11 @@ public static partial class Strings
         ? "Вы подключаетесь к публичному прокси-серверу"
         : "You're connecting to a public proxy server";
     public static string FcSecWarnBody => Ru
-        ? "Оператор этого конфига может видеть метаданные вашего трафика — к каким сайтам вы обращаетесь, когда, как часто. Содержимое HTTPS-сайтов (логины, пароли, сообщения) защищено TLS и недоступно оператору."
-        : "The operator of this config can see your traffic metadata — which sites you visit, when, how often. HTTPS content (logins, passwords, messages) is protected by TLS and invisible to the operator.";
+        ? "Оператор прокси может видеть, какие сайты вы посещаете и когда. Проверка соединения не подтверждает надёжность оператора. При подключении приложение запомнит ваше согласие для других публичных серверов."
+        : "The proxy operator may see which sites you visit and when. A working connection does not establish trust. If you connect, the app remembers this choice for other public servers.";
     public static string FcSecWarnDontUseList => Ru
-        ? "✗ НЕ используйте для:\n  • банковских приложений / онлайн-банков\n  • входа в почту (Gmail, Яндекс.Почта, Mail.ru)\n  • Госуслуги, налоговая, банки\n  • 2FA / SMS-коды / криптокошельки\n  • любых паролей, которые вы цените"
-        : "✗ DO NOT use for:\n  • banking apps / online banking\n  • email logins (Gmail, Outlook, etc.)\n  • government services, tax sites\n  • 2FA / SMS codes / crypto wallets\n  • any passwords you care about";
-    public static string FcSecWarnGoodFor => Ru
-        ? "✓ Подходит для: YouTube, новостей, Wikipedia, Discord, Telegram, публичного веба"
-        : "✓ Good for: YouTube, news, Wikipedia, Discord, Telegram, public web browsing";
+        ? "✗ Не используйте публичный прокси для этих задач\n  • Вход в почту, банковские и государственные сервисы\n  • Ввод паролей, кодов из СМС и приложений\n  • Работа с кошельками и другими личными данными"
+        : "✗ Avoid these activities on a public proxy\n  • Signing in to email, banking or government services\n  • Entering passwords or verification codes\n  • Accessing wallets or other private information";
     public static string FcSecWarnProceed => Ru ? "Понял, подключить" : "Understood, connect";
     public static string FcSecWarnCancel  => Ru ? "Отмена" : "Cancel";
     public static string FcPageDescription    => Ru
@@ -237,6 +263,9 @@ public static partial class Strings
         : "Public VLESS configs. Tests: TCP + TLS handshake with cert validation. ✓ = server alive and TLS-valid.";
     public static string FcStatusEmpty        => Ru ? "Конфигов пока нет." : "No configs yet.";
     public static string FcStatusCancelled    => Ru ? "Отменено" : "Cancelled";
+    internal static string FcLoadingSources(int done, int total) => Ru
+        ? $"Загружаем источники… {done} из {total}"
+        : $"Loading sources… {done} of {total}";
     public static string FcSavedReadFailed => Ru
         ? "Не удалось открыть сохранённые серверы. Повторите поиск."
         : "Could not open the saved servers. Try searching again.";

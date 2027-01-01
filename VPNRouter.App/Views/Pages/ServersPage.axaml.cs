@@ -14,6 +14,14 @@ public partial class ServersPage : UserControl
     public ServersPage()
     {
         InitializeComponent();
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || !ServerEditor.IsEffectivelyVisible ||
+                DataContext is not MainWindowViewModel vm) return;
+            vm.CloseServerDetailCommand.Execute(null);
+            ServerList.Focus();
+            e.Handled = true;
+        };
         ServerArea.SizeChanged += (_, _) => FitEditor();
         ServerEditor.PropertyChanged += (_, e) =>
         {
@@ -36,10 +44,13 @@ public partial class ServersPage : UserControl
         // Keep a useful list above the six fields only when both can fit.
         // In a short window the close button stays outside the scrolling form.
         var editorOnly = ServerEditor.IsVisible && ServerArea.Bounds.Height < 400;
-        ServerCard.IsVisible = ServerHint.IsVisible = !editorOnly;
+        ServerCard.IsVisible = !editorOnly;
+        EmptyServerIcon.IsVisible = ServerArea.Bounds.Height >= 170;
+        // The link field immediately below already describes multiline input.
+        EmptyServerHelp.IsVisible = ServerArea.Bounds.Height >= 88;
         var rows = ServerArea.RowDefinitions;
         rows[0].Height = editorOnly ? GridLength.Auto : GridLength.Star;
-        rows[2].Height = editorOnly ? GridLength.Star : GridLength.Auto;
+        rows[1].Height = editorOnly ? GridLength.Star : GridLength.Auto;
     }
 
     private void Bind(MainWindowViewModel? vm)
@@ -75,7 +86,7 @@ public partial class ServersPage : UserControl
                               .FirstOrDefault();
             if (item?.DataContext is ServerViewModel server)
             {
-                vm.DetailServer = server;
+                vm.OpenServerDetailCommand.Execute(server);
                 e.Handled = true;
             }
         }

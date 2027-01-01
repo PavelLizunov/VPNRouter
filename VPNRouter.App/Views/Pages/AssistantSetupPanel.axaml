@@ -4,6 +4,18 @@
              x:Class="VPNRouter.App.Views.Pages.AssistantSetupPanel"
              IsVisible="False" KeyboardNavigation.TabNavigation="Cycle">
     <UserControl.Styles>
+        <Style Selector="Button.assistant-action">
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Stretch"/>
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="ContentTemplate">
+                <DataTemplate x:DataType="x:String">
+                    <TextBlock Text="{Binding .}" TextAlignment="Center" TextWrapping="Wrap"/>
+                </DataTemplate>
+            </Setter>
+        </Style>
         <Style Selector="Button.assistant-diagnostic">
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -20,12 +32,9 @@
 
     <Border Background="{DynamicResource SurfaceBaseBrush}" BorderBrush="{DynamicResource BorderStrongBrush}"
             BorderThickness="1,1,1,0" CornerRadius="{StaticResource RadiusSheetTop}"
-            MinHeight="224" MaxHeight="360">
-        <Grid RowDefinitions="Auto,Auto,Auto,*" MaxWidth="520">
-            <Border Width="40" Height="4" Margin="0,8,0,2" HorizontalAlignment="Center"
-                    CornerRadius="{StaticResource RadiusPill}" Background="{DynamicResource TextMutedBrush}"
-                    Opacity="0.65" IsHitTestVisible="False"/>
-            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="16,0,12,6">
+            MinHeight="224">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" MaxWidth="520">
+            <Grid ColumnDefinitions="*,Auto" Margin="16,10,12,6">
                 <TextBlock x:Name="AssistantHeading" FontSize="{StaticResource FsXl}" FontWeight="SemiBold"
                            VerticalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"
                            TextWrapping="Wrap" AutomationProperties.HeadingLevel="1"/>
@@ -35,7 +44,7 @@
                     <icons:Pictogram Id="close" Width="16" Height="16" Foreground="{DynamicResource TextPrimaryBrush}"/>
                 </Button>
             </Grid>
-            <ListBox Grid.Row="2" x:Name="AssistantTabs" Classes="hk-segs" Margin="16,0,16,8"
+            <ListBox Grid.Row="1" x:Name="AssistantTabs" Classes="hk-segs" Margin="16,0,16,8"
                      SelectionMode="AlwaysSelected" SelectedIndex="0" KeyDown="AssistantTabs_KeyDown">
                 <ListBox.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -45,7 +54,7 @@
                 <ListBoxItem x:Name="AssistantSettingsTab" AutomationProperties.AutomationId="Assistant.SettingsTab"/>
                 <ListBoxItem x:Name="AssistantDiagnosticsTab" AutomationProperties.AutomationId="Assistant.DiagnosticsTab"/>
             </ListBox>
-            <ScrollViewer Grid.Row="3" x:Name="AssistantBodyScroll" HorizontalScrollBarVisibility="Disabled"
+            <ScrollViewer Grid.Row="2" x:Name="AssistantBodyScroll" HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch">
                 <StackPanel Margin="16,0,16,16" Spacing="10">
                     <StackPanel x:Name="AssistantFields" Spacing="8">
@@ -60,7 +69,7 @@
                         <TextBlock x:Name="AssistantNotice" FontSize="{StaticResource FsSm}" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
-                    <Button x:Name="UndoAssistant" HorizontalAlignment="Left" Classes="ghost" IsVisible="False"
+                    <Button x:Name="UndoAssistant" Classes="ghost assistant-action" IsVisible="False"
                             AutomationProperties.AutomationId="Assistant.Undo" Click="UndoAssistant_Click"/>
                     <StackPanel x:Name="DiagnosticsDetails" IsVisible="False" Spacing="8">
                         <TextBlock x:Name="DiagnosticsHint" FontSize="{StaticResource FsSm}"
@@ -85,18 +94,30 @@
                                         <icons:Pictogram Grid.Column="2" Id="chevron-right"/>
                                     </Grid>
                                 </Button>
+                                <TextBlock x:Name="SourceDiagnosisNotice" FontSize="{StaticResource FsSm}" Margin="10,4,10,8"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                             </StackPanel>
                         </Border>
-                        <TextBlock x:Name="SourceDiagnosisNotice" FontSize="{StaticResource FsSm}"
+                        <Border Background="{DynamicResource SurfaceRaisedBrush}"
+                                BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                                CornerRadius="{StaticResource RadiusLg}" Padding="3">
+                            <StackPanel>
+                                <Button x:Name="DiagnoseCrash" Classes="ghost assistant-diagnostic"
+                                        AutomationProperties.AutomationId="Assistant.DiagnoseCrash" Click="Diagnose_Click">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                        <icons:Pictogram Id="warning"/>
+                                        <TextBlock Grid.Column="1" x:Name="DiagnoseCrashLabel" TextWrapping="Wrap"/>
+                                        <icons:Pictogram Grid.Column="2" Id="chevron-right"/>
+                                    </Grid>
+                                </Button>
+                                <TextBlock x:Name="AssistantCrashNotice" Margin="10,4,10,8" FontSize="{StaticResource FsSm}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock x:Name="AssistantRepairNotice" Margin="4,4,4,0" FontSize="{StaticResource FsSm}"
                                    Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
-                        <TextBlock x:Name="AssistantCrashNotice" FontSize="{StaticResource FsSm}"
-                                   Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
-                        <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
-                            <Button x:Name="DiagnoseCrash" Classes="ghost"
-                                    AutomationProperties.AutomationId="Assistant.DiagnoseCrash" Click="Diagnose_Click"/>
-                            <Button x:Name="RepairVpn" Classes="outline"
-                                    AutomationProperties.AutomationId="Assistant.Repair" Click="RepairVpn_Click"/>
-                        </WrapPanel>
+                        <Button x:Name="RepairVpn" Classes="outline assistant-action"
+                                AutomationProperties.AutomationId="Assistant.Repair" Click="RepairVpn_Click"/>
                     </StackPanel>
                     <StackPanel x:Name="AssistantFeedbackArea" Spacing="8"
                                 IsVisible="{Binding #AssistantStatus.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
@@ -104,15 +125,17 @@
                                      Foreground="{DynamicResource AccentSolidBrush}" IsVisible="False"/>
                         <TextBlock x:Name="AssistantStatus" FontSize="{StaticResource FsSm}" LineHeight="18" TextWrapping="Wrap"
                                    AutomationProperties.AutomationId="Assistant.Status" AutomationProperties.LiveSetting="Polite"/>
-                        <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
-                            <Button x:Name="ConfirmAssistant" Classes="solid" IsVisible="False"
-                                    AutomationProperties.AutomationId="Assistant.Confirm" Click="ConfirmAssistant_Click"/>
-                            <Button x:Name="CancelAssistant" Classes="ghost" IsVisible="False"
-                                    AutomationProperties.AutomationId="Assistant.Cancel" Click="CancelAssistant_Click"/>
-                        </WrapPanel>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
+            <Grid Grid.Row="3" ColumnDefinitions="*,*" ColumnSpacing="8" Margin="16,8,16,12"
+                  IsVisible="{Binding #CancelAssistant.IsVisible}">
+                <Button x:Name="CancelAssistant" Classes="outline assistant-action" IsVisible="False"
+                        AutomationProperties.AutomationId="Assistant.Cancel" Click="CancelAssistant_Click"/>
+                <Button Grid.Column="1" x:Name="ConfirmAssistant" Classes="solid assistant-action" IsVisible="False"
+                        Background="{DynamicResource AccentSolidBrush}" Foreground="{DynamicResource AccentOnSolidBrush}"
+                        AutomationProperties.AutomationId="Assistant.Confirm" Click="ConfirmAssistant_Click"/>
+            </Grid>
         </Grid>
     </Border>
 </UserControl>

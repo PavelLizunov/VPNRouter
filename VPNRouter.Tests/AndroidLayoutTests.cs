@@ -13,6 +13,188 @@ namespace VPNRouter.Tests;
 [Trait("Category", "UI")]
 public sealed class AndroidLayoutTests
 {
+    [AvaloniaTheory]
+    [InlineData(182, false)]
+    [InlineData(96, false)]
+    [InlineData(182, true)]
+    public void ExpandingFeedbackKeepsTheReasonAndReachableActionsInView(int height, bool dismissed)
+    {
+        var message = new Border { Height = 68, IsVisible = false };
+        var retry = new Button { Content = "Retry", Height = 48 };
+        var viewer = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Spacing = 6,
+                Children = { new Border { Height = 340 }, message, retry, new Border { Height = 128 } },
+            },
+        };
+        var window = new Window { Width = 328, Height = height, Content = viewer };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            viewer.Offset = default;
+            message.IsVisible = true;
+            AndroidActionLayout.RevealChange(message, retry);
+            if (dismissed) message.IsVisible = false;
+            Dispatcher.UIThread.RunJobs();
+            if (dismissed)
+            {
+                Assert.Equal(0, viewer.Offset.Y);
+                return;
+            }
+            var top = message.TranslatePoint(default, viewer)!.Value.Y;
+            Assert.InRange(top, -1, viewer.Viewport.Height - message.Bounds.Height + 1);
+            if (height >= 128)
+                Assert.True(retry.TranslatePoint(default, viewer)!.Value.Y + retry.Bounds.Height <= viewer.Viewport.Height + 1);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, "new.example/1\nnew.example/2")]
+    [InlineData(true, "")]
+    [InlineData(false, "old.example")]
+    public void RebuildingAnEditorHonorsTheSourceAndKeepsTheSelection(bool same, string draft)
+    {
+        var previous = new TextBox { Text = draft, AcceptsReturn = true };
+        previous.SelectionStart = Math.Min(1, draft.Length);
+        previous.SelectionEnd = Math.Min(6, draft.Length);
+        var next = new TextBox { Text = "current", AcceptsReturn = true };
+        Assert.Equal(same, AndroidActionLayout.RestoreEditor(previous, next, same));
+        Assert.Equal(same ? draft : "current", next.Text);
+        if (same) Assert.Equal(previous.SelectedText, next.SelectedText);
+        Assert.False(AndroidActionLayout.RestoreEditor(null, next, true));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SettingsGestureCommitsOnceOnReleaseAndNeverOnAnAbandonedPress(bool radio)
+    {
+        var title = new TextBlock { Text = "Обработка трафика", FontSize = 17 };
+        var hint = new TextBlock { Text = "Проверьте правила, прежде чем менять режим.", FontSize = 16 };
+        var toggle = AndroidActionLayout.Setting(radio ? new RadioButton() : new CheckBox(), title, hint);
+        var window = new Window
+        {
+            Width = 320, Height = 520,
+            Content = new StackPanel { Children = { toggle } },
+        };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            int changes = 0;
+            toggle.IsCheckedChanged += (_, _) => changes++;
+            Assert.True(toggle.Bounds.Height >= 48);
+            Assert.True(hint.Bounds.Height > 16);
+            var point = hint.TranslatePoint(new Point(18, 8), window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            Assert.Equal(0, changes);
+            var outside = new Point(35, 430);
+            window.MouseMove(outside);
+            window.MouseUp(outside, MouseButton.Left);
+            Assert.Equal(0, changes);
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            Assert.Equal(0, changes);
+            window.MouseUp(point, MouseButton.Left);
+            Assert.Equal(1, changes);
+            Assert.True(toggle.IsChecked);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(320, 11)]
+    [InlineData(390, 14)]
+    [InlineData(700, 11)]
+    public void SettingsTabsUseWholeRowsAndSkipTheUnavailableSection(int width, int font)
+    {
+        var tabs = new App.Controls.TabRows { ItemSpacing = 4, LineSpacing = 4 };
+        foreach (var name in new[] { "Маршрутизация", "Правила", "Защита от утечек", "Реклама", "Обновления", "Автозапуск" })
+            tabs.Children.Add(new Button
+            {
+                Content = name, Padding = new Thickness(8, 4), FontSize = font, MinHeight = 48,
+                IsVisible = name != "Правила",
+            });
+        var window = new Window { Width = width, Height = 520, Content = new StackPanel { Children = { tabs } } };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var shown = tabs.Children.Where(x => x.IsVisible).ToArray();
+            Assert.Equal(5, shown.Length);
+            foreach (var tab in shown)
+            {
+                Assert.True(tab.Bounds.Height >= 48);
+                Assert.True(tab.Bounds.Right <= width + 1);
+                Assert.True(tab.Bounds.Width >= tab.DesiredSize.Width - 1);
+                Assert.DoesNotContain(shown, other => tab != other && tab.Bounds.Intersects(other.Bounds));
+            }
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void PortraitNavigationWrapsAllFiveDestinationsThenFitsOneRowAfterResize()
+    {
+        var tabs = new App.Controls.TabRows { LineSpacing = 4 };
+        foreach (var label in new[] { "Серверы", "Подписка", "Настройки", "Приложения", "Публичные" })
+            tabs.Children.Add(new Button
+            {
+                Content = label, FontSize = 17, MinHeight = 48, MinWidth = 94,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            });
+        var viewer = AndroidActionLayout.TabStrip(tabs, compact: false);
+        var window = new Window { Width = 400, Height = 300, Content = viewer };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(tabs.Children[4].Bounds.Y > tabs.Children[0].Bounds.Y);
+            Assert.True(viewer.Extent.Width <= viewer.Viewport.Width + 1);
+            Assert.All(tabs.Children, button =>
+            {
+                Assert.True(button.Bounds.Right <= viewer.Viewport.Width + 1);
+                Assert.True(button.Bounds.Height >= 48);
+            });
+            AndroidActionLayout.SetCompactNavigation(viewer, true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(viewer.Extent.Width > viewer.Viewport.Width);
+            tabs.Children[4].BringIntoView();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(viewer.Offset.X > 0);
+            AndroidActionLayout.SetCompactNavigation(viewer, false);
+            window.Width = 750;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, viewer.Offset.X);
+            Assert.All(tabs.Children, button => Assert.Equal(0, button.Bounds.Y));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void RelatedSubTabsFillTheirRowAndCenterBothLabels()
+    {
+        var first = new Button { Content = "Search", MinHeight = 48 };
+        var second = new Button { Content = "Saved", MinHeight = 48 };
+        var tabs = AndroidActionLayout.SubTabs(first, second);
+        var window = new Window { Width = 400, Height = 160, Content = tabs };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(first.Bounds.Width, second.Bounds.Width);
+            Assert.Equal(tabs.Bounds.Width, second.Bounds.Right);
+            Assert.Equal(Avalonia.Layout.VerticalAlignment.Center, first.VerticalContentAlignment);
+            Assert.Equal(Avalonia.Layout.HorizontalAlignment.Center, second.HorizontalContentAlignment);
+        }
+        finally { window.Close(); }
+    }
+
     [AvaloniaFact]
     public void DnsBackClosesOnlyTheListWithoutWritingASelection()
     {
@@ -27,6 +209,12 @@ public sealed class AndroidLayoutTests
             Assert.True(choice.Focus());
             choice.IsDropDownOpen = true;
             Dispatcher.UIThread.RunJobs();
+            for (var index = 0; index < 3; index++)
+            {
+                var row = Assert.IsType<ComboBoxItem>(choice.ContainerFromIndex(index));
+                Assert.True(row.Bounds.Height >= 48);
+                Assert.Equal(Avalonia.Layout.VerticalAlignment.Center, row.VerticalContentAlignment);
+            }
             // The logical key-down must leave Back for the activity on release.
             window.KeyPress(Key.Escape, RawInputModifiers.None, default, null);
             window.KeyRelease(Key.Escape, RawInputModifiers.None, default, null);
@@ -144,6 +332,25 @@ public sealed class AndroidLayoutTests
                 Assert.True(source.Bounds.Width >= previous + (manual ? 96 : 72));
                 previous = source.Bounds.Width;
             }
+        }
+    }
+
+    [AvaloniaFact]
+    public void HidingTheSelectionActionGivesAddTheFullWidthUntilTheNextSelection()
+    {
+        var remove = new Border { MinWidth = 160, MinHeight = 48 };
+        var add = new Border { MinHeight = 48 };
+        var pair = new AndroidActionPair(remove, add);
+        foreach (var width in new[] { 280, 380 })
+        foreach (var selected in new[] { true, false, true })
+        {
+            remove.IsVisible = selected;
+            pair.Measure(new Size(width, double.PositiveInfinity));
+            pair.Arrange(new Rect(0, 0, width, pair.DesiredSize.Height));
+            Assert.Equal(width, add.Bounds.Right);
+            Assert.True(add.Bounds.Bottom <= pair.Bounds.Height);
+            if (!selected) Assert.Equal(new Rect(0, 0, width, 48), add.Bounds);
+            else Assert.True(remove.Bounds.Bottom < add.Bounds.Top || remove.Bounds.Right < add.Bounds.Left);
         }
     }
 

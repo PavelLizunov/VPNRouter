@@ -13,17 +13,20 @@ public static partial class Strings
         var lines = new List<string>
         {
             mode,
-            Ru ? "Вне VPN пойдут найденные в Steam процессы игр" : "These installed Steam processes will bypass the VPN",
-            string.Join(", ", processes),
+            Ru ? $"Напрямую пойдут игровые процессы Steam ({processes.Count})."
+                : $"These installed Steam game processes ({processes.Count}) will bypass the VPN.",
+            Ru ? "Для остальных приложений маршрут по умолчанию — VPN."
+                : "Other apps will use the VPN by default.",
         };
-        if (previousExceptions.Count > 0 && (wasFull || wasInclude))
-            lines.Add((Ru ? "Также включатся сохранённые исключения — " : "Saved exclusions will also take effect — ")
-                + string.Join(", ", previousExceptions));
-        if (wasInclude)
-            lines.Add(Ru ? "Для остальных приложений маршрутом по умолчанию станет VPN."
-                : "The VPN will become the default route for other apps.");
+        bool restore = previousExceptions.Count > 0 && (wasFull || wasInclude);
+        if (restore)
+            lines.Add(Ru ? $"Также включатся сохранённые исключения ({previousExceptions.Count})."
+                : $"Saved exclusions ({previousExceptions.Count}) will also take effect.");
         if (wasFull) lines.Add(AssistantSplitProfileChange.TrimStart());
         if (connected) lines.Add(AssistantRecipeRestartNotice);
+        lines.Add((Ru ? "\nИгры Steam\n" : "\nSteam games\n") + string.Join(", ", processes));
+        if (restore)
+            lines.Add((Ru ? "\nСохранённые исключения\n" : "\nSaved exclusions\n") + string.Join(", ", previousExceptions));
         return string.Join("\n", lines);
     }
 

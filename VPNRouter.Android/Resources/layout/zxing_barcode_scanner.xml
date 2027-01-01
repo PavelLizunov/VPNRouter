@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DecoratedBarcodeView looks up these three IDs. Keep the live preview edge to
+     edge and inset only the instructions, including in landscape and gesture mode. -->
+<merge xmlns:android="http://schemas.android.com/apk/res/android">
+    <com.journeyapps.barcodescanner.BarcodeView
+        android:id="@+id/zxing_barcode_surface"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+    <com.journeyapps.barcodescanner.ViewfinderView
+        android:id="@+id/zxing_viewfinder_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fitsSystemWindows="true">
+        <TextView
+            android:id="@+id/zxing_status_view"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginBottom="32dp"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="10dp"
+            android:background="#D9000000"
+            android:gravity="center"
+            android:textSize="16sp"
+            android:textColor="#FFFFFFFF" />
+    </FrameLayout>
+</merge>

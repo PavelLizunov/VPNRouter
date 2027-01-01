@@ -18,6 +18,7 @@ public final class AndroidTunnelLifecycleTest {
         startupRecoveryMustPreserveSavedProfiles();
         reportsRequireAnExplicitLocalChoice();
         alwaysOnStatusRequiresOwnedNegativeAndRefreshesHome();
+        optionalPromptsAndNotificationsFollowTheCurrentSession();
         restoreInvalidatedDuringPreflightCannotClaimOrPublish(true);
         restoreInvalidatedDuringPreflightCannotClaimOrPublish(false);
         replacementDuringPreflightKeepsEstablishedTunnel(false);
@@ -35,16 +36,44 @@ public final class AndroidTunnelLifecycleTest {
         javaUncaughtHandlerInstalledOnceWithoutServiceCapture();
     }
 
+    private static void optionalPromptsAndNotificationsFollowTheCurrentSession() throws IOException {
+        Path android = Path.of(System.getenv().getOrDefault("GITHUB_WORKSPACE", "."), "VPNRouter.Android");
+        String activity = Files.readString(android.resolve("MainActivity.cs"));
+        String start = activity.substring(activity.indexOf("protected override void OnCreate("),
+                activity.indexOf("internal bool NeedsNotificationPermission()"));
+        require(!start.contains("RequestPermissions(") && !start.contains("RequestStatusNotifications("),
+                "first launch must not stack a notification request on system consent");
+        String permissions = Files.readString(android.resolve("AndroidApp.Permissions.cs"));
+        requireOrdered(permissions, "private void RespondToConnectionTip(", "session != MainActivity.ReadTunnelEvent()?.Session",
+                "!AndroidStorage.HasConfirmedTunnel()", "!_tips.Dismiss(session, offer)",
+                "if (accepted) activity.RequestStatusNotifications();", "if (accepted) OnReliabilityBatteryClicked(",
+                "if (accepted) OnReliabilityAlwaysOnClicked(");
+        String service = Files.readString(android.resolve("VpnRouterService.java"));
+        requireOrdered(service, "private void removeForegroundNotification()", "foregroundPosted = false;",
+                "startForeground(NOTIFICATION_ID, buildNotification()", "foregroundPosted = true;",
+                "mainHandler.post(this::refreshForegroundStatus);", "private void refreshForegroundStatus()",
+                "if (!foregroundPosted || ended || attachedService != this) return;",
+                "manager.notify(NOTIFICATION_ID, buildNotification())", "private Notification buildNotification()",
+                "ownsLiveTunnel() && STATE_CONNECTED.equals(readVpnState())",
+                "setContentText(connected ? notifText : notifStarting)", "getLaunchIntentForPackage(getPackageName())",
+                "setContentIntent(PendingIntent.getActivity(");
+    }
+
     private static void reportsRequireAnExplicitLocalChoice() throws IOException {
         Path android = Path.of(System.getenv().getOrDefault("GITHUB_WORKSPACE", "."), "VPNRouter.Android");
         String layout = Files.readString(android.resolve("AndroidApp.axaml.cs"));
         String advanced = Files.readString(android.resolve("AndroidApp.AdvancedShell.cs"));
         String sheet = Files.readString(android.resolve("AndroidApp.QualityReports.cs"));
         String back = Files.readString(android.resolve("AndroidApp.Back.cs"));
-        requireOrdered(layout, "_ctaDisconnect, BuildQualityReportsRow(advanced: false)",
+        requireOrdered(layout, "_ctaDisconnect,", "_homeNoticeHost,", "BuildQualityReportsRow(advanced: false)",
                 "BuildQualityReportsOverlay()", "Localization.MenuSectionDiagnostics",
                 "_menuExportDiagItem, qualityReportsItem");
-        requireOrdered(advanced, "BuildQualityReportsRow(advanced: true)", "qualityReports, connectRow");
+        requireOrdered(advanced, "_advFooterConnectBtn.Click += OnAdvancedAction;",
+                "BuildQualityReportsRow(advanced: true)", "qualityReports,", "_advancedNoticeHost,", "_advConnectionRow");
+        requireOrdered(advanced, "private void OnAdvancedAction(", "_advAction != CurrentAdvancedAction()",
+                "case AndroidFooterAction.Cancel:", "CancelSubscriptionConnect();",
+                "case AndroidFooterAction.Start when HasSavedSimpleConfig():",
+                "case AndroidFooterAction.Stop:", "OnConnectClicked(sender, e);");
         requireOrdered(back, "if (CloseQualityReportsSheet()) return true;", "CloseAdvancedShell();");
         requireOrdered(sheet, "_reportsActionButton.Click += OnQualityReportsActionClicked;",
                 "private void OnQualityReportsActionClicked(", "_qualityReportsOverlay?.IsVisible != true",
@@ -354,11 +383,20 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(result, "if (requestCode != RequestVpnConsent)", "if (!ReferenceEquals(Instance, this)) return;",
                 "var command = _consentGate.ResolveResult(AndroidStorage.IsCurrentUiCommand);",
                 "if (command is null || !AndroidStorage.IsCurrentUiCommand(command)) return;", "resultCode == Result.Ok",
-                "StartTunnelService(command);", "else", "PresentStartError(Localization.TunnelError(\"no-permission\"), command);");
+                "StartTunnelService(command);", "else if (resultCode == Result.Canceled)",
+                "ReadTunnelEvent() is { } owner && owner.OwnsCommand(command)",
+                "AndroidVpnPermissionCancelled", "consentCancelled: true);",
+                "else", "PresentStartError(Localization.TunnelError(\"no-permission\"), command);");
+        requireOrdered(activity, "private static void PresentTunnelError(", "AndroidApp.OnManualConnectInterrupted(owner.Command);",
+                "AndroidStorage.FinishServerSwitch(owner.Command);", "SetIntent(true, owner);",
+                "SetIntent(false, owner, refresh: true);", "if (ReadTunnelEvent() != owner) return;",
+                "ConnectionNoticeReported?.Invoke(new(owner, message, consentCancelled));");
         require(!result.contains("RequestConnect(") && !resume.contains("Post(() => RequestConnect("),
                 "consent retry must be claimed and started on the resumed activity");
         String free = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.FreeConfigs.cs"));
-        requireOrdered(free, "AndroidStorage.SelectSingleServer(", "RefreshConfigModeUiFromStorage();",
+        requireOrdered(free, "private void OnFreeConfigsUseClicked(", "MainActivity.Instance?.ConfirmProfileChange(",
+                "!ReferenceEquals(_fcSelectedEntry, entry)", "rawUri != entry.RawUri", "!AndroidPublicServers.CanConnect(entry)",
+                "var command = ReserveConnectCommand();", "AndroidStorage.SelectSingleServer(", "RefreshConfigModeUiFromStorage();",
                 "RequestConnect(command);");
         String simple = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.VpnLifecycle.cs"));
         requireOrdered(simple, "private void CancelSubscriptionConnect()", "!AndroidStorage.IsCurrentUiCommand(command)",
@@ -368,8 +406,11 @@ public final class AndroidTunnelLifecycleTest {
         String connect = simple.substring(simple.indexOf("private async void OnConnectClicked("),
                 simple.indexOf("private void OnIntentChanged("));
         requireOrdered(connect, "if (LoadingSubscription) return;",
-                "AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput())",
-                "AndroidStorage.SubscriptionToRefresh(input)", "await ApplyScannedSubscriptionUrlAsync(subscriptionUrl);",
+                "var homeEditor = _advShellOverlay?.IsVisible != true && _inputCard?.IsVisible == true;",
+                "if (homeEditor) BindSimpleInput(preserveEdit: true);",
+                "var input = homeEditor ?", ": AndroidStorage.SavedServerInput();",
+                "var edited = homeEditor && AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput())",
+                "AndroidStorage.SubscriptionToRefresh(input)", "await ConnectSubscriptionAsync(subscriptionUrl);",
                 "if (edited)", "command = ReserveConnectCommand();", "!TrySaveServerInput(command)",
                 "activity.RequestConnect(command, manual: sender != null);");
         requireOrdered(activity, "internal void RequestConnect(string? reserved, bool manual = false)",
@@ -397,8 +438,18 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(external, "case ActExtToggle:", "TileClickPlanner.Plan(AndroidStorage.ResolveVpnState().State,",
                 "if (toggle == TileClickAction.Ignore) return;", "start = toggle == TileClickAction.StartVpn;");
         String qr = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.QrScanApply.cs"));
-        requireOrdered(qr, "if (reserved == null && _loadingSubscription?.Url == url && LoadingSubscription) return;",
-                "var command = reserved ?? ReserveConnectCommand();", "if (command == null || !AndroidStorage.IsCurrentUiCommand(command)) return;",
+        String home = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.axaml.cs"));
+        String scanHome = home.substring(home.indexOf("private void OnSimpleQrScanClicked("),
+                home.indexOf("private static void HideAndroidSoftKeyboard()"));
+        requireOrdered(scanHome, "var before = input.Text;", "MainActivity.PendingQrScanCallback =",
+                "input.Text != before", "revision != AndroidStorage.SubscriptionImportRevision",
+                "saved != AndroidStorage.SavedServerInput()", "AndroidQuickAdd.Parse(text, out error)",
+                "input.Text = text!.Trim();");
+        require(!scanHome.contains("ReserveConnectCommand(") && !scanHome.contains("RequestConnect(")
+                && !scanHome.contains("ConnectSubscriptionAsync(") && !scanHome.contains("TrySaveServerInput(")
+                && !scanHome.contains("SelectSingleServer("), "Home scans require a separate Connect tap");
+        requireOrdered(qr, "if (_loadingSubscription?.Url == url && LoadingSubscription) return;",
+                "var command = ReserveConnectCommand();", "if (command == null || !AndroidStorage.IsCurrentUiCommand(command)) return;",
                 "_loadingSubscription = (url, command, fromInput);", "await RefreshStoredSubscriptionAsync(",
                 "if (!WantsSubscription(command)) return;", "finally", "if (_loadingSubscription?.Command == command)",
                 "if (!AndroidStorage.IsCurrentUiCommand(command)) return;", "RequestConnect(command);");
@@ -406,12 +457,33 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(subscriptions, "private void OnDeleteSubClicked(", "var id = sub.Id;", "var url = sub.Url;",
                 "MainActivity.Instance?.ConfirmProfileChange(", "feeds.RemoveAll(s => s.Id == id && s.Url == url)");
         requireOrdered(activity, "internal void ConfirmProfileChange(", "var revision = AndroidStorage.SubscriptionImportRevision;",
-                "Enabled = false", "SetNegativeButton(Localization.SmpCtaCancel", "button.Click +=",
+                "Enabled = false", "SetNegativeButton(cancelLabel ?? Localization.SmpCtaCancel", "button.Click +=",
                 "!button.Enabled", "!dialog.IsShowing", "!ReferenceEquals(_profileConfirmation, dialog)",
                 "button.Enabled = false;", "dialog.Dismiss();", "ReferenceEquals(Instance, this)",
                 "revision == AndroidStorage.SubscriptionImportRevision", "confirm();", "dialog.Show();",
                 "button.Enabled = true;", "ViewConfiguration.DoubleTapTimeout", "protected override void OnDestroy()",
                 "_profileConfirmation?.Dismiss();");
+        String scanForm = subscriptions.substring(subscriptions.indexOf("private void OnSubscribeQrScanClicked("),
+                subscriptions.indexOf("private async void OnSubsAddClicked("));
+        requireOrdered(scanForm, "var before = input.Text;", "MainActivity.PendingQrScanCallback =",
+                "input.Text != before", "revision != AndroidStorage.SubscriptionImportRevision",
+                "AndroidSubscriptionRefresh.IsSubscriptionUrl(url)", "input.Text = url;",
+                "activity.RequestQrCodeScan(subscriptionOnly: true);");
+        requireOrdered(activity, "_qrSubscriptionOnly = subscriptionOnly;", "private void LaunchQrScanner()",
+                "if (PendingQrScanCallback == null) return;", "AndroidQrScanSubscription", "AndroidQrScanAny",
+                "method.Invoke(null, this, prompt);");
+        requireOrdered(Files.readString(root.resolve("VPNRouter.Android/QrScanLauncher.java")),
+                "launch(Activity activity, String prompt)", "integrator.setPrompt(prompt);", "integrator.initiateScan();");
+        requireOrdered(Files.readString(root.resolve("VPNRouter.Android/Resources/layout/zxing_barcode_scanner.xml")),
+                "zxing_barcode_surface", "zxing_viewfinder_view", "fitsSystemWindows=\"true\"",
+                "zxing_status_view", "layout_marginBottom=", "android:textColor=");
+        requireOrdered(subscriptions, "private void DiscardSubscriptionDraft(", "if (!draft.Changed) Close();",
+                "CoreStrings.AndroidDraftDiscardBody, CoreStrings.AndroidDiscardEdits, Close, CoreStrings.AndroidKeepEditing);");
+        requireOrdered(picker, "private void OnSrvRemoveClicked()", "IsManualServerList(sub) ? Strings.AndroidRemoveManualRow",
+                "Strings.AndroidRemoveRowWarning", "ConfirmProfileChange(");
+        require(!scanForm.contains("ReserveConnectCommand(") && !scanForm.contains("ApplyScannedTextAsync(")
+                && !scanForm.contains("RequestConnect(") && !scanForm.contains("SaveSubscriptionEdits("),
+                "A scan on the subscription form only fills the field");
         requireOrdered(subscriptions, "private async void OnSubsAddClicked(", "if (!SaveSubscriptionEdits(",
                 "_subsNewUrl.Text = string.Empty;", "await RefreshOneAsync(entry);",
                 "AndroidStorage.SaveSubscriptionRefresh(", "selectionWithdrawn: selectingCommand != null && !WantsSubscription(");
@@ -486,7 +558,7 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(appPicker, "internal static void RefreshPerAppSelection", "UpdatePerAppSummary()");
         String layout = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.axaml.cs"));
         requireOrdered(layout, "var connection = BuildHomeConnectionCard();",
-                "Children = { inputCard, connection, assistant, secondary }");
+                "Children = { inputCard, connection, BuildConnectionTip(), assistant, secondary }");
         String home = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.SimpleHome.cs"));
         requireOrdered(home, "Children = { _homeSourceButton, autoPick.Button, pickerDivider, _homePicker, divider, BuildHomeRouting() }",
                 "private Control BuildHomeRouting()", "_homeRoutingSummary = HomeText(",
@@ -499,7 +571,8 @@ public final class AndroidTunnelLifecycleTest {
                 "AndroidStorage.GetPerAppPackages()", "Strings.PerAppPolicySummary(active, savedMode, packages)",
                 "AppListLoader.FindSharedUidPackages(_appPickerMode,",
                 "_appPickerModeHint.Text =", "PerAppFilterMode.IsSplit(savedMode)",
-                "_homeRoutingSummary!.Text = policy;", "_homeRoutingSummary.IsVisible = active is not null;");
+                "_homeRoutingSummary!.Text = policy;", "_homeRoutingSummary.IsVisible = AndroidSimpleHomeState.ShowRoutingSummary(",
+                "active is not null, savedMode, packages.Count, strict)");
         require(!summary.contains("AndroidStorage.SetPerApp"), "rendering Home must not change the saved app filter");
 
         String advanced = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.AdvancedShell.cs"));
@@ -526,6 +599,14 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(assistant, "_homeAssistantSend = HomeGhostButton(Strings.AssistantPlan)",
                 "InnerRightContent = _homeAssistantSend", "_homeAssistantNotice.IsVisible = false",
                 "Children = { _homeAssistantGoal, _homeAssistantNotice }");
+        requireOrdered(assistant, "ConfirmHomeAssistant(Strings.AndroidAssistantExportNotice",
+                "ExportAndShareDiagnostics();", "new AndroidActionPair(_homeAssistantDecline, _homeAssistantAccept)",
+                "_homeAssistantGoal.PlaceholderText = Strings.AssistantGoalExample;");
+        requireOrdered(Files.readString(root.resolve("VPNRouter.Android/AndroidApp.Notifications.cs")),
+                "private void OnMenuExportDiagClicked(", "ConfirmProfileChange(Localization.MenuItemExportDiag",
+                "Strings.AndroidAssistantExportNotice", "Strings.AndroidAssistantChooseShare, ExportAndShareDiagnostics",
+                "private async void ExportAndShareDiagnostics()", "if (_exportingDiagnostics) return;",
+                "AndroidDiagnosticsExporter.Export(", "ShareDiagnosticsZip(result.ZipPath, name);");
         requireOrdered(assistant, "private bool HandleHomeAssistantBack()", "if (_imeVisible)",
                 "HideAndroidSoftKeyboard();", "else if (_homeAssistantApproved != null)", "CancelHomeAssistantDecision();");
         requireOrdered(assistant, "private void ConfirmHomeAssistant", "SetHomeAssistantStatus(string.Empty);",
@@ -535,10 +616,10 @@ public final class AndroidTunnelLifecycleTest {
                 "_homeAssistantScroller!.Offset = default;");
         requireOrdered(assistant, "private void RefreshHomeAssistantSend()", "_homeAssistantNotice.IsVisible = notice != null;",
                 "_homeAssistantSettings!.IsVisible = !deciding && !diagnostics;");
-        assistantDraftStaysWithTheOwningFeed(root, assistant);
+        assistantDraftStaysWithTheOwningFeed(assistant);
     }
 
-    private static void assistantDraftStaysWithTheOwningFeed(Path root, String assistant) throws IOException {
+    private static void assistantDraftStaysWithTheOwningFeed(String assistant) {
         requireOrdered(assistant, "_homeAssistantClose.Click += (_, _) => CloseHomeAssistant();",
                 "e.PhysicalKey != PhysicalKey.Escape || !HandleHomeAssistantBack()");
         String open = assistant.substring(assistant.indexOf("private void OpenHomeAssistant()"),
@@ -553,11 +634,8 @@ public final class AndroidTunnelLifecycleTest {
                 "CloseHomeAssistant(restoreFocus: false);", "_homeAssistantDraftOwner = owner;", "ClearHomeAssistantDraft();",
                 "private void ClearHomeAssistantDraft()", "composer.IsUndoEnabled = false;", "composer.Text = string.Empty;",
                 "composer.IsUndoEnabled = true;");
-        requireOrdered(assistant, "BindToken(TextBox.PlaceholderForegroundProperty, \"TextSecondaryBrush\")",
-                "_homeAssistantGoal.Classes.Add(\"assistant-goal\");");
-        String styles = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.axaml"));
-        requireOrdered(styles, "TextBox.assistant-goal /template/ TextBlock#PART_Placeholder",
-                "<Setter Property=\"Opacity\" Value=\"1\"/>");
+        requireOrdered(assistant, "_homeAssistantGoal = new TextBox",
+                "BindToken(TextBox.PlaceholderForegroundProperty, \"TextSecondaryBrush\")");
     }
 
     private static void requireOrdered(String source, String... steps) {

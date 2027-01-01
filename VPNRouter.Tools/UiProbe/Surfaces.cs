@@ -61,7 +61,7 @@ public static class Surfaces
         {
             var wizard = new SetupWizardViewModel(
                 1400,
-                true,
+                WizardRouting.Include,
                 (_, _) => { },
                 () => Array.Empty<HealthCheck.Result>(),
                 () => Task.CompletedTask);

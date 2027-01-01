@@ -309,6 +309,9 @@
 
     </ResourceDictionary.ThemeDictionaries>
 
+    <!-- Placeholder brushes already include the intended contrast in each theme. -->
+    <sys:Double x:Key="TextControlPlaceholderOpacity">1</sys:Double>
+
     <sys:Double x:Key="Fs2Xs">9</sys:Double>
     <sys:Double x:Key="FsXs">10</sys:Double>
     <sys:Double x:Key="FsSm">11</sys:Double>

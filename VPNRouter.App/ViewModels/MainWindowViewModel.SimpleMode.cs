@@ -147,7 +147,8 @@ public partial class MainWindowViewModel
     private bool StrictProtectionPending => SuperStrictMode && _displayedStrictState != SuperStrictStatus.Protected;
 
     public bool SimpleStatusIsOn   => IsConnected && !SimpleStatusIsWarn;
-    public bool SimpleStatusIsWarn => IsConnecting || IsApplying || HasConnectionAlert || SmpStopUnconfirmed || StrictProtectionPending;
+    public bool SimpleStatusIsWarn => IsConnecting || IsApplying || HasConnectionAlert ||
+        SmpStopUnconfirmed || StrictProtectionPending || ShowExitRecovery;
     public bool SimpleStatusIsOff  => !IsConnected && !SimpleStatusIsWarn;
 
     public string SimpleStatusTitle => IsConnecting
@@ -155,6 +156,7 @@ public partial class MainWindowViewModel
         : IsApplying
             ? Strings.SmpStatusApplying
         : StrictProtectionPending ? SuperStrictStatusText
+        : ShowExitRecovery ? Strings.ExitUnverifiedTitle
         : (IsConnected && !HasConnectionAlert)
             ? Strings.SmpStatusProtected
             : Strings.SmpStatusNotConnected;
@@ -1799,15 +1801,14 @@ public partial class MainWindowViewModel
             return false;
         }
 
-        var dnsttError = CheckSimpleDnsttLink(entry, out var existingRow, out var retainRows);
-        if (dnsttError != null)
+        var conflict = PrepareManualLink(entry, pair, out var existingRow, out var newHop);
+        if (conflict != null)
         {
-            SmpErrorText = dnsttError;
+            SmpErrorText = conflict;
             return false;
         }
 
-        if (!retainRows) Servers.Clear();
-        if (pair != null) Servers.Add(new ServerViewModel(pair[0]));
+        if (newHop != null) Servers.Add(new ServerViewModel(newHop));
         var row = existingRow ?? new ServerViewModel(entry);
         if (existingRow == null) Servers.Add(row);
         if (string.IsNullOrWhiteSpace(row.Name) && !string.IsNullOrWhiteSpace(entry.Name))
@@ -1820,19 +1821,48 @@ public partial class MainWindowViewModel
         IsSubscribeMode = false;
         IsVlessMode = true;
         ApplyServersToSettings();
+        if (_settings.Vless.Servers.Count > 1)
+            _settings.Vless.ActiveServerRow = SubscriptionEntry.RowKey(row.SourceEntry);
         RememberSimpleDirectLink(_settings.App, row.SourceEntry, uri, pair != null);
-        _consumedServerInput = retainRows || pair != null ? uri : null;
-        _consumedServerEntry = retainRows || pair != null ? row.SourceEntry : null;
+        _consumedServerInput = uri;
+        _consumedServerEntry = row.SourceEntry;
         RefreshBackgroundProbeConfigSnapshot();
         return true;
     }
 
-    private string? CheckSimpleDnsttLink(VlessServerEntry entry, out ServerViewModel? existingRow,
-        out bool retainRows)
+    // Both Save and Connect import into the manual list. Resolve the whole pair before
+    // either row is added, so a conflicting ID cannot overwrite a user's existing route.
+    private string? PrepareManualLink(VlessServerEntry entry, VlessServerEntry[]? pair,
+        out ServerViewModel? existingRow, out VlessServerEntry? newHop)
     {
         existingRow = null;
-        retainRows = false;
-        if (entry.Dnstt == null) return null;
+        newHop = null;
+        if (entry.Dnstt == null)
+        {
+            if (pair != null)
+            {
+                var hop = pair[0];
+                var owners = Servers.Where(row => string.Equals(row.SourceEntry.OutboundId,
+                    hop.OutboundId, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                if (owners.Length == 0) newHop = hop;
+                else if (owners.Length != 1 || !owners[0].SourceEntry.IsTurnRelay ||
+                         SubscriptionEntry.OutboundKey(owners[0].SourceEntry) != SubscriptionEntry.OutboundKey(hop))
+                    return Core.Localization.Strings.SmpLinkConflict;
+            }
+
+            var key = SubscriptionEntry.RowKey(entry);
+            existingRow = Servers.FirstOrDefault(row => row.Name == entry.Name &&
+                row.Server == entry.Server && SubscriptionEntry.RowKey(row.SourceEntry) == key);
+            if (!string.IsNullOrEmpty(entry.OutboundId))
+            {
+                var match = existingRow;
+                if (Servers.Any(row => !ReferenceEquals(row, match) &&
+                        string.Equals(row.SourceEntry.OutboundId, entry.OutboundId, StringComparison.OrdinalIgnoreCase)) ||
+                    string.Equals(newHop?.OutboundId, entry.OutboundId, StringComparison.OrdinalIgnoreCase))
+                    return Core.Localization.Strings.SmpLinkConflict;
+            }
+            return null;
+        }
 
         existingRow = Servers.FirstOrDefault(vm =>
             string.Equals(vm.SourceEntry.OutboundId, entry.OutboundId, StringComparison.OrdinalIgnoreCase));
@@ -1844,8 +1874,7 @@ public partial class MainWindowViewModel
                 : "This link has different settings for a saved DNSTT ID. Check the profile against its subscription.";
         }
 
-        retainRows = existingRow != null || DnsttSelectionRefresh.MatchesRegisteredGrant(_settings, entry);
-        return retainRows && HasConflictingDnsttRow(existingRow, entry) ? GeneratedDnsttRowConflict : null;
+        return HasConflictingDnsttRow(existingRow, entry) ? GeneratedDnsttRowConflict : null;
     }
 
     private VlessServerEntry? ParseSimpleServerLink(string uri, out string error)
@@ -1868,9 +1897,9 @@ public partial class MainWindowViewModel
             }
 
             var parsed = ServerUriParser.Parse(uri);
-            if (parsed.IsTurnRelay)
+            if (parsed.IsTurnRelay || !string.IsNullOrEmpty(parsed.DetourVia))
             {
-                error = Strings.SmpTurnRelayChainRequired;
+                error = parsed.IsTurnRelay ? Strings.SmpTurnRelayChainRequired : Core.Localization.Strings.SmpIncompleteChain;
                 return null;
             }
 
@@ -1898,16 +1927,29 @@ public partial class MainWindowViewModel
 
     public bool SmpNeedsConfig => !SmpHasConfig && !IsConnected && !IsConnecting;
 
+    // Keep the existing start/stop path for legacy configurations and any
+    // tunnel whose shutdown has not yet been confirmed.
+    public bool NeedsInitialSetup => SmpNeedsConfig && !SmpStopUnconfirmed && !_engine.HasActiveTunnel &&
+        !HasCustomProfile && string.IsNullOrWhiteSpace(_settings.Vless.Server) &&
+        string.IsNullOrWhiteSpace(_settings.App.SubscriptionUrl) && string.IsNullOrWhiteSpace(SubscriptionUrl);
+    public bool OfferSetupInFooter => NeedsInitialSetup && !IsServersTabSelected &&
+        !IsSubscribeTabSelected && !IsFreeConfigsTabSelected;
+    public bool ShowFooterConnection => !NeedsInitialSetup && (!IsFreeConfigsTabSelected ||
+        IsConnected || IsConnecting || SmpStopUnconfirmed || _engine.HasActiveTunnel);
+    public string L_TraySetup => Strings.TraySetup;
+
     public bool SmpConfigEditorVisible => SmpNeedsConfig || SmpFormExpanded;
 
-    // The first-run step above the button, and the "Change" panel inside the connection card.
+    // The first-run editor replaces the disconnected action until the user adds a link.
     public bool SmpFirstRunEditorVisible => SmpNeedsConfig;
 
     public bool SmpPickerVisible => SmpFormExpanded && SmpHasConfig;
 
     public bool SmpHasSubscriptionServers => SubscriptionServers.Count > 0;
 
-    public bool SmpHasRefreshableSubscriptions => Subscriptions.Any(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url));
+    public bool SmpHasRefreshableSubscriptions => Subscriptions.Any(s => s.CanRefresh);
+    public bool ShowBatchSubscriptionRefresh => Subscriptions.Where(s => s.CanRefresh).Skip(1).Any();
+    public string L_FeedEmptyAction => SmpHasRefreshableSubscriptions ? Strings.FeedEmptyHint : Strings.FeedsDisabledHint;
 
     public bool SmpShowSubscriptionRefresh => SmpHasRefreshableSubscriptions && !SmpHasSelectableSubscriptionServers;
 
@@ -1930,7 +1972,7 @@ public partial class MainWindowViewModel
         ? Strings.SmpHeroErrorTitle
         : StrictProtectionPending && !SmpStopUnconfirmed && !HasConnectionAlert ? SimpleStatusTitle
         : SmpHeroIsWarn
-            ? (ShowExitRecovery && !HasConnectionAlert ? Strings.SmpStatusConnectedNoDetails : Strings.SmpHeroWarnTitle)
+            ? (ShowExitRecovery && !HasConnectionAlert ? Strings.ExitUnverifiedTitle : Strings.SmpHeroWarnTitle)
             : SmpNeedsConfig
                 ? Strings.SmpHeroAddConfigTitle
                 : SimpleStatusTitle;
@@ -2060,8 +2102,10 @@ public partial class MainWindowViewModel
     private static readonly string[] SmpHomeProps =
     {
         nameof(SmpHasConfig), nameof(SmpNeedsConfig), nameof(SmpConfigEditorVisible), nameof(SmpCanConnect),
+        nameof(NeedsInitialSetup), nameof(OfferSetupInFooter), nameof(ShowFooterConnection),
         nameof(SmpFirstRunEditorVisible), nameof(SmpPickerVisible), nameof(SmpHasSubscriptionServers), nameof(L_SmpConfigRowToggle),
         nameof(SmpHasRefreshableSubscriptions), nameof(SmpShowSubscriptionRefresh), nameof(SmpSubscriptionsRefreshing), nameof(SmpCanRefreshSubscriptions),
+        nameof(ShowBatchSubscriptionRefresh), nameof(L_FeedEmptyAction),
         nameof(SmpHeroIsError), nameof(SmpHeroIsWarn), nameof(SmpHeroIsOn), nameof(SmpHeroIsBusy), nameof(SmpHeroIsIdle),
         nameof(SmpHomeTitle), nameof(SmpHomeSubline), nameof(SmpConfigName), nameof(SmpConfigKind),
         nameof(SmpConfigServer), nameof(SmpHasConfigServer), nameof(SimpleConfigModeSummary), nameof(ShowSimpleActiveMode),
@@ -2071,7 +2115,7 @@ public partial class MainWindowViewModel
 
     private void RaiseSimpleHomeProps()
     {
-        if (_exitCheck != null) NotifyExitRecovery();
+        if (_exitCheck != null) NotifyExitRecovery(updateTitle: false);
         foreach (var name in SmpHomeProps)
             OnPropertyChanged(name);
     }
@@ -2097,6 +2141,7 @@ public partial class MainWindowViewModel
                 case nameof(SimpleStatusDescription):
                 case nameof(SmpErrorText):
                 case nameof(SmpStopUnconfirmed):
+                case nameof(SubscriptionUrl):
                 case nameof(SmpInput):
                 case nameof(SmpFormExpanded):
                 case nameof(SelectedServer):
@@ -2118,13 +2163,15 @@ public partial class MainWindowViewModel
         CustomConfigs.CollectionChanged += (_, _) => RaiseSimpleHomeProps();
     }
 
-    private void EnsureSimpleSplitProfile()
+    private void EnsureSimpleSplitProfile() => EnsureSimpleSplitProfile(_settings);
+
+    private static void EnsureSimpleSplitProfile(AppSettings settings)
     {
         // Windows still uses the selected profile for its disconnect guard
         // even with explicit routes. Only supply a missing first-use default.
-        if (string.IsNullOrWhiteSpace(_settings.ActiveProfile) && !_settings.App.RoutingAppsIncludeInitialized &&
-            _settings.App.RoutingAppsInclude is not { Count: > 0 })
-            _settings.ActiveProfile = SimpleSplitProfile;
+        if (string.IsNullOrWhiteSpace(settings.ActiveProfile) && !settings.App.RoutingAppsIncludeInitialized &&
+            settings.App.RoutingAppsInclude is not { Count: > 0 })
+            settings.ActiveProfile = SimpleSplitProfile;
     }
 
     partial void OnIsSplitTunnelChanged(bool value)

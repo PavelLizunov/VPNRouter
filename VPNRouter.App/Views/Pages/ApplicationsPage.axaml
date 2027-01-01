@@ -50,7 +50,7 @@
       <Setter Property="Padding" Value="3"/>
     </Style>
     <Style Selector="ListBox.cat-list ListBoxItem">
-      <Setter Property="Padding" Value="10,7"/>
+      <Setter Property="Padding" Value="5,7"/>
       <Setter Property="MinHeight" Value="0"/>
       <Setter Property="Margin" Value="0,0,0,3"/>
     </Style>
@@ -58,6 +58,8 @@
       <Setter Property="FontSize" Value="11"/>
       <Setter Property="FontWeight" Value="Medium"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="MaxLines" Value="3"/>
       <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
     </Style>
     <Style Selector="Border.cat-count">
@@ -65,7 +67,7 @@
       <Setter Property="CornerRadius" Value="8"/>
       <Setter Property="Padding" Value="5,0"/>
       <Setter Property="MinWidth" Value="18"/>
-      <Setter Property="Margin" Value="6,0,0,0"/>
+      <Setter Property="Margin" Value="4,0,0,0"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
     <Style Selector="Border.cat-count TextBlock">
@@ -130,14 +132,6 @@
     <Style Selector="Border.direct-badge TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource PillSlowFgBrush}"/>
     </Style>
-    <Style Selector="Border.custom-badge">
-      <Setter Property="Background" Value="{DynamicResource PillNeutralBgBrush}"/>
-    </Style>
-    <Style Selector="Border.custom-badge TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource PillNeutralFgBrush}"/>
-      <Setter Property="FontWeight" Value="Medium"/>
-    </Style>
-
     <Style Selector="Button.icon-btn">
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="0"/>
@@ -247,12 +241,20 @@
       </Grid>
     </Border>
 
-    <Grid Grid.Row="3"
-          ColumnDefinitions="136,*"
-          IsEnabled="{Binding !IsApplying}"
+    <Grid Grid.Row="3" Name="AppLists"
           Opacity="{Binding IsSplitTunnel, Converter={x:Static conv:BoolTo10or05Converter.Instance}}"
           IsHitTestVisible="{Binding IsSplitTunnel}"
           Cursor="{Binding IsFullTunnel, Converter={x:Static conv:FullTunnelCursorConverter.Instance}}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="36*" MinWidth="156" MaxWidth="184"/>
+        <ColumnDefinition Width="64*"/>
+      </Grid.ColumnDefinitions>
+      <Grid.IsEnabled>
+        <MultiBinding Converter="{x:Static BoolConverters.And}">
+          <Binding Path="IsSplitTunnel"/>
+          <Binding Path="!IsApplying"/>
+        </MultiBinding>
+      </Grid.IsEnabled>
 
     <Border Grid.Column="0"
             BorderThickness="0,0,1,0"
@@ -265,7 +267,7 @@
                  SelectedItem="{Binding SelectedActiveAppGroup}"
                  Background="Transparent"
                  BorderThickness="0"
-                 Padding="6"
+                 Padding="4,6"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  ScrollViewer.VerticalScrollBarVisibility="Auto">
           <ListBox.ItemTemplate>
@@ -276,7 +278,8 @@
                            ToolTip.Tip="{Binding DisplayName}"/>
                 <Border Grid.Column="1" Classes="cat-count"
                         IsVisible="{Binding Apps.Count}">
-                  <TextBlock Text="{Binding Apps.Count}"/>
+                  <TextBlock Text="{Binding SelectionCount}" ToolTip.Tip="{Binding SelectionLabel}"
+                             AutomationProperties.Name="{Binding SelectionLabel}"/>
                 </Border>
               </Grid>
             </DataTemplate>
@@ -290,13 +293,20 @@
           <StackPanel Spacing="6">
             <TextBox x:Name="NewCategoryInput"
                      Text="{Binding NewCategoryName}"
+                     KeyDown="OnCategoryKeyDown"
+                     AutomationProperties.Name="{Binding L_CategoryNameWatermark}"
                      PlaceholderText="{Binding L_CategoryNameWatermark}"
                      FontSize="11" Padding="8,5"
                      CornerRadius="{StaticResource RadiusSm}"/>
-            <Button Classes="small" Padding="4,3"
-                    icons:PictogramText.Icons="add" icons:PictogramText.Content="{Binding L_AddCategory}"
+            <TextBlock Name="NewCategoryError" Text="{Binding L_CategoryIssue}"
+                       IsVisible="{Binding L_CategoryIssue, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" FontSize="11"
+                       Foreground="{DynamicResource DangerFgBrush}"/>
+            <Button Name="NewCategoryButton" Classes="small" Padding="4,4" MinHeight="28"
+                    Content="{Binding L_CreateCategory}" AutomationProperties.Name="{Binding L_CreateCategoryLabel}"
                     Command="{Binding AddCategoryCommand}"
                     HorizontalAlignment="Stretch"
+                    VerticalContentAlignment="Center"
                     HorizontalContentAlignment="Center"
                     FontWeight="SemiBold"/>
           </StackPanel>
@@ -304,7 +314,7 @@
       </Grid>
     </Border>
 
-    <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto"
+    <Grid Grid.Column="1" Name="AppGroupEditor" RowDefinitions="Auto,*,Auto"
           DataContext="{Binding SelectedActiveAppGroup}"
           x:DataType="vm:AppGroupViewModel"
           IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}">
@@ -312,25 +322,27 @@
       <Grid Grid.Row="0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="6"
             Margin="12,10,10,8">
         <TextBlock Grid.Column="0" Text="{Binding DisplayName}" FontSize="14" FontWeight="Bold"
+                   TextWrapping="Wrap" MaxLines="2" ToolTip.Tip="{Binding DisplayName}"
                    Foreground="{DynamicResource TextPrimaryBrush}"
                    TextTrimming="CharacterEllipsis"
                    VerticalAlignment="Center"/>
-        <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="4">
-          <Button Classes="small"
+        <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" ItemSpacing="5" LineSpacing="4"
+                   Name="GroupActions" IsVisible="{Binding Apps.Count}">
+          <Button Classes="small" Name="SelectGroup" IsEnabled="{Binding CanSelectAll}"
                   Content="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_SelectAllApps}"
-                  Command="{Binding SelectAllCommand}"/>
-          <Button Classes="small"
+                  Command="{Binding SelectAllCommand}" Padding="6,4"/>
+          <Button Classes="small" Name="ClearGroup" IsEnabled="{Binding CanClearAll}"
                   Content="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_ClearAllApps}"
-                  Command="{Binding ClearAllCommand}"/>
-        </StackPanel>
-        <Button Grid.Column="1" Classes="icon-btn"
+                  Command="{Binding ClearAllCommand}" Padding="6,4"/>
+        </WrapPanel>
+        <icons:RemovalButton Grid.Column="1" Classes="icon-btn"
                 IsVisible="{Binding IsCustomCategory}"
                 Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).RemoveCategoryCommand}"
                 CommandParameter="{Binding}"
                 ToolTip.Tip="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_TipRemoveCategory}"
                 AutomationProperties.Name="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_TipRemoveCategory}">
           <icons:Pictogram Id="delete" Width="15" Height="15"/>
-        </Button>
+        </icons:RemovalButton>
       </Grid>
 
       <StackPanel Grid.Row="1" Classes="empty-state" IsVisible="{Binding !Apps.Count}">
@@ -351,49 +363,44 @@
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:AppItemViewModel">
             <Border Classes="app-row">
-              <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="6">
-                <CheckBox Grid.Column="0"
-                          IsChecked="{Binding IsChecked}"
-                          AutomationProperties.Name="{Binding ProcessName}"
-                          MinHeight="0" Padding="0"
-                          VerticalAlignment="Center"/>
-                <TextBlock Grid.Column="1" Classes="app-name"
-                           Text="{Binding ProcessName}"
-                           MinWidth="0"
-                           TextTrimming="CharacterEllipsis"
-                           ToolTip.Tip="{Binding ProcessName}"/>
-                <Panel Grid.Column="2" IsVisible="{Binding IsChecked}">
-                  <Border Classes="badge vpn-badge"
-                          ToolTip.Tip="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_AppsListInclude}"
-                          IsVisible="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).IsRoutingAppsModeInclude}">
-                    <TextBlock Text="VPN"/>
-                  </Border>
-                  <Border Classes="badge direct-badge"
-                          ToolTip.Tip="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_AppsListExclude}"
-                          IsVisible="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).IsRoutingAppsModeExclude}">
-                    <TextBlock Text="BYPASS"/>
-                  </Border>
-                </Panel>
-                <Border Grid.Column="3" Classes="badge custom-badge"
-                        IsVisible="{Binding IsCustom}">
-                  <TextBlock Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblCustomBadge}"/>
-                </Border>
-                <Button Grid.Column="4" Classes="icon-btn"
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                <CheckBox IsChecked="{Binding IsChecked}" AutomationProperties.Name="{Binding ProcessName}"
+                          MinHeight="36" MinWidth="0" Padding="0" HorizontalAlignment="Stretch"
+                          HorizontalContentAlignment="Stretch" VerticalAlignment="Center">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4" Margin="7,0,0,0">
+                    <TextBlock Classes="app-name" Text="{Binding ProcessName}" MinWidth="0"
+                               TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding ProcessName}"/>
+                    <Panel Grid.Column="1" IsVisible="{Binding IsChecked}">
+                      <Border Classes="badge vpn-badge"
+                              ToolTip.Tip="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_AppsListInclude}"
+                              IsVisible="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).IsRoutingAppsModeInclude}">
+                        <TextBlock Text="VPN"/>
+                      </Border>
+                      <Border Classes="badge direct-badge"
+                              IsVisible="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).IsRoutingAppsModeExclude}">
+                        <TextBlock Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_AppsListExclude}"/>
+                      </Border>
+                    </Panel>
+                  </Grid>
+                </CheckBox>
+                <icons:RemovalButton Grid.Column="1" Classes="icon-btn"
                         IsVisible="{Binding IsCustom}"
                         Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).RemoveCustomAppCommand}"
                         CommandParameter="{Binding}"
                         ToolTip.Tip="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_TipRemoveApp}"
                         AutomationProperties.Name="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_TipRemoveApp}">
                   <icons:Pictogram Id="delete" Width="14" Height="14"/>
-                </Button>
+                </icons:RemovalButton>
               </Grid>
             </Border>
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
 
-      <Border Grid.Row="2"
-              Padding="12,10"
+      <ScrollViewer Grid.Row="2" Name="AppEntryViewport" HorizontalScrollBarVisibility="Disabled"
+                    VerticalScrollBarVisibility="Auto">
+      <Border Padding="10,8"
               BorderThickness="0,1,0,0"
               BorderBrush="{DynamicResource BorderSubtleBrush}"
               Background="{DynamicResource SurfaceBaseBrush}">
@@ -415,7 +422,7 @@
                   IsEnabled="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).CanApplyAppChanges}"
                   HorizontalAlignment="Stretch"
                   HorizontalContentAlignment="Center"
-                  Background="{DynamicResource WarningSolidBrush}" Foreground="White"
+                  Background="{DynamicResource WarningActionSolidBrush}" Foreground="{DynamicResource WarningActionOnSolidBrush}"
                   FontSize="11" FontWeight="SemiBold"
                   Padding="0,7" CornerRadius="{StaticResource RadiusSm}"/>
           <Button Content="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_ImportSteamGames}"
@@ -428,6 +435,8 @@
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
             <TextBox Grid.Column="0" x:Name="CustomAppInput"
                      AutomationProperties.AutomationId="AssistantAction.ApplicationExecutableName"
+                     AutomationProperties.Name="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_AppProcessExample}"
+                     KeyDown="OnAppInputKeyDown"
                      PlaceholderText="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_AddAppHint}"
                      FontSize="11" Padding="8,6"
                      VerticalContentAlignment="Center"
@@ -435,17 +444,18 @@
             <Button Classes="solid" Grid.Column="1" x:Name="AddCustomAppButton"
                     icons:PictogramText.Icons="add" icons:PictogramText.Content="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_AddCustomAppBtn}"
                     AutomationProperties.AutomationId="AssistantAction.AddApplicationToRouting"
-                    Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).AddCustomAppCommand}"
-                    CommandParameter="{Binding #CustomAppInput.Text}"
+                    Click="OnAddTypedApp"
                     VerticalAlignment="Stretch"
                     VerticalContentAlignment="Center"
-                    Padding="14,0" FontSize="11" CornerRadius="{StaticResource RadiusSm}"
+                    Padding="9,0" FontSize="11" CornerRadius="{StaticResource RadiusSm}"
                     Background="{DynamicResource AccentSolidBrush}" Foreground="{DynamicResource AccentOnSolidBrush}"
                     FontWeight="SemiBold"/>
           </Grid>
+          <TextBlock Name="AppPickerError" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource DangerFgBrush}"
+                     AutomationProperties.LiveSetting="Polite" IsVisible="False"/>
           <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
             <Button Grid.Column="0" x:Name="BrowseExeButton" Classes="small"
-                    Click="OnBrowseExeClicked"
+                    Padding="4,5" MinHeight="28" Click="OnBrowseExeClicked"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="5">
                 <icons:Pictogram Id="folder" Width="13" Height="13" VerticalAlignment="Center"/>
@@ -453,19 +463,33 @@
               </StackPanel>
             </Button>
             <Button Grid.Column="1" x:Name="RunningProcessesButton" Classes="small"
-                    Click="OnSelectRunningProcessClicked"
+                    Padding="4,5" MinHeight="28"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="5">
                 <icons:Pictogram Id="running" Width="13" Height="13" VerticalAlignment="Center"/>
                 <TextBlock x:Name="RunningProcessesLabel" VerticalAlignment="Center"/>
               </StackPanel>
               <Button.Flyout>
-                <MenuFlyout Placement="TopEdgeAlignedRight"/>
+                <Flyout Placement="TopEdgeAlignedRight" Opened="OnProcessPickerOpened" Closed="OnProcessPickerClosed">
+                  <StackPanel Width="266" Spacing="8" KeyDown="OnProcessPickerKeyDown">
+                    <TextBox Name="ProcessQuery" TextChanged="OnProcessQueryChanged"/>
+                    <TextBlock Name="ProcessPickerStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                    <ListBox Name="ProcessMatches" MaxHeight="184" MinHeight="32"
+                             DoubleTapped="ProcessDoubleTapped" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                    <TextBlock Name="ProcessScope" TextWrapping="Wrap" FontSize="11"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <Button Name="AddProcess" Classes="solid" Click="AddSelectedProcess"
+                            IsEnabled="{Binding #ProcessMatches.SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}"
+                            Background="{DynamicResource AccentSolidBrush}" Foreground="{DynamicResource AccentOnSolidBrush}"
+                            HorizontalAlignment="Right"/>
+                  </StackPanel>
+                </Flyout>
               </Button.Flyout>
             </Button>
           </Grid>
         </StackPanel>
       </Border>
+      </ScrollViewer>
     </Grid>
 
     <StackPanel Grid.Column="1" Classes="empty-state"

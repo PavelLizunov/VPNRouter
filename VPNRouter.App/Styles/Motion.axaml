@@ -5,15 +5,11 @@
     <!-- Desktop only, loaded by App.Initialize unless the system asks for reduced motion (UiMotion). Only colour and
          opacity change over time: nothing here touches layout, so nothing can invalidate a frame while it renders. -->
 
-    <!-- Tabs and buttons fade between their idle, hover, pressed and selected colours. -->
-    <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Transitions">
-            <Transitions>
-                <BrushTransition Property="Background" Duration="0:0:0.15"/>
-            </Transitions>
-        </Setter>
-    </Style>
-    <Style Selector="Button /template/ ContentPresenter#PART_ContentPresenter">
+    <!-- A selection and the contents it controls change on the same frame.
+         Animating only the fill temporarily highlights the previous page. -->
+    <!-- A solid action switches from muted to white text when enabled. Its fill must
+         switch on that same frame. Hover and press still use the solid role's opacity. -->
+    <Style Selector="Button:not(.solid) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Transitions">
             <Transitions>
                 <BrushTransition Property="Background" Duration="0:0:0.12"/>

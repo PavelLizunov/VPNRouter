@@ -65,11 +65,13 @@ public sealed class ConnectionReportsViewModelTests
             flyout.ShowAt(menu);
             Dispatcher.UIThread.RunJobs();
             var panel = Assert.IsType<Border>(flyout.Content);
-            panel.GetVisualDescendants().OfType<Expander>()
-                .Single(e => e.Name == "MenuDiagnosticsSection").IsExpanded = true;
+            panel.GetVisualDescendants().OfType<Button>()
+                .Single(b => b.Name == "MenuDiagnosticsSection")
+                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Dispatcher.UIThread.RunJobs();
             var menuItem = panel.GetVisualDescendants().OfType<Button>()
                 .Single(b => b.Name == "ConnectionReportsMenuItem");
+            Assert.True(menuItem.IsEffectivelyVisible);
             menuItem.Command!.Execute(null);
             flyout.Hide();
             Dispatcher.UIThread.RunJobs();

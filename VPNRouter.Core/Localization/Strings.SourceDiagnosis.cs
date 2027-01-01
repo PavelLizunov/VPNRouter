@@ -5,10 +5,10 @@ namespace VPNRouter.Core.Localization;
 public static partial class Strings
 {
     internal static string SourceDiagnosisNotice => Ru
-        ? "После подтверждения сервис отправит провайдеру анализа версию сборки, ОС, архитектуру, признаки выбранного события и подходящие фрагменты публичного исходного кода этой сборки."
-        : "After you confirm, the service sends the analysis provider the build version, OS, architecture, classified event indicators and selected public source excerpts for this build.";
-    internal static string SourceDiagnosisPreview => Ru ? "Выбрать последний отчёт" : "Review latest report";
-    internal static string SourceConnectionPreview => Ru ? "Разобрать последнее подключение" : "Review last failed connection";
+        ? "Сервис использует идентификатор сборки для поиска кода. Если код найден, поставщик анализа получит язык, версию, ОС, архитектуру, признаки события и фрагменты открытого кода."
+        : "The service uses the build ID to find source code. If a match is found, the analysis provider receives language, version, OS, architecture, event indicators and public source excerpts.";
+    internal static string SourceDiagnosisPreview => Ru ? "Сопоставить последний сбой с кодом" : "Match the last crash to source code";
+    internal static string SourceConnectionPreview => Ru ? "Разобрать сбой подключения" : "Review last failed connection";
     internal static string SourceConnectionExpired => Ru ? "Состояние подключения изменилось. Выберите актуальный сбой." : "The connection state changed. Select the current failure.";
     internal static string SourceConnectionConsent(SourceConnectionFailure failure, DateTime utc)
     {
@@ -22,8 +22,8 @@ public static partial class Strings
         };
         var time = utc.ToLocalTime().ToString("g", Ru
             ? System.Globalization.CultureInfo.GetCultureInfo("ru-RU") : System.Globalization.CultureInfo.CurrentCulture);
-        return Ru ? $"{time} — {what}. Передать этот признак и сведения о сборке?"
-            : $"{time} — {what}. Send this indicator and the build details?";
+        return (Ru ? $"{time} — {what}. Передать данные для разбора?" : $"{time} — {what}. Send details for analysis?")
+            + "\n" + SourceDiagnosisNotice;
     }
     internal static string SourceDiagnosisNoReport => Ru ? "Нет доступного отчёта о последнем сбое." : "A readable crash report is unavailable.";
     internal static string SourceDiagnosisInsufficient => Ru
@@ -40,21 +40,21 @@ public static partial class Strings
         var time = report.WrittenUtc.ToLocalTime().ToString("g", Ru
             ? System.Globalization.CultureInfo.GetCultureInfo("ru-RU") : System.Globalization.CultureInfo.CurrentCulture);
         var kind = report.Evidence.Fatal ? (Ru ? "аварийное завершение" : "fatal error") : (Ru ? "обработанный сбой" : "nonfatal error");
-        return Ru ? $"Отчёт от {time} ({kind}). Отправить сведения о сборке и признаки этого сбоя для разбора?"
-            : $"Report from {time} ({kind}). Send this build and the crash indicators for source analysis?";
+        return (Ru ? $"Отчёт от {time} ({kind}). Передать данные для разбора?" : $"Report from {time} ({kind}). Send details for analysis?")
+            + "\n" + SourceDiagnosisNotice;
     }
 
     internal static string SourceDiagnosisSend => Ru ? "Отправить признаки сбоя" : "Send crash indicators";
     internal static string SourceConnectionSend => Ru ? "Отправить признаки подключения" : "Send connection indicators";
     internal static string SourceDiagnosisMismatch => Ru
-        ? "Не удалось связать последний отчёт с установленной сборкой. Можно воспользоваться обычным разбором сбоя."
-        : "The last report could not be matched to this installation. You can still use Analyze crash.";
+        ? "Не удалось связать последний отчёт с установленной сборкой. Доступен краткий разбор сбоя."
+        : "The last report could not be matched to this installation. You can still use Quick crash analysis.";
     internal static string SourceDiagnosisNoMatch => Ru
         ? "Сборка найдена, но доступных фрагментов кода недостаточно для объяснения этого сбоя."
         : "This build is registered, but the available source does not explain the reported crash.";
     internal static string SourceDiagnosisUnknown => Ru
-        ? "В каталоге пока нет исходников этой сборки. Доступен обычный разбор сбоя."
-        : "Source for this build is unavailable in the catalog. You can still use Analyze crash.";
+        ? "В каталоге пока нет исходников этой сборки. Доступен краткий разбор сбоя."
+        : "Source for this build is unavailable in the catalog. You can still use Quick crash analysis.";
     internal static string SourceDiagnosisWorking => Ru ? "Сопоставляю сбой с исходниками сборки…" : "Matching the crash to this build’s source…";
     internal static string SourceConnectionWorking => Ru ? "Сопоставляю отказ подключения с исходниками сборки…" : "Matching the connection failure to this build’s source…";
 

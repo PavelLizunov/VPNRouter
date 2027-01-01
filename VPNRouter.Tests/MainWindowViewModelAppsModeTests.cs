@@ -435,6 +435,61 @@ public class MainWindowViewModelAppsModeTests
     }
 
     [AvaloniaFact]
+    public void CategoryCreationRejectsProfileDelimitersAndTranslatedDuplicates()
+    {
+        var store = new InMemorySettingsStore();
+        using var vm = new MainWindowViewModel(store);
+        if (!vm.AppGroups.Any(g => g.Name == "Work_Suite"))
+            vm.AppGroups.Add(new AppGroupViewModel("Work_Suite", ""));
+        var count = vm.AppGroups.Count;
+        var saves = store.SaveCount;
+        foreach (var name in new[] { "With,comma", "50%", "Work_Suite", "wOrK", "  РАБОТА ", "Demo/test" })
+        {
+            vm.NewCategoryName = name;
+            vm.AddCategoryCommand.Execute(null);
+            Assert.NotEmpty(vm.L_CategoryIssue);
+            Assert.Equal(name, vm.NewCategoryName);
+            Assert.Equal(count, vm.AppGroups.Count);
+            Assert.Equal(saves, store.SaveCount);
+        }
+        vm.NewCategoryName = "  ";
+        Assert.False(vm.AddCategoryCommand.CanExecute(null));
+        Assert.Empty(vm.L_CategoryIssue);
+    }
+
+    [AvaloniaFact]
+    public void CategoryPublicationKeepsTheDraftOnRefusalAndHonorsLaterInput()
+    {
+        var store = new InMemorySettingsStore();
+        using var vm = new MainWindowViewModel(store);
+        var previous = vm.SelectedActiveAppGroup;
+        var count = (vm.AppGroups.Count, vm.BypassAppGroups.Count);
+        const string draft = "Evening shift";
+        vm.NewCategoryName = draft;
+        store.FailSaves = true;
+        vm.AddCategoryCommand.Execute(null);
+        Assert.Same(previous, vm.SelectedActiveAppGroup);
+        Assert.Equal(count, (vm.AppGroups.Count, vm.BypassAppGroups.Count));
+        Assert.Equal(draft, vm.NewCategoryName);
+        Assert.NotEmpty(vm.L_CategoryIssue);
+        Assert.DoesNotContain(GetSettings(vm).CustomCategories, c => c.Name == draft);
+        store.FailSaves = false;
+        store.BeforeConditionalPublish = () => vm.NewCategoryName = "Night shift";
+        vm.AddCategoryCommand.Execute(null);
+        Assert.Same(previous, vm.SelectedActiveAppGroup);
+        Assert.Equal(count, (vm.AppGroups.Count, vm.BypassAppGroups.Count));
+        Assert.Equal("Night shift", vm.NewCategoryName);
+        Assert.Empty(vm.L_CategoryIssue);
+        store.BeforeConditionalPublish = null;
+        vm.AddCategoryCommand.Execute(null);
+        Assert.Equal("Night shift", vm.SelectedActiveAppGroup?.Name);
+        Assert.Single(vm.BypassAppGroups, c => c.Name == "Night shift");
+        Assert.Single(store.LastSave!.Value.Settings.CustomCategories, c => c.Name == "Night shift");
+        Assert.Contains("Night shift", store.LastSave.Value.Settings.ActiveProfile.Split(','));
+        Assert.Empty(vm.NewCategoryName);
+    }
+
+    [AvaloniaFact]
     public void AddCustomApp_WithUserCategorySelected_StaysInThatCategory()
     {
         var vm = MakeVm();

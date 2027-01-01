@@ -34,23 +34,29 @@ public partial class FreeConfigItemViewModel : ObservableObject
     public IImage? CountryFlag => ServerCountryFlags.Flag(CountryCode);
 
     public string BandwidthDisplay => Entry.MeasuredBandwidthMbps.HasValue
-        ? $"{Entry.MeasuredBandwidthMbps} Mbps"
+        ? $"{Entry.MeasuredBandwidthMbps} {Strings.FcBandwidthUnit}"
         : "—";
 
     public string LatencyDisplay => Entry.Status switch
     {
         FreeConfigStatus.Verified when Entry.LatencyMs <= 0 => "— ✓✓",
-        FreeConfigStatus.Verified    => $"{Entry.LatencyMs} ms ✓✓",
+        FreeConfigStatus.Verified    => $"{Entry.LatencyMs} {Strings.FcMsUnit} ✓✓",
         FreeConfigStatus.Ok when Entry.LatencyMs <= 0       => "— ✓",
-        FreeConfigStatus.Ok          => $"{Entry.LatencyMs} ms ✓",
-        FreeConfigStatus.Slow        => $"{Entry.LatencyMs} ms slow",
-        FreeConfigStatus.Implausible => "fake (<5ms)",
-        FreeConfigStatus.TlsFailed   => "TLS failed",
-        FreeConfigStatus.Timeout     => "timeout",
-        FreeConfigStatus.Unreachable => "unreachable",
-        FreeConfigStatus.ParseError  => "parse error",
+        FreeConfigStatus.Ok          => $"{Entry.LatencyMs} {Strings.FcMsUnit} ✓",
+        FreeConfigStatus.Slow        => $"{Entry.LatencyMs} {Strings.FcMsUnit} {Strings.FcSlowStatus}",
+        FreeConfigStatus.Implausible => $"<5 {Strings.FcMsUnit} ?",
+        FreeConfigStatus.TlsFailed   => Strings.FcTlsFailure,
+        FreeConfigStatus.Timeout     => Strings.FcTimeoutStatus,
+        FreeConfigStatus.Unreachable => Strings.FcUnavailableStatus,
+        FreeConfigStatus.ParseError  => Strings.FcInvalidStatus,
         _                             => "—",
     };
+
+    internal void RefreshLabels()
+    {
+        OnPropertyChanged(nameof(LatencyDisplay));
+        OnPropertyChanged(nameof(BandwidthDisplay));
+    }
 
     public static int SortKeyFor(FreeConfigEntry entry) => entry.Status switch
     {

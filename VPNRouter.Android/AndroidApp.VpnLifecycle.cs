@@ -1,5 +1,8 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using System;
@@ -73,6 +76,7 @@ public partial class AndroidApp
     private void SetSubscriptionConnectProgress(string? progress)
     {
         _subscriptionConnectProgress = progress;
+        RefreshAdvancedAction();
         if (_ctaConnecting == null) return;
         bool canCancel = progress != null;
         _ctaConnecting.Content = canCancel ? $"{progress}  ·  {Strings.SmpCtaCancel}" : Strings.SmpCtaWait;
@@ -108,9 +112,10 @@ public partial class AndroidApp
         else
         {
             if (LoadingSubscription) return;
-            BindSimpleInput(preserveEdit: true);
-            var input = (_serverInput?.Text ?? string.Empty).Trim();
-            var edited = AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput());
+            var homeEditor = _advShellOverlay?.IsVisible != true && _inputCard?.IsVisible == true;
+            if (homeEditor) BindSimpleInput(preserveEdit: true);
+            var input = homeEditor ? (_serverInput?.Text ?? string.Empty).Trim() : AndroidStorage.SavedServerInput();
+            var edited = homeEditor && AndroidSubscriptionRefresh.HasServerInputEdit(input, AndroidStorage.SavedServerInput());
             if (!edited && AndroidStorage.HasRetiredSelection())
             {
                 activity.RequestConnect();
@@ -120,7 +125,7 @@ public partial class AndroidApp
                 AndroidStorage.SubscriptionToRefresh(input) is { } subscriptionUrl)
             {
                 if (_serverInputError != null) _serverInputError.IsVisible = false;
-                await ApplyScannedSubscriptionUrlAsync(subscriptionUrl);
+                await ConnectSubscriptionAsync(subscriptionUrl);
                 return;
             }
 
@@ -141,7 +146,9 @@ public partial class AndroidApp
         PaintCurrentTunnelState(owner, () =>
         {
             if (MainActivity.IsPreparing(owner)) return;
-            if (_settingsApply.Complete(owner, connected)) UpdateSettingsFooterVisibility();
+            if (_settingsApply.Complete(owner, connected) && _settingsApply.Saved)
+                ShowMenuFeedback(Strings.AndroidSettingsApplied);
+            UpdateSettingsFooterVisibility();
             UpdateConnectionState(connected, owner);
         });
     }
@@ -161,11 +168,10 @@ public partial class AndroidApp
         {
             if (!MainActivity.IsPreparing(owner)) return;
             CancelAutoPick();
-            ClearTunnelError();
             PaintHomeConnecting();
         });
         MainActivity.IntentChanged += OnIntentChanged;
-        MainActivity.TunnelErrorReported += OnTunnelErrorReported;
+        MainActivity.ConnectionNoticeReported += OnConnectionNoticeReported;
         MainActivity.StatsReported += OnStatsReported;
     }
 
@@ -210,6 +216,8 @@ public partial class AndroidApp
     private void PaintHomeConnecting()
     {
         _homeHeroState = VpnConnectionState.Connecting;
+        ClearConnectionNotice();
+        if (_connectionTip != null) _connectionTip.IsVisible = false;
         if (_statusCard != null)
         {
             _statusCard.IsOn = false;
@@ -222,13 +230,15 @@ public partial class AndroidApp
         SetVpnChipState(ChipState.Connecting);
         UpdateZapretChipFromState();
         RefreshHomeHero();
+        ApplyAdvancedFooterConnectionState(false);
     }
 
     private void RefreshHomeHero()
     {
         if (_statusCard == null) return;
         var (title, subtitle) = AndroidSimpleHomeState.Hero(_homeHeroState, _inputCard?.IsVisible != true,
-            _lastError != null, _lastFormattedUptimeTitle, _lastStatsSubtitle, _homeSources?.DisabledSubscriptionCount ?? 0);
+            _connectionNotice is { ConsentCancelled: false }, _lastFormattedUptimeTitle, _lastStatsSubtitle,
+            _homeSources?.DisabledSubscriptionCount ?? 0);
         _statusCard.Title = title;
         _statusCard.Subtitle = subtitle;
         if (_homeVpnBadge != null)
@@ -266,13 +276,10 @@ public partial class AndroidApp
                 _lastHealthProbeAt = DateTime.MinValue;
                 _lastHealthOk = false;
             }
-            ClearTunnelError();
+            ClearConnectionNotice();
             StartDiagnosticsTimer();
             ApplyHealthCheckDisplay();
 
-            var batteryPreviouslyPrompted = AndroidStorage.GetBatteryOptPromptShown();
-            MaybePromptBatteryOptimizationExemption();
-            if (batteryPreviouslyPrompted) MaybePromptAlwaysOnLockdown();
         }
         else
         {
@@ -281,23 +288,15 @@ public partial class AndroidApp
             _statusCard.IsOn = false;
             _statusCard.IsWarn = disconnecting;
             _statusCard.IsOff = !disconnecting;
-            if (_lastErrorOwner != owner || owner.SelectionSuperseded)
-                ClearTunnelError();
-            if (_ctaConnect is not null) _ctaConnect.IsVisible = true;
+            if (_connectionNotice?.AppliesTo(owner, _homeHeroState) == false)
+                ClearConnectionNotice();
             if (_ctaConnecting is not null) _ctaConnecting.IsVisible = false;
             if (_ctaDisconnect is not null) _ctaDisconnect.IsVisible = false;
             SetVpnChipState(disconnecting ? ChipState.Connecting : ChipState.Off);
 
             _connectionStartedAt = null;
             if (_statusHealthCheck is not null) _statusHealthCheck.IsVisible = false;
-            if (_lastError is null)
-            {
-                StopDiagnosticsTimer();
-            }
-            else
-            {
-                StartDiagnosticsTimer();
-            }
+            StopDiagnosticsTimer();
         }
         UpdateZapretChipFromState();
         UpdateConfigSummary();
@@ -450,28 +449,20 @@ public partial class AndroidApp
         return cts;
     }
 
-    private AndroidTunnelEvent? _lastErrorOwner;
-
-    private void ClearTunnelError()
+    private void ClearConnectionNotice()
     {
-        _lastError = null;
-        _lastErrorOwner = null;
-        if (_statusCard is not null) _statusCard.IsError = false;
-        if (_statusErrorOneLiner is not null) _statusErrorOneLiner.IsVisible = false;
+        if (_connectionNotice == null) return;
+        _connectionNotice = null;
+        RenderConnectionNotice();
     }
 
-    private void OnTunnelErrorReported(AndroidTunnelEvent owner, string message)
+    private void OnConnectionNoticeReported(AndroidConnectionNotice notice)
     {
-        PaintCurrentTunnelState(owner, () =>
+        PaintCurrentTunnelState(notice.Owner, () =>
         {
-            if (string.IsNullOrWhiteSpace(message)) return;
-            _lastErrorOwner = owner;
-            _lastError = message.Trim();
-            _lastErrorAt = DateTime.UtcNow;
-            // a reported error ends the attempt: the ring shows the error, not "connecting", even if the chip still pulses
-            if (_statusCard is not null) _statusCard.IsWarn = false;
-            ApplyErrorOneLinerDisplay();
-            StartDiagnosticsTimer();
+            if (!notice.AppliesTo(notice.Owner, _homeHeroState) || string.IsNullOrWhiteSpace(notice.Message)) return;
+            _connectionNotice = notice;
+            RenderConnectionNotice();
         });
     }
 
@@ -531,16 +522,6 @@ public partial class AndroidApp
                     : sinceLastProbe >= HealthProbeInterval;
                 if (dueForProbe) RunHealthProbe();
                 ApplyHealthCheckDisplay();
-            }
-
-            if (_lastError is not null)
-            {
-                if (DateTime.UtcNow - _lastErrorAt >= ErrorDisplayWindow)
-                {
-                    ClearTunnelError();
-                    RefreshHomeHero();
-                    if (_connectionStartedAt is null) StopDiagnosticsTimer();
-                }
             }
         }
         catch
@@ -616,19 +597,52 @@ public partial class AndroidApp
         }
     }
 
-    private void ApplyErrorOneLinerDisplay()
+    private void RenderConnectionNotice()
     {
-        if (_statusErrorOneLiner is null) return;
-        if (string.IsNullOrEmpty(_lastError))
-        {
-            _statusErrorOneLiner.IsVisible = false;
-            if (_statusCard is not null) _statusCard.IsError = false;
-            return;
-        }
-        _statusErrorOneLiner.Text = string.Format(Localization.DiagErrorOneLiner, _lastError);
-        _statusErrorOneLiner.IsVisible = true;
-        if (_statusCard is not null) _statusCard.IsError = true;
+        var notice = _connectionNotice;
+        if (_statusCard != null) _statusCard.IsError = notice is { ConsentCancelled: false };
         RefreshHomeHero();
+        Render(_homeNoticeHost);
+        Render(_advancedNoticeHost);
+
+        void Render(Border? host)
+        {
+            if (host == null) return;
+            if (notice == null)
+            {
+                host.IsVisible = false;
+                host.Child = null;
+                return;
+            }
+            var message = HomeText(notice.Text, 11, notice.ConsentCancelled ? "TextPrimaryBrush" : "DangerFgBrush");
+            AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
+            var scroll = new ScrollViewer
+            {
+                Content = message,
+                MaxHeight = 96,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            };
+            AttachTouchScrolling(scroll);
+            var dismiss = HomeButton(IconContent(UiIcons.X, 18)
+                .BindToken(VPNRouter.UI.Controls.IconView.ForegroundProperty, "TextSecondaryBrush"));
+            dismiss.Width = 48;
+            dismiss.HorizontalContentAlignment = HorizontalAlignment.Center;
+            AutomationProperties.SetName(dismiss, Strings.AndroidHomeKeepOff);
+            dismiss.Click += (_, _) =>
+            {
+                if (ReferenceEquals(_connectionNotice, notice)) ClearConnectionNotice();
+            };
+            Grid.SetColumn(dismiss, 1);
+            host.Child = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                ColumnSpacing = 4,
+                Children = { scroll, dismiss },
+            };
+            host.IsVisible = true;
+        }
     }
 
     private static string FormatUptime(TimeSpan elapsed)

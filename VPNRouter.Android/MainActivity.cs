@@ -60,6 +60,15 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     private const string ReasonVerifiedNetworkChanged = "verified-network-changed";
     private const string ExtraNotifText = "notif_text";
     private const string ExtraNotifDisconnect = "notif_disconnect";
+
+    internal static void SetNotificationLabels(Intent intent)
+    {
+        intent.PutExtra(ExtraNotifText, Core.Localization.Strings.AndroidNoticeLive)
+            .PutExtra(ExtraNotifDisconnect, Localization.NotifDisconnect)
+            .PutExtra("notif_starting", Core.Localization.Strings.AndroidNoticeStarting)
+            .PutExtra("notif_channel", Core.Localization.Strings.AndroidNoticeChannel)
+            .PutExtra("notif_description", Core.Localization.Strings.AndroidNoticeChannelDetail);
+    }
     private const string ActionTunnelUp = "com.ninitux.vpnrouter.TUNNEL_UP";
     private const string ActionTunnelStopping = "com.ninitux.vpnrouter.TUNNEL_STOPPING";
     private const string ActionTunnelDown = "com.ninitux.vpnrouter.TUNNEL_DOWN";
@@ -90,7 +99,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
 
     internal static event Action<AndroidTunnelEvent, bool>? IntentChanged;
     internal static event Action<AndroidTunnelEvent>? ConnectPreparing;
-    internal static event Action<AndroidTunnelEvent, string>? TunnelErrorReported;
+    internal static event Action<AndroidConnectionNotice>? ConnectionNoticeReported;
     internal static event Action<AndroidTunnelEvent, long, long, long, int>? StatsReported;
     private const string ActiveSessionKey = "vpn_active_tunnel_session";
     private static AndroidTunnelEvent? _intentOwner;
@@ -251,30 +260,20 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             global::Android.Util.Log.Warn("VpnRouter",
                 $"Bug-AND-011/Medium-3: QR temp sweep threw: {ex.GetType().Name}: {ex.Message}");
         }
-
-        MaybeRequestPostNotifications();
     }
 
-    private void MaybeRequestPostNotifications()
+    internal bool NeedsNotificationPermission() =>
+        OperatingSystem.IsAndroidVersionAtLeast(33) &&
+        AndroidX.Core.Content.ContextCompat.CheckSelfPermission(
+            this, global::Android.Manifest.Permission.PostNotifications) != Permission.Granted;
+
+    // The voluntary Home action is separate from launch and from Android's VPN consent.
+    internal void RequestStatusNotifications()
     {
-        try
-        {
-            if (!OperatingSystem.IsAndroidVersionAtLeast(33)) return;
-            if (AndroidStorage.GetPostNotifPromptShown()) return;
-            AndroidStorage.SetPostNotifPromptShown(true);
-            var granted = AndroidX.Core.Content.ContextCompat.CheckSelfPermission(
-                this, global::Android.Manifest.Permission.PostNotifications) == Permission.Granted;
-            if (granted) return;
-            AndroidX.Core.App.ActivityCompat.RequestPermissions(
-                this,
-                new[] { global::Android.Manifest.Permission.PostNotifications },
-                RequestCodePostNotifications);
-        }
-        catch (Exception ex)
-        {
-            global::Android.Util.Log.Warn("VpnRouter",
-                $"B1: POST_NOTIFICATIONS request failed: {ex.GetType().Name}: {ex.Message}");
-        }
+        if (!ReferenceEquals(Instance, this) || IsFinishing || IsDestroyed || IsActivityPaused ||
+            !NeedsNotificationPermission() || PendingQrScanCallback != null || _profileConfirmation != null) return;
+        AndroidX.Core.App.ActivityCompat.RequestPermissions(this,
+            new[] { global::Android.Manifest.Permission.PostNotifications }, RequestCodePostNotifications);
     }
 
     private void SetupWindowInsetsAndEdgeToEdge()
@@ -443,7 +442,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
 
     // Use a separate modal action. The first press may still be followed by
     // another touch at the same position while the new window is appearing.
-    internal void ConfirmProfileChange(string title, string message, string label, Action confirm)
+    internal void ConfirmProfileChange(string title, string message, string label, Action confirm, string? cancelLabel = null)
     {
         if (!ReferenceEquals(Instance, this) || IsFinishing || IsDestroyed || _profileConfirmation != null) return;
         var revision = AndroidStorage.SubscriptionImportRevision;
@@ -474,7 +473,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         var scroll = new global::Android.Widget.ScrollView(context);
         scroll.AddView(body);
         var dialog = builder.SetView(scroll)
-            ?.SetNegativeButton(Localization.SmpCtaCancel, (_, _) => { })
+            ?.SetNegativeButton(cancelLabel ?? Localization.SmpCtaCancel, (_, _) => { })
             ?.Create();
         if (dialog == null) return;
         button.Click += (_, _) =>
@@ -497,6 +496,12 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             return;
         }
         _profileConfirmation = dialog;
+        if (cancelLabel != null && dialog.GetButton((int)DialogButtonType.Negative) is { } cancel)
+        {
+            cancel.SetAllCaps(false);
+            cancel.SetSingleLine(false);
+            cancel.SetMinimumHeight(Dp(48));
+        }
         button.PostDelayed(() =>
         {
             if (ReferenceEquals(_profileConfirmation, dialog) && dialog.IsShowing)
@@ -826,7 +831,8 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         }
     }
 
-    private static void PresentTunnelError(Context? context, AndroidTunnelEvent owner, string message, bool previousActive)
+    private static void PresentTunnelError(Context? context, AndroidTunnelEvent owner, string message,
+        bool previousActive, bool consentCancelled = false)
     {
         if (owner.SelectionSuperseded || ReadTunnelEvent() != owner) return;
         AndroidApp.OnManualConnectInterrupted(owner.Command);
@@ -836,17 +842,23 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         {
             SetIntent(true, owner);
             AndroidApp.RefreshPerAppSelection();
-            if (previousActive && context is not null && ReadTunnelEvent() == owner)
-                global::Android.Widget.Toast.MakeText(context, message + " " + Localization.PreviousTunnelActive,
+            if ((previousActive || consentCancelled) && context is not null && ReadTunnelEvent() == owner)
+            {
+                var notice = consentCancelled ? Core.Localization.Strings.AndroidVpnPermissionKept : message;
+                var summary = consentCancelled ? Localization.PreviousTunnelActive + " " + notice :
+                    notice + " " + Localization.PreviousTunnelActive;
+                global::Android.Widget.Toast.MakeText(context, summary,
                     global::Android.Widget.ToastLength.Long)?.Show();
+            }
             return;
         }
         SetIntent(false, owner, refresh: true);
         AndroidApp.RefreshPerAppSelection();
-        try { TunnelErrorReported?.Invoke(owner, message); }
+        if (ReadTunnelEvent() != owner) return;
+        try { ConnectionNoticeReported?.Invoke(new(owner, message, consentCancelled)); }
         catch (Exception ex)
         {
-            global::Android.Util.Log.Warn("VpnRouter", $"Tunnel error handler failed ({ex.GetType().Name})");
+            global::Android.Util.Log.Warn("VpnRouter", $"Connection notice failed ({ex.GetType().Name})");
         }
     }
 
@@ -965,6 +977,12 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         {
             global::Android.Util.Log.Info("VpnRouter", "Phase 1.D: consent granted");
             StartTunnelService(command);
+        }
+        else if (resultCode == Result.Canceled)
+        {
+            if (ReadTunnelEvent() is { } owner && owner.OwnsCommand(command))
+                PresentTunnelError(this, owner, Core.Localization.Strings.AndroidVpnPermissionCancelled,
+                    VPNRouter.Core.Platform.Android.AndroidSingBoxRuntime.HasLiveTunnel(), consentCancelled: true);
         }
         else
         {
@@ -1092,9 +1110,11 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
     }
 
     public static Action<bool, string?>? PendingQrScanCallback;
+    private static bool _qrSubscriptionOnly;
 
-    public void RequestQrCodeScan()
+    public void RequestQrCodeScan(bool subscriptionOnly = false)
     {
+        _qrSubscriptionOnly = subscriptionOnly;
         try
         {
             var granted = AndroidX.Core.Content.ContextCompat.CheckSelfPermission(
@@ -1112,29 +1132,32 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         catch (Exception ex)
         {
             global::Android.Util.Log.Error("VpnRouter.QrScan",
-                $"RequestQrCodeScan failed: {ex.GetType().Name}: {ex.Message}");
+                $"RequestQrCodeScan failed: {ex.GetType().Name}");
             var cb = PendingQrScanCallback;
             PendingQrScanCallback = null;
-            cb?.Invoke(false, $"camera_unavailable:{ex.Message}");
+            cb?.Invoke(false, "camera_unavailable");
         }
     }
 
     private void LaunchQrScanner()
     {
+        if (PendingQrScanCallback == null) return;
         try
         {
             var cls = Java.Lang.Class.ForName("com.ninitux.vpnrouter.QrScanLauncher");
             var activityCls = Java.Lang.Class.ForName("android.app.Activity");
-            var method = cls.GetMethod("launch", activityCls);
-            method.Invoke(null, this);
+            var method = cls.GetMethod("launch", activityCls, Java.Lang.Class.ForName("java.lang.String"));
+            using var prompt = new Java.Lang.String(_qrSubscriptionOnly
+                ? Core.Localization.Strings.AndroidQrScanSubscription : Core.Localization.Strings.AndroidQrScanAny);
+            method.Invoke(null, this, prompt);
         }
         catch (Exception ex)
         {
             global::Android.Util.Log.Error("VpnRouter.QrScan",
-                $"LaunchQrScanner failed: {ex.GetType().Name}: {ex.Message}");
+                $"LaunchQrScanner failed: {ex.GetType().Name}");
             var cb = PendingQrScanCallback;
             PendingQrScanCallback = null;
-            cb?.Invoke(false, $"camera_unavailable:{ex.Message}");
+            cb?.Invoke(false, "camera_unavailable");
         }
     }
 
@@ -1144,6 +1167,13 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         [global::Android.Runtime.GeneratedEnum] Permission[] grantResults)
     {
         base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == RequestCodePostNotifications)
+        {
+            if (grantResults.Length > 0 && grantResults[0] != Permission.Granted)
+                global::Android.Widget.Toast.MakeText(this, Core.Localization.Strings.AndroidNotificationDeclined,
+                    global::Android.Widget.ToastLength.Long)?.Show();
+            return;
+        }
         if (requestCode != RequestCodeCameraQr) return;
 
         if (grantResults.Length > 0 && grantResults[0] == Permission.Granted)
@@ -1190,8 +1220,8 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         catch (Exception ex)
         {
             global::Android.Util.Log.Error("VpnRouter.QrScan",
-                $"HandleQrScanResult failed: {ex.GetType().Name}: {ex.Message}");
-            cb?.Invoke(false, $"decode_error:{ex.Message}");
+                $"HandleQrScanResult failed: {ex.GetType().Name}");
+            cb?.Invoke(false, "decode_error");
         }
     }
 
@@ -1451,9 +1481,8 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             .PutExtra("server_switch", AndroidStorage.IsServerSwitch(command))
             .PutExtra(AndroidStorage.KeySuperStrictMode, AndroidStorage.GetSuperStrictMode())
             .PutExtra(ExtraProbeManagedDnstt, probeManagedDnstt)
-            .PutExtra(AndroidStorage.UiCommandKey, command)
-            .PutExtra(ExtraNotifText, Localization.NotifTunnelActive)
-            .PutExtra(ExtraNotifDisconnect, Localization.NotifDisconnect);
+            .PutExtra(AndroidStorage.UiCommandKey, command);
+        SetNotificationLabels(intent);
         if (verifiedNetwork is { } verified) intent.PutExtra(ExtraVerifiedNetwork, verified.Handle);
 
         try

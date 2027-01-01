@@ -1,6 +1,8 @@
 #nullable enable
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using VPNRouter.App.ViewModels;
 
@@ -12,6 +14,12 @@ public partial class SetupWizardWindow : Window
     {
         InitializeComponent();
         _ = new WindowWorkArea(this);
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Escape || DataContext is SetupWizardViewModel { IsBusy: true }) return;
+            e.Handled = true;
+            Close();
+        }, RoutingStrategies.Tunnel);
     }
 
     public SetupWizardWindow(SetupWizardViewModel viewModel) : this()
@@ -28,7 +36,9 @@ public partial class SetupWizardWindow : Window
 
     private void OnStepChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(SetupWizardViewModel.CurrentStep)) return;
+        if (e.PropertyName != nameof(SetupWizardViewModel.CurrentStep) &&
+            !(e.PropertyName == nameof(SetupWizardViewModel.OperationFailed) &&
+              sender is SetupWizardViewModel { OperationFailed: true })) return;
         Dispatcher.UIThread.Post(() =>
         {
             if (IsVisible) WizardScroll.Offset = default;

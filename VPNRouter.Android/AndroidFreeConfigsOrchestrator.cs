@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Serilog;
 using VPNRouter.Core.Services.FreeConfigs;
+using Strings = VPNRouter.Core.Localization.Strings;
+using VPNRouter.Core.Services;
 
 namespace VPNRouter.Android;
 
@@ -40,25 +42,28 @@ internal sealed class AndroidFreeConfigsOrchestrator
     public event Action<string>? OnStatus;
     public event Action<int, int>? OnProgress;
     public event Action<FreeConfigEntry>? OnFound;
-    public event Action<int>? OnFinished;
-    public event Action<string>? OnFailed;
+    public bool ReadFailed { get; private set; }
 
-    public event Action<FreeConfigEntry>? OnEntryUpgraded;
-
-    public Task EnsureCacheLoadedAsync() => _loadSaved ??= LoadSavedAsync();
+    public Task EnsureCacheLoadedAsync()
+    {
+        if (ReadFailed && _loadSaved?.IsCompleted == true) _loadSaved = null;
+        return _loadSaved ??= LoadSavedAsync();
+    }
 
     private async Task LoadSavedAsync()
     {
         try
         {
-            var file = await _cache.LoadAsync();
+            var result = await Task.Run(_cache.ReadCache);
+            ReadFailed = result.Reason is not (RecoveryReason.NotFound or RecoveryReason.Success);
             var now = DateTime.UtcNow;
-            _saved = file.Configs.Where(c => FreeConfigKeepPolicy.ShouldRetainInSavedList(c, now)).ToList();
+            _saved = (result.Value?.Configs ?? []).Where(c => FreeConfigKeepPolicy.ShouldRetainInSavedList(c, now)).ToList();
             _logger.Information("[Android.FreeConfigs] cache loaded: {n} saved entries", _saved.Count);
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "[Android.FreeConfigs] cache load failed");
+            ReadFailed = true;
+            _logger.Warning("[Android.FreeConfigs] cache load failed ({Type})", ex.GetType().Name);
         }
     }
 
@@ -69,14 +74,21 @@ internal sealed class AndroidFreeConfigsOrchestrator
         int batchSize = 200)
     {
         if (IsBusy) return;
-        _cts = new CancellationTokenSource();
-        var ct = _cts.Token;
+        using var run = new CancellationTokenSource();
+        _cts = run;
+        var ct = run.Token;
         var verifiedThisRun = new List<FreeConfigEntry>();
+        bool KeepResults() => AndroidPublicServers.TryKeep(_saved, verifiedThisRun, SaveSaved);
 
         try
         {
             await EnsureCacheLoadedAsync();
             ct.ThrowIfCancellationRequested();
+            if (ReadFailed)
+            {
+                OnStatus?.Invoke(Strings.AndroidPublicSavedUnavailable);
+                return;
+            }
             OnStatus?.Invoke(Localization.FcStatusFetchingPool);
 
             List<FreeConfigEntry>? pool = null;
@@ -90,10 +102,10 @@ internal sealed class AndroidFreeConfigsOrchestrator
                 _logger.Warning(ex, "[Android.FreeConfigs] pool fetch failed");
             }
 
+            ct.ThrowIfCancellationRequested();
             if (pool == null || pool.Count == 0)
             {
                 OnStatus?.Invoke(Localization.FcStatusPoolEmpty);
-                OnFinished?.Invoke(0);
                 return;
             }
 
@@ -117,14 +129,17 @@ internal sealed class AndroidFreeConfigsOrchestrator
             var foundHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             var processed = 0;
+            var tested = 0;
             for (int i = 0; i < queue.Count; i += batchSize)
             {
-                if (ct.IsCancellationRequested) break;
+                ct.ThrowIfCancellationRequested();
                 if (verifiedThisRun.Count >= target) break;
 
                 var slice = queue.Skip(i).Take(batchSize).ToList();
+                bool receivingProgress = true;
                 var batchProgress = new Progress<(int done, int total)>(p =>
                 {
+                    if (!receivingProgress || ct.IsCancellationRequested || !ReferenceEquals(_cts, run)) return;
                     OnStatus?.Invoke(string.Format(Localization.FcStatusTesting,
                         verifiedThisRun.Count, target,
                         processed + p.done, queue.Count));
@@ -142,7 +157,10 @@ internal sealed class AndroidFreeConfigsOrchestrator
                     continue;
                 }
 
+                finally { receivingProgress = false; }
+                ct.ThrowIfCancellationRequested();
                 processed += slice.Count;
+                tested += slice.Count;
 
                 var candidates = slice
                     .Where(c => c.Status == FreeConfigStatus.Ok &&
@@ -153,11 +171,8 @@ internal sealed class AndroidFreeConfigsOrchestrator
                     .ToList();
 
                 foreach (var cand in candidates)
-                    OnFound?.Invoke(cand);
-
-                foreach (var cand in candidates)
                 {
-                    if (ct.IsCancellationRequested) break;
+                    ct.ThrowIfCancellationRequested();
                     if (verifiedThisRun.Count >= target) break;
                     if (foundHosts.Contains(cand.Host)) continue;
 
@@ -173,12 +188,12 @@ internal sealed class AndroidFreeConfigsOrchestrator
                         _logger.Warning("[Android.FreeConfigs] Verification failed ({Type})", ex.GetType().Name);
                     }
 
-                    if (cand.Status == FreeConfigStatus.Verified)
+                    ct.ThrowIfCancellationRequested();
+                    if (AndroidPublicServers.CanConnect(cand))
                     {
                         foundHosts.Add(cand.Host);
                         verifiedThisRun.Add(cand);
-                        UpsertSaved(cand);
-                        OnEntryUpgraded?.Invoke(cand);
+                        OnFound?.Invoke(cand);
                         OnProgress?.Invoke(verifiedThisRun.Count, target);
                         OnStatus?.Invoke(string.Format(Localization.FcStatusFound,
                             verifiedThisRun.Count, target));
@@ -186,35 +201,29 @@ internal sealed class AndroidFreeConfigsOrchestrator
                 }
             }
 
+            ct.ThrowIfCancellationRequested();
             _logger.Information("[Android.FreeConfigs] find complete: {n}/{target} verified",
                 verifiedThisRun.Count, target);
 
-            SaveSaved();
-
-            OnStatus?.Invoke(verifiedThisRun.Count >= target
-                ? string.Format(Localization.FcStatusDoneOk, verifiedThisRun.Count)
-                : string.Format(Localization.FcStatusDoneExhausted,
-                    verifiedThisRun.Count, target));
-            OnFinished?.Invoke(verifiedThisRun.Count);
+            var count = verifiedThisRun.Count;
+            OnStatus?.Invoke(!KeepResults() ? Strings.AndroidPublicNotSaved :
+                tested == 0 ? Strings.FcNoCandidates :
+                count == 0 ? Strings.FcNoMatches(tested) :
+                count >= target ? string.Format(Localization.FcStatusDoneOk, count) :
+                    string.Format(Localization.FcStatusDoneExhausted, count, target));
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            SaveSaved();
-
-            OnStatus?.Invoke(Localization.FcStatusCancelled);
-            OnFinished?.Invoke(verifiedThisRun.Count);
+            OnStatus?.Invoke(!KeepResults() ? Strings.AndroidPublicNotSaved :
+                string.Format(Strings.AndroidPublicCancelled, verifiedThisRun.Count));
         }
         catch (Exception ex)
         {
-            _logger.Warning(ex, "[Android.FreeConfigs] FindAsync failed");
-            OnStatus?.Invoke(Localization.FcStatusFailed(ex.Message));
-            OnFailed?.Invoke(ex.Message);
+            _logger.Warning("[Android.FreeConfigs] FindAsync failed ({Type})", ex.GetType().Name);
+            OnStatus?.Invoke(!KeepResults()
+                ? Strings.AndroidPublicNotSaved : Strings.AndroidPublicCheckFailed);
         }
-        finally
-        {
-            _cts?.Dispose();
-            _cts = null;
-        }
+        finally { _cts = null; }
     }
 
     public async Task RecheckSavedAsync(FreeConfigEntry entry)
@@ -230,20 +239,22 @@ internal sealed class AndroidFreeConfigsOrchestrator
             await _deepVerifier.VerifyOneAsync(entry, operation.Token);
             operation.Token.ThrowIfCancellationRequested();
             FreeConfigFreshness.MergeRecheckResult(entry, prior, DateTime.UtcNow);
-            SaveSaved();
-            var passed = entry.Status == FreeConfigStatus.Verified;
             OnProgress?.Invoke(1, 1);
-            OnStatus?.Invoke(Localization.FcStatusRecheckAllDone(passed ? 1 : 0, passed ? 0 : 1));
+            OnStatus?.Invoke(!SaveSaved(_saved) ? Strings.AndroidPublicCheckNotSaved :
+                AndroidPublicServers.CanConnect(entry) ? Strings.AndroidPublicUpdated : Strings.AndroidPublicNoReply);
         }
         catch (OperationCanceledException) when (operation.IsCancellationRequested)
         {
             FreeConfigFreshness.RestorePriorState(entry, prior);
-            OnStatus?.Invoke(Localization.FcStatusCancelled);
+            OnStatus?.Invoke(Strings.AndroidPublicTestCancel);
         }
-        finally
+        catch (Exception ex)
         {
-            _cts = null;
+            FreeConfigFreshness.RestorePriorState(entry, prior);
+            OnStatus?.Invoke(Strings.AndroidPublicCheckFailed);
+            _logger.Warning("[Android.FreeConfigs] recheck failed ({Type})", ex.GetType().Name);
         }
+        finally { _cts = null; }
     }
 
     public void Cancel()
@@ -252,36 +263,12 @@ internal sealed class AndroidFreeConfigsOrchestrator
         catch { }
     }
 
-    public void RemoveSaved(FreeConfigEntry entry)
-    {
-        if (IsBusy || !_saved.Remove(entry)) return;
-        SaveSaved();
-    }
+    public bool TryRemoveSaved(IReadOnlyList<FreeConfigEntry> expected, FreeConfigEntry? entry) =>
+        !IsBusy && !ReadFailed && AndroidPublicServers.TryRemove(_saved, expected, entry, SaveSaved);
 
-    public void ClearSaved()
+    private bool SaveSaved(List<FreeConfigEntry> entries) => _cache.TrySave(new FreeConfigCache.CacheFile
     {
-        if (IsBusy || _saved.Count == 0) return;
-        _saved.Clear();
-        SaveSaved();
-    }
-
-    private void SaveSaved() => _cache.Save(new FreeConfigCache.CacheFile
-    {
-        Configs = _saved,
+        Configs = entries,
         LastAggregatedAt = DateTime.UtcNow,
     });
-
-    private void UpsertSaved(FreeConfigEntry entry)
-    {
-        if (entry == null || string.IsNullOrEmpty(entry.Id)) return;
-        for (int i = 0; i < _saved.Count; i++)
-        {
-            if (string.Equals(_saved[i].Id, entry.Id, StringComparison.OrdinalIgnoreCase))
-            {
-                _saved[i] = entry;
-                return;
-            }
-        }
-        _saved.Add(entry);
-    }
 }

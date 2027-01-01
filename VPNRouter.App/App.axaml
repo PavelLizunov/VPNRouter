@@ -26,6 +26,7 @@
                 <ColorPaletteResources x:Key="Dark" Accent="#FF38BDF8"/>
             </FluentTheme.Palettes>
         </FluentTheme>
+        <StyleInclude Source="avares://VPNRouter.App/Styles/FormControls.axaml"/>
         <StyleInclude Source="avares://VPNRouter.App/Styles/Lists.axaml"/>
         <StyleInclude Source="avares://VPNRouter.App/Styles/HomeKit.axaml"/>
 
@@ -70,7 +71,7 @@
         </Style>
         <Style Selector="Button.danger-soft:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.danger-soft:pressed /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource DangerBorderBrush}"/>
-            <Setter Property="Foreground" Value="{DynamicResource DangerFgBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource PillDangerFgBrush}"/>
         </Style>
 
         <Style Selector="Button.solid:pointerover /template/ ContentPresenter#PART_ContentPresenter">
@@ -105,7 +106,8 @@
             <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}"/>
         </Style>
-        <Style Selector="Button.outline:disabled /template/ ContentPresenter#PART_ContentPresenter,
+        <Style Selector="Button.solid:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                         Button.outline:disabled /template/ ContentPresenter#PART_ContentPresenter,
                          ToggleButton.outline:disabled /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource SurfaceSunkenBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
@@ -159,12 +161,6 @@
             <Setter Property="FontSize" Value="11"/>
         </Style>
 
-        <!-- Fluent draws the placeholder in the text colour at half opacity, which is too faint on both themes: use the muted token. -->
-        <Style Selector="TextBox /template/ TextBlock#PART_Watermark">
-            <Setter Property="Opacity" Value="1"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
-        </Style>
-
         <Style Selector="Border.disclosure-pill">
             <Setter Property="Padding" Value="10,4,8,4"/>
             <Setter Property="CornerRadius" Value="{StaticResource RadiusSm}"/>
@@ -183,11 +179,6 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}"/>
             <Setter Property="RenderTransform" Value="rotate(0deg)"/>
-            <Setter Property="Transitions">
-                <Transitions>
-                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18"/>
-                </Transitions>
-            </Setter>
         </Style>
         <Style Selector="icons|Pictogram.disclosure.open">
             <Setter Property="RenderTransform" Value="rotate(180deg)"/>

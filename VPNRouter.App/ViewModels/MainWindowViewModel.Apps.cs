@@ -13,6 +13,7 @@ public partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(IsFullTunnel))]
     [NotifyPropertyChangedFor(nameof(IsTrueSplitStatusVisible))]
     [NotifyPropertyChangedFor(nameof(IsTrueSplitRetryVisible))]
+    [NotifyPropertyChangedFor(nameof(DnsPreferenceSummary))]
     private bool _isSplitTunnel = true;
 
     public bool IsFullTunnel
@@ -29,9 +30,11 @@ public partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(IsRoutingAppsModeInclude))]
     [NotifyPropertyChangedFor(nameof(IsRoutingAppsModeExclude))]
     [NotifyPropertyChangedFor(nameof(L_CurrentAppsModeHint))]
+    [NotifyPropertyChangedFor(nameof(SplitDirectionHint))]
     [NotifyPropertyChangedFor(nameof(IsTrueSplitStatusVisible))]
     [NotifyPropertyChangedFor(nameof(IsTrueSplitRetryVisible))]
     private string _routingAppsMode = "include";
+    public string SplitDirectionHint => Core.Localization.Strings.SplitDirection(IsRoutingAppsModeExclude);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsAppsListEditorInclude))]

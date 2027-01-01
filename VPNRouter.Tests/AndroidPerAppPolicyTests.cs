@@ -1,4 +1,5 @@
 using System.Text.Json;
+using VPNRouter.Android;
 using VPNRouter.Core.Localization;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
@@ -8,6 +9,45 @@ namespace VPNRouter.Tests;
 [Trait("Category", "Unit")]
 public sealed class AndroidPerAppPolicyTests
 {
+    [Fact]
+    public void CategoryChangeIsSeparateFromRoutingAndOnlyTargetsTheDisplayedVersion()
+    {
+        var saved = AndroidPickerCategories.Add([], " Tools ")!;
+        var target = Assert.Single(saved);
+        Assert.Equal("Tools", target.Name);
+        Assert.Null(AndroidPickerCategories.Add(saved, "tools"));
+        Assert.Null(AndroidPickerCategories.Add(saved, "CUSTOM"));
+        var next = AndroidPickerCategories.Change(saved, target, "org.example.reader", true)!;
+        Assert.Empty(target.Apps);
+        Assert.Equal("org.example.reader", Assert.Single(Assert.Single(next).Apps));
+        Assert.False(AndroidPickerCategories.Same(saved, next));
+        Assert.True(AndroidPickerCategories.Same(saved, [new() { Name = "Tools" }]));
+        Assert.Null(AndroidPickerCategories.Change(next, target));
+        Assert.Null(AndroidPickerCategories.Change([target, new() { Name = "TOOLS" }], target));
+        Assert.Empty(AndroidPickerCategories.Change(next, next[0])!);
+        Assert.Single(next);
+    }
+
+    [Fact]
+    public void DraftCanResumeOnlyOverTheSamePersistedPackagesModeAndImport()
+    {
+        var draft = new AndroidAppPickerDraft("include", "include", ["a", "b"], "original");
+        Assert.True(draft.CompleteScan(draft.BeginScan()));
+        draft.SelectMode("exclude");
+        draft.SetChecked("b", false, (_, _) => throw new InvalidOperationException());
+        Assert.True(draft.HasEdits);
+        Assert.True(draft.MatchesSaved("include", ["b", "a"], "original"));
+        Assert.False(draft.MatchesSaved("include", ["b", "a"], "replacement"));
+        Assert.False(draft.MatchesSaved("exclude", ["b", "a"], "original"));
+        Assert.False(draft.MatchesSaved("include", ["a"], "original"));
+        draft.Confirm((_, _) => false);
+        Assert.True(draft.HasEdits);
+        draft.Confirm((_, _) => true);
+        Assert.False(draft.HasEdits);
+        Assert.True(draft.MatchesSaved("exclude", ["a"], "original"));
+        Assert.False(draft.MatchesSaved("include", ["a", "b"], "original"));
+    }
+
     [Fact]
     public void Draft_DoesNotPublishMixedRulesDuringReloadModeChangesOrFailedSave()
     {

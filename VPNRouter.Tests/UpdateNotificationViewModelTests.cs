@@ -145,8 +145,16 @@ public sealed class UpdateNotificationViewModelTests
             Assert.True(vm.IsVisible);
             Assert.True(vm.IsRollbackConfirmationVisible);
 
+            store.FailSaves = true;
+            main.ReceivePrereleases = false;
+            Assert.True(main.ReceivePrereleases);
+            Assert.True(store.Load(AppPaths.ConfigYamlPath).Update.IsExperimental);
+            Assert.True(vm.IsRollbackConfirmationVisible);
+            Assert.NotEmpty(main.NetworkOptionError);
+            store.FailSaves = false;
             main.ReceivePrereleases = false;
 
+            Assert.Empty(main.NetworkOptionError);
             Assert.True(initial.Update.IsExperimental);
             Assert.False(store.Load(AppPaths.ConfigYamlPath).Update.IsExperimental);
             Assert.False(vm.IsVisible);

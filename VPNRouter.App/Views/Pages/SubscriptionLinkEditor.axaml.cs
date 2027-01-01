@@ -25,6 +25,8 @@ public partial class SubscriptionLinkEditor : UserControl
     private bool _hasLinkDraft;
     private bool _savingLink;
     private int _linkDraftRevision;
+    private string? _draftSourceName;
+    internal event Action<bool>? EditingChanged;
 
     public SubscriptionLinkEditor()
     {
@@ -36,6 +38,15 @@ public partial class SubscriptionLinkEditor : UserControl
         _linkProgress = this.FindControl<TextBlock>("SimpleLinkProgress")!;
         _linkNotice = this.FindControl<TextBlock>("SimpleLinkNotice")!;
         _saveLink = this.FindControl<Button>("SimpleSaveLink")!;
+        _linkButton.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == ToggleButton.IsCheckedProperty)
+                EditingChanged?.Invoke(_linkButton.IsChecked == true && IsVisible);
+        };
+        PropertyChanged += (_, change) =>
+        {
+            if (change.Property == IsVisibleProperty && !IsVisible) _linkButton.IsChecked = false;
+        };
         _linkEditor.AddHandler(InputElement.KeyDownEvent, OnLinkEditorKeyDown, RoutingStrategies.Tunnel);
         _linkInput.TextChanged += (_, _) =>
         {
@@ -59,6 +70,7 @@ public partial class SubscriptionLinkEditor : UserControl
         {
             _linkDraftRevision++;
             _hasLinkDraft = false;
+            _draftSourceName = null;
             _linkButton.IsChecked = false;
             _linkInput.Text = string.Empty;
             _linkNotice.Text = string.Empty;
@@ -83,6 +95,9 @@ public partial class SubscriptionLinkEditor : UserControl
         this.FindControl<Button>("SimpleCancelLink")!.Content = Strings.CommonCancel;
         _saveLink.Content = Strings.SmpSaveLink;
         _linkProgress.Text = Strings.SmpLinkSaving;
+        this.FindControl<TextBlock>("LinkSourceLabel")!.Text = _draftSourceName == null
+            ? Strings.SmpInputLabel : $"{Strings.SmpInputLabel} · {_draftSourceName}";
+        this.FindControl<TextBlock>("LinkDestinationHint")!.Text = Strings.SmpLinkDestination;
     }
 
     private void SetActionLabel(Button button, string labelName, string label)
@@ -99,6 +114,10 @@ public partial class SubscriptionLinkEditor : UserControl
         if (!_hasLinkDraft)
         {
             _linkInput.Text = _viewModel?.SimpleSavedLink ?? string.Empty;
+            var source = _viewModel?.Subscriptions.FirstOrDefault(row =>
+                row.Enabled && !string.IsNullOrEmpty(row.Url) && row.Url == _linkInput.Text);
+            _draftSourceName = source?.DisplayName is { Length: > 0 } name ? name : null;
+            RefreshLabels();
             _hasLinkDraft = true;
         }
         _linkInput.Focus();
@@ -108,6 +127,8 @@ public partial class SubscriptionLinkEditor : UserControl
     {
         _linkDraftRevision++;
         _linkInput.Text = input;
+        _draftSourceName = null;
+        RefreshLabels();
         _linkError.Text = _linkNotice.Text = string.Empty;
         _hasLinkDraft = true;
         _linkButton.IsChecked = true;

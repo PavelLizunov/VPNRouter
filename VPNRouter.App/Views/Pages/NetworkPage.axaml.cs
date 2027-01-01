@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.LogicalTree;
 using VPNRouter.App.ViewModels;
 
@@ -13,8 +14,30 @@ public partial class NetworkPage : UserControl
     public NetworkPage()
     {
         InitializeComponent();
+        RuleTextEditor.AddHandler(ScrollViewer.ScrollChangedEvent, (_, e) =>
+        {
+            if (e.Source is ScrollViewer scroll)
+                Canvas.SetTop(RuleLineNumbers, -scroll.Offset.Y);
+        });
         SizeChanged += OnPageSizeChanged;
         AttachedToVisualTree += (_, _) => UpdateNarrowState();
+    }
+
+    private void OnMtuKey(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel vm || e.KeyModifiers != KeyModifiers.None) return;
+        if (e.Key == Key.Escape) vm.DiscardMtuDraft();
+        else if (e.Key == Key.Enter)
+        {
+            if (!vm.CommitMtuDraft()) MtuError.BringIntoView();
+        }
+        else return;
+        e.Handled = true;
+    }
+
+    private void OnMtuInputLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel { IsDisposed: false } vm) vm.CommitMtuDraft();
     }
 
     private void OnPageSizeChanged(object? sender, Avalonia.Controls.SizeChangedEventArgs e)

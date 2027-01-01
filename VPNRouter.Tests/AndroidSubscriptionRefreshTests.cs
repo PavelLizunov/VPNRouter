@@ -11,6 +11,21 @@ namespace VPNRouter.Tests;
 [Trait("Category", "Unit")]
 public class AndroidSubscriptionRefreshTests
 {
+    [Fact]
+    public void BatchRefreshDoesNotReuseAnEditedAddressOrRepeatTheOnlyRowAction()
+    {
+        var a = new SubscriptionEntry { Enabled = true, Url = "https://a.invalid/demo" };
+        var b = new SubscriptionEntry { Enabled = false, Url = "https://b.invalid/demo" };
+        var manual = new SubscriptionEntry { Enabled = true, Url = "", Name = "Manual" };
+        SubscriptionEntry[] feeds = [manual, a, b];
+        Assert.Empty(AndroidSubscriptionRefresh.BulkRefreshTargets(feeds, false));
+        b.Enabled = true;
+        Assert.Empty(AndroidSubscriptionRefresh.BulkRefreshTargets(feeds, true));
+        Assert.Equal(new[] { a, b }, AndroidSubscriptionRefresh.BulkRefreshTargets(feeds, false));
+        b.Url = " ";
+        Assert.Empty(AndroidSubscriptionRefresh.BulkRefreshTargets(feeds, false));
+    }
+
     private const string Feed = "https://fixture.invalid/feed";
     private const string ManualUri = "vless://00000000-0000-4000-8000-000000000001@manual.invalid:443?security=none#manual";
     private const string FreshUri = "vless://00000000-0000-4000-8000-000000000003@fresh.invalid:443?security=none#fresh";
@@ -667,6 +682,61 @@ public class AndroidSubscriptionRefreshTests
         Assert.Equal(AndroidSubscriptionRefresh.RowIdentity(pinned), prefs.Read(AndroidSubscriptionRefresh.SelectedFeedRow));
     }
 
+    [Fact]
+    public void BulkPasteRejectsARepeatedRouteOrAConflictWithoutPartialRows()
+    {
+        var source = new SubscriptionEntry { Name = "Manual", Servers = [VlessUriParser.Parse(ManualUri)] };
+        var first = VlessUriParser.Parse(FreshUri);
+        var duplicate = VlessUriParser.Parse(ManualUri.Replace("#manual", "#alias"));
+        Assert.Equal(AndroidQuickAdd.Error.Duplicate, AndroidQuickAdd.Append([source], source, [first, duplicate]));
+        Assert.Single(source.Servers);
+        var dependent = VlessUriParser.Parse(OldTargetUri);
+        dependent.DetourVia = "another-hop";
+        Assert.Equal(AndroidQuickAdd.Error.MissingHop, AndroidQuickAdd.Append([source], source, [first, dependent]));
+        Assert.Single(source.Servers);
+        Assert.Null(AndroidQuickAdd.Append([source], source, [first, VlessUriParser.Parse(OldTargetUri)]));
+        Assert.Equal(3, source.Servers.Count);
+        Assert.Equal(3, source.LastServerCount);
+    }
+
+    [Fact]
+    public void EditingAFeedRequiresTheSameRegistrationAndDoesNotExposeAUrlAsItsName()
+    {
+        var source = new SubscriptionEntry { Name = Feed, Url = Feed, Servers = [VlessUriParser.Parse(ManualUri)] };
+        var draft = new AndroidSubscriptionEditor(source, "first");
+        Assert.Equal(new Uri(Feed).Host, draft.Name);
+        Assert.False(draft.Changed);
+        draft.Url = "https://new.invalid/private";
+        Assert.True(draft.ChangesAddress);
+        Assert.Equal(AndroidSubscriptionEditor.Failure.Changed, draft.Save([source], "other"));
+        Assert.Equal(Feed, source.Url);
+        source.Name = "Changed in another window";
+        Assert.Equal(AndroidSubscriptionEditor.Failure.Changed, draft.Save([source], "first"));
+        source.Name = Feed;
+        Assert.Null(draft.Save([source], "first"));
+        Assert.Equal("new.invalid", source.Name);
+        Assert.False(draft.Current([source], "first"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EditedAddressCannotShadowAnExistingSourceEvenWhenDisabled(bool enabled)
+    {
+        var source = new SubscriptionEntry { Url = Feed, Name = "Working" };
+        var other = new SubscriptionEntry { Url = "https://other.invalid/private", Enabled = enabled };
+        var draft = new AndroidSubscriptionEditor(source, null) { Url = other.Url, Name = "New" };
+        Assert.Equal(enabled ? AndroidSubscriptionEditor.Failure.Duplicate : AndroidSubscriptionEditor.Failure.Disabled,
+            draft.Save([source, other], null));
+        Assert.Equal(Feed, source.Url);
+        Assert.Equal("Working", source.Name);
+        draft.Url = "file:///test";
+        Assert.Equal(AndroidSubscriptionEditor.Failure.Invalid, draft.Save([source, other], null));
+        draft.Url = source.Url;
+        Assert.Null(draft.Save([source, other], null));
+        Assert.Equal("New", source.Name);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -767,6 +837,21 @@ public class AndroidSubscriptionRefreshTests
         var selected = home.Rows.Single(row => row.Row.Server == "manual.invalid");
         prefs.Select(selected.Feed, selected.Row);
         Assert.Equal("manual.invalid", prefs.Resolve()?.Server);
+    }
+
+    [Fact]
+    public void QuickAddGeneratedNameUsesOnlyTheHostAndFollowsProviderChanges()
+    {
+        var feeds = new List<SubscriptionEntry>();
+        var item = new AndroidQuickAdd("https://fixture.invalid/path?example=abc", []);
+        Assert.Null(item.AddTo(feeds, out var saved));
+        Assert.NotNull(saved);
+        Assert.Equal("fixture.invalid", saved.Name);
+        var draft = new AndroidSubscriptionEditor(saved, "before") { Url = "https://next.invalid/new" };
+        Assert.Null(draft.Save(feeds, "before"));
+        Assert.Equal("next.invalid", saved.Name);
+        Assert.Equal(AndroidQuickAdd.Error.Invalid, new AndroidQuickAdd("not a url", []).AddTo(feeds, out _));
+        Assert.Single(feeds);
     }
 
     [Fact]

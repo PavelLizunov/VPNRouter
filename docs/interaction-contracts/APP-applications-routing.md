@@ -55,6 +55,10 @@ Resulting config polarity (the single source of truth both paths obey):
 - A visibly-removed app has **no hidden routing rule** (the r6 `89fb833` scrub).
 - Include and Exclude lists stay **independent**; switching mode never
   silently reinterprets the other list.
+- The desktop setup wizard offers all three modes. Resetting the MTU is
+  optional and off by default. Apply the requested values in one conditional
+  save. Undo restores the prior mode, list direction, profile and MTU.
+  Stale or rejected submissions must leave newer settings intact.
 - sing-box `process_name` **casing preserved** (no `ToLowerInvariant`).
 - Manual input, executable picker and shell verb share **one normalization**
   (basename; `.lnk`→target via `ShortcutResolver`).
@@ -91,6 +95,8 @@ Resulting config polarity (the single source of truth both paths obey):
 | `APP-009` | Shell remove | `case variant` | entry scrubbed without lowercasing stored name | L1 |
 | `APP-010` | Apply | `V.starting` | blocked or deferred explicitly (B2) | L3 — **gap, P2** |
 | `APP-011` | Custom-JSON | `exclude/full per mode` | polarity matches generated (G1) | L1 (done #147) + L2 sing-box check |
+| `APP-012` | Desktop wizard | Include, Exclude and Full, with custom MTU | Save only the requested values and keep both app lists | L1/L3 |
+| `APP-013` | Desktop wizard | Failed write, concurrent edit or undo | No partial change and no overwrite of a newer selection | L1/L3 |
 
 ## Phase 2 candidates (queued, post-v2.39-cut)
 

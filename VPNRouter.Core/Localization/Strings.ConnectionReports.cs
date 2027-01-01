@@ -53,4 +53,13 @@ public static partial class Strings
             : "Отправка остановлена. Не удалось сохранить выбор. Повторите отключение до перезапуска приложения."
         : enabling ? "Could not save your choice. Reports are off."
             : "Sending stopped. Could not save your choice. Try turning reports off again before restarting the app.";
+    internal static string ReportDataHeading => Ru
+        ? "Что получит ninitux.com"
+        : "What ninitux.com receives";
+    internal static string ReportIpHeading => Ru
+        ? "IP-адрес и срок хранения"
+        : "IP address and retention";
+    internal static string ReportStopHeading => Ru
+        ? "Что изменится при отключении"
+        : "What happens when you turn this off";
 }

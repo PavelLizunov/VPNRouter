@@ -237,11 +237,14 @@ public partial class MainWindowViewModel
     }
 #endif
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(LblDiscordHosts))]
+    [NotifyPropertyChangedFor(nameof(LblDiscordHosts), nameof(DiscordHostsState))]
     private bool _discordHostsInstalled = false;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LblZapretEditionBadge))]
+    [NotifyPropertyChangedFor(nameof(ToolPackageStatus))]
+    [NotifyPropertyChangedFor(nameof(LblUpdateZapret))]
     private string _zapretVersionText = "";
+    public string ToolPackageStatus => Core.Localization.Strings.ToolVersionLabel("Zapret 1", ZapretVersionText);
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsZapretMagicButtonEnabled))]
     [NotifyPropertyChangedFor(nameof(IsZapretConflictActionEnabled))]
@@ -399,12 +402,8 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void DismissZapretAvBlockToast() => ZapretAvBlockToast = string.Empty;
 
-    partial void OnAutostartZapretChanged(bool value)
-    {
-        if (_isLoadingUI) return;
-        try { SaveSettings(); }
-        catch (Exception ex) { _logger.Warning(ex, "[VM] Auto-save on AutostartZapret change failed"); }
-    }
+    partial void OnAutostartZapretChanged(bool value) => SaveSwitch(value, a => a.AutostartZapret,
+        (a, v) => a.AutostartZapret = v, () => AutostartZapret, v => AutostartZapret = v, affectsTunnel: false);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsZapretStatusSection))]
@@ -421,7 +420,7 @@ public partial class MainWindowViewModel
     public bool IsZapretAdvancedSection => SelectedZapretSectionIndex == 4;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(LblFlowsealHosts))]
+    [NotifyPropertyChangedFor(nameof(LblFlowsealHosts), nameof(FlowsealHostsState))]
     private bool _flowsealHostsInstalled;
     [ObservableProperty] private int _gameFilterModeIndex = -1;
     [ObservableProperty] private int _ipSetModeIndex;
@@ -430,9 +429,34 @@ public partial class MainWindowViewModel
     private bool _isRefreshingZapretFilters;
 #endif
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DiscordHostsState), nameof(FlowsealHostsState))]
+    private bool _hostsStatusKnown;
+
+    public string DiscordHostsState => HostsEntryState(DiscordHostsInstalled);
+    public string FlowsealHostsState => HostsEntryState(FlowsealHostsInstalled);
+
+    private string HostsEntryState(bool installed) => !HostsStatusKnown ? Strings.HostsReadFailed
+        : installed ? Strings.HostsPresent : Strings.HostsAbsent;
+
+    [RelayCommand]
+    private void RefreshHostsState()
+    {
+#if PLATFORM_WINDOWS
+        ShowHostsState(HostsManager.ReadInstallState());
+#endif
+    }
+
+    internal void ShowHostsState((bool Discord, bool Flowseal, bool Known) state)
+    {
+        DiscordHostsInstalled = state.Discord;
+        FlowsealHostsInstalled = state.Flowseal;
+        HostsStatusKnown = state.Known;
+    }
+
     public string LblFlowsealHosts => IsRussian
-        ? (FlowsealHostsInstalled ? "Убрать Flowseal hosts" : "Добавить Flowseal hosts")
-        : (FlowsealHostsInstalled ? "Remove Flowseal hosts" : "Add Flowseal hosts");
+        ? (FlowsealHostsInstalled ? "Убрать записи Flowseal" : "Добавить записи Flowseal")
+        : (FlowsealHostsInstalled ? "Remove Flowseal entries" : "Add Flowseal entries");
 
     public bool IsZapretToolSelected => SelectedToolIndex == 0;
     public bool IsZapret2ToolSelected => SelectedToolIndex == 1;
@@ -1534,17 +1558,16 @@ public partial class MainWindowViewModel
             if (FlowsealHostsInstalled)
             {
                 var (ok, msg) = VPNRouter.Core.Services.HostsManager.UninstallFlowseal(_logger);
-                FlowsealHostsInstalled = VPNRouter.Core.Services.HostsManager.IsFlowsealInstalled();
                 ZapretStatus = ok ? (IsRussian ? "Flowseal hosts удалены" : "Flowseal hosts removed") : msg;
             }
             else
             {
                 var (ok, msg) = await VPNRouter.Core.Services.HostsManager.InstallFlowsealAsync(_logger);
-                FlowsealHostsInstalled = VPNRouter.Core.Services.HostsManager.IsFlowsealInstalled();
-                ZapretStatus = ok ? msg : msg;
+                ZapretStatus = ok ? (IsRussian ? "Записи Flowseal добавлены" : "Flowseal entries added") : msg;
             }
         }
         catch (Exception ex) { ZapretStatus = $"Error: {ex.Message}"; }
+        finally { RefreshHostsState(); }
 #endif
     }
 
@@ -1636,14 +1659,12 @@ public partial class MainWindowViewModel
             if (DiscordHostsInstalled)
             {
                 var (ok, msg) = VPNRouter.Core.Services.HostsManager.Uninstall(_logger);
-                DiscordHostsInstalled = !ok || VPNRouter.Core.Services.HostsManager.IsInstalled();
                 ZapretStatus = ok ? (IsRussian ? "Discord hosts удалены" : "Discord hosts removed")
                                   : msg;
             }
             else
             {
                 var (ok, msg) = VPNRouter.Core.Services.HostsManager.Install(_logger);
-                DiscordHostsInstalled = VPNRouter.Core.Services.HostsManager.IsInstalled();
                 ZapretStatus = ok ? (IsRussian ? "Discord hosts добавлены (200 серверов)" : "Discord hosts added (200 servers)")
                                   : msg;
             }
@@ -1653,6 +1674,7 @@ public partial class MainWindowViewModel
             _logger.Error(ex, "[VM] Discord hosts toggle failed");
             ZapretStatus = $"Hosts error: {ex.Message}";
         }
+        finally { RefreshHostsState(); }
 #endif
     }
 

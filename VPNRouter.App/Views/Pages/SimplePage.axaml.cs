@@ -21,6 +21,9 @@ public partial class SimplePage : UserControl
     private readonly Button _appRules;
     private readonly Button _applyPending;
     private readonly StackPanel _hero;
+    private readonly TextBox _initialLink;
+    private readonly TextBlock _linkFeedback;
+    private int _linkRevision;
     private readonly ScrollViewer _homeScroll;
     private readonly Border _assistantEntry;
     private readonly Button _assistantLauncher;
@@ -40,12 +43,19 @@ public partial class SimplePage : UserControl
         _appRules = this.FindControl<Button>("SimpleAppRules")!;
         _applyPending = this.FindControl<Button>("SimpleApplyPending")!;
         _hero = this.FindControl<StackPanel>("SimpleHero")!;
+        _initialLink = this.FindControl<TextBox>("SimpleInitialLink")!;
+        _linkFeedback = this.FindControl<TextBlock>("InitialLinkFeedback")!;
+        _initialLink.TextChanging += (_, _) => InvalidateInitialLink();
+        var home = this.FindControl<Grid>("HomeLayout")!;
+        SizeChanged += (_, e) => home.Classes.Set("roomy", e.NewSize.Height >= 600);
         _homeScroll = this.FindControl<ScrollViewer>("SimpleContentScroll")!;
         _assistantEntry = this.FindControl<Border>("AssistantEntry")!;
         _assistantLauncher = this.FindControl<Button>("OpenAssistant")!;
         _assistantEntryLabel = this.FindControl<TextBlock>("AssistantEntryLabel")!;
         _assistantOverlay = this.FindControl<Grid>("AssistantOverlay")!;
         _assistant = this.FindControl<AssistantSetupPanel>("SetupAssistant")!;
+        _assistantOverlay.SizeChanged += (_, e) =>
+            _assistant.MaxHeight = Math.Clamp(e.NewSize.Height * 0.56, 320, 500);
         _assistant.PropertyChanged += (_, args) =>
         {
             if (args.Property == IsVisibleProperty) RefreshAssistantEntry();
@@ -89,7 +99,11 @@ public partial class SimplePage : UserControl
 
     private void Bind(MainWindowViewModel? viewModel)
     {
-        if (!ReferenceEquals(_viewModel, viewModel)) CloseAssistantSheet(restoreFocus: false);
+        if (!ReferenceEquals(_viewModel, viewModel))
+        {
+            InvalidateInitialLink();
+            CloseAssistantSheet(restoreFocus: false);
+        }
         if (_viewModel != null)
         {
             _viewModel.PropertyChanged -= OnSourceChanged;
@@ -115,7 +129,10 @@ public partial class SimplePage : UserControl
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName is nameof(MainWindowViewModel.IsSimpleMode))
+        {
+            InvalidateInitialLink();
             RefreshAssistantEntry();
+        }
 
         if (args.PropertyName is not (null or "" or nameof(MainWindowViewModel.SmpPickerVisible) or
             nameof(MainWindowViewModel.SmpHasSubscriptionServers) or
@@ -200,6 +217,60 @@ public partial class SimplePage : UserControl
     }
 
     private void AssistantScrim_PointerExited(object? sender, PointerEventArgs args) => _dismissOnScrimRelease = false;
+
+    private void InvalidateInitialLink()
+    {
+        _linkRevision++;
+        _linkFeedback.IsVisible = false;
+        _linkFeedback.Text = string.Empty;
+    }
+
+    private void PasteInitialLinkClicked(object? sender, RoutedEventArgs args)
+    {
+        _initialLink.Focus();
+        _initialLink.SelectAll();
+        try { _initialLink.Paste(); }
+        catch
+        {
+            _linkFeedback.Text = Strings.SmpPasteFailed;
+            _linkFeedback.IsVisible = true;
+        }
+    }
+
+    private async void SaveInitialLinkClicked(object? sender, RoutedEventArgs args)
+    {
+        if (_viewModel is not { IsSimpleMode: true, SmpFirstRunEditorVisible: true, SmpCanConnect: true } vm)
+            return;
+
+        var card = this.FindControl<Border>("FirstLinkCard")!;
+        if (!card.IsEffectivelyEnabled) return;
+        var progress = this.FindControl<ProgressBar>("FirstLinkProgress")!;
+        var input = _initialLink.Text ?? string.Empty;
+        var revision = _linkRevision;
+        bool Current() => revision == _linkRevision && ReferenceEquals(vm, _viewModel) &&
+                          vm.IsSimpleMode && vm.SmpFirstRunEditorVisible && input == _initialLink.Text;
+        card.IsEnabled = false;
+        progress.IsVisible = true;
+        _linkFeedback.IsVisible = false;
+        try
+        {
+            var result = await vm.SaveSimpleLinkDetailedAsync(input, Current);
+            if (Current() && result.Error is { } error)
+            {
+                _linkFeedback.Text = error;
+                _linkFeedback.IsVisible = true;
+            }
+        }
+        finally
+        {
+            progress.IsVisible = false;
+            card.IsEnabled = true;
+        }
+        if (Current() && _linkFeedback.IsVisible) _initialLink.Focus();
+        else if (ReferenceEquals(vm, _viewModel) && vm.IsSimpleMode && vm.SmpHasConfig &&
+                 TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() == null)
+            this.FindControl<Button>("ConnectSavedLink")!.Focus();
+    }
 
     private void OnHeroRingClicked(object? sender, Avalonia.Input.PointerReleasedEventArgs args)
     {

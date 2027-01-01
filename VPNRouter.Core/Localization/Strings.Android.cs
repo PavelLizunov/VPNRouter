@@ -5,7 +5,12 @@ public static partial class Strings
     internal static string AndroidProfileSaveFailed => Ru
         ? "Не удалось сохранить изменения. Повторите попытку."
         : "Could not save changes. Try again.";
-    internal static string AndroidResetTitle => Ru ? "Сброс и удаление" : "Reset and removal";
+    internal static string AndroidResetTitle => Ru
+        ? "Сбросить выбор сервера и удалить данные?"
+        : "Reset the server selection and remove data?";
+    internal static string AndroidResetAction => Ru
+        ? "Сбросить выбор и удалить данные"
+        : "Reset selection and remove data";
     internal static string AndroidDeleteList => Ru ? "Удалить список" : "Delete list";
     internal static string AndroidDeleteListConfirm => Ru
         ? "Все серверы из этого списка исчезнут с устройства. Чтобы добавить их заново, нужны исходные ссылки на серверы."
@@ -92,41 +97,33 @@ public static partial class Strings
         ? "Чтобы VPN держался даже при перезагрузке телефона, в режиме энергосбережения и при смене Wi-Fi на мобильную сеть."
         : "Keep VPN up across reboots, in battery-saver / Doze mode, and when switching Wi-Fi ↔ cellular.";
 
-    public static string ReliabilityAlwaysOnTitle => Ru
-        ? "Always-on VPN"
-        : "Always-on VPN";
+    public static string ReliabilityAlwaysOnTitle => Ru ? "Постоянный VPN" : "Always-on VPN";
 
     public static string ReliabilityAlwaysOnHint => Ru
-        ? "В системных настройках Android: VPN → шестерёнка рядом с VPNRouter → «Always-on VPN». После включения туннель поднимется сам после перезагрузки и при подключении к новой сети."
-        : "In Android Settings: VPN → gear next to VPNRouter → «Always-on VPN». Once enabled, the tunnel comes up on its own after reboot and when joining a new network.";
+        ? "Откройте настройки VPNRouter в списке VPN и включите «Постоянный VPN». Если приложения ещё нет в списке, подключитесь один раз и разрешите создание VPN."
+        : "Open the VPNRouter entry in VPN settings and enable Always-on VPN. If the entry is missing, connect once and allow the VPN request.";
 
     public static string ReliabilityAlwaysOnButton => Ru
         ? "Открыть настройки VPN"
         : "Open VPN settings";
 
-    public static string ReliabilityBatteryOptTitle => Ru
-        ? "Энергосбережение"
-        : "Battery optimization";
+    public static string ReliabilityBatteryOptTitle => Ru ? "Работа в фоне" : "Background activity";
 
     public static string ReliabilityBatteryOptStatusExempt => Ru
-        ? "VPNRouter исключён из энергосбережения"
-        : "VPNRouter is excluded from battery optimization";
+        ? "VPNRouter исключён из оптимизации батареи."
+        : "VPNRouter is exempt from battery optimization.";
 
     public static string ReliabilityBatteryOptStatusOptimized => Ru
-        ? "VPNRouter в обычном энергосбережении — Android может прибить туннель в Doze"
-        : "VPNRouter is under standard battery optimization — Android may kill the tunnel in Doze";
+        ? "Android может ограничивать VPNRouter при выключенном экране."
+        : "Android may restrict VPNRouter while the screen is off.";
 
     public static string ReliabilityBatteryOptHint => Ru
-        ? "Android в Doze (экран выключен 30+ минут) урезает CPU фоновым процессам. Если VPNRouter не исключён, sing-box может застрять между ретрансляциями и потерять трафик."
-        : "Android Doze (screen-off for 30+ min) throttles background CPU. Without an exclusion, sing-box can stall between retransmissions and drop packets.";
+        ? "Если соединение обрывается при выключенном экране, разрешите работу в фоне. Это может увеличить расход заряда. Разрешение можно изменить в настройках батареи."
+        : "If the connection drops when the screen is off, allow background activity. This can use more battery. You can change it later in battery settings.";
 
-    public static string ReliabilityBatteryOptButtonGrant => Ru
-        ? "Запросить исключение"
-        : "Request exclusion";
+    public static string ReliabilityBatteryOptButtonGrant => Ru ? "Разрешить работу в фоне" : "Allow background activity";
 
-    public static string ReliabilityBatteryOptButtonOpen => Ru
-        ? "Открыть настройки энергосбережения"
-        : "Open battery settings";
+    public static string ReliabilityBatteryOptButtonOpen => Ru ? "Настройки батареи" : "Battery settings";
 
     public static string AlwaysOnNudgeTitle => Ru
         ? "Включить kill-switch?"
@@ -137,13 +134,11 @@ public static partial class Strings
     public static string AlwaysOnNudgeOpen => Ru ? "Открыть настройки VPN" : "Open VPN settings";
     public static string AlwaysOnNudgeLater => Ru ? "Позже" : "Not now";
 
-    public static string ReliabilityAutoReconnectTitle => Ru
-        ? "Авто-переподключение при смене сети"
-        : "Auto-reconnect on network change";
+    public static string ReliabilityAutoReconnectTitle => Ru ? "Восстанавливать VPN при смене сети" : "Reconnect on network changes";
 
     public static string ReliabilityAutoReconnectHint => Ru
-        ? "При переключении Wi-Fi ↔ мобильная sing-box сам пересвяжет upstream-сокеты с новым интерфейсом. Отключите только если подозреваете конфликт с внутренним монитором интерфейсов libbox."
-        : "On Wi-Fi ↔ cellular handoff, sing-box re-binds upstream sockets to the new interface. Disable only if you suspect a conflict with libbox's own interface monitor.";
+        ? "При переходе с Wi-Fi на мобильную сеть или обратно VPNRouter попробует восстановить соединение."
+        : "VPNRouter will try to reconnect when switching between Wi-Fi and mobile data.";
 
     public static string ExternalControlTitle => Ru
         ? "Разрешить внешнее управление (Tasker, виджеты)"
@@ -153,10 +148,10 @@ public static partial class Strings
         : "Lets other apps start/stop the VPN via broadcast (EXT_START / EXT_STOP / EXT_TOGGLE). Off by default. Enable only if you trust your automation — while on, any app can control the tunnel.";
 
     public static string BlockOnVpnFailHint => Ru
-        ? "Android не блокирует трафик при падении VPN сам. Включите VPNRouter как «Always-on VPN» и «Блокировать соединения без VPN» (Lockdown) в системных настройках VPN."
-        : "Android does not block traffic when the VPN drops on its own. Set VPNRouter as Always-on VPN and enable \"Block connections without VPN\" (Lockdown) in system VPN settings.";
+        ? "Чтобы при обрыве VPN остановить передачу данных, включите в Android «Постоянный VPN» и «Блокировать подключения без VPN». При этом приложения, исключённые из VPN, могут остаться без сети."
+        : "To stop traffic if the VPN drops, turn on Always-on VPN and Block connections without VPN in Android. Apps excluded from VPN may lose network access.";
 
-    public static string DnsStrategyHeader => Ru ? "DNS-стратегия" : "DNS strategy";
+    public static string DnsStrategyHeader => Ru ? "Выбор адресов DNS" : "DNS address selection";
 
     public static string DnsStrategyIpv4Only => Ru ? "Только IPv4" : "IPv4 only";
 
@@ -165,8 +160,8 @@ public static partial class Strings
     public static string DnsStrategyPreferIpv6 => Ru ? "Предпочитать IPv6" : "Prefer IPv6";
 
     public static string DnsStrategyHint => Ru
-        ? "IPv4-only защищает от IPv6-утечек, если у провайдера или Wi-Fi включён IPv6, а у VPN-сервера — нет."
-        : "IPv4-only protects against IPv6 leaks when the carrier/Wi-Fi advertises IPv6 but the VPN server doesn't.";
+        ? "«Только IPv4» запрашивает адреса IPv4. Если выбрать предпочтительную версию, VPNRouter сможет использовать и IPv4, и IPv6 в зависимости от доступности сети."
+        : "IPv4 only requests IPv4 addresses. Choosing a preference lets VPNRouter use both IPv4 and IPv6, depending on network availability.";
 
     public static string UpdateChannelHeader => Ru ? "Канал обновлений" : "Update channel";
 
@@ -375,9 +370,9 @@ public static partial class Strings
 
     public static string AdvServersDeepVerify => Ru ? "Глубокая проверка" : "Deep verify";
 
-    public static string AdvServersRemove => Ru ? "Удалить" : "Remove";
+    public static string AdvServersRemove => Ru ? "Удалить сервер…" : "Remove server…";
 
-    public static string AdvServersAddServers => Ru ? "+ Добавить" : "+ Add Server(s)";
+    public static string AdvServersAddServers => Ru ? "Добавить" : "Add servers";
 
     public static string AdvSubscribeRefreshAll => Ru ? "Обновить все" : "Refresh all";
 
@@ -388,8 +383,8 @@ public static partial class Strings
     public static string AdvSubscribeUrlLabel => Ru ? "URL подписки" : "Subscription URL";
 
     public static string AdvServersCustomJsonExplainer => Ru
-        ? "Вставьте конфигурацию sing-box в формате JSON. VPNRouter добавит правила маршрутизации автоматически."
-        : "Paste a sing-box configuration in JSON format. VPNRouter will add the routing rules automatically.";
+        ? "Вставьте JSON для sing-box. При сохранении VPNRouter выберет этот профиль и добавит правила маршрутизации при подключении."
+        : "Paste a sing-box JSON profile. Saving selects it for the next connection. VPNRouter adds the routing rules when it connects.";
 
     public static string AdvServersDeepVerifyAndroidNote => Ru
         ? "На Android Deep verify эквивалентен расширенному TCP+TLS пробу — отдельный sing-box процесс из приложения недоступен."
@@ -409,8 +404,8 @@ public static partial class Strings
         : "Custom routing rules (domain → action) aren't wired into the Android tunnel yet. For now use the Apps tab to choose which apps go through VPN.";
 
     public static string AdvSettingsAutostartAndroidIntro => Ru
-        ? "На Android системного аналога Windows-службы нет. Чтобы VPN поднимался после перезагрузки и при смене сети — включите «Always-on VPN» в системных настройках Android (кнопка ниже)."
-        : "Android has no system-level equivalent of the Windows service. To bring the VPN up after reboot and network change, enable «Always-on VPN» in Android system settings (button below).";
+        ? "Чтобы Android запускал VPN после перезагрузки, включите его в системных настройках."
+        : "Use Android’s VPN settings to start the VPN automatically after a restart.";
 
     public static string AdvToolsSubTabZapret => Ru ? "Zapret" : "Zapret";
     public static string AdvToolsSubTabTelegram => Ru ? "Telegram-прокси" : "Telegram proxy";
@@ -480,4 +475,449 @@ public static partial class Strings
     public static string FcConnectNeedsVerifyTouch => Ru
         ? "Дождитесь, пока конфиг пройдёт проверку, и подключайтесь."
         : "Wait until the config is verified, then connect.";
+
+    internal static string AndroidHomeSourceHint => Ru
+        ? "Вставьте ссылку или отсканируйте QR-код."
+        : "Paste a link or scan a QR code.";
+    internal static string AndroidHomeSelectApps => Ru
+        ? "Выбрать приложения"
+        : "Choose apps";
+    internal static string AndroidHomeStrictSummary => Ru
+        ? "В суперстрогом режиме сохранённый выбор приложений временно не действует."
+        : "Super-strict mode temporarily overrides your saved app selection.";
+    internal static string AndroidHomeScanSource => Ru
+        ? "Сканировать QR-код сервера или подписки"
+        : "Scan a server or subscription QR code";
+    internal static string AndroidQuickAddSave => Ru
+        ? "Сохранить"
+        : "Save";
+    internal static string AndroidQuickAddPaste => Ru
+        ? "Вставить"
+        : "Paste";
+    internal static string AndroidQuickAddEmptyClipboard => Ru
+        ? "В буфере обмена нет текста. Скопируйте ссылку и попробуйте снова."
+        : "No text on the clipboard. Copy a link and try again.";
+    internal static string AndroidQuickAddInvalid => Ru
+        ? "Нужна ссылка на сервер или подписку."
+        : "Enter a server or subscription link.";
+    internal static string AndroidVpnPermissionCancelled => Ru
+        ? "Нет разрешения на VPN. Повторите подключение и подтвердите запрос Android."
+        : "VPN permission was not granted. Connect again and approve the Android prompt.";
+    internal static string AndroidVpnPermissionKept => Ru
+        ? "Запрос отменён."
+        : "Request cancelled.";
+
+    internal static string AndroidLogHeading => Ru
+        ? "Журнал подключения"
+        : "Connection log";
+    internal static string AndroidReloadLog => Ru
+        ? "Обновить журнал"
+        : "Refresh log";
+    internal static string AndroidShowDiagnostics => Ru
+        ? "Технические подробности"
+        : "Technical details";
+    internal static string AndroidHideDiagnostics => Ru
+        ? "Скрыть подробности"
+        : "Hide details";
+    internal static string AndroidChecksScope => Ru
+        ? "Проверены файлы и компоненты приложения. Прохождение трафика через VPN здесь не проверяется."
+        : "These checks cover app files and components. They do not verify traffic through the VPN.";
+    internal static string AndroidCheckRawMissing => Ru
+        ? "Не удалось сохранить копию отчёта. Подробности доступны до закрытия окна."
+        : "Could not save a copy. Details are available until you close this screen.";
+    internal static string AndroidShareUnavailable => Ru
+        ? "Архив сохранён. Не удалось открыть меню отправки Android."
+        : "The archive was saved. Could not open Android’s share menu.";
+    internal static string AndroidRestartFailed => Ru
+        ? "Не удалось перезапустить приложение."
+        : "Could not restart the app.";
+    internal static string AndroidHealthUnknown => Ru
+        ? "См. технические подробности."
+        : "See technical details.";
+
+    internal static string AndroidDiscardJson => Ru
+        ? "Отменить правки"
+        : "Discard edits";
+    internal static string AndroidClearJson => Ru
+        ? "Очистить черновик"
+        : "Clear draft";
+    internal static string AndroidRemoveJson => Ru
+        ? "Удалить профиль"
+        : "Delete profile";
+    internal static string AndroidDiscardJsonWarning => Ru
+        ? "Несохранённые изменения пропадут. Сохранённый профиль останется на устройстве."
+        : "Unsaved changes will be lost. The saved profile will remain on this device.";
+    internal static string AndroidClearJsonWarning => Ru
+        ? "Черновик JSON исчезнет из редактора."
+        : "The JSON draft will be removed from the editor.";
+    internal static string AndroidDeleteJsonWarning => Ru
+        ? "Сохранённый профиль JSON исчезнет с устройства. Чтобы вернуть его, понадобится исходный JSON."
+        : "The saved JSON profile will be deleted from this device. You will need the original JSON to restore it.";
+    internal static string AndroidJsonSaved => Ru
+        ? "Профиль сохранён и выбран для следующего подключения."
+        : "Profile saved and selected for the next connection.";
+    internal static string AndroidJsonValid => Ru
+        ? "Структура JSON подходит для импорта. Подключение не проверялось."
+        : "The JSON structure is suitable for import. The connection has not been tested.";
+    internal static string AndroidJsonStale => Ru
+        ? "Профиль уже изменился. Откройте редактор заново и проверьте данные."
+        : "The profile changed. Reopen the editor and review it.";
+    internal static string AndroidConfirmRemoveRow => Ru
+        ? "Удалить выбранный сервер?"
+        : "Remove the selected server?";
+    internal static string AndroidRemoveRowWarning => Ru
+        ? "Сервер исчезнет из списка на устройстве. После обновления подписки он может появиться снова."
+        : "This removes the server from the list on this device. Refreshing a subscription may restore it.";
+    internal static string AndroidRemoveRowChanged => Ru
+        ? "Выбранный сервер изменился. Проверьте выбор и повторите попытку."
+        : "The selected server changed. Check the selection and try again.";
+    internal static string AndroidStopProbe => Ru
+        ? "Остановить проверку"
+        : "Stop testing";
+    internal static string AndroidProbeStopped => Ru
+        ? "Проверка остановлена."
+        : "Testing stopped.";
+    internal static string AndroidProbeRunning => Ru
+        ? "Идёт проверка отклика"
+        : "Checking server response";
+    internal static string AndroidServerInputInvalid => Ru
+        ? "Не удалось распознать ссылки. Проверьте их формат."
+        : "Could not read the server links. Check their format.";
+    internal static string AndroidInputNotSaved => Ru
+        ? "Часть ссылок не распознана. Исправьте их и повторите добавление. Список не изменён."
+        : "Some links could not be read. Check the entries and add them again. The list is unchanged.";
+    internal static string AndroidProbesOnly => Ru
+        ? "Измеряется отклик сервера. Передача через VPN не проверяется."
+        : "This measures server response, without checking VPN traffic.";
+    internal static string AndroidRowUnavailable => Ru
+        ? "Список изменился. Выберите его заново."
+        : "The list has changed. Select it again.";
+    internal static string AndroidEditPending => Ru
+        ? "Сначала сохраните или отмените текущее изменение."
+        : "Save or cancel the current edit first.";
+    internal static string AndroidInlineRefreshFailed => Ru
+        ? "Не удалось обновить этот источник."
+        : "Could not refresh this source.";
+    internal static string AndroidInlineRefreshCached => Ru
+        ? "Обновление не удалось. Доступен сохранённый список."
+        : "Refresh failed. The saved list is still available.";
+    internal static string AndroidSubscribeNameHint => Ru
+        ? "Название (необязательно)"
+        : "Name (optional)";
+    internal static string AndroidSubscribeTitle => Ru
+        ? "Изменить подписку"
+        : "Edit subscription";
+    internal static string AndroidSavedRowAvailable => Ru
+        ? "Выбрано"
+        : "Selected";
+
+    internal static string AndroidSaveNewSource => Ru
+        ? "При смене ссылки прежний список серверов этой подписки будет удалён. После сохранения обновите подписку."
+        : "Changing the link clears this subscription’s previous servers. Refresh the subscription after saving.";
+    internal static string AndroidRemoveManualRow => Ru
+        ? "Сервер будет удалён из ручного списка. Чтобы вернуть его, понадобится исходная ссылка."
+        : "This removes the server from the manual list. To add it back, you will need the original link.";
+    internal static string AndroidDiscardEdits => Ru
+        ? "Не сохранять"
+        : "Discard changes";
+    internal static string AndroidKeepEditing => Ru
+        ? "Продолжить редактирование"
+        : "Keep editing";
+    internal static string AndroidDraftDiscard => Ru
+        ? "Закрыть без сохранения?"
+        : "Close without saving?";
+    internal static string AndroidDraftDiscardBody => Ru
+        ? "Несохранённые имя и ссылка будут потеряны. Сохранённая подписка останется без изменений."
+        : "The unsaved name and link will be lost. Your saved subscription will stay unchanged.";
+    internal static string AndroidDraftReset => Ru
+        ? "Подписка изменилась. Откройте её заново, чтобы проверить данные."
+        : "This subscription changed. Reopen it and check the details.";
+    internal static string AndroidQrForSubscription => Ru
+        ? "Сканировать ссылку на подписку"
+        : "Scan subscription link";
+    internal static string AndroidScanUrlOnly => Ru
+        ? "Нужен QR-код подписки. Код отдельного сервера можно добавить на главном экране."
+        : "Scan a subscription code here. To add a single server, use the home screen.";
+    internal static string AndroidServerAdded => Ru
+        ? "Добавлено серверов — {0}."
+        : "Servers added: {0}.";
+    internal static string AndroidRouteInUse => Ru
+        ? "Этот узел нужен другим серверам. Сначала удалите связанные с ним серверы."
+        : "Other servers use this hop. Remove the dependent servers first.";
+    internal static string AndroidServerDuplicates => Ru
+        ? "Такие серверы уже есть в списке."
+        : "These servers are already on the list.";
+    internal static string AndroidRefreshUnavailable => Ru
+        ? "Это обновление не удалось применить. Проверьте ссылку и повторите попытку."
+        : "Could not apply this update. Check the link and try again.";
+
+    internal static string AndroidAllApps => Ru
+        ? "Все приложения"
+        : "All apps";
+    internal static string AndroidChooseCategory => Ru
+        ? "Категории приложений"
+        : "App categories";
+    internal static string AndroidCategoryMembers => Ru
+        ? "Состав категории"
+        : "Category members";
+    internal static string AndroidMemberCount => Ru
+        ? "В категории: {0}"
+        : "In category: {0}";
+    internal static string AndroidEditCategoryMembers => Ru
+        ? "Отметьте приложения для этой категории. Их маршруты останутся прежними."
+        : "Check the apps to group here. Their routing will stay the same.";
+    internal static string AndroidCategoryDelete => Ru
+        ? "Удалить категорию?"
+        : "Delete category?";
+    internal static string AndroidCategoryOnly => Ru
+        ? "Список категории исчезнет. Выбор приложений для VPN сохранится."
+        : "The category will be removed. Your VPN app selection will stay the same.";
+    internal static string AndroidDeleteCategory => Ru
+        ? "Удалить категорию"
+        : "Delete category";
+    internal static string AndroidCategoryTotals => Ru
+        ? "В категории: {0} · Отмечено: {1}"
+        : "In category: {0} · Checked: {1}";
+    internal static string AndroidCurrentCategory => Ru
+        ? "Текущая категория"
+        : "Current category";
+    internal static string AndroidCategoryExists => Ru
+        ? "Такая категория уже есть. Выберите другое имя."
+        : "A category with this name already exists. Choose a different name.";
+    internal static string AndroidCategoryFailed => Ru
+        ? "Не удалось сохранить категорию. Проверьте её и попробуйте ещё раз."
+        : "Could not save this category. Check it and try again.";
+    internal static string AndroidPickerChanged => Ru
+        ? "Настройки приложений изменились. Показан сохранённый список."
+        : "App settings changed. The saved selection is shown.";
+    internal static string AndroidPickerStrict => Ru
+        ? "В строгом режиме все приложения используют VPN. Выбор ниже сохранится на случай отключения режима."
+        : "Strict mode sends all apps through VPN. The selection below applies when strict mode is off.";
+    internal static string AndroidPickerNoCategoryApps => Ru
+        ? "В этой категории нет приложений. Выберите другую категорию или проверьте список системных приложений."
+        : "No apps in this category. Choose another category or include system apps.";
+    internal static string AndroidPickerNoMatches => Ru
+        ? "В этой категории совпадений нет. Измените запрос или выберите «Все приложения»."
+        : "No matches in this category. Change your search or choose All apps.";
+    internal static string AndroidPickerEmptyCustom => Ru
+        ? "В категории пока нет приложений. Нажмите «Состав категории», чтобы добавить их."
+        : "This category is empty. Choose Category members to add apps.";
+    internal static string AndroidPickerModeThrough => Ru
+        ? "Для отмеченных приложений"
+        : "Route checked apps";
+    internal static string AndroidPickerMembership => Ru
+        ? "Готово"
+        : "Done";
+    internal static string AndroidPickerCategoryBack => Ru
+        ? "К приложениям"
+        : "Back to apps";
+    internal static string AndroidPickerConfirm => Ru
+        ? "Сохранить выбор"
+        : "Save selection";
+    internal static string AndroidPickerPending => Ru
+        ? "Изменения вступят в силу при следующем подключении после сохранения."
+        : "Save the changes to apply them on the next connection.";
+    internal static string AndroidPickerRetry => Ru
+        ? "Повторить загрузку"
+        : "Retry loading";
+
+    internal static string AndroidStrictHint => Ru
+        ? "Трафик разрешён только через VPN. Исключения и доступ к локальной сети приостановлены. Если Android не подтвердит блокировку соединений без VPN, подключение не запустится."
+        : "Only VPN traffic is allowed. Exceptions and local network access are suspended. The connection cannot start until Android confirms that non-VPN traffic is blocked.";
+    internal static string AndroidStrictOverride => Ru
+        ? "Обычные правила и исключения сохранены. Они снова начнут действовать после отключения суперстрогого режима."
+        : "Your routing rules and exceptions are saved. They will apply again when you turn off super-strict mode.";
+    internal static string AndroidRouteAllHint => Ru
+        ? "VPN для всех приложений. Исключения по направлениям задаются отдельно."
+        : "Use VPN for all apps. Destination exceptions are configured separately.";
+    internal static string AndroidRouteBypassHint => Ru
+        ? "Для российских доменов и IP-адресов используйте прямое соединение. Сайты увидят ваш обычный IP-адрес."
+        : "Connect directly to Russian domains and IP addresses. These sites will see your regular IP address.";
+    internal static string AndroidSettingsApplying => Ru
+        ? "Переподключение…"
+        : "Reconnecting…";
+    internal static string AndroidSettingsApplied => Ru
+        ? "VPN переподключён с новыми настройками."
+        : "VPN reconnected with the new settings.";
+    internal static string AndroidSettingsNextStart => Ru
+        ? "Настройки сохранены. Вступят в силу при следующем подключении."
+        : "Settings saved. They will take effect the next time you connect.";
+    internal static string AndroidUpdateAvailableHere => Ru
+        ? "Доступна версия {0}. Обновить можно на главном экране."
+        : "Version {0} is available. Update from the Home screen.";
+    internal static string AndroidUpdateTitleOnly => Ru
+        ? "Доступна версия {0}"
+        : "Version {0} available";
+    internal static string AndroidUpdateStarted => Ru
+        ? "Загрузка обновления…"
+        : "Downloading update…";
+
+    internal static string AndroidPublicWarning => Ru
+        ? "Этот публичный сервер станет выбранным для VPN. Его оператор может видеть, какие сайты вы посещаете и когда. Проверка соединения не подтверждает надёжность оператора."
+        : "This public server will become your selected VPN server. Its operator may see which sites you visit and when. A connection check does not establish trust.";
+    internal static string AndroidPublicClear => Ru
+        ? "Удалить все сохранённые публичные серверы?"
+        : "Remove all saved public servers?";
+    internal static string AndroidPublicRemoval => Ru
+        ? "Это изменит только список сохранённых публичных серверов. Активное соединение останется прежним."
+        : "This changes only the saved public server list. The active connection will stay the same.";
+    internal static string AndroidPublicRemovalFailed => Ru
+        ? "Не удалось изменить сохранённый список. Обновите его и повторите попытку."
+        : "Could not change the saved list. Refresh it and try again.";
+    internal static string AndroidPublicCheckFailed => Ru
+        ? "Завершить проверку не удалось. Попробуйте ещё раз."
+        : "Could not complete the check. Try again.";
+    internal static string AndroidPublicRecheck => Ru
+        ? "Сначала проверьте выбранный сервер."
+        : "Recheck the selected server first.";
+    internal static string AndroidPublicNoReply => Ru
+        ? "Сервер не прошёл проверку. Выберите другой или повторите проверку."
+        : "This server failed the check. Choose another or try again.";
+    internal static string AndroidPublicTarget => Ru
+        ? "Число серверов"
+        : "Number of servers";
+    internal static string AndroidPublicTotal => Ru
+        ? "Серверов в списке — {0}"
+        : "Servers on the list: {0}";
+    internal static string AndroidPublicTargetStep => Ru
+        ? "Число серверов, от 1 до 50"
+        : "Number of servers, 1 to 50";
+    internal static string AndroidPublicLatencyStep => Ru
+        ? "Задержка в миллисекундах, от 50 до 2000"
+        : "Latency in milliseconds, 50 to 2000";
+    internal static string AndroidDecrease => Ru
+        ? "Уменьшить"
+        : "Decrease";
+    internal static string AndroidIncrease => Ru
+        ? "Увеличить"
+        : "Increase";
+    internal static string AndroidPublicUpdated => Ru
+        ? "Проверка пройдена."
+        : "Check passed.";
+    internal static string AndroidPublicSavedUnavailable => Ru
+        ? "Не удалось открыть сохранённые серверы. Список не изменён."
+        : "Could not read the saved servers. The list has not changed.";
+    internal static string AndroidPublicCancelled => Ru
+        ? "Поиск остановлен. Проверку прошли {0}."
+        : "Search stopped. Verified servers: {0}.";
+    internal static string AndroidPublicNoSelection => Ru
+        ? "Выберите сервер из списка."
+        : "Choose a server from the list.";
+
+    internal static string AndroidPublicVerifyButton => Ru
+        ? "Проверить выбранный"
+        : "Test selected";
+    internal static string AndroidPublicNeedsCheck => Ru
+        ? "Нужна проверка"
+        : "Check needed";
+    internal static string AndroidPublicNotVerified => Ru
+        ? "Проверка не пройдена"
+        : "Check failed";
+    internal static string AndroidPublicRemoveOne => Ru
+        ? "Удалить из сохранённых?"
+        : "Remove from Saved?";
+    internal static string AndroidPublicVerified => Ru
+        ? "Проверен"
+        : "Verified";
+    internal static string AndroidPublicEmpty => Ru
+        ? "Здесь появятся серверы, прошедшие проверку."
+        : "Servers that pass the checks will appear here.";
+    internal static string AndroidPublicSettings => Ru
+        ? "Условия поиска"
+        : "Search criteria";
+    internal static string AndroidPublicLimit => Ru
+        ? "Максимальная задержка, мс"
+        : "Max. latency, ms";
+    internal static string AndroidPublicTestCancel => Ru
+        ? "Проверка остановлена. Прошлые результаты сохранены."
+        : "Check stopped. Previous results kept.";
+
+    internal static string AndroidCameraUnavailable => Ru
+        ? "Камера недоступна. Вставьте ссылку в поле."
+        : "The camera is unavailable. Paste a link instead.";
+    internal static string AndroidScanReview => Ru
+        ? "Проверьте ссылку перед подключением."
+        : "Review the link before connecting.";
+
+    internal static string AndroidNotificationTitle => Ru
+        ? "Уведомление о VPN"
+        : "VPN notification";
+    internal static string AndroidNotificationBody => Ru
+        ? "В шторке можно увидеть состояние VPN и отключиться, не открывая приложение. VPN работает и без уведомлений."
+        : "Check the VPN status and disconnect from the notification shade. The VPN also works without notifications.";
+    internal static string AndroidNotificationAction => Ru
+        ? "Включить уведомления"
+        : "Enable notifications";
+    internal static string AndroidNotificationManage => Ru
+        ? "Уведомления в настройках Android"
+        : "Android notification settings";
+    internal static string AndroidNotificationDeclined => Ru
+        ? "Уведомления выключены. Управлять VPN можно в приложении."
+        : "Notifications are off. You can still control the VPN in the app.";
+    internal static string AndroidSettingsUnavailable => Ru
+        ? "Не удалось открыть настройки. Откройте настройки Android вручную."
+        : "Could not open settings. Open Android settings manually.";
+    internal static string AndroidHomeKeepOff => Ru
+        ? "Скрыть"
+        : "Dismiss";
+    internal static string AndroidHomeLockdownBody => Ru
+        ? "В настройках Android можно блокировать доступ в интернет без VPN. В этом случае приложения, исключённые из VPN, тоже могут потерять доступ к сети."
+        : "Android can block internet access when the VPN is off. Apps excluded from the VPN may also lose network access.";
+    internal static string AndroidHomeLockdownTitle => Ru
+        ? "Если связь с VPN прервётся"
+        : "If the VPN disconnects";
+    internal static string AndroidHomeLockdownAction => Ru
+        ? "Настройки VPN"
+        : "VPN settings";
+    internal static string AndroidNoticeStarting => Ru
+        ? "Служба запущена. Нажмите, чтобы проверить соединение."
+        : "Service running. Tap to check the connection.";
+    internal static string AndroidNoticeChannel => Ru
+        ? "Состояние VPN"
+        : "VPN status";
+    internal static string AndroidNoticeChannelDetail => Ru
+        ? "Состояние соединения и кнопка отключения"
+        : "Connection status and disconnect action";
+    internal static string AndroidNoticeLive => Ru
+        ? "Туннель активен. Нажмите, чтобы открыть VPNRouter."
+        : "Tunnel active. Tap to open VPNRouter.";
+
+    internal static string AndroidUpdateSettings => Ru
+        ? "Открыть настройки"
+        : "Open settings";
+    internal static string AndroidUpdateCheckAccess => Ru
+        ? "Вернитесь в VPNRouter после изменения разрешения. Установку нужно подтвердить отдельно."
+        : "Return to VPNRouter after changing access. Installation requires a separate confirmation.";
+    internal static string AndroidUpdateInstallHandoff => Ru
+        ? "Установщик открыт. Завершите установку в Android. Если вы отменили установку, можно повторить попытку."
+        : "Installer opened. Finish the installation in Android. If you cancelled, you can try again.";
+    internal static string AndroidUpdateLaunch => Ru
+        ? "Проверяем файл перед запуском установщика…"
+        : "Checking the file before opening the installer…";
+    internal static string AndroidUpdateFetchError => Ru
+        ? "Не удалось загрузить файл обновления. Проверьте соединение и повторите попытку."
+        : "Could not download the update file. Check your connection and try again.";
+    internal static string AndroidUpdateFetchHint => Ru
+        ? "Сначала скачайте файл. Установку нужно подтвердить отдельно."
+        : "Download the file first. You can review it before starting installation.";
+    internal static string AndroidUpdateRetryInstall => Ru
+        ? "Повторить установку"
+        : "Retry installation";
+
+    internal static string AndroidPublicReadRetry => Ru
+        ? "Загрузить список ещё раз"
+        : "Reload saved servers";
+    internal static string AndroidPublicNotSaved => Ru
+        ? "Не удалось сохранить новые серверы. Они остались в результатах поиска."
+        : "Could not save the new servers. They are still in the search results.";
+    internal static string AndroidPublicCheckNotSaved => Ru
+        ? "Результат проверки виден здесь, но сохранить его не удалось."
+        : "The check result is shown here, but could not be saved.";
+
+    internal static string AndroidQrScanAny => Ru
+        ? "Наведите камеру на QR-код сервера или подписки"
+        : "Scan a server or subscription QR code";
+    internal static string AndroidQrScanSubscription => Ru
+        ? "Наведите камеру на QR-код подписки"
+        : "Scan a subscription QR code";
 }

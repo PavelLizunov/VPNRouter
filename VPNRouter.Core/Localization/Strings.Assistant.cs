@@ -10,17 +10,18 @@ public static partial class Strings
         : "VPN won't connect or sites won't load? On Home, select the server row and try another server if available.";
     internal static string AssistantClose => Ru ? "Закрыть помощник" : "Close assistant";
     public static string AssistantGoalHint => Ru ? "Что сделать с VPN?" : "What would you like to do?";
+    internal static string AssistantGoalExample => Ru ? "Например, «Открой серверы»" : "Try “Open server settings”";
     public static string AssistantDataNotice => Ru
         ? "Для онлайн-запросов сервис передаёт текст, язык, состояние VPN и список действий поставщику модели."
         : "For online requests, the service shares your text, language, VPN state and available actions with its model provider.";
     internal static string AssistantCrashNotice => Ru
-        ? "Отправляются только 4 кода последнего сбоя и состояние VPN (без конфигов и сырых логов)."
-        : "Sends only 4 classified crash codes and VPN state (no configs or raw logs).";
-    public static string AssistantDiagnoseCrash => Ru ? "Разобрать сбой" : "Analyze crash";
+        ? "После подтверждения сервис передаст поставщику модели стандартный запрос, четыре признака сбоя, язык, режим интерфейса и состояние VPN. Конфигурация и журнал останутся на устройстве."
+        : "After confirmation, the service sends the model provider a standard request, four crash indicators, language, interface mode and VPN state. Settings and logs stay on this device.";
+    public static string AssistantDiagnoseCrash => Ru ? "Краткий разбор сбоя" : "Quick crash analysis";
     public static string AssistantDiagnosingCrash => Ru ? "Проверяю отчёт о последнем сбое…" : "Checking the last crash report…";
     internal static string AssistantCrashConsent => Ru
-        ? "Отправить четыре признака последнего сбоя и состояние VPN поставщику модели для разбора?"
-        : "Send four classified crash indicators and VPN state to the model provider for analysis?";
+        ? "Отправить поставщику модели стандартный запрос на разбор, четыре признака последнего сбоя, язык, режим интерфейса и состояние VPN? Журнал и конфигурация останутся на устройстве."
+        : "Send the model provider a standard analysis request, four indicators from the last crash, language, interface mode and VPN state? Logs and settings stay on this device.";
     public static string AssistantNoCrash => Ru ? "Сохранённый отчёт о сбое не найден." : "No saved crash report was found.";
     public static string AssistantPlan => Ru ? "Отправить" : "Send";
     public static string AssistantPlanning => Ru ? "Готовлю ответ…" : "Preparing a response…";
@@ -115,6 +116,9 @@ public static partial class Strings
     public static string AssistantVpnActive => Ru ? "VPN подключён." : "VPN connected.";
     public static string AssistantVpnStopped => Ru ? "VPN отключён." : "VPN disconnected.";
     public static string AssistantRepair => Ru ? "Восстановить VPN на устройстве" : "Repair VPN on this device";
+    internal static string AssistantRepairNotice => Ru
+        ? "Проверка сети начнётся сразу. Для восстановления VPNRouter может подключить VPN, выбрать другой сервер или изменить MTU."
+        : "Network checks start immediately. VPNRouter may connect the VPN, switch servers or change the MTU during repair.";
     public static string AssistantRepairWorking => Ru ? "Проверяю настройки и подключение…" : "Checking settings and connectivity…";
     public static string AssistantRepairFailed => Ru ? "Проверка VPN завершилась ошибкой." : "The VPN check failed.";
     public static string AssistantRepairInvalidSettings => Ru ? "Конфигурация не прошла проверку. Откройте настройки сети." : "The configuration did not pass validation. Open Network settings.";

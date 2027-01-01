@@ -21,7 +21,7 @@
                 </Grid>
                 <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
                     <TextBlock Classes="server-name" Text="{Binding SimpleDisplayName}" TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center"
+                               TextWrapping="Wrap" MaxLines="2" VerticalAlignment="Center"
                                ToolTip.Tip="{Binding DisplayNameTip}"/>
                     <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="2"
                                IsVisible="{Binding CanSelectInSimpleMode}">
@@ -42,8 +42,8 @@
                 </StackPanel>
                 <StackPanel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right" Spacing="2">
                     <Border Classes="ping-pill picker-ping" Classes.good="{Binding IsPingGood}" Classes.slow="{Binding IsPingSlow}"
-                            Classes.bad="{Binding IsPingBad}" ToolTip.Tip="{Binding HealthTooltip}">
-                        <TextBlock Text="{Binding PingDisplay}"/>
+                            Classes.bad="{Binding IsPingBad}" ToolTip.Tip="{Binding PingDescription}">
+                        <TextBlock Text="{Binding PingDisplay}" AutomationProperties.Name="{Binding PingDescription}"/>
                     </Border>
                     <TextBlock IsVisible="{Binding IsActive}" Text="{x:Static loc:Strings.SmpCurrentServer}"
                                Foreground="{DynamicResource SuccessFgBrush}" FontSize="{StaticResource FsXs}"
@@ -207,7 +207,14 @@
         </Grid>
         <StackPanel Spacing="6" IsVisible="{Binding #SimpleServerSearchButton.IsChecked, FallbackValue=False}">
             <TextBlock Name="SimpleServerSearchLabel" Classes="label"/>
-            <TextBox Name="SimpleServerSearch" MinHeight="36" KeyDown="OnSearchKeyDown"/>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                <TextBox Name="SimpleServerSearch" MinHeight="36" KeyDown="OnSearchKeyDown"/>
+                <Button Name="ClearServerSearch" Grid.Column="1" Classes="ghost" Click="ClearServerSearchClicked"
+                        MinWidth="36" MinHeight="36" Padding="6" HorizontalContentAlignment="Center"
+                        IsVisible="{Binding #SimpleServerSearch.Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <icons:Pictogram Id="close" Width="16" Height="16"/>
+                </Button>
+            </Grid>
             <StackPanel Name="SimpleSearchLinkHint" IsVisible="False" Spacing="4">
                 <TextBlock Name="SimpleSearchLinkMessage" Classes="hint" TextWrapping="Wrap"/>
                 <Button Name="SimpleTransferLink" Classes="change" Click="TransferSearchLink"/>

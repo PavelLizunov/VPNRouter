@@ -253,9 +253,10 @@ public class StatusCard : UserControl
         _wasOn = IsOn;
     }
 
-    internal void SetConnectEnabled(bool canStart)
+    internal void SetConnectEnabled(bool canStart, bool enteringSource)
     {
         _canStart = canStart;
+        _ringHost.IsVisible = IsWarn || IsOn || IsError || (canStart && !enteringSource);
         RefreshActionName();
     }
 

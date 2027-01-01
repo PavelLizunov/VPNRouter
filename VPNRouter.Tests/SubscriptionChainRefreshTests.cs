@@ -366,6 +366,74 @@ public sealed class SubscriptionChainRefreshTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void SubscriptionListShowsTheHostOnceAndKeepsLinkDetailsInTheEditor()
+    {
+        const string url = "https://example.invalid/private/fixture?value=hidden";
+        var feed = new SubscriptionViewModel(new SubscriptionEntry { Name = url, Url = url });
+        Assert.Equal("example.invalid", feed.DisplayName);
+        Assert.False(feed.ShowSourceHost);
+        feed.Name = "Office";
+        Assert.Equal("Office", feed.DisplayName);
+        Assert.True(feed.ShowSourceHost);
+        Assert.Equal("example.invalid", feed.SourceHost);
+        Assert.Equal(url, feed.ToEntry().Url);
+        feed.Url = string.Empty;
+        Assert.False(feed.ShowSourceHost);
+    }
+
+    [AvaloniaFact]
+    public async Task QuickAddKeepsManualRowsAndSelectsTheExactNewExitAcrossConnectAndReload()
+    {
+        var firstLink = Exit().Replace("exit.invalid", "original.invalid");
+        var settings = new AppSettings();
+        settings.App.ConfigMode = "generated";
+        settings.Vless.Servers = [ServerUriParser.Parse(firstLink)];
+        settings.Vless.ActiveServer = "node";
+        var store = new InMemorySettingsStore();
+        store.Save(settings, AppPaths.ConfigYamlPath);
+        using (var vm = Editor(store))
+        {
+            Assert.Null(await vm.SaveSimpleLinkAsync(Exit(), () => true));
+            Assert.Equal(new[] { "original.invalid", "exit.invalid" }, vm.Servers.Select(row => row.Server));
+            Assert.Equal("exit.invalid", vm.SelectedServer?.Server);
+            Assert.False(vm.IsConnecting);
+            Assert.Null(await vm.SaveSimpleLinkAsync(Exit(), () => true));
+            Assert.Equal(2, vm.Servers.Count);
+            var starts = new List<AppSettings>();
+            vm.SimpleTunnelStart = (submission, _, _) =>
+            {
+                starts.Add(submission);
+                return Task.FromResult((Task.CompletedTask, TwoPhaseStartOutcome.Connected));
+            };
+            await vm.SmpToggleConnectCommand.ExecuteAsync(null);
+            Assert.Equal("exit.invalid", Assert.Single(VlessServersResolver.GetActiveServers(Assert.Single(starts))).Server);
+            Assert.Equal(2, vm.Servers.Count);
+        }
+
+        using var reloaded = Editor(store);
+        Assert.Equal("exit.invalid", reloaded.SelectedServer?.Server);
+        Assert.Equal(2, reloaded.Servers.Count);
+        Assert.Null(await reloaded.SaveSimpleLinkAsync(firstLink, () => true));
+        Assert.Equal("original.invalid", reloaded.SelectedServer?.Server);
+        Assert.Equal(2, reloaded.Servers.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task ConflictingManualIdLeavesTheStoredListAndSelectionAlone()
+    {
+        var store = new InMemorySettingsStore();
+        using var vm = Editor(store);
+        Assert.Null(await vm.SaveSimpleLinkAsync(Hop("shared", 443), () => true));
+        var original = Assert.Single(vm.Servers);
+        var writes = store.SaveCount;
+        Assert.NotNull(await vm.SaveSimpleLinkAsync(Hop("shared", 8443), () => true));
+        Assert.Same(original, Assert.Single(vm.Servers));
+        Assert.Same(original, vm.SelectedServer);
+        Assert.Equal(writes, store.SaveCount);
+        Assert.Equal(443, Assert.Single(Recovery(store).Vless.Servers).Port);
+    }
+
+    [AvaloniaFact]
     public async Task SimpleDirectLinkSurvivesYamlRoundTripForTheSameServerOnly()
     {
         var store = new InMemorySettingsStore();

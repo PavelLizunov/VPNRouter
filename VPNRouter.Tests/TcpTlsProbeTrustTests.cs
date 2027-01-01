@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Threading.Tasks;
 using VPNRouter.App.ViewModels;
 using VPNRouter.Core.Models;
+using Strings = VPNRouter.Core.Localization.Strings;
 using VPNRouter.Core.Services;
 using Xunit;
 
@@ -134,14 +135,56 @@ public sealed class TcpTlsProbeTrustTests : IDisposable
         vm.ApplyProbeResult(new ServerProbeResult(ServerProbeStatus.Ok, 2000, TcpTlsProbe.UdpNoReplyNote));
 
         Assert.Equal("UDP ?", vm.PingDisplay);
+        Assert.Equal(ServerHealthVerdict.Unknown, vm.HealthVerdict);
+        Assert.DoesNotContain(TcpTlsProbe.UdpNoReplyNote, vm.HealthTooltip);
         Assert.True(vm.IsPingUnverified);
         Assert.False(vm.IsPingGood);
         Assert.True(vm.IsPingSlow);
 
         vm.ApplyProbeResult(new ServerProbeResult(ServerProbeStatus.Ok, 45, null));
 
-        Assert.Equal("45 ms", vm.PingDisplay);
+        Assert.Equal($"45 {Strings.FcMsUnit}", vm.PingDisplay);
+        Assert.NotEqual(ServerHealthVerdict.TcpOpenProtocolUntested, vm.HealthVerdict);
         Assert.True(vm.IsPingGood);
         Assert.False(vm.IsPingUnverified);
+    }
+
+    [Theory]
+    [InlineData("ru", "мс", "отклика", "подтверждена")]
+    [InlineData("en", "ms", "Response", "unknown")]
+    public void ProbeLabel_UpdatesUnitsAndExplanationWithoutRawErrors(
+        string language, string unit, string timing, string unknown)
+    {
+        var before = Strings.Lang;
+        try
+        {
+            Strings.Lang = language == "en" ? "ru" : "en";
+            var vm = new ServerViewModel(new VlessServerEntry { Name = "Example" });
+            vm.ApplyProbeResult(new ServerProbeResult(ServerProbeStatus.Ok, 45, null));
+            string label = vm.PingDisplay;
+            string description = vm.PingDescription;
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(vm.PingDisplay)) label = vm.PingDisplay;
+                if (e.PropertyName == nameof(vm.PingDescription)) description = vm.PingDescription;
+            };
+            Strings.Lang = language;
+            vm.NotifyLocalizationChanged();
+            Assert.Equal($"45 {unit}", label);
+            Assert.Contains(timing, description);
+            vm.ApplyProbeResult(new(ServerProbeStatus.Slow, 2000, TcpTlsProbe.UdpNoReplyNote));
+            Assert.Equal("UDP ?", label);
+            Assert.Contains(unknown, description);
+            vm.ApplyProbeResult(new(ServerProbeStatus.Implausible, 3, "private host"));
+            Assert.Equal($"<5 {unit}", label);
+            Assert.DoesNotContain("private", description);
+            vm.ApplyProbeResult(new(ServerProbeStatus.TlsFailed, 0, "private host"));
+            Assert.Equal("TLS ×", label);
+            Assert.Contains("TLS", description);
+            Assert.DoesNotContain("private", description);
+            vm.ApplyProbeResult(ServerProbeResult.Unknown);
+            Assert.Equal("—", label);
+        }
+        finally { Strings.Lang = before; }
     }
 }

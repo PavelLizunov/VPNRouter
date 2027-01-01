@@ -13,12 +13,12 @@ public final class QrScanLauncher {
 
     public static final int REQUEST_CODE = IntentIntegrator.REQUEST_CODE;
 
-    public static void launch(Activity activity) {
+    public static void launch(Activity activity, String prompt) {
         IntentIntegrator integrator = new IntentIntegrator(activity);
         integrator.setDesiredBarcodeFormats(IntentIntegrator.QR_CODE);
         integrator.setOrientationLocked(true);
         integrator.setBeepEnabled(false);
-        integrator.setPrompt("");
+        integrator.setPrompt(prompt);
         integrator.setCaptureActivity(CaptureActivity.class);
         integrator.initiateScan();
     }

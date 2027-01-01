@@ -21,6 +21,8 @@ using System.Threading.Tasks;
 using VPNRouter.Core.Models;
 using VPNRouter.Core.Services;
 using VPNRouter.UI.Controls;
+using Strings = VPNRouter.Core.Localization.Strings;
+using Button = Avalonia.Controls.Button;
 
 namespace VPNRouter.Android;
 
@@ -36,20 +38,24 @@ public partial class AndroidApp
 
     private void ReseedAppPickerTabState()
     {
-        _appPickerDraft = AndroidStorage.ReadAppPickerDraft();
+        if (!_appPickerDraft.HasEdits || !AndroidStorage.IsCurrentPickerDraft(_appPickerDraft))
+        {
+            if (_appPickerDraft.HasEdits) ShowMenuFeedback(Strings.AndroidPickerChanged);
+            _appPickerDraft = AndroidStorage.ReadAppPickerDraft();
+        }
         ApplyPickerModeVisuals();
 
         if (_appPickerSearch is not null) _appPickerSearch.Text = string.Empty;
         if (_appPickerSystemToggle is not null)
             _appPickerSystemToggle.IsChecked = _appPickerSystemAppsVisible;
 
-        UpdateAppPickerCount();
+        _changingMembership = false;
+        _categoryRevision = AndroidStorage.SubscriptionImportRevision;
         _advAppsCustomCategories = AndroidStorage.GetCustomCategories();
         var savedActiveId = AndroidStorage.GetApplicationsActiveCategory();
         _advAppsActiveCategoryId = ResolveActiveCategoryId(savedActiveId)
             ?? AndroidCategoryDefaults.CustomCatchAllId;
-        RebuildAppCategorySidebar();
-
+        ShowAppCategoryChooser(false);
         _ = ReloadAppPickerCacheAsync();
     }
 
@@ -63,12 +69,27 @@ public partial class AndroidApp
 
     private void OnAppPickerSaveClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        _appPickerDraft.Confirm(SavePicker);
+        if (_pickerLoadFailed)
+        {
+            _ = ReloadAppPickerCacheAsync();
+            return;
+        }
+        if (_changingMembership)
+        {
+            SetMembershipMode(false);
+            return;
+        }
+        if (!_appPickerDraft.Ready) return;
+        if (_appPickerDraft.NeedsConfirmation) _appPickerDraft.Confirm(SavePicker);
         UpdatePerAppSummary();
+        RefreshPickerActions();
+        if (!_appPickerDraft.SaveFailed) CloseAdvancedShell();
+        else ShowMenuFeedback(Localization.PerAppSaveFailed);
     }
 
-    private static bool SavePicker(string mode, IEnumerable<string> packages) =>
-        AndroidStorage.SavePerAppSelection(mode, packages, rememberPickerMode: true);
+    private bool SavePicker(string mode, IEnumerable<string> packages) =>
+        mode == _appPickerDraft.Mode && ReferenceEquals(packages, _appPickerDraft.Packages) &&
+        AndroidStorage.SavePickerDraft(_appPickerDraft);
 
     private void OnAppPickerModeIncludeClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
@@ -90,7 +111,12 @@ public partial class AndroidApp
         var excludeActive = _appPickerMode == "exclude";
         StyleSegment(_appPickerModeIncludeBtn, includeActive);
         StyleSegment(_appPickerModeExcludeBtn, excludeActive);
+        if (_appPickerModeIncludeBtn != null)
+            AutomationProperties.SetName(_appPickerModeIncludeBtn, Strings.AppsVia + (includeActive ? " · " + Strings.AndroidSavedRowAvailable : ""));
+        if (_appPickerModeExcludeBtn != null)
+            AutomationProperties.SetName(_appPickerModeExcludeBtn, Strings.AppsDirect + (excludeActive ? " · " + Strings.AndroidSavedRowAvailable : ""));
         UpdatePerAppSummary();
+        RefreshPickerActions();
     }
 
     private void StyleSegment(Avalonia.Controls.Button? btn, bool active)
@@ -116,7 +142,8 @@ public partial class AndroidApp
         var draft = _appPickerDraft;
         var scan = draft.BeginScan();
         var showSystem = _appPickerSystemAppsVisible;
-        if (_appPickerSaveBtn != null) _appPickerSaveBtn.IsEnabled = false;
+        _pickerLoadFailed = false;
+        RefreshPickerActions();
         _appPickerList.ItemsSource = new[] { Localization.PerAppLoading };
         List<AppListLoader.AppEntry> apps;
         try
@@ -126,13 +153,16 @@ public partial class AndroidApp
         catch
         {
             if (draft == _appPickerDraft && scan == draft.Scan)
-                _appPickerList.ItemsSource = new[] { Localization.PerAppLoadFailed };
+            {
+                _pickerLoadFailed = true;
+                RefreshPickerActions();
+                _appPickerList.ItemsSource = new[] { HomeText(Localization.PerAppLoadFailed, 11, "WarningFgBrush") };
+            }
             return;
         }
         if (draft != _appPickerDraft || !draft.CompleteScan(scan)) return;
         _appPickerCache = apps;
-        if (_appPickerSaveBtn != null) _appPickerSaveBtn.IsEnabled = true;
-        UpdateAllCategoryCounts();
+        RefreshPickerActions();
         ApplyAppPickerFilter();
     }
 
@@ -164,7 +194,9 @@ public partial class AndroidApp
         if (_appPickerList is null || !_appPickerDraft.Ready) return;
         var search = _appPickerSearch?.Text?.Trim() ?? string.Empty;
 
-        var savedOutsideScan = _appPickerSelected
+        var custom = ActiveUserCategory();
+        var members = new HashSet<string>(custom?.Apps ?? [], StringComparer.OrdinalIgnoreCase);
+        var savedOutsideScan = _appPickerSelected.Union(members, StringComparer.OrdinalIgnoreCase)
             .Except(_appPickerCache.Select(app => app.PackageName), StringComparer.OrdinalIgnoreCase)
             .Where(package => !string.IsNullOrWhiteSpace(package))
             .Select(package => new AppListLoader.AppEntry
@@ -172,8 +204,8 @@ public partial class AndroidApp
                 PackageName = package,
                 Label = Localization.PerAppSavedPackage,
             });
-        var scoped = ScopeAppsToActiveCategory(_appPickerCache).Concat(savedOutsideScan);
-
+        var all = _appPickerCache.Concat(savedOutsideScan);
+        var scoped = _changingMembership ? all : ScopeAppsToActiveCategory(all);
         var filtered = string.IsNullOrEmpty(search)
             ? scoped
             : scoped.Where(a =>
@@ -184,32 +216,26 @@ public partial class AndroidApp
         var availableRows = new List<AppListLoader.AppEntry>();
         foreach (var app in filtered)
         {
-            if (_appPickerSelected.Contains(app.PackageName))
+            if ((_changingMembership ? members : _appPickerSelected).Contains(app.PackageName))
                 selectedRows.Add(app);
             else
                 availableRows.Add(app);
         }
 
-        var rows = new List<Control>(selectedRows.Count + availableRows.Count + 2);
-        if (selectedRows.Count > 0)
+        // Initial order is checked first. Keep each row under the user's finger as it changes.
+        var rows = new List<Control>(selectedRows.Count + availableRows.Count);
+        foreach (var app in selectedRows.Concat(availableRows)) rows.Add(BuildAppRow(app));
+        if (rows.Count == 0)
         {
-            rows.Add(BuildPickerSectionHeader(Localization.PerAppGroupSelected, selectedRows.Count));
-            foreach (var app in selectedRows) rows.Add(BuildAppRow(app));
+            string message = search.Length > 0 ? Strings.AndroidPickerNoMatches :
+                custom != null && !_changingMembership && members.Count == 0 ? Strings.AndroidPickerEmptyCustom :
+                Strings.AndroidPickerNoCategoryApps;
+            rows.Add(HomeText(message, 11, "TextSecondaryBrush"));
         }
-        if (availableRows.Count > 0)
-        {
-            rows.Add(BuildPickerSectionHeader(Localization.PerAppGroupAvailable, availableRows.Count));
-            foreach (var app in availableRows) rows.Add(BuildAppRow(app));
-        }
-
         _appPickerList.ItemsSource = rows;
         UpdateAppPickerCount();
-        if (_appPickerShowingCount is not null)
-        {
-            _appPickerShowingCount.Text = string.Format(
-                Localization.PerAppShowingCount,
-                selectedRows.Count + availableRows.Count);
-        }
+        if (_appPickerShowingCount != null)
+            _appPickerShowingCount.Text = string.Format(Localization.PerAppShowingCount, selectedRows.Count + availableRows.Count);
     }
 
     private IEnumerable<AppListLoader.AppEntry> ScopeAppsToActiveCategory(IEnumerable<AppListLoader.AppEntry> source)
@@ -217,10 +243,11 @@ public partial class AndroidApp
         if (string.IsNullOrEmpty(_advAppsActiveCategoryId))
             return System.Linq.Enumerable.Empty<AppListLoader.AppEntry>();
 
-        if (AndroidCategoryDefaults.IsCustomCatchAll(_advAppsActiveCategoryId)
-            || IsUserDefinedCategory(_advAppsActiveCategoryId))
+        if (AndroidCategoryDefaults.IsCustomCatchAll(_advAppsActiveCategoryId)) return source;
+        if (ActiveUserCategory() is { } category)
         {
-            return source;
+            var members = new HashSet<string>(category.Apps ?? [], StringComparer.OrdinalIgnoreCase);
+            return source.Where(app => members.Contains(app.PackageName));
         }
 
         var def = AndroidCategoryDefaults.Find(_advAppsActiveCategoryId);
@@ -231,21 +258,11 @@ public partial class AndroidApp
         return source.Where(a => hintSet.Contains(a.PackageName));
     }
 
-    private bool IsUserDefinedCategory(string id)
-    {
-        foreach (var cat in _advAppsCustomCategories)
-            if (string.Equals(cat.Name, id, System.StringComparison.OrdinalIgnoreCase))
-                return true;
-        return false;
-    }
+    private bool IsUserDefinedCategory(string id) =>
+        _advAppsCustomCategories.Any(c => string.Equals(c.Name, id, StringComparison.OrdinalIgnoreCase));
 
-    private VPNRouter.Core.Models.CustomCategory? FindUserDefinedCategory(string id)
-    {
-        foreach (var cat in _advAppsCustomCategories)
-            if (string.Equals(cat.Name, id, System.StringComparison.OrdinalIgnoreCase))
-                return cat;
-        return null;
-    }
+    private CustomCategory? ActiveUserCategory() => AndroidCategoryDefaults.Find(_advAppsActiveCategoryId) != null ? null :
+        _advAppsCustomCategories.Find(c => string.Equals(c.Name, _advAppsActiveCategoryId, StringComparison.OrdinalIgnoreCase));
 
     private Control BuildAppRow(AppListLoader.AppEntry app)
     {
@@ -272,49 +289,6 @@ public partial class AndroidApp
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        var checkbox = new Avalonia.Controls.CheckBox
-        {
-            IsChecked = _appPickerSelected.Contains(app.PackageName),
-            VerticalAlignment = VerticalAlignment.Center,
-            MinHeight = 0,
-            Padding = new Thickness(0),
-        };
-        AutomationProperties.SetLabeledBy(checkbox, label);
-        var draft = _appPickerDraft;
-        var scan = draft.Scan;
-        checkbox.IsCheckedChanged += (_, __) =>
-        {
-            if (draft != _appPickerDraft || scan != draft.Scan || !draft.Ready) return;
-            draft.SetChecked(app.PackageName, checkbox.IsChecked == true, SavePicker);
-            UpdatePerAppSummary();
-
-            if (!string.IsNullOrEmpty(_advAppsActiveCategoryId))
-            {
-                var custom = FindUserDefinedCategory(_advAppsActiveCategoryId);
-                if (custom is not null)
-                {
-                    custom.Apps ??= new List<string>();
-                    if (checkbox.IsChecked == true)
-                    {
-                        if (!custom.Apps.Any(p => string.Equals(p, app.PackageName, System.StringComparison.OrdinalIgnoreCase)))
-                            custom.Apps.Add(app.PackageName);
-                    }
-                    else
-                    {
-                        custom.Apps.RemoveAll(p => string.Equals(p, app.PackageName, System.StringComparison.OrdinalIgnoreCase));
-                    }
-                    AndroidStorage.SetCustomCategories(_advAppsCustomCategories);
-                }
-            }
-
-            UpdateAppPickerCount();
-            UpdateAllCategoryCounts();
-
-            if (checkbox.IsChecked != true && !_appPickerCache.Any(
-                    entry => StringComparer.OrdinalIgnoreCase.Equals(entry.PackageName, app.PackageName)))
-                ApplyAppPickerFilter();
-        };
-
         var iconImage = new Image
         {
             Width = 32,
@@ -325,123 +299,91 @@ public partial class AndroidApp
         };
         RenderOptions.SetBitmapInterpolationMode(iconImage, BitmapInterpolationMode.HighQuality);
 
+        Grid.SetColumn(rowText, 1);
         var grid = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
             ColumnSpacing = 10,
             VerticalAlignment = VerticalAlignment.Center,
+            Children = { iconImage, rowText },
         };
-        Grid.SetColumn(iconImage, 0);
-        Grid.SetColumn(rowText, 1);
-        Grid.SetColumn(checkbox, 2);
-        grid.Children.Add(iconImage);
-        grid.Children.Add(rowText);
-        grid.Children.Add(checkbox);
-
-        var rowBorder = new Border
+        var membership = _changingMembership;
+        var active = _advAppsActiveCategoryId;
+        var draft = _appPickerDraft;
+        var scan = draft.Scan;
+        bool Checked() => membership
+            ? ActiveUserCategory()?.Apps?.Contains(app.PackageName, StringComparer.OrdinalIgnoreCase) == true
+            : draft.Packages.Contains(app.PackageName);
+        var checkbox = new Avalonia.Controls.CheckBox
+        {
+            Content = grid,
+            IsChecked = Checked(),
+            Padding = new Thickness(8, 6),
+            MinHeight = 48,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        AndroidActionLayout.AlignToggle(checkbox);
+        AutomationProperties.SetName(checkbox, $"{app.Label} · {app.PackageName}");
+        bool updating = false;
+        checkbox.IsCheckedChanged += (_, _) =>
+        {
+            if (updating || draft != _appPickerDraft || scan != draft.Scan || !draft.Ready ||
+                active != _advAppsActiveCategoryId || membership != _changingMembership) return;
+            if (membership)
+            {
+                if (ActiveUserCategory() is not { } target ||
+                    !SaveCategories(AndroidPickerCategories.Change(_advAppsCustomCategories, target,
+                        app.PackageName, checkbox.IsChecked == true), target.Name))
+                {
+                    updating = true;
+                    try { checkbox.IsChecked = Checked(); }
+                    finally { updating = false; }
+                }
+            }
+            else
+            {
+                draft.SetChecked(app.PackageName, checkbox.IsChecked == true, SavePicker);
+                UpdatePerAppSummary();
+                if (draft.SaveFailed) ShowMenuFeedback(Localization.PerAppSaveFailed);
+            }
+            RefreshPickerActions();
+            if (checkbox.IsChecked != true && !_appPickerCache.Any(
+                    entry => StringComparer.OrdinalIgnoreCase.Equals(entry.PackageName, app.PackageName)))
+                ApplyAppPickerFilter();
+        };
+        var row = new Border
         {
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
-            Padding = new Thickness(10, 7),
             Margin = new Thickness(0, 0, 0, 4),
-            MinHeight = 44,
-            Child = grid,
+            Child = checkbox,
         };
-        rowBorder.BindToken(Border.BackgroundProperty, "SurfaceSunkenBrush");
-        return rowBorder;
-    }
-
-    private Control BuildPickerSectionHeader(string label, int count)
-    {
-        var nameTb = new TextBlock
-        {
-            Text = label,
-            FontSize = UiScale.Fs(11),
-            FontWeight = FontWeight.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        };
-        nameTb.BindToken(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-
-        var countTb = new TextBlock
-        {
-            Text = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            FontSize = UiScale.Fs(9),
-            FontFamily = new FontFamily("Consolas, SF Mono, Cascadia Code, Ubuntu Mono, monospace"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(4, 0, 0, 0),
-        };
-        countTb.BindToken(TextBlock.ForegroundProperty, "TextMutedBrush");
-
-        var grid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-        };
-        Grid.SetColumn(nameTb, 0);
-        Grid.SetColumn(countTb, 1);
-        grid.Children.Add(nameTb);
-        grid.Children.Add(countTb);
-
-        return new Border
-        {
-            Padding = new Thickness(2, 8, 2, 4),
-            Child = grid,
-        };
+        return row.BindToken(Border.BackgroundProperty, "SurfaceSunkenBrush");
     }
 
     private void UpdateAppPickerCount()
     {
-        if (_appPickerCount is not null)
-            _appPickerCount.Text = string.Format(Localization.PerAppCount, _appPickerSelected.Count);
+        if (_appPickerCount != null)
+            _appPickerCount.Text = _changingMembership
+                ? string.Format(Strings.AndroidMemberCount, ActiveUserCategory()?.Apps?.Count ?? 0)
+                : string.Format(Localization.PerAppCount, _appPickerSelected.Count);
+    }
+
+    private void RefreshPickerActions()
+    {
+        UpdateAppPickerCount();
+        if (_appPickerSaveBtn == null) return;
+        _appPickerSaveBtn.IsEnabled = _pickerLoadFailed || _appPickerDraft.Ready;
+        _appPickerSaveBtn.Content = _pickerLoadFailed ? Strings.AndroidPickerRetry :
+            !_changingMembership && _appPickerDraft.NeedsConfirmation ? Strings.AndroidPickerConfirm : Localization.PerAppSaveButton;
     }
 
     private Control BuildAppPickerTabContent()
     {
-        var chipWrapHost = new WrapPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Margin = new Thickness(8, 4, 8, 4),
-        };
-        _advAppsCategoryWrapHost = chipWrapHost;
-
-        _advAppsNewCategoryInput = new TextBox
-        {
-            Watermark = Localization.AdvAppsCategoryNamePlaceholder,
-            FontSize = UiScale.Fs(11),
-            Padding = new Thickness(8, 6),
-            CornerRadius = new CornerRadius(GetRadius("RadiusXs")),
-            BorderThickness = new Thickness(1),
-        };
-        _advAppsNewCategoryInput.BindToken(TextBox.BackgroundProperty, "SurfaceSunkenBrush");
-        _advAppsNewCategoryInput.BindToken(TextBox.BorderBrushProperty, "BorderSubtleBrush");
-
-        _advAppsAddCategoryBtn = new Avalonia.Controls.Button
-        {
-            Content = IconText(UiIcons.Plus, Localization.AdvAppsAddCategoryButton, 14),
-            FontSize = UiScale.Fs(11),
-            FontWeight = FontWeight.SemiBold,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            Padding = new Thickness(12, 6),
-            CornerRadius = new CornerRadius(GetRadius("RadiusXs")),
-            BorderThickness = new Thickness(0),
-        };
-        _advAppsAddCategoryBtn.BindToken(Avalonia.Controls.Button.BackgroundProperty, "AccentSolidBrush");
-        _advAppsAddCategoryBtn.BindToken(Avalonia.Controls.Button.ForegroundProperty, "AccentOnSolidBrush");
-        _advAppsAddCategoryBtn.Click += OnAdvAppsAddCategoryClicked;
-
-        var addCategoryRow = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            ColumnSpacing = 6,
-            Margin = new Thickness(8, 0, 8, 6),
-        };
-        Grid.SetColumn(_advAppsNewCategoryInput, 0);
-        Grid.SetColumn(_advAppsAddCategoryBtn, 1);
-        addCategoryRow.Children.Add(_advAppsNewCategoryInput);
-        addCategoryRow.Children.Add(_advAppsAddCategoryBtn);
-
         _appPickerModeLabel = new TextBlock
         {
-            Text = Localization.PerAppPickerModeLabel,
+            Text = Strings.AndroidPickerModeThrough,
             TextWrapping = TextWrapping.Wrap,
             FontSize = UiScale.Fs(10),
             FontWeight = FontWeight.SemiBold,
@@ -449,28 +391,45 @@ public partial class AndroidApp
             Margin = new Thickness(8, 6, 8, 2),
         };
         _appPickerModeIncludeBtn = MakeSegmentButton(
-            Localization.PerAppModeInclude,
+            Strings.AppsVia,
             _appPickerMode == "include",
             OnAppPickerModeIncludeClicked);
         _appPickerModeExcludeBtn = MakeSegmentButton(
-            Localization.PerAppModeExclude,
+            Strings.AppsDirect,
             _appPickerMode == "exclude",
             OnAppPickerModeExcludeClicked);
+        _appPickerModeIncludeBtn.MinHeight = _appPickerModeExcludeBtn.MinHeight = 48;
         var modeRow = new AndroidActionPair(_appPickerModeIncludeBtn, _appPickerModeExcludeBtn)
         {
             Margin = new Thickness(8, 0, 8, 4),
         };
         _appPickerModeHint = new TextBlock
         {
-            FontSize = UiScale.Fs(9),
-            Foreground = GetBrush("TextMutedBrush"),
+            FontSize = UiScale.Fs(10),
+            Foreground = GetBrush("TextSecondaryBrush"),
             TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(8, 0, 8, 6),
+            Margin = new Thickness(8, 0, 8, 4),
         };
 
+        _pickerRouting = new StackPanel { Children = { _appPickerModeLabel, modeRow, _appPickerModeHint } };
+        _categoryMembershipTitle = HomeText(string.Empty, 12, "TextPrimaryBrush", strong: true);
+        _pickerMembership = new StackPanel
+        {
+            IsVisible = false,
+            Margin = new Thickness(8, 6),
+            Children = { _categoryMembershipTitle, HomeText(Strings.AndroidEditCategoryMembers, 10, "TextSecondaryBrush") },
+        };
+
+        var clear = HomeGhostButton(string.Empty);
+        clear.Content = IconContent(UiIcons.X, 18);
+        clear.IsVisible = false;
+        AutomationProperties.SetName(clear, Strings.SmpClearSearch);
         _appPickerSearch = new TextBox
         {
-            Watermark = Localization.PerAppSearchHint,
+            PlaceholderText = Localization.PerAppSearchHint,
+            InnerRightContent = clear,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            MinHeight = 48,
             FontSize = UiScale.Fs(12),
             Padding = new Thickness(10, 6),
             CornerRadius = new CornerRadius(GetRadius("RadiusXs")),
@@ -478,7 +437,14 @@ public partial class AndroidApp
         };
         _appPickerSearch.BindToken(TextBox.BackgroundProperty, "SurfaceSunkenBrush");
         _appPickerSearch.BindToken(TextBox.BorderBrushProperty, "BorderSubtleBrush");
+        AutomationProperties.SetName(_appPickerSearch, Localization.PerAppSearchHint);
         _appPickerSearch.TextChanged += OnAppPickerSearchChanged;
+        _appPickerSearch.TextChanging += (_, _) => clear.IsVisible = _appPickerSearch.Text is { Length: > 0 };
+        clear.Click += (_, _) =>
+        {
+            _appPickerSearch.Text = string.Empty;
+            _appPickerSearch.Focus();
+        };
 
         var systemToggleLabel = new TextBlock
         {
@@ -492,17 +458,17 @@ public partial class AndroidApp
         {
             Content = systemToggleLabel,
             IsChecked = _appPickerSystemAppsVisible,
-            MinHeight = 0,
+            MinHeight = 48,
             Padding = new Thickness(4, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
+        AndroidActionLayout.AlignToggle(_appPickerSystemToggle);
         _appPickerSystemToggle.IsCheckedChanged += OnAppPickerSystemToggleChanged;
 
         _appPickerCount = new TextBlock
         {
             Text = string.Format(Localization.PerAppCount, 0),
             FontSize = UiScale.Fs(10),
-            FontFamily = new FontFamily("Consolas, SF Mono, Cascadia Code, Ubuntu Mono, monospace"),
             VerticalAlignment = VerticalAlignment.Center,
         };
         _appPickerCount.BindToken(TextBlock.ForegroundProperty, "TextMutedBrush");
@@ -511,7 +477,6 @@ public partial class AndroidApp
         {
             Text = string.Format(Localization.PerAppShowingCount, 0),
             FontSize = UiScale.Fs(10),
-            FontFamily = new FontFamily("Consolas, SF Mono, Cascadia Code, Ubuntu Mono, monospace"),
             VerticalAlignment = VerticalAlignment.Center,
         };
         _appPickerShowingCount.BindToken(TextBlock.ForegroundProperty, "TextMutedBrush");
@@ -527,25 +492,49 @@ public partial class AndroidApp
         filterRow.Children.Add(_appPickerSearch);
         filterRow.Children.Add(_appPickerCount);
 
+        _currentCategoryTitle = HomeText(Strings.AndroidAllApps, 11, "AccentFgBrush", strong: true);
+        var arrow = IconContent(UiIcons.ChevronDown, 14);
+        var category = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 6,
+            Children = { _currentCategoryTitle, arrow },
+        };
+        Grid.SetColumn(arrow, 1);
+        var filters = HomeButton(category, "AccentBgSubtleBrush");
+        filters.Click += (_, _) => ShowAppCategoryChooser(true);
+        _editCategoryMembers = HomeGhostButton(Strings.AndroidCategoryMembers);
+        _editCategoryMembers.Click += (_, _) => SetMembershipMode(true);
+        _editCategoryMembers.IsVisible = false;
+        Grid.SetColumn(_editCategoryMembers, 1);
+        var categoryBar = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 6,
+            Margin = new Thickness(8, 4),
+            Children = { filters, _editCategoryMembers },
+        };
+        Grid.SetColumn(_appPickerShowingCount, 1);
         var togglesRow = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
             ColumnSpacing = 8,
-            Margin = new Thickness(8, 4, 8, 4),
+            Margin = new Thickness(8, 0),
             Children = { _appPickerSystemToggle, _appPickerShowingCount },
         };
-        Grid.SetColumn(_appPickerShowingCount, 1);
 
         _appPickerList = new ListBox
         {
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
         };
+        _appPickerList.Classes.Add("app-picker");
 
         _appPickerSaveBtn = new Avalonia.Controls.Button
         {
             Content = Localization.PerAppSaveButton,
             IsEnabled = false,
+            MinHeight = 48,
             FontSize = UiScale.Fs(12),
             FontWeight = FontWeight.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -565,8 +554,7 @@ public partial class AndroidApp
         {
             Content = new StackPanel
             {
-                Children = { chipWrapHost, addCategoryRow, filterRow, _appPickerModeLabel,
-                             modeRow, _appPickerModeHint, togglesRow },
+                Children = { _pickerRouting, _pickerMembership, filterRow, categoryBar, togglesRow },
             },
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -575,255 +563,245 @@ public partial class AndroidApp
         AttachTouchScrolling(options);
         Grid.SetRow(_appPickerList, 1);
         Grid.SetRow(_appPickerSaveBtn, 2);
-        var body = new Grid
+        var body = _pickerBody = new Grid
         {
-            RowDefinitions = new RowDefinitions("4*,5*,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,*,Auto"),
             Children = { options, _appPickerList, _appPickerSaveBtn },
         };
+        body.SizeChanged += (_, e) =>
+        {
+            // A short membership editor yields the unused space to the app list.
+            if (e.NewSize.Height > 0) options.MaxHeight = Math.Max(72, (e.NewSize.Height - 62) * .55);
+        };
         body.BindToken(Grid.BackgroundProperty, "SurfaceAppBrush");
-        return body;
+        _categoryChooser = BuildCategoryChooser();
+        return new Grid { Children = { body, _categoryChooser } };
     }
 
-    private void RebuildAppCategorySidebar()
+    private Control BuildCategoryChooser()
     {
-        _pendingDeleteLabel = null;
-        var host = _advAppsCategoryWrapHost;
-        if (host is null) return;
-        host.Children.Clear();
-        _advAppsCategoryRowMap.Clear();
-        _advAppsCategoryCountMap.Clear();
-        _advAppsCategoryNameMap.Clear();
-
-        var customDef = AndroidCategoryDefaults.All
-            .FirstOrDefault(d => AndroidCategoryDefaults.IsCustomCatchAll(d.Id));
-        if (customDef is not null)
+        _categoryOptions = new StackPanel { Spacing = 4 };
+        _categoryNameInput = new TextBox
         {
-            var customRow = MakeAppsCategoryRow(
-                customDef.Id,
-                Localization.AdvAppsCategoryCustom,
-                isCustom: false);
-            host.Children.Add(customRow);
-        }
-
-        foreach (var def in AndroidCategoryDefaults.All)
-        {
-            if (AndroidCategoryDefaults.IsCustomCatchAll(def.Id)) continue;
-            var displayName = Localization.GroupDisplayName(def.Id);
-            var row = MakeAppsCategoryRow(def.Id, displayName, isCustom: false);
-            host.Children.Add(row);
-        }
-
-        foreach (var cat in _advAppsCustomCategories)
-        {
-            if (string.IsNullOrWhiteSpace(cat.Name)) continue;
-            var row = MakeAppsCategoryRow(cat.Name, cat.Name, isCustom: true);
-            host.Children.Add(row);
-        }
-
-        UpdateAllCategoryCounts();
-        StyleActiveCategoryRow();
-    }
-
-    private Border MakeAppsCategoryRow(string id, string displayName, bool isCustom)
-    {
-        var nameTb = new TextBlock
-        {
-            Text = displayName,
+            PlaceholderText = Localization.AdvAppsCategoryNamePlaceholder,
+            MinHeight = 48,
             FontSize = UiScale.Fs(11),
-            FontWeight = FontWeight.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalContentAlignment = VerticalAlignment.Center,
         };
-        nameTb.BindToken(TextBlock.ForegroundProperty, "TextSecondaryBrush");
-
-        var countTb = new TextBlock
+        AutomationProperties.SetName(_categoryNameInput, Localization.AdvAppsCategoryNamePlaceholder);
+        var create = HomeGhostButton(string.Empty);
+        create.Content = IconContent(UiIcons.Plus, 18);
+        create.IsEnabled = false;
+        AutomationProperties.SetName(create, Localization.AdvAppsAddCategoryButton);
+        _categoryInputError = HomeText("", 11, "DangerFgBrush");
+        _categoryInputError.IsVisible = false;
+        AutomationProperties.SetLiveSetting(_categoryInputError, AutomationLiveSetting.Polite);
+        _categoryNameInput.TextChanging += (_, _) =>
         {
-            Text = string.Empty,
-            FontSize = UiScale.Fs(9),
-            FontFamily = new FontFamily("Consolas, SF Mono, Cascadia Code, Ubuntu Mono, monospace"),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(4, 0, 0, 0),
+            _categoryInputError.IsVisible = false;
+            create.IsEnabled = !string.IsNullOrWhiteSpace(_categoryNameInput.Text);
         };
-        countTb.BindToken(TextBlock.ForegroundProperty, "TextMutedBrush");
-
-        var inner = new StackPanel
+        create.Click += (_, _) => AddAppCategory();
+        _categoryNameInput.KeyDown += (_, e) =>
         {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { nameTb, countTb },
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            if (create.IsEnabled) AddAppCategory();
         };
-
-        var border = new Border
+        Grid.SetColumn(create, 1);
+        var input = new Grid
         {
-            Padding = new Thickness(10, 6),
-            CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(1),
-            Child = inner,
+            ColumnDefinitions = new ColumnDefinitions("*,48"),
+            ColumnSpacing = 6,
+            Children = { _categoryNameInput, create },
         };
-        border.BindToken(Border.BorderBrushProperty, "BorderSubtleBrush");
-        border.PointerPressed += (_, _) => SetActiveAppCategory(id);
-
-        if (isCustom)
+        var scroll = new ScrollViewer
         {
-            border.AddHandler(InputElement.HoldingEvent, (_, e) =>
+            Content = new StackPanel
             {
-                if (e.HoldingState == HoldingState.Started)
-                    PromptDeleteCustomCategory(id);
-            });
-        }
-
-        _advAppsCategoryRowMap[id] = border;
-        _advAppsCategoryCountMap[id] = countTb;
-        _advAppsCategoryNameMap[id] = nameTb;
-        return border;
+                Spacing = 6,
+                Children =
+                {
+                    HomeText(Localization.AdvAppsAddCategoryButton, 11, "TextSecondaryBrush"),
+                    input, _categoryInputError, _categoryOptions,
+                },
+            },
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        AttachTouchScrolling(scroll);
+        var back = HomeGhostButton(Strings.AndroidPickerCategoryBack);
+        back.HorizontalAlignment = HorizontalAlignment.Stretch;
+        back.Click += (_, _) => ShowAppCategoryChooser(false);
+        Grid.SetRow(scroll, 1);
+        Grid.SetRow(back, 2);
+        return new Grid
+        {
+            IsVisible = false,
+            Margin = new Thickness(12, 6),
+            RowDefinitions = new RowDefinitions("Auto,*,Auto"),
+            RowSpacing = 6,
+            Children = { HomeText(Strings.AndroidChooseCategory, 13, "TextPrimaryBrush", strong: true), scroll, back },
+        };
     }
 
-    private void UpdateAllCategoryCounts()
+    private void ShowAppCategoryChooser(bool show)
     {
-        foreach (var def in AndroidCategoryDefaults.All)
-        {
-            if (!_advAppsCategoryCountMap.TryGetValue(def.Id, out var tb)) continue;
-            var n = ComputeCategoryCount(def.Id);
-            tb.Text = n > 0 ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
-        }
-        foreach (var cat in _advAppsCustomCategories)
-        {
-            if (string.IsNullOrWhiteSpace(cat.Name)) continue;
-            if (!_advAppsCategoryCountMap.TryGetValue(cat.Name, out var tb)) continue;
-            var n = ComputeCustomCategoryCount(cat);
-            tb.Text = n > 0 ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
-        }
+        if (_categoryChooser == null || _pickerBody == null) return;
+        _pickerBody.IsVisible = !show;
+        _categoryChooser.IsVisible = show;
+        HideAndroidSoftKeyboard();
+        if (show) RebuildCategoryChoices();
+        else UpdatePickerCategory();
     }
 
-    private int ComputeCategoryCount(string id)
+    private bool CloseAppPickerLayer()
     {
-        if (AndroidCategoryDefaults.IsCustomCatchAll(id))
-        {
-            var allBuiltIn = AndroidCategoryDefaults.AllBuiltInPackages();
-            int n = 0;
-            foreach (var pkg in _appPickerSelected)
-                if (!allBuiltIn.Contains(pkg)) n++;
-            return n;
-        }
-
-        var def = AndroidCategoryDefaults.Find(id);
-        if (def is null) return 0;
-        int hits = 0;
-        foreach (var hint in def.PackageHints)
-            if (_appPickerSelected.Contains(hint)) hits++;
-        return hits;
-    }
-
-    private int ComputeCustomCategoryCount(VPNRouter.Core.Models.CustomCategory cat)
-    {
-        if (cat.Apps is null || cat.Apps.Count == 0) return 0;
-        int hits = 0;
-        foreach (var pkg in cat.Apps)
-            if (_appPickerSelected.Contains(pkg)) hits++;
-        return hits;
-    }
-
-    private void StyleActiveCategoryRow()
-    {
-        var activeBg = GetBrush("AccentBgSubtleBrush");
-        var activeBorder = GetBrush("BorderAccentBrush");
-        var inactiveBorder = GetBrush("BorderSubtleBrush");
-        var accentFg = GetBrush("AccentFgBrush");
-        var defaultName = GetBrush("TextSecondaryBrush");
-        var defaultCount = GetBrush("TextMutedBrush");
-
-        foreach (var kv in _advAppsCategoryRowMap)
-        {
-            var isActive = string.Equals(kv.Key, _advAppsActiveCategoryId, System.StringComparison.OrdinalIgnoreCase);
-            kv.Value.Background = isActive ? activeBg : Brushes.Transparent;
-            kv.Value.BorderBrush = isActive ? activeBorder : inactiveBorder;
-            if (_advAppsCategoryNameMap.TryGetValue(kv.Key, out var nameTb))
-            {
-                nameTb.Foreground = isActive ? accentFg : defaultName;
-                nameTb.FontWeight = isActive ? FontWeight.Bold : FontWeight.SemiBold;
-            }
-            if (_advAppsCategoryCountMap.TryGetValue(kv.Key, out var countTb))
-                countTb.Foreground = isActive ? accentFg : defaultCount;
-        }
-    }
-
-    private void SetActiveAppCategory(string? id)
-    {
-        if (ConsumePendingDeleteIfMatches(id)) return;
-        _advAppsActiveCategoryId = id;
-        AndroidStorage.SetApplicationsActiveCategory(id);
-        StyleActiveCategoryRow();
-        ApplyAppPickerFilter();
-    }
-
-    private TextBlock? _pendingDeleteLabel;
-
-    private void PromptDeleteCustomCategory(string id)
-    {
-        if (string.IsNullOrEmpty(id)) return;
-        if (!IsUserDefinedCategory(id)) return;
-        if (_advAppsCategoryNameMap.TryGetValue(id, out var tb) && tb is not null)
-        {
-            _pendingDeleteLabel = tb;
-            tb.Text = Localization.AndroidDeleteCategoryConfirm;
-            tb.Foreground = GetBrush("DangerFgBrush");
-        }
-    }
-
-    private bool ConsumePendingDeleteIfMatches(string? tappedId)
-    {
-        var prompt = _pendingDeleteLabel;
-        if (prompt is null) return false;
-        _pendingDeleteLabel = null;
-        if (tappedId is not { Length: > 0 } pending ||
-            !_advAppsCategoryNameMap.TryGetValue(pending, out var current) ||
-            !ReferenceEquals(prompt, current) || prompt.Text != Localization.AndroidDeleteCategoryConfirm)
-        {
-            RebuildAppCategorySidebar();
-            return false;
-        }
-        try
-        {
-            _advAppsCustomCategories.RemoveAll(c =>
-                string.Equals(c.Name, pending, System.StringComparison.OrdinalIgnoreCase));
-            AndroidStorage.SetCustomCategories(_advAppsCustomCategories);
-            if (string.Equals(_advAppsActiveCategoryId, pending, System.StringComparison.OrdinalIgnoreCase))
-                _advAppsActiveCategoryId = AndroidCategoryDefaults.CustomCatchAllId;
-            RebuildAppCategorySidebar();
-            ApplyAppPickerFilter();
-        }
-        catch (System.Exception ex)
-        {
-            global::Android.Util.Log.Warn("VpnRouter.Categories",
-                $"Bug-AND-019 delete failed: {ex.GetType().Name}: {ex.Message}");
-        }
+        if (_advShellOverlay is not { IsVisible: true } || _advShellSelectedTab != AdvancedTab.Applications) return false;
+        if (_categoryChooser?.IsVisible == true) ShowAppCategoryChooser(false);
+        else if (_changingMembership) SetMembershipMode(false);
+        else return false;
         return true;
     }
 
-    private void OnAdvAppsAddCategoryClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void SetMembershipMode(bool editing)
     {
-        var raw = _advAppsNewCategoryInput?.Text?.Trim() ?? string.Empty;
-        if (string.IsNullOrEmpty(raw)) return;
-
-        if (AndroidCategoryDefaults.Find(raw) is not null) return;
-        foreach (var existing in _advAppsCustomCategories)
-            if (string.Equals(existing.Name, raw, System.StringComparison.OrdinalIgnoreCase))
-                return;
-
-        _advAppsCustomCategories.Add(new VPNRouter.Core.Models.CustomCategory
-        {
-            Name = raw,
-            Apps = new List<string>(),
-            Enabled = true,
-        });
-        AndroidStorage.SetCustomCategories(_advAppsCustomCategories);
-
-        if (_advAppsNewCategoryInput is not null) _advAppsNewCategoryInput.Text = string.Empty;
-        RebuildAppCategorySidebar();
-        SetActiveAppCategory(raw);
+        _changingMembership = editing && ActiveUserCategory() != null;
+        if (_appPickerSearch != null) _appPickerSearch.Text = string.Empty;
+        UpdatePickerCategory();
+        ApplyAppPickerFilter();
     }
 
+    private void UpdatePickerCategory()
+    {
+        var category = ActiveUserCategory();
+        if (category == null) _changingMembership = false;
+        if (_currentCategoryTitle != null)
+            _currentCategoryTitle.Text = category?.Name ?? (AndroidCategoryDefaults.IsCustomCatchAll(_advAppsActiveCategoryId)
+                ? Strings.AndroidAllApps : Localization.GroupDisplayName(_advAppsActiveCategoryId ?? ""));
+        if (_categoryMembershipTitle != null)
+            _categoryMembershipTitle.Text = $"{Strings.AndroidCategoryMembers} · {category?.Name}";
+        if (_editCategoryMembers != null) _editCategoryMembers.IsVisible = category != null && !_changingMembership;
+        if (_pickerRouting != null) _pickerRouting.IsVisible = !_changingMembership;
+        if (_pickerMembership != null) _pickerMembership.IsVisible = _changingMembership;
+        RefreshPickerActions();
+    }
+
+    private void RebuildCategoryChoices()
+    {
+        if (_categoryOptions == null) return;
+        _categoryOptions.Children.Clear();
+        void Add(string id, string name, int count, CustomCategory? custom = null)
+        {
+            var current = string.Equals(_advAppsActiveCategoryId, id, StringComparison.OrdinalIgnoreCase);
+            var label = HomeText(name, 11, current ? "AccentFgBrush" : "TextPrimaryBrush", strong: current);
+            var detail = HomeText(custom != null
+                ? string.Format(Strings.AndroidCategoryTotals, custom.Apps?.Count ?? 0, count)
+                : string.Format(Localization.PerAppCount, count), 10, "TextSecondaryBrush");
+            var choice = HomeButton(new StackPanel { Children = { label, detail } },
+                current ? "AccentBgSubtleBrush" : "SurfaceSunkenBrush");
+            AutomationProperties.SetName(choice, $"{name} · {detail.Text}" + (current ? " · " + Strings.AndroidCurrentCategory : ""));
+            choice.Click += (_, _) => SelectAppCategory(id);
+            if (custom == null)
+            {
+                _categoryOptions.Children.Add(choice);
+                return;
+            }
+            var remove = StyledRowActionButton(UiIcons.Trash, Strings.AndroidDeleteCategory, name);
+            remove.MinHeight = remove.MinWidth = 48;
+            remove.Click += (_, _) => PromptDeleteCustomCategory(custom);
+            choice.AddHandler(InputElement.HoldingEvent, (_, e) =>
+            {
+                if (e.HoldingState != HoldingState.Started) return;
+                e.Handled = true;
+                PromptDeleteCustomCategory(custom);
+            });
+            Grid.SetColumn(remove, 1);
+            _categoryOptions.Children.Add(new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,48"),
+                ColumnSpacing = 6,
+                Children = { choice, remove },
+            });
+        }
+
+        Add(AndroidCategoryDefaults.CustomCatchAllId, Strings.AndroidAllApps, _appPickerSelected.Count);
+        foreach (var category in _advAppsCustomCategories)
+        {
+            if (string.IsNullOrWhiteSpace(category.Name)) continue;
+            Add(category.Name, category.Name, category.Apps?.Count(_appPickerSelected.Contains) ?? 0, category);
+        }
+        foreach (var category in AndroidCategoryDefaults.All)
+        {
+            if (AndroidCategoryDefaults.IsCustomCatchAll(category.Id)) continue;
+            Add(category.Id, Localization.GroupDisplayName(category.Id), category.PackageHints.Count(_appPickerSelected.Contains));
+        }
+    }
+
+    private void SelectAppCategory(string id, bool edit = false)
+    {
+        if (!AndroidStorage.SetApplicationsActiveCategory(id))
+        {
+            ShowMenuFeedback(Strings.AndroidCategoryFailed);
+            return;
+        }
+        _advAppsActiveCategoryId = id;
+        ShowAppCategoryChooser(false);
+        SetMembershipMode(edit);
+    }
+
+    private bool SaveCategories(List<CustomCategory>? next, string active)
+    {
+        if (next == null || !AndroidStorage.SaveCategoryEdit(_advAppsCustomCategories, next, active, _categoryRevision))
+        {
+            ShowMenuFeedback(Strings.AndroidCategoryFailed);
+            return false;
+        }
+        _advAppsCustomCategories = next;
+        _advAppsActiveCategoryId = active;
+        return true;
+    }
+
+    private void PromptDeleteCustomCategory(CustomCategory target)
+    {
+        var expected = _advAppsCustomCategories;
+        var active = _advAppsActiveCategoryId;
+        MainActivity.Instance?.ConfirmProfileChange(Strings.AndroidCategoryDelete,
+            $"{target.Name}\n\n{Strings.AndroidCategoryOnly}", Strings.AndroidDeleteCategory, () =>
+        {
+            if (_categoryChooser?.IsVisible != true || !ReferenceEquals(expected, _advAppsCustomCategories) ||
+                active != _advAppsActiveCategoryId) return;
+            var reset = string.Equals(active, target.Name, StringComparison.OrdinalIgnoreCase);
+            if (!SaveCategories(AndroidPickerCategories.Change(expected, target),
+                reset ? AndroidCategoryDefaults.CustomCatchAllId : active ?? AndroidCategoryDefaults.CustomCatchAllId)) return;
+            RebuildCategoryChoices();
+            UpdatePickerCategory();
+            ApplyAppPickerFilter();
+        });
+    }
+
+    private void AddAppCategory()
+    {
+        var name = _categoryNameInput?.Text?.Trim();
+        if (string.IsNullOrEmpty(name)) return;
+        var next = AndroidPickerCategories.Add(_advAppsCustomCategories, name);
+        if (next == null || string.Equals(name, Strings.AndroidAllApps, StringComparison.OrdinalIgnoreCase) ||
+            AndroidCategoryDefaults.All.Where(d => !AndroidCategoryDefaults.IsCustomCatchAll(d.Id))
+                .Any(d => string.Equals(name, Localization.GroupDisplayName(d.Id), StringComparison.OrdinalIgnoreCase)))
+        {
+            if (_categoryInputError != null)
+            {
+                _categoryInputError.Text = Strings.AndroidCategoryExists;
+                _categoryInputError.IsVisible = true;
+                Dispatcher.UIThread.Post(() => _categoryInputError.BringIntoView(), DispatcherPriority.Background);
+            }
+            return;
+        }
+        if (!SaveCategories(next, name)) return;
+        _categoryNameInput!.Text = string.Empty;
+        ShowAppCategoryChooser(false);
+        SetMembershipMode(true);
+    }
 
 #if !VPNROUTER_PLAY
     private void OnMenuUpdateCheckClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -836,12 +814,13 @@ public partial class AndroidApp
     private void OnMenuResetSettingsClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         MainActivity.Instance?.ConfirmProfileChange(Core.Localization.Strings.AndroidResetTitle,
-            Localization.MenuItemResetConfirm, Localization.CustomRulesDelete, () =>
+            Localization.MenuItemResetConfirm, Core.Localization.Strings.AndroidResetAction, () =>
         {
             try
             {
                 AndroidStorage.ResetServerSelection();
                 if (_ccCustomInput is not null) _ccCustomInput.Text = string.Empty;
+                ReloadServerListFromStorage();
                 RefreshConfigModeUiFromStorage();
                 UpdateConfigSummary();
                 ShowMenuFeedback(Localization.MenuItemResetDone);

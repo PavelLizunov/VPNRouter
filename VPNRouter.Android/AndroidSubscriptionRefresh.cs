@@ -77,6 +77,15 @@ internal static class AndroidSubscriptionRefresh
         sub != null && string.IsNullOrEmpty(sub.Url) &&
         string.Equals(sub.Name, "Manual", StringComparison.OrdinalIgnoreCase);
 
+    // The row already offers a single refresh. Never refresh the previous
+    // address under an editor or mistake a manual group for a provider.
+    internal static SubscriptionEntry[] BulkRefreshTargets(IEnumerable<SubscriptionEntry> feeds, bool editing)
+    {
+        if (editing) return [];
+        var targets = feeds.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url)).ToArray();
+        return targets.Length > 1 ? targets : [];
+    }
+
     internal static void CommitUserEdit(IReadOnlyDictionary<string, string?> changes, Func<string, string?> read,
         Action<IReadOnlyDictionary<string, string?>> commit, Action<IReadOnlyDictionary<string, string?>> restore)
     {

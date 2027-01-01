@@ -19,8 +19,13 @@ public static partial class Strings
         : enabled ? "Turn off background probes" : "Enable on this device";
 
     internal static string HelpProjectIntro => Ru
-        ? "Результаты помогают автовыбору сначала проверять серверы, которые чаще работают у вашего провайдера. Фоновые проверки выключены по умолчанию и включаются отдельно от отчётов. Открытие окна ничего не отправляет."
-        : "Results help Auto check servers that often work on your network first. Background checks are off by default and independent of connection reports. Opening this window sends nothing.";
+        ? "Проверки помогают подобрать сервер для вашей сети. Они выключены по умолчанию и не зависят от отчётов о подключении. Открытие окна ничего не отправляет."
+        : "These checks help find a server for your network. They are off by default and independent of connection reports. Opening this window sends nothing.";
+
+    internal static string HelpProjectDetails => Ru ? "Как работают проверки в Windows" : "How checks work on Windows";
+    internal static string HelpProjectWhen => Ru ? "Когда идут проверки" : "When checks run";
+    internal static string HelpProjectShared => Ru ? "Какие данные уходят" : "What gets shared";
+    internal static string HelpProjectStopping => Ru ? "Что изменится при отключении" : "When you turn checks off";
 
     internal static string HelpProjectScope => Ru
         ? "Пока VPNRouter запущен на Windows, раз в 15 минут он проверяет до трёх прямых профилей VLESS REALITY IPv4 из подписки ninitux.com. Проверки расходуют трафик. Ваше подключение и выбор сервера сохраняются."
@@ -43,8 +48,8 @@ public static partial class Strings
         : "Turning this off cancels the current check and upload. Results already counted stay in the daily totals.";
 
     internal static string HelpProjectWindowsOnly => Ru
-        ? "Фоновые проверки «Помочь проекту» сейчас поддерживаются только на Windows, где можно подтвердить прямой физический маршрут. На этой системе включение недоступно."
-        : "Background \"Help the project\" probes are currently supported on Windows only, where direct physical-route binding can be verified. Enabling is unavailable on this platform.";
+        ? "На этой системе фоновые проверки недоступны. VPNRouter пока может проверить прямой маршрут через физический адаптер только в Windows."
+        : "Background checks are unavailable on this system. VPNRouter can currently verify a direct route through the physical network adapter on Windows only.";
 
     internal static string HelpProjectExample => Ru
         ? "Пример отправки · прямой VLESS REALITY IPv4, HTTPS-передача подтверждена"

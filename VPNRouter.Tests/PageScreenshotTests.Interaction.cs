@@ -8,6 +8,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using VPNRouter.App.ViewModels;
+using VPNRouter.App.ViewModels.FreeConfigs;
 using VPNRouter.App.Views;
 using VPNRouter.App.Views.Pages;
 using VPNRouter.Core;
@@ -55,6 +56,101 @@ public partial class PageScreenshotTests
         settings.App.Subscriptions = [feed];
         store.Save(settings, VPNRouter.Core.AppPaths.ConfigYamlPath);
         return new MainWindowViewModel(store) { IsSimpleMode = false, SelectedTabIndex = 1 };
+    }
+
+    [AvaloniaTheory]
+    [InlineData(380, 520, "en")]
+    [InlineData(380, 520, "ru")]
+    [InlineData(520, 820, "ru")]
+    public void FirstLinkHasOneDraftAndCanBeSavedWithoutStartingVpn(int width, int height, string language)
+    {
+        using var restore = new RestoreLanguage();
+        using var vm = GetVm();
+        if (language == "ru") vm.SetLanguageRussianCommand.Execute(null);
+        else vm.SetLanguageEnglishCommand.Execute(null);
+        vm.IsSimpleMode = true;
+        var window = new MainWindow { DataContext = vm, Width = width, Height = height };
+        try
+        {
+            window.Show();
+            CaptureVisible(window, $"interaction-first-{width}-{language}");
+            var home = Assert.Single(window.GetVisualDescendants().OfType<SimplePage>());
+            var editor = home.FindControl<TextBox>("SimpleInitialLink")!;
+            var save = home.FindControl<Button>("SaveInitialLink")!;
+            var connect = home.FindControl<Button>("ConnectInitialLink")!;
+            var add = window.FindControl<Button>("QuickAddButton")!;
+            Assert.False(add.IsEffectivelyVisible);
+            Assert.False(home.FindControl<Grid>("HeroRing")!.IsEffectivelyVisible);
+            Assert.False(connect.IsEffectivelyVisible);
+            AssertInside(editor, window);
+            AssertInside(home.FindControl<Button>("PasteInitialLink")!, editor);
+            var direction = home.FindControl<TextBlock>("SplitDirection")!;
+            var include = direction.Text;
+            vm.RoutingAppsMode = "exclude";
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotEqual(include, direction.Text);
+            AssertInside(direction, window);
+            Assert.Contains(language == "ru" ? "напрямую" : "directly", direction.Text);
+            vm.RoutingAppsMode = "include";
+            editor.Text = "   ";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(save.IsEffectivelyVisible);
+            editor.Text = "invalid";
+            Dispatcher.UIThread.RunJobs();
+            AssertInside(save, window);
+            AssertInside(connect, window);
+
+            void Save()
+            {
+                var p = save.TranslatePoint(new Point(save.Bounds.Width / 2, save.Bounds.Height / 2), window)!.Value;
+                window.MouseMove(p);
+                window.MouseDown(p, MouseButton.Left);
+                window.MouseUp(p, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Save();
+            var feedback = home.FindControl<TextBlock>("InitialLinkFeedback")!;
+            Assert.True(feedback.IsEffectivelyVisible);
+            Assert.Equal("invalid", editor.Text);
+            Assert.False(vm.IsConnecting);
+            CaptureVisible(window, $"interaction-first-error-{width}-{language}");
+            editor.Text = $"vless://{Guid.NewGuid()}@first.invalid:443?security=none#Example";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(feedback.IsEffectivelyVisible);
+            Save();
+            Assert.Equal("first.invalid", Assert.Single(vm.Servers).Server);
+            Assert.False(vm.IsConnected);
+            Assert.False(vm.IsConnecting);
+            Assert.False(editor.IsEffectivelyVisible);
+            Assert.True(add.IsEffectivelyVisible);
+            Assert.True(home.FindControl<Grid>("HeroRing")!.IsEffectivelyVisible);
+            CaptureVisible(window, $"interaction-first-saved-{width}-{language}");
+            ClickCenter(add);
+            var quick = window.FindControl<TextBox>("QuickAddInput")!;
+            var popup = TopLevel.GetTopLevel(quick)!;
+            var submit = window.FindControl<Button>("QuickAddSaveButton")!;
+            Assert.True(quick.IsFocused);
+            Assert.False(submit.IsEffectivelyEnabled);
+            AssertInside(quick, popup);
+            AssertInside(submit, popup);
+            CaptureVisible(popup, $"interaction-quick-{width}-{language}");
+            quick.Text = "not-a-link";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(submit.IsEffectivelyEnabled);
+            ClickCenter(submit);
+            Assert.Equal("not-a-link", quick.Text);
+            Assert.Single(vm.Servers);
+            Assert.False(vm.IsConnecting);
+            var error = window.FindControl<TextBlock>("QuickAddError")!;
+            Assert.True(error.IsEffectivelyVisible);
+            AssertInside(error, popup);
+            CaptureVisible(popup, $"interaction-quick-error-{width}-{language}");
+            ClickCenter(window.FindControl<Button>("QuickAddCancelButton")!);
+            Assert.False(add.Flyout!.IsOpen);
+            Assert.Single(vm.Servers);
+        }
+        finally { window.Close(); }
     }
 
     [AvaloniaTheory]
@@ -141,7 +237,7 @@ public partial class PageScreenshotTests
                 Assert.Equal(2, vm.ConnectionIntentIndex);
                 Assert.Equal(ConnectionIntent.Privacy, store.LastSave!.Value.Settings.App.ConnectionIntent);
                 Assert.Contains(choice.GetVisualDescendants().OfType<TextBlock>(), label =>
-                    label.IsEffectivelyVisible && label.Text == (language == "ru" ? "Максимум приватности" : "Maximum privacy"));
+                    label.IsEffectivelyVisible && label.Text == (language == "ru" ? "Приоритет приватности" : "Prioritize privacy"));
             }
         }
         finally { window.Close(); }
@@ -158,6 +254,9 @@ public partial class PageScreenshotTests
         else vm.SetLanguageEnglishCommand.Execute(null);
         vm.IsSimpleMode = false;
         var server = new ServerViewModel { Name = "Example", Server = "example.invalid" };
+        var active = new ServerViewModel { Name = "Active", Server = "active.invalid" };
+        vm.Servers.Add(active);
+        vm.SelectedServer = active;
         vm.Servers.Add(server);
         vm.SelectedTabIndex = 0;
         vm.SelectedServerModeIndex = 0;
@@ -165,8 +264,17 @@ public partial class PageScreenshotTests
         try
         {
             window.Show();
-            vm.OpenServerDetailCommand.Execute(server);
+            CaptureVisible(window, $"interaction-server-row-{language}");
+            var edit = Assert.Single(window.GetVisualDescendants().OfType<Button>(), b =>
+                b.Command == vm.OpenServerDetailCommand && b.CommandParameter == server && b.IsEffectivelyVisible);
+            AssertInside(edit, window);
+            var point = edit.TranslatePoint(new Point(edit.Bounds.Width / 2, edit.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
             CaptureVisible(window, $"interaction-server-detail-{language}");
+            Assert.Same(server, vm.DetailServer);
+            Assert.Same(active, vm.SelectedServer);
             var label = VisibleLabel(window, vm.L_LblPublicKey);
             var form = Assert.IsType<Grid>(label.Parent);
             var field = Assert.Single(form.Children.OfType<TextBox>(), t => Grid.GetRow(t) == Grid.GetRow(label));
@@ -207,6 +315,98 @@ public partial class PageScreenshotTests
             Assert.True(list.IsEffectivelyVisible);
             Assert.True(label.IsEffectivelyVisible);
             AssertInside(editor, page);
+            Assert.True(field.Focus());
+            window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Null(vm.DetailServer);
+            Assert.True(list.IsEffectivelyVisible);
+            Assert.Same(active, vm.SelectedServer);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(380, 520, "ru")]
+    [InlineData(520, 820, "en")]
+    [InlineData(520, 713, "ru")]
+    public async Task RuleDraftSurvivesNavigationAndHistoryRetryIsSeparateFromInstallation(int width, int height, string language)
+    {
+        using var restore = new RestoreLanguage();
+        var source = new FakeUpdateSource { ListStableException = new IOException("Offline") };
+        using var vm = new MainWindowViewModel(new InMemorySettingsStore(), null, source);
+        if (language == "ru") vm.SetLanguageRussianCommand.Execute(null);
+        else vm.SetLanguageEnglishCommand.Execute(null);
+        vm.IsSimpleMode = false;
+        vm.SelectedTabIndex = 2;
+        vm.SelectedSettingsIndex = 1;
+        var window = new MainWindow { DataContext = vm, Width = width, Height = height };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var page = Assert.Single(window.GetVisualDescendants().OfType<NetworkPage>());
+            var viewport = page.FindControl<ScrollViewer>("SettingsViewport")!;
+            var action = page.FindControl<ComboBox>("RuleAction")!;
+            action.BringIntoView();
+            CaptureVisible(window, $"interaction-rule-form-{width}-{language}");
+            AssertInside(action, viewport);
+            vm.SetRulesViewEditCommand.Execute(null);
+            var editor = page.FindControl<TextBox>("RuleTextEditor")!;
+            var save = page.FindControl<Button>("SaveRules")!;
+            editor.Text = "block geosite bad.name";
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(save.IsEffectivelyEnabled);
+            const string draft = "proxy domain draft.example";
+            editor.Text = draft;
+            vm.SetRulesViewEditCommand.Execute(null);
+            Assert.Equal(draft, vm.EditedCustomRulesText);
+            vm.SetRulesViewCardsCommand.Execute(null);
+            vm.NewRuleType = "domain";
+            vm.NewRuleValue = "card.example";
+            vm.AddCustomRuleFromFormCommand.Execute(null);
+            vm.SetRulesViewEditCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(draft, editor.Text);
+            Assert.True(vm.IsRuleDraftStale);
+            Assert.False(save.IsEffectivelyEnabled);
+            vm.ApplyEditedRulesCommand.Execute(null);
+            Assert.Contains("card.example", vm.CustomRulesText);
+            save.BringIntoView();
+            CaptureVisible(window, $"interaction-rule-conflict-{width}-{language}");
+            vm.RevertEditedRulesCommand.Execute(null);
+            Assert.Equal(vm.CustomRulesText, editor.Text);
+            editor.Text = string.Join("\n", Enumerable.Range(1, 34).Select(i => $"proxy domain row{i}.example"));
+            Dispatcher.UIThread.RunJobs();
+            var inner = editor.GetVisualDescendants().OfType<ScrollViewer>().First();
+            inner.ScrollToEnd();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(inner.Offset.Y > 0);
+            Assert.Equal(-inner.Offset.Y, Canvas.GetTop(page.FindControl<TextBlock>("RuleLineNumbers")!), 1);
+            save.BringIntoView();
+            CaptureVisible(window, $"interaction-rule-text-{width}-{language}");
+            AssertInside(save, viewport);
+            Assert.True(save.Focus());
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.False(vm.RulesEditorIsDirty);
+            Assert.Equal(34, vm.CustomRulesList.Count);
+            vm.SelectedSettingsIndex = 4;
+            await vm.UpdateVm.ToggleVersionHistoryCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+            var retry = page.FindControl<Button>("RetryVersionHistory")!;
+            Assert.True(retry.IsEffectivelyVisible);
+            retry.BringIntoView();
+            CaptureVisible(window, $"interaction-history-error-{width}-{language}");
+            AssertInside(retry, viewport);
+            Assert.True(retry.Focus());
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, source.ListStableCallCount);
+            Assert.True(vm.UpdateVm.IsVersionHistoryVisible);
+            Assert.Single(vm.UpdateVm.StableVersions);
+            Assert.Equal(0, source.DownloadCallCount);
         }
         finally { window.Close(); }
     }
@@ -216,7 +416,7 @@ public partial class PageScreenshotTests
     [InlineData(380, 520, "en")]
     [InlineData(520, 820, "ru")]
     [InlineData(520, 820, "en")]
-    public void RuleReaderAndUpdateOfferStayReachable(int width, int height, string language)
+    public async Task RuleReaderAndUpdateOfferStayReachable(int width, int height, string language)
     {
         using var restore = new RestoreLanguage();
         var source = new FakeUpdateSource
@@ -239,6 +439,24 @@ public partial class PageScreenshotTests
             CaptureVisible(window, $"interaction-rules-{width}-{language}");
             var page = Assert.Single(window.GetVisualDescendants().OfType<NetworkPage>());
             var viewer = page.FindControl<ScrollViewer>("SettingsViewport")!;
+            vm.SetRulesViewCardsCommand.Execute(null);
+            var priority = page.FindControl<CheckBox>("RulePrioritySwitch")!;
+            var summary = page.FindControl<TextBlock>("RulePrioritySummary")!;
+            Dispatcher.UIThread.RunJobs();
+            var initial = vm.CustomRulesAboveToggles;
+            priority.BringIntoView();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(initial ? Strings.RulesPriorityCustom : Strings.RulesPriorityDefault, summary.Text);
+            await CaptureSettledAsync(window, $"interaction-priority-{width}-{language}");
+            ClickCenter(priority);
+            Assert.Equal(!initial, vm.CustomRulesAboveToggles);
+            Assert.Equal(initial ? Strings.RulesPriorityDefault : Strings.RulesPriorityCustom, summary.Text);
+            Assert.InRange(summary.TextLayout.Height, 1, summary.Bounds.Height + 1);
+            ClickCenter(priority);
+            Assert.Equal(initial, vm.CustomRulesAboveToggles);
+            vm.SetRulesViewReadCommand.Execute(null);
+            page.FindControl<Expander>("RulesHelp")!.IsExpanded = true;
+            Dispatcher.UIThread.RunJobs();
             viewer.ScrollToEnd();
             Dispatcher.UIThread.RunJobs();
             if (height == 520) Assert.True(viewer.Offset.Y > 0);
@@ -284,10 +502,26 @@ public partial class PageScreenshotTests
         return label;
     }
 
+    [Fact]
+    public void EmptySearchDoesNotMistakeARejectedReplyForAnUnreachableServer()
+    {
+        FreeConfigEntry[] batch = [new() { Status = FreeConfigStatus.Timeout },
+            new() { Status = FreeConfigStatus.Unreachable }];
+        var unreachable = batch.Count(FreeConfigsPageViewModel.IsConnectionUnavailable);
+        Assert.Equal(FreeConfigsPageViewModel.SearchIssue.NoResponse,
+            FreeConfigsPageViewModel.ClassifySearch(4, 2, 2, unreachable));
+        batch[1].Status = FreeConfigStatus.TlsFailed;
+        Assert.Equal(FreeConfigsPageViewModel.SearchIssue.None,
+            FreeConfigsPageViewModel.ClassifySearch(4, 2, 2, batch.Count(FreeConfigsPageViewModel.IsConnectionUnavailable)));
+        Assert.Equal(FreeConfigsPageViewModel.SearchIssue.Failed, FreeConfigsPageViewModel.ClassifySearch(4, 2, 0, 0));
+    }
+
     [AvaloniaTheory]
-    [InlineData("ru")]
-    [InlineData("en")]
-    public async Task ExpandedPublicOptionsAndConsentRemainReachable(string language)
+    [InlineData(380, 520, "ru")]
+    [InlineData(380, 520, "en")]
+    [InlineData(520, 820, "ru")]
+    [InlineData(520, 713, "en")]
+    public async Task ExpandedPublicOptionsAndConsentRemainReachable(int width, int height, string language)
     {
         using var restore = new RestoreLanguage();
         using var data = new PublicSearchData();
@@ -295,7 +529,8 @@ public partial class PageScreenshotTests
         if (language == "ru") vm.SetLanguageRussianCommand.Execute(null);
         else vm.SetLanguageEnglishCommand.Execute(null);
         vm.FcSettingsExpanded = true;
-        var window = new MainWindow { DataContext = vm, Width = 380, Height = 520 };
+        var suffix = width == 380 ? language : $"{width}-{language}";
+        var window = new MainWindow { DataContext = vm, Width = width, Height = height };
         try
         {
             vm.IsSimpleMode = false;
@@ -330,13 +565,110 @@ public partial class PageScreenshotTests
             }
 
             options.ScrollToEnd();
-            CaptureVisible(window, $"interaction-public-empty-{language}");
+            CaptureVisible(window, $"interaction-public-empty-{suffix}");
             var hint = page.FindControl<TextBlock>("PublicEmptyHint")!;
+            var retry = page.FindControl<Button>("PublicRetry")!;
+            Assert.False(retry.IsEffectivelyVisible);
             Assert.True(hint.IsEffectivelyVisible);
             Assert.InRange(hint.TextLayout.Width, 1, hint.Bounds.Width + 1);
             Assert.InRange(hint.TextLayout.Height, 1, hint.Bounds.Height + 1);
             AssertInside(hint, page);
+            Assert.False(apply.IsEffectivelyVisible);
+            var targetCount = page.FindControl<NumericUpDown>("PublicServerTarget")!;
+            var latency = page.FindControl<NumericUpDown>("PublicServerLatency")!;
+            Assert.Equal(1, targetCount.Minimum);
+            Assert.Equal(50, targetCount.Maximum);
+            Assert.Equal(50, latency.Minimum);
+            Assert.Equal(2000, latency.Maximum);
+            targetCount.Value = targetCount.Maximum;
+            latency.Value = latency.Minimum;
             CheckBothTargets();
+            await vm.FreeConfigsVm.RunSearchAsync((_, count, limit, _) =>
+            {
+                Assert.Equal(50, count);
+                Assert.Equal(50, limit);
+                return Task.FromResult(0);
+            });
+            CaptureVisible(window, $"interaction-public-no-candidates-{suffix}");
+            Assert.Equal(Strings.FcNoCandidates, hint.Text);
+            Assert.True(retry.IsEffectivelyVisible);
+            Assert.Same(vm.FreeConfigsVm.RefreshCommand, retry.Command);
+            AssertInside(retry, page);
+            AssertInside(retry, retry.GetVisualAncestors().OfType<ScrollViewer>().First());
+            AssertInside(hint, page);
+            Assert.False(apply.IsEffectivelyVisible);
+            await vm.FreeConfigsVm.RunSearchAsync((_, _, _, _) => Task.FromResult(12));
+            Assert.Equal(Strings.FcNoMatches(12), vm.FreeConfigsVm.EmptySearchText);
+            vm.FreeConfigsVm.SelectedFreeTabIndex = 1;
+            CaptureVisible(window, $"interaction-public-saved-empty-{suffix}");
+            Assert.Empty(vm.FreeConfigsVm.FooterStatus);
+            Assert.False(apply.IsEffectivelyVisible);
+            var search = page.FindControl<Button>("GoToPublicSearch")!;
+            AssertInside(search, page);
+            Assert.True(search.Focus());
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(vm.FreeConfigsVm.IsSearchTab);
+            Assert.False(vm.FreeConfigsVm.IsBusy);
+            AssertInside(page.FindControl<Button>("FindPublicServers")!, options);
+            await vm.FreeConfigsVm.RunSearchAsync((_, _, _, _) =>
+                Task.FromException<int>(new IOException("Private-path@example.invalid")));
+            Assert.Equal(Strings.FcSearchProblem, vm.FreeConfigsVm.EmptySearchText);
+            Assert.Empty(vm.FreeConfigsVm.FooterStatus);
+            var loads = 0;
+            vm.FreeConfigsVm.FetchSearchPoolAsync = (_, _) =>
+            {
+                loads++;
+                Assert.False(vm.FreeConfigsVm.CanRepeatSearch);
+                return Task.FromException<FreeConfigAggregator.PoolResult>(new IOException("Private-path@example.invalid"));
+            };
+            Dispatcher.UIThread.RunJobs();
+            ClickCenter(retry);
+            await vm.FreeConfigsVm.RefreshCommand.ExecutionTask!;
+            CaptureVisible(window, $"interaction-public-retry-{suffix}");
+            Assert.Equal(1, loads);
+            Assert.Equal(Strings.FcLoadFailed, hint.Text);
+            Assert.DoesNotContain("Private", hint.Text);
+            Assert.True(retry.IsEffectivelyVisible);
+            AssertInside(retry, retry.GetVisualAncestors().OfType<ScrollViewer>().First());
+            Assert.Equal(50, vm.FreeConfigsVm.LatencyGoalMaxPingMs);
+            Assert.Equal(50, vm.FreeConfigsVm.LatencyGoalTarget);
+            var loaded = 0;
+            vm.FreeConfigsVm.FetchSearchPoolAsync = (_, _) =>
+                Task.FromResult(new FreeConfigAggregator.PoolResult([], 2, loaded));
+            await vm.FreeConfigsVm.RefreshCommand.ExecuteAsync(null);
+            Assert.Equal(Strings.FcLoadFailed, vm.FreeConfigsVm.EmptySearchText);
+            loaded++;
+            await vm.FreeConfigsVm.RefreshCommand.ExecuteAsync(null);
+            Assert.Equal(Strings.FcPartialLoad, vm.FreeConfigsVm.EmptySearchText);
+            loaded++;
+            await vm.FreeConfigsVm.RefreshCommand.ExecuteAsync(null);
+            Assert.Equal(Strings.FcSourcesEmpty, vm.FreeConfigsVm.EmptySearchText);
+            vm.FreeConfigsVm.ExcludeRu = true;
+            vm.FreeConfigsVm.FetchSearchPoolAsync = (_, _) =>
+                Task.FromResult(new FreeConfigAggregator.PoolResult([new() { CountryCode = "ru" }], 1, 1));
+            await vm.FreeConfigsVm.RefreshCommand.ExecuteAsync(null);
+            Assert.Equal(Strings.FcRegionExcluded, vm.FreeConfigsVm.EmptySearchText);
+            Assert.True(vm.FreeConfigsVm.CanRepeatSearch);
+            var stop = page.FindControl<Button>("StopPublicOperation")!;
+            var stopped = false;
+            await vm.FreeConfigsVm.RunSearchAsync((_, _, _, token) =>
+            {
+                vm.FreeConfigsVm.SelectedFreeTabIndex = 1;
+                Dispatcher.UIThread.RunJobs();
+                AssertInside(stop, page);
+                Assert.True(stop.Focus());
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                stopped = token.IsCancellationRequested;
+                return Task.FromResult(0);
+            });
+            Assert.True(stopped);
+            Assert.False(stop.IsEffectivelyVisible);
+            vm.FreeConfigsVm.SelectedFreeTabIndex = 0;
+            Assert.Equal(Strings.FcStatusCancelled, vm.FreeConfigsVm.EmptySearchText);
+            Assert.False(vm.FreeConfigsVm.CanRepeatSearch);
             await vm.FreeConfigsVm.RunSearchAsync((found, _, _, _) =>
             {
                 found.Add(new FreeConfigEntry
@@ -349,26 +681,61 @@ public partial class PageScreenshotTests
             });
             Dispatcher.UIThread.RunJobs();
             options.ScrollToEnd();
-            CaptureVisible(window, $"interaction-public-{language}");
+            CaptureVisible(window, $"interaction-public-{suffix}");
             AssertInside(apply, window);
+            Assert.False(retry.IsEffectivelyVisible);
             var results = page.FindControl<ListBox>("ConfigsList")!;
             Assert.Single(results.Items);
             Assert.True(results.IsEffectivelyVisible);
             Assert.InRange(results.Bounds.Height, 22, page.Bounds.Height);
             AssertInside(results, window);
             CheckBothTargets();
+            var previous = Assert.Single(results.Items);
+            vm.FreeConfigsVm.FetchSearchPoolAsync = (_, _) =>
+                Task.FromException<FreeConfigAggregator.PoolResult>(new TimeoutException("private"));
+            await vm.FreeConfigsVm.RefreshCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(previous, Assert.Single(results.Items));
+            options.ScrollToEnd();
+            CaptureVisible(window, $"interaction-public-previous-{suffix}");
+            Assert.Equal(Strings.FcShowPrevious, vm.FreeConfigsVm.FooterStatus);
+            Assert.False(retry.IsEffectivelyVisible);
+            AssertInside(results, window);
+            CheckBothTargets();
+            vm.FreeConfigsVm.FetchSearchPoolAsync = (_, _) =>
+                Task.FromResult(new FreeConfigAggregator.PoolResult([], 2, 0));
+            await vm.FreeConfigsVm.RefreshCommand.ExecuteAsync(null);
+            Assert.Single(results.Items);
+            Assert.Equal(Strings.FcShowPrevious, vm.FreeConfigsVm.FooterStatus);
+            vm.FreeConfigsVm.SelectedFreeTabIndex = 1;
+            Assert.Empty(vm.FreeConfigsVm.FooterStatus);
+            vm.FreeConfigsVm.SelectedFreeTabIndex = 0;
 
             var warning = MainWindowViewModel.CreatePublicProxyWarning(window);
-            warning.Width = 320;
-            warning.Height = 300;
+            if (width == 380)
+            {
+                warning.Width = 320;
+                warning.Height = 300;
+            }
             var decision = warning.ShowDialog<bool>(window);
-            CaptureVisible(warning, $"interaction-warning-{language}");
+            CaptureVisible(warning, $"interaction-warning-{suffix}");
             var scroll = warning.GetVisualDescendants().OfType<ScrollViewer>().First();
-            Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+            Assert.True(scroll.Viewport.Height > 0);
+            if (width == 520) Assert.True(scroll.Extent.Height <= scroll.Viewport.Height);
+            scroll.ScrollToEnd();
+            Dispatcher.UIThread.RunJobs();
+            var advice = Assert.IsType<StackPanel>(scroll.Content).Children.Last();
+            Assert.InRange(advice.TranslatePoint(new Point(0, advice.Bounds.Height), scroll)!.Value.Y,
+                1, scroll.Bounds.Height + 1);
+            var warningText = string.Join(" ", warning.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
+            Assert.Contains(Strings.FcSecWarnBody, warningText);
+            Assert.DoesNotContain("Telegram", warningText);
             var buttons = warning.GetVisualDescendants().OfType<Button>().Where(b => b.Content is string).ToArray();
             Assert.Equal(2, buttons.Length);
             foreach (var button in buttons) AssertInside(button, warning);
-            Assert.True(buttons[0].Focus());
+            Assert.True(buttons[0].IsFocused);
+            Assert.Equal(Strings.FcSecWarnCancel, buttons[0].Content);
+            Assert.True(buttons[1].Focus());
             warning.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
             Dispatcher.UIThread.RunJobs();
             Assert.True(decision.IsCompletedSuccessfully);
@@ -411,6 +778,8 @@ public partial class PageScreenshotTests
                 reports.Show(window);
                 CaptureVisible(reports, "interaction-short-reports");
                 AssertInside(reports.FindControl<Button>("CloseReportsButton")!, reports);
+                Assert.False(reports.FindControl<Button>("ChangeReportsButton")!.IsEffectivelyVisible);
+                AssertInside(reports.FindControl<TextBlock>("ReportsUnavailableText")!, reports);
             }
             finally { reports.Close(); }
         }
@@ -427,7 +796,7 @@ public partial class PageScreenshotTests
         Assert.Equal(Strings.SetupWizardCheckInfo, SetupWizardCheckItem.From(firstRun).Level);
         Assert.Contains("серверов", SetupWizardCheckItem.From(result).Message);
         Assert.Equal("technical feed text", result.Message);
-        var vm = new SetupWizardViewModel(1350, true, (_, _) => { }, () => [result, firstRun], () => Task.CompletedTask)
+        var vm = new SetupWizardViewModel(1350, WizardRouting.Include, (_, _) => { }, () => [result, firstRun], () => Task.CompletedTask)
         {
             CurrentStep = 2
         };

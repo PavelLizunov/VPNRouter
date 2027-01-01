@@ -16,6 +16,112 @@ public sealed class MainWindowViewModelConfigModeTests
     private static readonly string Original = Incoming.Replace("192.0.2.41", "192.0.2.40");
 
     [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void JsonWriteRefusalLeavesRowsSourceAndRecoveryIntact(bool safe)
+    {
+        var previous = AppPaths.DataDir;
+        var wasSafe = SafeMode.Enabled;
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            AppPaths.OverrideDataDir(folder.FullName);
+            var source = Path.Combine(folder.FullName, "added.json");
+            File.WriteAllText(source, Incoming);
+            var active = CustomConfigInjector.GetProgramDataPath("previous");
+            var recovery = CustomConfigInjector.GetAcceptedImportPath(active, "previous");
+            CustomConfigInjector.WriteImportCopy(active, Original);
+            CustomConfigInjector.WriteImportCopy(recovery, Original);
+            var settings = new AppSettings();
+            settings.App.ConfigMode = "custom";
+            settings.App.ActiveCustomConfig = "previous";
+            settings.App.CustomConfigs = [new() { Name = "previous", Path = active }];
+            var store = new InMemorySettingsStore();
+            store.Save(settings, AppPaths.ConfigYamlPath);
+            using var vm = new MainWindowViewModel(store);
+            var selected = Assert.Single(vm.CustomConfigs);
+            int saves = store.SaveCount;
+            SafeMode.Enabled = safe;
+            store.FailSaves = !safe;
+            vm.ImportValidatedCustomConfig(source);
+            var message = safe ? Core.Localization.Strings.JsonProfileWriteSkipped : Core.Localization.Strings.JsonProfileWriteFailed;
+            Assert.Equal(message, vm.StatusText);
+            Assert.False(File.Exists(CustomConfigInjector.GetProgramDataPath("added")));
+            Assert.Same(selected, vm.SelectedCustomConfig);
+            vm.RemoveCustomConfigCommand.Execute(null);
+            Assert.Equal(message, vm.StatusText);
+            Assert.Same(selected, Assert.Single(vm.CustomConfigs));
+            Assert.True(selected.IsActive);
+            Assert.Equal(saves, store.SaveCount);
+            Assert.Equal(active, Assert.Single(store.Load(AppPaths.ConfigYamlPath).App.CustomConfigs).Path);
+            Assert.Equal(Original, File.ReadAllText(recovery));
+            Assert.Equal(Original, File.ReadAllText(active));
+            Assert.Equal(Incoming, File.ReadAllText(source));
+            SafeMode.Enabled = false;
+            store.FailSaves = false;
+            vm.RemoveCustomConfigCommand.Execute(null);
+            Assert.Empty(vm.CustomConfigs);
+            Assert.Null(vm.SelectedCustomConfig);
+            Assert.False(File.Exists(recovery));
+            Assert.Equal("generated", store.Load(AppPaths.ConfigYamlPath).App.ConfigMode);
+            Assert.Equal(Original, File.ReadAllText(active));
+        }
+        finally
+        {
+            SafeMode.Enabled = wasSafe;
+            AppPaths.OverrideDataDir(previous);
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public void JsonImportUsesTheValidatedDocumentAndRefusesLateChanges()
+    {
+        var previous = AppPaths.DataDir;
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            AppPaths.OverrideDataDir(folder.FullName);
+            var source = Path.Combine(folder.FullName, "pick.json");
+            File.WriteAllText(source, Incoming);
+            var destination = CustomConfigInjector.GetProgramDataPath("pick");
+            var store = new InMemorySettingsStore();
+            store.Save(new AppSettings(), AppPaths.ConfigYamlPath);
+            using var vm = new MainWindowViewModel(store);
+            store.BeforeConditionalPublish = () => vm.IsConnecting = true;
+            vm.ImportValidatedCustomConfig(source);
+            Assert.Empty(vm.CustomConfigs);
+            Assert.False(File.Exists(destination));
+            Assert.Equal(Core.Localization.Strings.JsonProfileChanged, vm.StatusText);
+            vm.IsConnecting = false;
+            store.BeforeConditionalPublish = null;
+            vm.ImportValidatedCustomConfig(source, Original);
+            Assert.Equal(Original, File.ReadAllText(destination));
+            Assert.Equal(Incoming, File.ReadAllText(source));
+            var first = Assert.Single(vm.CustomConfigs);
+            Assert.True(first.IsActive);
+            vm.ImportValidatedCustomConfig(Path.Combine(folder.FullName, "next.json"), Incoming);
+            var second = vm.CustomConfigs[1];
+            store.FailSaves = true;
+            vm.SetActiveCustomConfigCommand.Execute(second);
+            Assert.True(first.IsActive);
+            Assert.False(second.IsActive);
+            Assert.Equal("pick", store.Load(AppPaths.ConfigYamlPath).App.ActiveCustomConfig);
+            store.FailSaves = false;
+            store.BeforeConditionalPublish = () => vm.SelectedCustomConfig = first;
+            vm.RemoveCustomConfigCommand.Execute(null);
+            Assert.Equal(Core.Localization.Strings.JsonProfileChanged, vm.StatusText);
+            Assert.Equal(2, vm.CustomConfigs.Count);
+            Assert.Equal(2, store.Load(AppPaths.ConfigYamlPath).App.CustomConfigs.Count);
+        }
+        finally
+        {
+            AppPaths.OverrideDataDir(previous);
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData("original.json")]
     [InlineData("IMPORT.json")]
     [InlineData("custom-vault.json")]

@@ -53,17 +53,32 @@ public sealed class HostsManager
 
     public (bool Discord, bool Flowseal) ReadInstallFlagsInstance()
     {
+        var state = ReadInstallStateInstance();
+        return (state.Discord, state.Flowseal);
+    }
+
+    // Preserve the legacy marker flags for existing callers. The UI needs
+    // an additional distinction between absent entries and an inconclusive read.
+    internal (bool Discord, bool Flowseal, bool Known) ReadInstallStateInstance()
+    {
+        var discord = false;
+        var flowseal = false;
         try
         {
-            if (!_fs.FileExists(_hostsPath)) return (false, false);
             var content = _fs.ReadAllText(_hostsPath);
-            return (content.Contains(MarkerStart), content.Contains(FlowsealMarkerStart));
+            discord = content.Contains(MarkerStart);
+            flowseal = content.Contains(FlowsealMarkerStart);
+            var markers = ValidateManagedBlocks(content.Split('\n'));
+            return (discord, flowseal, markers == (discord, flowseal));
         }
         catch
         {
-            return (false, false);
+            return (discord, flowseal, false);
         }
     }
+
+    internal static (bool Discord, bool Flowseal, bool Known) ReadInstallState() =>
+        DefaultInstance.ReadInstallStateInstance();
 
     public bool IsInstalledInstance()
     {

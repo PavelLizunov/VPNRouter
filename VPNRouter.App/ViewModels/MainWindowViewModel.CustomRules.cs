@@ -10,7 +10,12 @@ public partial class MainWindowViewModel
 {
     private const int RulesToastDurationMs = 2000;
 
-    [ObservableProperty] private bool _customRulesAboveToggles;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RulePriorityExplanation))]
+    private bool _customRulesAboveToggles;
+
+    public string RulePriorityExplanation => CustomRulesAboveToggles
+        ? Strings.RulesPriorityCustom : Strings.RulesPriorityDefault;
 
     partial void OnCustomRulesAboveTogglesChanged(bool value)
     {
@@ -80,15 +85,14 @@ public partial class MainWindowViewModel
     [ObservableProperty] private string _newRuleValue = string.Empty;
     [ObservableProperty] private string _newRuleComment = string.Empty;
     [ObservableProperty] private string _newRuleValidationError = string.Empty;
+    [ObservableProperty] private string _ruleFileFeedback = string.Empty;
+    [ObservableProperty] private bool _ruleFileOperationFailed;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(NewRuleValueBorderColor))]
     private bool _newRuleValueIsValid = true;
 
     [ObservableProperty] private string _newRuleValueHint = string.Empty;
     [ObservableProperty] private string _newRuleValuePlaceholder = ".corp.example";
-
-    public bool NewRuleValueBorderColor => !NewRuleValueIsValid;
 
     public string NewRuleActionHint => NewRuleAction switch
     {
@@ -114,6 +118,8 @@ public partial class MainWindowViewModel
         _                => string.Empty,
     };
 
+    partial void OnNewRuleActionChanged(string value) => ValidateNewRuleValue(NewRuleValue);
+
     partial void OnNewRuleTypeChanged(string value)
     {
         NewRuleValuePlaceholder = ResolveValuePlaceholder(value);
@@ -124,10 +130,11 @@ public partial class MainWindowViewModel
 
     private void ValidateNewRuleValue(string val)
     {
+        NewRuleValidationError = string.Empty;
         if (string.IsNullOrWhiteSpace(val))
         {
             NewRuleValueIsValid = true;
-            NewRuleValueHint = NewRuleTypeHint;
+            NewRuleValueHint = string.Empty;
             return;
         }
 
@@ -183,6 +190,12 @@ public partial class MainWindowViewModel
 
     partial void OnCustomRulesTextChanged(string value)
     {
+        if (_ruleDraftBase != null)
+        {
+            if (EditedCustomRulesText == _ruleDraftBase || EditedCustomRulesText == value)
+                LoadRuleDraft();
+            NotifyRuleDraftState();
+        }
         if (_isLoadingUI) return;
         if (_isSyncingCustomRules) return;
         SaveSettings();
@@ -190,8 +203,6 @@ public partial class MainWindowViewModel
         OnPropertyChanged(nameof(CustomRulesConflictText));
 
         RebuildCustomRulesList();
-
-        OnPropertyChanged(nameof(RulesEditorIsDirty));
 
         MarkRoutingSettingsChanged();
     }
@@ -223,7 +234,7 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void SetRulesViewEdit()
     {
-        EditedCustomRulesText = CustomRulesText;
+        if (!RulesEditorIsDirty) LoadRuleDraft();
         RulesViewMode = "edit";
         RecomputeRulesEditorState();
     }
@@ -231,7 +242,11 @@ public partial class MainWindowViewModel
     [ObservableProperty]
     private string _editedCustomRulesText = string.Empty;
 
-    partial void OnEditedCustomRulesTextChanged(string value) => RecomputeRulesEditorState();
+    partial void OnEditedCustomRulesTextChanged(string value)
+    {
+        if (value == CustomRulesText) _ruleDraftBase = value;
+        RecomputeRulesEditorState();
+    }
 
     [ObservableProperty] private string _rulesEditorLineNumbers = "1";
 
@@ -241,18 +256,28 @@ public partial class MainWindowViewModel
 
     [ObservableProperty] private bool _rulesEditorHasErrors;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(RulesEditorApplyText))]
-    private int _rulesEditorActiveCount;
+    private string? _ruleDraftBase;
 
-    public bool RulesEditorIsDirty =>
-        !string.Equals(EditedCustomRulesText ?? string.Empty,
-                       CustomRulesText ?? string.Empty,
-                       System.StringComparison.Ordinal);
+    private void LoadRuleDraft()
+    {
+        _ruleDraftBase = CustomRulesText ?? string.Empty;
+        EditedCustomRulesText = _ruleDraftBase;
+    }
 
-    public string RulesEditorApplyText => IsRussian
-        ? $"Применить ({RulesEditorActiveCount})"
-        : $"Apply ({RulesEditorActiveCount})";
+    public bool RulesEditorIsDirty => _ruleDraftBase != null && EditedCustomRulesText != _ruleDraftBase &&
+        EditedCustomRulesText != CustomRulesText;
+
+    public bool IsRuleDraftStale => _ruleDraftBase != null && _ruleDraftBase != CustomRulesText &&
+        EditedCustomRulesText != CustomRulesText;
+
+    public bool CanApplyRuleDraft => RulesEditorIsDirty && !IsRuleDraftStale && !RulesEditorHasErrors;
+
+    private void NotifyRuleDraftState()
+    {
+        OnPropertyChanged(nameof(RulesEditorIsDirty));
+        OnPropertyChanged(nameof(IsRuleDraftStale));
+        OnPropertyChanged(nameof(CanApplyRuleDraft));
+    }
 
     private void RecomputeRulesEditorState()
     {
@@ -263,7 +288,6 @@ public partial class MainWindowViewModel
         var errors = parsed.Errors.Select(e => (Line: e.LineNumber, Msg: e.Reason)).ToList();
         var active = parsed.Rules.Count(r => r.Enabled);
 
-        RulesEditorActiveCount = active;
         RulesEditorHasErrors = errors.Count > 0;
 
         var sbNums = new System.Text.StringBuilder();
@@ -274,15 +298,8 @@ public partial class MainWindowViewModel
         }
         RulesEditorLineNumbers = sbNums.ToString();
 
-        var status = IsRussian
-            ? $"{active} {(active == 1 ? "правило" : "правил")} активно"
-            : $"{active} rule{(active == 1 ? "" : "s")} active";
-        if (errors.Count > 0)
-        {
-            status += IsRussian
-                ? $"  ·  {errors.Count} {(errors.Count == 1 ? "ошибка" : "ошибок")}"
-                : $"  ·  {errors.Count} error{(errors.Count == 1 ? "" : "s")}";
-        }
+        var status = IsRussian ? $"Активных правил: {active}" : $"Active rules: {active}";
+        if (errors.Count > 0) status += IsRussian ? $" · Ошибок: {errors.Count}" : $" · Errors: {errors.Count}";
         RulesEditorStatusText = status;
 
         if (errors.Count == 0)
@@ -311,14 +328,13 @@ public partial class MainWindowViewModel
             RulesEditorErrorListText = head.ToString();
         }
 
-        OnPropertyChanged(nameof(RulesEditorIsDirty));
-        OnPropertyChanged(nameof(RulesEditorApplyText));
+        NotifyRuleDraftState();
     }
 
     [RelayCommand]
     private void ApplyEditedRules()
     {
-        if (RulesEditorHasErrors) return;
+        if (!CanApplyRuleDraft) return;
         CustomRulesText = EditedCustomRulesText ?? string.Empty;
         RecomputeRulesEditorState();
     }
@@ -326,14 +342,9 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void RevertEditedRules()
     {
-        EditedCustomRulesText = CustomRulesText ?? string.Empty;
+        LoadRuleDraft();
         RecomputeRulesEditorState();
     }
-
-    [ObservableProperty] private bool _isRulesHelpBannerDismissed;
-
-    [RelayCommand]
-    private void DismissRulesHelpBanner() => IsRulesHelpBannerDismissed = true;
 
     private void RebuildCustomRulesList()
     {
@@ -518,12 +529,14 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private async Task ImportCustomRulesAsync()
     {
+        RuleFileFeedback = string.Empty;
+        RuleFileOperationFailed = true;
         try
         {
             var window = GetMainWindow();
             if (window == null)
             {
-                NewRuleValidationError = Strings.RulesFilePickerOpenFailed;
+                RuleFileFeedback = Strings.RulesFilePickerOpenFailed;
                 return;
             }
 
@@ -555,17 +568,19 @@ public partial class MainWindowViewModel
         catch (Exception ex)
         {
             _logger.Error(ex, "[VM] ImportCustomRules failed");
-            NewRuleValidationError = Strings.RulesImportError(ex.Message);
+            RuleFileFeedback = Strings.RulesImportError(ex.Message);
         }
     }
 
     internal bool AppendImportedCustomRules(string text)
     {
+        RuleFileFeedback = string.Empty;
+        RuleFileOperationFailed = true;
         var result = VPNRouter.Core.Services.CustomRulesImportExport.ImportFromText(text);
 
         if (result.Warnings.Count != 0 || result.Rules.Count == 0)
         {
-            NewRuleValidationError = result.Warnings.Count > 0
+            RuleFileFeedback = result.Warnings.Count > 0
                 ? Strings.RulesImportFailed(result.Warnings[0])
                 : Strings.RulesImportNoRules;
             return false;
@@ -573,7 +588,7 @@ public partial class MainWindowViewModel
 
         if (CustomRulesList.Any(row => VPNRouter.Core.Services.CustomRulesParser.Normalize(row.ToModel()) != null))
         {
-            NewRuleValidationError = Strings.RulesImportFailed(CustomRulesErrorText);
+            RuleFileFeedback = Strings.RulesImportFailed(CustomRulesErrorText);
             return false;
         }
 
@@ -587,25 +602,28 @@ public partial class MainWindowViewModel
         FlushCustomRulesListToSettings();
 
         var msg = Strings.RulesImported(result.Rules.Count, result.DetectedFormat.ToString());
-        NewRuleValidationError = msg;
+        RuleFileOperationFailed = false;
+        RuleFileFeedback = msg;
         return true;
     }
 
     [RelayCommand]
     private async Task ExportCustomRulesAsync()
     {
+        RuleFileFeedback = string.Empty;
+        RuleFileOperationFailed = true;
         try
         {
             var window = GetMainWindow();
             if (window == null)
             {
-                NewRuleValidationError = Strings.RulesFilePickerOpenFailed;
+                RuleFileFeedback = Strings.RulesFilePickerOpenFailed;
                 return;
             }
 
             if (CustomRulesList.Count == 0)
             {
-                NewRuleValidationError = Strings.RulesExportNothing;
+                RuleFileFeedback = Strings.RulesExportNothing;
                 return;
             }
 
@@ -645,12 +663,13 @@ public partial class MainWindowViewModel
             var content = VPNRouter.Core.Services.CustomRulesImportExport.ExportToText(rules, fmt);
             await File.WriteAllTextAsync(path, content);
 
-            NewRuleValidationError = Strings.RulesExported(rules.Count, Path.GetFileName(path));
+            RuleFileOperationFailed = false;
+            RuleFileFeedback = Strings.RulesExported(rules.Count, Path.GetFileName(path));
         }
         catch (Exception ex)
         {
             _logger.Error(ex, "[VM] ExportCustomRules failed");
-            NewRuleValidationError = Strings.RulesExportError(ex.Message);
+            RuleFileFeedback = Strings.RulesExportError(ex.Message);
         }
     }
 

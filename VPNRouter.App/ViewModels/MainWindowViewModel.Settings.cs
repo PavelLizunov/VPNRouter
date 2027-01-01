@@ -31,13 +31,7 @@ public partial class MainWindowViewModel
     {
         try
         {
-            var viewModel = new SetupWizardViewModel(
-                TunMtu,
-                IsSplitTunnel,
-                ApplySetupWizardSettings,
-                () => VPNRouter.Core.Services.HealthCheck.RunAll(firstLaunchAsInfo: true),
-                ExportDiagnosticsAsync);
-            var dialog = new VPNRouter.App.Views.SetupWizardWindow(viewModel);
+            var dialog = new VPNRouter.App.Views.SetupWizardWindow(CreateSetupWizard());
 
             var app = Application.Current?.ApplicationLifetime
                 as IClassicDesktopStyleApplicationLifetime;
@@ -54,47 +48,83 @@ public partial class MainWindowViewModel
 
     partial void OnTunMtuChanged(int value)
     {
+        DiscardMtuDraft();
         if (_isLoadingUI || value < TunSettings.MinimumMtu) return;
         try { SaveSettings(); }
         catch (Exception ex) { _logger.Warning(ex, "[VM] Auto-save on TunMtu change failed"); }
         MarkRoutingSettingsChanged();
     }
 
-    private void ApplySetupWizardSettings(int mtu, bool splitTunnel)
+    internal SetupWizardViewModel CreateSetupWizard(Func<IReadOnlyList<HealthCheck.Result>>? checks = null)
     {
-        var previousMtu = TunMtu;
-        var previousSplitTunnel = IsSplitTunnel;
-        var previousRoutingMode = _settings.App.RoutingMode;
-        var previousProfile = _settings.ActiveProfile;
-
-        try
+        var opening = Snapshot();
+        var expected = opening;
+        var routing = !opening.Split ? WizardRouting.Full
+            : IsRoutingAppsModeExclude ? WizardRouting.Exclude : WizardRouting.Include;
+        return new SetupWizardViewModel(opening.Mtu, routing, SaveChoice,
+            checks ?? (() => HealthCheck.RunAll(firstLaunchAsInfo: true)), ExportDiagnosticsAsync)
         {
-            TunMtu = mtu;
-            if (IsSplitTunnel != splitTunnel)
-                IsSplitTunnel = splitTunnel;
-            else
-                SaveSettings();
+            ExportStatus = ExportStatus,
+        };
 
-            if (previousMtu != mtu)
-                MarkRoutingSettingsChanged();
-        }
-        catch
+        (int Mtu, bool Split, string ListMode, string Profile) Snapshot() =>
+            (TunMtu, IsSplitTunnel, RoutingAppsMode, _settings.ActiveProfile);
+
+        bool CanPublish() => !_disposed && !_isLoadingUI && !IsApplying && !IsConnecting &&
+            !SafeMode.Enabled && Snapshot() == expected;
+
+        void SaveChoice(int mtu, WizardRouting choice)
         {
+            if (!CanPublish()) throw new SetupWizardSelectionChangedException();
+            var split = choice != WizardRouting.Full;
+            // Full tunnel keeps the previous direction, including when undoing a switch from full.
+            var listMode = choice switch
+            {
+                WizardRouting.Include => "include",
+                WizardRouting.Exclude => "exclude",
+                WizardRouting.Full => opening.ListMode,
+                _ => throw new ArgumentOutOfRangeException(nameof(choice))
+            };
+            var listChanged = listMode != expected.ListMode;
+            var modeChanged = split != expected.Split || listChanged;
+            var before = SettingsLoader.GetSubmittedRevision(_settings);
+            var candidate = SettingsLoader.Copy(_settings);
+            candidate.Tun.Mtu = mtu;
+            candidate.App.RoutingMode = split ? "split" : "full";
+            candidate.App.RoutingAppsMode = listMode;
+            if (split == opening.Split) candidate.ActiveProfile = opening.Profile;
+            else if (split) EnsureSimpleSplitProfile(candidate);
+
+            // Publish the full choice before any UI setter can trigger a reconnect or an autosave.
+            BackupConfigFile();
+            if (!_settingsStore.TrySave(candidate, AppPaths.ConfigYamlPath, write =>
+                {
+                    if (!CanPublish() || SettingsLoader.GetSubmittedRevision(_settings) != before) return false;
+                    write();
+                    return true;
+                }))
+                throw new SetupWizardSelectionChangedException();
+
             _isLoadingUI = true;
             try
             {
-                TunMtu = previousMtu;
-                IsSplitTunnel = previousSplitTunnel;
-                _settings.Tun.Mtu = previousMtu;
-                _settings.App.RoutingMode = previousRoutingMode;
-                _settings.ActiveProfile = previousProfile;
+                _settings.Tun.Mtu = TunMtu = mtu;
+                _settings.App.RoutingMode = candidate.App.RoutingMode;
+                _settings.ActiveProfile = candidate.ActiveProfile;
+                IsSplitTunnel = split;
+                if (listChanged)
+                {
+                    _settings.App.RoutingAppsMode = RoutingAppsMode = listMode;
+                    AppsListEditorMode = listMode;
+                    RefreshAppCheckboxes();
+                }
             }
-            finally
-            {
-                _isLoadingUI = false;
-            }
+            finally { _isLoadingUI = false; }
+            expected = Snapshot();
             RefreshBackgroundProbeConfigSnapshot();
-            throw;
+            MarkRoutingSettingsChanged();
+            if (modeChanged && IsSimpleMode && IsConnected && !IsServiceManagedVpn && !_suppressRoutingAutoApply)
+                _ = ApplyPendingChangesInternalAsync(forceRestart: true);
         }
     }
 
@@ -149,6 +179,8 @@ public partial class MainWindowViewModel
             return;
         }
 
+        if (!CommitMtuDraft()) return;
+        var before = TunMtu;
         IsMtuAutoTuneRunning = true;
         MtuAutoTuneStatus = Strings.MtuAutoTuneRunning;
         try
@@ -177,9 +209,15 @@ public partial class MainWindowViewModel
                 return;
             }
 
-            TunMtu = Math.Clamp(payload, TunSettings.MinimumMtu, TunSettings.DefaultMtu);
-            SaveSettings();
-            MtuAutoTuneStatus = Strings.MtuAutoTuneApplied(TunMtu);
+            if (_disposed || before != TunMtu || _mtuDraft != null || IsConnected || IsConnecting)
+            {
+                MtuAutoTuneStatus = string.Empty;
+                return;
+            }
+            MtuDraft = Math.Clamp(payload, TunSettings.MinimumMtu, TunSettings.DefaultMtu)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (CommitMtuDraft()) MtuAutoTuneStatus = Strings.MtuAutoTuneApplied(TunMtu);
+            else MtuAutoTuneStatus = string.Empty;
         }
         catch (Exception ex)
         {
@@ -293,28 +331,28 @@ public partial class MainWindowViewModel
         if (!ResetConfigArmed)
         {
             ResetConfigArmed = true;
-            var oldCts = _resetDisarmCts;
             _resetDisarmCts = new System.Threading.CancellationTokenSource();
             var token = _resetDisarmCts.Token;
-            if (oldCts != null)
-            {
-                try { oldCts.Cancel(); } catch (ObjectDisposedException) { }
-                oldCts.Dispose();
-            }
             _ = Task.Delay(ResetConfigArmedTimeoutMs, token).ContinueWith(t =>
             {
                 if (t.IsCanceled) return;
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                    ResetConfigArmed = false);
+                {
+                    if (!token.IsCancellationRequested) DisarmConfigReset();
+                });
             }, System.Threading.Tasks.TaskScheduler.Default);
             return;
         }
+        DisarmConfigReset();
+        RestartFromMenu(safeMode: false);
+    }
+
+    internal void DisarmConfigReset()
+    {
         ResetConfigArmed = false;
         _resetDisarmCts?.Cancel();
         _resetDisarmCts?.Dispose();
         _resetDisarmCts = null;
-
-        RestartFromMenu(safeMode: false);
     }
 
     [RelayCommand]
@@ -333,47 +371,34 @@ public partial class MainWindowViewModel
 
     [ObservableProperty]
     private bool _isExportingDiagnostics;
+    public DiagnosticsExportState ExportStatus { get; } = new();
+    internal Func<DateTime, bool, DiagnosticsExporter.Result> CollectDiagnostics { get; set; } =
+        (time, connected) => DiagnosticsExporter.Export(time, connected);
 
     [RelayCommand]
     private async Task ExportDiagnosticsAsync()
     {
         if (IsExportingDiagnostics) return;
         IsExportingDiagnostics = true;
+        ExportStatus.Dismiss();
         try
         {
             var connected = IsConnected;
             var now = DateTime.Now;
-            var result = await Task.Run(() => DiagnosticsExporter.Export(now, connected));
-            var name = Path.GetFileName(result.ZipPath);
-            ShowRulesToast(IsRussian
-                ? $"Диагностика сохранена на рабочий стол: {name}"
-                : $"Diagnostics saved to Desktop: {name}");
-            _logger.Information("[VM] Diagnostics exported: {Path} ({Entries} entries, {Warnings} warnings)",
-                result.ZipPath, result.Entries.Count, result.Warnings.Count);
-            RevealInFileManager(result.ZipPath);
+            var result = await Task.Run(() => CollectDiagnostics(now, connected));
+            _logger.Information("[VM] Diagnostics exported ({Entries} entries, {Warnings} warnings)",
+                result.Entries.Count, result.Warnings.Count);
+            if (!_disposed) ExportStatus.Complete(result.ZipPath, result.Warnings.Count);
         }
         catch (Exception ex)
         {
-            _logger.Error(ex, "[VM] Diagnostics export failed");
-            ShowRulesToast(IsRussian ? "Не удалось собрать диагностику" : "Diagnostics export failed");
+            _logger.Error("[VM] Diagnostics export failed ({ExceptionType})", ex.GetType().Name);
+            if (!_disposed) ExportStatus.ReportFailure();
         }
         finally
         {
             IsExportingDiagnostics = false;
         }
-    }
-
-    private static void RevealInFileManager(string filePath)
-    {
-        try
-        {
-            if (!OperatingSystem.IsWindows() && string.IsNullOrEmpty(Path.GetDirectoryName(filePath)))
-                return;
-
-            var psi = VPNRouter.App.Services.FileManagerHelper.BuildRevealStartInfo(filePath);
-            System.Diagnostics.Process.Start(psi);
-        }
-        catch { }
     }
 
     [RelayCommand]
@@ -389,10 +414,17 @@ public partial class MainWindowViewModel
         var selectionUnavailable = SmpErrorText == Core.Localization.Strings.SmpSelectionUnavailable;
         IsRussian = !IsRussian;
         Strings.Lang = IsRussian ? "ru" : "en";
+        ExportStatus.RefreshLabels();
+        if (HasConflictingVpnWarning) ConflictingVpnWarningText = DescribeConflict();
         if (selectionUnavailable) SmpErrorText = Core.Localization.Strings.SmpSelectionUnavailable;
+        FreeConfigsVm?.RefreshLabels();
+        if (_ruleDraftBase != null) RecomputeRulesEditorState();
+        if (!string.IsNullOrWhiteSpace(NewRuleValue)) ValidateNewRuleValue(NewRuleValue);
         SaveSettings();
         RefreshLocalization();
         RefreshL10nProxies();
+        OnPropertyChanged(nameof(UiModeToggleText));
+        OnPropertyChanged(nameof(ResetConfigMenuHeader));
     }
 
     [RelayCommand]
@@ -477,6 +509,7 @@ public partial class MainWindowViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanApplyAppChanges))]
     [NotifyPropertyChangedFor(nameof(CanToggleConnection))]
+    [NotifyPropertyChangedFor(nameof(CanResolveVpnConflict))]
     [NotifyPropertyChangedFor(nameof(SimpleStatusIsOn))]
     [NotifyPropertyChangedFor(nameof(SimpleStatusIsWarn))]
     [NotifyPropertyChangedFor(nameof(SimpleStatusIsOff))]
@@ -504,36 +537,11 @@ public partial class MainWindowViewModel
             HasPendingAppChanges = false;
     }
 
-    partial void OnAutostartUiChanged(bool value)
-    {
-        if (_isLoadingUI) return;
-        try
-        {
-            if (value)
-                AutostartHelper.Enable(Environment.ProcessPath!);
-            else
-                AutostartHelper.Disable();
-        }
-        catch (Exception ex) { _logger.Error(ex, "[VM] Autostart UI toggle failed"); }
-        SaveSettings();
-    }
-
     partial void OnAutostartVpnChanged(bool value)
     {
-        if (!_isLoadingUI)
-        {
-            try { SaveSettings(); }
-            catch (Exception ex) { _logger.Warning(ex, "[VM] Auto-save on AutostartVpn change failed"); }
-        }
+        SaveSwitch(value, a => a.AutostartVpn, (a, v) => a.AutostartVpn = v,
+            () => AutostartVpn, v => AutostartVpn = v, affectsTunnel: false);
         OnPropertyChanged(nameof(SmpAutostartChecked));
-    }
-
-    partial void OnIsDnsLeakLockdownEnabledChanged(bool value)
-    {
-        if (_isLoadingUI) return;
-        try { SaveSettings(); }
-        catch (Exception ex) { _logger.Warning(ex, "[VM] Auto-save on IsDnsLeakLockdownEnabled change failed"); }
-        MarkRoutingSettingsChanged();
     }
 
     partial void OnSuperStrictModeChanged(bool value)
@@ -596,9 +604,7 @@ public partial class MainWindowViewModel
         {
             _logger.Warning("[VM] Super-strict change failed ({ErrorType})", ex.GetType().Name);
             if (_disposed || SuperStrictMode != enabled) return;
-            _isLoadingUI = true;
-            try { SuperStrictMode = previous; }
-            finally { _isLoadingUI = false; }
+            RestoreControl(() => SuperStrictMode = previous);
             if (_settings.App.SuperStrictMode != previous)
             {
                 _settings.App.SuperStrictMode = previous;
@@ -769,7 +775,9 @@ public partial class MainWindowViewModel
         AutostartZapret = _settings.App.AutostartZapret;
         AutostartTgProxy = _settings.App.AutostartTgProxy;
 #if PLATFORM_WINDOWS
-        AutostartUi = AutostartHelper.IsEnabled();
+        var registered = QueryLoginRegistration();
+        AutostartUi = registered ?? _settings.App.AutostartUi;
+        SetLoginIssue(registered == null ? () => Strings.LoginOSUnknown : null);
 #endif
     }
 
@@ -793,7 +801,7 @@ public partial class MainWindowViewModel
     private void LoadWindowsToolsIntoUI()
     {
 #if PLATFORM_WINDOWS
-        (DiscordHostsInstalled, FlowsealHostsInstalled) = VPNRouter.Core.Services.HostsManager.ReadInstallFlags();
+        RefreshHostsState();
 
         if (DiscordHostsInstalled && FlowsealHostsInstalled)
         {
@@ -1048,6 +1056,52 @@ public partial class MainWindowViewModel
 
     private void SaveSettings() => SaveSettingsFromControls();
 
+    // Review is tied to the visible list. Stage on a detached copy so a refused write
+    // cannot remove the selection, close a draft or trigger a reconnect.
+    private bool TryCommitSourceList(Action<AppSettings> change, Func<bool>? stillCurrent = null)
+    {
+        if (_disposed || _isLoadingUI) return false;
+        if (SafeMode.Enabled)
+        {
+            StatusText = Strings.SourceListReadOnly;
+            return false;
+        }
+
+        var original = _settings;
+        var choiceUnchanged = CaptureSimpleChoice(out _);
+        var state = (_routingSettingsRevision, _connectionGeneration, _subscriptionRefreshApplyGeneration, IsConnected);
+        var rows = Servers.ToArray();
+        try
+        {
+            var candidate = SnapshotDesktopSettings();
+            var before = SettingsLoader.GetSubmittedRevision(original);
+            change(candidate);
+            BackupConfigFile();
+            if (!_settingsStore.TrySave(candidate, AppPaths.ConfigYamlPath, write =>
+                {
+                    if (_disposed || _isLoadingUI || SafeMode.Enabled || _publishingPublicSelection ||
+                        !ReferenceEquals(_settings, original) ||
+                        state != (_routingSettingsRevision, _connectionGeneration, _subscriptionRefreshApplyGeneration, IsConnected) ||
+                        !choiceUnchanged() || !rows.SequenceEqual(Servers) || stillCurrent?.Invoke() == false ||
+                        before != SettingsLoader.GetSubmittedRevision(original)) return false;
+                    write();
+                    return true;
+                }))
+            {
+                StatusText = SafeMode.Enabled ? Strings.SourceListReadOnly : Strings.SourceListChanged;
+                return false;
+            }
+            _settings = candidate;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning("[VM] Source list write failed ({ErrorType})", ex.GetType().Name);
+            StatusText = Strings.SourceListWriteFailed;
+            return false;
+        }
+    }
+
     private bool TrySaveVerifiedSelection(Func<Action, bool> publish)
     {
         if (_isLoadingUI) return false;
@@ -1070,14 +1124,15 @@ public partial class MainWindowViewModel
         return null;
     }
 
-    private void ReadSettingsFromControls(bool preserveConfigMode = false, bool refreshProbeSnapshot = true)
+    private void ReadSettingsFromControls(bool preserveConfigMode = false, bool refreshProbeSnapshot = true,
+        bool staging = false)
     {
         if (!preserveConfigMode) ApplyConfigModeToSettings();
         if (!CanPickSimpleSubscriptionServer) _settings.App.SubscriptionPreference = null;
         ApplySubscriptionsToSettings();
         ApplyRoutingToSettings();
         ApplyOptionsToSettings();
-        ApplyServersToSettings();
+        ApplyServersToSettings(staging);
         ApplyCustomConfigsToSettings();
         ApplyAppSelectionToSettings();
         if (refreshProbeSnapshot) RefreshBackgroundProbeConfigSnapshot();
@@ -1197,7 +1252,7 @@ public partial class MainWindowViewModel
         _settings.App.UiMode = IsSimpleMode ? "simple" : "advanced";
     }
 
-    private void ApplyServersToSettings()
+    private void ApplyServersToSettings(bool staging = false)
     {
         var config = _settings.Vless;
         var scalarKeys = SubscriptionCacheProjection.GetScalarKeys(config);
@@ -1210,7 +1265,7 @@ public partial class MainWindowViewModel
         var activeIndex = activeVless == null ? -1 : Servers.IndexOf(activeVless);
         var keepExact = activeVless != null && (config.IsExactActiveServer(activeVless.SourceEntry) ||
             HasAmbiguousManualName(activeVless));
-        var saved = Servers.Select(row => row.ToEntry()).ToList();
+        var saved = Servers.Select(row => staging ? row.SnapshotEntry() : row.ToEntry()).ToList();
         if (scalarWasEditable && scalarKeys is { } editable && !saved.Any(editable.Matches))
             config.ClearLegacyScalarServer();
         config.Servers = [.. config.Servers.Where(row => row.IsRetiredDnsTunnel()), .. saved];
@@ -1336,18 +1391,41 @@ public partial class MainWindowViewModel
 
     partial void OnReceivePrereleasesChanged(bool value)
     {
+        if (_isLoadingUI || _disposed) return;
+        var saved = false;
         try
         {
-            if (_isLoadingUI) return;
             lock (SettingsLoader.FileWriteLock)
             {
                 // A verified profile can already be on disk while its UI continuation is pending.
                 var current = _committedFreeConfig ?? _settings;
-                _settings.Update.Channel = value ? "experimental" : "stable";
-                current.Update.Channel = _settings.Update.Channel;
-                _settingsStore.Save(current, AppPaths.ConfigYamlPath);
+                var previous = SettingsLoader.GetSubmittedRevision(current);
+                var candidate = SettingsLoader.Copy(current);
+                candidate.Update.Channel = value ? "experimental" : "stable";
+                saved = !SafeMode.Enabled && _settingsStore.TrySave(candidate, AppPaths.ConfigYamlPath, write =>
+                {
+                    if (_disposed || _isLoadingUI || SafeMode.Enabled || value != ReceivePrereleases ||
+                        !ReferenceEquals(current, _committedFreeConfig ?? _settings) ||
+                        previous != SettingsLoader.GetSubmittedRevision(current)) return false;
+                    write();
+                    return true;
+                });
+                if (saved) current.Update.Channel = _settings.Update.Channel = candidate.Update.Channel;
             }
         }
-        finally { UpdateVm?.InvalidateChannel(); }
+        catch (Exception ex)
+        {
+            _logger.Warning("[VM] Failed to save the update channel ({ErrorType})", ex.GetType().Name);
+        }
+        if (saved)
+        {
+            ShowOptionError(null);
+            UpdateVm?.InvalidateChannel();
+        }
+        else if (!_disposed && value == ReceivePrereleases)
+        {
+            RestoreControl(() => ReceivePrereleases = _settings.Update.IsExperimental);
+            ShowOptionError(SafeMode.Enabled ? () => Strings.NetworkSaveSkipped : () => Strings.NetworkSaveFailed);
+        }
     }
 }

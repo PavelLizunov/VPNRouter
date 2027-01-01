@@ -5,8 +5,11 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using System;
+using VPNRouter.Core.Models;
+using Strings = VPNRouter.Core.Localization.Strings;
 using UiIcons = VPNRouter.Core.Services.UiIcons;
 using IconView = VPNRouter.UI.Controls.IconView;
+using ToggleButton = Avalonia.Controls.Primitives.ToggleButton;
 
 namespace VPNRouter.Android;
 
@@ -38,11 +41,11 @@ public partial class AndroidApp
         // The chips are built before the pages: load the saved section first, or after a restart the "Routing" chip is
         // highlighted over another section's page.
         _settingsSelectedSubSection = AndroidStorage.GetSettingsActiveSubSection();
-        var stack = new StackPanel
+        var stack = new VPNRouter.App.Controls.TabRows
         {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 6,
-            Margin = new Thickness(10, 8, 10, 8),
+            ItemSpacing = 4,
+            LineSpacing = 4,
+            Margin = new Thickness(8, 6),
         };
         for (int i = 0; i < 6; i++)
         {
@@ -59,8 +62,10 @@ public partial class AndroidApp
         var scroller = new ScrollViewer
         {
             Content = stack,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            // Three whole 48 dp rows, their two gaps and the outer margin.
+            MaxHeight = 164,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Background = Brushes.Transparent,
         };
 
@@ -80,14 +85,20 @@ public partial class AndroidApp
             Content = MakeSettingsSubSectionLabel(SettingsSubSectionLabel(index)),
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.SemiBold,
-            Padding = new Thickness(14, 8),
-            MinHeight = 44,
+            Padding = new Thickness(8, 4),
+            MinHeight = 48,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             BorderThickness = new Thickness(0),
             CornerRadius = new CornerRadius(20),
         };
         btn.Click += (_, _) => SelectSettingsSubSection(index);
+        btn.AttachedToVisualTree += (_, _) =>
+        {
+            if (index == _settingsSelectedSubSection)
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => btn.BringIntoView(), Avalonia.Threading.DispatcherPriority.Background);
+        };
         StyleSettingsSubSectionButton(btn, index == _settingsSelectedSubSection);
         return btn;
     }
@@ -110,6 +121,8 @@ public partial class AndroidApp
 
     private void StyleSettingsSubSectionButton(Avalonia.Controls.Button btn, bool active)
     {
+        if (btn.Content is TextBlock label)
+            AutomationProperties.SetName(btn, active ? $"{label.Text} · {Strings.AndroidSavedRowAvailable}" : label.Text);
         if (active)
         {
             btn.Background = GetBrush("AccentBgMutedBrush");
@@ -185,6 +198,7 @@ public partial class AndroidApp
         {
             var btn = _settingsSubSectionButtons[i];
             if (btn is not null) StyleSettingsSubSectionButton(btn, i == index);
+            if (i == index && btn != null) btn.BringIntoView();
         }
     }
 
@@ -195,30 +209,30 @@ public partial class AndroidApp
             Foreground = GetBrush("SuccessSolidBrush"),
         };
         _settingsAutoSavedCheck = checkGlyph;
-        var badgeText = new TextBlock
+        var badgeText = _settingsSavedText = new TextBlock
         {
-            Text = Localization.SettingsAutosaved,
+            Text = string.Empty,
             FontSize = UiScale.Fs(10),
             FontWeight = FontWeight.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = GetBrush("SuccessFgBrush"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = GetBrush("TextSecondaryBrush"),
+            TextWrapping = TextWrapping.Wrap,
         };
+        Avalonia.Automation.AutomationProperties.SetLiveSetting(badgeText, Avalonia.Automation.AutomationLiveSetting.Polite);
+        var result = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 5 };
+        Grid.SetColumn(badgeText, 1);
+        result.Children.Add(checkGlyph);
+        result.Children.Add(badgeText);
         _settingsAutoSavedBadge = new Border
         {
-            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
-            Child = new StackPanel
-            {
-                Orientation = Avalonia.Layout.Orientation.Horizontal,
-                Spacing = 5,
-                Children = { checkGlyph, badgeText },
-            },
+            Child = result,
         };
 
         _settingsApplyButton = new Avalonia.Controls.Button
         {
             Content = IconText(UiIcons.RefreshCw, Localization.ApplyNowReloadVpn, 14),
+            MinHeight = 48,
             FontSize = UiScale.Fs(10),
             FontWeight = FontWeight.SemiBold,
             Padding = new Thickness(10, 5),
@@ -241,14 +255,17 @@ public partial class AndroidApp
         grid.Children.Add(_settingsAutoSavedBadge);
         grid.Children.Add(_settingsApplyButton);
 
-        return new Border
+        _settingsFooter = new Border
         {
+            IsVisible = false,
             Padding = new Thickness(14, 7, 14, 8),
             BorderThickness = new Thickness(0, 1, 0, 0),
             BorderBrush = GetBrush("BorderDefaultBrush"),
             Background = GetBrush("SurfaceSunkenBrush"),
             Child = grid,
         };
+        UpdateSettingsFooterVisibility();
+        return _settingsFooter;
     }
 
     private Control BuildSettingsRoutingSection()
@@ -268,39 +285,39 @@ public partial class AndroidApp
         {
             GroupName = "SettingsRouting",
             IsChecked = routingMode == "split",
-            MinHeight = 0,
+            MinHeight = 48,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 1, 0, 0),
             Padding = new Thickness(0),
         };
         _settingsSplitRadio.IsCheckedChanged += OnSettingsRoutingChanged;
-        var splitCard = MakeRadioCard(_settingsSplitRadio,
-            Localization.SplitTunnelTitle, Localization.SplitTunnelSubtitle);
+        _settingsSplitHint = HomeText(ActiveSplitDescription(), 10, "TextSecondaryBrush");
+        var splitCard = SettingCard(_settingsSplitRadio, Localization.SplitTunnelTitle, _settingsSplitHint);
 
         _settingsFullRadio = new Avalonia.Controls.RadioButton
         {
             GroupName = "SettingsRouting",
             IsChecked = routingMode == "full",
-            MinHeight = 0,
+            MinHeight = 48,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 1, 0, 0),
             Padding = new Thickness(0),
         };
         _settingsFullRadio.IsCheckedChanged += OnSettingsRoutingChanged;
-        var fullCard = MakeRadioCard(_settingsFullRadio,
-            Localization.FullTunnelTitle, Localization.FullTunnelSubtitle);
+        var fullCard = SettingCard(_settingsFullRadio, Localization.FullTunnelTitle,
+            HomeText(Strings.AndroidRouteAllHint, 10, "TextSecondaryBrush"));
 
         _settingsSuperStrict = new Avalonia.Controls.CheckBox
         {
             IsChecked = AndroidStorage.GetSuperStrictMode(),
-            MinHeight = 0,
+            MinHeight = 48,
             Padding = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 1, 0, 0),
         };
         _settingsSuperStrict.IsCheckedChanged += OnSettingsSuperStrictChanged;
         var superStrictCard = MakeCheckboxCard(_settingsSuperStrict,
-            Localization.SuperStrictModeLabel, Localization.SuperStrictModeHint);
+            Localization.SuperStrictModeLabel, Strings.AndroidStrictHint);
 
         _settingsSuperStrictStatus = new TextBlock
         {
@@ -312,8 +329,8 @@ public partial class AndroidApp
         var superStrictGuideText = new TextBlock
         {
             Text = global::Android.OS.Build.VERSION.SdkInt >= global::Android.OS.BuildVersionCodes.Q
-                ? Localization.SuperStrictAndroidGuide + "\n" + Localization.SuperStrictOverrideNotice
-                : Localization.SuperStrictAndroidUnsupportedApi + "\n" + Localization.SuperStrictOverrideNotice,
+                ? Localization.SuperStrictAndroidGuide + "\n" + Strings.AndroidStrictOverride
+                : Localization.SuperStrictAndroidUnsupportedApi + "\n" + Strings.AndroidStrictOverride,
             FontSize = UiScale.Fs(10),
             Foreground = GetBrush("WarningFgBrush"),
             TextWrapping = TextWrapping.Wrap,
@@ -321,6 +338,7 @@ public partial class AndroidApp
         var openVpnSettingsBtn = new Avalonia.Controls.Button
         {
             Content = new TextBlock { Text = Localization.SuperStrictAndroidOpenSettings, TextWrapping = TextWrapping.Wrap },
+            MinHeight = 48,
             HorizontalAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(10, 6),
         };
@@ -345,19 +363,25 @@ public partial class AndroidApp
         _settingsBypassRu = new Avalonia.Controls.CheckBox
         {
             IsChecked = AndroidStorage.GetBypassRussianTraffic(),
-            MinHeight = 0,
+            MinHeight = 48,
             Padding = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 1, 0, 0),
         };
         _settingsBypassRu.IsCheckedChanged += OnSettingsBypassRuChanged;
         var bypassCard = MakeCheckboxCard(_settingsBypassRu,
-            Localization.BypassRussianTrafficLabel, Localization.BypassRussianTrafficHint);
+            Localization.BypassRussianTrafficLabel, Strings.AndroidRouteBypassHint);
+        _settingsRegularRouting = new StackPanel
+        {
+            IsVisible = !AndroidStorage.GetSuperStrictMode(),
+            Spacing = 10,
+            Children = { splitCard, fullCard, bypassCard },
+        };
 
         var stack = new StackPanel
         {
             Spacing = 10,
-            Children = { sectionTitle, description, superStrictCard, _settingsSuperStrictGuideCard, splitCard, fullCard, bypassCard }
+            Children = { sectionTitle, description, superStrictCard, _settingsSuperStrictGuideCard, _settingsRegularRouting }
         };
         return WrapSection(stack);
     }
@@ -405,10 +429,10 @@ public partial class AndroidApp
         };
         var lockdownBtn = new Avalonia.Controls.Button
         {
-            Content = Localization.ReliabilityAlwaysOnButton,
+            Content = new TextBlock { Text = Localization.ReliabilityAlwaysOnButton, TextWrapping = TextWrapping.Wrap },
             FontSize = UiScale.Fs(10),
             Padding = new Thickness(10, 5),
-            MinHeight = 0,
+            MinHeight = 48,
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
             HorizontalAlignment = HorizontalAlignment.Left,
         };
@@ -431,6 +455,7 @@ public partial class AndroidApp
 
         _settingsDnsStrategy = new AndroidBackComboBox
         {
+            MinHeight = 48,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             FontSize = UiScale.Fs(12),
             ItemsSource = new[]
@@ -446,6 +471,7 @@ public partial class AndroidApp
                 _ => 0,
             },
         };
+        AutomationProperties.SetName(_settingsDnsStrategy, Localization.DnsStrategyHeader);
         _settingsDnsStrategy.SelectionChanged += OnSettingsDnsStrategyChanged;
 
         var dnsHeader = new TextBlock
@@ -493,7 +519,7 @@ public partial class AndroidApp
         _settingsBlockAds = new Avalonia.Controls.CheckBox
         {
             IsChecked = AndroidStorage.GetBlockAds(),
-            MinHeight = 0,
+            MinHeight = 48,
             Padding = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 1, 0, 0),
@@ -528,7 +554,7 @@ public partial class AndroidApp
         _settingsReceivePrereleases = new Avalonia.Controls.CheckBox
         {
             IsChecked = AndroidStorage.GetUpdateChannel() == "experimental",
-            MinHeight = 0,
+            MinHeight = 48,
             Padding = new Thickness(4, 0),
             Content = new TextBlock
             {
@@ -574,12 +600,12 @@ public partial class AndroidApp
             Children = { versionLabel, _settingsCurrentVersion }
         };
 
-        var checkBtn = new Avalonia.Controls.Button
+        var checkBtn = _settingsCheckUpdates = new Avalonia.Controls.Button
         {
             Content = Localization.CheckForUpdatesButton,
             FontSize = UiScale.Fs(10),
             Padding = new Thickness(10, 5),
-            MinHeight = 0,
+            MinHeight = 48,
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -596,6 +622,8 @@ public partial class AndroidApp
         versionRow.Children.Add(versionStack);
         versionRow.Children.Add(checkBtn);
 
+        _settingsUpdateResult = HomeText(string.Empty, 10, "TextSecondaryBrush");
+        RefreshSettingsUpdateResult();
         var versionInner = new Border
         {
             Padding = new Thickness(8, 6),
@@ -603,7 +631,7 @@ public partial class AndroidApp
             Background = GetBrush("SurfaceSunkenBrush"),
             BorderBrush = GetBrush("BorderDefaultBrush"),
             BorderThickness = new Thickness(1),
-            Child = versionRow,
+            Child = new StackPanel { Spacing = 6, Children = { versionRow, _settingsUpdateResult } },
         };
 
         var stack = new StackPanel
@@ -643,10 +671,10 @@ public partial class AndroidApp
         };
         var alwaysOnBtn = new Avalonia.Controls.Button
         {
-            Content = Localization.ReliabilityAlwaysOnButton,
+            Content = new TextBlock { Text = Localization.ReliabilityAlwaysOnButton, TextWrapping = TextWrapping.Wrap },
             FontSize = UiScale.Fs(10),
             Padding = new Thickness(10, 5),
-            MinHeight = 0,
+            MinHeight = 48,
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
             HorizontalAlignment = HorizontalAlignment.Left,
         };
@@ -684,7 +712,7 @@ public partial class AndroidApp
         {
             FontSize = UiScale.Fs(10),
             Padding = new Thickness(10, 5),
-            MinHeight = 0,
+            MinHeight = 48,
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
             HorizontalAlignment = HorizontalAlignment.Left,
         };
@@ -706,7 +734,7 @@ public partial class AndroidApp
         _reliabilityAutoReconnect = new Avalonia.Controls.CheckBox
         {
             IsChecked = AndroidStorage.GetAutoReconnectOnNetworkChange(),
-            MinHeight = 0,
+            MinHeight = 48,
             Padding = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 1, 0, 0),
@@ -719,7 +747,7 @@ public partial class AndroidApp
         _externalControlToggle = new Avalonia.Controls.CheckBox
         {
             IsChecked = _externalControl.Refresh(),
-            MinHeight = 0,
+            MinHeight = 48,
             Padding = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 1, 0, 0),
@@ -738,6 +766,7 @@ public partial class AndroidApp
                 androidIntro,
                 alwaysOnRow,
                 batteryRow,
+                BuildNotificationSettings(),
                 autoReconnectCard,
                 externalControlCard,
             }
@@ -763,92 +792,22 @@ public partial class AndroidApp
         Child = content,
     };
 
-    private Border MakeRadioCard(Avalonia.Controls.RadioButton radio, string title, string subtitle)
+    private static string ActiveSplitDescription()
     {
-        var titleText = new TextBlock
-        {
-            Text = title,
-            FontWeight = FontWeight.SemiBold,
-            FontSize = UiScale.Fs(11),
-            Foreground = GetBrush("TextPrimaryBrush"),
-        };
-        AutomationProperties.SetLabeledBy(radio, titleText);
-        var subText = new TextBlock
-        {
-            Text = subtitle,
-            FontSize = UiScale.Fs(10),
-            Foreground = GetBrush("TextSecondaryBrush"),
-            TextWrapping = TextWrapping.Wrap,
-        };
-        var grid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("24,*"),
-            ColumnSpacing = 8,
-        };
-        Grid.SetColumn(radio, 0);
-        var rightStack = new StackPanel { Spacing = 2, Children = { titleText, subText } };
-        Grid.SetColumn(rightStack, 1);
-        grid.Children.Add(radio);
-        grid.Children.Add(rightStack);
-
-        var card = new Border
-        {
-            Padding = new Thickness(10, 8),
-            CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
-            Background = GetBrush("SurfaceSunkenBrush"),
-            BorderBrush = GetBrush("BorderSubtleBrush"),
-            BorderThickness = new Thickness(1),
-            Child = grid,
-        };
-        card.PointerPressed += (_, __) =>
-        {
-            radio.IsChecked = true;
-        };
-        return card;
+        var mode = AndroidStorage.GetPerAppMode();
+        if (!PerAppFilterMode.IsSplit(mode)) mode = AndroidStorage.GetPerAppLastMode();
+        return Strings.SplitDirection(mode == "exclude");
     }
 
-    private Border MakeCheckboxCard(Avalonia.Controls.CheckBox cb, string title, string subtitle)
-    {
-        var titleText = new TextBlock
-        {
-            Text = title,
-            FontWeight = FontWeight.SemiBold,
-            FontSize = UiScale.Fs(11),
-            Foreground = GetBrush("TextPrimaryBrush"),
-            TextWrapping = TextWrapping.Wrap,
-        };
-        AutomationProperties.SetLabeledBy(cb, titleText);
-        var subText = new TextBlock
-        {
-            Text = subtitle,
-            FontSize = UiScale.Fs(10),
-            Foreground = GetBrush("TextSecondaryBrush"),
-            TextWrapping = TextWrapping.Wrap,
-        };
-        var grid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("24,*"),
-            ColumnSpacing = 8,
-        };
-        Grid.SetColumn(cb, 0);
-        var rightStack = new StackPanel { Spacing = 2, Children = { titleText, subText } };
-        Grid.SetColumn(rightStack, 1);
-        grid.Children.Add(cb);
-        grid.Children.Add(rightStack);
+    private Border MakeCheckboxCard(Avalonia.Controls.CheckBox cb, string title, string subtitle) =>
+        SettingCard(cb, title, HomeText(subtitle, 10, "TextSecondaryBrush"));
 
-        var card = new Border
-        {
-            Padding = new Thickness(10, 8),
-            CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
-            Background = GetBrush("SurfaceSunkenBrush"),
-            BorderBrush = GetBrush("BorderSubtleBrush"),
-            BorderThickness = new Thickness(1),
-            Child = grid,
-        };
-        card.PointerPressed += (_, __) =>
-        {
-            cb.IsChecked = !(cb.IsChecked == true);
-        };
-        return card;
-    }
+    private Border SettingCard(ToggleButton toggle, string title, TextBlock hint) => new()
+    {
+        CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
+        Background = GetBrush("SurfaceSunkenBrush"),
+        BorderBrush = GetBrush("BorderSubtleBrush"),
+        BorderThickness = new Thickness(1),
+        Child = AndroidActionLayout.Setting(toggle, HomeText(title, 11, "TextPrimaryBrush", strong: true), hint),
+    };
 }

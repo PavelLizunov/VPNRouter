@@ -13,6 +13,10 @@
     </Application.Resources>
 
     <Application.Styles>
+        <Style Selector="ListBox.app-picker ListBoxItem">
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        </Style>
         <Style Selector="RadioButton.home-segment">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
@@ -45,9 +49,7 @@
                 <ColorPaletteResources x:Key="Dark" Accent="#FF38BDF8"/>
             </FluentTheme.Palettes>
         </FluentTheme>
-        <Style Selector="TextBox.assistant-goal /template/ TextBlock#PART_Placeholder">
-            <Setter Property="Opacity" Value="1"/>
-        </Style>
+        <StyleInclude Source="avares://VPNRouter.Android/Styles/FormControls.axaml"/>
         <Style Selector="Button.home-ghost">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>

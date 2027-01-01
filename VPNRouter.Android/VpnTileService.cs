@@ -160,6 +160,7 @@ public sealed class VpnTileService : TileService
                 WriteState(VpnConnectionState.Connecting, null, command);
                 using var intent = new Intent().SetClassName(PackageName!, ServiceClass).SetAction(ActionStart)
                     .PutExtra(AndroidStorage.UiCommandKey, command);
+                MainActivity.SetNotificationLabels(intent);
                 if (OperatingSystem.IsAndroidVersionAtLeast(26))
                     StartForegroundService(intent);
                 else

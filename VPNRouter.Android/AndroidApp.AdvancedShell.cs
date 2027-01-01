@@ -10,6 +10,8 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using UiIcons = VPNRouter.Core.Services.UiIcons;
+using Strings = VPNRouter.Core.Localization.Strings;
+using VpnConnectionState = VPNRouter.Core.Services.VpnConnectionState;
 
 namespace VPNRouter.Android;
 
@@ -41,6 +43,8 @@ public partial class AndroidApp
     private Ellipse? _advFooterStatusDot;
     private TextBlock? _advFooterStatusText;
     private Avalonia.Controls.Button? _advFooterConnectBtn;
+    private Grid? _advConnectionRow;
+    private AndroidFooterAction _advAction;
     private Border? _advFooterActionsHost;
     private Border? _advHeaderBorder;
     private Border? _advFooterBorder;
@@ -67,10 +71,9 @@ public partial class AndroidApp
             .Cast<AdvancedTab>()
             .Where(t => t != AdvancedTab.Tools)
             .ToList();
-        var tabPanel = new UniformGrid
+        var tabPanel = new VPNRouter.App.Controls.TabRows
         {
-            Columns = visibleTabs.Count,
-            Rows = 1,
+            LineSpacing = 4,
             Margin = new Thickness(6, 4, 6, 4),
         };
         foreach (var tab in visibleTabs)
@@ -84,7 +87,7 @@ public partial class AndroidApp
             Background = GetBrush("SurfaceBaseBrush"),
             BorderBrush = defaultB,
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Child = AndroidActionLayout.TabStrip(tabPanel),
+            Child = AndroidActionLayout.TabStrip(tabPanel, compact: false),
         };
         tabPanel.SizeChanged += (_, _) => RevealActiveTab();
         _advTabStripBorder = tabStripBorder;
@@ -148,6 +151,8 @@ public partial class AndroidApp
     {
         if (compact == _advNavCompact) return;
         _advNavCompact = compact;
+        if (_advTabStripBorder?.Child is ScrollViewer strip)
+            AndroidActionLayout.SetCompactNavigation(strip, compact);
         foreach (var btn in _advShellTabButtons.Values)
             StyleAdvShellTabLayout(btn, compact);
     }
@@ -316,9 +321,9 @@ public partial class AndroidApp
         };
         _advFooterConnectBtn.BindToken(Avalonia.Controls.Button.BackgroundProperty, "AccentSolidBrush");
         _advFooterConnectBtn.BindToken(Avalonia.Controls.Button.ForegroundProperty, "AccentOnSolidBrush");
-        _advFooterConnectBtn.Click += OnConnectClicked;
+        _advFooterConnectBtn.Click += OnAdvancedAction;
 
-        var connectRow = AndroidActionLayout.ConnectionRow(
+        _advConnectionRow = AndroidActionLayout.ConnectionRow(
             _advFooterStatusDot, _advFooterStatusText, _advFooterConnectBtn);
 
         _advFooterActionsHost = new Border
@@ -328,11 +333,17 @@ public partial class AndroidApp
             Child = null,
         };
 
+        _advancedFeedback = HomeText("", 11, "TextSecondaryBrush");
+        _advancedFeedback.IsVisible = false;
+        _advancedFeedback.Padding = new Thickness(4, 6);
+        Avalonia.Automation.AutomationProperties.SetLiveSetting(_advancedFeedback,
+            Avalonia.Automation.AutomationLiveSetting.Polite);
         var qualityReports = BuildQualityReportsRow(advanced: true);
+        _advancedNoticeHost = new Border { IsVisible = false };
         var footerStack = new StackPanel
         {
             Orientation = Avalonia.Layout.Orientation.Vertical,
-            Children = { _advFooterActionsHost, qualityReports, connectRow },
+            Children = { _advancedFeedback, _advFooterActionsHost, qualityReports, _advancedNoticeHost, _advConnectionRow },
         };
 
         return new Border
@@ -366,6 +377,8 @@ public partial class AndroidApp
 
     private void SetAdvancedVisible(bool visible)
     {
+        if (visible && _menuFeedback != null) _menuFeedback.IsVisible = false;
+        if (!visible && _advancedFeedback != null) _advancedFeedback.IsVisible = false;
         // The two pages are siblings. Keep only the active one in the accessibility tree.
         if (_advShellOverlay is not null) _advShellOverlay.IsVisible = visible;
         if (_homeLayout is not null) _homeLayout.IsVisible = !visible;
@@ -386,7 +399,8 @@ public partial class AndroidApp
         }
         SelectAdvancedTab(tab.Value);
         SetAdvancedVisible(true);
-        if (_advFooterStatusText is not null && _connectionStartedAt is DateTime startUtc)
+        if (_advFooterStatusText is not null && _homeHeroState == VpnConnectionState.Connected &&
+            _connectionStartedAt is DateTime startUtc)
         {
             var elapsed = DateTime.UtcNow - startUtc;
             _advFooterStatusText.Text = string.Format(
@@ -401,8 +415,8 @@ public partial class AndroidApp
         _subscribeAutoPickStatus = AutoPickStatus.Idle;
         SetAdvancedVisible(false);
 
-        _pendingDeleteLabel = null;
         StopServersTabBackgroundWork();
+        StopAggregateProbe();
         StopFreeConfigsBackgroundWork();
 
         ReloadServerList();
@@ -422,11 +436,11 @@ public partial class AndroidApp
         if (_advShellContentHost is null) return;
         if (tab != AdvancedTab.Subscribe)
         {
+            StopAggregateProbe();
             CancelAutoPick(home: false);
             _subscribeAutoPickStatus = AutoPickStatus.Idle;
         }
         CancelAutoPick(home: true);
-        _pendingDeleteLabel = null;
         if (tab != AdvancedTab.Servers) StopServersTabBackgroundWork();
         _advShellSelectedTab = tab;
         EnsureTabContentBuilt(tab);
@@ -450,6 +464,7 @@ public partial class AndroidApp
             case AdvancedTab.Public:       ReseedFreeConfigsTabState(); break;
         }
 
+        RefreshAdvancedAction();
         AndroidStorage.SetAdvancedActiveTab(tab.ToString());
     }
 
@@ -570,6 +585,10 @@ public partial class AndroidApp
             Content = label,
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.SemiBold,
+            MinHeight = 48,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Padding = new Thickness(10, 4),
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
             BorderThickness = new Thickness(1),
@@ -640,25 +659,62 @@ public partial class AndroidApp
 
     private void ApplyAdvancedFooterConnectionState(bool connected)
     {
-        bool disconnecting = IsDisconnecting;
+        bool disconnecting = _homeHeroState == VpnConnectionState.Disconnecting;
+        bool connecting = _homeHeroState == VpnConnectionState.Connecting;
         if (_advFooterStatusDot is not null)
         {
             _advFooterStatusDot.Bind(
                 Ellipse.FillProperty,
                 new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(
-                    disconnecting ? "WarningSolidBrush" : connected ? "SuccessSolidBrush" : "TextMutedBrush"));
+                    disconnecting || connecting ? "WarningSolidBrush" : connected ? "SuccessSolidBrush" : "TextMutedBrush"));
         }
         if (_advFooterStatusText is not null)
         {
-            _advFooterStatusText.Text = disconnecting ? Localization.Disconnecting : connected
-                ? Localization.SimpleStatusTitleOn
-                : Localization.SimpleStatusTitleOff;
+            _advFooterStatusText.Text = disconnecting ? Localization.Disconnecting :
+                connecting ? Localization.ButtonConnecting :
+                connected ? Localization.SimpleStatusTitleOn : Localization.SimpleStatusTitleOff;
         }
-        if (_advFooterConnectBtn is not null)
+        RefreshAdvancedAction();
+    }
+
+    private AndroidFooterAction CurrentAdvancedAction() => AndroidSimpleHomeState.FooterAction(
+        _homeHeroState, MainActivity.IntendedConnected, _subscriptionConnectProgress != null,
+        _homeAction, _inputCard?.IsVisible == false, _advShellSelectedTab == AdvancedTab.Public,
+        _advShellSelectedTab == AdvancedTab.Applications);
+
+    private void RefreshAdvancedAction()
+    {
+        if (_advConnectionRow == null || _advFooterConnectBtn == null) return;
+        _advAction = CurrentAdvancedAction();
+        _advConnectionRow.IsVisible = _advAction != AndroidFooterAction.Hidden;
+        _advFooterConnectBtn.IsVisible = _advAction is not (AndroidFooterAction.Hidden or AndroidFooterAction.Waiting);
+        if (!_advFooterConnectBtn.IsVisible) return;
+        var (icon, label) = _advAction switch
         {
-            _advFooterConnectBtn.Content = connected
-                ? IconText(UiIcons.Square, Localization.StopVPN, 14)
-                : IconText(UiIcons.Play, Localization.StartVPN, 14);
+            AndroidFooterAction.Cancel => (UiIcons.X, Strings.SmpCtaCancel),
+            AndroidFooterAction.Stop => (UiIcons.Square, Localization.StopVPN),
+            AndroidFooterAction.ChooseApps => (UiIcons.List, Strings.AndroidHomeSelectApps),
+            _ => (UiIcons.Play, Localization.StartVPN),
+        };
+        _advFooterConnectBtn.Content = IconText(icon, label, 14);
+        Avalonia.Automation.AutomationProperties.SetName(_advFooterConnectBtn, label);
+    }
+
+    private void OnAdvancedAction(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_advShellOverlay?.IsVisible != true || _advAction != CurrentAdvancedAction()) return;
+        switch (_advAction)
+        {
+            case AndroidFooterAction.Cancel:
+                CancelSubscriptionConnect();
+                break;
+            case AndroidFooterAction.ChooseApps:
+                SelectAdvancedTab(AdvancedTab.Applications);
+                break;
+            case AndroidFooterAction.Start when HasSavedSimpleConfig():
+            case AndroidFooterAction.Stop:
+                OnConnectClicked(sender, e);
+                break;
         }
     }
 

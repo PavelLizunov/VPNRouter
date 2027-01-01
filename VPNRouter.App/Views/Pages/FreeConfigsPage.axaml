@@ -103,7 +103,7 @@
                         <TextBlock Text="{Binding L_FcDeepHint}"
                                    FontSize="11" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
-                        <Button Classes="solid" icons:PictogramText.Icons="find-working" icons:PictogramText.Content="{Binding L_FcDeepVerify}"
+                        <Button Name="FindPublicServers" Classes="solid" icons:PictogramText.Icons="find-working" icons:PictogramText.Content="{Binding L_FcDeepVerify}"
                                 Command="{Binding FreeConfigsVm.RefreshCommand}"
                                 IsVisible="{Binding !FreeConfigsVm.IsBusy}"
                                 Padding="0,10" FontSize="13" FontWeight="SemiBold"
@@ -114,17 +114,6 @@
                                 Foreground="{DynamicResource AccentOnSolidBrush}"
                                 ToolTip.Tip="{Binding L_FcDeepVerifyTooltip}"
                                 AutomationProperties.Name="{Binding L_FcDeepVerify}"/>
-                        <Button Classes="solid" icons:PictogramText.Icons="stop" icons:PictogramText.Content="{Binding L_FcDeepStop}"
-                                Command="{Binding FreeConfigsVm.CancelCommand}"
-                                IsVisible="{Binding FreeConfigsVm.IsBusy}"
-                                Padding="0,10" FontSize="13" FontWeight="SemiBold"
-                                CornerRadius="{StaticResource RadiusPill}"
-                                HorizontalAlignment="Stretch"
-                                HorizontalContentAlignment="Center"
-                                Background="{DynamicResource DangerSolidBrush}"
-                                Foreground="White"
-                                ToolTip.Tip="{Binding L_FcDeepStopTooltip}"
-                                AutomationProperties.Name="{Binding L_FcDeepStop}"/>
                         <Button Command="{Binding ToggleFcSettingsCommand}"
                                 HorizontalAlignment="Stretch"
                                 HorizontalContentAlignment="Stretch"
@@ -158,8 +147,9 @@
                                                    FontSize="11" VerticalAlignment="Center"
                                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         <NumericUpDown Value="{Binding FreeConfigsVm.LatencyGoalTarget}"
-                                                       Minimum="5" Maximum="500" Increment="5"
-                                                       FormatString="0"
+                                                       Name="PublicServerTarget" AutomationProperties.Name="{Binding L_FcTargetLabel}"
+                                                       Minimum="1" Maximum="50" Increment="1"
+                                                       FormatString="0" VerticalContentAlignment="Center"
                                                        MinWidth="84" Padding="4,2" FontSize="11"/>
                                         <TextBlock Text="{Binding L_FcConfigsWord}"
                                                    FontSize="11"
@@ -172,8 +162,9 @@
                                                    FontSize="11" VerticalAlignment="Center"
                                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
                                         <NumericUpDown Value="{Binding FreeConfigsVm.LatencyGoalMaxPingMs}"
-                                                       Minimum="20" Maximum="1000" Increment="50"
-                                                       FormatString="0"
+                                                       Name="PublicServerLatency" AutomationProperties.Name="{Binding L_FcMaxLatencyLabel}"
+                                                       Minimum="50" Maximum="2000" Increment="50"
+                                                       FormatString="0" VerticalContentAlignment="Center"
                                                        MinWidth="92" Padding="4,2" FontSize="11"/>
                                         <TextBlock Text="{Binding L_FcMsUnit}"
                                                    FontSize="11"
@@ -196,7 +187,7 @@
                 </ScrollViewer>
 
                 <Grid Grid.Row="1" ColumnDefinitions="*,Auto"
-                      Margin="2,8,2,4">
+                      Margin="2,8,2,4" IsVisible="{Binding FreeConfigsVm.IsListVisible}">
                     <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Column="0"
                                Text="{Binding L_FcListHeader}"
                                FontSize="9" FontWeight="SemiBold"
@@ -284,12 +275,20 @@
                             </ListBox>
                         </Grid>
 
-                        <TextBlock Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding FreeConfigsVm.IsEmpty}"
-                                   Name="PublicEmptyHint" Text="{Binding L_FcSearchListEmptyHint}"
-                                   FontSize="10" TextWrapping="Wrap"
-                                   HorizontalAlignment="Center" TextAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   MaxWidth="320" Margin="10,4"/>
+                        <ScrollViewer IsVisible="{Binding FreeConfigsVm.IsEmpty}"
+                                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                            <StackPanel VerticalAlignment="Center" Spacing="8" Margin="10,6">
+                                <TextBlock Name="PublicEmptyHint" Text="{Binding FreeConfigsVm.EmptySearchText}"
+                                           AutomationProperties.LiveSetting="Polite" FontSize="12" LineHeight="16"
+                                           TextWrapping="Wrap" TextAlignment="Center"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           HorizontalAlignment="Center" MaxWidth="340"/>
+                                <Button Name="PublicRetry" Content="{Binding L_FcRetrySearch}"
+                                        Command="{Binding FreeConfigsVm.RefreshCommand}"
+                                        IsVisible="{Binding FreeConfigsVm.CanRepeatSearch}"
+                                        MinHeight="34" Padding="14,6" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </ScrollViewer>
                         <TextBlock Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding FreeConfigsVm.IsFilteredEmpty}"
                                    Text="{Binding L_FcFilteredEmpty}"
                                    FontSize="10" TextWrapping="Wrap"
@@ -426,12 +425,15 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
 
-                        <TextBlock Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding FreeConfigsVm.IsSavedEmpty}"
-                                   Text="{Binding L_FcSavedEmpty}"
-                                   FontSize="10" TextWrapping="Wrap"
-                                   HorizontalAlignment="Center" TextAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   MaxWidth="320" Margin="20"/>
+                        <ScrollViewer IsVisible="{Binding FreeConfigsVm.IsSavedEmpty}"
+                                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Spacing="8" Margin="12" VerticalAlignment="Center">
+                                <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" Text="{Binding L_FcSavedEmpty}"
+                                           FontSize="12" TextWrapping="Wrap" TextAlignment="Center"/>
+                                <Button Name="GoToPublicSearch" Click="GoToSearch" Classes="outline"
+                                        Content="{Binding L_FcGoToSearch}" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </ScrollViewer>
                     </Grid>
                 </Border>
             </Grid>
@@ -440,42 +442,60 @@
         <Border Grid.Row="2" Padding="10,6"
                 BorderThickness="0,1,0,0"
                 BorderBrush="{DynamicResource BorderDefaultBrush}">
+            <Border.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                    <Binding Path="FreeConfigsVm.HasVisibleRows"/>
+                    <Binding Path="FreeConfigsVm.HasProgress"/>
+                    <Binding Path="FreeConfigsVm.CanStopOperation"/>
+                    <Binding Path="FreeConfigsVm.FooterStatus" Converter="{x:Static StringConverters.IsNotNullOrEmpty}"/>
+                </MultiBinding>
+            </Border.IsVisible>
             <StackPanel Spacing="6">
-                <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Column="0"
-                               icons:PictogramText.Icons="verified,check,warning,error" icons:PictogramText.PrefixOnly="True" icons:PictogramText.Text="{Binding FreeConfigsVm.StatusText}"
-                               FontSize="10"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis"/>
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                    <TextBlock Foreground="{DynamicResource TextSecondaryBrush}"
+                               icons:PictogramText.Icons="verified,check,warning,error" icons:PictogramText.PrefixOnly="True"
+                               icons:PictogramText.Text="{Binding FreeConfigsVm.FooterStatus}"
+                               FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2"
+                               TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FreeConfigsVm.FooterStatus}"/>
                     <TextBlock Foreground="{DynamicResource TextMutedBrush}" Grid.Column="1"
-                               FontSize="10"
-                               VerticalAlignment="Center"
+                               FontSize="11" VerticalAlignment="Center"
                                IsVisible="{Binding FreeConfigsVm.HasProgress}">
                         <Run Text="{Binding FreeConfigsVm.ProgressDone}"/>
                         <Run Text="/"/>
                         <Run Text="{Binding FreeConfigsVm.ProgressTotal}"/>
                     </TextBlock>
+                    <Button Grid.Column="2" Name="StopPublicOperation" Classes="outline" Content="{Binding L_Cancel}"
+                            IsVisible="{Binding FreeConfigsVm.CanStopOperation}" Command="{Binding FreeConfigsVm.CancelCommand}"
+                            VerticalContentAlignment="Center" MinHeight="30"/>
                 </Grid>
                 <ProgressBar Value="{Binding FreeConfigsVm.ProgressDone}"
                              Maximum="{Binding FreeConfigsVm.ProgressTotal}"
                              IsVisible="{Binding FreeConfigsVm.HasProgress}"
                              Height="4" CornerRadius="{StaticResource RadiusXs}"/>
-                <TextBlock Foreground="{DynamicResource TextMutedBrush}" icons:PictogramText.Icons="arrow-up" icons:PictogramText.Text="{Binding L_FcConnectHint}"
-                           IsVisible="{Binding !FreeConfigsVm.HasSelection}"
-                           FontSize="10"
-                           HorizontalAlignment="Center" TextAlignment="Center"
-                           TextWrapping="Wrap"/>
-                <Button Name="ApplyPublicServer" Classes="solid" Content="{Binding L_FcApplySelected}"
-                        Command="{Binding FreeConfigsVm.ApplySelectedCommand}"
-                        IsEnabled="{Binding FreeConfigsVm.HasSelection}"
-                        FontSize="13" FontWeight="Bold"
-                        Padding="0,10"
-                        HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Center"
-                        Background="{DynamicResource AccentSolidBrush}"
-                        Foreground="{DynamicResource AccentOnSolidBrush}"
-                        CornerRadius="{StaticResource RadiusSm}"
-                        AutomationProperties.Name="{Binding L_FcApplySelected}"/>
+                <StackPanel IsVisible="{Binding FreeConfigsVm.HasVisibleRows}" Spacing="4">
+                    <TextBlock Foreground="{DynamicResource TextMutedBrush}" icons:PictogramText.Icons="arrow-up" icons:PictogramText.Text="{Binding L_FcConnectHint}"
+                               IsVisible="{Binding !FreeConfigsVm.HasSelection}"
+                               FontSize="10"
+                               HorizontalAlignment="Center" TextAlignment="Center"
+                               TextWrapping="Wrap"/>
+                    <Button Name="ApplyPublicServer" Classes="solid" Content="{Binding L_FcApplySelected}"
+                            Command="{Binding FreeConfigsVm.ApplySelectedCommand}"
+                            FontSize="13" FontWeight="Bold"
+                            Padding="0,10"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Center"
+                            Background="{DynamicResource AccentSolidBrush}"
+                            Foreground="{DynamicResource AccentOnSolidBrush}"
+                            CornerRadius="{StaticResource RadiusSm}"
+                            AutomationProperties.Name="{Binding L_FcApplySelected}">
+                        <Button.IsEnabled>
+                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                <Binding Path="FreeConfigsVm.HasSelection"/>
+                                <Binding Path="!FreeConfigsVm.IsBusy"/>
+                            </MultiBinding>
+                        </Button.IsEnabled>
+                    </Button>
+                </StackPanel>
             </StackPanel>
         </Border>
     </Grid>

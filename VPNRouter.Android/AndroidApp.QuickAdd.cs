@@ -41,13 +41,8 @@ public partial class AndroidApp
         ? "или вставить ссылку"
         : "or paste a link";
 
-    private static string QuickAddPasteText => Localization.Ru
-        ? "Вставить из буфера"
-        : "Paste from clipboard";
-
-    private static string QuickAddSubmitText => Localization.Ru
-        ? "Добавить"
-        : "Add";
+    private static string QuickAddPasteText => Strings.AndroidQuickAddPaste;
+    private static string QuickAddSubmitText => Strings.AndroidQuickAddSave;
 
     private static bool HasSavedSimpleConfig() =>
         !string.IsNullOrWhiteSpace(AndroidStorage.GetSubscriptionUrl()) ||
@@ -163,10 +158,12 @@ public partial class AndroidApp
             AcceptsReturn = true,
             MaxLines = 3,
             CornerRadius = new CornerRadius(radiusSm),
-            Watermark = Localization.SmpInputWatermark,
+            PlaceholderText = Localization.SmpInputWatermark,
         };
         _quickAddInput.TextChanged += (_, _) =>
         {
+            if (_quickAddSaveButton != null)
+                _quickAddSaveButton.IsEnabled = !string.IsNullOrWhiteSpace(_quickAddInput.Text);
             if (_quickAddError is not null)
             {
                 _quickAddError.Text = string.Empty;
@@ -183,7 +180,7 @@ public partial class AndroidApp
             else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None)
             {
                 e.Handled = true;
-                OnQuickAddSaveClicked(this, new RoutedEventArgs());
+                if (!string.IsNullOrWhiteSpace(_quickAddInput.Text)) OnQuickAddSaveClicked(this, new RoutedEventArgs());
             }
         };
 
@@ -215,6 +212,7 @@ public partial class AndroidApp
         _quickAddSaveButton = new Avalonia.Controls.Button
         {
             Content = QuickAddSubmitText,
+            IsEnabled = false,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             MinHeight = 48,
             Padding = new Thickness(20, 0),
@@ -289,6 +287,7 @@ public partial class AndroidApp
         RefreshQuickAddLocalization();
         _quickAddScroller?.ScrollToHome();
         if (_quickAddInput is not null) _quickAddInput.Text = string.Empty;
+        if (_quickAddSaveButton != null) _quickAddSaveButton.IsEnabled = false;
         if (_quickAddError is not null)
         {
             _quickAddError.Text = string.Empty;
@@ -341,7 +340,12 @@ public partial class AndroidApp
         if (_quickAddQrButton is not null)
             _quickAddQrButton.Content = IconText(UiIcons.ScanQrCode, Localization.SmpScanQrButton, 18);
         if (_quickAddOrLabel is not null) _quickAddOrLabel.Text = QuickAddOrLinkText;
-        if (_quickAddInput is not null) _quickAddInput.Watermark = Localization.SmpInputWatermark;
+        if (_quickAddInput is not null)
+        {
+            _quickAddInput.PlaceholderText = Localization.SmpInputWatermark;
+            AutomationProperties.SetName(_quickAddInput, Localization.SmpInputLabel);
+        }
+        if (_quickAddQrButton != null) AutomationProperties.SetName(_quickAddQrButton, Strings.AndroidHomeScanSource);
         if (_quickAddPasteButton is not null) _quickAddPasteButton.Content = QuickAddPasteText;
         if (_quickAddSaveButton is not null) _quickAddSaveButton.Content = QuickAddSubmitText;
     }
@@ -350,7 +354,11 @@ public partial class AndroidApp
     {
         if (_quickAddInput is null) return;
         var text = ReadClipboardText();
-        if (string.IsNullOrWhiteSpace(text)) return;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            ShowQuickAddError(Strings.AndroidQuickAddEmptyClipboard);
+            return;
+        }
         _quickAddInput.Text = text.Trim();
         if (_quickAddError is not null)
         {
@@ -382,14 +390,17 @@ public partial class AndroidApp
         if (MainActivity.Instance is not { } activity || MainActivity.PendingQrScanCallback != null) return;
         HideAndroidSoftKeyboard();
         int session = _quickAddSession;
+        var draft = _quickAddInput?.Text;
+        var revision = AndroidStorage.SubscriptionImportRevision;
         MainActivity.PendingQrScanCallback = (success, text) => Dispatcher.UIThread.Post(() =>
         {
-            if (_quickAddOverlay is not { IsVisible: true } || session != _quickAddSession || _quickAddInput == null)
+            if (_quickAddOverlay is not { IsVisible: true } || session != _quickAddSession || _quickAddInput == null ||
+                draft != _quickAddInput.Text || revision != AndroidStorage.SubscriptionImportRevision)
                 return;
+            if (success || text == "cancelled") ClearCameraDenial();
             if (!success)
             {
-                if (text != "cancelled") ShowQuickAddError(text == "permission_denied"
-                    ? Localization.SmpQrPermissionDenied : Localization.SmpQrNotRecognized);
+                if (text != "cancelled") ShowQuickAddError(ScanFailure(text));
                 return;
             }
             if (AndroidQuickAdd.Parse(text, out var error) == null)
@@ -413,7 +424,7 @@ public partial class AndroidApp
         AndroidQuickAdd.Error.Duplicate => Strings.AndroidQuickAddDuplicate,
         AndroidQuickAdd.Error.Disabled => Strings.AndroidQuickAddDisabled,
         AndroidQuickAdd.Error.ConflictingHop => Strings.AndroidQuickAddConflict,
-        _ => Localization.SaveStatusUnknown,
+        _ => Strings.AndroidQuickAddInvalid,
     };
 
     private async void OnQuickAddSaveClicked(object? sender, RoutedEventArgs e)

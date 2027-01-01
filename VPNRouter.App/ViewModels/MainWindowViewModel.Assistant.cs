@@ -495,11 +495,7 @@ public partial class MainWindowViewModel
         }
         catch (ConflictingVpnException conflict)
         {
-            _lastConflicts = conflict.Conflicts;
-            var first = _lastConflicts.FirstOrDefault();
-            ConflictingVpnWarningText = first != null
-                ? Strings.ConflictOtherVpnDetectedMessage(first.ProcessName, first.Pid)
-                : Strings.ConflictOtherVpnDetectedTitle;
+            ReportVpnConflict(conflict.Conflicts);
             return new(Strings.ConflictOtherVpnDetectedTitle);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

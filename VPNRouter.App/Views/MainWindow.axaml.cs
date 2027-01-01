@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private readonly WindowWorkArea _workArea;
     private int _quickAddRevision;
     private bool _quickAddSaving;
+    private (Button Link, StackPanel Home, StackPanel Page)? _menuSection;
     internal ConnectionReportsWindow? ReportsDialog { get; private set; }
     internal BackgroundProbesWindow? ProbesDialog { get; private set; }
 
@@ -31,6 +32,7 @@ public partial class MainWindow : Window
             // Keep list viewports finite even when the display is shorter than the normal minimum.
             var shortScreen = e.NewSize.Height < WindowLayout.MinHeight;
             var narrow = e.NewSize.Width < WindowLayout.MinWidth;
+            NoticesViewport.MaxHeight = Math.Clamp(e.NewSize.Height - 370, 150, 360);
             WindowLayout.Height = shortScreen ? WindowLayout.MinHeight : double.NaN;
             WindowLayout.Width = narrow ? WindowLayout.MinWidth : double.NaN;
             WindowViewport.VerticalScrollBarVisibility = shortScreen ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
@@ -43,9 +45,10 @@ public partial class MainWindow : Window
         }
         if (QuickAddInput != null)
         {
-            QuickAddInput.TextChanged += (_, _) =>
+            QuickAddInput.TextChanging += (_, _) =>
             {
                 _quickAddRevision++;
+                RefreshQuickAddSubmit();
                 if (QuickAddError != null)
                 {
                     QuickAddError.Text = string.Empty;
@@ -112,6 +115,20 @@ public partial class MainWindow : Window
     private void OnMenuNavigationClick(object? sender, RoutedEventArgs e) =>
         Avalonia.Threading.Dispatcher.UIThread.Post(() => OverflowMenuButton.Flyout?.Hide());
 
+    private void OnFooterSetupClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel { OfferSetupInFooter: true, CanToggleConnection: true } vm) return;
+        vm.SelectedTabIndex = 0;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (DataContext != vm || !vm.IsServersTabSelected || vm.IsSimpleMode || !vm.NeedsInitialSetup) return;
+            var input = this.GetVisualDescendants().OfType<TextBox>()
+                .FirstOrDefault(t => t.Name == "ManualLinks" && t.IsEffectivelyVisible);
+            input?.Focus();
+            input?.BringIntoView();
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
     private void OnResetWindowSizeClick(object? sender, RoutedEventArgs e)
     {
         OverflowMenuButton.Flyout?.Hide();
@@ -120,11 +137,53 @@ public partial class MainWindow : Window
 
     private void OnOverflowMenuOpening(object? sender, EventArgs e)
     {
-        // Keep the same controls and scroll position on subsequent openings.
+        // Build once, but never reopen inside a previously selected section.
         if (sender is not Flyout { Content: Border host }) return;
         host.Child ??= ((IDataTemplate)host.Resources["OverflowMenuContent"]!).Build(DataContext);
         if (host.Child is ScrollViewer scroll)
+        {
             scroll.MaxHeight = Math.Clamp(ClientSize.Height - 80, 220, 520);
+            scroll.ScrollToHome();
+        }
+    }
+
+    private void OnMenuSectionClick(object? sender, RoutedEventArgs e)
+    {
+        if (_menuSection != null ||
+            sender is not Button { Parent: StackPanel home, CommandParameter: StackPanel page } link) return;
+
+        _menuSection = (link, home, page);
+        page.IsVisible = true;
+        home.IsVisible = false;
+        page.FindAncestorOfType<ScrollViewer>()?.ScrollToHome();
+        page.Children.OfType<Button>().First().Focus();
+    }
+
+    private void OnMenuBackClick(object? sender, RoutedEventArgs e) => ReturnToMenu(restoreFocus: true);
+
+    private void OnOverflowMenuClosed(object? sender, EventArgs e) => ReturnToMenu(restoreFocus: false);
+
+    private void OnOverflowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_menuSection == null || e.KeyModifiers != KeyModifiers.None ||
+            e.Key is not (Key.Left or Key.Back)) return;
+        ReturnToMenu(restoreFocus: true);
+        e.Handled = true;
+    }
+
+    private void ReturnToMenu(bool restoreFocus)
+    {
+        if (_menuSection is not { } current) return;
+        _menuSection = null;
+        // Closing detaches the flyout from its inherited data context before Closed.
+        if (DataContext is MainWindowViewModel vm) vm.DisarmConfigReset();
+        current.Home.IsVisible = true;
+        current.Page.IsVisible = false;
+        if (restoreFocus)
+        {
+            current.Link.Focus();
+            current.Link.BringIntoView();
+        }
     }
 
     private void OnOpenVersionHistoryClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -149,7 +208,7 @@ public partial class MainWindow : Window
         if (QuickAddInput != null)
             AutomationProperties.SetName(QuickAddInput, addTitle);
         if (QuickAddPasteButton != null)
-            QuickAddPasteButton.Content = russian ? "Вставить" : "Paste";
+            QuickAddPasteButton.Content = VPNRouter.Core.Localization.Strings.SmpPasteLink;
         if (QuickAddCancelButton != null)
             QuickAddCancelButton.Content = VPNRouter.Core.Localization.Strings.CommonCancel;
         if (QuickAddSaveButton != null)
@@ -177,6 +236,7 @@ public partial class MainWindow : Window
         }
         if (QuickAddProgress != null)
             QuickAddProgress.IsVisible = _quickAddSaving;
+        RefreshQuickAddSubmit();
         QuickAddInput?.Focus();
     }
 
@@ -188,7 +248,11 @@ public partial class MainWindow : Window
         QuickAddInput.Focus();
         QuickAddInput.SelectAll();
         try { QuickAddInput.Paste(); }
-        catch { }
+        catch
+        {
+            QuickAddError.Text = VPNRouter.Core.Localization.Strings.SmpPasteFailed;
+            QuickAddError.IsVisible = true;
+        }
     }
 
     private void OnQuickAddCancelClick(object? sender, RoutedEventArgs e)
@@ -220,6 +284,7 @@ public partial class MainWindow : Window
         if (_quickAddSaving || DataContext is not MainWindowViewModel vm || QuickAddInput == null) return;
 
         var input = QuickAddInput.Text ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(input)) return;
         var revision = _quickAddRevision;
         _quickAddSaving = true;
         SetQuickAddBusy(true);
@@ -275,7 +340,13 @@ public partial class MainWindow : Window
         if (QuickAddProgress != null) QuickAddProgress.IsVisible = busy;
         if (QuickAddInput != null) QuickAddInput.IsEnabled = !busy;
         if (QuickAddPasteButton != null) QuickAddPasteButton.IsEnabled = !busy;
-        if (QuickAddSaveButton != null) QuickAddSaveButton.IsEnabled = !busy;
+        RefreshQuickAddSubmit();
+    }
+
+    private void RefreshQuickAddSubmit()
+    {
+        if (QuickAddSaveButton != null)
+            QuickAddSaveButton.IsEnabled = !_quickAddSaving && !string.IsNullOrWhiteSpace(QuickAddInput?.Text);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)

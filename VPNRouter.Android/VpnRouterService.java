@@ -88,8 +88,13 @@ public final class VpnRouterService extends VpnService {
     public static final String EXTRA_NOTIF_TEXT = "notif_text";
     public static final String EXTRA_NOTIF_DISCONNECT = "notif_disconnect";
 
-    private String notifText = "Tunnel active";
+    private String notifText = "Tunnel active. Tap to open VPNRouter.";
+    private String notifStarting = "Service running. Tap to check the connection.";
+    private String notifChannel = "VPN status";
+    private String notifDescription = "Connection status and disconnect action";
     private String notifDisconnect = "Disconnect";
+    // Accessed on the main thread. A queued status refresh cannot recreate a removed notification.
+    private boolean foregroundPosted;
     public static final String ACTION_TUNNEL_UP = "com.ninitux.vpnrouter.TUNNEL_UP";
     public static final String ACTION_TUNNEL_STOPPING = "com.ninitux.vpnrouter.TUNNEL_STOPPING";
     public static final String ACTION_TUNNEL_DOWN = "com.ninitux.vpnrouter.TUNNEL_DOWN";
@@ -235,6 +240,7 @@ public final class VpnRouterService extends VpnService {
 
     @SuppressWarnings("deprecation")
     private void removeForegroundNotification() {
+        foregroundPosted = false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE);
         else stopForeground(true);
     }
@@ -513,11 +519,19 @@ public final class VpnRouterService extends VpnService {
         }
         if (ACTION_STOP.equals(action)) stopRequested = true;
         else if (uiCommand == null || uiCommand.equals(prefs.getString(UI_COMMAND, null))) stopRequested = false;
-        if (ACTION_START.equals(action)) {
+        if (ACTION_START.equals(action) || explicitRestore) {
             String nText = intent.getStringExtra(EXTRA_NOTIF_TEXT);
             if (nText != null && !nText.isEmpty()) notifText = nText;
             String nDisc = intent.getStringExtra(EXTRA_NOTIF_DISCONNECT);
             if (nDisc != null && !nDisc.isEmpty()) notifDisconnect = nDisc;
+            String nStarting = intent.getStringExtra("notif_starting");
+            if (nStarting != null && !nStarting.isEmpty()) notifStarting = nStarting;
+            String nChannel = intent.getStringExtra("notif_channel");
+            if (nChannel != null && !nChannel.isEmpty()) notifChannel = nChannel;
+            String nDescription = intent.getStringExtra("notif_description");
+            if (nDescription != null && !nDescription.isEmpty()) notifDescription = nDescription;
+        }
+        if (ACTION_START.equals(action)) {
             if (!ensureForegroundStarted(startId, start)) {
                 return START_NOT_STICKY;
             }
@@ -592,6 +606,7 @@ public final class VpnRouterService extends VpnService {
                 }
             });
         } else if (ACTION_STOP.equals(action)) {
+            refreshForegroundStatus();
             cancelScheduledRestart();
             submitCommand(startId, start, new Runnable() {
                 @Override
@@ -664,6 +679,7 @@ public final class VpnRouterService extends VpnService {
             } else {
                 startForeground(NOTIFICATION_ID, buildNotification());
             }
+            foregroundPosted = true;
             return true;
         } catch (Exception e) {
             submitCommand(startId, start, () -> {
@@ -770,6 +786,7 @@ public final class VpnRouterService extends VpnService {
             Log.w(LOG_TAG, "writeVpnState(" + state + ") threw: " + e.getMessage());
         }
         mainHandler.post(this::refreshTile);
+        mainHandler.post(this::refreshForegroundStatus);
     }
 
     private String readVpnState() {
@@ -1560,13 +1577,24 @@ public final class VpnRouterService extends VpnService {
         }
     }
 
+    private void refreshForegroundStatus() {
+        if (!foregroundPosted || ended || attachedService != this) return;
+        try {
+            NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (manager != null) manager.notify(NOTIFICATION_ID, buildNotification());
+        } catch (RuntimeException error) {
+            // Losing notification permission must not interrupt a working tunnel.
+            Log.w(LOG_TAG, "Status notification unavailable: " + error.getClass().getSimpleName());
+        }
+    }
+
     private Notification buildNotification() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                     NOTIFICATION_CHANNEL_ID,
-                    "VPNRouter Tunnel",
+                    notifChannel,
                     NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("VPN tunnel running");
+            channel.setDescription(notifDescription);
             channel.setShowBadge(false);
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm != null) nm.createNotificationChannel(channel);
@@ -1577,13 +1605,23 @@ public final class VpnRouterService extends VpnService {
                 this, 0, stopIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-        return new NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+        // Android requires a foreground notification before the route has been verified.
+        // Always consult current ownership again when rendering a delayed state change.
+        boolean connected = ownsLiveTunnel() && STATE_CONNECTED.equals(readVpnState());
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
                 .setContentTitle("VPNRouter")
-                .setContentText(notifText)
+                .setContentText(connected ? notifText : notifStarting)
+                .setOnlyAlertOnce(true)
                 .setSmallIcon(statusIconResource())
                 .setOngoing(true)
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel, notifDisconnect, stopPi)
-                .build();
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, notifDisconnect, stopPi);
+        Intent open = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if (open != null) {
+            open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            builder.setContentIntent(PendingIntent.getActivity(this, 1, open,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        }
+        return builder.build();
     }
 
     private int statusIconResource() {

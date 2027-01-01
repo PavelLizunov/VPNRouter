@@ -13,7 +13,14 @@
   <UserControl.Resources>
     <conv:BoolToFontWeightConverter x:Key="ActiveFontConverter"/>
   </UserControl.Resources>
-
+  <UserControl.Styles>
+    <Style Selector="TextBlock#ManualFeedback">
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+    </Style>
+    <Style Selector="TextBlock#ManualFeedback.failed">
+      <Setter Property="Foreground" Value="{DynamicResource DangerFgBrush}"/>
+    </Style>
+  </UserControl.Styles>
 
   <Grid RowDefinitions="Auto,*,Auto">
 
@@ -30,15 +37,15 @@
 
     <Grid Name="ServerArea" Grid.Row="1"
           IsVisible="{Binding IsVlessMode}"
-          RowDefinitions="*,Auto,Auto"
+          RowDefinitions="*,Auto"
           Margin="10,8,10,4">
 
       <Border Name="ServerCard" Grid.Row="0" Classes="list-card">
         <DockPanel>
-          <Border DockPanel.Dock="Top" Classes="list-head" IsVisible="{Binding Servers.Count}">
-            <Grid ColumnDefinitions="22,26,*,Auto,70" ColumnSpacing="10">
+          <Border DockPanel.Dock="Top" Classes="list-head" Padding="15,6" IsVisible="{Binding Servers.Count}">
+            <Grid ColumnDefinitions="22,26,*,Auto,102" ColumnSpacing="6">
               <TextBlock Grid.Column="2" Text="{Binding L_ColServer}"/>
-              <TextBlock Grid.Column="3" Text="{Binding L_ColPing}"
+              <TextBlock Grid.Column="3" Name="PingHeader" Text="{Binding L_ColPing}"
                          ToolTip.Tip="{Binding L_ColPingTooltip}"
                          MinWidth="58" TextAlignment="Center"/>
             </Grid>
@@ -59,7 +66,7 @@
               <icons:ServerPickerListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:ServerViewModel">
                   <Border Classes="server-row" Classes.active="{Binding IsActive}">
-                    <Grid ColumnDefinitions="22,26,*,Auto,Auto,Auto" ColumnSpacing="10" RowDefinitions="Auto,Auto" RowSpacing="2">
+                    <Grid ColumnDefinitions="22,26,*,Auto,Auto,Auto,Auto" ColumnSpacing="6" RowDefinitions="Auto,Auto" RowSpacing="2">
                       <Panel Grid.Column="0" VerticalAlignment="Center">
                         <icons:Pictogram Id="radio-on" Width="18" Height="18" IsVisible="{Binding IsActive}" Foreground="{DynamicResource AccentSolidBrush}"/>
                         <icons:Pictogram Id="radio-off" Width="18" Height="18" IsVisible="{Binding !IsActive}" Foreground="{DynamicResource BorderStrongBrush}"/>
@@ -70,14 +77,15 @@
                                            AutomationProperties.Name="{Binding ProtocolUseCase}"/>
 
                       <Grid Grid.Column="2" VerticalAlignment="Center" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                        <TextBlock Classes="server-name" Text="{Binding DisplayName}" ToolTip.Tip="{Binding DisplayName}"/>
+                        <TextBlock Classes="server-name" Text="{Binding DisplayName}" ToolTip.Tip="{Binding DisplayName}"
+                                   TextWrapping="Wrap" MaxLines="2"/>
                         <Border Grid.Column="1" Classes="chip warn"
                                 IsVisible="{Binding IsOrphanFromSubscription}"
                                 ToolTip.Tip="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_ServersOrphanTooltip}">
                           <TextBlock Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_ServersOrphanBadge}"/>
                         </Border>
                       </Grid>
-                      <StackPanel Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="4" Spacing="3">
+                      <StackPanel Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="5" Spacing="3">
                         <WrapPanel ItemSpacing="5" LineSpacing="2">
                           <Border Classes="chip"
                                   IsVisible="{Binding HostSubtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
@@ -86,7 +94,8 @@
                           <Border Classes="chip" ToolTip.Tip="{Binding ProtocolUseCaseTooltip}">
                             <TextBlock Text="{Binding ProtocolUseCase}"/>
                           </Border>
-                          <TextBlock Classes="server-endpoint" Text="{Binding Endpoint}" ToolTip.Tip="{Binding Endpoint}"/>
+                          <TextBlock Classes="server-endpoint" Text="{Binding Endpoint}" ToolTip.Tip="{Binding Endpoint}"
+                                     TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
                         </WrapPanel>
                         <TextBlock Classes="server-endpoint" Text="{Binding HealthVerdictText}"
                                    IsVisible="{Binding HasHealthVerdict}"
@@ -98,8 +107,8 @@
                               Classes.good="{Binding IsPingGood}"
                               Classes.slow="{Binding IsPingSlow}"
                               Classes.bad="{Binding IsPingBad}"
-                              ToolTip.Tip="{Binding HealthTooltip}">
-                        <TextBlock Text="{Binding PingDisplay}"/>
+                              ToolTip.Tip="{Binding PingDescription}">
+                        <TextBlock Name="RowPing" Text="{Binding PingDisplay}" AutomationProperties.Name="{Binding PingDescription}"/>
                       </Border>
 
                       <Button Grid.Column="4" Classes="row-icon"
@@ -110,61 +119,94 @@
                         <icons:Pictogram Id="retest"/>
                       </Button>
 
-                      <Button Grid.Column="5" Classes="row-icon danger"
+                      <Button Grid.Column="5" Classes="row-icon"
+                              Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).OpenServerDetailCommand}"
+                              CommandParameter="{Binding}"
+                              ToolTip.Tip="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_TipEditServer}"
+                              AutomationProperties.Name="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_TipEditServer}">
+                        <icons:Pictogram Id="tab-settings"/>
+                      </Button>
+
+                      <icons:RemovalButton Grid.Column="6" Classes="row-icon danger"
                               Command="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).RemoveServerByEntryCommand}"
                               CommandParameter="{Binding}"
                               ToolTip.Tip="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_TipDeleteServer}" AutomationProperties.Name="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_TipDeleteServer}">
                         <icons:Pictogram Id="delete"/>
-                      </Button>
+                      </icons:RemovalButton>
                     </Grid>
                   </Border>
                 </DataTemplate>
               </icons:ServerPickerListBox.ItemTemplate>
             </icons:ServerPickerListBox>
 
-            <StackPanel Classes="empty-state" IsVisible="{Binding !Servers.Count}">
-              <Border Classes="empty-icon">
-                <icons:Pictogram Id="tab-servers"/>
-              </Border>
-              <TextBlock Classes="empty-title" Text="{Binding L_SrvEmptyTitle}"/>
-              <TextBlock Classes="empty-text" Text="{Binding L_SrvEmptyBody}"/>
-            </StackPanel>
+            <ScrollViewer IsVisible="{Binding !Servers.Count}" HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Center">
+              <StackPanel Classes="empty-state" Margin="12,8">
+                <Border Name="EmptyServerIcon" Classes="empty-icon">
+                  <icons:Pictogram Id="tab-servers"/>
+                </Border>
+                <TextBlock Classes="empty-title" Text="{Binding L_SrvEmptyTitle}"/>
+                <TextBlock Name="EmptyServerHelp" Classes="empty-text" Text="{Binding L_SrvEmptyBody}" FontSize="12"/>
+              </StackPanel>
+            </ScrollViewer>
           </Panel>
         </DockPanel>
       </Border>
 
-      <TextBlock Name="ServerHint" Foreground="{DynamicResource TextMutedBrush}" Grid.Row="1"
-                 Text="{Binding LblTcpUdpHint}"
-                 FontSize="10" TextWrapping="Wrap"
-                 Margin="4,6,0,0"/>
-
-      <Border Name="ServerEditor" Grid.Row="2"
+      <Border Name="ServerEditor" Grid.Row="1"
               IsVisible="{Binding DetailServer, Converter={x:Static ObjectConverters.IsNotNull}}"
               BorderBrush="{DynamicResource BorderDefaultBrush}"
               BorderThickness="1" CornerRadius="{StaticResource RadiusSm}" Padding="10,8" Margin="0,6,0,0">
         <DockPanel>
-          <Button DockPanel.Dock="Top" HorizontalAlignment="Right" icons:PictogramText.Icons="close" icons:PictogramText.Content="X"
-                  Command="{Binding CloseServerDetailCommand}"
-                  Background="Transparent" BorderThickness="0"
-                  Padding="6,0" MinHeight="0" FontSize="11" Opacity="0.6"
-                  ToolTip.Tip="{Binding L_TipCloseServerDetail}" AutomationProperties.Name="{Binding L_TipCloseServerDetail}"/>
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,8">
+            <TextBlock Text="{Binding DetailServer.DisplayName}" ToolTip.Tip="{Binding DetailServer.DisplayName}"
+                       FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            <Button Grid.Column="1" Content="{Binding L_Cancel}" Command="{Binding CloseServerDetailCommand}"
+                    Classes="ghost" Padding="10,4" MinHeight="32" FontSize="12"/>
+            <Button Grid.Column="2" Name="CommitServerEdit" Content="{Binding L_ManualSave}" Classes="solid"
+                    Background="{DynamicResource AccentSolidBrush}" Foreground="{DynamicResource AccentOnSolidBrush}"
+                    Padding="10,4" MinHeight="32" FontSize="12" Command="{Binding SaveServerDetailCommand}"
+                    IsEnabled="{Binding ServerDraft.Modified}"/>
+          </Grid>
+          <TextBlock Name="ServerEditFeedback" DockPanel.Dock="Top" Text="{Binding ServerDraft.Message}"
+                     IsVisible="{Binding ServerDraft.Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     TextWrapping="Wrap" Foreground="{DynamicResource DangerFgBrush}" Margin="0,0,0,8"
+                     AutomationProperties.LiveSetting="Polite"/>
           <ScrollViewer Name="ServerEditorViewport" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8"
                   RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto"
-                  DataContext="{Binding DetailServer}"
-                  x:DataType="vm:ServerViewModel">
-              <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblName}"      VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-              <TextBox   Grid.Row="0" Grid.Column="1" Text="{Binding Name}"      FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
-              <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblServer}"    VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-              <TextBox   Grid.Row="1" Grid.Column="1" Text="{Binding Server}"    FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
-              <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblPort}"      VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-              <TextBox   Grid.Row="2" Grid.Column="1" Text="{Binding Port}"      FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
-              <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblUuid}"      VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-              <TextBox   Grid.Row="3" Grid.Column="1" Text="{Binding Uuid}"      FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
-              <TextBlock Grid.Row="4" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblPublicKey}" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
-              <TextBox   Grid.Row="4" Grid.Column="1" Text="{Binding PublicKey}" FontSize="11" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
-              <TextBlock Grid.Row="5" Grid.Column="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblShortId}"   VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
-              <TextBox   Grid.Row="5" Grid.Column="1" Text="{Binding ShortId}"   FontSize="11" Padding="8,5" CornerRadius="{StaticResource RadiusSm}"/>
+                  DataContext="{Binding ServerDraft}"
+                  x:DataType="vm:ManualServerDraft">
+              <TextBlock Grid.Row="0" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblName}"
+                         VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+              <TextBox Name="ServerFieldName" Grid.Row="0" Grid.Column="1" Text="{Binding Name}"
+                       AutomationProperties.Name="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblName}"
+                       FontSize="12" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
+              <TextBlock Grid.Row="1" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblServer}"
+                         VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+              <TextBox Name="ServerFieldServer" Grid.Row="1" Grid.Column="1" Text="{Binding Server}"
+                       AutomationProperties.Name="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblServer}"
+                       FontSize="12" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
+              <TextBlock Grid.Row="2" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblPort}"
+                         VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+              <TextBox Name="ServerFieldPort" Grid.Row="2" Grid.Column="1" Text="{Binding Port}"
+                       AutomationProperties.Name="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblPort}"
+                       FontSize="12" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
+              <TextBlock Grid.Row="3" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblUuid}" IsVisible="{Binding HasIdentifier}"
+                         VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+              <TextBox Name="ServerFieldUuid" Grid.Row="3" Grid.Column="1" Text="{Binding Uuid}" IsVisible="{Binding HasIdentifier}"
+                       AutomationProperties.Name="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblUuid}"
+                       FontSize="12" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
+              <TextBlock Grid.Row="4" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblPublicKey}" IsVisible="{Binding HasReality}"
+                         VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+              <TextBox Name="ServerFieldPublicKey" Grid.Row="4" Grid.Column="1" Text="{Binding PublicKey}" IsVisible="{Binding HasReality}"
+                       AutomationProperties.Name="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblPublicKey}"
+                       FontSize="12" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
+              <TextBlock Grid.Row="5" Text="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblShortId}" IsVisible="{Binding HasReality}"
+                         VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+              <TextBox Name="ServerFieldShortId" Grid.Row="5" Grid.Column="1" Text="{Binding ShortId}" IsVisible="{Binding HasReality}"
+                       AutomationProperties.Name="{Binding $parent[UserControl].((vm:MainWindowViewModel)DataContext).L_LblShortId}"
+                       FontSize="12" Padding="8,5" Margin="0,0,0,6" CornerRadius="{StaticResource RadiusSm}"/>
             </Grid>
           </ScrollViewer>
         </DockPanel>
@@ -191,20 +233,23 @@
           </icons:ServerPickerListBox.ItemsPanel>
           <icons:ServerPickerListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:CustomConfigViewModel">
-              <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+              <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" RowSpacing="4" ColumnSpacing="6">
                 <TextBlock Grid.Column="0" icons:PictogramText.Icons="status" icons:PictogramText.Text="●" Foreground="{DynamicResource SuccessSolidBrush}"
                            IsVisible="{Binding IsActive}"
                            VerticalAlignment="Center" Margin="0,0,6,0" FontSize="9"/>
-                <TextBlock Grid.Column="1" Text="{Binding Name}"
+                <TextBlock Grid.Column="1" Text="{Binding Name}" ToolTip.Tip="{Binding Name}"
+                           TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                            FontWeight="{Binding IsActive, Converter={StaticResource ActiveFontConverter}}"
                            VerticalAlignment="Center"/>
-                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" Margin="8,0" VerticalAlignment="Center">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                   <icons:Pictogram Id="link" IsVisible="{Binding UsesDnstt}" Width="14" Height="14"
                                    Foreground="{DynamicResource AccentFgBrush}"/>
-                  <TextBlock Text="{Binding Protocols}" FontSize="11"
+                  <TextBlock Text="{Binding Protocols}" FontSize="11" MaxWidth="132"
+                             TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Protocols}"
                              Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
-                <TextBlock Grid.Column="4" Text="{Binding Server}" FontSize="10"
+                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Server}" FontSize="11"
+                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Server}"
                            FontFamily="Consolas, 'SF Mono', monospace"
                            Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
               </Grid>
@@ -212,20 +257,27 @@
           </icons:ServerPickerListBox.ItemTemplate>
         </icons:ServerPickerListBox>
 
-        <StackPanel HorizontalAlignment="Center"
+        <ScrollViewer IsVisible="{Binding !CustomConfigs.Count}"
+                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel HorizontalAlignment="Center" Margin="16"
                     VerticalAlignment="Center"
                     Spacing="8"
-                    MaxWidth="380"
-                    IsVisible="{Binding !CustomConfigs.Count}">
+                    MaxWidth="380">
           <TextBlock Text="{Binding L_CustomConfigsEmptyTitle}"
                      FontSize="13" FontWeight="SemiBold"
+                     TextAlignment="Center" TextWrapping="Wrap"
                      HorizontalAlignment="Center"
                      Foreground="{DynamicResource TextSecondaryBrush}"/>
           <TextBlock Text="{Binding L_CustomConfigsEmptyHint}"
-                     FontSize="11" Foreground="{DynamicResource TextMutedBrush}"
+                     FontSize="12" Foreground="{DynamicResource TextMutedBrush}"
                      TextWrapping="Wrap"
                      TextAlignment="Center"/>
+          <Button Classes="solid" Content="{Binding LblAddConfig}"
+                  Command="{Binding AddCustomConfigCommand}" HorizontalAlignment="Center"
+                  Background="{DynamicResource AccentSolidBrush}" Foreground="{DynamicResource AccentOnSolidBrush}"
+                  Padding="14,8" CornerRadius="{StaticResource RadiusSm}" FontWeight="SemiBold"/>
         </StackPanel>
+        </ScrollViewer>
       </Grid>
       <TextBlock Grid.Row="1" Text="{Binding LblClickToActivateConfig}"
                  FontSize="10" Foreground="{DynamicResource TextMutedBrush}" Margin="0,4,0,0"
@@ -235,9 +287,21 @@
     <Border Grid.Row="2" Padding="10,6"
             BorderThickness="0,1,0,0"
             BorderBrush="{DynamicResource BorderDefaultBrush}">
+      <Border.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.Or}">
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="IsVlessMode"/>
+            <Binding Path="DetailServer" Converter="{x:Static ObjectConverters.IsNull}"/>
+          </MultiBinding>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="!IsVlessMode"/>
+            <Binding Path="!!CustomConfigs.Count"/>
+          </MultiBinding>
+        </MultiBinding>
+      </Border.IsVisible>
       <StackPanel Spacing="6">
         <StackPanel Spacing="2" IsVisible="{Binding IsVlessMode}">
-          <StackPanel Orientation="Horizontal" Spacing="6">
+          <WrapPanel ItemSpacing="6" LineSpacing="4" IsVisible="{Binding !!Servers.Count}">
             <Button Classes="solid" Content="{Binding ServerTestButtonText}"
                     Command="{Binding TestAllServersCommand}"
                     IsEnabled="{Binding !!Servers.Count}"
@@ -257,7 +321,7 @@
             <TextBlock Foreground="{DynamicResource TextMutedBrush}" Text="{Binding ServerTestProgressText}"
                        VerticalAlignment="Center"
                        FontSize="10"/>
-          </StackPanel>
+          </WrapPanel>
           <TextBlock Foreground="{DynamicResource TextMutedBrush}" Text="{Binding ServerDeepProgressText}"
                      FontSize="10"
                      IsVisible="{Binding ServerDeepProgressText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
@@ -273,15 +337,39 @@
         </StackPanel>
 
         <Border Classes="form-card" IsVisible="{Binding IsVlessMode}" Padding="10">
-          <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
-            <TextBox Grid.Row="0" Text="{Binding VlessUri}"
-                     PlaceholderText="{Binding L_WmVlessUri}"
+          <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBox Grid.Row="0" Name="ManualLinks" Text="{Binding VlessUri}"
+                     PlaceholderText="{Binding L_ManualInputLabel}"
                      FontFamily="Consolas, 'SF Mono', 'Cascadia Code', 'Ubuntu Mono', monospace"
-                     FontSize="11" Padding="8,6" MinHeight="32"
+                     FontSize="12" Padding="8,6" MinHeight="38" MaxHeight="70"
                      VerticalContentAlignment="Center"
-                     AcceptsReturn="False"
-                     AutomationProperties.Name="{Binding L_WmVlessUri}"/>
-            <Button Grid.Row="1" HorizontalAlignment="Right" Classes="solid"
+                     AcceptsReturn="True" TextWrapping="Wrap" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                     AutomationProperties.Name="{Binding L_ManualInputLabel}">
+              <TextBox.InnerRightContent>
+                <Button Name="ProtocolHelp" Classes="ghost" ToolTip.Tip="{Binding L_ServerProtocolsHelp}"
+                        AutomationProperties.Name="{Binding L_ServerProtocolsHelp}" MinHeight="32" MinWidth="32"
+                        Padding="6" HorizontalContentAlignment="Center" VerticalContentAlignment="Center">
+                  <icons:Pictogram Id="info" Width="16" Height="16"/>
+                  <Button.Flyout>
+                    <Flyout>
+                      <StackPanel Spacing="8" MaxWidth="260">
+                        <TextBlock Text="{Binding L_ManualInputLabel}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding L_WmVlessUri}" FontSize="12" TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding LblTcpUdpHint}" FontSize="13" TextWrapping="Wrap"/>
+                      </StackPanel>
+                    </Flyout>
+                  </Button.Flyout>
+                </Button>
+              </TextBox.InnerRightContent>
+            </TextBox>
+            <ScrollViewer Grid.Row="1" Grid.ColumnSpan="2" Margin="0,6,0,0" MaxHeight="56"
+                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                          IsVisible="{Binding ManualImportFeedback, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+              <TextBlock Name="ManualFeedback" Text="{Binding ManualImportFeedback}" TextWrapping="Wrap"
+                         FontSize="12" AutomationProperties.LiveSetting="Polite" Classes.failed="{Binding ManualImportFailed}"/>
+            </ScrollViewer>
+            <Button Grid.Column="1" Name="ImportServers" HorizontalAlignment="Right" Classes="solid"
+                    IsEnabled="{Binding CanImportServers}" MinHeight="38"
                     Command="{Binding AddServerCommand}"
                     Background="{DynamicResource AccentSolidBrush}" Foreground="{DynamicResource AccentOnSolidBrush}"
                     Padding="16,6" CornerRadius="{StaticResource RadiusSm}" FontWeight="SemiBold"
@@ -300,7 +388,7 @@
                   Background="{DynamicResource AccentSolidBrush}" Foreground="{DynamicResource AccentOnSolidBrush}"
                   Padding="14,5" CornerRadius="{StaticResource RadiusSm}" FontWeight="SemiBold"
                   AutomationProperties.Name="{Binding LblAddConfig}"/>
-          <Button Content="{Binding LblRemove}"
+          <icons:RemovalButton Content="{Binding LblRemove}" IsEnabled="{Binding SelectedCustomConfig, Converter={x:Static ObjectConverters.IsNotNull}}"
                   Command="{Binding RemoveCustomConfigCommand}"
                   Padding="14,5" CornerRadius="{StaticResource RadiusSm}"
                   AutomationProperties.Name="{Binding LblRemove}"/>

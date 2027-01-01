@@ -24,8 +24,91 @@ internal enum AndroidAssistantAction
     ConfigureAppRule,
 }
 
+internal enum AndroidHomeAction { Hidden, Loading, ChooseApps, Connect }
+internal enum AndroidFooterAction { Hidden, Waiting, Cancel, Stop, ChooseApps, Start }
+
+internal enum AndroidHomeTip { None, Notifications, AlwaysOn, Battery }
+
+// A cancelled permission prompt ends an attempt without a tunnel failure.
+// Both connection buttons must tell the same story, including after resume.
+internal sealed record AndroidConnectionNotice(AndroidTunnelEvent Owner, string Message, bool ConsentCancelled)
+{
+    internal bool AppliesTo(AndroidTunnelEvent current, VpnConnectionState state) =>
+        !current.SelectionSuperseded && current == Owner && state == VpnConnectionState.Disconnected;
+
+    internal string Text => ConsentCancelled ? Strings.AndroidVpnPermissionCancelled :
+        string.Format(Strings.DiagErrorOneLiner, Message);
+}
+
+// Only one non-modal suggestion per confirmed tunnel. Dismissal, resume and delayed status
+// events cannot bring up another prompt over a system dialog or start another activity.
+internal sealed class AndroidHomeTips
+{
+    private string? _session;
+    internal AndroidHomeTip Current { get; private set; }
+
+    internal void Update(string? session, bool notifications, bool alwaysOn, bool battery)
+    {
+        if (string.IsNullOrEmpty(session))
+        {
+            Current = AndroidHomeTip.None;
+            return;
+        }
+        if (session != _session)
+        {
+            _session = session;
+            Current = notifications ? AndroidHomeTip.Notifications :
+                alwaysOn ? AndroidHomeTip.AlwaysOn : battery ? AndroidHomeTip.Battery : AndroidHomeTip.None;
+        }
+        if (Current == AndroidHomeTip.Notifications && !notifications ||
+            Current == AndroidHomeTip.AlwaysOn && !alwaysOn ||
+            Current == AndroidHomeTip.Battery && !battery) Current = AndroidHomeTip.None;
+    }
+
+    internal bool Dismiss(string? session, AndroidHomeTip expected)
+    {
+        if (_session != session || Current != expected || expected == AndroidHomeTip.None) return false;
+        Current = AndroidHomeTip.None;
+        return true;
+    }
+}
+
 internal static class AndroidSimpleHomeState
 {
+    internal static bool NeedsApps(string mode, int packageCount, bool strict) =>
+        !strict && mode == PerAppFilterMode.Include && packageCount == 0;
+
+    // The active policy is always relevant, even when the next connection
+    // will use different settings. At rest show the saved split selection
+    // unless the next step already explains that no apps were selected.
+    internal static bool ShowRoutingSummary(bool hasActive, string mode, int packageCount, bool strict) =>
+        hasActive || (!strict && PerAppFilterMode.IsSplit(mode) && !NeedsApps(mode, packageCount, strict));
+
+    internal static AndroidHomeAction PrimaryAction(VpnConnectionState state, bool loading,
+        bool hasSource, bool needsApps) => state switch
+    {
+        VpnConnectionState.Connecting or VpnConnectionState.Connected or VpnConnectionState.Disconnecting
+            => AndroidHomeAction.Hidden,
+        _ when loading => AndroidHomeAction.Loading,
+        _ when !hasSource => AndroidHomeAction.Hidden,
+        _ when needsApps => AndroidHomeAction.ChooseApps,
+        _ => AndroidHomeAction.Connect
+    };
+
+    internal static AndroidFooterAction FooterAction(VpnConnectionState state, bool intendedConnected,
+        bool canCancel, AndroidHomeAction home, bool savedSource, bool publicPage, bool appsPage)
+    {
+        if (state == VpnConnectionState.Disconnecting) return AndroidFooterAction.Waiting;
+        if (state == VpnConnectionState.Connecting)
+            return canCancel ? AndroidFooterAction.Cancel : AndroidFooterAction.Waiting;
+        if (intendedConnected) return AndroidFooterAction.Stop;
+        // The public picker has a separate, reviewed connect action. An editable
+        // home link is not a saved source for the advanced window.
+        if (!savedSource || publicPage) return AndroidFooterAction.Hidden;
+        if (home == AndroidHomeAction.ChooseApps && !appsPage) return AndroidFooterAction.ChooseApps;
+        return home == AndroidHomeAction.Connect ? AndroidFooterAction.Start : AndroidFooterAction.Hidden;
+    }
+
     internal static AndroidAutostartStatus Autostart(int sdk, Func<int> readServiceStatus, Func<bool?> readLegacySetting)
     {
         if (sdk < 24) return AndroidAutostartStatus.Unsupported;
@@ -49,7 +132,7 @@ internal static class AndroidSimpleHomeState
         VpnConnectionState.Connected => (uptime ?? Strings.SimpleStatusTitleOn, stats ?? Strings.SimpleStatusDescOn),
         _ when hasError => (Strings.SmpHeroErrorTitle, string.Empty),
         _ when !hasConfig && disabledSubscriptions > 0 => (Strings.AndroidSubscriptionsOff, Strings.AndroidSubscriptionsOffHint),
-        _ when !hasConfig => (Strings.SmpHeroAddConfigTitle, Strings.SmpHeroAddConfigHint),
+        _ when !hasConfig => (Strings.SmpHeroAddConfigTitle, Strings.AndroidHomeSourceHint),
         _ => (Strings.SimpleStatusTitleOff, Strings.SmpStatusDisconnectedHint),
     };
 

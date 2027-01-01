@@ -2,20 +2,31 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using VPNRouter.Core;
 using VPNRouter.Core.Services;
+using Strings = VPNRouter.Core.Localization.Strings;
 
 namespace VPNRouter.App.Views;
 
 public partial class AboutWindow : Window
 {
     private Bitmap? _logoBitmap;
+    internal Func<string> ReadComponentVersion { get; init; } = GetSingBoxVersion;
 
     public AboutWindow()
     {
         InitializeComponent();
+        _ = new WindowWorkArea(this);
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            Close();
+        }, RoutingStrategies.Tunnel);
 
         try
         {
@@ -36,7 +47,13 @@ public partial class AboutWindow : Window
         };
 
         VersionTextBlock.Text = $"v{AppVersion.Version}";
-        SingBoxTextBlock.Text = GetSingBoxVersion();
+        SingBoxTextBlock.Text = Strings.AboutVersionLoading;
+        Opened += async (_, _) =>
+        {
+            CloseAboutButton.Focus();
+            var version = await Task.Run(ReadComponentVersion);
+            if (IsVisible) SingBoxTextBlock.Text = version;
+        };
     }
 
     private void OnCloseClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => Close();
@@ -68,7 +85,7 @@ public partial class AboutWindow : Window
         {
             var singboxPath = AppPaths.DeployedSingBoxExePath(null);
             if (!System.IO.File.Exists(singboxPath))
-                return "not installed";
+                return Strings.AboutVersionMissing;
 
             using var proc = new Process
             {
@@ -85,7 +102,7 @@ public partial class AboutWindow : Window
             proc.Start();
 
             if (!BoundedProcessOutput.TryWaitAndRead(proc, 3000, out var stdout, out var stderr))
-                return "unknown";
+                return Strings.AboutVersionUnknown;
 
             foreach (var source in new[] { stdout, stderr })
             {
@@ -104,7 +121,7 @@ public partial class AboutWindow : Window
             if (!string.IsNullOrEmpty(firstLine))
                 return firstLine.Length > 48 ? firstLine.Substring(0, 48) + "…" : firstLine;
 
-            return "unknown";
+            return Strings.AboutVersionUnknown;
         }
         catch (Exception ex)
         {
@@ -118,7 +135,7 @@ public partial class AboutWindow : Window
             }
             catch { }
 
-            return $"err: {ex.GetType().Name}";
+            return Strings.AboutVersionUnknown;
         }
     }
 }

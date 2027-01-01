@@ -14,9 +14,12 @@ public partial class BackgroundProbesWindow : Window
     public BackgroundProbesWindow()
     {
         InitializeComponent();
+        _ = new WindowWorkArea(this);
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
         Opened += (_, _) =>
         {
+            if (DataContext is MainWindowViewModel { ProbesShowUnsupportedNotice: true, ProbesCanChangeConsent: false })
+                Height = Math.Min(Height, 360);
             UpdateExampleVisibility();
             CloseProbesButton.Focus();
         };
@@ -27,6 +30,11 @@ public partial class BackgroundProbesWindow : Window
     {
         _exampleExpanded = !_exampleExpanded;
         UpdateExampleVisibility();
+        if (_exampleExpanded)
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (_exampleExpanded && IsVisible) ProbesViewport.ScrollToEnd();
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     private void UpdateExampleVisibility()

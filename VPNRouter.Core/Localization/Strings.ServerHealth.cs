@@ -4,6 +4,42 @@ namespace VPNRouter.Core.Localization;
 
 public static partial class Strings
 {
+    public static string ProbeLabel(ServerProbeStatus status, int latencyMs, string? error) => status switch
+    {
+        ServerProbeStatus.Ok or ServerProbeStatus.Slow when error == TcpTlsProbe.UdpNoReplyNote => "UDP ?",
+        ServerProbeStatus.Ok or ServerProbeStatus.Slow when latencyMs > 0 => SmpAutoPickLatency(latencyMs),
+        ServerProbeStatus.Implausible => $"<{TcpTlsProbe.ImplausibleThresholdMs} {FcMsUnit}",
+        ServerProbeStatus.TlsFailed => "TLS ×",
+        ServerProbeStatus.Unreachable or ServerProbeStatus.Timeout => "×",
+        _ => "—",
+    };
+
+    public static string ProbeExplanation(ServerProbeStatus status, int latencyMs, string? error) => status switch
+    {
+        ServerProbeStatus.Ok or ServerProbeStatus.Slow when error == TcpTlsProbe.UdpNoReplyNote =>
+            Ru ? "Нет ответа по UDP. Доступность не подтверждена." : "No UDP reply. Reachability is unknown.",
+        ServerProbeStatus.Ok or ServerProbeStatus.Slow when latencyMs > 0 =>
+            Ru ? $"Время отклика {latencyMs} мс" : $"Response time {latencyMs} ms",
+        ServerProbeStatus.Implausible => Ru ? "Слишком быстрый отклик. Замер ненадёжен." : "Response too fast for a reliable measurement.",
+        ServerProbeStatus.TlsFailed => Ru ? "Не удалось установить соединение TLS" : "TLS connection failed",
+        ServerProbeStatus.Timeout => Ru ? "Время ожидания истекло" : "Timed out",
+        ServerProbeStatus.Unreachable => Ru ? "Сервер не ответил на проверку" : "The server did not respond to the check",
+        ServerProbeStatus.SkippedNotApplicable => Ru ? "Проверка неприменима" : "Test not applicable",
+        _ => Ru ? "Задержка не измерена" : "Latency not measured",
+    };
+
+    public static string ProbeTimeWarning => Ru
+        ? "У половины серверов или больше отклик слишком быстрый. На замер мог повлиять VPN или прокси. Запустите глубокую проверку."
+        : "At least half the responses were unusually fast. A VPN or proxy may affect the timing. Run a deep check.";
+
+    public static string DeepProbeSummary(int verified, int total) => Ru
+        ? $"Глубокую проверку прошли {verified} из {total}"
+        : $"{verified} of {total} passed the deep check";
+
+    public static string DeepProbeFailed => Ru
+        ? "Глубокую проверку не удалось завершить. Повторите попытку."
+        : "Could not finish the deep check. Please try again.";
+
     public static string HealthVerdictLabel(ServerHealthVerdict verdict) => verdict switch
     {
         ServerHealthVerdict.Healthy => Ru

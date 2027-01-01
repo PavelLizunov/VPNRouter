@@ -22,12 +22,12 @@ public partial class AndroidApp
         if (_kebabPopup is { IsOpen: true }) { _kebabPopup.IsOpen = false; return true; }
         if (CloseQualityReportsSheet()) return true;
         if (_quickAddOverlay is { IsVisible: true }) { HideQuickAddOverlay(); return true; }
-        if (_aboutOverlay is { IsVisible: true }) { _aboutOverlay.IsVisible = false; return true; }
-        if (_logOverlay is { IsVisible: true }) { _logOverlay.IsVisible = false; return true; }
+        if (CloseDocument()) return true;
         if (_cfgExportOverlay is { IsVisible: true }) { HideExportOverlay(); return true; }
         if (_cfgImportOverlay is { IsVisible: true }) { HideImportOverlay(); return true; }
         if (_profilesOverlay is { IsVisible: true }) { _profilesOverlay.IsVisible = false; return true; }
         if (HandleHomeAssistantBack()) return true;
+        if (CloseAppPickerLayer()) return true;
         if (CloseSubscriptionEditor()) return true;
         if (_advShellOverlay is { IsVisible: true }) { CloseAdvancedShell(); return true; }
         return CloseHomeServerPicker();

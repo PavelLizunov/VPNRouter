@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:VPNRouter.App.ViewModels"
+        xmlns:pages="using:VPNRouter.App.Views.Pages"
         x:Class="VPNRouter.App.Views.SetupWizardWindow"
         x:CompileBindings="True"
         x:DataType="vm:SetupWizardViewModel"
@@ -12,7 +13,29 @@
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource SurfaceBaseBrush}">
 
+  <Window.Resources>
+    <DataTemplate x:Key="WizardFinding" x:DataType="vm:SetupWizardCheckItem">
+      <Border Classes="wizard-card" Margin="0,0,0,8" Padding="12">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+          <TextBlock Classes="level" Classes.warning="{Binding IsWarning}" Classes.error="{Binding IsError}"
+                     Text="{Binding Level}" FontSize="11" FontWeight="Bold"/>
+          <TextBlock Grid.Column="1" Text="{Binding Message}" FontSize="12"
+                     TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </Window.Resources>
+
   <Window.Styles>
+    <Style Selector="TextBlock.level">
+      <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.level.warning">
+      <Setter Property="Foreground" Value="{DynamicResource WarningFgBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.level.error">
+      <Setter Property="Foreground" Value="{DynamicResource DangerFgBrush}"/>
+    </Style>
     <Style Selector="Button.wizard-primary">
       <Setter Property="Padding" Value="18,9"/>
       <Setter Property="CornerRadius" Value="{StaticResource RadiusSm}"/>
@@ -57,40 +80,56 @@
       </Grid>
     </Border>
 
-    <ScrollViewer Name="WizardScroll" Grid.Row="1"
+    <ScrollViewer Name="WizardScroll" Grid.Row="1" AllowAutoHide="False"
                   HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto">
       <Grid Margin="22,18">
         <StackPanel IsVisible="{Binding IsStepOne}" Spacing="14">
-          <TextBlock Text="{Binding RoutingTitle}" FontSize="18" FontWeight="Bold"
+          <TextBlock Text="{Binding RoutingTitle}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap"
                      Foreground="{DynamicResource TextPrimaryBrush}"/>
           <TextBlock Text="{Binding RoutingBody}" TextWrapping="Wrap"
                      Foreground="{DynamicResource TextSecondaryBrush}"/>
 
-          <Border Classes="wizard-card">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-              <RadioButton Grid.Column="0" GroupName="WizardRouting"
-                           IsChecked="{Binding SelectedSplitTunnel}" VerticalAlignment="Top"/>
-              <StackPanel Grid.Column="1" Spacing="4">
-                <TextBlock Text="{Binding SplitTitle}" FontWeight="SemiBold"
+          <Border Classes="wizard-card" Padding="10">
+            <RadioButton Name="WizardSplit" GroupName="WizardRouting"
+                         IsChecked="{Binding SelectedInclude}" Padding="4,6"
+                         MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                         AutomationProperties.Name="{Binding SplitTitle}" AutomationProperties.HelpText="{Binding SplitHint}">
+              <StackPanel Spacing="4" Margin="8,0,0,0">
+                <TextBlock Text="{Binding SplitTitle}" FontWeight="SemiBold" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextPrimaryBrush}"/>
-                <TextBlock Text="{Binding SplitHint}" FontSize="11" TextWrapping="Wrap"
+                <TextBlock Text="{Binding SplitHint}" FontSize="12" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextSecondaryBrush}"/>
               </StackPanel>
-            </Grid>
+            </RadioButton>
           </Border>
 
-          <Border Classes="wizard-card">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-              <RadioButton Grid.Column="0" GroupName="WizardRouting"
-                           IsChecked="{Binding SelectedFullTunnel}" VerticalAlignment="Top"/>
-              <StackPanel Grid.Column="1" Spacing="4">
-                <TextBlock Text="{Binding FullTitle}" FontWeight="SemiBold"
+          <Border Classes="wizard-card" Padding="10">
+            <RadioButton Name="WizardExclude" GroupName="WizardRouting"
+                         IsChecked="{Binding SelectedExclude}" Padding="4,6"
+                         MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                         AutomationProperties.Name="{Binding ExcludeTitle}" AutomationProperties.HelpText="{Binding ExcludeHint}">
+              <StackPanel Spacing="4" Margin="8,0,0,0">
+                <TextBlock Text="{Binding ExcludeTitle}" FontWeight="SemiBold" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextPrimaryBrush}"/>
-                <TextBlock Text="{Binding FullHint}" FontSize="11" TextWrapping="Wrap"
+                <TextBlock Text="{Binding ExcludeHint}" FontSize="12" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextSecondaryBrush}"/>
               </StackPanel>
-            </Grid>
+            </RadioButton>
+          </Border>
+
+          <Border Classes="wizard-card" Padding="10">
+            <RadioButton Name="WizardFull" GroupName="WizardRouting"
+                         IsChecked="{Binding SelectedFullTunnel}" Padding="4,6"
+                         MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                         AutomationProperties.Name="{Binding FullTitle}" AutomationProperties.HelpText="{Binding FullHint}">
+              <StackPanel Spacing="4" Margin="8,0,0,0">
+                <TextBlock Text="{Binding FullTitle}" FontWeight="SemiBold" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <TextBlock Text="{Binding FullHint}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+              </StackPanel>
+            </RadioButton>
           </Border>
 
           <Border Padding="14" CornerRadius="{StaticResource RadiusSm}"
@@ -106,38 +145,26 @@
         </StackPanel>
 
         <StackPanel IsVisible="{Binding IsStepTwo}" Spacing="14">
-          <TextBlock Text="{Binding ChecksTitle}" FontSize="18" FontWeight="Bold"
+          <TextBlock Text="{Binding ChecksTitle}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap"
                      Foreground="{DynamicResource TextPrimaryBrush}"/>
           <TextBlock Text="{Binding ChecksBody}" TextWrapping="Wrap"
                      Foreground="{DynamicResource TextSecondaryBrush}"/>
-          <Button Classes="wizard-primary" Command="{Binding RunChecksCommand}"
+          <Button Classes="solid wizard-primary" Command="{Binding RunChecksCommand}"
                   IsEnabled="{Binding !IsBusy}" HorizontalAlignment="Left">
             <TextBlock Text="{Binding RunChecksText}" TextWrapping="Wrap"/>
           </Button>
-          <TextBlock Text="{Binding CheckSummary}" FontWeight="SemiBold" TextWrapping="Wrap"
+          <TextBlock Text="{Binding CheckSummary}" AutomationProperties.LiveSetting="Polite" FontWeight="SemiBold" TextWrapping="Wrap"
                      Foreground="{DynamicResource TextPrimaryBrush}"/>
-          <ItemsControl ItemsSource="{Binding CheckResults}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:SetupWizardCheckItem">
-                <Border Classes="wizard-card" Margin="0,0,0,8" Padding="12">
-                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                    <TextBlock Text="{Binding Level}" FontSize="10" FontWeight="Bold"
-                               Foreground="{DynamicResource AccentFgBrush}"/>
-                    <TextBlock Grid.Column="1" Text="{Binding Message}" FontSize="11"
-                               TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <ItemsControl ItemsSource="{Binding CheckResults}" ItemTemplate="{StaticResource WizardFinding}"/>
         </StackPanel>
 
         <StackPanel IsVisible="{Binding IsStepThree}" Spacing="14">
-          <TextBlock Text="{Binding RepairTitle}" FontSize="18" FontWeight="Bold"
+          <TextBlock Text="{Binding RepairTitle}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap"
                      Foreground="{DynamicResource TextPrimaryBrush}"/>
           <TextBlock Text="{Binding RepairBody}" TextWrapping="Wrap"
                      Foreground="{DynamicResource TextSecondaryBrush}"/>
-          <TextBlock Text="{Binding OperationStatus}" TextWrapping="Wrap"
+          <TextBlock Text="{Binding OperationStatus}" TextWrapping="Wrap" IsVisible="{Binding OperationFailed}"
+                     AutomationProperties.LiveSetting="Assertive"
                      Foreground="{DynamicResource DangerFgBrush}"/>
 
           <Border Classes="wizard-card">
@@ -146,21 +173,23 @@
                          Foreground="{DynamicResource TextPrimaryBrush}"/>
               <TextBlock Text="{Binding MtuHint}" FontSize="11" TextWrapping="Wrap"
                          Foreground="{DynamicResource TextSecondaryBrush}"/>
-              <Button Classes="wizard-secondary" Command="{Binding ResetMtuCommand}"
-                      IsEnabled="{Binding !IsBusy}" HorizontalAlignment="Left">
+              <CheckBox Name="WizardResetMtu" IsChecked="{Binding ResetMtuSelected}"
+                        IsVisible="{Binding CanResetMtu}" IsEnabled="{Binding !IsBusy}"
+                        AutomationProperties.Name="{Binding ResetMtuText}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                 <TextBlock Text="{Binding ResetMtuText}" TextWrapping="Wrap"/>
-              </Button>
+              </CheckBox>
             </StackPanel>
           </Border>
 
           <Border Classes="wizard-card">
             <StackPanel Spacing="9">
-              <Button Classes="wizard-primary" Command="{Binding RestoreSafeSettingsCommand}"
-                      IsEnabled="{Binding !IsBusy}" HorizontalAlignment="Stretch">
+              <TextBlock Text="{Binding RestoreHint}" AutomationProperties.LiveSetting="Polite" FontSize="12" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TextSecondaryBrush}"/>
+              <Button Name="WizardApply" Classes="solid wizard-primary" Command="{Binding RestoreSafeSettingsCommand}"
+                      IsEnabled="{Binding !IsBusy}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
                 <TextBlock Text="{Binding RestoreText}" TextWrapping="Wrap" TextAlignment="Center"/>
               </Button>
-              <TextBlock Text="{Binding RestoreHint}" FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TextSecondaryBrush}"/>
             </StackPanel>
           </Border>
 
@@ -172,45 +201,33 @@
         </StackPanel>
 
         <StackPanel IsVisible="{Binding IsStepFour}" Spacing="14">
-          <TextBlock Text="{Binding ResultTitle}" FontSize="18" FontWeight="Bold"
+          <TextBlock Text="{Binding ResultTitle}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap"
                      Foreground="{DynamicResource TextPrimaryBrush}"/>
           <Border Classes="wizard-card">
             <StackPanel Spacing="8">
               <TextBlock Text="{Binding OperationStatus}" FontWeight="SemiBold" TextWrapping="Wrap"
-                         IsVisible="{Binding OperationStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                         Foreground="{DynamicResource TextPrimaryBrush}"/>
-              <TextBlock Text="{Binding CheckSummary}" FontSize="11" TextWrapping="Wrap"
+                         Classes="level" Classes.error="{Binding OperationFailed}" AutomationProperties.LiveSetting="Polite"
+                         IsVisible="{Binding OperationStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+              <TextBlock Text="{Binding CheckSummary}" AutomationProperties.LiveSetting="Polite" FontSize="11" TextWrapping="Wrap"
                          Foreground="{DynamicResource TextSecondaryBrush}"/>
             </StackPanel>
           </Border>
-          <ItemsControl ItemsSource="{Binding CheckResults}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:SetupWizardCheckItem">
-                <Border Classes="wizard-card" Margin="0,0,0,8" Padding="12">
-                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                    <TextBlock Text="{Binding Level}" FontSize="10" FontWeight="Bold"
-                               Foreground="{DynamicResource AccentFgBrush}"/>
-                    <TextBlock Grid.Column="1" Text="{Binding Message}" FontSize="11"
-                               TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
-            <Button Classes="wizard-secondary" Command="{Binding UndoCommand}"
-                    IsEnabled="{Binding CanUndo}">
+          <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8" IsEnabled="{Binding !IsBusy}">
+            <Button Name="WizardUndo" Classes="wizard-secondary" Command="{Binding UndoCommand}"
+                    IsVisible="{Binding CanUndo}">
               <TextBlock Text="{Binding UndoText}" TextWrapping="Wrap"/>
             </Button>
             <Button Classes="wizard-secondary" Command="{Binding ExportDiagnosticsCommand}">
               <TextBlock Text="{Binding ExportText}" TextWrapping="Wrap"/>
             </Button>
           </WrapPanel>
+          <pages:DiagnosticsReceipt DataContext="{Binding ExportStatus}"/>
+          <ItemsControl ItemsSource="{Binding CheckResults}" ItemTemplate="{StaticResource WizardFinding}"/>
         </StackPanel>
       </Grid>
     </ScrollViewer>
 
-    <Border Grid.Row="2" Padding="22,12"
+    <Border Grid.Row="2" Padding="16,12"
             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0">
       <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
         <Button Grid.Column="0" Classes="wizard-secondary" Command="{Binding BackCommand}"
@@ -221,11 +238,11 @@
                 IsVisible="{Binding !IsStepFour}">
           <TextBlock Text="{Binding CloseText}" TextWrapping="Wrap"/>
         </Button>
-        <Button Grid.Column="3" Classes="wizard-primary" Command="{Binding NextCommand}"
+        <Button Grid.Column="3" Name="WizardNext" Classes="solid wizard-primary" Command="{Binding NextCommand}"
                 IsVisible="{Binding IsNextVisible}" IsEnabled="{Binding !IsBusy}">
           <TextBlock Text="{Binding NextText}" TextWrapping="Wrap"/>
         </Button>
-        <Button Grid.Column="3" Classes="wizard-primary" Command="{Binding CloseCommand}"
+        <Button Grid.Column="3" Classes="solid wizard-primary" Command="{Binding CloseCommand}"
                 IsVisible="{Binding IsStepFour}">
           <TextBlock Text="{Binding FinishText}" TextWrapping="Wrap"/>
         </Button>

@@ -9,6 +9,34 @@ namespace VPNRouter.Tests;
 public class CustomConfigInjectorTests
 {
     [Theory]
+    [InlineData("ru")]
+    [InlineData("en")]
+    public void ValidationIssuePointsToTheVisibleCharacterWithoutRepeatingInput(string language)
+    {
+        var old = Core.Localization.Strings.Lang;
+        try
+        {
+            Core.Localization.Strings.Lang = language;
+            const string broken = "\r\n{\r\n  \"имя🧭\": ?\n}";
+            var message = CustomConfigInjector.ValidationIssue(broken);
+            Assert.Equal(Core.Localization.Strings.JsonPosition(3, 11), message);
+            Assert.Contains(language == "ru" ? "Строка 3" : "Line 3", message);
+            Assert.DoesNotContain("имя", message);
+            Assert.False(CustomConfigInjector.Validate(broken).IsValid);
+            Assert.StartsWith("Invalid JSON", Assert.Single(CustomConfigInjector.Validate(broken).Errors));
+            Assert.Equal(Core.Localization.Strings.JsonTypeExpected("outbounds", 2),
+                CustomConfigInjector.ValidationIssue("""{"outbounds":[{"type":"direct"},null]}"""));
+            Assert.Equal(Core.Localization.Strings.JsonObjectExpected, CustomConfigInjector.ValidationIssue("[]"));
+            Assert.Equal(Core.Localization.Strings.JsonProxyRequired, CustomConfigInjector.ValidationIssue("{}"));
+            Assert.Null(CustomConfigInjector.ValidationIssue("""{"endpoints":[{"type":"wireguard"}]}"""));
+            var duplicate = CustomConfigInjector.ValidationIssue("""{"PrivateMarker":1,"PrivateMarker":2}""");
+            Assert.NotNull(duplicate);
+            Assert.DoesNotContain("PrivateMarker", duplicate);
+        }
+        finally { Core.Localization.Strings.Lang = old; }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void TunPeerIcmpGuard_UsesNormalizedPrefixesBeforePrivateAndUserRules(bool legacy)

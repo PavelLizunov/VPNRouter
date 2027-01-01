@@ -102,6 +102,14 @@ vless:
 
             Assert.True(File.Exists(result.ZipPath), "diagnostics zip should exist");
             Assert.EndsWith("VPNRouter-diagnostics-20260602-010203.zip", result.ZipPath);
+            var original = File.ReadAllBytes(result.ZipPath);
+            var repeated = DiagnosticsExporter.Export(
+                new DateTime(2026, 6, 2, 1, 2, 3), connected: true, destinationDir: outDir);
+            Assert.EndsWith("VPNRouter-diagnostics-20260602-010203-2.zip", repeated.ZipPath);
+            Assert.Equal(original, File.ReadAllBytes(result.ZipPath));
+            using (var repeatedZip = ZipFile.OpenRead(repeated.ZipPath))
+                Assert.NotNull(repeatedZip.GetEntry("README.txt"));
+            Assert.Empty(Directory.EnumerateFiles(outDir, ".vpnrouter-*.tmp"));
 
             var all = new System.Text.StringBuilder();
             var entryNames = new List<string>();

@@ -11,6 +11,9 @@ public static class Strings
 
     public static string ReportsTitle => global::VPNRouter.Core.Localization.Strings.ReportsTitle;
     public static string ReportsIntro => global::VPNRouter.Core.Localization.Strings.ReportsIntro;
+    public static string ReportDataHeading => global::VPNRouter.Core.Localization.Strings.ReportDataHeading;
+    public static string ReportIpHeading => global::VPNRouter.Core.Localization.Strings.ReportIpHeading;
+    public static string ReportStopHeading => global::VPNRouter.Core.Localization.Strings.ReportStopHeading;
     public static string ReportsScope => global::VPNRouter.Core.Localization.Strings.ReportsScope;
     public static string ReportsNetwork => global::VPNRouter.Core.Localization.Strings.ReportsNetwork;
     public static string ReportsStop => global::VPNRouter.Core.Localization.Strings.ReportsStop;
@@ -363,6 +366,8 @@ public static class Strings
     public static string ForceIpv4Label => global::VPNRouter.Core.Localization.Strings.ForceIpv4Label;
     public static string FlushDnsLabel => global::VPNRouter.Core.Localization.Strings.FlushDnsLabel;
     public static string StrictDnsLabel => global::VPNRouter.Core.Localization.Strings.StrictDnsLabel;
+    public static string DnsPreferenceSummary(bool viaVpn, bool canBlock, bool block) =>
+        global::VPNRouter.Core.Localization.Strings.DnsPreferenceSummary(viaVpn, canBlock, block);
     public static string DnsLeakLockdownLabel => global::VPNRouter.Core.Localization.Strings.DnsLeakLockdownLabel;
     public static string DnsLeakLockdownUnavailableNote => global::VPNRouter.Core.Localization.Strings.DnsLeakLockdownUnavailableNote;
     public static string TipDnsLeakLockdown => global::VPNRouter.Core.Localization.Strings.TipDnsLeakLockdown;
@@ -413,6 +418,8 @@ public static class Strings
     public static string TgProxyOpenInTelegram => global::VPNRouter.Core.Localization.Strings.TgProxyOpenInTelegram;
 
     public static string TgProxyStartAndOpen => global::VPNRouter.Core.Localization.Strings.TgProxyStartAndOpen;
+    public static string TgProxySetupNoKey => global::VPNRouter.Core.Localization.Strings.TgProxySetupNoKey;
+    public static string TgProxySetupRunning => global::VPNRouter.Core.Localization.Strings.TgProxySetupRunning;
     public static string TgProxySetupOnce => global::VPNRouter.Core.Localization.Strings.TgProxySetupOnce;
 
     public static string TgProxyReopenInTelegram => global::VPNRouter.Core.Localization.Strings.TgProxyReopenInTelegram;
@@ -630,6 +637,19 @@ public static class Strings
     public static string FcTargetNLabel => global::VPNRouter.Core.Localization.Strings.FcTargetNLabel;
     public static string FcConfigsWord => global::VPNRouter.Core.Localization.Strings.FcConfigsWord;
     public static string FcWithPingUnder => global::VPNRouter.Core.Localization.Strings.FcWithPingUnder;
+    public static string FcLoadFailed => global::VPNRouter.Core.Localization.Strings.FcLoadFailed;
+    public static string FcShowPrevious => global::VPNRouter.Core.Localization.Strings.FcShowPrevious;
+    public static string FcPartialLoad => global::VPNRouter.Core.Localization.Strings.FcPartialLoad;
+    public static string FcSourcesEmpty => global::VPNRouter.Core.Localization.Strings.FcSourcesEmpty;
+    public static string FcRegionExcluded => global::VPNRouter.Core.Localization.Strings.FcRegionExcluded;
+    public static string FcRetrySearch => global::VPNRouter.Core.Localization.Strings.FcRetrySearch;
+    public static string FcNoResponse(int tested) => global::VPNRouter.Core.Localization.Strings.FcNoResponse(tested);
+    public static string FcNoCandidates => global::VPNRouter.Core.Localization.Strings.FcNoCandidates;
+    public static string FcSearchInProgress => global::VPNRouter.Core.Localization.Strings.FcSearchInProgress;
+    public static string FcGoToSearch => global::VPNRouter.Core.Localization.Strings.FcGoToSearch;
+    public static string FcMaxLatencyLabel => global::VPNRouter.Core.Localization.Strings.FcMaxLatencyLabel;
+    public static string FcTargetLabel => global::VPNRouter.Core.Localization.Strings.FcTargetLabel;
+    public static string FcNoMatches(int tested) => global::VPNRouter.Core.Localization.Strings.FcNoMatches(tested);
     public static string FcMsUnit => global::VPNRouter.Core.Localization.Strings.FcMsUnit;
     public static string FcSmartRefreshHint => global::VPNRouter.Core.Localization.Strings.FcSmartRefreshHint;
 
@@ -708,7 +728,6 @@ public static class Strings
     public static string FcSecWarnHeader => global::VPNRouter.Core.Localization.Strings.FcSecWarnHeader;
     public static string FcSecWarnBody => global::VPNRouter.Core.Localization.Strings.FcSecWarnBody;
     public static string FcSecWarnDontUseList => global::VPNRouter.Core.Localization.Strings.FcSecWarnDontUseList;
-    public static string FcSecWarnGoodFor => global::VPNRouter.Core.Localization.Strings.FcSecWarnGoodFor;
     public static string FcSecWarnProceed => global::VPNRouter.Core.Localization.Strings.FcSecWarnProceed;
     public static string FcSecWarnCancel => global::VPNRouter.Core.Localization.Strings.FcSecWarnCancel;
     public static string FcPageDescription => global::VPNRouter.Core.Localization.Strings.FcPageDescription;
@@ -738,17 +757,11 @@ public static class Strings
     public static string AppsFullTunnelBanner => global::VPNRouter.Core.Localization.Strings.AppsFullTunnelBanner;
     public static string AppsFullTunnelBannerAction => global::VPNRouter.Core.Localization.Strings.AppsFullTunnelBannerAction;
 
-    public static string AppsModeSectionTitle => Ru
-        ? "Как направлять приложения"
-        : "How to route applications";
-    public static string AppsModeInclude => Ru
-        ? "Только выбранные — через VPN"
-        : "Only selected apps use VPN";
-    public static string AppsModeExclude => Ru
-        ? "Все, кроме выбранных — через VPN"
-        : "All except selected apps use VPN";
-    public static string AppsSelectAll => Ru ? "Выбрать все" : "Select all";
-    public static string AppsClearAll => Ru ? "Очистить" : "Clear";
+    public static string AppsModeSectionTitle => AppsMarked;
+    public static string AppsModeInclude => AppsVia;
+    public static string AppsModeExclude => AppsDirect;
+    public static string AppsSelectAll => AppsMarkGroup;
+    public static string AppsClearAll => AppsUnmarkGroup;
     public static string SteamGamesNotFound => Ru
         ? "Steam-игры не найдены"
         : "No Steam games found";
@@ -758,12 +771,8 @@ public static class Strings
     public static string AppsPendingApplyHint => Ru
         ? "Изменения сохранены. Примените их к текущему подключению."
         : "Changes are saved. Apply them to the current connection.";
-    public static string AppsModeIncludeHint => Ru
-        ? "Отмеченные приложения идут через VPN, остальные — напрямую (обычный split-tunnel)."
-        : "Checked apps go through VPN; everything else stays direct (regular split-tunnel).";
-    public static string AppsModeExcludeHint => Ru
-        ? "Отмеченные приложения идут напрямую (мимо VPN), остальной трафик идёт через VPN."
-        : "Checked apps bypass VPN (direct); everything else goes through VPN.";
+    public static string AppsModeIncludeHint => AppsOthersDirect;
+    public static string AppsModeExcludeHint => AppsOthersVia;
 
     public static string AppsListSectionTitle => Ru
         ? "Что редактировать"
@@ -906,6 +915,8 @@ public static class Strings
 
     public static string SmpInputLabel => global::VPNRouter.Core.Localization.Strings.SmpInputLabel;
     public static string SmpInputWatermark => global::VPNRouter.Core.Localization.Strings.SmpInputWatermark;
+    public static string SmpPasteLink => global::VPNRouter.Core.Localization.Strings.SmpPasteLink;
+    public static string SmpSaveLink => global::VPNRouter.Core.Localization.Strings.SmpSaveLink;
     public static string SmpInputHint => global::VPNRouter.Core.Localization.Strings.SmpInputHint;
     public static string SmpInvalidServerLink => global::VPNRouter.Core.Localization.Strings.SmpInvalidServerLink;
     public static string SmpDnsttCoreRequired => global::VPNRouter.Core.Localization.Strings.SmpDnsttCoreRequired;
@@ -1001,6 +1012,8 @@ public static class Strings
     public static string AutostartPlatformNotice => global::VPNRouter.Core.Localization.Strings.AutostartPlatformNotice;
 
     public static string SmpMenuViewSection => global::VPNRouter.Core.Localization.Strings.SmpMenuViewSection;
+    public static string SmpMenuBack => global::VPNRouter.Core.Localization.Strings.SmpMenuBack;
+    public static string SmpSegAuto => global::VPNRouter.Core.Localization.Strings.SmpSegAuto;
     public static string SmpMenuDiagnosticsSection => global::VPNRouter.Core.Localization.Strings.SmpMenuDiagnosticsSection;
     public static string SmpMenuAppSection => global::VPNRouter.Core.Localization.Strings.SmpMenuAppSection;
     public static string SmpMenuVersionHistory => global::VPNRouter.Core.Localization.Strings.SmpMenuVersionHistory;
@@ -1038,6 +1051,7 @@ public static class Strings
     public static string TipTcpTlsPing => global::VPNRouter.Core.Localization.Strings.TipTcpTlsPing;
     public static string TipTestTcpTls => global::VPNRouter.Core.Localization.Strings.TipTestTcpTls;
     public static string TipCloseServerDetail => global::VPNRouter.Core.Localization.Strings.TipCloseServerDetail;
+    public static string TipEditServer => global::VPNRouter.Core.Localization.Strings.TipEditServer;
     public static string TipDismiss => global::VPNRouter.Core.Localization.Strings.TipDismiss;
     public static string TipDeleteServer => global::VPNRouter.Core.Localization.Strings.TipDeleteServer;
     public static string TipTestAllServers => global::VPNRouter.Core.Localization.Strings.TipTestAllServers;
@@ -1086,9 +1100,7 @@ public static class Strings
 
     public static string ConflictKillButton => Ru ? "Завершить" : "Kill";
 
-    public static string ConflictKillTooltip => Ru
-        ? "Принудительно завершить конфликтующий VPN-процесс."
-        : "Force-terminate the conflicting VPN process.";
+    public static string ConflictKillTooltip => ConflictForceQuestion;
 
     public static string ConflictKillPartialFailure(int killed, int failed) => Ru
         ? $"Завершено: {killed}. Не удалось: {failed}. " +
@@ -1098,13 +1110,153 @@ public static class Strings
 
     public static string ConflictIgnoreButton => Ru ? "Игнорировать" : "Ignore";
 
-    public static string ConflictIgnoreTooltip => Ru
-        ? "Игнорировать предупреждение и попытаться подключиться. " +
-          "Полезно если другой VPN запущен, но не подключён."
-        : "Ignore the warning and try to connect anyway. " +
-          "Useful when the other VPN is running but not connected.";
+    public static string ConflictIgnoreTooltip => ConflictIgnoreQuestion;
 
     public static string ZapretAvBlockToast => global::VPNRouter.Core.Localization.Strings.ZapretAvBlockToast;
 
     public static string ZapretAvBlockCopyPath => global::VPNRouter.Core.Localization.Strings.ZapretAvBlockCopyPath;
+
+    public static string RulesDraftConflict => global::VPNRouter.Core.Localization.Strings.RulesDraftConflict;
+    public static string RulesPriorityCustom => global::VPNRouter.Core.Localization.Strings.RulesPriorityCustom;
+    public static string RulesPriorityDefault => global::VPNRouter.Core.Localization.Strings.RulesPriorityDefault;
+    public static string RulesTextLabel => global::VPNRouter.Core.Localization.Strings.RulesTextLabel;
+    public static string MtuRange => global::VPNRouter.Core.Localization.Strings.MtuRange;
+    public static string HistoryRetry => global::VPNRouter.Core.Localization.Strings.HistoryRetry;
+
+    public static string AppsMarked => global::VPNRouter.Core.Localization.Strings.AppsMarked;
+    public static string AppsVia => global::VPNRouter.Core.Localization.Strings.AppsVia;
+    public static string AppsDirect => global::VPNRouter.Core.Localization.Strings.AppsDirect;
+    public static string AppsOthersDirect => global::VPNRouter.Core.Localization.Strings.AppsOthersDirect;
+    public static string AppsOthersVia => global::VPNRouter.Core.Localization.Strings.AppsOthersVia;
+    public static string AppsMarkGroup => global::VPNRouter.Core.Localization.Strings.AppsMarkGroup;
+    public static string AppsUnmarkGroup => global::VPNRouter.Core.Localization.Strings.AppsUnmarkGroup;
+    public static string AppProcessExample => global::VPNRouter.Core.Localization.Strings.AppProcessExample;
+    public static string AppProcessSearch => global::VPNRouter.Core.Localization.Strings.AppProcessSearch;
+    public static string AppProcessScope => global::VPNRouter.Core.Localization.Strings.AppProcessScope;
+    public static string AppProcessNoMatch => global::VPNRouter.Core.Localization.Strings.AppProcessNoMatch;
+    public static string AppPickFailure => global::VPNRouter.Core.Localization.Strings.AppPickFailure;
+    public static string AppSelectionCount => global::VPNRouter.Core.Localization.Strings.AppSelectionCount;
+    public static string FcSlowStatus => global::VPNRouter.Core.Localization.Strings.FcSlowStatus;
+    public static string FcTimeoutStatus => global::VPNRouter.Core.Localization.Strings.FcTimeoutStatus;
+    public static string FcInvalidStatus => global::VPNRouter.Core.Localization.Strings.FcInvalidStatus;
+    public static string FcUnavailableStatus => global::VPNRouter.Core.Localization.Strings.FcUnavailableStatus;
+    public static string FcTlsFailure => global::VPNRouter.Core.Localization.Strings.FcTlsFailure;
+    public static string FcBandwidthUnit => global::VPNRouter.Core.Localization.Strings.FcBandwidthUnit;
+
+    public static string RemoveCategoryQuestion => global::VPNRouter.Core.Localization.Strings.RemoveCategoryQuestion;
+    public static string RemoveProcessQuestion => global::VPNRouter.Core.Localization.Strings.RemoveProcessQuestion;
+    public static string RemoveExclusionQuestion => global::VPNRouter.Core.Localization.Strings.RemoveExclusionQuestion;
+    public static string RemoveServerQuestion => global::VPNRouter.Core.Localization.Strings.RemoveServerQuestion;
+    public static string RemoveConfigQuestion => global::VPNRouter.Core.Localization.Strings.RemoveConfigQuestion;
+    public static string RemoveSourceQuestion => global::VPNRouter.Core.Localization.Strings.RemoveSourceQuestion;
+    public static string AppInvalidName => global::VPNRouter.Core.Localization.Strings.AppInvalidName;
+
+    public static string HelpProjectDetails => global::VPNRouter.Core.Localization.Strings.HelpProjectDetails;
+    public static string HelpProjectWhen => global::VPNRouter.Core.Localization.Strings.HelpProjectWhen;
+    public static string HelpProjectShared => global::VPNRouter.Core.Localization.Strings.HelpProjectShared;
+    public static string HelpProjectStopping => global::VPNRouter.Core.Localization.Strings.HelpProjectStopping;
+
+    public static string ConflictForceQuestion => global::VPNRouter.Core.Localization.Strings.ConflictForceQuestion;
+    public static string ConflictIgnoreQuestion => global::VPNRouter.Core.Localization.Strings.ConflictIgnoreQuestion;
+    public static string ConflictForceAccept => global::VPNRouter.Core.Localization.Strings.ConflictForceAccept;
+    public static string ConflictConnectAccept => global::VPNRouter.Core.Localization.Strings.ConflictConnectAccept;
+    public static string ConflictIgnoreChoice => global::VPNRouter.Core.Localization.Strings.ConflictIgnoreChoice;
+    public static string ConflictConfirmedClear => global::VPNRouter.Core.Localization.Strings.ConflictConfirmedClear;
+    public static string ConflictNoLongerValid => global::VPNRouter.Core.Localization.Strings.ConflictNoLongerValid;
+    public static string TraySetup => global::VPNRouter.Core.Localization.Strings.TraySetup;
+    public static string TrayExitAndStop => global::VPNRouter.Core.Localization.Strings.TrayExitAndStop;
+    public static string TrayExitClient => global::VPNRouter.Core.Localization.Strings.TrayExitClient;
+
+    public static string ConflictOtherTunnel => global::VPNRouter.Core.Localization.Strings.ConflictOtherTunnel;
+
+    public static string TrayShow => global::VPNRouter.Core.Localization.Strings.TrayShow;
+    public static string TrayBusy => global::VPNRouter.Core.Localization.Strings.TrayBusy;
+
+    public static string ToolManage => global::VPNRouter.Core.Localization.Strings.ToolManage;
+    public static string ToolPackage => global::VPNRouter.Core.Localization.Strings.ToolPackage;
+    public static string ToolManualSelection => global::VPNRouter.Core.Localization.Strings.ToolManualSelection;
+    public static string ToolLegend => global::VPNRouter.Core.Localization.Strings.ToolLegend;
+    public static string HostsPresent => global::VPNRouter.Core.Localization.Strings.HostsPresent;
+    public static string HostsAbsent => global::VPNRouter.Core.Localization.Strings.HostsAbsent;
+    public static string HostsReadFailed => global::VPNRouter.Core.Localization.Strings.HostsReadFailed;
+    public static string ToolHostsNotice => global::VPNRouter.Core.Localization.Strings.ToolHostsNotice;
+    public static string ToolCleanup => global::VPNRouter.Core.Localization.Strings.ToolCleanup;
+    public static string ToolServiceQuestion => global::VPNRouter.Core.Localization.Strings.ToolServiceQuestion;
+    public static string ToolServiceImpact => global::VPNRouter.Core.Localization.Strings.ToolServiceImpact;
+    public static string ProxyReplaceQuestion => global::VPNRouter.Core.Localization.Strings.ProxyReplaceQuestion;
+    public static string ProxyReplaceDetails => global::VPNRouter.Core.Localization.Strings.ProxyReplaceDetails;
+    public static string ProxyReplaceAccept => global::VPNRouter.Core.Localization.Strings.ProxyReplaceAccept;
+    public static string ProxyNewKey => global::VPNRouter.Core.Localization.Strings.ProxyNewKey;
+
+    public static string ManualInputLabel => global::VPNRouter.Core.Localization.Strings.ManualInputLabel;
+    public static string ServerProtocolsHelp => global::VPNRouter.Core.Localization.Strings.ServerProtocolsHelp;
+
+    public static string ManualSave => global::VPNRouter.Core.Localization.Strings.ManualSave;
+    public static string ManualEditPort => global::VPNRouter.Core.Localization.Strings.ManualEditPort;
+    public static string ManualEditHost => global::VPNRouter.Core.Localization.Strings.ManualEditHost;
+    public static string ManualEditId => global::VPNRouter.Core.Localization.Strings.ManualEditId;
+    public static string ManualEditKey => global::VPNRouter.Core.Localization.Strings.ManualEditKey;
+    public static string ManualEditShort => global::VPNRouter.Core.Localization.Strings.ManualEditShort;
+    public static string ManualEditAlready => global::VPNRouter.Core.Localization.Strings.ManualEditAlready;
+    public static string ManualEditStale => global::VPNRouter.Core.Localization.Strings.ManualEditStale;
+    public static string ManualEditFailed => global::VPNRouter.Core.Localization.Strings.ManualEditFailed;
+
+    public static string FcLoadingPool => global::VPNRouter.Core.Localization.Strings.FcLoadingPool;
+    public static string FcReadingPool => global::VPNRouter.Core.Localization.Strings.FcReadingPool;
+    public static string FcLookingUpCountries => global::VPNRouter.Core.Localization.Strings.FcLookingUpCountries;
+    public static string FcRetesting => global::VPNRouter.Core.Localization.Strings.FcRetesting;
+    public static string FcSearchProblem => global::VPNRouter.Core.Localization.Strings.FcSearchProblem;
+    public static string FcApplyDeclined => global::VPNRouter.Core.Localization.Strings.FcApplyDeclined;
+
+    public static string FcLogsFailed => global::VPNRouter.Core.Localization.Strings.FcLogsFailed;
+
+    public static string SourceListWriteFailed => global::VPNRouter.Core.Localization.Strings.SourceListWriteFailed;
+    public static string SourceListReadOnly => global::VPNRouter.Core.Localization.Strings.SourceListReadOnly;
+    public static string SourceListChanged => global::VPNRouter.Core.Localization.Strings.SourceListChanged;
+    public static string SourceListInUse => global::VPNRouter.Core.Localization.Strings.SourceListInUse;
+    public static string SourceFeedExists => global::VPNRouter.Core.Localization.Strings.SourceFeedExists;
+    public static string SourceFeedPending => global::VPNRouter.Core.Localization.Strings.SourceFeedPending;
+    public static string SourceFeedUrlHint => global::VPNRouter.Core.Localization.Strings.SourceFeedUrlHint;
+
+    public static string NetworkSaveFailed => global::VPNRouter.Core.Localization.Strings.NetworkSaveFailed;
+    public static string NetworkSaveSkipped => global::VPNRouter.Core.Localization.Strings.NetworkSaveSkipped;
+    public static string NetworkPending => global::VPNRouter.Core.Localization.Strings.NetworkPending;
+    public static string NetworkHealth => global::VPNRouter.Core.Localization.Strings.NetworkHealth;
+    public static string NetworkDns => global::VPNRouter.Core.Localization.Strings.NetworkDns;
+    public static string NetworkMtuRejected => global::VPNRouter.Core.Localization.Strings.NetworkMtuRejected;
+    public static string NetworkMtuReverted => global::VPNRouter.Core.Localization.Strings.NetworkMtuReverted;
+    public static string NetworkMtuNotSaved => global::VPNRouter.Core.Localization.Strings.NetworkMtuNotSaved;
+    public static string LoginOSFailed => global::VPNRouter.Core.Localization.Strings.LoginOSFailed;
+    public static string LoginOSUnknown => global::VPNRouter.Core.Localization.Strings.LoginOSUnknown;
+    public static string LoginPrefFailed => global::VPNRouter.Core.Localization.Strings.LoginPrefFailed;
+    public static string SourceIntent => global::VPNRouter.Core.Localization.Strings.SourceIntent;
+    public static string SourceIntentHelp => global::VPNRouter.Core.Localization.Strings.SourceIntentHelp;
+    public static string SourceIntentFailure => global::VPNRouter.Core.Localization.Strings.SourceIntentFailure;
+
+    public static string LaunchAtLoginOn => global::VPNRouter.Core.Localization.Strings.LaunchAtLoginOn;
+    public static string LaunchAtLoginOff => global::VPNRouter.Core.Localization.Strings.LaunchAtLoginOff;
+    public static string LaunchAtLoginUnknown => global::VPNRouter.Core.Localization.Strings.LaunchAtLoginUnknown;
+    public static string LaunchWindowsOptions => global::VPNRouter.Core.Localization.Strings.LaunchWindowsOptions;
+
+    public static string FeedsDisabledHint => global::VPNRouter.Core.Localization.Strings.FeedsDisabledHint;
+    public static string FeedEmptyHint => global::VPNRouter.Core.Localization.Strings.FeedEmptyHint;
+    public static string AdBlockExplanation => global::VPNRouter.Core.Localization.Strings.AdBlockExplanation;
+
+    public static string ExitUnverifiedTitle => global::VPNRouter.Core.Localization.Strings.ExitUnverifiedTitle;
+
+    public static string ExitUnverifiedShort => global::VPNRouter.Core.Localization.Strings.ExitUnverifiedShort;
+    public static string ReportsUnavailable => global::VPNRouter.Core.Localization.Strings.ReportsUnavailable;
+
+    public static string CreateCategory => global::VPNRouter.Core.Localization.Strings.CreateCategory;
+    public static string CreateCategoryLabel => global::VPNRouter.Core.Localization.Strings.CreateCategoryLabel;
+
+    public static string CategoryBadCharacters => global::VPNRouter.Core.Localization.Strings.CategoryBadCharacters;
+    public static string CategoryAlreadyExists => global::VPNRouter.Core.Localization.Strings.CategoryAlreadyExists;
+    public static string CategoryWriteFailed => global::VPNRouter.Core.Localization.Strings.CategoryWriteFailed;
+    public static string CategoryReadOnly => global::VPNRouter.Core.Localization.Strings.CategoryReadOnly;
+    public static string SourceListWriteShort => global::VPNRouter.Core.Localization.Strings.SourceListWriteShort;
+    public static string SourceListChangedShort => global::VPNRouter.Core.Localization.Strings.SourceListChangedShort;
+    public static string SourceListReadOnlyShort => global::VPNRouter.Core.Localization.Strings.SourceListReadOnlyShort;
+    public static string SwitchKeptPrevious => global::VPNRouter.Core.Localization.Strings.SwitchKeptPrevious;
+    public static string SwitchFailedOff => global::VPNRouter.Core.Localization.Strings.SwitchFailedOff;
 }

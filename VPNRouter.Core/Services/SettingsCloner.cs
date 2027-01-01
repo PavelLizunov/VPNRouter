@@ -113,7 +113,7 @@ internal static class SettingsCloner
         AutoSelectBestServer = s.AutoSelectBestServer,
     };
 
-    private static VlessServerEntry CloneVlessServerEntry(VlessServerEntry s) => new()
+    internal static VlessServerEntry CloneVlessServerEntry(VlessServerEntry s) => new()
     {
         Name = s.Name,
         UseAsSingleOutbound = s.UseAsSingleOutbound,
