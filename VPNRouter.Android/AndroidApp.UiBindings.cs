@@ -62,7 +62,8 @@ public partial class AndroidApp
         var scroller = new ScrollViewer
         {
             Content = stack,
-            MaxHeight = 120,
+            // Three whole 48 dp rows, their two gaps and the outer margin.
+            MaxHeight = 164,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Background = Brushes.Transparent,
@@ -86,6 +87,7 @@ public partial class AndroidApp
             FontWeight = FontWeight.SemiBold,
             Padding = new Thickness(8, 4),
             MinHeight = 48,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             BorderThickness = new Thickness(0),

@@ -66,15 +66,44 @@ public partial class PageScreenshotTests
             Assert.False(clear.IsEffectivelyEnabled);
             ClickCenter(name);
             Assert.Equal("1/2", group.SelectionCount);
-            vm.NewCategoryName = "Office";
-            vm.AddCategoryCommand.Execute(null);
+            var category = page.FindControl<TextBox>("NewCategoryInput")!;
+            var create = page.FindControl<Button>("NewCategoryButton")!;
+            var issue = page.FindControl<TextBlock>("NewCategoryError")!;
+            Assert.False(create.IsEffectivelyEnabled);
+            Assert.True(category.Focus());
+            void SubmitName(string value)
+            {
+                category.Text = value;
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(create.IsEffectivelyEnabled);
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+            }
+            SubmitName(" demo ");
+            Assert.True(issue.IsEffectivelyVisible);
+            AssertInside(issue, page);
+            Assert.Equal(" demo ", category.Text);
+            Assert.Same(group, vm.SelectedActiveAppGroup);
+            AssertInside(create, page);
+            CaptureVisible(window, $"interaction-apps-duplicate-{width}-{language}");
+            SubmitName("Office");
+            Assert.False(issue.IsEffectivelyVisible);
+            Assert.False(create.IsEffectivelyEnabled);
+            Assert.Equal("", category.Text);
             var target = vm.SelectedActiveAppGroup!;
+            Assert.Equal("Office", target.Name);
             var button = page.FindControl<Button>("RunningProcessesButton")!;
             Dispatcher.UIThread.RunJobs();
             button.BringIntoView();
             CaptureVisible(window, $"interaction-apps-empty-{width}-{language}");
             Assert.False(page.FindControl<WrapPanel>("GroupActions")!.IsEffectivelyVisible);
             AssertInside(button, page);
+            foreach (var label in new[] { "RunningProcessesLabel", "BrowseExeLabel" })
+            {
+                var text = page.FindControl<TextBlock>(label)!;
+                AssertInside(text, text.FindAncestorOfType<Button>()!);
+            }
             var input = page.FindControl<TextBox>("CustomAppInput")!;
             input.Text = "draft";
             var flyout = Assert.IsType<Flyout>(button.Flyout);

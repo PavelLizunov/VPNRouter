@@ -44,7 +44,7 @@ public partial class AndroidApp
         _homeSourceKind = HomeText(string.Empty, 8, "TextMutedBrush");
         _homeSourceName = HomeText(string.Empty, 11, "TextPrimaryBrush", strong: true);
         _homeSourceName.TextWrapping = TextWrapping.NoWrap;
-        _homeSourceName.TextTrimming = TextTrimming.CharacterEllipsis;
+        _homeSourceName.TextTrimming = TextTrimming.PrefixCharacterEllipsis;
         _homeSourceGlyph = IconContent(UiIcons.Flag, 16);
         _homeSourceIcon = new Border
         {
@@ -211,11 +211,11 @@ public partial class AndroidApp
         _homeApps.IsEnabled = _homeAll.IsEnabled = !strict;
         StyleHomeSegment(_homeApps, split && !strict);
         StyleHomeSegment(_homeAll, strict || !split);
-        _homeAppRules!.IsVisible = split && !strict;
         _homeRoutingHint!.Text = strict ? Strings.AndroidHomeStrictSummary :
             AndroidSimpleHomeState.RoutingHint(savedMode, packages.Count);
         _homeRoutingSummary!.Text = policy;
-        _homeRoutingSummary.IsVisible = active is not null;
+        _homeRoutingSummary.IsVisible = AndroidSimpleHomeState.ShowRoutingSummary(
+            active is not null, savedMode, packages.Count, strict);
         RefreshHomeConnectEnabled();
     }
 
@@ -290,7 +290,10 @@ public partial class AndroidApp
         };
         _ctaConnect.IsVisible = _homeAction != AndroidHomeAction.Hidden;
         _ctaConnect.IsEnabled = _homeAction is AndroidHomeAction.Connect or AndroidHomeAction.ChooseApps;
-        _statusCard?.SetConnectEnabled(_homeAction == AndroidHomeAction.Connect);
+        _statusCard?.SetConnectEnabled(_homeAction == AndroidHomeAction.Connect, _inputCard.IsVisible);
+        if (_homeAppRules != null)
+            _homeAppRules.IsVisible = _homeApps is { IsChecked: true, IsEnabled: true } &&
+                _homeAction != AndroidHomeAction.ChooseApps;
         RefreshAdvancedAction();
     }
 

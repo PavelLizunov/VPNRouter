@@ -324,6 +324,7 @@ public partial class AndroidApp
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Center,
         };
+        AndroidActionLayout.AlignToggle(checkbox);
         AutomationProperties.SetName(checkbox, $"{app.Label} · {app.PackageName}");
         bool updating = false;
         checkbox.IsCheckedChanged += (_, _) =>
@@ -460,6 +461,7 @@ public partial class AndroidApp
             Padding = new Thickness(4, 0),
             VerticalAlignment = VerticalAlignment.Center,
         };
+        AndroidActionLayout.AlignToggle(_appPickerSystemToggle);
         _appPickerSystemToggle.IsCheckedChanged += OnAppPickerSystemToggleChanged;
 
         _appPickerCount = new TextBlock
@@ -525,6 +527,7 @@ public partial class AndroidApp
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
         };
+        _appPickerList.Classes.Add("app-picker");
 
         _appPickerSaveBtn = new Avalonia.Controls.Button
         {
@@ -561,8 +564,13 @@ public partial class AndroidApp
         Grid.SetRow(_appPickerSaveBtn, 2);
         var body = _pickerBody = new Grid
         {
-            RowDefinitions = new RowDefinitions("1*,1*,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,*,Auto"),
             Children = { options, _appPickerList, _appPickerSaveBtn },
+        };
+        body.SizeChanged += (_, e) =>
+        {
+            // A short membership editor yields the unused space to the app list.
+            if (e.NewSize.Height > 0) options.MaxHeight = Math.Max(72, (e.NewSize.Height - 62) * .55);
         };
         body.BindToken(Grid.BackgroundProperty, "SurfaceAppBrush");
         _categoryChooser = BuildCategoryChooser();
@@ -584,7 +592,14 @@ public partial class AndroidApp
         create.Content = IconContent(UiIcons.Plus, 18);
         create.IsEnabled = false;
         AutomationProperties.SetName(create, Localization.AdvAppsAddCategoryButton);
-        _categoryNameInput.TextChanging += (_, _) => create.IsEnabled = !string.IsNullOrWhiteSpace(_categoryNameInput.Text);
+        _categoryInputError = HomeText("", 11, "DangerFgBrush");
+        _categoryInputError.IsVisible = false;
+        AutomationProperties.SetLiveSetting(_categoryInputError, AutomationLiveSetting.Polite);
+        _categoryNameInput.TextChanging += (_, _) =>
+        {
+            _categoryInputError.IsVisible = false;
+            create.IsEnabled = !string.IsNullOrWhiteSpace(_categoryNameInput.Text);
+        };
         create.Click += (_, _) => AddAppCategory();
         _categoryNameInput.KeyDown += (_, e) =>
         {
@@ -607,7 +622,7 @@ public partial class AndroidApp
                 Children =
                 {
                     HomeText(Localization.AdvAppsAddCategoryButton, 11, "TextSecondaryBrush"),
-                    input, _categoryOptions,
+                    input, _categoryInputError, _categoryOptions,
                 },
             },
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -679,10 +694,12 @@ public partial class AndroidApp
         {
             var current = string.Equals(_advAppsActiveCategoryId, id, StringComparison.OrdinalIgnoreCase);
             var label = HomeText(name, 11, current ? "AccentFgBrush" : "TextPrimaryBrush", strong: current);
-            var detail = HomeText(string.Format(Localization.PerAppCount, count), 10, "TextSecondaryBrush");
+            var detail = HomeText(custom != null
+                ? string.Format(Strings.AndroidCategoryTotals, custom.Apps?.Count ?? 0, count)
+                : string.Format(Localization.PerAppCount, count), 10, "TextSecondaryBrush");
             var choice = HomeButton(new StackPanel { Children = { label, detail } },
                 current ? "AccentBgSubtleBrush" : "SurfaceSunkenBrush");
-            AutomationProperties.SetName(choice, $"{name} · {detail.Text}" + (current ? " · " + Strings.AndroidSavedRowAvailable : ""));
+            AutomationProperties.SetName(choice, $"{name} · {detail.Text}" + (current ? " · " + Strings.AndroidCurrentCategory : ""));
             choice.Click += (_, _) => SelectAppCategory(id);
             if (custom == null)
             {
@@ -771,7 +788,12 @@ public partial class AndroidApp
             AndroidCategoryDefaults.All.Where(d => !AndroidCategoryDefaults.IsCustomCatchAll(d.Id))
                 .Any(d => string.Equals(name, Localization.GroupDisplayName(d.Id), StringComparison.OrdinalIgnoreCase)))
         {
-            ShowMenuFeedback(Strings.AndroidCategoryExists);
+            if (_categoryInputError != null)
+            {
+                _categoryInputError.Text = Strings.AndroidCategoryExists;
+                _categoryInputError.IsVisible = true;
+                Dispatcher.UIThread.Post(() => _categoryInputError.BringIntoView(), DispatcherPriority.Background);
+            }
             return;
         }
         if (!SaveCategories(next, name)) return;

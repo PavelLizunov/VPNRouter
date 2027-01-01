@@ -97,8 +97,7 @@ public partial class AndroidApp
             _fcSelectedTab == 0, (_, _) => SelectFreeConfigsTab(0));
         _fcTabSaved = MakeAdvancedSubTabButton(SavedTabHeaderText(),
             _fcSelectedTab == 1, (_, _) => SelectFreeConfigsTab(1));
-        _fcTabSearch.MinHeight = _fcTabSaved.MinHeight = 48;
-        var tabs = AndroidActionLayout.Wrap(4, new Thickness(8, 4), _fcTabSearch, _fcTabSaved);
+        var tabs = AndroidActionLayout.SubTabs(_fcTabSearch, _fcTabSaved);
 
         _fcFindButton = PublicAction(Strings.FcFindButton, OnFreeConfigsFindClicked, primary: true);
         _fcOptions = new Expander
@@ -229,6 +228,7 @@ public partial class AndroidApp
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             MinHeight = 48,
         };
+        AndroidActionLayout.AlignToggle(exclude);
         exclude.IsCheckedChanged += (_, _) => _fcSkipRu = exclude.IsChecked == true;
         AutomationProperties.SetName(exclude, Strings.FcExcludeRu);
         return new StackPanel { Spacing = 4, Children = { target, latency, exclude } };
@@ -239,7 +239,7 @@ public partial class AndroidApp
     {
         var value = initial;
         var display = PublicLabel("");
-        display.MinWidth = 44;
+        display.MinWidth = 56;
         display.TextAlignment = TextAlignment.Center;
         display.FontWeight = FontWeight.SemiBold;
         var minus = PublicAction(Strings.AndroidDecrease);
@@ -266,7 +266,13 @@ public partial class AndroidApp
             Spacing = 2,
             Children = { minus, display, plus },
         };
-        return AndroidActionLayout.Wrap(6, default, PublicLabel(label), controls);
+        Grid.SetColumn(controls, 1);
+        return new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnSpacing = 6,
+            Children = { PublicLabel(label), controls },
+        };
     }
 
     private static string PublicEndpoint(FreeConfigEntry entry) =>

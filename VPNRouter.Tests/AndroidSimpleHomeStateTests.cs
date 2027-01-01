@@ -152,6 +152,8 @@ public sealed class AndroidSimpleHomeStateTests
             Assert.Contains("QR", Strings.AndroidHomeSourceHint);
             Assert.DoesNotContain("error", Strings.AndroidVpnPermissionCancelled, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("ошиб", Strings.AndroidVpnPermissionCancelled, StringComparison.OrdinalIgnoreCase);
+            Assert.False(string.Equals(Strings.AndroidDiscardEdits, Strings.SmpCtaCancel, StringComparison.OrdinalIgnoreCase));
+            Assert.NotEqual(Strings.AndroidRemoveManualRow, Strings.AndroidRemoveRowWarning);
             Assert.Equal((Strings.AndroidSubscriptionsOff, Strings.AndroidSubscriptionsOffHint),
                 AndroidSimpleHomeState.Hero(VpnConnectionState.Disconnected, false, false, disabledSubscriptions: 2));
             Assert.Equal((Strings.SimpleStatusTitleOff, Strings.SmpStatusDisconnectedHint),
@@ -210,6 +212,20 @@ public sealed class AndroidSimpleHomeStateTests
             Assert.Contains("/private/path", HealthCheck.FormatReport(local));
         }
         finally { Strings.Lang = previous; }
+    }
+
+    [Theory]
+    [InlineData("include", 0, false, false)]
+    [InlineData("include", 1, false, true)]
+    [InlineData("include", 1, true, false)]
+    [InlineData("exclude", 0, false, true)]
+    [InlineData("exclude", 3, true, false)]
+    [InlineData("off", 2, false, false)]
+    public void HomeKeepsTheActivePolicyVisibleAcrossSavedModeChanges(
+        string mode, int count, bool strict, bool savedVisible)
+    {
+        Assert.True(AndroidSimpleHomeState.ShowRoutingSummary(true, mode, count, strict));
+        Assert.Equal(savedVisible, AndroidSimpleHomeState.ShowRoutingSummary(false, mode, count, strict));
     }
 
     [Theory]

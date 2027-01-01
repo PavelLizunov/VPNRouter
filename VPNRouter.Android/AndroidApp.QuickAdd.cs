@@ -397,6 +397,7 @@ public partial class AndroidApp
             if (_quickAddOverlay is not { IsVisible: true } || session != _quickAddSession || _quickAddInput == null ||
                 draft != _quickAddInput.Text || revision != AndroidStorage.SubscriptionImportRevision)
                 return;
+            if (success || text == "cancelled") ClearCameraDenial();
             if (!success)
             {
                 if (text != "cancelled") ShowQuickAddError(ScanFailure(text));

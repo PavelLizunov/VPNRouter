@@ -604,6 +604,53 @@ public sealed class MainWindowViewModelConcurrencyAndDataLossTests
     }
 
     [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RejectedSwitchDoesNotExposeStorageTextOrInvertTheNextAction(bool owned)
+    {
+        var store = new InMemorySettingsStore();
+        using var vm = new MainWindowViewModel(store);
+        const BindingFlags fields = BindingFlags.NonPublic | BindingFlags.Instance;
+        var engine = (Core.Services.VpnEngine)typeof(MainWindowViewModel).GetField("_engine", fields)!.GetValue(vm)!;
+        var managerField = engine.GetType().GetField("_singBox", fields)!;
+        var runner = new FakeProcessRunner();
+        using var manager = new Core.Services.SingBoxManager(new SingBoxSettings(), null,
+            new FakeHttpClient().Setup("/configs", "", statusCode: 503), runner);
+        using var handle = new FakeProcessHandle(142);
+        var handleField = manager.GetType().GetField("_handle", fields)!;
+        if (owned)
+        {
+            handleField.SetValue(manager, handle);
+            managerField.SetValue(engine, manager);
+        }
+        try
+        {
+            Assert.Equal(owned, engine.HasActiveTunnel);
+            typeof(MainWindowViewModel).GetField("_isConnected", fields)!.SetValue(vm, owned);
+            var reconnect = typeof(MainWindowViewModel).GetMethod("ReconnectAsync", fields)!;
+            var reason = Enum.Parse(reconnect.GetParameters()[1].ParameterType, "Follow");
+            store.FailSaves = true;
+            await (Task)reconnect.Invoke(vm, new object?[] { "sample", reason, false, null })!;
+            Assert.False(vm.IsConnecting);
+            Assert.Equal(owned, vm.IsConnected);
+            Assert.Equal(owned ? App.Localization.Strings.StopVPN : App.Localization.Strings.StartVPN,
+                vm.FooterConnectionText);
+            Assert.Equal(owned ? App.Localization.Strings.SwitchKeptPrevious : App.Localization.Strings.SwitchFailedOff,
+                vm.FooterStatus);
+            Assert.DoesNotContain("Simulated", vm.StatusText);
+            Assert.False(vm.SimpleStatusIsOn);
+            if (owned) Assert.True(vm.SimpleStatusIsWarn);
+            Assert.False(handle.HasExited);
+            Assert.Empty(runner.StartCalls);
+        }
+        finally
+        {
+            managerField.SetValue(engine, null);
+            handleField.SetValue(manager, null);
+        }
+    }
+
+    [AvaloniaTheory]
     [InlineData("Subscription")]
     [InlineData("ManualVless")]
     [InlineData("Connect")]

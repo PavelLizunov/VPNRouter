@@ -219,6 +219,10 @@ public partial class PageScreenshotTests
             Assert.True(source.Enabled);
             Assert.True(enabled.IsChecked);
             Assert.Equal(Strings.SourceListWriteFailed, vm.StatusText);
+            Assert.Equal(Strings.SourceListWriteShort, vm.FooterSummary);
+            var message = window.FindControl<TextBlock>("FooterMessage")!;
+            Assert.Equal(vm.StatusText, ToolTip.GetTip(message));
+            Assert.Equal(vm.StatusText, Avalonia.Automation.AutomationProperties.GetName(message));
             store.FailSaves = false;
             var add = page.FindControl<Expander>("AddSubscriptionSection")!;
             Assert.False(add.IsExpanded);

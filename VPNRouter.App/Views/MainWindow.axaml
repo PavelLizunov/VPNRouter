@@ -1095,8 +1095,9 @@
                              Foreground="{DynamicResource SuccessSolidBrush}" VerticalAlignment="Center"/>
                     <icons:Pictogram Id="warning" Width="16" Height="16" IsVisible="{Binding SimpleStatusIsWarn}"
                              Foreground="{DynamicResource WarningFgBrush}" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="1" ToolTip.Tip="{Binding FooterStatus}"
-                               icons:PictogramText.Icons="warning,arrow-right" icons:PictogramText.PrefixOnly="True" icons:PictogramText.Text="{Binding FooterStatus}" FontSize="11"
+                    <TextBlock Name="FooterMessage" Grid.Column="1" ToolTip.Tip="{Binding FooterStatus}"
+                               AutomationProperties.Name="{Binding FooterStatus}" AutomationProperties.LiveSetting="Polite"
+                               icons:PictogramText.Icons="warning,arrow-right" icons:PictogramText.PrefixOnly="True" icons:PictogramText.Text="{Binding FooterSummary}" FontSize="11"
                                Foreground="{DynamicResource TextSecondaryBrush}"
                                TextTrimming="CharacterEllipsis"
                                VerticalAlignment="Center"/>

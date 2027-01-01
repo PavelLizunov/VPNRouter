@@ -194,12 +194,16 @@ public partial class PageScreenshotTests
             Assert.Equal(login, store.Load(AppPaths.ConfigYamlPath).App.AutostartUi);
             vm.SelectedSettingsIndex = 3;
             vm.IsConnected = true;
+            vm.StatusText = Strings.SmpStatusConnectedNoDetails;
+            vm.ConnectButtonText = Strings.StopVPN;
             Dispatcher.UIThread.RunJobs();
             Assert.False(bar.IsEffectivelyVisible);
             vm.BlockAds = !vm.BlockAds;
             Dispatcher.UIThread.RunJobs();
             Assert.True(bar.IsEffectivelyVisible);
             AssertInside(bar, owner);
+            Assert.Equal(Strings.StopVPN, vm.FooterConnectionText);
+            Assert.Equal(Strings.SmpStatusConnectedNoDetails, vm.FooterSummary);
             Capture("pending");
             vm.IsConnected = false;
         }

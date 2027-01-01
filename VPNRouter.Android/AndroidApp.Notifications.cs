@@ -287,19 +287,19 @@ public partial class AndroidApp
         }
     }
 
+    private TextBlock? _advancedFeedback;
+    private int _feedbackVersion;
+
     private async void ShowMenuFeedback(string text)
     {
-        if (_menuFeedback is null) return;
-        _menuFeedback.Text = text;
-        _menuFeedback.IsVisible = true;
-        try
-        {
-            await System.Threading.Tasks.Task.Delay(MenuFeedbackDismissMs);
-            if (_menuFeedback is not null && _menuFeedback.Text == text)
-            {
-                _menuFeedback.IsVisible = false;
-            }
-        }
-        catch { }
+        var notice = _advShellOverlay?.IsVisible == true ? _advancedFeedback : _menuFeedback;
+        if (notice is null) return;
+        var version = ++_feedbackVersion;
+        if (_menuFeedback != null && notice != _menuFeedback) _menuFeedback.IsVisible = false;
+        if (_advancedFeedback != null && notice != _advancedFeedback) _advancedFeedback.IsVisible = false;
+        notice.Text = text;
+        notice.IsVisible = true;
+        await System.Threading.Tasks.Task.Delay(MenuFeedbackDismissMs);
+        if (_feedbackVersion == version) notice.IsVisible = false;
     }
 }

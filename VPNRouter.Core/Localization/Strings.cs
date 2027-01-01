@@ -88,9 +88,9 @@ public static partial class Strings
         ? "Добавить приложение (имя процесса):"
         : "Add custom app (process name):";
     public static string AddCustomAppBtn => Ru ? "+ Добавить" : "+ Add";
-    public static string BrowseExe => Ru ? "Обзор..." : "Browse...";
+    public static string BrowseExe => Ru ? "Файл…" : "File…";
     public static string BrowseExeTooltip => Ru ? "Выбрать файл приложения" : "Select an application file";
-    public static string RunningProcesses => Ru ? "Запущенные" : "Running";
+    public static string RunningProcesses => Ru ? "Процессы" : "Processes";
     public static string RunningProcessesTooltip => Ru ? "Выбрать из запущенных процессов" : "Select running process";
     public static string SelectExecutableDialogTitle => Ru ? "Выбор исполняемого файла" : "Select Executable";
     public static string ExecutableFileFilter => Ru ? "Приложения" : "Applications";
@@ -708,25 +708,27 @@ public static partial class Strings
     public static string NotifTunnelActive => Ru ? "Туннель активен" : "Tunnel active";
     public static string NotifDisconnect => Ru ? "Отключить" : "Disconnect";
 
-    public static string GroupDisplayName(string internalName) => internalName switch
+    public static string GroupDisplayName(string internalName) => GroupDisplayName(internalName, Ru);
+
+    public static string GroupDisplayName(string internalName, bool russian) => internalName switch
     {
         "Discord_Privacy" => "Discord",
-        "Messengers"      => Ru ? "Мессенджеры" : "Messengers",
-        "AI_Tools"        => Ru ? "AI-инструменты" : "AI tools",
-        "Browsers"        => Ru ? "Браузеры" : "Browsers",
-        "Work_Suite"      => Ru ? "Работа" : "Work",
-        "Streaming"       => Ru ? "Стриминг" : "Streaming",
-        "Gaming"          => Ru ? "Игры" : "Gaming",
-        "Virtualization"  => Ru ? "Виртуализация" : "Virtualization",
-        "Privacy_Shell"   => Ru ? "Приватность" : "Privacy",
-        "Terminal"        => Ru ? "Терминал" : "Terminal",
-        "Custom Apps"     => Ru ? "Свои" : "Custom",
-        "Russian_Desktop_Apps" => Ru ? "Российские приложения" : "Russian apps",
-        "Game_Launchers"  => Ru ? "Игровые лаунчеры" : "Game launchers",
-        "Game_AntiCheats" => Ru ? "Античиты" : "Anti-cheats",
-        "Remote_LAN"      => Ru ? "Удалённый доступ и LAN" : "Remote access and LAN",
-        "Work_Calls"      => Ru ? "Рабочие звонки" : "Work calls",
-        "Dev_Local_Mirrors" => Ru ? "Зеркала для разработки" : "Dev mirrors",
+        "Messengers"      => russian ? "Мессенджеры" : "Messengers",
+        "AI_Tools"        => russian ? "AI-инструменты" : "AI tools",
+        "Browsers"        => russian ? "Браузеры" : "Browsers",
+        "Work_Suite"      => russian ? "Работа" : "Work",
+        "Streaming"       => russian ? "Стриминг" : "Streaming",
+        "Gaming"          => russian ? "Игры" : "Gaming",
+        "Virtualization"  => russian ? "Виртуализация" : "Virtualization",
+        "Privacy_Shell"   => russian ? "Приватность" : "Privacy",
+        "Terminal"        => russian ? "Терминал" : "Terminal",
+        "Custom Apps"     => russian ? "Свои" : "Custom",
+        "Russian_Desktop_Apps" => russian ? "Российские приложения" : "Russian apps",
+        "Game_Launchers"  => russian ? "Игровые лаунчеры" : "Game launchers",
+        "Game_AntiCheats" => russian ? "Античиты" : "Anti-cheats",
+        "Remote_LAN"      => russian ? "Удалённый доступ и LAN" : "Remote access and LAN",
+        "Work_Calls"      => russian ? "Рабочие звонки" : "Work calls",
+        "Dev_Local_Mirrors" => russian ? "Зеркала для разработки" : "Dev mirrors",
         _                 => internalName
     };
 
@@ -2134,4 +2136,35 @@ public static partial class Strings
     public static string ReportsUnavailable => Ru
         ? "Настройка отчётов недоступна. Закройте VPNRouter и откройте его снова. Выбор не изменён."
         : "Reporting settings are unavailable. Quit VPNRouter and open it again. Your choice has not changed.";
+
+    public static string CreateCategory => Ru
+        ? "Создать"
+        : "Create";
+    public static string CreateCategoryLabel => Ru
+        ? "Создать категорию"
+        : "Create category";
+
+    public static string CategoryBadCharacters => Ru
+        ? "Уберите запятую, кавычки, знаки %, / и \\ из имени."
+        : "Remove commas, quotes, %, / and \\ from the name.";
+    public static string CategoryAlreadyExists => Ru
+        ? "Такое имя уже есть. Выберите другое."
+        : "This name is in use. Choose another.";
+    public static string CategoryWriteFailed => Ru
+        ? "Категория не создана. Проверьте запись настроек и повторите."
+        : "Category not created. Check write access to settings and retry.";
+    public static string CategoryReadOnly => Ru
+        ? "Создание недоступно в безопасном режиме."
+        : "Cannot create categories in safe mode.";
+    public static string SourceListWriteShort => Ru
+        ? "Список не сохранён"
+        : "List not saved";
+    public static string SourceListChangedShort => Ru
+        ? "Список или выбор изменился"
+        : "List or selection changed";
+    public static string SourceListReadOnlyShort => Ru
+        ? "Список только для чтения"
+        : "Read-only list";
+    public static string SwitchKeptPrevious => Ru ? "Смена не подтверждена. Проверьте VPN." : "Switch unconfirmed. Check VPN status.";
+    public static string SwitchFailedOff => Ru ? "Не удалось переключиться. Повторите попытку." : "Could not switch. Try again.";
 }

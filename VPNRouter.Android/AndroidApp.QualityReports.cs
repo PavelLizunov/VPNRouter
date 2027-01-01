@@ -109,7 +109,7 @@ public partial class AndroidApp
         var button = HomeButton(grid);
         button.Classes.Add("home-row");
         button.Padding = new Thickness(12, 8);
-        button.MinHeight = 44;
+        button.MinHeight = 48;
         button.BindToken(Button.CornerRadiusProperty, "RadiusLg");
         AutomationProperties.SetAutomationId(button, advanced ? "Advanced.ConnectionReports" : "Simple.ConnectionReports");
         button.Click += (_, _) => OpenQualityReportsSheet();
@@ -428,7 +428,7 @@ public partial class AndroidApp
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
-            MinHeight = 44,
+            MinHeight = 48,
             Padding = new Thickness(12, 8),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(radiusSm),

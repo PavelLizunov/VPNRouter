@@ -565,8 +565,13 @@ public partial class MainWindowViewModel
                     CompleteManualRollbackFailure(rollbackAttemptId,
                         ConnectionAttemptClassifier.Classify(ex));
                     try { await Task.Run(() => _engine.Stop()); } catch { }
+                    if (_engine.HasActiveTunnel)
+                    {
+                        ShowUnconfirmedStop();
+                        return null;
+                    }
                     IsConnected = false;
-                    StatusText = $"{Strings.FailedStartVpn} {ex.Message}";
+                    StatusText = Core.Localization.Strings.AssistantRepairStartupFailed;
                     ConnectButtonText = Strings.StartVPN;
                 }
                 return null;
@@ -842,6 +847,25 @@ public partial class MainWindowViewModel
 
     private bool _isReconnecting;
 
+    // HasActiveTunnel includes a process whose stop is unconfirmed. It means
+    // the next action is Stop, not that the requested route is working.
+    private void ReportSwitchFailure(string? inactiveMessage = null)
+    {
+        IsConnected = _engine.HasActiveTunnel;
+        ConnectButtonText = IsConnected ? Strings.StopVPN : Strings.StartVPN;
+        if (SmpStopUnconfirmed)
+        {
+            StatusText = Strings.TunnelStopUnconfirmed;
+            return;
+        }
+        StatusText = IsConnected ? Strings.SwitchKeptPrevious : inactiveMessage ?? Strings.SwitchFailedOff;
+        if (IsConnected && _exitCheck == null)
+        {
+            _lastConnectionAlert = StatusText;
+            RaiseSimpleAlertProps();
+        }
+    }
+
     private enum ReconnectIntent
     {
         Follow,
@@ -951,7 +975,7 @@ public partial class MainWindowViewModel
             }
             if (!MayUseSettings())
             {
-                StatusText = Strings.ApplyFailed;
+                ReportSwitchFailure();
                 return;
             }
             var skipConflictCheck = _skipVpnConflictThisSession;
@@ -972,7 +996,7 @@ public partial class MainWindowViewModel
                 if (_engine.HasActiveTunnel)
                 {
                     // Generation can reject new routing rules while the previous tunnel is healthy.
-                    StatusText = Strings.ApplyFailed;
+                    ReportSwitchFailure();
                     return;
                 }
                 _logger.Warning("[VM] ReconnectAsync ApplyAsync returned false and sing-box stopped; retrying startup");
@@ -980,14 +1004,12 @@ public partial class MainWindowViewModel
 
             if (!MayUseSettings())
             {
-                IsConnected = false;
-                StatusText = Strings.ApplyFailed;
-                ConnectButtonText = Strings.StartVPN;
+                ReportSwitchFailure();
                 return;
             }
             if (!await Task.Run(_engine.TryPrepareColdReconnect))
             {
-                StatusText = Strings.ApplyFailed;
+                ReportSwitchFailure();
                 return;
             }
             startingCold = true;
@@ -1007,9 +1029,8 @@ public partial class MainWindowViewModel
                         _logger.Error("[VM] Reconnect: Phase A (sing-box launch) timed out after {N}s",
                             (int)Internals.TwoPhaseStartCoordinator.DefaultPhaseABudget.TotalSeconds);
                         try { await Task.Run(() => _engine.Stop()); } catch { }
-                        IsConnected = false;
-                        StatusText = Strings.StartTimeoutPhaseA;
-                        ConnectButtonText = Strings.StartVPN;
+                        if (_engine.HasActiveTunnel) ShowUnconfirmedStop();
+                        else ReportSwitchFailure(Strings.StartTimeoutPhaseA);
                         return;
                     }
                     if (outcome == Internals.TwoPhaseStartOutcome.PhaseBTimeout)
@@ -1017,9 +1038,8 @@ public partial class MainWindowViewModel
                         _logger.Error("[VM] Reconnect: Phase B (TUN warm-up) timed out after {N}s",
                             (int)Internals.TwoPhaseStartCoordinator.DefaultPhaseBBudget.TotalSeconds);
                         try { await Task.Run(() => _engine.Stop()); } catch { }
-                        IsConnected = false;
-                        StatusText = Strings.StartTimeoutPhaseB;
-                        ConnectButtonText = Strings.StartVPN;
+                        if (_engine.HasActiveTunnel) ShowUnconfirmedStop();
+                        else ReportSwitchFailure(Strings.StartTimeoutPhaseB);
                         return;
                     }
                     await startTask;
@@ -1039,36 +1059,31 @@ public partial class MainWindowViewModel
         {
             if (!startingCold && _engine.HasActiveTunnel)
             {
-                StatusText = Strings.ApplyFailed;
+                ReportSwitchFailure();
                 return;
             }
             _logger.Error("[VM] Reconnect timed out");
             try { await Task.Run(() => _engine.Stop()); } catch { }
-            IsConnected = false;
-            StatusText = IsRussian
+            if (_engine.HasActiveTunnel) ShowUnconfirmedStop();
+            else ReportSwitchFailure(IsRussian
                 ? "Таймаут переключения. Попробуйте снова."
-                : "Switch timed out. Try again.";
-            ConnectButtonText = Strings.StartVPN;
+                : "Switch timed out. Try again.");
         }
         catch (TunOwnershipException)
         {
-            IsConnected = false;
-            StatusText = IsRussian
+            ReportSwitchFailure(IsRussian
                 ? "VPN адаптер занят другим экземпляром"
-                : "TUN adapter owned by another instance";
-            ConnectButtonText = Strings.StartVPN;
+                : "TUN adapter owned by another instance");
         }
         catch (Exception ex)
         {
             _logger.Error("[VM] Reconnect failed ({ExceptionType})", ex.GetType().Name);
-            IsConnected = _engine.HasActiveTunnel;
-            StatusText = $"{Strings.FailedStartVpn} {ex.Message}";
-            ConnectButtonText = Strings.StartVPN;
+            ReportSwitchFailure();
         }
         finally
         {
-            IsConnecting = false;
             _isReconnecting = false;
+            IsConnecting = false;
         }
     }
 }

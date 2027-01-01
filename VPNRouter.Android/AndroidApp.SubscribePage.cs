@@ -22,6 +22,7 @@ public partial class AndroidApp
     private TextBlock? _subsEmptyHint;
     private TextBox? _subsNewName;
     private TextBox? _subsNewUrl;
+    private TextBlock? _subsNewError;
     private Avalonia.Controls.Button? _subsAddBtn;
     private Avalonia.Controls.Button? _subsQrButton;
     private Avalonia.Controls.Button? _subsRefreshAllBtn;
@@ -198,7 +199,12 @@ public partial class AndroidApp
         };
         _subsAddBtn.Click += OnSubsAddClicked;
         _subsAddBtn.IsEnabled = false;
-        _subsNewUrl.TextChanging += (_, _) => _subsAddBtn.IsEnabled = !string.IsNullOrWhiteSpace(_subsNewUrl.Text);
+        _subsNewError = SubscriptionErrorLabel();
+        _subsNewUrl.TextChanging += (_, _) =>
+        {
+            _subsNewError.IsVisible = false;
+            _subsAddBtn.IsEnabled = !string.IsNullOrWhiteSpace(_subsNewUrl.Text);
+        };
         var sameSource = _subscribeRevision == AndroidStorage.SubscriptionImportRevision;
         AndroidActionLayout.RestoreEditor(oldName, _subsNewName, sameSource);
         AndroidActionLayout.RestoreEditor(oldUrl, _subsNewUrl, sameSource);
@@ -235,7 +241,7 @@ public partial class AndroidApp
         var addFormRow = new StackPanel
         {
             Spacing = 8,
-            Children = { _subsNewName, urlRow, _subsAddBtn },
+            Children = { _subsNewName, urlRow, _subsNewError, _subsAddBtn },
         };
 
         var addFormBorder = _addFormBorder = new Border
@@ -344,7 +350,7 @@ public partial class AndroidApp
         }
         if (!draft.Changed) Close();
         else MainActivity.Instance?.ConfirmProfileChange(CoreStrings.AndroidDraftDiscard,
-            CoreStrings.AndroidDraftDiscardBody, Localization.SubsCancelEdit, Close);
+            CoreStrings.AndroidDraftDiscardBody, CoreStrings.AndroidDiscardEdits, Close);
     }
 
     private const double AggregatedListMaxHeight = 440;
@@ -688,6 +694,21 @@ public partial class AndroidApp
         RebuildAggregatedServerList();
     }
 
+    private TextBlock SubscriptionErrorLabel()
+    {
+        var error = HomeText("", 11, "DangerFgBrush");
+        error.IsVisible = false;
+        AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Polite);
+        return error;
+    }
+
+    private static void ShowSubscriptionError(TextBlock error, string message)
+    {
+        error.Text = message;
+        error.IsVisible = true;
+        Dispatcher.UIThread.Post(() => error.BringIntoView(), DispatcherPriority.Background);
+    }
+
     private Control BuildSubCard(SubscriptionEntry sub, int position)
     {
         var enabledChk = new Avalonia.Controls.CheckBox
@@ -697,6 +718,7 @@ public partial class AndroidApp
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        AndroidActionLayout.AlignToggle(enabledChk);
         enabledChk.IsCheckedChanged += (s, e) =>
         {
             if (!SaveSubscriptionEdits(feeds =>
@@ -781,7 +803,7 @@ public partial class AndroidApp
 
         infoPanel.Children.Add(spinner);
 
-        var editBtn = StyledRowActionButton(UiIcons.Pencil, Localization.TipEditSubscription, sourceName);
+        var editBtn = StyledRowActionButton(UiIcons.Pencil, CoreStrings.AndroidSubscribeTitle, sourceName);
         editBtn.IsVisible = !IsManualServerList(sub) && _editing == null;
         editBtn.Click += (s, e) => StartEditUrl(sub);
 
@@ -815,7 +837,7 @@ public partial class AndroidApp
             {
                 Text = draft.Url,
                 FontSize = UiScale.Fs(11),
-                    MinHeight = 48,
+                MinHeight = 48,
                 Padding = new Thickness(10, 8),
                 VerticalContentAlignment = VerticalAlignment.Center,
                 CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
@@ -826,6 +848,7 @@ public partial class AndroidApp
             AutomationProperties.SetName(nameBox, CoreStrings.AndroidSubscribeNameHint);
             AutomationProperties.SetName(urlBox, Localization.AdvSubscribeUrlLabel);
             var changeNotice = HomeText(CoreStrings.AndroidSaveNewSource, 10, "WarningFgBrush");
+            var editError = SubscriptionErrorLabel();
             changeNotice.TextWrapping = TextWrapping.Wrap;
             // Refresh can rebuild the list while the user is typing.
             var saveBtn = new Avalonia.Controls.Button
@@ -846,6 +869,7 @@ public partial class AndroidApp
                 if (!ReferenceEquals(_editing, draft)) return;
                 draft.Name = nameBox.Text;
                 draft.Url = urlBox.Text;
+                editError.IsVisible = false;
                 changeNotice.IsVisible = draft.ChangesAddress && sub.Servers?.Count > 0;
                 saveBtn.IsEnabled = draft.Changed && !string.IsNullOrWhiteSpace(draft.Url);
             }
@@ -859,7 +883,7 @@ public partial class AndroidApp
                 AndroidSubscriptionEditor.Failure? failure = null;
                 if (!AndroidStorage.EditSubscriptions(feeds => (failure = draft.Save(feeds, revision)) == null))
                 {
-                    ShowMenuFeedback(failure switch
+                    ShowSubscriptionError(editError, failure switch
                     {
                         AndroidSubscriptionEditor.Failure.Invalid => CoreStrings.AndroidInvalidSubscriptionUrl,
                         AndroidSubscriptionEditor.Failure.Changed => CoreStrings.AndroidDraftReset,
@@ -888,7 +912,7 @@ public partial class AndroidApp
                     HomeText($"{CoreStrings.AndroidSubscribeTitle} · {sourceName}", 11, "TextPrimaryBrush", strong: true),
                     HomeText(CoreStrings.AndroidSubscribeNameHint, 10, "TextSecondaryBrush"), nameBox,
                     HomeText(Localization.AdvSubscribeUrlLabel, 10, "TextSecondaryBrush"), urlBox,
-                    changeNotice, btnRow,
+                    editError, changeNotice, btnRow,
                 },
             };
         }
@@ -1018,6 +1042,7 @@ public partial class AndroidApp
             if (_advShellOverlay is not { IsVisible: true } || _advShellSelectedTab != AdvancedTab.Subscribe ||
                 !ReferenceEquals(_subsNewUrl, input) || _editing != null || input.Text != before ||
                 revision != AndroidStorage.SubscriptionImportRevision) return;
+            if (success || text == "cancelled") ClearCameraDenial();
             if (!success)
             {
                 if (text != "cancelled") ShowMenuFeedback(ScanFailure(text));
@@ -1042,7 +1067,7 @@ public partial class AndroidApp
         var url = (_subsNewUrl.Text ?? string.Empty).Trim();
         if (!AndroidSubscriptionRefresh.IsSubscriptionUrl(url))
         {
-            ShowMenuFeedback(CoreStrings.AndroidInvalidSubscriptionUrl);
+            if (_subsNewError != null) ShowSubscriptionError(_subsNewError, CoreStrings.AndroidInvalidSubscriptionUrl);
             return;
         }
 

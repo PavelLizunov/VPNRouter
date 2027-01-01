@@ -457,26 +457,81 @@ public partial class MainWindowViewModel
         return name;
     }
 
-    [ObservableProperty] private string _newCategoryName = string.Empty;
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(AddCategoryCommand))]
+    private string _newCategoryName = string.Empty;
 
-    [RelayCommand]
+    private enum CategoryIssue { None, Invalid, Duplicate, SaveFailed, ReadOnly }
+    private CategoryIssue _categoryIssue;
+    public string L_CategoryIssue => _categoryIssue switch
+    {
+        CategoryIssue.Invalid => Strings.CategoryBadCharacters,
+        CategoryIssue.Duplicate => Strings.CategoryAlreadyExists,
+        CategoryIssue.ReadOnly => Strings.CategoryReadOnly,
+        CategoryIssue.SaveFailed => Strings.CategoryWriteFailed,
+        _ => string.Empty,
+    };
+
+    private void ShowCategoryIssue(CategoryIssue issue)
+    {
+        _categoryIssue = issue;
+        OnPropertyChanged(nameof(L_CategoryIssue));
+    }
+
+    partial void OnNewCategoryNameChanged(string value) => ShowCategoryIssue(CategoryIssue.None);
+
+    private bool CanAddCategory() => !string.IsNullOrWhiteSpace(NewCategoryName);
+
+    private bool CategoryExists(string name) =>
+        AllAppGroups().Any(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Core.Localization.Strings.GroupDisplayName(g.Name, true), name, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Core.Localization.Strings.GroupDisplayName(g.Name, false), name, StringComparison.OrdinalIgnoreCase)) ||
+        _settings.CustomCategories.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    [RelayCommand(CanExecute = nameof(CanAddCategory))]
     private void AddCategory()
     {
-        var name = NewCategoryName?.Trim();
-        if (string.IsNullOrWhiteSpace(name)) return;
-        name = new string(name.Where(c => c != '%' && c != '\\' && c != '/' && c != '"').ToArray()).Trim();
-        if (string.IsNullOrWhiteSpace(name)) return;
-        if (AllAppGroups().Any(g => g.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return;
+        if (!CanAddCategory()) return;
+        var draft = NewCategoryName;
+        var name = draft.Trim();
+        // ActiveProfile is comma-delimited. Never silently rewrite a name
+        // or let it become indistinguishable from a translated built-in.
+        if (name.Any(c => char.IsControl(c) || c is ',' or '%' or '\\' or '/' or '"'))
+        {
+            ShowCategoryIssue(CategoryIssue.Invalid);
+            return;
+        }
+        if (CategoryExists(name))
+        {
+            ShowCategoryIssue(CategoryIssue.Duplicate);
+            return;
+        }
 
         var enableVpn = _profileCatalogComplete || !IsAppsListEditorExclude;
-        var group = new AppGroupViewModel(name!, "", isChecked: enableVpn) { IsCustomCategory = true };
-        var bypassGroup = new AppGroupViewModel(name!, "", isChecked: false) { IsCustomCategory = true };
+        var revision = _routingSettingsRevision;
+        var exclude = IsAppsListEditorExclude;
+        var previous = SelectedActiveAppGroup;
+        if (!TryWriteOption(settings =>
+            {
+                settings.CustomCategories.Add(new CustomCategory { Name = name, Enabled = enableVpn, Apps = [] });
+                if (!enableVpn) return;
+                var active = (settings.ActiveProfile ?? "").Split(',',
+                    StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
+                if (!active.Contains(name, StringComparer.OrdinalIgnoreCase)) active.Add(name);
+                settings.ActiveProfile = string.Join(",", active);
+            }, () => NewCategoryName == draft && _routingSettingsRevision == revision &&
+                exclude == IsAppsListEditorExclude && SelectedActiveAppGroup == previous && !CategoryExists(name)))
+        {
+            if (NewCategoryName == draft)
+                ShowCategoryIssue(SafeMode.Enabled ? CategoryIssue.ReadOnly : CategoryIssue.SaveFailed);
+            return;
+        }
+        var group = new AppGroupViewModel(name, "", isChecked: enableVpn) { IsCustomCategory = true };
+        var bypassGroup = new AppGroupViewModel(name, "", isChecked: false) { IsCustomCategory = true };
         AppGroups.Add(group);
         BypassAppGroups.Add(bypassGroup);
-        if (enableVpn) UpdateRecoveryProfile(name, true);
         SelectedActiveAppGroup = IsAppsListEditorExclude ? bypassGroup : group;
         NewCategoryName = string.Empty;
-        SaveSettings();
     }
 
     [RelayCommand]

@@ -167,6 +167,7 @@ public partial class AndroidApp
         var subtitle = countryCode.Length > 0 ? $"{ServerCountryFlags.CountryName(countryCode)} · {endpoint}" : endpoint;
         var location = PickerText(subtitle, 9, "TextMutedBrush");
         var name = PickerText(ServerDisplayName(server), 10, "TextPrimaryBrush", strong: true);
+        name.TextTrimming = TextTrimming.PrefixCharacterEllipsis;
         var detail = new WrapPanel { ItemSpacing = 6, LineSpacing = 2, Children = { location } };
         if (HomeServerHasTurnRelayHop(choice))
             detail.Children.Add(new Border

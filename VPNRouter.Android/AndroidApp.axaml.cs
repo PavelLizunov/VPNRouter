@@ -213,6 +213,7 @@ public partial class AndroidApp : Avalonia.Application
     private StackPanel? _pickerMembership;
     private Grid? _pickerBody;
     private TextBox? _categoryNameInput;
+    private TextBlock? _categoryInputError;
     private TextBlock? _currentCategoryTitle;
     private TextBlock? _categoryMembershipTitle;
     private Avalonia.Controls.Button? _editCategoryMembers;
@@ -484,6 +485,7 @@ public partial class AndroidApp : Avalonia.Application
             IsVisible = false,
         };
         _menuFeedback.BindToken(TextBlock.ForegroundProperty, "TextMutedBrush");
+        AutomationProperties.SetLiveSetting(_menuFeedback, AutomationLiveSetting.Polite);
         _menuFeedback.BindToken(TextBlock.BackgroundProperty, "SurfaceSunkenBrush");
 
 #if !VPNROUTER_PLAY
@@ -669,7 +671,7 @@ public partial class AndroidApp : Avalonia.Application
         _menuExportConfigItem = null;
         _menuImportConfigItem = null;
         _menuResetSettingsItem = MakeMenuItem(Localization.MenuItemResetSettings,
-                                              "DangerSolidBrush", OnMenuResetSettingsClicked, UiIcons.Trash);
+                                              "DangerFgBrush", OnMenuResetSettingsClicked, UiIcons.Trash);
         _menuCheckLeaksItem = MakeMenuItem(Localization.MenuItemCheckLeaks,
                                            "TextPrimaryBrush", OnMenuCheckLeaksClicked, UiIcons.ShieldCheck);
         _menuHealthCheckItem = MakeMenuItem(Localization.MenuItemHealthCheck,
@@ -1214,6 +1216,7 @@ public partial class AndroidApp : Avalonia.Application
             if (_homeLayout?.IsVisible != true || _inputCard?.IsVisible != true ||
                 !ReferenceEquals(_serverInput, input) || input.Text != before || LoadingSubscription ||
                 revision != AndroidStorage.SubscriptionImportRevision || saved != AndroidStorage.SavedServerInput()) return;
+            if (success || text == "cancelled") ClearCameraDenial();
             if (!success && text == "cancelled") return;
             var error = AndroidQuickAdd.Error.Invalid;
             if (!success || AndroidQuickAdd.Parse(text, out error) == null)
@@ -1232,6 +1235,18 @@ public partial class AndroidApp : Avalonia.Application
             ShowMenuFeedback(Strings.AndroidScanReview);
         });
         activity.RequestQrCodeScan();
+    }
+
+    // A one-time grant is enough to open the scanner. Cancelling the scan
+    // must not leave the previous denial visible or clear a validation error.
+    private void ClearCameraDenial()
+    {
+        foreach (var error in new[] { _serverInputError, _quickAddError })
+            if (error is { IsVisible: true } && error.Text == Localization.SmpQrPermissionDenied)
+            {
+                error.IsVisible = false;
+                error.Text = string.Empty;
+            }
     }
 
     private static string ScanFailure(string? reason) => reason switch

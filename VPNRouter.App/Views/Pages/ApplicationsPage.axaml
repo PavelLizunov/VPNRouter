@@ -50,7 +50,7 @@
       <Setter Property="Padding" Value="3"/>
     </Style>
     <Style Selector="ListBox.cat-list ListBoxItem">
-      <Setter Property="Padding" Value="6,7"/>
+      <Setter Property="Padding" Value="5,7"/>
       <Setter Property="MinHeight" Value="0"/>
       <Setter Property="Margin" Value="0,0,0,3"/>
     </Style>
@@ -67,7 +67,7 @@
       <Setter Property="CornerRadius" Value="8"/>
       <Setter Property="Padding" Value="5,0"/>
       <Setter Property="MinWidth" Value="18"/>
-      <Setter Property="Margin" Value="6,0,0,0"/>
+      <Setter Property="Margin" Value="4,0,0,0"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
     <Style Selector="Border.cat-count TextBlock">
@@ -242,10 +242,13 @@
     </Border>
 
     <Grid Grid.Row="3" Name="AppLists"
-          ColumnDefinitions="142,*"
           Opacity="{Binding IsSplitTunnel, Converter={x:Static conv:BoolTo10or05Converter.Instance}}"
           IsHitTestVisible="{Binding IsSplitTunnel}"
           Cursor="{Binding IsFullTunnel, Converter={x:Static conv:FullTunnelCursorConverter.Instance}}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="36*" MinWidth="156" MaxWidth="184"/>
+        <ColumnDefinition Width="64*"/>
+      </Grid.ColumnDefinitions>
       <Grid.IsEnabled>
         <MultiBinding Converter="{x:Static BoolConverters.And}">
           <Binding Path="IsSplitTunnel"/>
@@ -264,7 +267,7 @@
                  SelectedItem="{Binding SelectedActiveAppGroup}"
                  Background="Transparent"
                  BorderThickness="0"
-                 Padding="6"
+                 Padding="4,6"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  ScrollViewer.VerticalScrollBarVisibility="Auto">
           <ListBox.ItemTemplate>
@@ -290,13 +293,20 @@
           <StackPanel Spacing="6">
             <TextBox x:Name="NewCategoryInput"
                      Text="{Binding NewCategoryName}"
+                     KeyDown="OnCategoryKeyDown"
+                     AutomationProperties.Name="{Binding L_CategoryNameWatermark}"
                      PlaceholderText="{Binding L_CategoryNameWatermark}"
                      FontSize="11" Padding="8,5"
                      CornerRadius="{StaticResource RadiusSm}"/>
-            <Button Classes="small" Padding="4,3"
-                    icons:PictogramText.Icons="add" icons:PictogramText.Content="{Binding L_AddCategory}"
+            <TextBlock Name="NewCategoryError" Text="{Binding L_CategoryIssue}"
+                       IsVisible="{Binding L_CategoryIssue, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" FontSize="11"
+                       Foreground="{DynamicResource DangerFgBrush}"/>
+            <Button Name="NewCategoryButton" Classes="small" Padding="4,4" MinHeight="28"
+                    Content="{Binding L_CreateCategory}" AutomationProperties.Name="{Binding L_CreateCategoryLabel}"
                     Command="{Binding AddCategoryCommand}"
                     HorizontalAlignment="Stretch"
+                    VerticalContentAlignment="Center"
                     HorizontalContentAlignment="Center"
                     FontWeight="SemiBold"/>
           </StackPanel>
@@ -445,7 +455,7 @@
                      AutomationProperties.LiveSetting="Polite" IsVisible="False"/>
           <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
             <Button Grid.Column="0" x:Name="BrowseExeButton" Classes="small"
-                    Padding="4,5" Click="OnBrowseExeClicked"
+                    Padding="4,5" MinHeight="28" Click="OnBrowseExeClicked"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="5">
                 <icons:Pictogram Id="folder" Width="13" Height="13" VerticalAlignment="Center"/>
@@ -453,7 +463,7 @@
               </StackPanel>
             </Button>
             <Button Grid.Column="1" x:Name="RunningProcessesButton" Classes="small"
-                    Padding="4,5"
+                    Padding="4,5" MinHeight="28"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="5">
                 <icons:Pictogram Id="running" Width="13" Height="13" VerticalAlignment="Center"/>

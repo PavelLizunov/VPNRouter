@@ -67,6 +67,12 @@ internal static class AndroidSimpleHomeState
     internal static bool NeedsApps(string mode, int packageCount, bool strict) =>
         !strict && mode == PerAppFilterMode.Include && packageCount == 0;
 
+    // The active policy is always relevant, even when the next connection
+    // will use different settings. At rest show the saved split selection
+    // unless the next step already explains that no apps were selected.
+    internal static bool ShowRoutingSummary(bool hasActive, string mode, int packageCount, bool strict) =>
+        hasActive || (!strict && PerAppFilterMode.IsSplit(mode) && !NeedsApps(mode, packageCount, strict));
+
     internal static AndroidHomeAction PrimaryAction(VpnConnectionState state, bool loading,
         bool hasSource, bool needsApps) => state switch
     {

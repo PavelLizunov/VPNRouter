@@ -496,11 +496,11 @@ public static partial class Strings
         ? "Нужна ссылка на сервер или подписку."
         : "Enter a server or subscription link.";
     internal static string AndroidVpnPermissionCancelled => Ru
-        ? "Разрешение VPN не получено. Для новой попытки нажмите «Подключить»."
-        : "VPN permission was not granted. Tap Connect to try again.";
+        ? "Запрос отменён. Для повтора нажмите «Подключить»."
+        : "Request cancelled. Tap Connect to retry.";
     internal static string AndroidVpnPermissionKept => Ru
-        ? "Разрешение для нового подключения не получено."
-        : "Permission for the new VPN connection was not granted.";
+        ? "Запрос отменён."
+        : "Request cancelled.";
 
     internal static string AndroidLogHeading => Ru
         ? "Журнал подключения"
@@ -609,9 +609,15 @@ public static partial class Strings
     internal static string AndroidSaveNewSource => Ru
         ? "При смене ссылки прежний список серверов этой подписки будет удалён. После сохранения обновите подписку."
         : "Changing the link clears this subscription’s previous servers. Refresh the subscription after saving.";
+    internal static string AndroidRemoveManualRow => Ru
+        ? "Сервер будет удалён из ручного списка. Чтобы вернуть его, понадобится исходная ссылка."
+        : "This removes the server from the manual list. To add it back, you will need the original link.";
+    internal static string AndroidDiscardEdits => Ru
+        ? "Не сохранять"
+        : "Discard changes";
     internal static string AndroidDraftDiscard => Ru
-        ? "Отменить правки?"
-        : "Discard changes?";
+        ? "Закрыть без сохранения?"
+        : "Close without saving?";
     internal static string AndroidDraftDiscardBody => Ru
         ? "Несохранённые имя и ссылка будут потеряны. Сохранённая подписка останется без изменений."
         : "The unsaved name and link will be lost. Your saved subscription will stay unchanged.";
@@ -658,6 +664,12 @@ public static partial class Strings
     internal static string AndroidDeleteCategory => Ru
         ? "Удалить категорию"
         : "Delete category";
+    internal static string AndroidCategoryTotals => Ru
+        ? "В категории: {0} · Отмечено: {1}"
+        : "In category: {0} · Checked: {1}";
+    internal static string AndroidCurrentCategory => Ru
+        ? "Текущая категория"
+        : "Current category";
     internal static string AndroidCategoryExists => Ru
         ? "Такая категория уже есть. Выберите другое имя."
         : "A category with this name already exists. Choose a different name.";

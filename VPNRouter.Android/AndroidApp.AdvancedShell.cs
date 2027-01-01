@@ -71,10 +71,9 @@ public partial class AndroidApp
             .Cast<AdvancedTab>()
             .Where(t => t != AdvancedTab.Tools)
             .ToList();
-        var tabPanel = new UniformGrid
+        var tabPanel = new VPNRouter.App.Controls.TabRows
         {
-            Columns = visibleTabs.Count,
-            Rows = 1,
+            LineSpacing = 4,
             Margin = new Thickness(6, 4, 6, 4),
         };
         foreach (var tab in visibleTabs)
@@ -88,7 +87,7 @@ public partial class AndroidApp
             Background = GetBrush("SurfaceBaseBrush"),
             BorderBrush = defaultB,
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Child = AndroidActionLayout.TabStrip(tabPanel),
+            Child = AndroidActionLayout.TabStrip(tabPanel, compact: false),
         };
         tabPanel.SizeChanged += (_, _) => RevealActiveTab();
         _advTabStripBorder = tabStripBorder;
@@ -152,6 +151,8 @@ public partial class AndroidApp
     {
         if (compact == _advNavCompact) return;
         _advNavCompact = compact;
+        if (_advTabStripBorder?.Child is ScrollViewer strip)
+            AndroidActionLayout.SetCompactNavigation(strip, compact);
         foreach (var btn in _advShellTabButtons.Values)
             StyleAdvShellTabLayout(btn, compact);
     }
@@ -332,11 +333,16 @@ public partial class AndroidApp
             Child = null,
         };
 
+        _advancedFeedback = HomeText("", 11, "TextSecondaryBrush");
+        _advancedFeedback.IsVisible = false;
+        _advancedFeedback.Padding = new Thickness(4, 6);
+        Avalonia.Automation.AutomationProperties.SetLiveSetting(_advancedFeedback,
+            Avalonia.Automation.AutomationLiveSetting.Polite);
         var qualityReports = BuildQualityReportsRow(advanced: true);
         var footerStack = new StackPanel
         {
             Orientation = Avalonia.Layout.Orientation.Vertical,
-            Children = { _advFooterActionsHost, qualityReports, _advConnectionRow },
+            Children = { _advancedFeedback, _advFooterActionsHost, qualityReports, _advConnectionRow },
         };
 
         return new Border
@@ -370,6 +376,8 @@ public partial class AndroidApp
 
     private void SetAdvancedVisible(bool visible)
     {
+        if (visible && _menuFeedback != null) _menuFeedback.IsVisible = false;
+        if (!visible && _advancedFeedback != null) _advancedFeedback.IsVisible = false;
         // The two pages are siblings. Keep only the active one in the accessibility tree.
         if (_advShellOverlay is not null) _advShellOverlay.IsVisible = visible;
         if (_homeLayout is not null) _homeLayout.IsVisible = !visible;
@@ -576,6 +584,10 @@ public partial class AndroidApp
             Content = label,
             FontSize = UiScale.Fs(11),
             FontWeight = FontWeight.SemiBold,
+            MinHeight = 48,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Padding = new Thickness(10, 4),
             CornerRadius = new CornerRadius(GetRadius("RadiusSm")),
             BorderThickness = new Thickness(1),

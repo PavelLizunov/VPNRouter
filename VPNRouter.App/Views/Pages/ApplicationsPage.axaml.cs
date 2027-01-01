@@ -119,6 +119,14 @@ public partial class ApplicationsPage : UserControl
         _subscribedVm is { IsSplitTunnel: true, IsApplying: false, SelectedActiveAppGroup: not null } &&
         this.IsAttachedToVisualTree() && IsEffectivelyVisible;
 
+    private void OnCategoryKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || !NewCategoryButton.IsEffectivelyEnabled ||
+            _subscribedVm is not { } vm || !vm.AddCategoryCommand.CanExecute(null)) return;
+        e.Handled = true;
+        vm.AddCategoryCommand.Execute(null);
+    }
+
     private void OnAppInputKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter || !AddCustomAppButton.IsEffectivelyEnabled) return;

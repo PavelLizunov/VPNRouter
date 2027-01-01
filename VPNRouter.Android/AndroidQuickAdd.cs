@@ -58,7 +58,8 @@ internal sealed record AndroidQuickAdd(string? Url, VlessServerEntry[] Rows)
         {
             if (feeds.Find(feed => feed.Url == Url) is { } existing)
                 return existing.Enabled ? Error.Duplicate : Error.Disabled;
-            added = new SubscriptionEntry { Name = $"Sub {feeds.Count + 1}", Url = Url };
+            if (AndroidSubscriptionRefresh.SubscriptionHost(Url) is not { } host) return Error.Invalid;
+            added = new SubscriptionEntry { Name = host, Url = Url };
             feeds.Add(added);
             return null;
         }

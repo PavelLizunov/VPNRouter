@@ -474,6 +474,13 @@ public final class AndroidTunnelLifecycleTest {
                 "method.Invoke(null, this, prompt);");
         requireOrdered(Files.readString(root.resolve("VPNRouter.Android/QrScanLauncher.java")),
                 "launch(Activity activity, String prompt)", "integrator.setPrompt(prompt);", "integrator.initiateScan();");
+        requireOrdered(Files.readString(root.resolve("VPNRouter.Android/Resources/layout/zxing_barcode_scanner.xml")),
+                "zxing_barcode_surface", "zxing_viewfinder_view", "fitsSystemWindows=\"true\"",
+                "zxing_status_view", "layout_marginBottom=", "android:textColor=");
+        requireOrdered(subscriptions, "private void DiscardSubscriptionDraft(", "if (!draft.Changed) Close();",
+                "CoreStrings.AndroidDraftDiscardBody, CoreStrings.AndroidDiscardEdits, Close);");
+        requireOrdered(picker, "private void OnSrvRemoveClicked()", "IsManualServerList(sub) ? Strings.AndroidRemoveManualRow",
+                "Strings.AndroidRemoveRowWarning", "ConfirmProfileChange(");
         require(!scanForm.contains("ReserveConnectCommand(") && !scanForm.contains("ApplyScannedTextAsync(")
                 && !scanForm.contains("RequestConnect(") && !scanForm.contains("SaveSubscriptionEdits("),
                 "A scan on the subscription form only fills the field");
@@ -564,7 +571,8 @@ public final class AndroidTunnelLifecycleTest {
                 "AndroidStorage.GetPerAppPackages()", "Strings.PerAppPolicySummary(active, savedMode, packages)",
                 "AppListLoader.FindSharedUidPackages(_appPickerMode,",
                 "_appPickerModeHint.Text =", "PerAppFilterMode.IsSplit(savedMode)",
-                "_homeRoutingSummary!.Text = policy;", "_homeRoutingSummary.IsVisible = active is not null;");
+                "_homeRoutingSummary!.Text = policy;", "_homeRoutingSummary.IsVisible = AndroidSimpleHomeState.ShowRoutingSummary(",
+                "active is not null, savedMode, packages.Count, strict)");
         require(!summary.contains("AndroidStorage.SetPerApp"), "rendering Home must not change the saved app filter");
 
         String advanced = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.AdvancedShell.cs"));

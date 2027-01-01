@@ -825,6 +825,21 @@ public class AndroidSubscriptionRefreshTests
     }
 
     [Fact]
+    public void QuickAddGeneratedNameUsesOnlyTheHostAndFollowsProviderChanges()
+    {
+        var feeds = new List<SubscriptionEntry>();
+        var item = new AndroidQuickAdd("https://fixture.invalid/path?example=abc", []);
+        Assert.Null(item.AddTo(feeds, out var saved));
+        Assert.NotNull(saved);
+        Assert.Equal("fixture.invalid", saved.Name);
+        var draft = new AndroidSubscriptionEditor(saved, "before") { Url = "https://next.invalid/new" };
+        Assert.Null(draft.Save(feeds, "before"));
+        Assert.Equal("next.invalid", saved.Name);
+        Assert.Equal(AndroidQuickAdd.Error.Invalid, new AndroidQuickAdd("not a url", []).AddTo(feeds, out _));
+        Assert.Single(feeds);
+    }
+
+    [Fact]
     public void QuickAddPreservesActiveChoiceAndKeepsSameNameExitsDistinct()
     {
         using var prefs = new PreferenceFile(new());

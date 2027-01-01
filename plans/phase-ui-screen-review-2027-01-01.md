@@ -238,3 +238,90 @@ no competing jobs. All 2196 runnable focused cases passed again, with the
 same one macOS skip and 306 frames. The page interaction now checks new and
 repeat additions from the preset at both sizes, including English at the small
 size. Only this evidence and the ledger were changed after that snapshot.
+
+## Device and hosted layout follow-up
+
+The 19 hosted checks for 4ac92f7e passed. The Linux desktop pages and an
+API 36 lab install of the x86_64 test APK exposed further interaction and
+layout defects. The Android worker used a 1080 x 2400 display at 2.625
+density, an English system and both app languages. Its camera is simulated.
+Use synthetic profiles, a reserved invalid host and the Android cancellation
+path. No live tunnel, diagnostics recipient, data sharing or external offer.
+
+- Keep the working tunnel action and expose a retry when a switch fails.
+  Correct the fixture independently. Verify both engine outcomes and avoid
+  copying exception messages to the status bar, including on an initial
+  start when stopping the owned tunnel has not been confirmed.
+- Exercise empty, duplicate, reserved, localized and valid category input.
+  Inspect Linux and macOS at both sizes. Preserve details and error recovery.
+  Reject the profile delimiter. Exercise a refused save and a late replacement
+  of the name before publication. Keep the lists and pending edits unchanged.
+- Put the scanner prompt above the navigation area. Check cancel after
+  denial, one-time permission, manual input and a saved draft. Keep separate
+  names for discarding provider edits and returning to the editor. Distinguish
+  a manual deletion from a refreshable server and a rejected VPN permission
+  from a retained session.
+- Inspect menu and DNS target sizes, routing choices, independent category
+  membership, similar server names, the action area, public stepper controls,
+  large text and persistent tab access. Recheck the focused test set, Android
+  reference flavors, Java contracts, CI and a follow-up lab APK. Keep images
+  private. Restore font size and avoid changing published artifacts.
+
+### Results before the next hosted run
+
+The previous hosted head 4ac92f7e passed 19/19 checks with no unresolved
+threads. Its isolated Linux and Windows captures were checked at original
+dimensions. The debug APK from its merge tree was verified separately and
+installed only on the dedicated emulator. This is not a release signature
+or an installation on a personal device. A denied camera request, a subsequent
+one-time grant and a cancelled scan left the old error behind. The prompt
+itself was at y=2349..2400 underneath gesture navigation. Both decisions in
+the discard dialog read Cancel. Both were exercised with a synthetic
+subscription. The first lost the edit, the second retained it. The saved
+subscription survived. Large text hid a destination. DNS items measured about
+29 dp. Also exercised provider failure, empty search, multi-row manual
+import, JSON draft recovery, category membership, device settings, cancelled
+VPN permission, and safe dismissal of removal, reports and export. Returned
+the system font to its original setting.
+
+The changes keep errors next to the input, reserve separate space for
+general feedback, clarify discard and restore semantics, and use the Android
+insets around the library prompt. Active routing stays visible when saved
+settings differ. A missing app selection has one next step. Long names keep
+both ends. The footer now reflects whether an owned tunnel remains after
+failure. The contradictory green dot and idle message in the hosted settings
+fixture was an independent test setup issue. Tests now also exercise an
+engine failure with and without a running process. Desktop group creation
+persists one isolated change or leaves the editor and both lists intact.
+
+All admitted Mac runs below used 10 logical CPUs, macOS SDK 26.5, .NET
+10.0.404, 1132.06 MiB swap used and 915.94 MiB free, with no competing job.
+Two further probes found an active dotnet process and did not run work.
+
+| Check and snapshot | Load 1/5/15 | Free memory | Free disk MiB |
+| --- | --- | --- | --- |
+| Reference d2138905a5 | 1.81/1.91/1.95 | 61% | 21640 |
+| Android tests dc6f6fbce7 | 2.24/2.10/2.02 | 61% | 21655 |
+| Release tests e9d086fdb6 | 1.29/1.79/1.94 | 60% | 21646 |
+| Reference e9d086fdb6 | 1.23/1.72/1.89 | 59% | 21650 |
+| Java e9d086fdb6 | 1.50/1.75/1.88 | 59% | 21649 |
+| Java 149fd9871a | 1.33/1.66/1.84 | 59% | 21647 |
+| Release tests 149fd9871a | 1.28/1.64/1.83 | 58% | 21647 |
+| Reference 149fd9871a | 1.87/1.71/1.83 | 59% | 21644 |
+
+The first Android set passed 249 cases. The wider set passed 2203 with
+one platform skip. Java caught an old assertion that a saved split rule
+must never be shown while disconnected. Kept the active policy requirement,
+updated the wiring assertion and added six behavioral cases covering
+changes to the next connection, with and without an active policy.
+
+On snapshot `149fd9871af95ffb60be6be0c0b2cbe44c8d2698`, tree
+`10978ce8173ade6f0c20e39920bef29c61c57d16`, the Release run passed
+2209 cases, failed none and produced 309 desktop frames. The same macOS
+temporary-path condition skipped one case. Both JDK 17.0.15 harnesses
+passed. Both Android source flavors passed the reference build with the
+SDK-style implicit imports. The reference build still has the platform
+metadata limitation described above. Only this record and the ledger
+differ from the snapshot. Repeat CI, hosted frame inspection and the
+Android emulator test against the pushed revision. The PR records those
+results. No independent review, merge, distribution or release is implied.

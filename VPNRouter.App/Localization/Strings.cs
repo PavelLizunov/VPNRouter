@@ -1230,4 +1230,17 @@ public static class Strings
 
     public static string ExitUnverifiedShort => global::VPNRouter.Core.Localization.Strings.ExitUnverifiedShort;
     public static string ReportsUnavailable => global::VPNRouter.Core.Localization.Strings.ReportsUnavailable;
+
+    public static string CreateCategory => global::VPNRouter.Core.Localization.Strings.CreateCategory;
+    public static string CreateCategoryLabel => global::VPNRouter.Core.Localization.Strings.CreateCategoryLabel;
+
+    public static string CategoryBadCharacters => global::VPNRouter.Core.Localization.Strings.CategoryBadCharacters;
+    public static string CategoryAlreadyExists => global::VPNRouter.Core.Localization.Strings.CategoryAlreadyExists;
+    public static string CategoryWriteFailed => global::VPNRouter.Core.Localization.Strings.CategoryWriteFailed;
+    public static string CategoryReadOnly => global::VPNRouter.Core.Localization.Strings.CategoryReadOnly;
+    public static string SourceListWriteShort => global::VPNRouter.Core.Localization.Strings.SourceListWriteShort;
+    public static string SourceListChangedShort => global::VPNRouter.Core.Localization.Strings.SourceListChangedShort;
+    public static string SourceListReadOnlyShort => global::VPNRouter.Core.Localization.Strings.SourceListReadOnlyShort;
+    public static string SwitchKeptPrevious => global::VPNRouter.Core.Localization.Strings.SwitchKeptPrevious;
+    public static string SwitchFailedOff => global::VPNRouter.Core.Localization.Strings.SwitchFailedOff;
 }

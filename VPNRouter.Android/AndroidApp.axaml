@@ -13,6 +13,10 @@
     </Application.Resources>
 
     <Application.Styles>
+        <Style Selector="ListBox.app-picker ListBoxItem">
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        </Style>
         <Style Selector="RadioButton.home-segment">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>

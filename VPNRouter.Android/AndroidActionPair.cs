@@ -26,7 +26,7 @@ internal static class AndroidActionLayout
     {
         title.TextWrapping = hint.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
         toggle.Content = new StackPanel { Spacing = 2, Children = { title, hint } };
-        toggle.MinHeight = 48;
+        AlignToggle(toggle);
         toggle.HorizontalAlignment = HorizontalAlignment.Stretch;
         toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         toggle.VerticalContentAlignment = VerticalAlignment.Center;
@@ -38,6 +38,31 @@ internal static class AndroidActionLayout
         return toggle;
     }
 
+    // Fluent positions the indicator in its own top-aligned row. Give it
+    // the same first line box as the touch target, even on a short label.
+    internal static void AlignToggle(ToggleButton toggle)
+    {
+        toggle.Resources[toggle is Avalonia.Controls.RadioButton ? "RadioButtonMinHeight" : "CheckBoxMinHeight"] = 48d;
+        toggle.MinHeight = Math.Max(48, toggle.MinHeight);
+        toggle.VerticalContentAlignment = VerticalAlignment.Center;
+    }
+
+    internal static WrapPanel SubTabs(params Control[] buttons)
+    {
+        var tabs = new VPNRouter.App.Controls.TabRows { ItemSpacing = 6, LineSpacing = 4, Margin = new Thickness(8, 4) };
+        foreach (var button in buttons)
+        {
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            if (button is ContentControl content)
+            {
+                content.HorizontalContentAlignment = HorizontalAlignment.Center;
+                content.VerticalContentAlignment = VerticalAlignment.Center;
+            }
+            tabs.Children.Add(button);
+        }
+        return tabs;
+    }
+
     internal static WrapPanel Wrap(double gap, Thickness margin, params Control[] actions)
     {
         var panel = new WrapPanel { ItemSpacing = gap, LineSpacing = gap, Margin = margin };
@@ -45,15 +70,26 @@ internal static class AndroidActionLayout
         return panel;
     }
 
-    // Equal targets when they fit. Measure the entire label before allowing horizontal overflow.
-    internal static ScrollViewer TabStrip(UniformGrid tabs) => new()
+    // Let portrait navigation wrap all five destinations. In a short landscape
+    // window, preserve a single scrollable row and reveal the current tab.
+    internal static ScrollViewer TabStrip(Panel tabs, bool compact = true)
     {
-        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        HorizontalContentAlignment = HorizontalAlignment.Stretch,
-        IsScrollChainingEnabled = false,
-        Content = tabs,
-    };
+        var strip = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            IsScrollChainingEnabled = false,
+            Content = tabs,
+        };
+        SetCompactNavigation(strip, compact);
+        return strip;
+    }
+
+    internal static void SetCompactNavigation(ScrollViewer strip, bool compact)
+    {
+        strip.HorizontalScrollBarVisibility = compact ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        if (!compact) strip.Offset = default;
+    }
 
     internal static Grid SubscriptionRow(Control enabled, Control source, Control edit, Control refresh, Control remove)
     {

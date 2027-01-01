@@ -339,4 +339,7 @@ public partial class MainWindowViewModel
 
     public string L_ManualInputLabel => Strings.ManualInputLabel;
     public string L_ServerProtocolsHelp => Strings.ServerProtocolsHelp;
+
+    public string L_CreateCategory => Strings.CreateCategory;
+    public string L_CreateCategoryLabel => Strings.CreateCategoryLabel;
 }

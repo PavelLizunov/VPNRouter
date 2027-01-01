@@ -96,6 +96,8 @@ public partial class AndroidApp
             Content = label,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            MinHeight = 48,
             Padding = new Thickness(0, 6),
             FontSize = UiScale.Fs(12),
             BorderThickness = new Thickness(1),
@@ -218,6 +220,10 @@ public partial class AndroidApp
     private void PrepareKebabMenu(Control? target)
     {
         if (_kebabPopup is null) return;
+        if (_menuResetSettingsItem != null)
+            _menuResetSettingsItem.IsVisible = _inputCard?.IsVisible != true || _cachedServers.Count > 0 ||
+                _homeSources is { HasRetiredSelection: true } or { EmptyCustomProfile: true } ||
+                !string.IsNullOrEmpty(AndroidStorage.GetCustomConfigJson());
         _kebabPopup.PrepareFor(target);
         if (_kebabPopup.Child is Border panel && _pageRoot is { Bounds.Height: > 0 })
         {

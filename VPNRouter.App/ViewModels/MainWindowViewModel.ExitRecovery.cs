@@ -20,6 +20,13 @@ public partial class MainWindowViewModel
 
     public string ExitRecoveryText => string.Format(Strings.ExitCheckUnverified, _exitCheckedAt.ToLocalTime());
     public string FooterStatus => ShowExitRecovery ? Strings.ExitUnverifiedShort : StatusText;
+    public string FooterSummary => FooterStatus switch
+    {
+        var s when s == Strings.SourceListWriteFailed => Strings.SourceListWriteShort,
+        var s when s == Strings.SourceListReadOnly => Strings.SourceListReadOnlyShort,
+        var s when s == Strings.SourceListChanged => Strings.SourceListChangedShort,
+        var s => s,
+    };
     public string FooterConnectionText => ShowExitRecovery ? Strings.StopVPN : ConnectButtonText;
     public string ExitRetryLabel => RetryExitCheckCommand.IsRunning ? Strings.Checking : Strings.ExitCheckRetry;
     public string ExitPickerLabel => Strings.ExitChooseServer;
@@ -141,6 +148,7 @@ public partial class MainWindowViewModel
         OnPropertyChanged(nameof(SimpleStatusIsOff));
         OnPropertyChanged(nameof(VpnBadgeTooltip));
         OnPropertyChanged(nameof(FooterStatus));
+        OnPropertyChanged(nameof(FooterSummary));
         OnPropertyChanged(nameof(FooterConnectionText));
         // The title itself triggers a refresh of the home projections.
         if (updateTitle) OnPropertyChanged(nameof(SimpleStatusTitle));

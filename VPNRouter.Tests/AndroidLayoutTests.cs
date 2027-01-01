@@ -100,6 +100,63 @@ public sealed class AndroidLayoutTests
     }
 
     [AvaloniaFact]
+    public void PortraitNavigationWrapsAllFiveDestinationsThenFitsOneRowAfterResize()
+    {
+        var tabs = new App.Controls.TabRows { LineSpacing = 4 };
+        foreach (var label in new[] { "Серверы", "Подписка", "Настройки", "Приложения", "Публичные" })
+            tabs.Children.Add(new Button
+            {
+                Content = label, FontSize = 17, MinHeight = 48, MinWidth = 94,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            });
+        var viewer = AndroidActionLayout.TabStrip(tabs, compact: false);
+        var window = new Window { Width = 400, Height = 300, Content = viewer };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(tabs.Children[4].Bounds.Y > tabs.Children[0].Bounds.Y);
+            Assert.True(viewer.Extent.Width <= viewer.Viewport.Width + 1);
+            Assert.All(tabs.Children, button =>
+            {
+                Assert.True(button.Bounds.Right <= viewer.Viewport.Width + 1);
+                Assert.True(button.Bounds.Height >= 48);
+            });
+            AndroidActionLayout.SetCompactNavigation(viewer, true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(viewer.Extent.Width > viewer.Viewport.Width);
+            tabs.Children[4].BringIntoView();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(viewer.Offset.X > 0);
+            AndroidActionLayout.SetCompactNavigation(viewer, false);
+            window.Width = 750;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, viewer.Offset.X);
+            Assert.All(tabs.Children, button => Assert.Equal(0, button.Bounds.Y));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void RelatedSubTabsFillTheirRowAndCenterBothLabels()
+    {
+        var first = new Button { Content = "Search", MinHeight = 48 };
+        var second = new Button { Content = "Saved", MinHeight = 48 };
+        var tabs = AndroidActionLayout.SubTabs(first, second);
+        var window = new Window { Width = 400, Height = 160, Content = tabs };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(first.Bounds.Width, second.Bounds.Width);
+            Assert.Equal(tabs.Bounds.Width, second.Bounds.Right);
+            Assert.Equal(Avalonia.Layout.VerticalAlignment.Center, first.VerticalContentAlignment);
+            Assert.Equal(Avalonia.Layout.HorizontalAlignment.Center, second.HorizontalContentAlignment);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public void DnsBackClosesOnlyTheListWithoutWritingASelection()
     {
         var choice = new AndroidBackComboBox { ItemsSource = new[] { "A", "B", "C" }, SelectedIndex = 1 };
@@ -113,6 +170,12 @@ public sealed class AndroidLayoutTests
             Assert.True(choice.Focus());
             choice.IsDropDownOpen = true;
             Dispatcher.UIThread.RunJobs();
+            for (var index = 0; index < 3; index++)
+            {
+                var row = Assert.IsType<ComboBoxItem>(choice.ContainerFromIndex(index));
+                Assert.True(row.Bounds.Height >= 48);
+                Assert.Equal(Avalonia.Layout.VerticalAlignment.Center, row.VerticalContentAlignment);
+            }
             // The logical key-down must leave Back for the activity on release.
             window.KeyPress(Key.Escape, RawInputModifiers.None, default, null);
             window.KeyRelease(Key.Escape, RawInputModifiers.None, default, null);

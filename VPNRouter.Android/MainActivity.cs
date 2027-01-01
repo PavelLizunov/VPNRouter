@@ -839,7 +839,9 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             if ((previousActive || consentCancelled) && context is not null && ReadTunnelEvent() == owner)
             {
                 var notice = consentCancelled ? Core.Localization.Strings.AndroidVpnPermissionKept : message;
-                global::Android.Widget.Toast.MakeText(context, notice + " " + Localization.PreviousTunnelActive,
+                var summary = consentCancelled ? Localization.PreviousTunnelActive + " " + notice :
+                    notice + " " + Localization.PreviousTunnelActive;
+                global::Android.Widget.Toast.MakeText(context, summary,
                     global::Android.Widget.ToastLength.Long)?.Show();
             }
             return;

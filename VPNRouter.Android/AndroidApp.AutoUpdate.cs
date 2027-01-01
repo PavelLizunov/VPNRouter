@@ -192,7 +192,9 @@ public partial class AndroidApp
         var message = latest.Failed ? Localization.CheckFailed :
             latest.Version is { Length: > 0 } version ? string.Format(Strings.AndroidUpdateAvailableHere, version)
             : Localization.UpdateCheckUpToDate;
-        _settingsUpdateResult.Text = $"{latest.At.ToLocalTime():g} · {message}";
+        var time = latest.At.ToLocalTime().ToString(Localization.Ru ? "dd.MM.yyyy HH:mm" : "yyyy-MM-dd HH:mm",
+            System.Globalization.CultureInfo.InvariantCulture);
+        _settingsUpdateResult.Text = $"{time} · {message}";
     }
 
     private bool IsCurrentUpdateOffer(AndroidUpdateSession.Offer offer)

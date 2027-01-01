@@ -53,6 +53,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FooterStatus))]
+    [NotifyPropertyChangedFor(nameof(FooterSummary))]
     private string _statusText = Strings.NotConnected;
 
     [ObservableProperty]

@@ -132,7 +132,7 @@ public partial class AndroidApp
         };
         _srvSubTabCustomJsonBtn.Click += (_, _) => SetServersSubTab("custom");
 
-        return AndroidActionLayout.Wrap(4, new Thickness(6, 4), _srvSubTabServersBtn, _srvSubTabCustomJsonBtn);
+        return AndroidActionLayout.SubTabs(_srvSubTabServersBtn, _srvSubTabCustomJsonBtn);
     }
 
     private DockPanel BuildServersListSubPanel()
@@ -651,8 +651,9 @@ public partial class AndroidApp
         var position = sub.Servers.IndexOf(row) + 1;
         var endpoint = row.Port > 0 ? $"{row.Server}:{row.Port}" : row.Server;
         var key = AndroidSubscriptionRefresh.RowIdentity(row);
+        var warning = IsManualServerList(sub) ? Strings.AndroidRemoveManualRow : Strings.AndroidRemoveRowWarning;
         MainActivity.Instance?.ConfirmProfileChange(Strings.AndroidConfirmRemoveRow,
-            $"{SubscriptionDisplayName(sub)}\n{label} · {endpoint}\n\n{Strings.AndroidRemoveRowWarning}",
+            $"{SubscriptionDisplayName(sub)}\n{label} · {endpoint}\n\n{warning}",
             Localization.CustomRulesDelete, () =>
             {
                 if (_srvCurrentSub?.Id != sub.Id || _srvCurrentSub.Url != sub.Url ||
@@ -903,7 +904,7 @@ public partial class AndroidApp
             FontSize = UiScale.Fs(11),
             FontWeight = isActive ? FontWeight.Bold : FontWeight.SemiBold,
             Foreground = isActive ? GetBrush("AccentFgBrush") : GetBrush("TextPrimaryBrush"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextTrimming = TextTrimming.PrefixCharacterEllipsis,
         };
         var metaParts = new List<string>();
         if (!string.IsNullOrWhiteSpace(srv.Server))
