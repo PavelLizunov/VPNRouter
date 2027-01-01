@@ -652,6 +652,9 @@ public static partial class Strings
     internal static string AndroidCategoryMembers => Ru
         ? "Состав категории"
         : "Category members";
+    internal static string AndroidMemberCount => Ru
+        ? "В категории: {0}"
+        : "In category: {0}";
     internal static string AndroidEditCategoryMembers => Ru
         ? "Отметьте приложения для этой категории. Их маршруты останутся прежними."
         : "Check the apps to group here. Their routing will stay the same.";
@@ -725,6 +728,9 @@ public static partial class Strings
     internal static string AndroidSettingsApplying => Ru
         ? "Переподключение…"
         : "Reconnecting…";
+    internal static string AndroidSettingsApplied => Ru
+        ? "VPN переподключён с новыми настройками."
+        : "VPN reconnected with the new settings.";
     internal static string AndroidSettingsNextStart => Ru
         ? "Сохранено до следующего подключения"
         : "Saved for the next connection";

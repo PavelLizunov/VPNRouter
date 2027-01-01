@@ -2,12 +2,33 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ToggleButton = Avalonia.Controls.Primitives.ToggleButton;
 
 namespace VPNRouter.Android;
 
 internal static class AndroidActionLayout
 {
+    // Measure after expansion. Include the action following the message,
+    // but on a short screen always start with the reason for the change.
+    // A dismissed or replaced form must not scroll the next page.
+    internal static void RevealChange(Control first, Control? last = null)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!first.IsEffectivelyVisible || !first.IsAttachedToVisualTree()) return;
+            var height = first.Bounds.Height;
+            if (last is { IsEffectivelyVisible: true } &&
+                last.TranslatePoint(new Point(0, last.Bounds.Height), first) is { } end)
+                height = Math.Max(height, end.Y);
+            foreach (var parent in first.GetVisualAncestors())
+                if (parent is ScrollViewer { Viewport.Height: > 0 } scroller)
+                    height = Math.Min(height, scroller.Viewport.Height);
+            first.BringIntoView(new Rect(0, 0, first.Bounds.Width, height));
+        }, DispatcherPriority.Background);
+    }
+
     // Keep unsent text (including a deliberate empty edit) only for the same document.
     // No disk or clipboard copy. A replacement must wait for the new selection to be loaded.
     internal static bool RestoreEditor(TextBox? previous, TextBox? next, bool sameSource)

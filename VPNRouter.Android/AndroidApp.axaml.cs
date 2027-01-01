@@ -118,7 +118,6 @@ public partial class AndroidApp : Avalonia.Application
     private TextBlock? _menuSectionTroubleshooting;
     private TextBlock? _menuSectionAbout;
     private TextBlock? _menuFeedback;
-    private Grid? _menuFeedbackFloating;
 
     private Thickness _currentSafeArea;
     private ScrollViewer? _mainScroller;
@@ -175,6 +174,7 @@ public partial class AndroidApp : Avalonia.Application
 
     private readonly AndroidSettingsApply _settingsApply = new();
     private string? _lastInputCommand;
+    private Border? _settingsFooter;
     private Border? _settingsAutoSavedBadge;
     private TextBlock? _settingsSavedText;
     private IconView? _settingsAutoSavedCheck;
@@ -388,8 +388,8 @@ public partial class AndroidApp : Avalonia.Application
             _updateBanner.IsVisible = !_imeVisible && _updates.PendingOffer is not null;
 #endif
 
-        if (_menuFeedbackFloating is not null)
-            _menuFeedbackFloating.Margin = new Thickness(16, 0, 16, Math.Max(16.0, insets.Bottom + 16.0));
+        if (_menuFeedback is not null)
+            _menuFeedback.Margin = new Thickness(16 + insets.Left, 0, 16 + insets.Right, insets.Bottom + 8);
 
         UpdateQualityReportsBannerVisibility();
         ApplyAdvancedShellSafeArea(insets);
@@ -547,25 +547,23 @@ public partial class AndroidApp : Avalonia.Application
         RefreshHomeStrings();
         RefreshQualityReportsStrings();
 
-        _menuFeedbackFloating = new Grid
-        {
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(16, 0, 16, 16),
-            IsHitTestVisible = false,
-            Children = { _menuFeedback },
-        };
-
         Grid.SetRow(_mainContentGrid, 1);
         _homeLayout = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,*"),
             Children = { _homeHeader, _mainContentGrid },
         };
+        // A multi-line result must not cover an action at the bottom of Home.
+        // Collapsing the text block returns the whole row to the active page.
+        Grid.SetRow(_menuFeedback, 1);
+        Grid.SetRowSpan(assistantOverlay, 2);
+        Grid.SetRowSpan(_qualityReportsOverlay, 2);
         _pageRoot = new Grid
         {
+            RowDefinitions = new RowDefinitions("*,Auto"),
             Children = { _homeLayout, _advShellOverlay, _logOverlay, _aboutOverlay,
                          _cfgExportOverlay, _cfgImportOverlay, _profilesOverlay, _quickAddOverlay,
-                         _menuFeedbackFloating, assistantOverlay, _qualityReportsOverlay }
+                         _menuFeedback, assistantOverlay, _qualityReportsOverlay }
         };
         _pageRoot.BindToken(Grid.BackgroundProperty, "SurfaceAppBrush");
         // Put the shared popup outside the Home scroller and both headers.

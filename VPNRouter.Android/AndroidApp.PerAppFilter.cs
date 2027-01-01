@@ -365,8 +365,9 @@ public partial class AndroidApp
     private void UpdateAppPickerCount()
     {
         if (_appPickerCount != null)
-            _appPickerCount.Text = string.Format(Localization.PerAppCount, _changingMembership
-                ? ActiveUserCategory()?.Apps?.Count ?? 0 : _appPickerSelected.Count);
+            _appPickerCount.Text = _changingMembership
+                ? string.Format(Strings.AndroidMemberCount, ActiveUserCategory()?.Apps?.Count ?? 0)
+                : string.Format(Localization.PerAppCount, _appPickerSelected.Count);
     }
 
     private void RefreshPickerActions()

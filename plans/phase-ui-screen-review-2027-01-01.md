@@ -325,3 +325,52 @@ metadata limitation described above. Only this record and the ledger
 differ from the snapshot. Repeat CI, hosted frame inspection and the
 Android emulator test against the pushed revision. The PR records those
 results. No independent review, merge, distribution or release is implied.
+
+## Follow-up from the second emulator pass
+
+On 2c6fb1ad all 19 hosted checks passed. The Linux non-render run recorded
+6460 passes, 135 not executed and no failures. Inspected 306 Linux and five
+Windows fixture images by digest and dimensions, then checked category,
+footer and pending settings interactions. Both Linux sizes now preserve the
+built-in names and the create action. On Android 16 the QR prompt moved to
+y=2095..2253, the old camera denial cleared on cancel and invalid text was
+retained on return from scanning. All three DNS rows and the four menu
+options measured 126 px (48 dp). Checked the saved DNS choice on return
+and restored it. All five destinations fit at the largest font. The selected
+manual row kept its distinguishing suffix, Cancel returned to the invalid
+draft and Discard removed just the edit. The cancelled VPN permission
+showed the full retry prompt. Restored system text size.
+
+The second pass exposed the remaining counter, picker, disclosure, action
+visibility, saved-state and notice issues in the ledger. Test the selection
+and submission guards before a new device pass. Exercise keyboard and
+scrolling boundaries, one versus multiple targets and failure recovery.
+Never enable report sharing or grant VPN consent as part of this test.
+
+### Source verification
+
+The updated Android UI labels category membership, keeps distinguishing
+server suffixes, omits redundant batch operations and preserves in-flight
+cancellation. At rest the settings page has no success badge. A reconnect
+message requires successful completion for the same command and a new
+session. Home allocates a separate row for its result. An explicit disclosure
+or failed submission reveals the sample or error and its following action
+after measurement. This does not move keyboard focus or change consent.
+
+Snapshot `9a41267c59e946033e75a3f33abec8e4e276e79b`, tree
+`602879b16ad8fff942ece7a916f3825dd00f043b`, ran on mac-worker with 10
+logical CPUs, no competing jobs, swap 1132.06/915.94 MiB used/free, macOS
+SDK 26.5 and .NET 10.0.404. Preflight load, free memory and free disk:
+
+- Release tests 1.56/1.59/1.68, 54 percent, 20930 MiB.
+- Java harnesses 2.47/2.06/1.85, 55 percent, 20866 MiB.
+- Android reference builds 2.35/2.04/1.85, 54 percent, 20865 MiB.
+
+2213 targeted cases passed with the same single macOS skip and 309 desktop
+frames. The new cases check short viewports, an already dismissed expansion,
+and the exact set of refreshable sources. Both lifecycle harnesses passed
+with JDK 17.0.15. Both reference flavors compiled with the limitations
+above. Only the ledger and this record follow the tested tree. Repeat the
+hosted gates and check the new Android package on the same isolated
+emulator. Keep results and limitations in the PR. No change to release
+files, installation policy or production data.

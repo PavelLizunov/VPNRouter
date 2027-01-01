@@ -211,23 +211,22 @@ public partial class AndroidApp
         _settingsAutoSavedCheck = checkGlyph;
         var badgeText = _settingsSavedText = new TextBlock
         {
-            Text = Localization.SettingsAutosaved,
+            Text = string.Empty,
             FontSize = UiScale.Fs(10),
             FontWeight = FontWeight.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
-            Foreground = GetBrush("SuccessFgBrush"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            Foreground = GetBrush("TextSecondaryBrush"),
+            TextWrapping = TextWrapping.Wrap,
         };
+        Avalonia.Automation.AutomationProperties.SetLiveSetting(badgeText, Avalonia.Automation.AutomationLiveSetting.Polite);
+        var result = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 5 };
+        Grid.SetColumn(badgeText, 1);
+        result.Children.Add(checkGlyph);
+        result.Children.Add(badgeText);
         _settingsAutoSavedBadge = new Border
         {
-            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
-            Child = new StackPanel
-            {
-                Orientation = Avalonia.Layout.Orientation.Horizontal,
-                Spacing = 5,
-                Children = { checkGlyph, badgeText },
-            },
+            Child = result,
         };
 
         _settingsApplyButton = new Avalonia.Controls.Button
@@ -256,14 +255,17 @@ public partial class AndroidApp
         grid.Children.Add(_settingsAutoSavedBadge);
         grid.Children.Add(_settingsApplyButton);
 
-        return new Border
+        _settingsFooter = new Border
         {
+            IsVisible = false,
             Padding = new Thickness(14, 7, 14, 8),
             BorderThickness = new Thickness(0, 1, 0, 0),
             BorderBrush = GetBrush("BorderDefaultBrush"),
             Background = GetBrush("SurfaceSunkenBrush"),
             Child = grid,
         };
+        UpdateSettingsFooterVisibility();
+        return _settingsFooter;
     }
 
     private Control BuildSettingsRoutingSection()

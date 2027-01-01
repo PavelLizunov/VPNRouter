@@ -320,7 +320,12 @@ public partial class AndroidApp
         _reportsExampleToggle = HomeButton(toggleGrid);
         _reportsExampleToggle.Padding = new Thickness(0, 2);
         _reportsExampleToggle.MinHeight = 48;
-        _reportsExampleToggle.Click += (_, _) => SetQualityReportsExampleExpanded(!_reportsExampleExpanded);
+        _reportsExampleToggle.Click += (_, _) =>
+        {
+            SetQualityReportsExampleExpanded(!_reportsExampleExpanded);
+            if (_reportsExampleExpanded && _reportsExamplePanel != null)
+                AndroidActionLayout.RevealChange(_reportsExamplePanel);
+        };
         AutomationProperties.SetAutomationId(_reportsExampleToggle, "ConnectionReports.ToggleExample");
 
         _reportsExampleLabel = new TextBlock

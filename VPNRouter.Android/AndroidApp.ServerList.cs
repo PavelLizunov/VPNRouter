@@ -799,7 +799,7 @@ public partial class AndroidApp
         if (_srvRemoveBtn != null) _srvRemoveBtn.IsVisible = selected != null;
         if (_srvTestAllBtn != null)
         {
-            _srvTestAllBtn.IsVisible = servers.Count > 0 || _srvTestAllCts != null;
+            _srvTestAllBtn.IsVisible = servers.Count > 1 || _srvTestAllCts != null;
             _srvTestAllBtn.IsEnabled = _srvTestAllCts != null || _srvTestingKeys.Count == 0;
         }
         if (source == null || servers.Count == 0)
@@ -1177,7 +1177,7 @@ public partial class AndroidApp
 
         if (_srvTestingKeys.Count != 0) return;
         var servers = _srvCurrentSub?.Servers?.Where(row => !AndroidSubscriptionRefresh.IsRetiredRow(row)).ToList() ?? [];
-        if (servers.Count == 0) return;
+        if (servers.Count < 2) return;
         _srvTestAllCts = new CancellationTokenSource();
         var ct = _srvTestAllCts.Token;
 

@@ -143,7 +143,8 @@ public partial class AndroidApp
         PaintCurrentTunnelState(owner, () =>
         {
             if (MainActivity.IsPreparing(owner)) return;
-            _settingsApply.Complete(owner, connected);
+            if (_settingsApply.Complete(owner, connected) && _settingsApply.Saved)
+                ShowMenuFeedback(Strings.AndroidSettingsApplied);
             UpdateSettingsFooterVisibility();
             UpdateConnectionState(connected, owner);
         });

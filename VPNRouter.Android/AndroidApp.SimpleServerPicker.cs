@@ -34,6 +34,7 @@ public partial class AndroidApp
     private StackPanel BuildHomeServerPicker()
     {
         _homePickerSelection = PickerText(string.Empty, 9, "TextSecondaryBrush", strong: true);
+        _homePickerSelection.TextTrimming = TextTrimming.PrefixCharacterEllipsis;
         _homeSearchToggleLabel = IconText(UiIcons.Search, string.Empty, 14);
         _homeSearchToggleLabel.TextBlock.BindToken(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         _homeSearchToggleLabel.IconView.BindToken(IconView.ForegroundProperty, "TextSecondaryBrush");
@@ -128,7 +129,7 @@ public partial class AndroidApp
         _homePickerSelection!.IsVisible = !auto;
         _homePickerSelection.Text = selected is null ? string.Empty : AndroidStorage.GetAutoSelectBestServer()
             ? ServerDisplayName(selected)
-            : $"{ServerDisplayName(selected)} · {Strings.SmpPinnedServer}";
+            : $"{Strings.SmpPinnedServer} · {ServerDisplayName(selected)}";
         ToolTip.SetTip(_homePickerSelection, _homePickerSelection.Text);
         var empty = sources.Rows.Count == 0;
         _homePickerEmptyState!.IsVisible = empty && sources.HasOnlyHops;

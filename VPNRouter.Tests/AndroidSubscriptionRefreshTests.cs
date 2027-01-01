@@ -11,6 +11,21 @@ namespace VPNRouter.Tests;
 [Trait("Category", "Unit")]
 public class AndroidSubscriptionRefreshTests
 {
+    [Fact]
+    public void BatchRefreshDoesNotReuseAnEditedAddressOrRepeatTheOnlyRowAction()
+    {
+        var a = new SubscriptionEntry { Enabled = true, Url = "https://a.invalid/demo" };
+        var b = new SubscriptionEntry { Enabled = false, Url = "https://b.invalid/demo" };
+        var manual = new SubscriptionEntry { Enabled = true, Url = "", Name = "Manual" };
+        SubscriptionEntry[] feeds = [manual, a, b];
+        Assert.Empty(AndroidSubscriptionRefresh.BulkRefreshTargets(feeds, false));
+        b.Enabled = true;
+        Assert.Empty(AndroidSubscriptionRefresh.BulkRefreshTargets(feeds, true));
+        Assert.Equal(new[] { a, b }, AndroidSubscriptionRefresh.BulkRefreshTargets(feeds, false));
+        b.Url = " ";
+        Assert.Empty(AndroidSubscriptionRefresh.BulkRefreshTargets(feeds, false));
+    }
+
     private const string Feed = "https://fixture.invalid/feed";
     private const string ManualUri = "vless://00000000-0000-4000-8000-000000000001@manual.invalid:443?security=none#manual";
     private const string FreshUri = "vless://00000000-0000-4000-8000-000000000003@fresh.invalid:443?security=none#fresh";

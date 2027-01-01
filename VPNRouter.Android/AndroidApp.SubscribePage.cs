@@ -501,8 +501,9 @@ public partial class AndroidApp
         _subsAggServerList.SetRows(rows, selected, _homeSources?.AutoPickSelected == true);
         _subsAggEmptyHint.IsVisible = rows.Length == 0;
         if (_subsHeaders != null) _subsHeaders.IsVisible = rows.Length != 0;
-        bool canTest = rows.Length != 0 || _subsAggTestAllCts != null;
-        bool canRefresh = _subs.Any(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url));
+        bool canTest = rows.Length > 1 || _subsAggTestAllCts != null;
+        var refreshTargets = AndroidSubscriptionRefresh.BulkRefreshTargets(_subs, _editing != null);
+        bool canRefresh = refreshTargets.Length != 0;
         if (_subsProbeActions != null) _subsProbeActions.IsVisible = _subs.Count > 0 && (canTest || canRefresh);
         if (_subsAggTestAllBtn != null)
         {
@@ -512,7 +513,7 @@ public partial class AndroidApp
         if (_subsRefreshAllBtn != null)
         {
             _subsRefreshAllBtn.IsVisible = canRefresh;
-            _subsRefreshAllBtn.IsEnabled = !_subs.Any(s => s.Enabled && _refreshing.Contains(TokenFor(s)));
+            _subsRefreshAllBtn.IsEnabled = !refreshTargets.Any(s => _refreshing.Contains(TokenFor(s)));
         }
         if (rows.Length == 0)
         {
@@ -542,7 +543,7 @@ public partial class AndroidApp
         }
         if (_subsAggTestingKeys.Count != 0) return;
         var aggregated = AggregatedSubscriptionExits().Select(row => row.Row).ToList();
-        if (aggregated.Count == 0) return;
+        if (aggregated.Count < 2) return;
 
         _subsAggTestAllCts = new CancellationTokenSource();
         var ct = _subsAggTestAllCts.Token;
@@ -702,11 +703,11 @@ public partial class AndroidApp
         return error;
     }
 
-    private static void ShowSubscriptionError(TextBlock error, string message)
+    private static void ShowSubscriptionError(TextBlock error, string message, Control? action)
     {
         error.Text = message;
         error.IsVisible = true;
-        Dispatcher.UIThread.Post(() => error.BringIntoView(), DispatcherPriority.Background);
+        AndroidActionLayout.RevealChange(error, action);
     }
 
     private Control BuildSubCard(SubscriptionEntry sub, int position)
@@ -808,7 +809,7 @@ public partial class AndroidApp
         editBtn.Click += (s, e) => StartEditUrl(sub);
 
         var refreshBtn = StyledRowActionButton(UiIcons.RefreshCw, Localization.TipRefreshSubscription, sourceName);
-        refreshBtn.IsVisible = !IsManualServerList(sub);
+        refreshBtn.IsVisible = !IsManualServerList(sub) && _editing?.Matches(sub) != true;
         refreshBtn.IsEnabled = !_refreshing.Contains(TokenFor(sub));
         refreshBtn.Click += async (s, e) => await RefreshOneAsync(sub);
 
@@ -890,7 +891,7 @@ public partial class AndroidApp
                         AndroidSubscriptionEditor.Failure.Duplicate => CoreStrings.AndroidQuickAddDuplicate,
                         AndroidSubscriptionEditor.Failure.Disabled => CoreStrings.AndroidQuickAddDisabled,
                         _ => CoreStrings.AndroidProfileSaveFailed,
-                    });
+                    }, saveBtn);
                     return;
                 }
                 _editing = null;
@@ -1067,7 +1068,7 @@ public partial class AndroidApp
         var url = (_subsNewUrl.Text ?? string.Empty).Trim();
         if (!AndroidSubscriptionRefresh.IsSubscriptionUrl(url))
         {
-            if (_subsNewError != null) ShowSubscriptionError(_subsNewError, CoreStrings.AndroidInvalidSubscriptionUrl);
+            if (_subsNewError != null) ShowSubscriptionError(_subsNewError, CoreStrings.AndroidInvalidSubscriptionUrl, _subsAddBtn);
             return;
         }
 
@@ -1128,7 +1129,7 @@ public partial class AndroidApp
 
     private async Task<bool> RefreshOneAsync(SubscriptionEntry sub)
     {
-        if (sub is null || string.IsNullOrWhiteSpace(sub.Url)) return false;
+        if (sub is null || string.IsNullOrWhiteSpace(sub.Url) || _editing?.Matches(sub) == true) return false;
         ResetSubscriptionDraftsIfImported();
         var token = TokenFor(sub);
         if (!token.Present(_subs, _subscribeRevision) || !_refreshing.Add(token)) return false;
@@ -1147,7 +1148,7 @@ public partial class AndroidApp
 
     private async void OnSubsRefreshAllClicked(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        var enabled = _subs.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Url))
+        var enabled = AndroidSubscriptionRefresh.BulkRefreshTargets(_subs, _editing != null)
             .Select(s => (Source: s, Token: TokenFor(s))).ToList();
         if (enabled.Count == 0 || enabled.Any(row => _refreshing.Contains(row.Token))) return;
 

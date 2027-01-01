@@ -14,6 +14,45 @@ namespace VPNRouter.Tests;
 public sealed class AndroidLayoutTests
 {
     [AvaloniaTheory]
+    [InlineData(182, false)]
+    [InlineData(96, false)]
+    [InlineData(182, true)]
+    public void ExpandingFeedbackKeepsTheReasonAndReachableActionsInView(int height, bool dismissed)
+    {
+        var message = new Border { Height = 68, IsVisible = false };
+        var retry = new Button { Content = "Retry", Height = 48 };
+        var viewer = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Spacing = 6,
+                Children = { new Border { Height = 340 }, message, retry, new Border { Height = 128 } },
+            },
+        };
+        var window = new Window { Width = 328, Height = height, Content = viewer };
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            viewer.Offset = default;
+            message.IsVisible = true;
+            AndroidActionLayout.RevealChange(message, retry);
+            if (dismissed) message.IsVisible = false;
+            Dispatcher.UIThread.RunJobs();
+            if (dismissed)
+            {
+                Assert.Equal(0, viewer.Offset.Y);
+                return;
+            }
+            var top = message.TranslatePoint(default, viewer)!.Value.Y;
+            Assert.InRange(top, -1, viewer.Viewport.Height - message.Bounds.Height + 1);
+            if (height >= 128)
+                Assert.True(retry.TranslatePoint(default, viewer)!.Value.Y + retry.Bounds.Height <= viewer.Viewport.Height + 1);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaTheory]
     [InlineData(true, "new.example/1\nnew.example/2")]
     [InlineData(true, "")]
     [InlineData(false, "old.example")]

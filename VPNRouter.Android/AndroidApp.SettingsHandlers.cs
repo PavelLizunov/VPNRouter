@@ -214,6 +214,7 @@ public partial class AndroidApp
         {
             _settingsApply.SavedForNextStart();
             UpdateSettingsFooterVisibility();
+            ShowMenuFeedback(Strings.AndroidSettingsNextStart);
             return;
         }
 
@@ -234,20 +235,19 @@ public partial class AndroidApp
 
     private void UpdateSettingsFooterVisibility()
     {
+        if (_settingsFooter == null) return;
+        // A newly opened page has no save result to announce.
+        _settingsFooter.IsVisible = !_settingsApply.Saved;
+        if (!_settingsFooter.IsVisible) return;
         var live = AndroidStorage.HasConfirmedTunnel();
         var canApply = live && _settingsApply.CanApply;
         if (_settingsAutoSavedBadge is not null)
         {
-            var appears = !_settingsAutoSavedBadge.IsVisible && _settingsApply.Saved;
             _settingsAutoSavedBadge.IsVisible = !canApply;
             if (_settingsSavedText != null)
-                _settingsSavedText.Text = _settingsApply.Saved ? Localization.SettingsAutosaved :
-                    _settingsApply.CanApply ? Strings.AndroidSettingsNextStart : Strings.AndroidSettingsApplying;
+                _settingsSavedText.Text = _settingsApply.CanApply ? Strings.AndroidSettingsNextStart : Strings.AndroidSettingsApplying;
             if (_settingsAutoSavedCheck != null)
-            {
-                _settingsAutoSavedCheck.IsVisible = _settingsApply.Saved || _settingsApply.CanApply;
-                if (appears) _settingsAutoSavedCheck.PlayReveal();
-            }
+                _settingsAutoSavedCheck.IsVisible = _settingsApply.CanApply;
         }
         if (_settingsApplyButton is not null)
             _settingsApplyButton.IsVisible = canApply;
