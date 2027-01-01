@@ -62,7 +62,7 @@
                             </Grid>
                         </Button>
                         <Button Classes="hk-soft" Margin="0,10,0,0" HorizontalAlignment="Center"
-                                IsVisible="{Binding TgProxyEnabled}"
+                                IsVisible="{Binding CanReopenTgProxy}"
                                 Command="{Binding CopyTgProxyLinkCommand}"
                                 Content="{Binding L_TgProxyCopyLink}"
                                 AutomationProperties.Name="{Binding L_TgProxyCopyLink}"/>
@@ -80,7 +80,7 @@
                                    Foreground="{DynamicResource AccentFgBrush}"/>
                     </Border>
 
-                    <Border IsVisible="{Binding IsTelegramSchemeWarningVisible}"
+                    <Border Name="TelegramSchemeWarning" IsVisible="{Binding ShowTelegramWarning}"
                             Padding="10,8"
                             CornerRadius="{StaticResource RadiusSm}"
                             Background="{DynamicResource WarningBgBrush}"
@@ -171,7 +171,7 @@
                         </Panel>
 
                         <Panel IsVisible="{Binding IsTgProxyTab1}">
-                            <StackPanel Spacing="10">
+                            <StackPanel Margin="10,8,10,12" Spacing="10">
 
                             <Border Padding="10,8"
                                     CornerRadius="{StaticResource RadiusSm}"
@@ -187,28 +187,37 @@
                                     </Grid>
                             </Border>
 
-                            <Button Content="{Binding L_TgProxyReopenInTelegram}"
+                            <Button Name="ProxyVersionReopen" Content="{Binding L_TgProxyReopenInTelegram}"
                                     Command="{Binding OpenTgProxyInTelegramCommand}"
                                     FontSize="12" MinHeight="34" Padding="10,6"
                                     HorizontalAlignment="Stretch"
                                     HorizontalContentAlignment="Center"
                                     CornerRadius="{StaticResource RadiusSm}"
-                                    IsVisible="{Binding TgProxyEnabled}"/>
+                                    IsVisible="{Binding CanReopenTgProxy}"/>
                             </StackPanel>
                         </Panel>
 
                         <Panel IsVisible="{Binding IsTgProxyTab2}">
-                            <StackPanel Spacing="10">
+                            <StackPanel Margin="10,8,10,12" Spacing="10">
 
                             <Border Padding="10,8"
                                     CornerRadius="{StaticResource RadiusSm}"
                                     Background="{DynamicResource SurfaceSunkenBrush}">
-                                <StackPanel Spacing="3">
-                                    <TextBlock Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" FontSize="12"
-                                               icons:PictogramText.Icons="arrow-right" icons:PictogramText.Text="{Binding LblTgProxySetupHint}"/>
-                                    <TextBlock Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" FontSize="12"
-                                               FontStyle="Italic"
-                                               Text="{Binding L_TgProxySetupOnce}"/>
+                                <StackPanel Spacing="8">
+                                    <TextBlock Name="ProxyHelpSteps" Text="{Binding L_TgProxySetupOnce}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextWrapping="Wrap" FontSize="12" LineHeight="17"/>
+                                    <Button Name="ProxyHelpReopen" Classes="hk-soft"
+                                            Command="{Binding OpenTgProxyInTelegramCommand}"
+                                            IsVisible="{Binding CanReopenTgProxy}"
+                                            AutomationProperties.Name="{Binding L_TgProxyReopenInTelegram}"
+                                            FontSize="12" MinHeight="34" Padding="10,6"
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+                                        <TextBlock Text="{Binding L_TgProxyReopenInTelegram}"
+                                                   TextWrapping="Wrap" TextAlignment="Center"/>
+                                    </Button>
+                                    <TextBlock Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"
+                                               FontSize="12" LineHeight="17" Text="{Binding LblTgProxySetupHint}"/>
                                 </StackPanel>
                             </Border>
 

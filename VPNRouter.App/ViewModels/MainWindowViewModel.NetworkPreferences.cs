@@ -17,6 +17,8 @@ public partial class MainWindowViewModel
     public string L_NetworkDns => Strings.NetworkDns;
     public string L_SourceIntent => Strings.SourceIntent;
     public string L_SourceIntentHelp => Strings.SourceIntentHelp;
+    public string DnsPreferenceSummary => Strings.DnsPreferenceSummary(
+        StrictDns || SuperStrictMode || IsFullTunnel, IsDnsLeakLockdownAvailable, IsDnsLeakLockdownEnabled);
     public string DnsLockdownHelp => IsDnsLeakLockdownAvailable
         ? Strings.TipDnsLeakLockdown : Strings.DnsLeakLockdownUnavailableNote;
 

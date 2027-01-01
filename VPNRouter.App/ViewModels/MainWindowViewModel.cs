@@ -188,7 +188,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(UiModeToggleTooltip))]
     private bool _isSimpleMode;
 
-    public string UiModeToggleText   => IsSimpleMode ? Strings.SmpToggleToAdvanced : Strings.SmpToggleToSimple;
+    public string UiModeToggleText   => IsSimpleMode ? Strings.SmpAdvancedLink : Strings.SmpToggleToSimple;
     public string UiModeToggleTooltip => Strings.SmpToggleTooltip;
 
     public bool IsLinuxPlatform   => OperatingSystem.IsLinux();
@@ -355,7 +355,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
         };
 
     [ObservableProperty] private bool _strictMode = false;
-    [ObservableProperty] private bool _superStrictMode = false;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DnsPreferenceSummary))]
+    private bool _superStrictMode = false;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TunMtuWarning))]
     private int _tunMtu = TunSettings.DefaultMtu;
@@ -368,7 +370,9 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private string _mtuAutoTuneStatus = string.Empty;
     [ObservableProperty] private bool _forceIpv4Only = true;
     [ObservableProperty] private bool _flushDnsOnStart = true;
-    [ObservableProperty] private bool _strictDns = false;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DnsPreferenceSummary))]
+    private bool _strictDns = false;
     [ObservableProperty] private bool _blockAds = false;
     [ObservableProperty] private bool _autoSelectBestServer = false;
     [ObservableProperty]
@@ -391,6 +395,7 @@ public partial class MainWindowViewModel : ViewModelBase, IDisposable
     };
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsBadComboWarningVisible))]
+    [NotifyPropertyChangedFor(nameof(DnsPreferenceSummary))]
     private bool _isDnsLeakLockdownEnabled = true;
 
     public bool IsBadComboWarningVisible => false;

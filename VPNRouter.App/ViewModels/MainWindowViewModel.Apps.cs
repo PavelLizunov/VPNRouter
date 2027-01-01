@@ -13,6 +13,7 @@ public partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(IsFullTunnel))]
     [NotifyPropertyChangedFor(nameof(IsTrueSplitStatusVisible))]
     [NotifyPropertyChangedFor(nameof(IsTrueSplitRetryVisible))]
+    [NotifyPropertyChangedFor(nameof(DnsPreferenceSummary))]
     private bool _isSplitTunnel = true;
 
     public bool IsFullTunnel

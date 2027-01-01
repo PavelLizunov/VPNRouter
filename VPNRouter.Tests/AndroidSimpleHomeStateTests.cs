@@ -7,6 +7,24 @@ namespace VPNRouter.Tests;
 [Trait("Category", "Unit")]
 public sealed class AndroidSimpleHomeStateTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConnectionNoticeSurvivesOnlyTheSameDisconnectedAttempt(bool cancelled)
+    {
+        var owner = new AndroidTunnelEvent("attempt", "before", null);
+        var notice = new AndroidConnectionNotice(owner, "failure", cancelled);
+        Assert.True(notice.AppliesTo(owner, VpnConnectionState.Disconnected));
+        if (cancelled) Assert.Equal(Strings.AndroidVpnPermissionCancelled, notice.Text);
+        else Assert.Contains("failure", notice.Text);
+
+        foreach (var state in new[] { VpnConnectionState.Connecting, VpnConnectionState.Connected, VpnConnectionState.Disconnecting })
+            Assert.False(notice.AppliesTo(owner, state));
+        foreach (var newer in new[] { owner with { Command = "retry" }, owner with { StateEvent = "later" },
+                                     owner with { Session = "active" }, owner with { SelectionSuperseded = true } })
+            Assert.False(notice.AppliesTo(newer, VpnConnectionState.Disconnected));
+    }
+
     [Fact]
     public void AdvancedConnectionActionsDoNotConsumeHiddenDraftsOrCompeteWithPublicConnect()
     {
@@ -139,7 +157,7 @@ public sealed class AndroidSimpleHomeStateTests
     [Theory]
     [InlineData("en")]
     [InlineData("ru")]
-    public void Hero_uses_the_same_copy_for_disconnect_empty_setup_transition_and_error_expiry(string language)
+    public void Hero_uses_the_same_copy_for_disconnect_empty_setup_transition_and_error_dismissal(string language)
     {
         var previous = Strings.Lang;
         try

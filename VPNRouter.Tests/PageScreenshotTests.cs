@@ -36,6 +36,16 @@ public partial class PageScreenshotTests
         bitmap.Save(Path.Combine(ScreenshotHelper.ScreenshotsDir, $"{name}.png"), PngBitmapEncoderOptions.Default);
     }
 
+    // Let the first rendered frame start the Fluent chevron and brush transitions.
+    // Interaction assertions use the actual control state, never the timer.
+    private static async Task CaptureSettledAsync(TopLevel window, string name)
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.CaptureRenderedFrame()?.Dispose();
+        await Task.Delay(300, TestContext.Current.CancellationToken);
+        CaptureVisible(window, name);
+    }
+
     [AvaloniaTheory]
     [InlineData(380)]
     [InlineData(520)]
@@ -287,20 +297,62 @@ public partial class PageScreenshotTests
             var host = Assert.IsType<Border>(flyout.Content);
             var top = TopLevel.GetTopLevel(host)!;
             CaptureVisible(top, $"overflow-closed-sections-{suffix}");
-            var groups = host.GetVisualDescendants().OfType<Expander>().ToArray();
-            Assert.Equal(2, groups.Length);
-            foreach (var group in groups)
+            Button Entry(string name) => host.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
+            void Activate(string name)
             {
-                Assert.False(group.IsExpanded);
-                group.IsExpanded = true;
+                var control = Entry(name);
+                Assert.True(control.IsEffectivelyVisible);
+                Assert.True(control.Focus());
+                top.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                top.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(flyout.IsOpen);
             }
-            CaptureVisible(top, $"overflow-diagnostics-{suffix}");
+
             var scroller = Assert.IsType<ScrollViewer>(host.Child);
             Assert.True(host.Bounds.Height <= window.ClientSize.Height - 55);
-            if (width == 380) Assert.True(scroller.Extent.Height > scroller.Viewport.Height);
+            Activate("MenuDiagnosticsSection");
+            Assert.True(Entry("MenuDiagnosticsBack").IsFocused);
+            Assert.False(Entry("AutostartMenuItem").IsEffectivelyVisible);
+            AssertInside(Entry("ConnectionReportsMenuItem"), scroller);
+            CaptureVisible(top, $"overflow-diagnostics-{suffix}");
+            Activate("MenuDiagnosticsBack");
+            Assert.True(Entry("MenuDiagnosticsSection").IsFocused);
+            Activate("MenuTroubleshootingSection");
+            Assert.True(Entry("MenuTroubleshootingBack").IsFocused);
+            Assert.False(Entry("ConnectionReportsMenuItem").IsEffectivelyVisible);
+            AssertInside(Entry("MenuResetConfig"), scroller);
+            CaptureVisible(top, $"overflow-troubleshooting-{suffix}");
+
+            Activate("MenuResetConfig");
+            Assert.True(vm.ResetConfigArmed);
+            Activate("MenuTroubleshootingBack");
+            Assert.False(vm.ResetConfigArmed);
+            Assert.True(Entry("MenuTroubleshootingSection").IsFocused);
+            Activate("MenuTroubleshootingSection");
+            Activate("MenuResetConfig");
+            Assert.True(vm.ResetConfigArmed);
+            top.KeyPressQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+            top.KeyReleaseQwerty(PhysicalKey.ArrowLeft, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(flyout.IsOpen);
+            Assert.False(vm.ResetConfigArmed);
+            Assert.True(Entry("MenuTroubleshootingSection").IsFocused);
+            Activate("MenuTroubleshootingSection");
+            Activate("MenuResetConfig");
+            top.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(flyout.IsOpen);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(vm.ResetConfigArmed);
+            flyout.ShowAt(button);
+            Dispatcher.UIThread.RunJobs();
+            top = TopLevel.GetTopLevel(host)!;
+            Assert.True(Entry("MenuDiagnosticsSection").IsEffectivelyVisible);
+            Assert.False(Entry("MenuResetConfig").IsEffectivelyVisible);
             scroller.ScrollToEnd();
             CaptureVisible(top, $"overflow-bottom-{suffix}");
-            var item = host.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "AutostartMenuItem");
+            var item = Entry("AutostartMenuItem");
             Assert.True(item.Focus());
             item.BringIntoView();
             Dispatcher.UIThread.RunJobs();

@@ -8,6 +8,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using VPNRouter.App.ViewModels;
+using VPNRouter.App.ViewModels.FreeConfigs;
 using VPNRouter.App.Views;
 using VPNRouter.App.Views.Pages;
 using VPNRouter.Core;
@@ -415,7 +416,7 @@ public partial class PageScreenshotTests
     [InlineData(380, 520, "en")]
     [InlineData(520, 820, "ru")]
     [InlineData(520, 820, "en")]
-    public void RuleReaderAndUpdateOfferStayReachable(int width, int height, string language)
+    public async Task RuleReaderAndUpdateOfferStayReachable(int width, int height, string language)
     {
         using var restore = new RestoreLanguage();
         var source = new FakeUpdateSource
@@ -438,6 +439,22 @@ public partial class PageScreenshotTests
             CaptureVisible(window, $"interaction-rules-{width}-{language}");
             var page = Assert.Single(window.GetVisualDescendants().OfType<NetworkPage>());
             var viewer = page.FindControl<ScrollViewer>("SettingsViewport")!;
+            vm.SetRulesViewCardsCommand.Execute(null);
+            var priority = page.FindControl<CheckBox>("RulePrioritySwitch")!;
+            var summary = page.FindControl<TextBlock>("RulePrioritySummary")!;
+            Dispatcher.UIThread.RunJobs();
+            var initial = vm.CustomRulesAboveToggles;
+            priority.BringIntoView();
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(initial ? Strings.RulesPriorityCustom : Strings.RulesPriorityDefault, summary.Text);
+            await CaptureSettledAsync(window, $"interaction-priority-{width}-{language}");
+            ClickCenter(priority);
+            Assert.Equal(!initial, vm.CustomRulesAboveToggles);
+            Assert.Equal(initial ? Strings.RulesPriorityDefault : Strings.RulesPriorityCustom, summary.Text);
+            Assert.InRange(summary.TextLayout.Height, 1, summary.Bounds.Height + 1);
+            ClickCenter(priority);
+            Assert.Equal(initial, vm.CustomRulesAboveToggles);
+            vm.SetRulesViewReadCommand.Execute(null);
             page.FindControl<Expander>("RulesHelp")!.IsExpanded = true;
             Dispatcher.UIThread.RunJobs();
             viewer.ScrollToEnd();
@@ -483,6 +500,20 @@ public partial class PageScreenshotTests
         Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
         Assert.InRange(label.TextLayout.Height, 1, label.Bounds.Height + 1);
         return label;
+    }
+
+    [Fact]
+    public void EmptySearchDoesNotMistakeARejectedReplyForAnUnreachableServer()
+    {
+        FreeConfigEntry[] batch = [new() { Status = FreeConfigStatus.Timeout },
+            new() { Status = FreeConfigStatus.Unreachable }];
+        var unreachable = batch.Count(FreeConfigsPageViewModel.IsConnectionUnavailable);
+        Assert.Equal(FreeConfigsPageViewModel.SearchIssue.NoResponse,
+            FreeConfigsPageViewModel.ClassifySearch(4, 2, 2, unreachable));
+        batch[1].Status = FreeConfigStatus.TlsFailed;
+        Assert.Equal(FreeConfigsPageViewModel.SearchIssue.None,
+            FreeConfigsPageViewModel.ClassifySearch(4, 2, 2, batch.Count(FreeConfigsPageViewModel.IsConnectionUnavailable)));
+        Assert.Equal(FreeConfigsPageViewModel.SearchIssue.Failed, FreeConfigsPageViewModel.ClassifySearch(4, 2, 0, 0));
     }
 
     [AvaloniaTheory]
@@ -536,6 +567,8 @@ public partial class PageScreenshotTests
             options.ScrollToEnd();
             CaptureVisible(window, $"interaction-public-empty-{suffix}");
             var hint = page.FindControl<TextBlock>("PublicEmptyHint")!;
+            var retry = page.FindControl<Button>("PublicRetry")!;
+            Assert.False(retry.IsEffectivelyVisible);
             Assert.True(hint.IsEffectivelyVisible);
             Assert.InRange(hint.TextLayout.Width, 1, hint.Bounds.Width + 1);
             Assert.InRange(hint.TextLayout.Height, 1, hint.Bounds.Height + 1);
@@ -558,6 +591,10 @@ public partial class PageScreenshotTests
             });
             CaptureVisible(window, $"interaction-public-no-candidates-{suffix}");
             Assert.Equal(Strings.FcNoCandidates, hint.Text);
+            Assert.True(retry.IsEffectivelyVisible);
+            Assert.Same(vm.FreeConfigsVm.RefreshCommand, retry.Command);
+            AssertInside(retry, page);
+            AssertInside(retry, retry.GetVisualAncestors().OfType<ScrollViewer>().First());
             AssertInside(hint, page);
             Assert.False(apply.IsEffectivelyVisible);
             await vm.FreeConfigsVm.RunSearchAsync((_, _, _, _) => Task.FromResult(12));
@@ -577,8 +614,43 @@ public partial class PageScreenshotTests
             AssertInside(page.FindControl<Button>("FindPublicServers")!, options);
             await vm.FreeConfigsVm.RunSearchAsync((_, _, _, _) =>
                 Task.FromException<int>(new IOException("Private-path@example.invalid")));
-            Assert.Equal(Strings.FcSearchProblem, vm.FreeConfigsVm.FooterStatus);
-            Assert.DoesNotContain("Private", vm.FreeConfigsVm.FooterStatus);
+            Assert.Equal(Strings.FcSearchProblem, vm.FreeConfigsVm.EmptySearchText);
+            Assert.Empty(vm.FreeConfigsVm.FooterStatus);
+            var loads = 0;
+            vm.FreeConfigsVm.FetchSearchPoolAsync = (_, _) =>
+            {
+                loads++;
+                Assert.False(vm.FreeConfigsVm.CanRepeatSearch);
+                return Task.FromException<FreeConfigAggregator.PoolResult>(new IOException("Private-path@example.invalid"));
+            };
+            Dispatcher.UIThread.RunJobs();
+            ClickCenter(retry);
+            await vm.FreeConfigsVm.RefreshCommand.ExecutionTask!;
+            CaptureVisible(window, $"interaction-public-retry-{suffix}");
+            Assert.Equal(1, loads);
+            Assert.Equal(Strings.FcLoadFailed, hint.Text);
+            Assert.DoesNotContain("Private", hint.Text);
+            Assert.True(retry.IsEffectivelyVisible);
+            AssertInside(retry, retry.GetVisualAncestors().OfType<ScrollViewer>().First());
+            Assert.Equal(50, vm.FreeConfigsVm.LatencyGoalMaxPingMs);
+            Assert.Equal(50, vm.FreeConfigsVm.LatencyGoalTarget);
+            var loaded = 0;
+            vm.FreeConfigsVm.FetchSearchPoolAsync = (_, _) =>
+                Task.FromResult(new FreeConfigAggregator.PoolResult([], 2, loaded));
+            await vm.FreeConfigsVm.RefreshCommand.ExecuteAsync(null);
+            Assert.Equal(Strings.FcLoadFailed, vm.FreeConfigsVm.EmptySearchText);
+            loaded++;
+            await vm.FreeConfigsVm.RefreshCommand.ExecuteAsync(null);
+            Assert.Equal(Strings.FcPartialLoad, vm.FreeConfigsVm.EmptySearchText);
+            loaded++;
+            await vm.FreeConfigsVm.RefreshCommand.ExecuteAsync(null);
+            Assert.Equal(Strings.FcSourcesEmpty, vm.FreeConfigsVm.EmptySearchText);
+            vm.FreeConfigsVm.ExcludeRu = true;
+            vm.FreeConfigsVm.FetchSearchPoolAsync = (_, _) =>
+                Task.FromResult(new FreeConfigAggregator.PoolResult([new() { CountryCode = "ru" }], 1, 1));
+            await vm.FreeConfigsVm.RefreshCommand.ExecuteAsync(null);
+            Assert.Equal(Strings.FcRegionExcluded, vm.FreeConfigsVm.EmptySearchText);
+            Assert.True(vm.FreeConfigsVm.CanRepeatSearch);
             var stop = page.FindControl<Button>("StopPublicOperation")!;
             var stopped = false;
             await vm.FreeConfigsVm.RunSearchAsync((_, _, _, token) =>
@@ -596,6 +668,7 @@ public partial class PageScreenshotTests
             Assert.False(stop.IsEffectivelyVisible);
             vm.FreeConfigsVm.SelectedFreeTabIndex = 0;
             Assert.Equal(Strings.FcStatusCancelled, vm.FreeConfigsVm.EmptySearchText);
+            Assert.False(vm.FreeConfigsVm.CanRepeatSearch);
             await vm.FreeConfigsVm.RunSearchAsync((found, _, _, _) =>
             {
                 found.Add(new FreeConfigEntry
@@ -610,12 +683,33 @@ public partial class PageScreenshotTests
             options.ScrollToEnd();
             CaptureVisible(window, $"interaction-public-{suffix}");
             AssertInside(apply, window);
+            Assert.False(retry.IsEffectivelyVisible);
             var results = page.FindControl<ListBox>("ConfigsList")!;
             Assert.Single(results.Items);
             Assert.True(results.IsEffectivelyVisible);
             Assert.InRange(results.Bounds.Height, 22, page.Bounds.Height);
             AssertInside(results, window);
             CheckBothTargets();
+            var previous = Assert.Single(results.Items);
+            vm.FreeConfigsVm.FetchSearchPoolAsync = (_, _) =>
+                Task.FromException<FreeConfigAggregator.PoolResult>(new TimeoutException("private"));
+            await vm.FreeConfigsVm.RefreshCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Same(previous, Assert.Single(results.Items));
+            options.ScrollToEnd();
+            CaptureVisible(window, $"interaction-public-previous-{suffix}");
+            Assert.Equal(Strings.FcShowPrevious, vm.FreeConfigsVm.FooterStatus);
+            Assert.False(retry.IsEffectivelyVisible);
+            AssertInside(results, window);
+            CheckBothTargets();
+            vm.FreeConfigsVm.FetchSearchPoolAsync = (_, _) =>
+                Task.FromResult(new FreeConfigAggregator.PoolResult([], 2, 0));
+            await vm.FreeConfigsVm.RefreshCommand.ExecuteAsync(null);
+            Assert.Single(results.Items);
+            Assert.Equal(Strings.FcShowPrevious, vm.FreeConfigsVm.FooterStatus);
+            vm.FreeConfigsVm.SelectedFreeTabIndex = 1;
+            Assert.Empty(vm.FreeConfigsVm.FooterStatus);
+            vm.FreeConfigsVm.SelectedFreeTabIndex = 0;
 
             var warning = MainWindowViewModel.CreatePublicProxyWarning(window);
             if (width == 380)
@@ -702,7 +796,7 @@ public partial class PageScreenshotTests
         Assert.Equal(Strings.SetupWizardCheckInfo, SetupWizardCheckItem.From(firstRun).Level);
         Assert.Contains("серверов", SetupWizardCheckItem.From(result).Message);
         Assert.Equal("technical feed text", result.Message);
-        var vm = new SetupWizardViewModel(1350, true, (_, _) => { }, () => [result, firstRun], () => Task.CompletedTask)
+        var vm = new SetupWizardViewModel(1350, WizardRouting.Include, (_, _) => { }, () => [result, firstRun], () => Task.CompletedTask)
         {
             CurrentStep = 2
         };

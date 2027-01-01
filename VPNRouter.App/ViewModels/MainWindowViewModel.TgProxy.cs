@@ -18,6 +18,9 @@ public partial class MainWindowViewModel
     [NotifyPropertyChangedFor(nameof(IsTgProxySetUp))]
     [NotifyPropertyChangedFor(nameof(LblTgProxyHeroTitle))]
     [NotifyPropertyChangedFor(nameof(LblTgProxyHeroLede))]
+    [NotifyPropertyChangedFor(nameof(L_TgProxySetupOnce))]
+    [NotifyPropertyChangedFor(nameof(LblUpdateTgProxy))]
+    [NotifyPropertyChangedFor(nameof(CanReopenTgProxy), nameof(ShowTelegramWarning))]
     private bool _tgProxyEnabled = false;
     [ObservableProperty] private string _tgProxyStatus = Strings.Stopped;
     [ObservableProperty]
@@ -27,6 +30,7 @@ public partial class MainWindowViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTgProxySetUp))]
     [NotifyPropertyChangedFor(nameof(HasProxySecret))]
+    [NotifyPropertyChangedFor(nameof(CanReopenTgProxy), nameof(ShowTelegramWarning), nameof(L_TgProxySetupOnce))]
     private string _tgProxySecret = "";
     public bool HasProxySecret => !string.IsNullOrWhiteSpace(TgProxySecret);
     internal long ProxySecretRevision { get; private set; }
@@ -54,7 +58,10 @@ public partial class MainWindowViewModel
     public bool HasTgProxyToast => !string.IsNullOrEmpty(TgProxyToast);
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowTelegramWarning))]
     private bool _isTelegramSchemeWarningVisible;
+    public bool CanReopenTgProxy => TgProxyEnabled && HasProxySecret;
+    public bool ShowTelegramWarning => CanReopenTgProxy && IsTelegramSchemeWarningVisible;
 
     [ObservableProperty]
     private string _tgProxyDownloadStep = string.Empty;
@@ -401,7 +408,7 @@ public partial class MainWindowViewModel
     [RelayCommand]
     private void OpenTgProxyInTelegram()
     {
-        if (string.IsNullOrEmpty(TgProxySecret)) return;
+        if (!CanReopenTgProxy) return;
 
         if (!TgProxyManager.IsTelegramSchemeRegistered())
         {

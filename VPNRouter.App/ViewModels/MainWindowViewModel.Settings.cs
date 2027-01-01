@@ -59,10 +59,11 @@ public partial class MainWindowViewModel
     {
         var opening = Snapshot();
         var expected = opening;
-        return new SetupWizardViewModel(TunMtu, IsSplitTunnel, SaveChoice,
+        var routing = !opening.Split ? WizardRouting.Full
+            : IsRoutingAppsModeExclude ? WizardRouting.Exclude : WizardRouting.Include;
+        return new SetupWizardViewModel(opening.Mtu, routing, SaveChoice,
             checks ?? (() => HealthCheck.RunAll(firstLaunchAsInfo: true)), ExportDiagnosticsAsync)
         {
-            SplitExcludesSelected = IsRoutingAppsModeExclude,
             ExportStatus = ExportStatus,
         };
 
@@ -72,19 +73,29 @@ public partial class MainWindowViewModel
         bool CanPublish() => !_disposed && !_isLoadingUI && !IsApplying && !IsConnecting &&
             !SafeMode.Enabled && Snapshot() == expected;
 
-        void SaveChoice(int mtu, bool split)
+        void SaveChoice(int mtu, WizardRouting choice)
         {
             if (!CanPublish()) throw new SetupWizardSelectionChangedException();
-            var modeChanged = split != expected.Split;
+            var split = choice != WizardRouting.Full;
+            // Full tunnel keeps the previous direction, including when undoing a switch from full.
+            var listMode = choice switch
+            {
+                WizardRouting.Include => "include",
+                WizardRouting.Exclude => "exclude",
+                WizardRouting.Full => opening.ListMode,
+                _ => throw new ArgumentOutOfRangeException(nameof(choice))
+            };
+            var listChanged = listMode != expected.ListMode;
+            var modeChanged = split != expected.Split || listChanged;
             var before = SettingsLoader.GetSubmittedRevision(_settings);
             var candidate = SettingsLoader.Copy(_settings);
             candidate.Tun.Mtu = mtu;
             candidate.App.RoutingMode = split ? "split" : "full";
+            candidate.App.RoutingAppsMode = listMode;
             if (split == opening.Split) candidate.ActiveProfile = opening.Profile;
             else if (split) EnsureSimpleSplitProfile(candidate);
 
-            // Neither setter may auto-save a partial change or start a reconnect
-            // before the combined choice is persisted.
+            // Publish the full choice before any UI setter can trigger a reconnect or an autosave.
             BackupConfigFile();
             if (!_settingsStore.TrySave(candidate, AppPaths.ConfigYamlPath, write =>
                 {
@@ -101,6 +112,12 @@ public partial class MainWindowViewModel
                 _settings.App.RoutingMode = candidate.App.RoutingMode;
                 _settings.ActiveProfile = candidate.ActiveProfile;
                 IsSplitTunnel = split;
+                if (listChanged)
+                {
+                    _settings.App.RoutingAppsMode = RoutingAppsMode = listMode;
+                    AppsListEditorMode = listMode;
+                    RefreshAppCheckboxes();
+                }
             }
             finally { _isLoadingUI = false; }
             expected = Snapshot();
@@ -314,28 +331,28 @@ public partial class MainWindowViewModel
         if (!ResetConfigArmed)
         {
             ResetConfigArmed = true;
-            var oldCts = _resetDisarmCts;
             _resetDisarmCts = new System.Threading.CancellationTokenSource();
             var token = _resetDisarmCts.Token;
-            if (oldCts != null)
-            {
-                try { oldCts.Cancel(); } catch (ObjectDisposedException) { }
-                oldCts.Dispose();
-            }
             _ = Task.Delay(ResetConfigArmedTimeoutMs, token).ContinueWith(t =>
             {
                 if (t.IsCanceled) return;
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-                    ResetConfigArmed = false);
+                {
+                    if (!token.IsCancellationRequested) DisarmConfigReset();
+                });
             }, System.Threading.Tasks.TaskScheduler.Default);
             return;
         }
+        DisarmConfigReset();
+        RestartFromMenu(safeMode: false);
+    }
+
+    internal void DisarmConfigReset()
+    {
         ResetConfigArmed = false;
         _resetDisarmCts?.Cancel();
         _resetDisarmCts?.Dispose();
         _resetDisarmCts = null;
-
-        RestartFromMenu(safeMode: false);
     }
 
     [RelayCommand]
@@ -406,6 +423,8 @@ public partial class MainWindowViewModel
         SaveSettings();
         RefreshLocalization();
         RefreshL10nProxies();
+        OnPropertyChanged(nameof(UiModeToggleText));
+        OnPropertyChanged(nameof(ResetConfigMenuHeader));
     }
 
     [RelayCommand]
@@ -782,7 +801,7 @@ public partial class MainWindowViewModel
     private void LoadWindowsToolsIntoUI()
     {
 #if PLATFORM_WINDOWS
-        (DiscordHostsInstalled, FlowsealHostsInstalled) = VPNRouter.Core.Services.HostsManager.ReadInstallFlags();
+        RefreshHostsState();
 
         if (DiscordHostsInstalled && FlowsealHostsInstalled)
         {

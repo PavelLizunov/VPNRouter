@@ -29,6 +29,17 @@ internal enum AndroidFooterAction { Hidden, Waiting, Cancel, Stop, ChooseApps, S
 
 internal enum AndroidHomeTip { None, Notifications, AlwaysOn, Battery }
 
+// A cancelled permission prompt ends an attempt without a tunnel failure.
+// Both connection buttons must tell the same story, including after resume.
+internal sealed record AndroidConnectionNotice(AndroidTunnelEvent Owner, string Message, bool ConsentCancelled)
+{
+    internal bool AppliesTo(AndroidTunnelEvent current, VpnConnectionState state) =>
+        !current.SelectionSuperseded && current == Owner && state == VpnConnectionState.Disconnected;
+
+    internal string Text => ConsentCancelled ? Strings.AndroidVpnPermissionCancelled :
+        string.Format(Strings.DiagErrorOneLiner, Message);
+}
+
 // Only one non-modal suggestion per confirmed tunnel. Dismissal, resume and delayed status
 // events cannot bring up another prompt over a system dialog or start another activity.
 internal sealed class AndroidHomeTips

@@ -237,7 +237,7 @@ public partial class MainWindowViewModel
     }
 #endif
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(LblDiscordHosts))]
+    [NotifyPropertyChangedFor(nameof(LblDiscordHosts), nameof(DiscordHostsState))]
     private bool _discordHostsInstalled = false;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LblZapretEditionBadge))]
@@ -420,7 +420,7 @@ public partial class MainWindowViewModel
     public bool IsZapretAdvancedSection => SelectedZapretSectionIndex == 4;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(LblFlowsealHosts))]
+    [NotifyPropertyChangedFor(nameof(LblFlowsealHosts), nameof(FlowsealHostsState))]
     private bool _flowsealHostsInstalled;
     [ObservableProperty] private int _gameFilterModeIndex = -1;
     [ObservableProperty] private int _ipSetModeIndex;
@@ -428,6 +428,31 @@ public partial class MainWindowViewModel
 #if PLATFORM_WINDOWS
     private bool _isRefreshingZapretFilters;
 #endif
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DiscordHostsState), nameof(FlowsealHostsState))]
+    private bool _hostsStatusKnown;
+
+    public string DiscordHostsState => HostsEntryState(DiscordHostsInstalled);
+    public string FlowsealHostsState => HostsEntryState(FlowsealHostsInstalled);
+
+    private string HostsEntryState(bool installed) => !HostsStatusKnown ? Strings.HostsReadFailed
+        : installed ? Strings.HostsPresent : Strings.HostsAbsent;
+
+    [RelayCommand]
+    private void RefreshHostsState()
+    {
+#if PLATFORM_WINDOWS
+        ShowHostsState(HostsManager.ReadInstallState());
+#endif
+    }
+
+    internal void ShowHostsState((bool Discord, bool Flowseal, bool Known) state)
+    {
+        DiscordHostsInstalled = state.Discord;
+        FlowsealHostsInstalled = state.Flowseal;
+        HostsStatusKnown = state.Known;
+    }
 
     public string LblFlowsealHosts => IsRussian
         ? (FlowsealHostsInstalled ? "Убрать записи Flowseal" : "Добавить записи Flowseal")
@@ -1533,17 +1558,16 @@ public partial class MainWindowViewModel
             if (FlowsealHostsInstalled)
             {
                 var (ok, msg) = VPNRouter.Core.Services.HostsManager.UninstallFlowseal(_logger);
-                FlowsealHostsInstalled = VPNRouter.Core.Services.HostsManager.IsFlowsealInstalled();
                 ZapretStatus = ok ? (IsRussian ? "Flowseal hosts удалены" : "Flowseal hosts removed") : msg;
             }
             else
             {
                 var (ok, msg) = await VPNRouter.Core.Services.HostsManager.InstallFlowsealAsync(_logger);
-                FlowsealHostsInstalled = VPNRouter.Core.Services.HostsManager.IsFlowsealInstalled();
-                ZapretStatus = ok ? msg : msg;
+                ZapretStatus = ok ? (IsRussian ? "Записи Flowseal добавлены" : "Flowseal entries added") : msg;
             }
         }
         catch (Exception ex) { ZapretStatus = $"Error: {ex.Message}"; }
+        finally { RefreshHostsState(); }
 #endif
     }
 
@@ -1635,14 +1659,12 @@ public partial class MainWindowViewModel
             if (DiscordHostsInstalled)
             {
                 var (ok, msg) = VPNRouter.Core.Services.HostsManager.Uninstall(_logger);
-                DiscordHostsInstalled = !ok || VPNRouter.Core.Services.HostsManager.IsInstalled();
                 ZapretStatus = ok ? (IsRussian ? "Discord hosts удалены" : "Discord hosts removed")
                                   : msg;
             }
             else
             {
                 var (ok, msg) = VPNRouter.Core.Services.HostsManager.Install(_logger);
-                DiscordHostsInstalled = VPNRouter.Core.Services.HostsManager.IsInstalled();
                 ZapretStatus = ok ? (IsRussian ? "Discord hosts добавлены (200 серверов)" : "Discord hosts added (200 servers)")
                                   : msg;
             }
@@ -1652,6 +1674,7 @@ public partial class MainWindowViewModel
             _logger.Error(ex, "[VM] Discord hosts toggle failed");
             ZapretStatus = $"Hosts error: {ex.Message}";
         }
+        finally { RefreshHostsState(); }
 #endif
     }
 

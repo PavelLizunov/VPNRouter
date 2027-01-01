@@ -21,7 +21,7 @@ public partial class PageScreenshotTests
     [InlineData(380, 355, "en")]
     [InlineData(520, 655, "ru")]
     [InlineData(520, 655, "en")]
-    public void ToolTabsAndActionsFitWithoutExecutingPlatformCommands(int width, int height, string language)
+    public async Task ToolTabsAndActionsFitWithoutExecutingPlatformCommands(int width, int height, string language)
     {
         using var restore = new RestoreLanguage();
         using var vm = GetVm();
@@ -31,6 +31,7 @@ public partial class PageScreenshotTests
         vm.ZapretStrategies = ["Example"];
         vm.ZapretStrategiesDisplay = [new ZapretStrategyDisplayItem { NameText = "Example", Glyph = "◌" }];
         vm.ZapretStrategyIndex = 0;
+        vm.ShowHostsState((false, false, true));
         var tools = new ToolsPage { DataContext = vm };
         var tabs = tools.FindControl<ListBox>("ToolTabs")!;
         var window = new Window
@@ -88,8 +89,40 @@ public partial class PageScreenshotTests
                         _ => vm.TgProxyActiveTabIndex
                     });
                     scroll.ScrollToEnd();
-                    CaptureVisible(window, $"interaction-tools-{page}-{index}-{tag}");
+                    if (page == 2 && index == 2)
+                        await CaptureSettledAsync(window, $"interaction-tools-{page}-{index}-{tag}");
+                    else
+                        CaptureVisible(window, $"interaction-tools-{page}-{index}-{tag}");
                     Assert.InRange(scroll.Extent.Width, 1, scroll.Viewport.Width + 1);
+                    if ((page == 0 && index == 1) || (page == 1 && index == 0))
+                    {
+                        var discord = view.FindControl<TextBlock>("DiscordHostsStatus")!;
+                        var flowseal = view.FindControl<TextBlock>("FlowsealHostsStatus")!;
+                        var issue = view.FindControl<TextBlock>("HostsReadIssue")!;
+                        vm.ShowHostsState((false, false, false));
+                        Dispatcher.UIThread.RunJobs();
+                        Assert.True(issue.IsEffectivelyVisible);
+                        Assert.False(discord.IsEffectivelyVisible);
+                        Assert.False(flowseal.IsEffectivelyVisible);
+                        Assert.Equal(Strings.HostsReadFailed, issue.Text);
+                        vm.ShowHostsState((true, false, true));
+                        Dispatcher.UIThread.RunJobs();
+                        Assert.False(issue.IsEffectivelyVisible);
+                        Assert.True(discord.IsEffectivelyVisible && flowseal.IsEffectivelyVisible);
+                        Assert.Equal(Strings.HostsPresent, discord.Text);
+                        Assert.Equal(Strings.HostsAbsent, flowseal.Text);
+                        scroll.ScrollToEnd();
+                        await CaptureSettledAsync(window, $"interaction-hosts-{page}-{tag}");
+                        AssertInside(flowseal, scroll);
+                        Assert.InRange(discord.TextLayout.Height, 1, discord.Bounds.Height + 1);
+                        Assert.InRange(flowseal.TextLayout.Height, 1, flowseal.Bounds.Height + 1);
+                        vm.ShowHostsState((false, true, true));
+                        Dispatcher.UIThread.RunJobs();
+                        Assert.Equal(Strings.HostsAbsent, discord.Text);
+                        Assert.Equal(Strings.HostsPresent, flowseal.Text);
+                        Assert.Null(vm.ToggleFlowsealHostsCommand.ExecutionTask);
+                        vm.ShowHostsState((false, false, true));
+                    }
                     if (page == 1 && index == 2)
                     {
                         var test = view.FindControl<Button>("TestHttps")!;
@@ -117,6 +150,39 @@ public partial class PageScreenshotTests
                         Assert.Null(vm.RemoveZapretServiceCommand.ExecutionTask);
                         Assert.Null(vm.Zapret2Vm.RemoveZapretServiceCommand.ExecutionTask);
                     }
+                    if (page == 2 && (index == 1 || index == 2))
+                    {
+                        var reopen = view.FindControl<Button>(index == 1 ? "ProxyVersionReopen" : "ProxyHelpReopen")!;
+                        var steps = view.FindControl<TextBlock>("ProxyHelpSteps")!;
+                        Assert.False(reopen.IsEffectivelyVisible);
+                        Assert.Equal(Strings.TgProxySetupOnce, steps.Text);
+                        vm.TgProxyVersionText = "1.2.3";
+                        vm.TgProxyEnabled = true;
+                        vm.TgProxyStatus = Strings.StatusRunning;
+                        Dispatcher.UIThread.RunJobs();
+                        Assert.False(reopen.IsEffectivelyVisible);
+                        Assert.Equal(Strings.TgProxySetupNoKey, steps.Text);
+                        vm.TgProxySecret = "EXAMPLE-TEST-DATA";
+                        Dispatcher.UIThread.RunJobs();
+                        Assert.True(reopen.IsEffectivelyVisible);
+                        Assert.Same(vm.OpenTgProxyInTelegramCommand, reopen.Command);
+                        Assert.Equal(Strings.TgProxySetupRunning, steps.Text);
+                        scroll.ScrollToEnd();
+                        await CaptureSettledAsync(window, $"interaction-proxy-{index}-active-{tag}");
+                        Assert.Equal(Strings.StatusRunning, view.FindControl<TextBlock>("ProxyState")!.Text);
+                        AssertInside(reopen, scroll);
+                        var warning = view.FindControl<Border>("TelegramSchemeWarning")!;
+                        vm.IsTelegramSchemeWarningVisible = true;
+                        Dispatcher.UIThread.RunJobs();
+                        Assert.True(warning.IsEffectivelyVisible);
+                        vm.TgProxyEnabled = false;
+                        vm.TgProxyStatus = Strings.Stopped;
+                        Dispatcher.UIThread.RunJobs();
+                        Assert.False(reopen.IsEffectivelyVisible);
+                        Assert.False(warning.IsEffectivelyVisible);
+                        vm.IsTelegramSchemeWarningVisible = false;
+                        vm.TgProxySecret = "";
+                    }
                     if (page == 2 && index == 1)
                     {
                         var version = view.FindControl<TextBlock>("ToolVersion")!;
@@ -124,9 +190,9 @@ public partial class PageScreenshotTests
                         Assert.DoesNotContain("·", version.Text);
                         var status = view.FindControl<TextBlock>("ProxyState")!;
                         Assert.Equal(language == "ru" ? "Остановлен" : "Stopped", status.Text);
-                        vm.TgProxyVersionText = "1.2.3";
+                        vm.TgProxyVersionText = "2.0.0";
                         Dispatcher.UIThread.RunJobs();
-                        Assert.Contains("1.2.3", version.Text);
+                        Assert.Contains("2.0.0", version.Text);
                     }
                 }
             }

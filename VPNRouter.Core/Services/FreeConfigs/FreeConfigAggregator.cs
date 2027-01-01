@@ -22,10 +22,10 @@ public sealed class FreeConfigAggregator : IDisposable
     {
     }
 
-    internal FreeConfigAggregator(ILogger logger, FreeConfigCache cache)
+    internal FreeConfigAggregator(ILogger logger, FreeConfigCache cache, FreeConfigFetcher? fetcher = null)
     {
         _logger = logger;
-        _fetcher = new FreeConfigFetcher(logger);
+        _fetcher = fetcher ?? new FreeConfigFetcher(logger);
         _tester = new FreeConfigTester();
         _geoIp = new FreeConfigGeoIp(logger);
         _cache = cache;
@@ -59,7 +59,13 @@ public sealed class FreeConfigAggregator : IDisposable
 
     public async Task<List<FreeConfigEntry>> FetchPoolAsync(
         IReadOnlyList<FreeConfigSource>? sources = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        (await FetchPoolWithStatusAsync(sources, ct)).Entries;
+
+    internal readonly record struct PoolResult(List<FreeConfigEntry> Entries, int Requested, int Loaded);
+
+    internal async Task<PoolResult> FetchPoolWithStatusAsync(
+        IReadOnlyList<FreeConfigSource>? sources, CancellationToken ct)
     {
         sources ??= FreeConfigSources.Default;
 
@@ -74,7 +80,7 @@ public sealed class FreeConfigAggregator : IDisposable
                 {
                     _logger.Information("Pool loaded: {n} entries", poolEntries.Count);
                     OnStageChanged?.Invoke(Strings.FcStatusRefreshed(poolEntries.Count));
-                    return MergeWithCache(poolEntries);
+                    return new(MergeWithCache(poolEntries), 1, 1);
                 }
             }
             catch (OperationCanceledException) { throw; }
@@ -90,21 +96,20 @@ public sealed class FreeConfigAggregator : IDisposable
         var fetchedCount = 0;
         var fetchTasks = enabledSources.Select(async s =>
         {
-            try
-            {
-                var raws = await _fetcher.FetchAsync(s, ct);
-                var done = Interlocked.Increment(ref fetchedCount);
-                OnStageChanged?.Invoke(Strings.FcLoadingSources(done, enabledSources.Count));
-                return (s, raws);
-            }
-            finally { }
+            var raws = await _fetcher.TryFetchAsync(s, ct);
+            var done = Interlocked.Increment(ref fetchedCount);
+            OnStageChanged?.Invoke(Strings.FcLoadingSources(done, enabledSources.Count));
+            return (s, raws);
         });
         var fetched = await Task.WhenAll(fetchTasks);
 
         OnStageChanged?.Invoke(Strings.FcReadingPool);
         var byId = new Dictionary<string, FreeConfigEntry>(StringComparer.OrdinalIgnoreCase);
+        var loaded = 0;
         foreach (var (src, raws) in fetched)
         {
+            if (raws == null) continue;
+            loaded++;
             foreach (var raw in raws)
             {
                 var mapped = TryParseSourceLine(raw, src.Url);
@@ -122,7 +127,7 @@ public sealed class FreeConfigAggregator : IDisposable
             catch (Exception ex) { _logger.Warning("GeoIP enrich failed: {err}", ex.Message); }
         }
 
-        return MergeWithCache(configs);
+        return new(MergeWithCache(configs), fetched.Length, loaded);
     }
 
     internal List<FreeConfigEntry> MergeWithCache(List<FreeConfigEntry> fresh)

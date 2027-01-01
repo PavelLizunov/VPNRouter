@@ -386,6 +386,8 @@ public static partial class Strings
         ? "Автозапуск пока поддерживается только на Windows. Поддержка Linux (systemd) и macOS (launchd) появится в будущих версиях."
         : "Autostart is currently available on Windows only. Linux (systemd) and macOS (launchd) support is planned for future releases.";
 
+    public static string SmpMenuBack => Ru ? "Назад в меню" : "Back to menu";
+    public static string SmpSegAuto => Ru ? "Авто" : "Auto";
     public static string SmpMenuViewSection           => Ru ? "Вид"                : "View";
     public static string SmpMenuDiagnosticsSection    => Ru ? "Диагностика"        : "Diagnostics";
     public static string SmpMenuTroubleshootingSection => Ru ? "Устранение неполадок" : "Troubleshooting";

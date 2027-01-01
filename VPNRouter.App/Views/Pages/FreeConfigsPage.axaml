@@ -275,12 +275,20 @@
                             </ListBox>
                         </Grid>
 
-                        <TextBlock Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding FreeConfigsVm.IsEmpty}"
-                                   Name="PublicEmptyHint" Text="{Binding FreeConfigsVm.EmptySearchText}"
-                                   AutomationProperties.LiveSetting="Polite" FontSize="11" TextWrapping="Wrap"
-                                   HorizontalAlignment="Center" TextAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   MaxWidth="320" Margin="10,4"/>
+                        <ScrollViewer IsVisible="{Binding FreeConfigsVm.IsEmpty}"
+                                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                            <StackPanel VerticalAlignment="Center" Spacing="8" Margin="10,6">
+                                <TextBlock Name="PublicEmptyHint" Text="{Binding FreeConfigsVm.EmptySearchText}"
+                                           AutomationProperties.LiveSetting="Polite" FontSize="12" LineHeight="16"
+                                           TextWrapping="Wrap" TextAlignment="Center"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           HorizontalAlignment="Center" MaxWidth="340"/>
+                                <Button Name="PublicRetry" Content="{Binding L_FcRetrySearch}"
+                                        Command="{Binding FreeConfigsVm.RefreshCommand}"
+                                        IsVisible="{Binding FreeConfigsVm.CanRepeatSearch}"
+                                        MinHeight="34" Padding="14,6" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </ScrollViewer>
                         <TextBlock Foreground="{DynamicResource TextMutedBrush}" IsVisible="{Binding FreeConfigsVm.IsFilteredEmpty}"
                                    Text="{Binding L_FcFilteredEmpty}"
                                    FontSize="10" TextWrapping="Wrap"

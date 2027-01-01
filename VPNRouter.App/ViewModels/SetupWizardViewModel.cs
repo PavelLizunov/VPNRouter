@@ -14,15 +14,16 @@ namespace VPNRouter.App.ViewModels;
 
 internal sealed class SetupWizardSelectionChangedException : InvalidOperationException { }
 
+public enum WizardRouting { Include, Exclude, Full }
+
 public sealed partial class SetupWizardViewModel : ObservableObject
 {
     private readonly int _initialMtu;
-    private readonly bool _initialSplitTunnel;
-    private readonly Action<int, bool> _applySettings;
+    private readonly WizardRouting _initialRouting;
+    private readonly Action<int, WizardRouting> _applySettings;
     private readonly Func<IReadOnlyList<HealthCheck.Result>> _runChecks;
     private readonly Func<Task> _exportDiagnostics;
-    private int _appliedMtu;
-    private bool _appliedSplitTunnel;
+    private WizardRouting _appliedRouting;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStepOne))]
@@ -35,18 +36,24 @@ public sealed partial class SetupWizardViewModel : ObservableObject
     private int _currentStep;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedInclude))]
+    [NotifyPropertyChangedFor(nameof(SelectedExclude))]
     [NotifyPropertyChangedFor(nameof(SelectedFullTunnel))]
     [NotifyPropertyChangedFor(nameof(RestoreText))]
     [NotifyPropertyChangedFor(nameof(RestoreHint))]
-    [NotifyPropertyChangedFor(nameof(ShowResetOnly))]
-    private bool _selectedSplitTunnel;
+    private WizardRouting _selectedRouting;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RestoreText))]
+    [NotifyPropertyChangedFor(nameof(RestoreHint))]
+    private bool _resetMtuSelected;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(MtuText))]
     [NotifyPropertyChangedFor(nameof(MtuHint))]
+    [NotifyPropertyChangedFor(nameof(CanResetMtu))]
     [NotifyPropertyChangedFor(nameof(RestoreText))]
     [NotifyPropertyChangedFor(nameof(RestoreHint))]
-    [NotifyPropertyChangedFor(nameof(ShowResetOnly))]
     private int _currentMtu;
 
     [ObservableProperty] private bool _isBusy;
@@ -57,13 +64,13 @@ public sealed partial class SetupWizardViewModel : ObservableObject
 
     public SetupWizardViewModel(
         int initialMtu,
-        bool initialSplitTunnel,
-        Action<int, bool> applySettings,
+        WizardRouting initialRouting,
+        Action<int, WizardRouting> applySettings,
         Func<IReadOnlyList<HealthCheck.Result>> runChecks,
         Func<Task> exportDiagnostics)
     {
-        _initialMtu = _appliedMtu = CurrentMtu = initialMtu;
-        _initialSplitTunnel = _appliedSplitTunnel = SelectedSplitTunnel = initialSplitTunnel;
+        _initialMtu = CurrentMtu = initialMtu;
+        _initialRouting = _appliedRouting = SelectedRouting = initialRouting;
         _applySettings = applySettings;
         _runChecks = runChecks;
         _exportDiagnostics = exportDiagnostics;
@@ -74,7 +81,6 @@ public sealed partial class SetupWizardViewModel : ObservableObject
 
     public ObservableCollection<SetupWizardCheckItem> CheckResults { get; } = new();
     public DiagnosticsExportState ExportStatus { get; init; } = new();
-    public bool SplitExcludesSelected { get; init; }
 
     public bool IsStepOne => CurrentStep == 0;
     public bool IsStepTwo => CurrentStep == 1;
@@ -88,23 +94,42 @@ public sealed partial class SetupWizardViewModel : ObservableObject
         ? Strings.SetupWizardMtuDefault
         : Strings.SetupWizardMtuSuspicious;
 
+    // A group change clears the old radio button too. Only the newly checked option selects a mode.
+    public bool SelectedInclude
+    {
+        get => SelectedRouting == WizardRouting.Include;
+        set { if (value) SelectedRouting = WizardRouting.Include; }
+    }
+
+    public bool SelectedExclude
+    {
+        get => SelectedRouting == WizardRouting.Exclude;
+        set { if (value) SelectedRouting = WizardRouting.Exclude; }
+    }
+
     public bool SelectedFullTunnel
     {
-        get => !SelectedSplitTunnel;
-        set
-        {
-            if (value)
-                SelectedSplitTunnel = false;
-        }
+        get => SelectedRouting == WizardRouting.Full;
+        set { if (value) SelectedRouting = WizardRouting.Full; }
     }
+
+    private static string ModeTitle(WizardRouting mode) => mode switch
+    {
+        WizardRouting.Include => Strings.SetupWizardSplitTitle,
+        WizardRouting.Exclude => Strings.SetupWizardExcludeTitle,
+        WizardRouting.Full => Strings.SetupWizardFullTitle,
+        _ => throw new ArgumentOutOfRangeException(nameof(mode))
+    };
 
     public string TitleText => Strings.SetupWizardTitle;
     public string SubtitleText => Strings.SetupWizardSubtitle;
     public string RoutingTitle => Strings.SetupWizardRoutingTitle;
-    public string RoutingBody => Strings.SetupWizardOpeningMode(_initialSplitTunnel ? SplitTitle : FullTitle)
+    public string RoutingBody => Strings.SetupWizardOpeningMode(ModeTitle(_initialRouting))
                                  + " " + Strings.SetupWizardRoutingBody;
-    public string SplitTitle => SplitExcludesSelected ? Strings.SetupWizardExcludeTitle : Strings.SetupWizardSplitTitle;
-    public string SplitHint => SplitExcludesSelected ? Strings.SetupWizardExcludeHint : Strings.SetupWizardSplitHint;
+    public string SplitTitle => Strings.SetupWizardSplitTitle;
+    public string SplitHint => Strings.SetupWizardSplitHint;
+    public string ExcludeTitle => Strings.SetupWizardExcludeTitle;
+    public string ExcludeHint => Strings.SetupWizardExcludeHint;
     public string FullTitle => Strings.SetupWizardFullTitle;
     public string FullHint => Strings.SetupWizardFullHint;
     public string KillSwitchTitle => Strings.SetupWizardKillSwitchTitle;
@@ -115,14 +140,14 @@ public sealed partial class SetupWizardViewModel : ObservableObject
     public string RepairTitle => Strings.SetupWizardRepairTitle;
     public string RepairBody => Strings.SetupWizardRepairBody;
     public string ResetMtuText => Strings.SetupWizardResetMtu;
-    private bool ChangesMode => SelectedSplitTunnel != _appliedSplitTunnel;
-    private bool ChangesMtu => CurrentMtu != TunSettings.DefaultMtu;
-    private string SelectedMode => SelectedSplitTunnel ? SplitTitle : FullTitle;
-    public bool ShowResetOnly => ChangesMtu && ChangesMode;
-    public string RestoreText => ChangesMode ? Strings.SetupWizardRestoreMode(SelectedMode, ChangesMtu)
+    public bool CanResetMtu => CurrentMtu != TunSettings.DefaultMtu;
+    private bool ChangesMode => SelectedRouting != _appliedRouting;
+    private bool ChangesMtu => CanResetMtu && ResetMtuSelected;
+    private int RequestedMtu => ChangesMtu ? TunSettings.DefaultMtu : CurrentMtu;
+    public string RestoreText => ChangesMode ? Strings.SetupWizardRestoreMode(ChangesMtu)
         : ChangesMtu ? Strings.SetupWizardSetMtu : Strings.SetupWizardKeep;
     public string RestoreHint => ChangesMtu || ChangesMode
-        ? Strings.SetupWizardRestoreHint(SelectedMode) : Strings.SetupWizardUnchanged;
+        ? Strings.SetupWizardRestoreHint(ModeTitle(SelectedRouting), RequestedMtu) : Strings.SetupWizardUnchanged;
     public string SafeModeDifference => Strings.SetupWizardSafeModeDifference;
     public string ResultTitle => Strings.SetupWizardResultTitle;
     public string UndoText => Strings.SetupWizardUndo;
@@ -150,15 +175,8 @@ public sealed partial class SetupWizardViewModel : ObservableObject
     private async Task RunChecksAsync() => await RefreshChecksAsync();
 
     [RelayCommand]
-    private async Task ResetMtuAsync()
-    {
-        if (ChangesMtu)
-            await ApplyAndCheckAsync(TunSettings.DefaultMtu, _appliedSplitTunnel, Strings.SetupWizardMtuResetApplied);
-    }
-
-    [RelayCommand]
     private async Task RestoreSafeSettingsAsync() =>
-        await ApplyAndCheckAsync(TunSettings.DefaultMtu, SelectedSplitTunnel,
+        await ApplyAndCheckAsync(RequestedMtu, SelectedRouting,
             ChangesMode ? Strings.SetupWizardApplied : Strings.SetupWizardMtuResetApplied);
 
     [RelayCommand]
@@ -167,7 +185,7 @@ public sealed partial class SetupWizardViewModel : ObservableObject
         if (!CanUndo || IsBusy)
             return;
 
-        await ApplyAndCheckAsync(_initialMtu, _initialSplitTunnel, Strings.SetupWizardUndone);
+        await ApplyAndCheckAsync(_initialMtu, _initialRouting, Strings.SetupWizardUndone);
     }
 
     [RelayCommand]
@@ -176,7 +194,7 @@ public sealed partial class SetupWizardViewModel : ObservableObject
     [RelayCommand]
     private void Close() => CloseRequested?.Invoke();
 
-    private async Task ApplyAndCheckAsync(int mtu, bool splitTunnel, string successMessage)
+    private async Task ApplyAndCheckAsync(int mtu, WizardRouting routing, string successMessage)
     {
         if (IsBusy)
             return;
@@ -185,15 +203,14 @@ public sealed partial class SetupWizardViewModel : ObservableObject
         OperationFailed = false;
         try
         {
-            bool changes = mtu != _appliedMtu || splitTunnel != _appliedSplitTunnel;
-            if (changes) _applySettings(mtu, splitTunnel);
-            _appliedMtu = CurrentMtu = mtu;
-            _appliedSplitTunnel = splitTunnel;
-            SelectedSplitTunnel = splitTunnel;
-            OnPropertyChanged(nameof(ShowResetOnly));
+            bool changes = mtu != CurrentMtu || routing != _appliedRouting;
+            if (changes) _applySettings(mtu, routing);
+            _appliedRouting = SelectedRouting = routing;
+            CurrentMtu = mtu;
+            ResetMtuSelected = false;
             OnPropertyChanged(nameof(RestoreHint));
             OnPropertyChanged(nameof(RestoreText));
-            CanUndo = _appliedMtu != _initialMtu || _appliedSplitTunnel != _initialSplitTunnel;
+            CanUndo = CurrentMtu != _initialMtu || _appliedRouting != _initialRouting;
             OperationStatus = changes ? successMessage : Strings.SetupWizardUnchanged;
             CurrentStep = 3;
             await RefreshChecksCoreAsync();

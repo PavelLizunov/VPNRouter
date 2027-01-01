@@ -23,6 +23,23 @@ public sealed class HostsManagerTests
         => new(fs, FakeHostsPath, http, runner ?? StubRunner()) { SystemDirectory = Path.GetTempPath() };
 
     [Fact]
+    public void ReadInstallStateDistinguishesUnreadableMissingAndCompleteListsWithoutWriting()
+    {
+        var fs = new InMemoryFileSystem();
+        var manager = NewManager(fs);
+        Assert.Equal((false, false, false), manager.ReadInstallStateInstance());
+        fs.Seed(FakeHostsPath, "127.0.0.1 localhost\n");
+        Assert.Equal((false, false, true), manager.ReadInstallStateInstance());
+        fs.Seed(FakeHostsPath, $"{DiscordMarkerStart}\r\n{DiscordMarkerEnd}\r\n");
+        Assert.Equal((true, false, true), manager.ReadInstallStateInstance());
+        fs.Seed(FakeHostsPath, $"{FlowsealMarkerStart}\n{FlowsealMarkerEnd}");
+        Assert.Equal((false, true, true), manager.ReadInstallStateInstance());
+        fs.Seed(FakeHostsPath, $"{DiscordMarkerStart}\n{FlowsealMarkerStart}\n");
+        Assert.Equal((true, true, false), manager.ReadInstallStateInstance());
+        Assert.DoesNotContain(fs.AccessLog, item => item.StartsWith("Write", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Install_FreshHostsFile_AppendsSignedDiscordBlock()
     {
         var fs = new InMemoryFileSystem();

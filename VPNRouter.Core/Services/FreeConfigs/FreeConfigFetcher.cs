@@ -24,16 +24,21 @@ public sealed class FreeConfigFetcher
         _http = http ?? throw new ArgumentNullException(nameof(http));
     }
 
-    public async Task<List<string>> FetchAsync(FreeConfigSource source, CancellationToken ct = default)
+    public async Task<List<string>> FetchAsync(FreeConfigSource source, CancellationToken ct = default) =>
+        await TryFetchAsync(source, ct).ConfigureAwait(false) ?? [];
+
+    // A successful response may have no supported entries. Keep that distinct
+    // from a request that failed or was refused, without retaining its body.
+    internal async Task<List<string>?> TryFetchAsync(FreeConfigSource source, CancellationToken ct)
     {
-        if (!source.Enabled) return new List<string>();
+        if (!source.Enabled) return null;
 
         if (string.IsNullOrWhiteSpace(source.Url) ||
             !Uri.TryCreate(source.Url, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
             _logger.Warning("FreeConfigFetcher: refused non-http(s) or malformed source URL");
-            return new List<string>();
+            return null;
         }
 
         try
@@ -52,14 +57,14 @@ public sealed class FreeConfigFetcher
             {
                 _logger.Warning("FreeConfigFetcher: {src} HTTP {code}",
                     source.Name, response.StatusCode);
-                return new List<string>();
+                return null;
             }
 
             if (response.Body.Length > MaxSourceBytes)
             {
                 _logger.Warning("FreeConfigFetcher: {src} body exceeds {max} bytes",
                     source.Name, MaxSourceBytes);
-                return new List<string>();
+                return null;
             }
 
             var lines = ExtractVlessLines(Encoding.UTF8.GetString(response.Body));
@@ -76,7 +81,7 @@ public sealed class FreeConfigFetcher
             var detail = ShortMsg(DiagnosticsRedactor.RedactLogText(ex.Message));
             _logger.Warning("FreeConfigFetcher: {src} {type}: {detail}",
                 source.Name, ex.GetType().Name, detail);
-            return new List<string>();
+            return null;
         }
     }
 

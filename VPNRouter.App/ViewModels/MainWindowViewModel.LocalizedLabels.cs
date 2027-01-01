@@ -122,8 +122,8 @@ public partial class MainWindowViewModel
         ? (DiscordHostsInstalled ? "Убрать записи Discord" : "Добавить записи Discord")
         : (DiscordHostsInstalled ? "Remove Discord entries" : "Add Discord entries");
     public string LblDiscordHostsDesc => IsRussian
-        ? "Меняет адрес для голосовых серверов Discord (finland*.discord.media)."
-        : "Changes the address for Discord voice servers (finland*.discord.media).";
+        ? "Меняет адреса голосовых серверов Discord."
+        : "Changes the addresses of Discord voice servers.";
     public string ReceivePrereleasesLabel => IsRussian
         ? "Получать пре-релизы (экспериментальный канал)"
         : "Receive prereleases (experimental channel)";
@@ -139,9 +139,9 @@ public partial class MainWindowViewModel
         : Strings.TgProxyStartAndOpen;
 
     public string L_TgProxyReopenInTelegram => Strings.TgProxyReopenInTelegram;
-    public string LblUpdateTgProxy => IsRussian
-        ? (TgProxyUpdater.HasRuntimeFiles() ? "Обновить TgProxy" : "Скачать TgProxy")
-        : (TgProxyUpdater.HasRuntimeFiles() ? "Update TgProxy" : "Download TgProxy");
+    public string LblUpdateTgProxy => TgProxyEnabled || TgProxyUpdater.HasRuntimeFiles()
+        ? (IsRussian ? "Обновить TgProxy" : "Update TgProxy")
+        : (IsRussian ? "Скачать TgProxy" : "Download TgProxy");
 
     public string L_TgProxySchemeMissingWarning => Strings.TgProxySchemeMissingWarning;
     public string L_TgProxyDismiss => IsRussian ? "Скрыть" : "Dismiss";

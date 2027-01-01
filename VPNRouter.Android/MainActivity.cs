@@ -99,7 +99,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
 
     internal static event Action<AndroidTunnelEvent, bool>? IntentChanged;
     internal static event Action<AndroidTunnelEvent>? ConnectPreparing;
-    internal static event Action<AndroidTunnelEvent, string>? TunnelErrorReported;
+    internal static event Action<AndroidConnectionNotice>? ConnectionNoticeReported;
     internal static event Action<AndroidTunnelEvent, long, long, long, int>? StatsReported;
     private const string ActiveSessionKey = "vpn_active_tunnel_session";
     private static AndroidTunnelEvent? _intentOwner;
@@ -442,7 +442,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
 
     // Use a separate modal action. The first press may still be followed by
     // another touch at the same position while the new window is appearing.
-    internal void ConfirmProfileChange(string title, string message, string label, Action confirm)
+    internal void ConfirmProfileChange(string title, string message, string label, Action confirm, string? cancelLabel = null)
     {
         if (!ReferenceEquals(Instance, this) || IsFinishing || IsDestroyed || _profileConfirmation != null) return;
         var revision = AndroidStorage.SubscriptionImportRevision;
@@ -473,7 +473,7 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         var scroll = new global::Android.Widget.ScrollView(context);
         scroll.AddView(body);
         var dialog = builder.SetView(scroll)
-            ?.SetNegativeButton(Localization.SmpCtaCancel, (_, _) => { })
+            ?.SetNegativeButton(cancelLabel ?? Localization.SmpCtaCancel, (_, _) => { })
             ?.Create();
         if (dialog == null) return;
         button.Click += (_, _) =>
@@ -496,6 +496,12 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
             return;
         }
         _profileConfirmation = dialog;
+        if (cancelLabel != null && dialog.GetButton((int)DialogButtonType.Negative) is { } cancel)
+        {
+            cancel.SetAllCaps(false);
+            cancel.SetSingleLine(false);
+            cancel.SetMinimumHeight(Dp(48));
+        }
         button.PostDelayed(() =>
         {
             if (ReferenceEquals(_profileConfirmation, dialog) && dialog.IsShowing)
@@ -848,18 +854,11 @@ public class MainActivity : AvaloniaMainActivity, ISharedPreferencesOnSharedPref
         }
         SetIntent(false, owner, refresh: true);
         AndroidApp.RefreshPerAppSelection();
-        if (consentCancelled)
-        {
-            // The system dialog completed without granting permission. No tunnel was
-            // started. Keep the saved choice and leave the next attempt to the user.
-            if (context is not null && ReadTunnelEvent() == owner)
-                global::Android.Widget.Toast.MakeText(context, message, global::Android.Widget.ToastLength.Long)?.Show();
-            return;
-        }
-        try { TunnelErrorReported?.Invoke(owner, message); }
+        if (ReadTunnelEvent() != owner) return;
+        try { ConnectionNoticeReported?.Invoke(new(owner, message, consentCancelled)); }
         catch (Exception ex)
         {
-            global::Android.Util.Log.Warn("VpnRouter", $"Tunnel error handler failed ({ex.GetType().Name})");
+            global::Android.Util.Log.Warn("VpnRouter", $"Connection notice failed ({ex.GetType().Name})");
         }
     }
 

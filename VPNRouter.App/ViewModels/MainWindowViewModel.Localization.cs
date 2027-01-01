@@ -139,6 +139,7 @@ public partial class MainWindowViewModel
     public string L_FcFilteredEmpty => Strings.FcFilteredEmpty;
     public string L_FcListHeader => Strings.FcListHeader;
     public string L_FcListShown => Strings.FcListShown;
+    public string L_FcRetrySearch => Strings.FcRetrySearch;
     public string L_FcGoToSearch => Strings.FcGoToSearch;
     public string L_FcMaxLatencyLabel => Strings.FcMaxLatencyLabel;
     public string L_FcTargetLabel => Strings.FcTargetLabel;
@@ -210,6 +211,8 @@ public partial class MainWindowViewModel
     public string L_CurrentVersion => Strings.CurrentVersion;
     public string L_CustomConfigsEmptyTitle => Strings.CustomConfigsEmptyTitle;
     public string L_CustomConfigsEmptyHint => Strings.CustomConfigsEmptyHint;
+    public string L_SmpMenuBack => Strings.SmpMenuBack;
+    public string L_SmpSegAuto => Strings.SmpSegAuto;
     public string L_SmpMenuDiagnosticsSection => Strings.SmpMenuDiagnosticsSection;
     public string L_SmpMenuAppSection => Strings.SmpMenuAppSection;
     public string L_SmpMenuVersionHistory => Strings.SmpMenuVersionHistory;
@@ -252,7 +255,8 @@ public partial class MainWindowViewModel
     public string L_TgProxyPort => Strings.TgProxyPort;
     public string L_TgProxyRegenerate => Strings.TgProxyRegenerate;
     public string L_TgProxySecret => Strings.TgProxySecret;
-    public string L_TgProxySetupOnce => Strings.TgProxySetupOnce;
+    public string L_TgProxySetupOnce => !TgProxyEnabled ? Strings.TgProxySetupOnce
+        : HasProxySecret ? Strings.TgProxySetupRunning : Strings.TgProxySetupNoKey;
     public string L_TipCloseServerDetail => Strings.TipCloseServerDetail;
     public string L_TipEditServer => Strings.TipEditServer;
     public string L_TipDismiss => Strings.TipDismiss;
@@ -328,6 +332,8 @@ public partial class MainWindowViewModel
     public string L_ToolPackage => Strings.ToolPackage;
     public string L_ToolManualSelection => Strings.ToolManualSelection;
     public string L_ToolLegend => Strings.ToolLegend;
+    public string L_HostsReadFailed => Strings.HostsReadFailed;
+    public string L_HostsCheckAgain => Strings.ExitCheckRetry;
     public string L_ToolHostsNotice => Strings.ToolHostsNotice;
     public string L_ToolCleanup => Strings.ToolCleanup;
     public string L_ToolServiceQuestion => Strings.ToolServiceQuestion;

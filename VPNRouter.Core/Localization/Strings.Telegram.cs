@@ -7,8 +7,8 @@ public static partial class Strings
         ? "MTProto прокси для обхода блокировки Telegram. Работает локально, трафик идёт напрямую к серверам Telegram через WebSocket."
         : "MTProto proxy to bypass Telegram blocking. Runs locally, traffic goes directly to Telegram servers via WebSocket.";
     public static string TgProxySetupHint => Ru
-        ? "Настройка: Telegram \u2192 Настройки \u2192 Продвинутые \u2192 Тип соединения \u2192 MTProto Proxy"
-        : "Setup: Telegram \u2192 Settings \u2192 Advanced \u2192 Connection type \u2192 MTProto Proxy";
+        ? "Вручную в Telegram: Настройки \u2192 Продвинутые \u2192 Тип соединения \u2192 MTProto Proxy"
+        : "Manual setup in Telegram: Settings \u2192 Advanced \u2192 Connection type \u2192 MTProto Proxy";
     public static string TgProxyPort => Ru ? "Локальный порт" : "Local port";
     public static string TgProxySecret => Ru ? "Секретный ключ прокси" : "Proxy secret";
     public static string TgProxyLink => Ru ? "Ссылка для подключения:" : "Proxy link:";
@@ -23,9 +23,15 @@ public static partial class Strings
         ? "Запустить и открыть Telegram"
         : "Start & open Telegram";
     public static string TgProxySetupOnce => Ru
-        ? "Нажмите «Запустить и открыть Telegram» и подтвердите подключение в Telegram. Если окно не появилось, откройте ссылку повторно на вкладке «Версия»."
-        : "Select “Start & open Telegram” and confirm in Telegram. If the prompt does not appear, reopen the link on the Version tab.";
+        ? "1. Нажмите «Запустить и открыть Telegram».\n2. Подтвердите подключение в Telegram. Пока прокси работает, здесь можно открыть ссылку ещё раз."
+        : "1. Select “Start & open Telegram”.\n2. Confirm the connection in Telegram. While the proxy is running, you can reopen the link here.";
+    public static string TgProxySetupRunning => Ru
+        ? "Подтвердите подключение в Telegram. Если окно не появилось, откройте ссылку ещё раз."
+        : "Confirm the connection in Telegram. If the prompt did not appear, open the link again.";
 
+    public static string TgProxySetupNoKey => Ru
+        ? "Прокси запущен, но ключ для ссылки недоступен. Проверьте ключ на вкладке «Настройки»."
+        : "The proxy is running, but the key for the link is unavailable. Check the key on the Settings tab.";
     public static string TgProxyReopenInTelegram => Ru
         ? "Открыть в Telegram повторно"
         : "Reopen in Telegram";
@@ -50,18 +56,18 @@ public static partial class Strings
         ? "Ошибка: tg-ws-proxy завершился сразу."
         : "Error: tg-ws-proxy exited immediately.";
     public static string TgProxyTelegramNotInstalled => Ru
-        ? "Telegram не установлен — скачай с desktop.telegram.org"
-        : "Telegram not installed — download from desktop.telegram.org";
+        ? "Не удалось открыть Telegram. Проверьте, установлен ли Telegram Desktop."
+        : "Could not open Telegram. Check that Telegram Desktop is installed.";
 
     public static string TgProxySchemeMissingWarning => Ru
-        ? "Telegram Desktop не найден. Прокси работает, но открыть его автоматически нельзя — скопируйте ссылку и добавьте вручную в Telegram (на этом или другом устройстве)."
-        : "Telegram Desktop not found. The proxy is running, but auto-open isn't available — copy the link below and add it manually in Telegram (here or on another device).";
+        ? "Не удалось открыть Telegram Desktop. Скопируйте ссылку и откройте её в Telegram на этом компьютере."
+        : "Could not open Telegram Desktop. Copy the link and open it in Telegram on this computer.";
 
     public static string TgProxyOneTapTitleStopped => Ru ? "Прокси для Telegram" : "Telegram proxy";
     public static string TgProxyOneTapTitleRunning => Ru ? "Прокси запущен" : "Proxy running";
     public static string TgProxyOneTapLedeStopped => Ru
-        ? "Прокси MTProto работает на этом компьютере. После запуска подтвердите подключение в Telegram."
-        : "The MTProto proxy runs on this computer. Confirm the connection in Telegram after starting.";
+        ? "Прокси MTProto запустится на этом компьютере. Затем подтвердите подключение в Telegram."
+        : "The MTProto proxy will start on this computer. Then confirm the connection in Telegram.";
     public static string TgProxyOneTapLedeRunning(int port) => Ru
         ? $"Локальный порт {port}. Проверьте подключение в Telegram."
         : $"Local port {port}. Check the connection in Telegram.";

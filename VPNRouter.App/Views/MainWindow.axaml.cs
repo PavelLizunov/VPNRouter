@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private readonly WindowWorkArea _workArea;
     private int _quickAddRevision;
     private bool _quickAddSaving;
+    private (Button Link, StackPanel Home, StackPanel Page)? _menuSection;
     internal ConnectionReportsWindow? ReportsDialog { get; private set; }
     internal BackgroundProbesWindow? ProbesDialog { get; private set; }
 
@@ -136,11 +137,53 @@ public partial class MainWindow : Window
 
     private void OnOverflowMenuOpening(object? sender, EventArgs e)
     {
-        // Keep the same controls and scroll position on subsequent openings.
+        // Build once, but never reopen inside a previously selected section.
         if (sender is not Flyout { Content: Border host }) return;
         host.Child ??= ((IDataTemplate)host.Resources["OverflowMenuContent"]!).Build(DataContext);
         if (host.Child is ScrollViewer scroll)
+        {
             scroll.MaxHeight = Math.Clamp(ClientSize.Height - 80, 220, 520);
+            scroll.ScrollToHome();
+        }
+    }
+
+    private void OnMenuSectionClick(object? sender, RoutedEventArgs e)
+    {
+        if (_menuSection != null ||
+            sender is not Button { Parent: StackPanel home, CommandParameter: StackPanel page } link) return;
+
+        _menuSection = (link, home, page);
+        page.IsVisible = true;
+        home.IsVisible = false;
+        page.FindAncestorOfType<ScrollViewer>()?.ScrollToHome();
+        page.Children.OfType<Button>().First().Focus();
+    }
+
+    private void OnMenuBackClick(object? sender, RoutedEventArgs e) => ReturnToMenu(restoreFocus: true);
+
+    private void OnOverflowMenuClosed(object? sender, EventArgs e) => ReturnToMenu(restoreFocus: false);
+
+    private void OnOverflowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_menuSection == null || e.KeyModifiers != KeyModifiers.None ||
+            e.Key is not (Key.Left or Key.Back)) return;
+        ReturnToMenu(restoreFocus: true);
+        e.Handled = true;
+    }
+
+    private void ReturnToMenu(bool restoreFocus)
+    {
+        if (_menuSection is not { } current) return;
+        _menuSection = null;
+        // Closing detaches the flyout from its inherited data context before Closed.
+        if (DataContext is MainWindowViewModel vm) vm.DisarmConfigReset();
+        current.Home.IsVisible = true;
+        current.Page.IsVisible = false;
+        if (restoreFocus)
+        {
+            current.Link.Focus();
+            current.Link.BringIntoView();
+        }
     }
 
     private void OnOpenVersionHistoryClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

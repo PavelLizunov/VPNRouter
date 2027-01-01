@@ -117,24 +117,24 @@ public static partial class Strings
 
     public static string SetupWizardRepairTitle => Ru ? "Проверьте изменения" : "Review changes";
     public static string SetupWizardRepairBody => Ru
-        ? "Мастер сохранит только выбранные изменения. Список приложений останется прежним."
-        : "Only your chosen changes will be saved. The application list stays the same.";
+        ? "Мастер сохранит только выбранные изменения. Оба списка приложений останутся прежними."
+        : "Only your chosen changes will be saved. Both app lists stay the same.";
     public static string SetupWizardCurrentMtu(int mtu) => Ru ? $"Текущий MTU: {mtu}" : $"Current MTU: {mtu}";
     public static string SetupWizardMtuDefault => Ru ? "Уже установлено стандартное значение." : "The default is already set.";
     public static string SetupWizardMtuSuspicious => Ru
-        ? "При обрывах связи можно вернуть стандартный MTU 1420."
-        : "If the connection drops, you can restore the default MTU of 1420.";
-    public static string SetupWizardResetMtu => Ru ? "Вернуть только MTU 1420" : "Restore only MTU 1420";
+        ? "Оставьте флажок снятым, чтобы сохранить текущее значение."
+        : "Leave the box unchecked to keep the current value.";
+    public static string SetupWizardResetMtu => Ru ? "Вернуть стандартный MTU 1420" : "Restore the default MTU of 1420";
     internal static string SetupWizardSetMtu => Ru ? "Вернуть MTU 1420" : "Restore MTU 1420";
-    internal static string SetupWizardRestoreMode(string mode, bool resetMtu) => resetMtu
-        ? (Ru ? $"Сохранить «{mode}» и MTU 1420" : $"Save “{mode}” and MTU 1420")
-        : (Ru ? $"Применить «{mode}»" : $"Apply “{mode}”");
+    internal static string SetupWizardRestoreMode(bool resetMtu) => resetMtu
+        ? (Ru ? "Сохранить режим и MTU" : "Save mode and MTU")
+        : (Ru ? "Сохранить режим" : "Save mode");
     internal static string SetupWizardKeep => Ru ? "Проверить без изменений" : "Check without changes";
     internal static string SetupWizardUnchanged => Ru
         ? "Настройки уже совпадают. Ничего не изменилось." : "Your settings already match. No changes were made.";
-    internal static string SetupWizardRestoreHint(string mode) => Ru
-        ? $"Выбран режим «{mode}». Если VPN работает, возможно переподключение."
-        : $"Selected mode — “{mode}”. An active VPN may reconnect.";
+    internal static string SetupWizardRestoreHint(string mode, int mtu) => Ru
+        ? $"Режим «{mode}». MTU {mtu}. Если VPN работает, возможно переподключение."
+        : $"Mode “{mode}”. MTU {mtu}. An active VPN may reconnect.";
     public static string SetupWizardSafeModeDifference => Ru
         ? "Безопасный режим — временный аварийный запуск без пользовательских настроек. Этот мастер исправляет выбранные настройки постоянно и позволяет отменить изменение."
         : "Safe Mode is a temporary emergency start without user settings. This wizard repairs selected settings persistently and lets you undo the change.";

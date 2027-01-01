@@ -419,6 +419,8 @@ public partial class AndroidApp
             Content = Localization.AdvServersRemove,
             FontSize = UiScale.Fs(11),
             MinHeight = 48,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
             Padding = new Thickness(16, 8),
             Background = GetBrush("SurfaceRaisedBrush"),
@@ -453,17 +455,7 @@ public partial class AndroidApp
             _srvAddBtn.IsEnabled = !string.IsNullOrWhiteSpace(_srvVlessUriInput.Text);
 
         var actionTopRow = AndroidActionLayout.Wrap(6, default, _srvTestAllBtn);
-        // The address gets a full-width row of its own (a narrow field next to two buttons could not hold a link),
-        // then Remove and Add side by side.
-        var actionButtons = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-            ColumnSpacing = 8,
-        };
-        Grid.SetColumn(_srvRemoveBtn, 0);
-        Grid.SetColumn(_srvAddBtn, 1);
-        actionButtons.Children.Add(_srvRemoveBtn);
-        actionButtons.Children.Add(_srvAddBtn);
+        var actionButtons = new AndroidActionPair(_srvRemoveBtn, _srvAddBtn);
         var actionBottomRow = new StackPanel
         {
             Spacing = 8,

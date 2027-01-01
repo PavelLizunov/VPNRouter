@@ -366,6 +366,8 @@ public static class Strings
     public static string ForceIpv4Label => global::VPNRouter.Core.Localization.Strings.ForceIpv4Label;
     public static string FlushDnsLabel => global::VPNRouter.Core.Localization.Strings.FlushDnsLabel;
     public static string StrictDnsLabel => global::VPNRouter.Core.Localization.Strings.StrictDnsLabel;
+    public static string DnsPreferenceSummary(bool viaVpn, bool canBlock, bool block) =>
+        global::VPNRouter.Core.Localization.Strings.DnsPreferenceSummary(viaVpn, canBlock, block);
     public static string DnsLeakLockdownLabel => global::VPNRouter.Core.Localization.Strings.DnsLeakLockdownLabel;
     public static string DnsLeakLockdownUnavailableNote => global::VPNRouter.Core.Localization.Strings.DnsLeakLockdownUnavailableNote;
     public static string TipDnsLeakLockdown => global::VPNRouter.Core.Localization.Strings.TipDnsLeakLockdown;
@@ -416,6 +418,8 @@ public static class Strings
     public static string TgProxyOpenInTelegram => global::VPNRouter.Core.Localization.Strings.TgProxyOpenInTelegram;
 
     public static string TgProxyStartAndOpen => global::VPNRouter.Core.Localization.Strings.TgProxyStartAndOpen;
+    public static string TgProxySetupNoKey => global::VPNRouter.Core.Localization.Strings.TgProxySetupNoKey;
+    public static string TgProxySetupRunning => global::VPNRouter.Core.Localization.Strings.TgProxySetupRunning;
     public static string TgProxySetupOnce => global::VPNRouter.Core.Localization.Strings.TgProxySetupOnce;
 
     public static string TgProxyReopenInTelegram => global::VPNRouter.Core.Localization.Strings.TgProxyReopenInTelegram;
@@ -633,6 +637,13 @@ public static class Strings
     public static string FcTargetNLabel => global::VPNRouter.Core.Localization.Strings.FcTargetNLabel;
     public static string FcConfigsWord => global::VPNRouter.Core.Localization.Strings.FcConfigsWord;
     public static string FcWithPingUnder => global::VPNRouter.Core.Localization.Strings.FcWithPingUnder;
+    public static string FcLoadFailed => global::VPNRouter.Core.Localization.Strings.FcLoadFailed;
+    public static string FcShowPrevious => global::VPNRouter.Core.Localization.Strings.FcShowPrevious;
+    public static string FcPartialLoad => global::VPNRouter.Core.Localization.Strings.FcPartialLoad;
+    public static string FcSourcesEmpty => global::VPNRouter.Core.Localization.Strings.FcSourcesEmpty;
+    public static string FcRegionExcluded => global::VPNRouter.Core.Localization.Strings.FcRegionExcluded;
+    public static string FcRetrySearch => global::VPNRouter.Core.Localization.Strings.FcRetrySearch;
+    public static string FcNoResponse(int tested) => global::VPNRouter.Core.Localization.Strings.FcNoResponse(tested);
     public static string FcNoCandidates => global::VPNRouter.Core.Localization.Strings.FcNoCandidates;
     public static string FcSearchInProgress => global::VPNRouter.Core.Localization.Strings.FcSearchInProgress;
     public static string FcGoToSearch => global::VPNRouter.Core.Localization.Strings.FcGoToSearch;
@@ -1001,6 +1012,8 @@ public static class Strings
     public static string AutostartPlatformNotice => global::VPNRouter.Core.Localization.Strings.AutostartPlatformNotice;
 
     public static string SmpMenuViewSection => global::VPNRouter.Core.Localization.Strings.SmpMenuViewSection;
+    public static string SmpMenuBack => global::VPNRouter.Core.Localization.Strings.SmpMenuBack;
+    public static string SmpSegAuto => global::VPNRouter.Core.Localization.Strings.SmpSegAuto;
     public static string SmpMenuDiagnosticsSection => global::VPNRouter.Core.Localization.Strings.SmpMenuDiagnosticsSection;
     public static string SmpMenuAppSection => global::VPNRouter.Core.Localization.Strings.SmpMenuAppSection;
     public static string SmpMenuVersionHistory => global::VPNRouter.Core.Localization.Strings.SmpMenuVersionHistory;
@@ -1163,6 +1176,9 @@ public static class Strings
     public static string ToolPackage => global::VPNRouter.Core.Localization.Strings.ToolPackage;
     public static string ToolManualSelection => global::VPNRouter.Core.Localization.Strings.ToolManualSelection;
     public static string ToolLegend => global::VPNRouter.Core.Localization.Strings.ToolLegend;
+    public static string HostsPresent => global::VPNRouter.Core.Localization.Strings.HostsPresent;
+    public static string HostsAbsent => global::VPNRouter.Core.Localization.Strings.HostsAbsent;
+    public static string HostsReadFailed => global::VPNRouter.Core.Localization.Strings.HostsReadFailed;
     public static string ToolHostsNotice => global::VPNRouter.Core.Localization.Strings.ToolHostsNotice;
     public static string ToolCleanup => global::VPNRouter.Core.Localization.Strings.ToolCleanup;
     public static string ToolServiceQuestion => global::VPNRouter.Core.Localization.Strings.ToolServiceQuestion;

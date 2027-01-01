@@ -5,7 +5,12 @@ public static partial class Strings
     internal static string AndroidProfileSaveFailed => Ru
         ? "Не удалось сохранить изменения. Повторите попытку."
         : "Could not save changes. Try again.";
-    internal static string AndroidResetTitle => Ru ? "Сброс и удаление" : "Reset and removal";
+    internal static string AndroidResetTitle => Ru
+        ? "Сбросить выбор сервера и удалить данные?"
+        : "Reset the server selection and remove data?";
+    internal static string AndroidResetAction => Ru
+        ? "Сбросить выбор и удалить данные"
+        : "Reset selection and remove data";
     internal static string AndroidDeleteList => Ru ? "Удалить список" : "Delete list";
     internal static string AndroidDeleteListConfirm => Ru
         ? "Все серверы из этого списка исчезнут с устройства. Чтобы добавить их заново, нужны исходные ссылки на серверы."
@@ -365,7 +370,7 @@ public static partial class Strings
 
     public static string AdvServersDeepVerify => Ru ? "Глубокая проверка" : "Deep verify";
 
-    public static string AdvServersRemove => Ru ? "Удалить" : "Remove";
+    public static string AdvServersRemove => Ru ? "Удалить сервер…" : "Remove server…";
 
     public static string AdvServersAddServers => Ru ? "Добавить" : "Add servers";
 
@@ -496,8 +501,8 @@ public static partial class Strings
         ? "Нужна ссылка на сервер или подписку."
         : "Enter a server or subscription link.";
     internal static string AndroidVpnPermissionCancelled => Ru
-        ? "Запрос отменён. Для повтора нажмите «Подключить»."
-        : "Request cancelled. Tap Connect to retry.";
+        ? "Нет разрешения на VPN. Повторите подключение и подтвердите запрос Android."
+        : "VPN permission was not granted. Connect again and approve the Android prompt.";
     internal static string AndroidVpnPermissionKept => Ru
         ? "Запрос отменён."
         : "Request cancelled.";
@@ -615,6 +620,9 @@ public static partial class Strings
     internal static string AndroidDiscardEdits => Ru
         ? "Не сохранять"
         : "Discard changes";
+    internal static string AndroidKeepEditing => Ru
+        ? "Продолжить редактирование"
+        : "Keep editing";
     internal static string AndroidDraftDiscard => Ru
         ? "Закрыть без сохранения?"
         : "Close without saving?";
@@ -732,8 +740,8 @@ public static partial class Strings
         ? "VPN переподключён с новыми настройками."
         : "VPN reconnected with the new settings.";
     internal static string AndroidSettingsNextStart => Ru
-        ? "Сохранено до следующего подключения"
-        : "Saved for the next connection";
+        ? "Настройки сохранены. Вступят в силу при следующем подключении."
+        : "Settings saved. They will take effect the next time you connect.";
     internal static string AndroidUpdateAvailableHere => Ru
         ? "Доступна версия {0}. Обновить можно на главном экране."
         : "Version {0} is available. Update from the Home screen.";

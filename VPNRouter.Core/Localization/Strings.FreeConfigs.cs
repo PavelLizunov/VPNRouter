@@ -30,8 +30,27 @@ public static partial class Strings
         ? $"Проверено: {tested}. Подходят под условия: {verified}."
         : $"Tested: {tested}. Matched your criteria: {verified}.";
     public static string FcNoCandidates => Ru
-        ? "Проверить серверы не удалось. Проверьте соединение и условия поиска, затем повторите попытку."
-        : "No servers were tested. Check your connection and search criteria, then try again.";
+        ? "Не удалось проверить ни одного сервера."
+        : "No servers could be tested.";
+    public static string FcLoadFailed => Ru
+        ? "Не удалось загрузить список серверов. Проверьте подключение к интернету."
+        : "Could not load the server list. Check your internet connection.";
+    public static string FcShowPrevious => Ru
+        ? "Список не обновился. Показаны прежние результаты."
+        : "Refresh failed. Showing previous results.";
+    public static string FcPartialLoad => Ru
+        ? "Часть списков не загрузилась. В остальных нет серверов для проверки."
+        : "Some lists could not be loaded. The others had no servers to test.";
+    public static string FcSourcesEmpty => Ru
+        ? "В загруженных списках нет серверов для проверки."
+        : "The source lists returned no servers to test.";
+    public static string FcRegionExcluded => Ru
+        ? "В списке только серверы в России. По условиям поиска они пропущены."
+        : "All listed servers are in Russia and were skipped by your search settings.";
+    public static string FcNoResponse(int tested) => Ru
+        ? $"Проверено серверов — {tested}. Ни с одним не удалось установить соединение."
+        : $"Could not connect to any of the {tested} servers tested.";
+    public static string FcRetrySearch => Ru ? "Повторить поиск" : "Retry search";
     public static string FcNoMatches(int tested) => Ru
         ? $"Проверено: {tested}. Подходящих серверов нет. Попробуйте изменить условия поиска."
         : $"Tested: {tested}. No servers matched. Try changing your search criteria.";

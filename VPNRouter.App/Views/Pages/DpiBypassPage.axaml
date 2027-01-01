@@ -459,9 +459,19 @@
                                 <TextBlock Text="{Binding L_ToolHostsNotice}"
                                            TextWrapping="Wrap" FontSize="12"
                                            Foreground="{DynamicResource TextMutedBrush}"/>
-                                <Border Padding="10,8" CornerRadius="{StaticResource RadiusSm}"
+                                <StackPanel IsVisible="{Binding !HostsStatusKnown}" Spacing="6">
+                                    <TextBlock Name="HostsReadIssue" Text="{Binding L_HostsReadFailed}"
+                                               AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <Button Content="{Binding L_HostsCheckAgain}" Command="{Binding RefreshHostsStateCommand}"
+                                            MinHeight="34" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                                <Border IsVisible="{Binding HostsStatusKnown}" Padding="10,8" CornerRadius="{StaticResource RadiusSm}"
                                         Background="{DynamicResource SurfaceSunkenBrush}">
                                     <StackPanel Spacing="4">
+                                        <TextBlock Name="DiscordHostsStatus" Text="{Binding DiscordHostsState}"
+                                                   AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"
+                                                   FontSize="12" FontWeight="SemiBold"/>
                                         <Button AutomationProperties.Name="{Binding LblDiscordHosts}"
                                                 Command="{Binding ToggleDiscordHostsCommand}"
                                                 HorizontalAlignment="Stretch"
@@ -475,9 +485,12 @@
                                                    TextWrapping="Wrap" FontSize="11"/>
                                     </StackPanel>
                                 </Border>
-                                <Border Padding="10,8" CornerRadius="{StaticResource RadiusSm}"
+                                <Border IsVisible="{Binding HostsStatusKnown}" Padding="10,8" CornerRadius="{StaticResource RadiusSm}"
                                         Background="{DynamicResource SurfaceSunkenBrush}">
                                     <StackPanel Spacing="4">
+                                        <TextBlock Name="FlowsealHostsStatus" Text="{Binding FlowsealHostsState}"
+                                                   AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"
+                                                   FontSize="12" FontWeight="SemiBold"/>
                                         <Button AutomationProperties.Name="{Binding LblFlowsealHosts}"
                                                 Command="{Binding ToggleFlowsealHostsCommand}"
                                                 HorizontalAlignment="Stretch"

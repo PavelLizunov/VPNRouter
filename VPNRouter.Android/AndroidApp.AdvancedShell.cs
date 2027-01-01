@@ -339,10 +339,11 @@ public partial class AndroidApp
         Avalonia.Automation.AutomationProperties.SetLiveSetting(_advancedFeedback,
             Avalonia.Automation.AutomationLiveSetting.Polite);
         var qualityReports = BuildQualityReportsRow(advanced: true);
+        _advancedNoticeHost = new Border { IsVisible = false };
         var footerStack = new StackPanel
         {
             Orientation = Avalonia.Layout.Orientation.Vertical,
-            Children = { _advancedFeedback, _advFooterActionsHost, qualityReports, _advConnectionRow },
+            Children = { _advancedFeedback, _advFooterActionsHost, qualityReports, _advancedNoticeHost, _advConnectionRow },
         };
 
         return new Border

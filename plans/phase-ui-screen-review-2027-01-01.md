@@ -50,6 +50,80 @@ error and recovery states, both languages, keyboard paths and large type.
 6. No mechanical split is planned. Preserve navigation, nonvisual commands
    and existing persistence behavior through behavioral tests.
 
+## Follow-up - desktop feedback and action labels (seven screens)
+
+The owner approved all seven proposals after inspecting the original
+frames. In 018 and 021 show the selected priority and DNS choices without
+claiming a verified live policy. In 030 distinguish known search outcomes,
+offer a retry at the result and retain all user criteria. In 053 and 057
+describe the last observed hosts state and the pending action consistently
+in both tools. In 062 and 063 explain when Telegram can reopen and reuse
+the existing command from Help while the proxy is on.
+
+Do not change any network policy, search parameters, persistence, system
+write, consent or launch behavior. Keep the existing safety gates. Never
+infer a failed network or a missing entry from an unreadable source.
+Check both languages, command availability, stale data and busy states,
+empty results, active and stopped proxy, and narrow and ordinary windows.
+Use synthetic inputs and detached views. Revert presentation, bindings
+and their tests together if necessary. The six gates above apply.
+
+The per-source loader collapses a rejected response into an empty list.
+Pass the load outcome up to the desktop message without changing public
+return values, network calls, cache or logging. Check a successful empty
+reply, all sources unavailable, mixed results and failure after success.
+Synchronize the running indicator and footer in synthetic proxy captures.
+
+## Follow-up - desktop overflow navigation (screen 006)
+
+The approved design keeps Diagnostics and Troubleshooting as separate rows
+without frames. On the existing #904 branch replace the inline expansion in
+MainWindow with a single active menu page. Give each list a localized Back
+action, preserve its commands, return focus and reset the page on dismissal.
+Keep the system theme discoverable and reserve scrollbar space. Do not change
+connection, startup, reset, consent or diagnostic export policies.
+
+Risks include focus loss, an armed reset surviving a page change, inaccessible
+actions on a small display and stale bindings after a language change. Test
+both entry points and return paths, dismissal, reopening and both consent
+windows. Compare headless captures at 380 and 520 in both languages. Revert
+the view, localized labels and associated navigation tests together if needed.
+The six gates above apply. Keep the remaining review findings separate from
+this menu decision. No release or merge is requested by this follow-up.
+
+## Follow-up - independent wizard choices (screens 038 and 040)
+
+The owner also selected explicit include, exclude and full-tunnel choices
+with an independent, opt-in MTU reset. The wizard currently represents two
+choices and resets a non-default MTU when applying a mode. Update the wizard
+view, choice model and conditional save. Preserve existing app selections,
+profile and list direction when no change is requested. Show what will be
+saved, then verify the actual accepted state. Undo must restore all values.
+Stale state, rejection and failed writes must not start a partial change.
+Exercise the three modes and both MTU paths, undo and stale drafts under the
+same six gates. Revert the wizard view and save boundary together if needed.
+
+## Follow-up - Android feedback and destructive actions
+
+The owner selected precise deletion, discard and saved-setting messages and a
+visible reason after a declined connection (087, 093-094, 097, 103-105, 107).
+On d1eda732, a cancelled OS permission dialog uses a transient toast even
+when no session remains. Keep its explanation near the connection action
+until dismissed, a superseding request or a retry. Preserve a surviving
+tunnel, distinguish cancellation from failure, reject stale events and
+never retry automatically. Check both Home and the advanced view.
+
+Name the selected row action, differentiate keeping the draft from losing
+only the edit, and separate the entries removed by a reset from those kept.
+Keep existing selection checks, modal guards and persistence behavior.
+Cover layout changes at enlarged text and with no selected row. Check both
+languages and distinguish saving now from applying on the next connection.
+Exercise cancellation and safe dismissal with synthetic data on API 36.
+The 088 update overlap was captured on 2.54.1-r3. Test the current layout
+with a visible offer before considering changes to it. Do not fetch an
+installer or change release channels. Apply the same six gates and revert
+the notice and corresponding UI bindings as a unit if they regress.
+
 ## Outcome
 
 Baseline: 124 states across 35 routes, with archived captures for 113 states.
@@ -374,3 +448,96 @@ above. Only the ledger and this record follow the tested tree. Repeat the
 hosted gates and check the new Android package on the same isolated
 emulator. Keep results and limitations in the PR. No change to release
 files, installation policy or production data.
+
+## Reviewed workflows - outcome
+
+Base d1eda732 passed all 19 hosted checks. The external report has 223
+items across 115 images of 113 states. Several refer to the same control,
+archived behavior, preferences or hypotheses. Their count is not a count
+of confirmed or resolved defects. The work below follows the owner-selected
+groups. The Omarchy panel is verified separately in omarchy-vpnrouter #17.
+
+- 006. Replaced both expanders with independent pages. Checked return by
+  button and keyboard, dismissal and reopening, restored focus, disarmed
+  reset and reachable consent dialogs. The compact system choice retains
+  its full accessible name.
+- 038 and 040. Verified all three choices, an unchanged custom MTU, MTU
+  alone, combined change, undo, failed write and stale selection. Both
+  routing lists survive. Updated the APP interaction contract.
+- 018 and 021. Tested the priority switch and the explanation on label
+  click, accepted and refused DNS changes, and unchanged persisted values
+  after refusal. The summary describes preferences only.
+- 030. Kept the shared fetch API and totals. Distinguish rejected requests,
+  partial loads, successful empty replies, excluded regions, unreachable
+  entries, no matches and cancellation. The retry keeps the original
+  criteria. Previous rows remain clearly identified after a failed load.
+  Checked both hit targets before and after the footer changes the available
+  scroll area. Updated the FC interaction contract.
+- 053 and 057. Confirmed present, absent and unknown states with synthetic
+  data. An invalid marker pair or unreadable file cannot enable either
+  button in the panel. File read tests check no write and retain the legacy
+  flags. No live hosts edits, service control or Windows launch was tested.
+- 062 and 063. Checked stopped, running, unavailable link and missing client
+  warning states in both languages. Help no longer sends the reader to a
+  hidden action. The existing OS handoff was not invoked.
+- Android 087, 093-094, 097, 103-105, 107 and 114. Separate a declined
+  permission from a tunnel failure. Keep the reason until dismissal, retry
+  or a superseding state. Label the removed item, what survives a reset,
+  the two ways out of an edit, and when saved settings take effect.
+- 088. The reported capture came from 2.54.1-r3. Commit 75d2d4ba moved
+  the offer into the scroller below the header before 2.54.2. The current
+  emulator reported no available update. An isolated layout probe using
+  the current banner, offer painting and safe area code with synthetic
+  neighbors on 880e8fc40f passed 6 cases and produced 24 frames at widths
+  320, 412 and 760, including enlarged type, scrolling and a failed download.
+  This is not a native positive offer. No installer was fetched or channel
+  changed. No product change was made specifically for the old overlap.
+
+### Verification for the reviewed workflows
+
+Tested snapshot `f884e839783d341d077efd906d9f8475a45e743b`, tree
+`d177b44aae66c6049789c209856f2412bd20f1e5`. Only the interaction
+contracts, ledger and outcome follow that snapshot. All admitted runs
+used isolated source and checked the SHA. The Mac had 10 logical CPUs,
+macOS SDK 26.5, .NET 10.0.404, Temurin 17.0.15, 1132.06 MiB swap used
+and 915.94 MiB free, no competing build. Private build scratch used the
+external volume. Temporary files requiring owner-only permissions used
+APFS with at least 15974 MiB free during final validation.
+
+| Snapshot and work | Load 1/5/15 | Free memory | Build volume free MiB |
+| --- | --- | --- | --- |
+| 11f80de837 Java | 1.58/1.46/1.47 | 59% | 214356 |
+| 11f80de837 reference builds | 1.74/1.50/1.48 | 59% | 214356 |
+| 11f80de837 tests | 3.13/2.27/1.80 | 59% | 214354 |
+| 021ea235de desktop | 1.44/1.44/1.65 | 60% | 214353 |
+| 880e8fc40f layout probe | 2.50/2.10/1.89 | 58% | 214351 |
+| 8f54d13bd7 capture checks | 1.31/1.74/1.79 | 59% | 214349 |
+| c367b9fccb tests | 2.36/2.24/1.99 | 59% | 214348 |
+| f884e83978 Release tests | 1.75/2.50/2.21 | 59% | 214347 |
+| f884e83978 Java | 3.77/3.17/2.53 | 57% | 214345 |
+| f884e83978 reference builds | 3.59/3.15/2.53 | 59% | 214345 |
+
+The previous sample sets passed 763 and 116 cases respectively. A
+synthetic running proxy initially displayed a stopped footer. Its corrected
+fixture and the settled frames passed 8 cases. A retained-results test at
+c367b9fccb tried to click the old scroll position after a resize. Repeated
+the original hit checks, then scrolled to the end of the new viewport and
+checked both targets again. The final set includes these cases.
+
+1. Build. Both Android source configurations compiled with reference
+   assemblies. The temporary project has platform metadata and package
+   compatibility warnings. Verify actual APK and solution in hosted CI.
+2. Tests. Release slice passed 1382 of 1382 with no skips. Both Android
+   Java lifecycle harnesses passed. Use hosted CI for the full suite.
+3. Documentation. Updated the ledger and interaction contracts. No
+   release assets, schema or supported platforms changed.
+4. Review. Self-review covered stale actions, fallback state, privacy,
+   keyboard paths and cancellation. No separate review under the selected
+   model constraints. Independent review remains unverified.
+5. UI. 339 desktop frames with synthetic inputs. Inspected ordinary and
+   narrow views. The final PR records hosted checks and the Android device
+   pass. No post-ship step applies to this implementation change.
+6. Characterization. No mechanical split. Existing policy and public
+   source loader contracts remain covered. Revert each interaction with
+   its view, localized messages, state and tests if it regresses. Preserve
+   user data, profiles and consent. No installation on a personal device.

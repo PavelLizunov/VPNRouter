@@ -10,54 +10,54 @@ namespace VPNRouter.Tests;
 
 public class SetupWizardViewModelTests
 {
-    [Fact]
-    public async Task Restore_UsesDefaultMtu_WithoutForcingRoutingMode()
+    [Theory]
+    [InlineData(WizardRouting.Include, WizardRouting.Exclude, false)]
+    [InlineData(WizardRouting.Exclude, WizardRouting.Include, false)]
+    [InlineData(WizardRouting.Full, WizardRouting.Exclude, true)]
+    [InlineData(WizardRouting.Exclude, WizardRouting.Full, false)]
+    [InlineData(WizardRouting.Include, WizardRouting.Include, true)]
+    public async Task ApplyAndUndo_ChangeOnlyTheChosenValues(WizardRouting initial, WizardRouting choice, bool resetMtu)
     {
-        var calls = new List<(int Mtu, bool Split)>();
-        var vm = Create(1300, initialSplit: false, (mtu, split) => calls.Add((mtu, split)));
+        var calls = new List<(int, WizardRouting)>();
+        var vm = Create(1300, initial, (mtu, mode) => calls.Add((mtu, mode)));
+        Assert.False(vm.ResetMtuSelected);
+        vm.SelectedRouting = choice;
+        vm.ResetMtuSelected = resetMtu;
+        var expectedMtu = resetMtu ? TunSettings.DefaultMtu : 1300;
+        Assert.Contains(expectedMtu.ToString(), vm.RestoreHint);
 
         await vm.RestoreSafeSettingsCommand.ExecuteAsync(null);
 
-        Assert.Equal([(TunSettings.DefaultMtu, false)], calls);
-        Assert.Equal(TunSettings.DefaultMtu, vm.CurrentMtu);
+        Assert.Equal([(expectedMtu, choice)], calls);
         Assert.True(vm.CanUndo);
         Assert.True(vm.IsStepFour);
-    }
-
-    [Fact]
-    public async Task Undo_RestoresOpeningMtuAndRoutingSnapshot()
-    {
-        var calls = new List<(int Mtu, bool Split)>();
-        var vm = Create(1300, initialSplit: true, (mtu, split) => calls.Add((mtu, split)));
-        vm.SelectedSplitTunnel = false;
-
-        await vm.RestoreSafeSettingsCommand.ExecuteAsync(null);
+        Assert.False(vm.ResetMtuSelected);
         await vm.UndoCommand.ExecuteAsync(null);
-
-        Assert.Equal(
-            [(TunSettings.DefaultMtu, false), (1300, true)],
-            calls);
+        Assert.Equal([(expectedMtu, choice), (1300, initial)], calls);
         Assert.Equal(1300, vm.CurrentMtu);
-        Assert.True(vm.SelectedSplitTunnel);
+        Assert.Equal(initial, vm.SelectedRouting);
         Assert.False(vm.CanUndo);
     }
 
     [Fact]
-    public async Task ResetMtu_DoesNotApplyAnUncommittedRoutingChoice()
+    public async Task UncheckedResetAndUnchangedMode_KeepCustomMtuAndSkipSave()
     {
-        var calls = new List<(int Mtu, bool Split)>();
-        var vm = Create(1300, initialSplit: true, (mtu, split) => calls.Add((mtu, split)));
-        vm.SelectedSplitTunnel = false;
-
-        await vm.ResetMtuCommand.ExecuteAsync(null);
-
-        Assert.Equal([(TunSettings.DefaultMtu, true)], calls);
+        var vm = Create(1300, WizardRouting.Include, (_, _) => Assert.Fail("Unexpected save"));
+        vm.ResetMtuSelected = true;
+        vm.ResetMtuSelected = false;
+        await vm.RestoreSafeSettingsCommand.ExecuteAsync(null);
+        Assert.False(vm.OperationFailed);
+        Assert.Equal(1300, vm.CurrentMtu);
+        Assert.False(vm.CanUndo);
+        Assert.Equal(Strings.SetupWizardUnchanged, vm.OperationStatus);
     }
 
     [Fact]
-    public async Task ApplyFailure_IsShownAndLeavesTheRepairStepUsable()
+    public async Task ApplyFailure_IsShownAndKeepsBothChoicesForRetry()
     {
-        var vm = Create(1300, initialSplit: true, (_, _) => throw new System.IO.IOException());
+        var vm = Create(1300, WizardRouting.Include, (_, _) => throw new System.IO.IOException());
+        vm.SelectedExclude = true;
+        vm.ResetMtuSelected = true;
         vm.NextCommand.Execute(null);
         vm.NextCommand.Execute(null);
 
@@ -65,6 +65,8 @@ public class SetupWizardViewModelTests
 
         Assert.Equal(Strings.SetupWizardApplyFailed, vm.OperationStatus);
         Assert.True(vm.IsStepThree);
+        Assert.True(vm.ResetMtuSelected);
+        Assert.True(vm.SelectedExclude);
         Assert.False(vm.IsBusy);
         Assert.Equal(1300, vm.CurrentMtu);
     }
@@ -73,10 +75,10 @@ public class SetupWizardViewModelTests
     public void ClosingWithoutApply_DoesNotPersistAnything()
     {
         var calls = 0;
-        var vm = Create(1400, initialSplit: true, (_, _) => calls++);
-
+        var vm = Create(1400, WizardRouting.Include, (_, _) => calls++);
+        vm.SelectedExclude = true;
+        vm.ResetMtuSelected = true;
         vm.CloseCommand.Execute(null);
-
         Assert.Equal(0, calls);
     }
 
@@ -85,7 +87,7 @@ public class SetupWizardViewModelTests
     {
         var vm = new SetupWizardViewModel(
             TunSettings.DefaultMtu,
-            true,
+            WizardRouting.Include,
             (_, _) => { },
             () =>
             [
@@ -104,10 +106,10 @@ public class SetupWizardViewModelTests
 
     private static SetupWizardViewModel Create(
         int initialMtu,
-        bool initialSplit,
-        System.Action<int, bool> apply) => new(
+        WizardRouting initial,
+        System.Action<int, WizardRouting> apply) => new(
             initialMtu,
-            initialSplit,
+            initial,
             apply,
             () => [],
             () => Task.CompletedTask);

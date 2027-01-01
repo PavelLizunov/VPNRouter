@@ -54,6 +54,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         _savedCache = new FreeConfigCache(logger, Path.Combine(VPNRouter.Core.AppPaths.DataDir, "free_configs_saved.json"));
         _aggregator = new FreeConfigAggregator(logger);
         _deepVerifier = new FreeConfigDeepVerifier(logger);
+        FetchSearchPoolAsync = LoadPoolAsync;
         ProbeSavedAsync = ProbeServerAsync;
         ReloadUserSources();
 
@@ -141,10 +142,20 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
 
     // Keep an empty result next to the list it describes. Saving, rechecking and cache
     // failures still take priority in the shared footer, even on the other tab.
+    internal Func<IReadOnlyList<FreeConfigSource>, CancellationToken, Task<FreeConfigAggregator.PoolResult>> FetchSearchPoolAsync { get; set; }
+    internal enum SearchIssue { None, LoadFailed, PartialLoad, SourcesEmpty, RegionExcluded, NoResponse, Failed }
+    private SearchIssue _searchIssue;
     private (int Found, int Target, int Tested, bool Cancelled)? _searchOutcome;
+    public bool CanRepeatSearch => !IsBusy && IsEmpty && _searchOutcome is { Found: 0, Cancelled: false };
     private string SearchResult => _searchOutcome switch
     {
         { Cancelled: true } => Strings.FcStatusCancelled,
+        { Found: 0 } when _searchIssue == SearchIssue.LoadFailed => IsEmpty ? Strings.FcLoadFailed : Strings.FcShowPrevious,
+        { Found: 0 } when _searchIssue == SearchIssue.PartialLoad => Strings.FcPartialLoad,
+        { Found: 0 } when _searchIssue == SearchIssue.Failed => Strings.FcSearchProblem,
+        { Found: 0 } when _searchIssue == SearchIssue.SourcesEmpty => Strings.FcSourcesEmpty,
+        { Found: 0 } when _searchIssue == SearchIssue.RegionExcluded => Strings.FcRegionExcluded,
+        { Found: 0 } unreachable when _searchIssue == SearchIssue.NoResponse => Strings.FcNoResponse(unreachable.Tested),
         { Found: 0, Tested: 0 } => Strings.FcNoCandidates,
         { Found: 0 } empty => Strings.FcNoMatches(empty.Tested),
         { } result when result.Found >= result.Target => Strings.FcStatusDeepVerifyDone(result.Found),
@@ -169,7 +180,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(FooterStatus))]
     private string _statusText = string.Empty;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanStopOperation), nameof(EmptySearchText))]
+    [NotifyPropertyChangedFor(nameof(CanStopOperation), nameof(EmptySearchText), nameof(CanRepeatSearch), nameof(FooterStatus))]
     private bool _isBusy;
     [ObservableProperty] private int _progressDone;
     [ObservableProperty] private int _progressTotal;
@@ -186,6 +197,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         EnsureCacheLoaded();
         if (!_cacheLoaded) return;
         _searchOutcome = null;
+        _searchIssue = SearchIssue.None;
         StatusText = string.Empty;
         _removedDuringSearch = new(StringComparer.OrdinalIgnoreCase);
         using var refreshCts = new CancellationTokenSource();
@@ -208,7 +220,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
             {
                 processedCount = await scan(verifiedList, target, maxPing, ct);
             }
-            catch (OperationCanceledException) { cancelled = true; }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { cancelled = true; }
 
             if (_disposed) return;
             await Dispatcher.UIThread.InvokeAsync(() =>
@@ -221,7 +233,9 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (_disposed) return;
-                StatusText = Strings.FcSearchProblem;
+                if (_searchIssue != SearchIssue.LoadFailed) _searchIssue = SearchIssue.Failed;
+                _searchOutcome = (0, target, 0, false);
+                StatusText = string.Empty;
                 if (_savedDirty) SaveSavedConfigsToCache();
             });
         }
@@ -239,9 +253,16 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
     private void FinishSearch(List<FreeConfigEntry> verified, int target, int processed, bool cancelled)
     {
         if (_disposed) return;
-        _allConfigs = verified;
         _searchOutcome = (verified.Count, target, processed, cancelled);
         StatusText = string.Empty;
+        if (_searchIssue == SearchIssue.LoadFailed)
+        {
+            // A failed fetch is not a new empty result. Keep the previous rows
+            // and any pending explicit deletions in the saved list.
+            if (_savedDirty) SaveSavedConfigsToCache();
+            return;
+        }
+        _allConfigs = verified;
         ApplyFiltersAndStats();
 
         // The user can delete saved rows during a search. Only the current saved
@@ -265,9 +286,21 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
 
             var sources = FreeConfigSources.GetAll(_getSettings?.Invoke());
 
-            var pool = await LoadPoolAsync(sources, ct);
+            FreeConfigAggregator.PoolResult result;
+            try { result = await FetchSearchPoolAsync(sources, ct); }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                _searchIssue = SearchIssue.LoadFailed;
+                throw;
+            }
             ct.ThrowIfCancellationRequested();
 
+            var pool = result.Entries;
+            if (pool.Count == 0 && result.Requested != 0 && result.Loaded == 0)
+            {
+                _searchIssue = SearchIssue.LoadFailed;
+                return 0;
+            }
             bool CountryAllowed(FreeConfigEntry c) =>
                 !ExcludeRu || !string.Equals(
                     c.CountryCode, "RU", StringComparison.OrdinalIgnoreCase);
@@ -296,6 +329,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
             var batchSize = FreeConfigAggregator.DefaultBatchSize;
             var processedCount = 0;
             var totalBatches = (queue.Count + batchSize - 1) / batchSize;
+            var unreachable = 0;
 
             for (int i = 0; i < queue.Count; i += batchSize)
             {
@@ -344,6 +378,8 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
                         nextSlice, nextBatchNum, totalBatches, target, verifiedList, ct), ct);
                 }
 
+                // Record initial outcomes before deep verification updates the same entries.
+                unreachable += batch.Count(IsConnectionUnavailable);
                 var okSubset = batch
                     .Where(c => c.Status == FreeConfigStatus.Ok
                              || c.Status == FreeConfigStatus.Verified)
@@ -375,6 +411,9 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
                 }
             }
 
+            _searchIssue = pool.Count == 0 && result.Loaded < result.Requested
+                ? SearchIssue.PartialLoad
+                : ClassifySearch(pool.Count, queue.Count, processedCount, unreachable);
             return processedCount;
         }
         finally
@@ -395,6 +434,16 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
             }
         }
     }
+
+    internal static SearchIssue ClassifySearch(int loaded, int eligible, int tested, int unreachable) =>
+        loaded == 0 ? SearchIssue.SourcesEmpty
+        : eligible == 0 ? SearchIssue.RegionExcluded
+        : tested == 0 ? SearchIssue.Failed
+        : unreachable == tested ? SearchIssue.NoResponse
+        : SearchIssue.None;
+
+    internal static bool IsConnectionUnavailable(FreeConfigEntry entry) =>
+        entry.Status is FreeConfigStatus.Timeout or FreeConfigStatus.Unreachable;
 
     [RelayCommand]
     private async Task RetestAsync()
@@ -555,7 +604,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task<List<FreeConfigEntry>> LoadPoolAsync(IReadOnlyList<FreeConfigSource> sources, CancellationToken ct)
+    private async Task<FreeConfigAggregator.PoolResult> LoadPoolAsync(IReadOnlyList<FreeConfigSource> sources, CancellationToken ct)
     {
         // A queued fetch message must not replace the verification stage,
         // the final result or a later search.
@@ -565,7 +614,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
             if (fetching && CanReportSearchProgress(ct)) StatusText = stage;
         });
         _aggregator.OnStageChanged += Report;
-        try { return await Task.Run(() => _aggregator.FetchPoolAsync(sources, ct)); }
+        try { return await Task.Run(() => _aggregator.FetchPoolWithStatusAsync(sources, ct)); }
         finally
         {
             fetching = false;
@@ -678,6 +727,7 @@ public partial class FreeConfigsPageViewModel : ObservableObject, IDisposable
         finally
         {
             OnPropertyChanged(nameof(IsEmpty));
+            OnPropertyChanged(nameof(CanRepeatSearch));
             OnPropertyChanged(nameof(IsFilteredEmpty));
             OnPropertyChanged(nameof(IsListVisible));
             OnPropertyChanged(nameof(HasVisibleRows));

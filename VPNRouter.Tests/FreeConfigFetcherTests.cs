@@ -18,6 +18,31 @@ public sealed class FreeConfigFetcherTests
     private const string Vless =
         "vless://11111111-2222-3333-4444-555555555555@server.example:443?security=tls&type=tcp#one";
 
+    [Theory]
+    [InlineData(503, 404, 0)]
+    [InlineData(200, 503, 1)]
+    [InlineData(200, 200, 2)]
+    public async Task PoolDistinguishesFailedSourcesFromSuccessfulEmptyLists(int first, int second, int loaded)
+    {
+        using var logger = new LoggerConfiguration().CreateLogger();
+        var other = new FreeConfigSource { Url = "https://other.example/empty" };
+        var http = new FakeHttpClient().Setup(other.Url, "", second).Setup(SourceUrl, "no entries", first);
+        var dir = Directory.CreateTempSubdirectory("public-empty-");
+        try
+        {
+            var cache = new FreeConfigCache(logger, Path.Combine(dir.FullName, "pool.json"));
+            using var aggregator = new FreeConfigAggregator(logger, cache, new FreeConfigFetcher(logger, http))
+                { UseServerPool = false };
+            var result = await aggregator.FetchPoolWithStatusAsync(
+                [Source(), other, new() { Enabled = false }], TestContext.Current.CancellationToken);
+            Assert.Empty(result.Entries);
+            Assert.Equal(2, result.Requested);
+            Assert.Equal(loaded, result.Loaded);
+            Assert.Equal(2, http.SentRequests.Count);
+        }
+        finally { dir.Delete(recursive: true); }
+    }
+
     [Fact]
     public async Task FetchAsync_UsesBoundedPolicyEnvelopeAndExtracts()
     {

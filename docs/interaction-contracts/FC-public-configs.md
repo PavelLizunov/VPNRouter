@@ -49,6 +49,12 @@ saved:  fresh | stale | failed-last-check | policy-excluded | malformed-quaranti
   on failure (G2, G6). **Runtime:** pool fetch + parse + fast probe + transient
   verifier proc/libbox (SOCKS, no TUN).
 - **Cancel:** preserve prior Saved; keep already-final Verified (decision #3).
+- **Desktop feedback:** distinguish a failed load from successful empty
+  replies, partial loads with no usable entries, a region exclusion, no
+  reachable servers and no matches. Do not infer a transport failure from
+  a rejected reply. If loading fails before new results arrive, identify
+  any previous results still shown. The retry next to an empty result uses
+  the same search command and retains the current criteria.
 - **Relaunch:** recover Saved cache; clean verifier temp artifacts; no stuck busy (G7).
 - **Invariants:** G2, G3, G4, G5, G6, G7, G9, G10.
 
@@ -87,7 +93,7 @@ saved:  fresh | stale | failed-last-check | policy-excluded | malformed-quaranti
 |---|---|---|---|
 | Connectable ⇔ Verified (#4, B4) | Apply NOT status-gated | **gated** (#148 `ApplyFcConnectGate` + click backstop) | desktop defensive Verified-gate (P1) |
 | Apply blocked during search (#5, B1) | not gated | not gated | gate both on op-idle (P1) |
-| target/maxPing bounds (#7, G5) | **no clamp** (10/400 default) | clamped 1-50 / 50-2000 (#148) | desktop clamps (P2) |
+| target/maxPing bounds (#7, G5) | clamped 1-50 / 50-2000 | clamped 1-50 / 50-2000 (#148) | covered by the desktop retry test |
 | Cancel on close/bg (#6) | `Dispose` cancels | `StopFreeConfigsBackgroundWork` on close/tab | verify Android `OnPause` hook (P2) |
 | Partial-Verified-on-cancel (#3) | done | done | — |
 | Saved-recheck truthful (#146) | done | done | — |
@@ -116,3 +122,5 @@ saved:  fresh | stale | failed-last-check | policy-excluded | malformed-quaranti
 | `FC-014` | Search | `P.android + L.background@deep` | bounded stop; no stuck busy | L4 (P2 verify) |
 | `FC-015` | Relaunch | `L.process-kill@verifier` | temp cleaned; no stuck busy | L4 |
 | `FC-016` | Apply | `apply during running search` | Apply rejected until idle (decision #5) | L3 (P1) |
+| `FC-017` | Search | Desktop, failed, empty or mixed responses | Explain the observed result and retain retry limits | L2/L3 |
+| `FC-018` | Retry | Desktop, previous results and failed load | Retain previous rows and label them on Search only | L3 |

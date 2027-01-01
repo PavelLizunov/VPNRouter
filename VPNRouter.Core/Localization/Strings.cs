@@ -619,6 +619,17 @@ public static partial class Strings
         ? "Блокировка DNS вне VPN недоступна на Linux."
         : "Blocking DNS outside the VPN is unavailable on Linux.";
 
+    public static string DnsPreferenceSummary(bool viaVpn, bool canBlock, bool block)
+    {
+        var route = viaVpn
+            ? (Ru ? "В настройках выбран DNS через VPN." : "DNS through the VPN is selected.")
+            : (Ru ? "Путь запросов DNS зависит от режима и профиля." : "The mode and profile determine DNS routing.");
+        var lockdown = !canBlock ? DnsLeakLockdownUnavailableNote
+            : block ? (Ru ? "Выбрана блокировка DNS вне VPN." : "Blocking DNS outside the VPN is selected.")
+            : (Ru ? "Отдельная блокировка DNS вне VPN выключена." : "Separate blocking of DNS outside the VPN is off.");
+        return route + " " + lockdown;
+    }
+
     public static string CheckForUpdates => Ru ? "Проверить обновления приложения" : "Check app updates";
     public static string Checking => Ru ? "Проверка..." : "Checking...";
     public static string UpToDate => Ru ? "Актуальная версия" : "Up to date";
@@ -763,8 +774,8 @@ public static partial class Strings
         ? "Левый клик — выбрать активный. Правый клик — редактировать."
         : "Left click = select active. Right click = edit details.";
     public static string ZapretHostsHint => Ru
-        ? "Записи Flowseal в hosts для доступа к YouTube/Discord и т.п."
-        : "Flowseal entries in the hosts file for YouTube/Discord/etc.";
+        ? "Список Flowseal меняет адреса сайтов, в том числе YouTube и Discord."
+        : "The Flowseal list changes addresses for sites including YouTube and Discord.";
     internal static string HostsManagedBlockInvalid => Ru
         ? "Некорректные границы блока VPNRouter в файле hosts."
         : "Invalid VPNRouter block markers in the hosts file.";
@@ -1316,12 +1327,12 @@ public static partial class Strings
     public static string MenuItemResetSettings => Ru ? "Удалить JSON и серверы вне списков" : "Remove JSON and servers outside lists";
 
     public static string MenuItemResetConfirm => Ru
-        ? "Выбор сервера сбросится. Профиль JSON и серверы вне списков удалятся. Список «Ручной», подписки и выбор приложений сохранятся."
-        : "This resets the server selection and removes the JSON profile and any servers outside lists. Your Manual list, subscriptions and app rules will stay.";
+        ? "Выбор сервера сбросится.\n\nУдалятся профиль JSON и отдельные серверы, которые не входят в списки.\n\nОстанутся список «Ручной», подписки и правила для приложений."
+        : "Your server selection will be reset.\n\nThe JSON profile and individual servers outside lists will be removed.\n\nYour Manual list, subscriptions and app rules will be kept.";
 
     public static string MenuItemResetDone => Ru
-        ? "JSON и серверы вне списков удалены. Списки сохранены."
-        : "JSON and servers outside lists removed. Your lists were kept.";
+        ? "Выбор сброшен. JSON и серверы вне списков удалены. Списки сохранены."
+        : "Selection reset. JSON and servers outside lists removed. Your lists were kept.";
 
     public static string MenuItemExportConfig => Ru ? "Экспорт конфига" : "Export config";
 
@@ -1769,11 +1780,11 @@ public static partial class Strings
         ? "Пока вы редактировали текст, список правил изменился. Скопируйте нужные правки и нажмите «Сбросить», чтобы загрузить текущие правила."
         : "The rule list changed while you were editing. Copy your changes, then choose Reset to load the current rules.";
     public static string RulesPriorityCustom => Ru
-        ? "Сначала действуют ваши правила, затем настройки российского трафика и блокировки рекламы."
-        : "Your rules take priority over Russian traffic and ad blocking settings.";
+        ? "Включено. Сначала действуют ваши правила, затем настройки российского трафика и блокировки рекламы."
+        : "On. Your rules apply before Russian traffic and ad blocking settings.";
     public static string RulesPriorityDefault => Ru
-        ? "Настройки российского трафика и блокировки рекламы имеют приоритет над вашими правилами."
-        : "Russian traffic and ad blocking settings take priority over your rules.";
+        ? "Выключено. Сначала действуют настройки российского трафика и блокировки рекламы, затем ваши правила."
+        : "Off. Russian traffic and ad blocking settings apply before your rules.";
     public static string RulesTextLabel => Ru
         ? "Правила маршрутизации, по одному в строке"
         : "Routing rules, one per line";
@@ -1956,8 +1967,13 @@ public static partial class Strings
         ? "Значения значков"
         : "Icon meanings";
     public static string ToolHostsNotice => Ru
-        ? "Эти команды меняют системный файл hosts. Повторное нажатие удаляет записи выбранного списка."
-        : "These actions change the system hosts file. Use the same control to remove entries from the selected list.";
+        ? "Команды добавляют или удаляют записи в системном файле hosts."
+        : "These actions add or remove entries in the system hosts file.";
+    public static string HostsPresent => Ru ? "Записи найдены" : "Entries found";
+    public static string HostsAbsent => Ru ? "Записей нет" : "No entries found";
+    public static string HostsReadFailed => Ru
+        ? "Не удалось проверить записи в файле hosts. Проверьте доступ к файлу и границы списков."
+        : "Could not verify the hosts entries. Check file access and list markers.";
     public static string ToolCleanup => Ru
         ? "Очистка данных"
         : "Clear data";

@@ -80,7 +80,7 @@
       </Grid>
     </Border>
 
-    <ScrollViewer Name="WizardScroll" Grid.Row="1"
+    <ScrollViewer Name="WizardScroll" Grid.Row="1" AllowAutoHide="False"
                   HorizontalScrollBarVisibility="Disabled"
                   VerticalScrollBarVisibility="Auto">
       <Grid Margin="22,18">
@@ -92,13 +92,27 @@
 
           <Border Classes="wizard-card" Padding="10">
             <RadioButton Name="WizardSplit" GroupName="WizardRouting"
-                         IsChecked="{Binding SelectedSplitTunnel}" Padding="4,6"
+                         IsChecked="{Binding SelectedInclude}" Padding="4,6"
                          MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                          AutomationProperties.Name="{Binding SplitTitle}" AutomationProperties.HelpText="{Binding SplitHint}">
               <StackPanel Spacing="4" Margin="8,0,0,0">
                 <TextBlock Text="{Binding SplitTitle}" FontWeight="SemiBold" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextPrimaryBrush}"/>
                 <TextBlock Text="{Binding SplitHint}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+              </StackPanel>
+            </RadioButton>
+          </Border>
+
+          <Border Classes="wizard-card" Padding="10">
+            <RadioButton Name="WizardExclude" GroupName="WizardRouting"
+                         IsChecked="{Binding SelectedExclude}" Padding="4,6"
+                         MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                         AutomationProperties.Name="{Binding ExcludeTitle}" AutomationProperties.HelpText="{Binding ExcludeHint}">
+              <StackPanel Spacing="4" Margin="8,0,0,0">
+                <TextBlock Text="{Binding ExcludeTitle}" FontWeight="SemiBold" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <TextBlock Text="{Binding ExcludeHint}" FontSize="12" TextWrapping="Wrap"
                            Foreground="{DynamicResource TextSecondaryBrush}"/>
               </StackPanel>
             </RadioButton>
@@ -159,16 +173,18 @@
                          Foreground="{DynamicResource TextPrimaryBrush}"/>
               <TextBlock Text="{Binding MtuHint}" FontSize="11" TextWrapping="Wrap"
                          Foreground="{DynamicResource TextSecondaryBrush}"/>
-              <Button Classes="wizard-secondary" Command="{Binding ResetMtuCommand}" IsVisible="{Binding ShowResetOnly}"
-                      IsEnabled="{Binding !IsBusy}" HorizontalAlignment="Left">
+              <CheckBox Name="WizardResetMtu" IsChecked="{Binding ResetMtuSelected}"
+                        IsVisible="{Binding CanResetMtu}" IsEnabled="{Binding !IsBusy}"
+                        AutomationProperties.Name="{Binding ResetMtuText}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                 <TextBlock Text="{Binding ResetMtuText}" TextWrapping="Wrap"/>
-              </Button>
+              </CheckBox>
             </StackPanel>
           </Border>
 
           <Border Classes="wizard-card">
             <StackPanel Spacing="9">
-              <TextBlock Text="{Binding RestoreHint}" FontSize="12" TextWrapping="Wrap"
+              <TextBlock Text="{Binding RestoreHint}" AutomationProperties.LiveSetting="Polite" FontSize="12" TextWrapping="Wrap"
                          Foreground="{DynamicResource TextSecondaryBrush}"/>
               <Button Name="WizardApply" Classes="solid wizard-primary" Command="{Binding RestoreSafeSettingsCommand}"
                       IsEnabled="{Binding !IsBusy}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">

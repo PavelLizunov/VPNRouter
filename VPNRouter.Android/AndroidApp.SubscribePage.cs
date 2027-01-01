@@ -350,7 +350,7 @@ public partial class AndroidApp
         }
         if (!draft.Changed) Close();
         else MainActivity.Instance?.ConfirmProfileChange(CoreStrings.AndroidDraftDiscard,
-            CoreStrings.AndroidDraftDiscardBody, CoreStrings.AndroidDiscardEdits, Close);
+            CoreStrings.AndroidDraftDiscardBody, CoreStrings.AndroidDiscardEdits, Close, CoreStrings.AndroidKeepEditing);
     }
 
     private const double AggregatedListMaxHeight = 440;

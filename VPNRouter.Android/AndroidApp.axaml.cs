@@ -41,13 +41,12 @@ public partial class AndroidApp : Avalonia.Application
     private StatusCard? _statusCard;
 
     private TextBlock? _statusHealthCheck;
-    private TextBlock? _statusErrorOneLiner;
+    private Border? _homeNoticeHost;
+    private Border? _advancedNoticeHost;
+    private AndroidConnectionNotice? _connectionNotice;
     private IconView? _statusHealthIcon;
     private DispatcherTimer? _diagnosticsTimer;
     private DateTime? _connectionStartedAt;
-    private string? _lastError;
-    private DateTime _lastErrorAt;
-    private static readonly TimeSpan ErrorDisplayWindow = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan HealthProbeInterval = TimeSpan.FromSeconds(30);
     private DateTime _lastHealthProbeAt;
     private bool _lastHealthOk;
@@ -509,11 +508,13 @@ public partial class AndroidApp : Avalonia.Application
             Focusable = true,
         };
         var mainScroller = _mainScroller;
+        _homeNoticeHost = new Border { IsVisible = false };
         var hero = new StackPanel
         {
             Spacing = 5,
             Margin = new Thickness(0, 0, 0, 6),
-            Children = { statusCard, _ctaConnect, _ctaConnecting, _ctaDisconnect, BuildQualityReportsRow(advanced: false) },
+            Children = { statusCard, _ctaConnect, _ctaConnecting, _ctaDisconnect,
+                         _homeNoticeHost, BuildQualityReportsRow(advanced: false) },
         };
         Grid.SetRow(mainScroller, 1);
         _mainContentGrid = new Grid
@@ -843,23 +844,10 @@ public partial class AndroidApp : Avalonia.Application
         var healthRow = WithStatusIcon(_statusHealthCheck, out var healthIcon, centered: true);
         _statusHealthIcon = healthIcon;
 
-        _statusErrorOneLiner = new TextBlock
-        {
-            Text = string.Empty,
-            FontSize = UiScale.Fs(10),
-            FontWeight = FontWeight.SemiBold,
-            TextWrapping = TextWrapping.Wrap,
-            TextAlignment = TextAlignment.Center,
-            Margin = new Thickness(8, 0, 8, 0),
-            LineHeight = UiScale.Lh(14),
-            IsVisible = false,
-        };
-        _statusErrorOneLiner.BindToken(TextBlock.ForegroundProperty, "DangerFgBrush");
-
         var statusCard = new StackPanel
         {
             Spacing = 6,
-            Children = { _statusCard, healthRow, _statusErrorOneLiner },
+            Children = { _statusCard, healthRow },
         };
 
         return statusCard;
@@ -1497,7 +1485,7 @@ public partial class AndroidApp : Avalonia.Application
         if (_profilesOverlayIntro is not null) _profilesOverlayIntro.Text = Localization.ProfilesIntro;
         RefreshConfigShareLocalization();
         ApplyHealthCheckDisplay();
-        ApplyErrorOneLinerDisplay();
+        RenderConnectionNotice();
         if (_serverInputLabel is not null) _serverInputLabel.Text = Localization.SmpInputLabel;
         if (_smpQrButton is not null)
         {

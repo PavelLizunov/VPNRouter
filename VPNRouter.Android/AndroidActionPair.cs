@@ -161,6 +161,12 @@ internal sealed class AndroidActionPair : Panel
     {
         var first = Children[0];
         var second = Children[1];
+        if (!first.IsVisible || !second.IsVisible)
+        {
+            var remaining = first.IsVisible ? first : second;
+            remaining.Measure(availableSize);
+            return remaining.DesiredSize;
+        }
         var unconstrained = new Size(double.PositiveInfinity, double.PositiveInfinity);
         first.Measure(unconstrained);
         second.Measure(unconstrained);
@@ -177,7 +183,12 @@ internal sealed class AndroidActionPair : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        if (_stack)
+        if (!Children[0].IsVisible || !Children[1].IsVisible)
+        {
+            var remaining = Children[0].IsVisible ? Children[0] : Children[1];
+            remaining.Arrange(new Rect(finalSize));
+        }
+        else if (_stack)
         {
             double height = Children[0].DesiredSize.Height;
             Children[0].Arrange(new Rect(0, 0, finalSize.Width, height));

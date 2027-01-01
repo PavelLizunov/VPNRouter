@@ -65,11 +65,11 @@ public final class AndroidTunnelLifecycleTest {
         String advanced = Files.readString(android.resolve("AndroidApp.AdvancedShell.cs"));
         String sheet = Files.readString(android.resolve("AndroidApp.QualityReports.cs"));
         String back = Files.readString(android.resolve("AndroidApp.Back.cs"));
-        requireOrdered(layout, "_ctaDisconnect, BuildQualityReportsRow(advanced: false)",
+        requireOrdered(layout, "_ctaDisconnect,", "_homeNoticeHost,", "BuildQualityReportsRow(advanced: false)",
                 "BuildQualityReportsOverlay()", "Localization.MenuSectionDiagnostics",
                 "_menuExportDiagItem, qualityReportsItem");
         requireOrdered(advanced, "_advFooterConnectBtn.Click += OnAdvancedAction;",
-                "BuildQualityReportsRow(advanced: true)", "qualityReports, _advConnectionRow");
+                "BuildQualityReportsRow(advanced: true)", "qualityReports,", "_advancedNoticeHost,", "_advConnectionRow");
         requireOrdered(advanced, "private void OnAdvancedAction(", "_advAction != CurrentAdvancedAction()",
                 "case AndroidFooterAction.Cancel:", "CancelSubscriptionConnect();",
                 "case AndroidFooterAction.Start when HasSavedSimpleConfig():",
@@ -389,8 +389,8 @@ public final class AndroidTunnelLifecycleTest {
                 "else", "PresentStartError(Localization.TunnelError(\"no-permission\"), command);");
         requireOrdered(activity, "private static void PresentTunnelError(", "AndroidApp.OnManualConnectInterrupted(owner.Command);",
                 "AndroidStorage.FinishServerSwitch(owner.Command);", "SetIntent(true, owner);",
-                "SetIntent(false, owner, refresh: true);", "if (consentCancelled)", "ReadTunnelEvent() == owner",
-                "Toast.MakeText(context, message", "return;", "TunnelErrorReported?.Invoke(owner, message);");
+                "SetIntent(false, owner, refresh: true);", "if (ReadTunnelEvent() != owner) return;",
+                "ConnectionNoticeReported?.Invoke(new(owner, message, consentCancelled));");
         require(!result.contains("RequestConnect(") && !resume.contains("Post(() => RequestConnect("),
                 "consent retry must be claimed and started on the resumed activity");
         String free = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.FreeConfigs.cs"));
@@ -457,7 +457,7 @@ public final class AndroidTunnelLifecycleTest {
         requireOrdered(subscriptions, "private void OnDeleteSubClicked(", "var id = sub.Id;", "var url = sub.Url;",
                 "MainActivity.Instance?.ConfirmProfileChange(", "feeds.RemoveAll(s => s.Id == id && s.Url == url)");
         requireOrdered(activity, "internal void ConfirmProfileChange(", "var revision = AndroidStorage.SubscriptionImportRevision;",
-                "Enabled = false", "SetNegativeButton(Localization.SmpCtaCancel", "button.Click +=",
+                "Enabled = false", "SetNegativeButton(cancelLabel ?? Localization.SmpCtaCancel", "button.Click +=",
                 "!button.Enabled", "!dialog.IsShowing", "!ReferenceEquals(_profileConfirmation, dialog)",
                 "button.Enabled = false;", "dialog.Dismiss();", "ReferenceEquals(Instance, this)",
                 "revision == AndroidStorage.SubscriptionImportRevision", "confirm();", "dialog.Show();",
@@ -478,7 +478,7 @@ public final class AndroidTunnelLifecycleTest {
                 "zxing_barcode_surface", "zxing_viewfinder_view", "fitsSystemWindows=\"true\"",
                 "zxing_status_view", "layout_marginBottom=", "android:textColor=");
         requireOrdered(subscriptions, "private void DiscardSubscriptionDraft(", "if (!draft.Changed) Close();",
-                "CoreStrings.AndroidDraftDiscardBody, CoreStrings.AndroidDiscardEdits, Close);");
+                "CoreStrings.AndroidDraftDiscardBody, CoreStrings.AndroidDiscardEdits, Close, CoreStrings.AndroidKeepEditing);");
         requireOrdered(picker, "private void OnSrvRemoveClicked()", "IsManualServerList(sub) ? Strings.AndroidRemoveManualRow",
                 "Strings.AndroidRemoveRowWarning", "ConfirmProfileChange(");
         require(!scanForm.contains("ReserveConnectCommand(") && !scanForm.contains("ApplyScannedTextAsync(")

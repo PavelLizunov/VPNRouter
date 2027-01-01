@@ -336,6 +336,25 @@ public sealed class AndroidLayoutTests
     }
 
     [AvaloniaFact]
+    public void HidingTheSelectionActionGivesAddTheFullWidthUntilTheNextSelection()
+    {
+        var remove = new Border { MinWidth = 160, MinHeight = 48 };
+        var add = new Border { MinHeight = 48 };
+        var pair = new AndroidActionPair(remove, add);
+        foreach (var width in new[] { 280, 380 })
+        foreach (var selected in new[] { true, false, true })
+        {
+            remove.IsVisible = selected;
+            pair.Measure(new Size(width, double.PositiveInfinity));
+            pair.Arrange(new Rect(0, 0, width, pair.DesiredSize.Height));
+            Assert.Equal(width, add.Bounds.Right);
+            Assert.True(add.Bounds.Bottom <= pair.Bounds.Height);
+            if (!selected) Assert.Equal(new Rect(0, 0, width, 48), add.Bounds);
+            else Assert.True(remove.Bounds.Bottom < add.Bounds.Top || remove.Bounds.Right < add.Bounds.Left);
+        }
+    }
+
+    [AvaloniaFact]
     public void PairedActionsReflowWithoutTruncatingEitherLabel()
     {
         var left = new Border { MinWidth = 160, MinHeight = 48 };

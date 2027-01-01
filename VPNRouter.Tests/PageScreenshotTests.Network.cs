@@ -126,14 +126,25 @@ public partial class PageScreenshotTests
             toggle.BringIntoView();
             Dispatcher.UIThread.RunJobs();
             AssertInside(label, viewport);
+            var summary = page.FindControl<TextBlock>("DnsOptionsSummary")!;
+            Assert.Equal(vm.DnsPreferenceSummary, summary.Text);
             var dns = vm.StrictDns;
             ClickCenter(label);
             Assert.Equal(!dns, vm.StrictDns);
             Assert.Equal(!dns, store.Load(AppPaths.ConfigYamlPath).App.StrictDns);
+            Assert.Equal(Strings.DnsPreferenceSummary(!dns || vm.IsFullTunnel || vm.SuperStrictMode,
+                vm.IsDnsLeakLockdownAvailable, vm.IsDnsLeakLockdownEnabled), summary.Text);
+            summary.BringIntoView();
+            Capture("dns-choice");
+            AssertInside(summary, viewport);
+            Assert.InRange(summary.TextLayout.Height, 1, summary.Bounds.Height + 1);
+            toggle.BringIntoView();
+            Dispatcher.UIThread.RunJobs();
             store.FailSaves = true;
             ClickCenter(label);
             Assert.Equal(!dns, vm.StrictDns);
             Assert.Equal(!dns, toggle.IsChecked);
+            Assert.Equal(vm.DnsPreferenceSummary, summary.Text);
             Assert.Equal(Strings.NetworkSaveFailed, vm.NetworkOptionError);
             store.FailSaves = false;
             vm.ClearNetworkOptionErrorCommand.Execute(null);
