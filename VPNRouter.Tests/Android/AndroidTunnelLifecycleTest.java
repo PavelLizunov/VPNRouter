@@ -616,10 +616,10 @@ public final class AndroidTunnelLifecycleTest {
                 "_homeAssistantScroller!.Offset = default;");
         requireOrdered(assistant, "private void RefreshHomeAssistantSend()", "_homeAssistantNotice.IsVisible = notice != null;",
                 "_homeAssistantSettings!.IsVisible = !deciding && !diagnostics;");
-        assistantDraftStaysWithTheOwningFeed(root, assistant);
+        assistantDraftStaysWithTheOwningFeed(assistant);
     }
 
-    private static void assistantDraftStaysWithTheOwningFeed(Path root, String assistant) throws IOException {
+    private static void assistantDraftStaysWithTheOwningFeed(String assistant) {
         requireOrdered(assistant, "_homeAssistantClose.Click += (_, _) => CloseHomeAssistant();",
                 "e.PhysicalKey != PhysicalKey.Escape || !HandleHomeAssistantBack()");
         String open = assistant.substring(assistant.indexOf("private void OpenHomeAssistant()"),
@@ -634,11 +634,8 @@ public final class AndroidTunnelLifecycleTest {
                 "CloseHomeAssistant(restoreFocus: false);", "_homeAssistantDraftOwner = owner;", "ClearHomeAssistantDraft();",
                 "private void ClearHomeAssistantDraft()", "composer.IsUndoEnabled = false;", "composer.Text = string.Empty;",
                 "composer.IsUndoEnabled = true;");
-        requireOrdered(assistant, "BindToken(TextBox.PlaceholderForegroundProperty, \"TextSecondaryBrush\")",
-                "_homeAssistantGoal.Classes.Add(\"assistant-goal\");");
-        String styles = Files.readString(root.resolve("VPNRouter.Android/AndroidApp.axaml"));
-        requireOrdered(styles, "TextBox.assistant-goal /template/ TextBlock#PART_Placeholder",
-                "<Setter Property=\"Opacity\" Value=\"1\"/>");
+        requireOrdered(assistant, "_homeAssistantGoal = new TextBox",
+                "BindToken(TextBox.PlaceholderForegroundProperty, \"TextSecondaryBrush\")");
     }
 
     private static void requireOrdered(String source, String... steps) {

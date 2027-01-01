@@ -541,3 +541,79 @@ checked both targets again. The final set includes these cases.
    source loader contracts remain covered. Revert each interaction with
    its view, localized messages, state and tests if it regresses. Preserve
    user data, profiles and consent. No installation on a personal device.
+
+## Shared form controls
+
+The workflow revision 4fff8d476e1368d2590f892091f45892644a6bc5 passed
+all 19 hosted checks. Address the four agreed cross-screen items in
+the desktop and Android themes. Keep the two separate menu pages from
+006 and the existing explicit content alignment of custom controls.
+
+- Use the real Fluent placeholder foreground without a second opacity
+  reduction. Check light and dark input, focus, selection, and the
+  assistant's own foreground. Aim for at least 4.5:1 on enabled fields.
+- Center ordinary actions, toggles, single-line and numeric values.
+  Keep multiline text, explicit alignment and accessible hit areas intact.
+- Compare immediate and settled disclosure frames, including repeat
+  toggles. Down means collapsed, up means expanded and right opens a
+  separate page. Preserve focus and the header's checked binding.
+- Keep enabled check and option indicators distinguishable from the
+  surrounding surface and their marks at rest, on hover and on press.
+  Aim for at least 3:1. Preserve disabled and custom segment semantics.
+
+Recheck existing desktop interactions, both languages, narrow and default
+widths, rendered control states in both themes and Android on an isolated
+emulator. Use the existing synthetic samples. No live VPN, real links or
+service operations. Revert the shared theme changes as one unit if controls
+clip, lose input, or misrepresent state. Keep the workflow fixes separate.
+
+### Shared form controls - outcome
+
+The desktop and Android applications now include one form stylesheet.
+Fluent 12.2.2 uses a placeholder opacity resource, so a selector for the
+old watermark never took effect. Preserve the assistant's stronger local
+brush. Use the same input opacity across applications. Center one-line
+controls only. Keep the Fluent checked binding and remove the initial
+rotation from downward expanders and the application disclosure icons.
+The selected and partially selected indicators use the theme's active
+mark and fill. No changes to data, commands, consent or connectivity.
+
+Preflight on mac-worker used 10 logical CPUs, macOS SDK 26.5, .NET
+10.0.404, no competing jobs and swap 1132.06/915.94 MiB used/free.
+The jobs ran on private external storage.
+
+| Snapshot and work | Load averages | Free memory | Free MiB |
+| --- | --- | ---: | ---: |
+| 81e7ea1712 baseline control samples | 1.29/1.52/1.91 | 59% | 214344 |
+| 45b3423d49 control samples and pages | 1.78/1.89/2.01 | 59% | 214343 |
+| dec4e1e185 Release tests | 1.73/1.97/2.02 | 59% | 214341 |
+| dec4e1e185 Java | 2.13/2.12/2.08 | 59% | 214340 |
+| dec4e1e185 Android references | 2.27/2.15/2.09 | 59% | 214340 |
+
+1. Build. Both Android reference builds succeeded with the same temporary
+   project warnings. The actual APK and solution are hosted checks.
+2. Tests. Release slice on dec4e1e18546ec0f85291c9c03e6463ad0eb6c84
+   passed 1989 of 1989. Both Java harnesses passed with JDK 17.0.15.
+   The final product and test files match the tested snapshot.
+3. Documentation. Updated the plan and defect ledger. Hosted results and
+   the isolated Android recheck belong in the PR.
+4. Review. Self-review found that hovering over the 053 removal action
+   lowered text contrast to 3.41:1. The stronger foreground now measures
+   5.28:1 on that background. Reviewed keyboard use, template ownership,
+   fallback behavior and private data handling. No separate reviewer
+   under the selected model constraints. Independent review is unverified.
+5. UI. Before and after isolated probes passed 6 and 26 cases respectively.
+   Compared light and dark states at 100%, 125% and 150% view scaling.
+   The initial closed arrow previously pointed up. First and settled
+   directions now match through five open and close cycles. Explicit
+   multiline and disabled samples were unchanged. In the 018 light field
+   text contrast went from 2.07:1 to 5.51:1, and the dark sample measured
+   5.01:1. The 021 checked fill against white went from 2.77:1 to 4.94:1.
+   Sampled check, mixed and radio marks remained above 3:1 at rest, on
+   hover and during press. The 030 retry label moved from about five
+   pixels above center to within one pixel. These are sample measurements.
+   All 339 earlier desktop captures retained their dimensions in the
+   348-frame final run. The separate Linux menu check on 4fff8d47 showed
+   both destinations and complete theme labels at both widths.
+6. Characterization. No mechanical split or change to a public contract.
+   No candidate shipped. Live post-ship verification does not apply.

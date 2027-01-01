@@ -1,0 +1,66 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Leave wrapping editors and explicit local alignment alone. -->
+    <Style Selector="Button, ToggleButton">
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="TextBox[AcceptsReturn=False][TextWrapping=NoWrap]">
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="NumericUpDown">
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="ComboBox">
+        <Setter Property="PlaceholderForeground" Value="{DynamicResource TextMutedBrush}"/>
+    </Style>
+
+    <!-- In Fluent the first collapsed frame starts at the expanded angle.
+         Skip only that header animation, preserving the two-way checked state. -->
+    <Style Selector="Expander:down /template/ ToggleButton#ExpanderHeader">
+        <Setter Property="Tag" Value="{x:Null}"/>
+    </Style>
+    <Style Selector="Expander:down:expanded /template/ ToggleButton#ExpanderHeader /template/ Path#ExpandCollapseChevron">
+        <Setter Property="RenderTransform" Value="rotate(180deg)"/>
+    </Style>
+
+    <!-- Pair the active fill with its theme's contrasting mark. Fluent still
+         owns unchecked, disabled and focus visuals, and the glyph geometry. -->
+    <Style Selector="CheckBox:checked:not(:disabled), CheckBox:indeterminate:not(:disabled)">
+        <Style Selector="^ /template/ Border#NormalRectangle">
+            <Setter Property="Background" Value="{DynamicResource AccentSolidBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentSolidBrush}"/>
+        </Style>
+        <Style Selector="^:pointerover /template/ Border#NormalRectangle">
+            <Setter Property="Background" Value="{DynamicResource AccentSolidHoverBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentSolidHoverBrush}"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Border#NormalRectangle">
+            <Setter Property="Background" Value="{DynamicResource InfoFgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource InfoFgBrush}"/>
+        </Style>
+        <Style Selector="^ /template/ Path#CheckGlyph">
+            <Setter Property="Fill" Value="{DynamicResource AccentOnSolidBrush}"/>
+        </Style>
+    </Style>
+
+    <Style Selector="RadioButton:checked:not(:disabled)">
+        <Style Selector="^ /template/ Ellipse#CheckOuterEllipse">
+            <Setter Property="Fill" Value="{DynamicResource AccentSolidBrush}"/>
+            <Setter Property="Stroke" Value="{DynamicResource AccentSolidBrush}"/>
+        </Style>
+        <Style Selector="^:pointerover /template/ Ellipse#CheckOuterEllipse">
+            <Setter Property="Fill" Value="{DynamicResource AccentSolidHoverBrush}"/>
+            <Setter Property="Stroke" Value="{DynamicResource AccentSolidHoverBrush}"/>
+        </Style>
+        <Style Selector="^:pressed /template/ Ellipse#CheckOuterEllipse">
+            <Setter Property="Fill" Value="{DynamicResource InfoFgBrush}"/>
+            <Setter Property="Stroke" Value="{DynamicResource InfoFgBrush}"/>
+        </Style>
+        <Style Selector="^ /template/ Ellipse#CheckGlyph">
+            <Setter Property="Fill" Value="{DynamicResource AccentOnSolidBrush}"/>
+            <Setter Property="Stroke" Value="{DynamicResource AccentOnSolidBrush}"/>
+        </Style>
+    </Style>
+
+</Styles>

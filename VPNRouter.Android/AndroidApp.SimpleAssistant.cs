@@ -100,7 +100,6 @@ public partial class AndroidApp
             InnerRightContent = _homeAssistantSend,
         }.BindToken(TextBox.CornerRadiusProperty, "RadiusMd")
          .BindToken(TextBox.PlaceholderForegroundProperty, "TextSecondaryBrush");
-        _homeAssistantGoal.Classes.Add("assistant-goal");
         AutomationProperties.SetAutomationId(_homeAssistantGoal, "Assistant.Goal");
         _homeAssistantGoal.TextChanged += (_, _) => RefreshHomeAssistantSend();
         _homeAssistantGoal.KeyDown += (_, e) =>
